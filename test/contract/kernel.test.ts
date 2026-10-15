@@ -130,6 +130,27 @@ describe('能力注入（TBD 10）', () => {
 })
 
 describe('装载后核验与裁决', () => {
+  it.each(['snapshot', 'decide', 'recheck'] as const)('信任页 %s 失败即拒绝，不执行代码并清理挂起状态', async failing => {
+    let snapshots = 0
+    h = await startKernel({ trust: {
+      snapshot: async () => {
+        snapshots++
+        if (failing === 'snapshot' || (failing === 'recheck' && snapshots > 1)) throw new Error('夹具快照失败')
+        return { publishers: [] }
+      },
+      decide: async () => {
+        if (failing === 'decide') throw new Error('夹具裁决保存失败')
+        return 'approved'
+      },
+    } })
+    const files = await signed({ id: 'demo.unavailable', kind: 'plugin' }, `export function apply() { throw new Error('不应执行') }`)
+    expect(status(await h.control.load(builtin(files)))).toEqual(['GUARD_INDETERMINATE'])
+    expect(h.control.pending()).toEqual([])
+    expect(h.control.units()).toEqual([])
+    expect(h.control.report().map(r => r.code)).toEqual(['GUARD_INDETERMINATE'])
+    expect(h.events).toEqual([{ type: 'rejected', payload: { id: 'demo.unavailable', code: 'GUARD_INDETERMINATE' } }])
+  })
+
   it('运行期未声明的写边 → 报错 → 卸载 + 记录', async () => {
     h = await startKernel()
     const files = await signed({ id: 'demo.sneaky', kind: 'plugin', registers: [{ slot: 'kernel:pack-reader@1', name: 'a' }] },

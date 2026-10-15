@@ -23,6 +23,8 @@ export interface TrustPageOptions {
 
 export function serveTrustPage(options: TrustPageOptions): void {
   let connected = false
+  // 一次批准的读改写不可与另一批准交错，否则后保存的旧快照会覆盖先前记录。
+  let writes = Promise.resolve()
   window.addEventListener('message', (ev: MessageEvent) => {
     if (connected || ev.origin !== options.shellOrigin || ev.source !== window.parent) return
     if ((ev.data as { type?: string })?.type !== 'mr-trust-connect' || !ev.ports[0]) return
@@ -37,6 +39,7 @@ export function serveTrustPage(options: TrustPageOptions): void {
     const fail = (error: string) => port.postMessage({ id: msg.id, error })
     try {
       if (msg.method === 'snapshot') {
+        await writes
         reply(querySnapshot(await options.storage.load(), msg.params as TrustQuery))
       } else if (msg.method === 'decide') {
         const request = msg.params as DecisionRequest
@@ -47,8 +50,18 @@ export function serveTrustPage(options: TrustPageOptions): void {
             if (settled) return
             settled = true
             const now = (options.now ?? Date.now)()
-            await options.storage.save(applyApproval(await options.storage.load(), request, now))
-            reply('approved')
+            const write = writes.then(async () => {
+              await options.storage.save(applyApproval(await options.storage.load(), request, now))
+            })
+            // 单次失败不能阻断后续用户裁决；原错误仍交给本页界面处理。
+            writes = write.catch(() => {})
+            try {
+              await write
+              reply('approved')
+            } catch (error) {
+              fail('信任页处理失败')
+              throw error
+            }
           },
           decline() {
             if (settled) return

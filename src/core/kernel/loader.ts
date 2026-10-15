@@ -167,22 +167,36 @@ export class Loader implements WriteAuthorizer {
     if (this.#units.has(m.id) || this.#pending.has(m.id)) return this.#reject(m.id, 'LOADER_VERSION_UNSATISFIED')
     this.#pending.add(m.id)
     try {
-      let verdict = await this.#judge(unit)
+      let verdict: Verdict
+      try {
+        verdict = await this.#judge(unit)
+      } catch {
+        return this.#reject(m.id, 'GUARD_INDETERMINATE')
+      }
       if (verdict.decision === 'pending') {
         // 挂起新来者，由信任页向用户展示；写入只发生在信任页内（TBD 16）
         const name = checkPublisherName(m.publisher)
         const writer = unit.reader.writer ? await unit.reader.writer() : undefined
-        const answer = await this.config.trust.decide({
-          codes: verdict.codes,
-          unit: { id: m.id, version: m.version, name: m.name, kind: m.kind, signed: unit.signature.state === 'valid' },
-          request: verdict.request,
-          archiveHash: unit.archiveHash,
-          fileTable: unit.fileTable,
-          ...(writer !== undefined ? { writer } : {}),
-          publisherSkeleton: name.ok ? name.skeleton : '',
-        })
+        let answer: 'approved' | 'declined'
+        try {
+          answer = await this.config.trust.decide({
+            codes: verdict.codes,
+            unit: { id: m.id, version: m.version, name: m.name, kind: m.kind, signed: unit.signature.state === 'valid' },
+            request: verdict.request,
+            archiveHash: unit.archiveHash,
+            fileTable: unit.fileTable,
+            ...(writer !== undefined ? { writer } : {}),
+            publisherSkeleton: name.ok ? name.skeleton : '',
+          })
+        } catch {
+          return this.#reject(m.id, 'GUARD_INDETERMINATE')
+        }
         if (answer !== 'approved') return this.#reject(m.id, 'LOADER_USER_DECLINED')
-        verdict = await this.#judge(unit)
+        try {
+          verdict = await this.#judge(unit)
+        } catch {
+          return this.#reject(m.id, 'GUARD_INDETERMINATE')
+        }
         // 用户已裁决却仍判为待裁决：参照不完整，fail-closed（G4）
         if (verdict.decision === 'pending') return this.#reject(m.id, 'GUARD_INDETERMINATE')
       }

@@ -38,6 +38,7 @@ export function indexedDbTrustStorage(): TrustStorage {
           tx.objectStore(STORE).put(data, KEY)
           tx.oncomplete = () => resolve()
           tx.onerror = () => reject(tx.error)
+          tx.onabort = () => reject(tx.error ?? new Error('信任存储事务已中止'))
         })
       } finally {
         db.close()

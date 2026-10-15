@@ -56,14 +56,16 @@ export async function connectTrustFrame(trustPageUrl: string, trustOrigin: strin
     port.postMessage({ id, method, params })
   })
 
+  let activeDecisions = 0
   const binding: TrustBinding = {
     snapshot: (query: TrustQuery) => call<TrustSnapshot>('snapshot', query),
     async decide(request: DecisionRequest) {
+      activeDecisions++
       frame.dataset.mrTrustActive = ''
       try {
         return await call<'approved' | 'declined'>('decide', request)
       } finally {
-        delete frame.dataset.mrTrustActive
+        if (--activeDecisions === 0) delete frame.dataset.mrTrustActive
       }
     },
   }
