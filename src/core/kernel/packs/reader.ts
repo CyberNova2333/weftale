@@ -27,7 +27,7 @@ export interface PackReaderEntry {
 }
 
 export class PackError extends Error {
-  constructor(readonly code: 'LOADER_MANIFEST_INVALID' | 'GUARD_BUDGET_EXCEEDED', message: string) {
+  constructor(readonly code: 'LOADER_MANIFEST_INVALID' | 'GUARD_BUDGET_EXCEEDED' | 'GUARD_SIGNATURE_INVALID', message: string) {
     super(message)
     this.name = 'PackError'
   }

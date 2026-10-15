@@ -46,11 +46,13 @@ export async function inspect(reader: PackReader, nested = false): Promise<Inspe
 
 async function inspectInner(reader: PackReader, nested: boolean): Promise<InspectResult> {
   const bad = (detail: string): InspectResult => ({ ok: false, code: 'LOADER_MANIFEST_INVALID', detail })
-  const files = await reader.files()
+  const files = (await reader.files()).map(file => ({ ...file }))
   if (!files.some((f) => f.path === 'pack.json')) return bad('缺少 pack.json')
   let raw: unknown
+  let manifestBytes: Uint8Array
   try {
-    raw = JSON.parse(utf8Decode(await reader.read('pack.json')))
+    manifestBytes = (await reader.read('pack.json')).slice()
+    raw = JSON.parse(utf8Decode(manifestBytes))
   } catch {
     return bad('pack.json 不是合法的 UTF-8 JSON')
   }
@@ -73,8 +75,12 @@ async function inspectInner(reader: PackReader, nested: boolean): Promise<Inspec
 
   // 逐文件计算哈希，与清单的 files 对照
   const fileTable: Record<string, FileRecord> = {}
+  let signatureBytes: Uint8Array | undefined
   for (const f of files) {
-    const rec: FileRecord = { sha256: await sha256(await reader.read(f.path)), size: f.size }
+    // 清单解析、签名和归档 hash 必须基于各自同一次读取，避免在等待期间混入新内容。
+    const bytes = f.path === 'pack.json' ? manifestBytes : (await reader.read(f.path)).slice()
+    if (f.path === 'signature.json') signatureBytes = bytes
+    const rec: FileRecord = { sha256: await sha256(bytes), size: bytes.length }
     if (f.modifiedAt !== undefined) rec.modifiedAt = f.modifiedAt
     fileTable[f.path] = rec
   }
@@ -87,7 +93,7 @@ async function inspectInner(reader: PackReader, nested: boolean): Promise<Inspec
   if (files.some((f) => f.path === 'signature.json')) {
     signature.state = 'invalid'
     try {
-      const s = JSON.parse(utf8Decode(await reader.read('signature.json'))) as Record<string, unknown>
+      const s = JSON.parse(utf8Decode(signatureBytes!)) as Record<string, unknown>
       if (s.alg === 'ed25519' && typeof s.publicKey === 'string' && typeof s.signature === 'string' && Object.keys(s).length === 3) {
         const publicKey = fromBase64(s.publicKey)
         if (await verifyEd25519(publicKey, fromBase64(s.signature), canonicalize(raw))) {
@@ -112,9 +118,27 @@ async function inspectInner(reader: PackReader, nested: boolean): Promise<Inspec
     hasCode: contentFiles.some((f) => f.path.startsWith('code/')),
     hasData: contentFiles.some((f) => f.path.startsWith('data/')),
     hasAssets: contentFiles.some((f) => f.path.startsWith('assets/')),
-    totalBytes: files.reduce((n, f) => n + f.size, 0),
+    totalBytes: Object.values(fileTable).reduce((n, f) => n + f.size, 0),
     fileCount: files.length,
-    largestFile: files.reduce((n, f) => Math.max(n, f.size), 0),
+    largestFile: Object.values(fileTable).reduce((n, f) => Math.max(n, f.size), 0),
   }
-  return { ok: true, kind: 'unit', unit: { manifest, content, signature, archiveHash, fileTable, reader } }
+  // 不常驻整个归档。后续每次消费都复制并复核所读取的字节，阻止核验之后替换入口或内容。
+  // 私有期望值不与向外提供的文件表共用可变对象。
+  const expected = new Map(Object.entries(fileTable).map(([path, fact]) => [path, { ...fact }]))
+  const changedCode = signature.state === 'valid' ? 'GUARD_SIGNATURE_INVALID' : 'LOADER_MANIFEST_INVALID'
+  const verifiedReader: PackReader = {
+    form: reader.form,
+    files: async () => [...expected].map(([path, fact]) => ({ path, size: fact.size, modifiedAt: fact.modifiedAt })),
+    async read(path) {
+      const fact = expected.get(path)
+      if (!fact) throw new PackError('LOADER_MANIFEST_INVALID', `包内没有该文件：${path}`)
+      const bytes = (await reader.read(path)).slice()
+      if (bytes.length !== fact.size || await sha256(bytes) !== fact.sha256) {
+        throw new PackError(changedCode, `核验后文件内容发生变化：${path}`)
+      }
+      return bytes
+    },
+  }
+  if (reader.writer) verifiedReader.writer = () => reader.writer!()
+  return { ok: true, kind: 'unit', unit: { manifest, content, signature, archiveHash, fileTable, reader: verifiedReader } }
 }

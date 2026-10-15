@@ -18,7 +18,7 @@ import { judge, type Notice, type SigningListView, type TrustSnapshot, type Verd
 import type { PendingCode, RejectCode } from '../../shared/codes'
 import { inspect, type InspectedUnit, type InspectResult } from './inspect'
 import type { UnitManifest } from './manifest'
-import type { PackReaderEntry } from './packs/reader'
+import { PackError, type PackReaderEntry } from './packs/reader'
 import { SlotError, type CallerCtx, type ImplSlot, type MechanismSlot, type WriteAuthorizer, type WriteRequest } from '../../shared/slots'
 
 const ACTIVE = 2
@@ -176,9 +176,9 @@ export class Loader implements WriteAuthorizer {
       if (verdict.decision === 'pending') {
         // 挂起新来者，由信任页向用户展示；写入只发生在信任页内（TBD 16）
         const name = checkPublisherName(m.publisher)
-        const writer = unit.reader.writer ? await unit.reader.writer() : undefined
         let answer: 'approved' | 'declined'
         try {
+          const writer = unit.reader.writer ? await unit.reader.writer() : undefined
           answer = await this.config.trust.decide({
             codes: verdict.codes,
             unit: { id: m.id, version: m.version, name: m.name, kind: m.kind, signed: unit.signature.state === 'valid' },
@@ -260,8 +260,8 @@ export class Loader implements WriteAuthorizer {
     let mod: Record<string, unknown>
     try {
       mod = await this.config.host.importModule(await unit.reader.read(m.entry!), m.id)
-    } catch {
-      return this.#reject(m.id, 'LOADER_MANIFEST_INVALID')
+    } catch (error) {
+      return this.#reject(m.id, error instanceof PackError ? error.code : 'LOADER_MANIFEST_INVALID')
     }
     const apply = mod.apply
     if (typeof apply !== 'function') return this.#reject(m.id, 'LOADER_MANIFEST_INVALID')
