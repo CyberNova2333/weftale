@@ -24,7 +24,7 @@ export interface PlatformHostInfo {
   capabilities: readonly CapDescriptor[]
 }
 
-/** platform:host：只读报告当前宿主（R2：平台差异只能经 caps:*、host:backend@1 或宿主绑定暴露）。 */
+/** platform:host：宿主信息与实现选择（R2：平台差异只能经 caps:*、host:backend@1 或宿主绑定暴露）。 */
 export interface PlatformHostService {
   info(): PlatformHostInfo
   /** 用户切换宿主后端（TBD 6 第 ① 优先级）；切换后广播 platform:on-capability-change。 */
@@ -43,7 +43,7 @@ export function apply(ctx: Context, config: PlatformConfig): void {
   const info = (): PlatformHostInfo => {
     const cur = backends.current(config.host.tier)
     const host = cur?.impl ?? config.host
-    return { backend: cur?.name ?? 'builtin', tier: host.tier, capabilities: host.capabilities() }
+    return { backend: cur?.name ?? 'builtin', tier: host.tier, capabilities: host.capabilities().map(cap => ({ ...cap })) }
   }
   const service: PlatformHostService = {
     info,

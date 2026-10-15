@@ -1,0 +1,93 @@
+// Platform 服务与实现位的实际行为；宿主切换到装载器的接入另待裁定。
+import { afterEach, expect, it } from 'vitest'
+import { Context, type Fiber } from 'cordis'
+import * as platform from '../../src/core/platform/index'
+import type { PlatformHostService, PlatformHostInfo } from '../../src/core/platform/index'
+import type { HostBackend } from '../../src/shared/host-types'
+import type { CapDescriptor } from '../../src/shared/guard-types'
+import type { ImplSlot } from '../../src/shared/slots'
+
+const fibers: Fiber[] = []
+afterEach(async () => { for (const fiber of fibers.splice(0).reverse()) await fiber.dispose() })
+
+const backend = (name: string, capabilities: CapDescriptor[] = []): HostBackend => ({
+  name, tier: 'web', capabilities: () => capabilities,
+  createCap: () => { throw new Error('本用例不创建能力') },
+  importModule: async () => { throw new Error('本用例不执行模块') },
+})
+
+async function setup() {
+  const root = new Context()
+  // 此夹具只测 Platform 的登记与选择；装载授权由 Kernel 契约用例覆盖。
+  root.provide('kernel:loader', { authorize() {} })
+  const caps: CapDescriptor[] = [{ name: 'caps:example', sensitivity: 'T1', available: true }]
+  const host = backend('builtin', caps)
+  const fiber = root.plugin(platform, { host })
+  fibers.push(fiber)
+  await fiber
+  const service = root.get('platform:host') as PlatformHostService
+  const events: PlatformHostInfo[] = []
+  root.on('platform:on-capability-change', value => void events.push(value))
+  const add = async (name: string) => {
+    const extension = root.plugin({
+      name: `fixture-${name}`, inject: ['host:backend@1'],
+      apply(ctx: Context) {
+        const slot = ctx.get('host:backend@1') as ImplSlot<HostBackend>
+        slot.register(name, backend(name))
+      },
+    })
+    fibers.push(extension)
+    await extension
+    return extension
+  }
+  return { root, host, caps, service, events, add }
+}
+
+it('报告 boot 交入的默认宿主，契约登记的服务与实现位均存在', async () => {
+  const h = await setup()
+  expect(h.service.info()).toEqual({ backend: 'builtin', tier: 'web', capabilities: h.caps })
+  for (const declaration of [...platform.contract.services, ...platform.contract.implSlots]) {
+    expect(h.root.get(declaration.name), declaration.name).toBeDefined()
+  }
+  expect(platform.contract.mechanismSlots).toEqual([])
+})
+
+it('查询结果与通知中的能力描述不共享宿主可变对象', async () => {
+  const h = await setup()
+  const info = h.service.info()
+  info.capabilities[0]!.available = false
+  expect(h.service.info().capabilities[0]!.available).toBe(true)
+  await h.add('alternate')
+  h.service.select('alternate')
+  h.service.select('builtin')
+  h.events.at(-1)!.capabilities[0]!.name = 'caps:changed'
+  expect(h.host.capabilities()[0]!.name).toBe('caps:example')
+})
+
+it('显式选择与清除选择更新报告；重复选择不重复通知', async () => {
+  const h = await setup()
+  await h.add('alternate')
+  h.service.select('alternate')
+  h.service.select('alternate')
+  expect(h.service.info().backend).toBe('alternate')
+  expect(h.events.map(event => event.backend)).toEqual(['alternate'])
+  h.service.select(undefined)
+  expect(h.service.info().backend).toBe('builtin')
+  expect(h.events.map(event => event.backend)).toEqual(['alternate', 'builtin'])
+})
+
+it('选择不存在的实现报错，保留现有选择且不发送变化通知', async () => {
+  const h = await setup()
+  expect(() => h.service.select('missing')).toThrow('没有实现')
+  expect(h.service.info().backend).toBe('builtin')
+  expect(h.events).toEqual([])
+})
+
+it('选中实现卸载后，后续查询回到默认实现', async () => {
+  const h = await setup()
+  const extension = await h.add('alternate')
+  h.service.select('alternate')
+  await extension.dispose()
+  expect(h.service.info().backend).toBe('builtin')
+  expect((h.root.get('host:backend@1') as ImplSlot<HostBackend>).names()).toEqual(['builtin'])
+})
