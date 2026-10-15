@@ -11,7 +11,7 @@ Source Code Pro（Q28 修订）。信任页只从这里取字体。
 | `LICENSE.OFL.txt` | 同一发布包的 `LICENSE.txt`（SIL Open Font License 1.1） | `fcac737e761ec63dbfbdce11030a1780161920d80315edba9c8beff1c2bac5a2` |
 | `SourceCodePro-Regular.otf` | Source Code Pro 2.042R-u/1.062R-i 发布包 `OTF-source-code-pro-2.042R-u_1.062R-i.zip` 内 `OTF/` | `9f9664e2edf6f045c11e774f9bd0be6993971f2544a39061a5ce478b96b051f8` |
 | `SourceCodePro-Medium.otf` | 同上 | `d6d11eb2088ce200b59f0fb620dba4f54c153b99fd2985c9708b0aa7037a1945` |
-| `LICENSE.SourceCodePro.txt` | 同一发布标签下仓库的 `LICENSE.md`（SIL Open Font License 1.1） | `7c940e28a5388e9bba866cf0e408edda45fe0899ba98665b8f6ab31dc5e4b8ff` |
+| `LICENSE.SourceCodePro.txt` | 同一发布标签下仓库的 `LICENSE.md`（SIL Open Font License 1.1；换行按本仓库规则统一为 LF，文字未改） | `0b2c3168605cb4f3ba54cf3cf2003f67ff894c66484c75702007f23eda92c353` |
 
 思源黑体发布包取自 https://github.com/adobe-fonts/source-han-sans/releases/tag/2.005R ，
 整包 sha256 `ef7364f7ac2564be1ae9c1d74276de2653fe38b73449070398c4fc0b7e032ff1`。
