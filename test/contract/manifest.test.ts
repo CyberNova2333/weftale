@@ -1,0 +1,44 @@
+// 单元清单解析（装载管线 ① 解析清单、② 版本求解）：两端各跑一遍。
+import { describe, expect, it } from 'vitest'
+import { isSafeRelativePath, parseManifest } from '../../src/core/kernel/manifest'
+
+const H = `sha256:${'0'.repeat(64)}`
+const base = { format: 1, id: 'demo.unit', version: '1.0.0', name: '演示', publisher: 'Tester' }
+
+describe('清单解析', () => {
+  it('空数据包与代码单元', () => {
+    expect(parseManifest({ ...base, kind: 'datapack', ir: '^1', files: {} }).ok).toBe(true)
+    const r = parseManifest({ ...base, kind: 'plugin', files: { 'code/index.js': H }, entry: 'code/index.js', budget: {}, registers: [{ slot: 'kernel:pack-reader@1', name: 'tar' }] })
+    expect(r.ok && r.manifest.kind).toBe('plugin')
+  })
+  it('格式版本不支持 → LOADER_VERSION_UNSATISFIED', () => {
+    const r = parseManifest({ ...base, format: 2, kind: 'datapack', ir: '^1', files: {} })
+    expect(!r.ok && r.code).toBe('LOADER_VERSION_UNSATISFIED')
+  })
+  it('形状不合法 → LOADER_MANIFEST_INVALID', () => {
+    const bad = [
+      null, [], { ...base, kind: 'datapack', files: {} },                       // 缺 ir
+      { ...base, id: 'X', kind: 'datapack', ir: '^1', files: {} },               // 稳定 ID 不合法
+      { ...base, version: '1.0', kind: 'datapack', ir: '^1', files: {} },        // 非 semver
+      { ...base, kind: 'plugin', files: {}, budget: {} },                        // 缺 entry
+      { ...base, kind: 'plugin', files: {}, entry: 'code/a.js' },                // 缺 budget
+      { ...base, kind: 'datapack', ir: '^1', files: { '../x': H } },             // 路径穿越
+      { ...base, kind: 'datapack', ir: '^1', files: { 'other/x': H } },          // 未知顶层目录
+      { ...base, kind: 'plugin', files: {}, entry: 'code/a.js', budget: { bogus: 1 } },
+      { ...base, kind: 'plugin', files: {}, entry: 'code/a.js', budget: {}, caps: [{ name: 'fs-read' }] },
+    ]
+    for (const v of bad) {
+      const r = parseManifest(v)
+      expect(r.ok ? 'ok' : r.code).toBe('LOADER_MANIFEST_INVALID')
+    }
+  })
+  it('分发包', () => {
+    const r = parseManifest({ ...base, kind: 'bundle', units: ['units/a', 'units/b'] })
+    expect(r.ok && r.manifest.kind).toBe('bundle')
+    expect(parseManifest({ ...base, kind: 'bundle', units: ['a', 'a'] }).ok).toBe(false)
+  })
+  it('相对路径校验', () => {
+    for (const p of ['a/b', 'code/x.js']) expect(isSafeRelativePath(p)).toBe(true)
+    for (const p of ['', '/a', 'a/../b', 'a//b', 'a\\b', './a']) expect(isSafeRelativePath(p)).toBe(false)
+  })
+})

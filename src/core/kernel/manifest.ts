@@ -1,0 +1,194 @@
+// 单元清单 pack.json 的解析与形状校验（设计文稿 TBD 7，doc-v1.4.0；装载管线 ① 解析清单、② 版本求解）。
+// 只做形状与取值范围的机械校验；语义判定（契约兼容、落点、policy、签名……）一律交给 guard。
+
+import { isTaggedHash, type TaggedHash } from '../../shared/hash'
+
+export type DataKind = 'datapack' | 'resourcepack'
+export type CodeKind = 'plugin' | 'mod'
+export type UnitKind = DataKind | CodeKind
+
+export interface CapRequest {
+  name: string
+  optional: boolean
+}
+
+export interface Budget {
+  archiveBytes?: number
+  fileCount?: number
+  fileBytes?: number
+  ratio?: number
+}
+
+export interface Registration {
+  slot: string
+  name: string
+}
+
+export interface HookDecl {
+  slot: string
+  phase: 'before' | 'after' | 'replace'
+}
+
+export interface Writes {
+  hooks: HookDecl[]
+  intercepts: string[]
+  isolateProvides: string[]
+}
+
+interface ManifestCommon {
+  format: 1
+  id: string
+  version: string
+  name: string
+  publisher: string
+}
+
+export interface UnitManifest extends ManifestCommon {
+  kind: UnitKind
+  /** 相对路径 → sha256；覆盖除 pack.json 与 signature.json 外全部文件。 */
+  files: Record<string, TaggedHash>
+  /** 数据包／资源包声明的剧本 IR 版本（IR4、V4）。 */
+  ir?: string
+  entry?: string
+  targets: string[]
+  caps: CapRequest[]
+  budget?: Budget
+  registers: Registration[]
+  writes: Writes
+}
+
+export interface BundleManifest extends ManifestCommon {
+  kind: 'bundle'
+  units: string[]
+}
+
+export type AnyManifest = UnitManifest | BundleManifest
+
+export type ManifestResult =
+  | { ok: true; manifest: AnyManifest }
+  | { ok: false; code: 'LOADER_MANIFEST_INVALID' | 'LOADER_VERSION_UNSATISFIED'; detail: string }
+
+/** 包内允许出现的顶层目录（TBD 7）。 */
+export const CONTENT_ROOTS = ['data/', 'assets/', 'code/'] as const
+
+const STABLE_ID = /^[a-z0-9][a-z0-9.-]{2,127}$/
+const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
+const IMPL_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/
+const CAP_NAME = /^caps:[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
+const KINDS: readonly string[] = ['datapack', 'resourcepack', 'plugin', 'mod', 'bundle']
+
+/** 包内相对路径：POSIX、无 `..`、无空段、无反斜杠、不以 / 开头。 */
+export function isSafeRelativePath(path: string): boolean {
+  if (!path || path.startsWith('/') || path.includes('\\') || path.includes('\0')) return false
+  return path.split('/').every((seg) => seg !== '' && seg !== '.' && seg !== '..')
+}
+
+export function parseManifest(value: unknown): ManifestResult {
+  const bad = (detail: string): ManifestResult => ({ ok: false, code: 'LOADER_MANIFEST_INVALID', detail })
+  if (!isObject(value)) return bad('清单不是 JSON 对象')
+  const v = value as Record<string, unknown>
+  if (v.format !== 1) {
+    return typeof v.format === 'number'
+      ? { ok: false, code: 'LOADER_VERSION_UNSATISFIED', detail: `不支持的清单格式版本：${v.format}` }
+      : bad('缺少 format')
+  }
+  if (typeof v.id !== 'string' || !STABLE_ID.test(v.id)) return bad('id 不是合法的稳定 ID')
+  if (typeof v.version !== 'string' || !SEMVER.test(v.version)) return bad('version 不是合法的 semver')
+  if (typeof v.name !== 'string' || !v.name) return bad('缺少 name')
+  if (typeof v.publisher !== 'string' || !v.publisher) return bad('缺少 publisher')
+  if (typeof v.kind !== 'string' || !KINDS.includes(v.kind)) return bad('kind 取值不合法')
+  const common = { format: 1 as const, id: v.id, version: v.version, name: v.name, publisher: v.publisher }
+
+  if (v.kind === 'bundle') {
+    if (!Array.isArray(v.units) || v.units.length === 0) return bad('分发包须列出 units')
+    if (!v.units.every((u) => typeof u === 'string' && isSafeRelativePath(u))) return bad('units 含非法路径')
+    if (new Set(v.units).size !== v.units.length) return bad('units 有重复')
+    return { ok: true, manifest: { ...common, kind: 'bundle', units: v.units as string[] } }
+  }
+
+  if (!isObject(v.files)) return bad('缺少 files')
+  const files: Record<string, TaggedHash> = {}
+  for (const [path, hash] of Object.entries(v.files as Record<string, unknown>)) {
+    if (!isSafeRelativePath(path) || !CONTENT_ROOTS.some((r) => path.startsWith(r))) return bad(`files 含非法路径：${path}`)
+    if (!isTaggedHash(hash)) return bad(`files 的哈希格式不正确：${path}`)
+    files[path] = hash
+  }
+
+  const kind = v.kind as UnitKind
+  const isData = kind === 'datapack' || kind === 'resourcepack'
+  if (isData && typeof v.ir !== 'string') return bad('数据包／资源包须声明 ir')
+  if (!isData) {
+    if (typeof v.entry !== 'string' || !isSafeRelativePath(v.entry) || !v.entry.startsWith('code/')) return bad('代码单元须声明 code/ 下的 entry')
+    if (!isObject(v.budget)) return bad('代码单元须声明 budget')
+  }
+
+  const targets = optionalArray(v.targets)
+  if (!targets || !targets.every((t) => typeof t === 'string')) return bad('targets 须为字符串数组')
+
+  const capsRaw = optionalArray(v.caps)
+  if (!capsRaw) return bad('caps 须为数组')
+  const caps: CapRequest[] = []
+  for (const c of capsRaw) {
+    if (!isObject(c)) return bad('caps 的每一项须为对象')
+    const cc = c as Record<string, unknown>
+    if (typeof cc.name !== 'string' || !CAP_NAME.test(cc.name)) return bad('caps 的能力名不合法')
+    if (cc.optional !== undefined && typeof cc.optional !== 'boolean') return bad('caps 的 optional 须为布尔值')
+    caps.push({ name: cc.name, optional: cc.optional === true })
+  }
+
+  let budget: Budget | undefined
+  if (v.budget !== undefined) {
+    if (!isObject(v.budget)) return bad('budget 须为对象')
+    budget = {}
+    for (const [k, n] of Object.entries(v.budget as Record<string, unknown>)) {
+      if (!['archiveBytes', 'fileCount', 'fileBytes', 'ratio'].includes(k)) return bad(`budget 含未知字段：${k}`)
+      if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0) return bad(`budget.${k} 须为正数`)
+      ;(budget as Record<string, number>)[k] = n
+    }
+  }
+
+  const regRaw = optionalArray(v.registers)
+  if (!regRaw) return bad('registers 须为数组')
+  const registers: Registration[] = []
+  for (const r of regRaw) {
+    if (!isObject(r)) return bad('registers 的每一项须为对象')
+    const rr = r as Record<string, unknown>
+    if (typeof rr.slot !== 'string' || typeof rr.name !== 'string' || !IMPL_NAME.test(rr.name)) return bad('registers 项不合法')
+    registers.push({ slot: rr.slot, name: rr.name })
+  }
+
+  let writes: Writes = { hooks: [], intercepts: [], isolateProvides: [] }
+  if (v.writes !== undefined) {
+    if (!isObject(v.writes)) return bad('writes 须为对象')
+    const w = v.writes as Record<string, unknown>
+    const hooksRaw = optionalArray(w.hooks), intercepts = optionalArray(w.intercepts), isolateProvides = optionalArray(w.isolateProvides)
+    if (!hooksRaw || !intercepts || !isolateProvides) return bad('writes 的各项须为数组')
+    const hooks: HookDecl[] = []
+    for (const h of hooksRaw) {
+      if (!isObject(h)) return bad('writes.hooks 的每一项须为对象')
+      const hh = h as Record<string, unknown>
+      if (typeof hh.slot !== 'string' || !['before', 'after', 'replace'].includes(hh.phase as string)) return bad('writes.hooks 项不合法')
+      hooks.push({ slot: hh.slot, phase: hh.phase as HookDecl['phase'] })
+    }
+    if (!intercepts.every((s) => typeof s === 'string') || !isolateProvides.every((s) => typeof s === 'string')) return bad('writes 的服务名须为字符串')
+    writes = { hooks, intercepts: intercepts as string[], isolateProvides: isolateProvides as string[] }
+  }
+
+  const manifest: UnitManifest = {
+    ...common, kind, files,
+    targets: targets as string[], caps, registers, writes,
+  }
+  if (isData) manifest.ir = v.ir as string
+  else manifest.entry = v.entry as string
+  if (budget) manifest.budget = budget
+  return { ok: true, manifest }
+}
+
+function optionalArray(x: unknown): unknown[] | undefined {
+  if (x === undefined) return []
+  return Array.isArray(x) ? x : undefined
+}
+
+function isObject(x: unknown): boolean {
+  return typeof x === 'object' && x !== null && !Array.isArray(x)
+}
