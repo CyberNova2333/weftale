@@ -1,4 +1,4 @@
-# CLAUDE.md —— external-tauri-general-simulator
+# CLAUDE.md —— tauri-adv-framework
 
 以 Cordis 为内核、能在 Tauri 与纯浏览器环境下运行的通用 ADV 框架。2026-10-15 起按开发者的
 设计文稿从头重构；此前的模拟器实现已从 `main` 删除，可经标签 `archive/simulator-before-framework` 追溯。

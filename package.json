@@ -1,5 +1,5 @@
 {
-  "name": "external-tauri-general-simulator",
+  "name": "tauri-adv-framework",
   "private": true,
   "type": "module",
   "scripts": {
