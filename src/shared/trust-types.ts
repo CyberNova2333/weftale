@@ -5,7 +5,7 @@
 
 import type { TaggedHash } from './hash'
 import type { PendingCode } from './codes'
-import type { PendingRequest, SigningListView, TrustSnapshot } from './guard-types'
+import type { PendingRequest, Sensitivity, SigningListView, TrustSnapshot } from './guard-types'
 import type { TrustStoreData } from '../trust/logic'
 import type { FileSourceInfo, SourceInfo } from './source-info'
 
@@ -19,11 +19,21 @@ export interface FileFact extends FileSourceInfo {
   size: number
 }
 
+/** 单元申请的一项能力与其展示所需事实（TBD 10 两个维度；doc-v1.18.0 Q41）。宿主未上报的能力 `sensitivity` 缺省。 */
+export interface CapabilityFact {
+  name: string
+  optional: boolean
+  sensitivity?: Sensitivity
+  available: boolean
+}
+
 /** 交给信任页渲染的裁决请求；信任页据此展示（§8.10 知情权）并在用户点击后自行写入信任存储。 */
 export interface DecisionRequest {
   codes: PendingCode[]
   unit: { id: string; version: string; name: string; kind: string; signed: boolean }
   request: PendingRequest
+  /** 单元清单声明的全部能力，供信任页分列 T1／T2 与降级项（不参与判定）。 */
+  capabilities: CapabilityFact[]
   /** 未签名单元批准所需：归档 hash 与完整文件表，逐文件来源信息未知时缺省（UA2–UA4）。 */
   archiveHash: TaggedHash
   fileTable: Readonly<Record<string, FileFact>>

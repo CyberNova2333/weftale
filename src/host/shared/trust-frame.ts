@@ -9,10 +9,21 @@ interface Pending {
   reject(reason: unknown): void
 }
 
+/** 只交给内置外壳的信任页操作（doc-v1.18.0 Q32、Q41）；装载器拿不到。 */
+export interface TrustFrameUi {
+  /** 只传主题枚举值，信任页切换自己的内置样式。 */
+  setTheme(theme: 'light' | 'dark'): Promise<void>
+  /** 请信任页打开撤销入口（TF5），用户关闭后兑现。 */
+  manage(): Promise<void>
+  /** 信任页需要用户操作（裁决或撤销入口）时为 true；外壳据此显示信任页并冻结自身。 */
+  onActive(listener: (active: boolean) => void): () => void
+}
+
 export interface TrustFrame {
   binding: TrustBinding
-  /** 信任页 iframe；有裁决待用户处理时带 data-mr-trust-active 属性（呈现方式由设计稿定）。 */
+  /** 信任页 iframe；需要用户操作时带 data-mr-trust-active 属性。 */
   element: HTMLIFrameElement
+  ui: TrustFrameUi
 }
 
 export async function connectTrustFrame(trustPageUrl: string, trustOrigin: string): Promise<TrustFrame> {
@@ -20,6 +31,8 @@ export async function connectTrustFrame(trustPageUrl: string, trustOrigin: strin
   frame.src = trustPageUrl
   frame.title = '信任与权限确认'
   frame.dataset.mrTrustFrame = ''
+  // 「复制指纹」需要跨源 iframe 的剪贴板写入权限
+  frame.allow = 'clipboard-write'
   const loaded = new Promise<void>((resolve, reject) => {
     frame.addEventListener('load', () => resolve(), { once: true })
     frame.addEventListener('error', () => reject(new Error('信任页加载失败')), { once: true })
@@ -56,20 +69,39 @@ export async function connectTrustFrame(trustPageUrl: string, trustOrigin: strin
     port.postMessage({ id, method, params })
   })
 
-  let activeDecisions = 0
+  let active = 0
+  const listeners = new Set<(active: boolean) => void>()
+  const whileActive = async <T>(task: () => Promise<T>): Promise<T> => {
+    if (active++ === 0) {
+      frame.dataset.mrTrustActive = ''
+      for (const l of listeners) l(true)
+    }
+    try {
+      return await task()
+    } finally {
+      if (--active === 0) {
+        delete frame.dataset.mrTrustActive
+        for (const l of listeners) l(false)
+      }
+    }
+  }
   const binding: TrustBinding = {
     signingList: () => call<SigningListView>('signingList', undefined),
     updateSigningList: (input: unknown) => call<boolean>('updateSigningList', input),
     snapshot: (query: TrustQuery) => call<TrustSnapshot>('snapshot', query),
-    async decide(request: DecisionRequest) {
-      activeDecisions++
-      frame.dataset.mrTrustActive = ''
-      try {
-        return await call<'approved' | 'declined'>('decide', request)
-      } finally {
-        if (--activeDecisions === 0) delete frame.dataset.mrTrustActive
-      }
+    decide: (request: DecisionRequest) => whileActive(() => call<'approved' | 'declined'>('decide', request)),
+  }
+  const ui: TrustFrameUi = {
+    setTheme: async (theme) => {
+      await call<boolean>('theme', theme)
+    },
+    manage: () => whileActive(async () => {
+      await call<boolean>('manage', undefined)
+    }),
+    onActive(listener) {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
     },
   }
-  return { binding, element: frame }
+  return { binding, element: frame, ui }
 }

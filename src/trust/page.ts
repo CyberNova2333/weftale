@@ -1,18 +1,31 @@
-// 信任页的通信与存取（设计文稿 §16.10、TBD 16，doc-v1.5.1）。界面由设计稿审定后另行实现。
+// 信任页的通信与存取（设计文稿 §16.10、TBD 16，doc-v1.5.1；主题与撤销入口 doc-v1.18.0 Q32、Q41）。
 //
 // - 只接受来自外壳源的一次连接（MessageChannel），之后只经这条通道收发；
 // - snapshot：返回与待判单元相关的记录（拿不到整库）；
-// - decide：把裁决请求排队交给界面；只有用户在本页点击后才写入存储并回复（外壳伪造不了同意）。
+// - decide：把裁决请求排队交给界面；只有用户在本页点击后才写入存储并回复（外壳伪造不了同意）；
+// - theme：只接受 light／dark 枚举值，切换本页自带的内置样式；
+// - manage：请本页打开撤销入口（TF5），用户关闭后回复；清除记录同样只在本页点击后写入。
 import type { DecisionRequest, TrustQuery, TrustStorage } from '../shared/trust-types'
-import { applyApproval, querySnapshot } from './logic'
+import { applyApproval, querySnapshot, revokePublisher, type ApprovalEntry, type PublisherEntry, type TrustStoreData } from './logic'
 import { signingListAccess } from './signing-list'
 import { canonicalize } from '../shared/jcs'
 
 export interface PendingDecision {
   request: DecisionRequest
+  /** 本页存储中该稳定 ID 的上次未签名批准（重新批准时逐文件比对，UA2–UA4）；首次批准时缺省。 */
+  previousApproval?: ApprovalEntry
   /** 仅供本页界面在用户点击后调用。 */
   approve(): Promise<void>
   decline(): void
+}
+
+export type TrustTheme = 'light' | 'dark'
+
+/** 撤销入口（TF5）给本页界面的读写手段；清除只在用户于本页点击后调用。 */
+export interface TrustManager {
+  publishers(): Promise<PublisherEntry[]>
+  /** 清除某发布者的已记录密钥；已装载单元不受影响（doc-v1.16.0 TF5）。 */
+  revoke(normalizedName: string): Promise<void>
 }
 
 export interface TrustPageOptions {
@@ -20,6 +33,10 @@ export interface TrustPageOptions {
   storage: TrustStorage
   /** 有新的裁决请求时通知本页界面。 */
   onDecision(pending: PendingDecision): void
+  /** 外壳传来的主题枚举值（已校验）。 */
+  onTheme?(theme: TrustTheme): void
+  /** 外壳请求打开撤销入口；界面关闭后兑现。 */
+  onManage?(manager: TrustManager): Promise<void>
   now?: () => number
   rootKey?: Uint8Array
   embeddedSigningList?: unknown
@@ -30,6 +47,24 @@ export function serveTrustPage(options: TrustPageOptions): void {
   // 一次批准的读改写不可与另一批准交错，否则后保存的旧快照会覆盖先前记录。
   let writes = Promise.resolve()
   const signing = signingListAccess(options.storage, options.rootKey, options.embeddedSigningList)
+  /** 串行化的比较后保存：update 基于最新快照计算新数据，冲突即重读重算。 */
+  const serialWrite = (update: (previous: TrustStoreData) => TrustStoreData): Promise<void> => {
+    const write = writes.then(async () => {
+      for (;;) {
+        const previous = await options.storage.load()
+        if (await options.storage.save(update(previous), previous)) return
+      }
+    })
+    writes = write.catch(() => {})
+    return write
+  }
+  const manager: TrustManager = {
+    publishers: async () => {
+      await writes
+      return structuredClone((await options.storage.load()).publishers)
+    },
+    revoke: (name) => serialWrite((previous) => revokePublisher(previous, name, (options.now ?? Date.now)())),
+  }
   window.addEventListener('message', (ev: MessageEvent) => {
     if (connected || ev.origin !== options.shellOrigin || ev.source !== window.parent) return
     if ((ev.data as { type?: string })?.type !== 'mr-trust-connect' || !ev.ports[0]) return
@@ -47,6 +82,14 @@ export function serveTrustPage(options: TrustPageOptions): void {
         reply(await signing.signingList())
       } else if (msg.method === 'updateSigningList') {
         reply(await signing.updateSigningList(msg.params))
+      } else if (msg.method === 'theme') {
+        if (msg.params !== 'light' && msg.params !== 'dark') return fail('主题只接受 light 或 dark')
+        options.onTheme?.(msg.params)
+        reply(true)
+      } else if (msg.method === 'manage') {
+        if (!options.onManage) return fail('本页未提供撤销入口')
+        await options.onManage(manager)
+        reply(true)
       } else if (msg.method === 'snapshot') {
         await writes
         reply(querySnapshot(await options.storage.load(), msg.params as TrustQuery))
@@ -56,10 +99,13 @@ export function serveTrustPage(options: TrustPageOptions): void {
           publisher: { normalized: request.request.publisher.normalized, skeleton: request.publisherSkeleton },
           stableId: request.unit.id,
         }
-        const shown = canonicalize(querySnapshot(await options.storage.load(), query))
+        const current = await options.storage.load()
+        const shown = canonicalize(querySnapshot(current, query))
+        const previousApproval = current.approvals[request.unit.id]
         let settled = false
         options.onDecision({
           request,
+          ...(previousApproval ? { previousApproval: structuredClone(previousApproval) } : {}),
           async approve() {
             if (settled) return
             settled = true

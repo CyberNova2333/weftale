@@ -9,9 +9,10 @@ import { computeManifestHash, isRpmShape, type BuildChannel, type Rpm } from '..
 import { sha256 } from '../shared/hash'
 import type { RejectCode } from '../shared/codes'
 import type { HostBackend, HostTier } from '../shared/host-types'
-import type { TrustBinding } from '../shared/trust-types'
 import type { KernelConfig, KernelControl, RootModuleRef } from '../core/kernel/index'
+import type { TrustFrame } from '../host/shared/trust-frame'
 import { watchDynamicCode } from '../host/shared/dynamic-code'
+import { mountShell, type PackPicker } from '../shell/index'
 
 declare const __MR_BUILD_CHANNEL__: BuildChannel
 declare const __MR_TRUST_ORIGIN__: string
@@ -26,6 +27,9 @@ export class BootRefused extends Error {
 
 let reportState: ((state: string) => Promise<void>) | undefined
 
+// 内置外壳最先挂载，校验失败、拒绝启动也能显示（附录 D Q41）
+const shell = mountShell(document.body)
+
 // 动态代码留痕（§15.8）：最先订阅，Kernel 就绪前的拦截先缓存，交给 Kernel 后补录
 const earlyDynamicCode: string[] = []
 let recordDynamicCode = (source: string) => {
@@ -35,6 +39,7 @@ watchDynamicCode(document, (source) => recordDynamicCode(source))
 
 const setState = (state: string) => {
   document.documentElement.dataset.mrBoot = state
+  shell.setBootState(state)
   // 调试渠道：把启动状态经调试路由报给宿主（release 构建中这段连同 dev 挂载标记一并被剔除）
   if (__MR_BUILD_CHANNEL__ === 'debug') void reportState?.(state).catch(console.error)
 }
@@ -49,7 +54,7 @@ async function fetchBytes(url: string): Promise<Uint8Array> {
   return new Uint8Array(await res.arrayBuffer())
 }
 
-async function selectHost(rpm: Rpm): Promise<{ host: HostBackend; trust: TrustBinding }> {
+async function selectHost(rpm: Rpm): Promise<{ host: HostBackend; trust: TrustFrame; picker: PackPicker }> {
   // 全工程唯一判断运行环境之处（R4、TBD 10 H1）
   const { hasTauri, invoke, tauriOrigin } = await import('../host/tauri/ipc')
   const { connectTrustFrame } = await import('../host/shared/trust-frame')
@@ -66,13 +71,15 @@ async function selectHost(rpm: Rpm): Promise<{ host: HostBackend; trust: TrustBi
       reportState = (state) => reportToHost('boot', { state })
     }
     const { createTauriHost } = await import('../host/tauri/backend')
+    const { tauriPackPicker } = await import('../host/tauri/pack-source')
     const trustOrigin = tauriOrigin('trust')
     const frame = await connectTrustFrame(`${trustOrigin}/trust.html`, trustOrigin)
-    return { host: createTauriHost(tier), trust: frame.binding }
+    return { host: createTauriHost(tier), trust: frame, picker: tauriPackPicker() }
   }
   const { createWebHost } = await import('../host/web/backend')
+  const { webPackPicker } = await import('../host/web/pack-picker')
   const frame = await connectTrustFrame(__MR_TRUST_PAGE__, __MR_TRUST_ORIGIN__)
-  return { host: createWebHost(), trust: frame.binding }
+  return { host: createWebHost(), trust: frame, picker: webPackPicker() }
 }
 
 export async function boot(): Promise<KernelControl> {
@@ -91,7 +98,8 @@ export async function boot(): Promise<KernelControl> {
   }
   const kernel = (await import(/* @vite-ignore */ coreUrl('kernel'))) as Record<string, unknown>
 
-  const { host, trust } = await selectHost(rpm)
+  const { host, trust: frame, picker } = await selectHost(rpm)
+  const trust = frame.binding
   // 启动时先核验持久化与内嵌清单；无法核验不能带着空官方名单继续装载。
   await trust.signingList()
   const roots: RootModuleRef[] = rpm.rootPlugins
@@ -121,6 +129,8 @@ export async function boot(): Promise<KernelControl> {
   }
   await root.plugin(kernel as never, config as never)
   if (!control) throw new BootRefused('GUARD_INDETERMINATE', 'Kernel 未交出控制面')
+  // 控制面只交给内置外壳（L11），不进 ctx
+  shell.attach({ control, trust: frame, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker })
   setState('ready')
   return control
 }

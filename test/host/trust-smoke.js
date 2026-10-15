@@ -16,7 +16,7 @@ async (page) => {
       codes: ['GUARD_UNSIGNED_UNAPPROVED'],
       unit: { id, version: '1.0.0', name: id, kind: 'datapack', signed: false },
       request: { publisher: { name: 'Example', normalized: 'Example', ascii: true, listed: false } },
-      archiveHash: 'sha256:' + 'a'.repeat(64), fileTable: {}, publisherSkeleton: 'Exarnple'
+      capabilities: [], archiveHash: 'sha256:' + 'a'.repeat(64), fileTable: {}, publisherSkeleton: 'Exarnple'
     }).then(result => answers[id] = result, error => answers[id] = error.message);
     window.ready = true;
   </script>` }))

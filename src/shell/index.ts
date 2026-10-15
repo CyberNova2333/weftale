@@ -1,0 +1,362 @@
+// 内置外壳（设计文稿 §24 Platform 交付，附录 D Q40／Q41；agy 设计稿 01／02／04／05，Phase 0 已放行）。
+// 由 boot 挂载并交给它装卸载控制面（L11）；它不是根插件、不进 ctx，扩展单元拿不到它。
+// 外壳不判断运行环境：选包方式、宿主档位都由 boot 交入。
+import './shell.css'
+import { h, replace } from '../shared/dom'
+import { formatTime } from '../shared/format'
+import { GENERIC_MESSAGES, type PendingCode, type RejectCode } from '../shared/codes'
+import type { BuildChannel } from '../shared/rpm'
+import type { HostTier } from '../shared/host-types'
+import type { KernelControl } from '../core/kernel/index'
+import type { LoadOutcome, PackSourceRef } from '../core/kernel/loader'
+import type { TrustFrame } from '../host/shared/trust-frame'
+import { renderDock, renderSlot, type SlotModel } from './overlay'
+
+export interface PackChoice {
+  label: string
+  open(): Promise<PackSourceRef>
+}
+
+/** 由 boot 按运行环境提供的选包方式；外壳只调用。 */
+export interface PackPicker {
+  /** 弹出选择器；用户取消返回 null。须在点击事件里同步调用，以保留用户激活。 */
+  pick(form: 'directory' | 'zip'): Promise<{ label: string; ref: PackSourceRef } | null>
+  /** 宿主固定目录中的包（Tauri 的 packs/）；不支持时缺省。 */
+  list?(): Promise<PackChoice[]>
+}
+
+export interface ShellAttach {
+  control: KernelControl
+  trust: TrustFrame
+  build: { buildId: string; channel: BuildChannel }
+  tier: HostTier
+  picker: PackPicker
+}
+
+export interface Shell {
+  setBootState(state: string): void
+  attach(a: ShellAttach): void
+}
+
+type Theme = 'light' | 'dark'
+const THEME_KEY = 'mr.shell.theme'
+const SCALE_KEY = 'mr.shell.scale'
+const SCALES = [90, 100, 110, 125]
+const LOG_LIMIT = 300
+const TIER_LABEL: Readonly<Record<HostTier, string>> = { web: '网页', 'tauri-desktop': 'Tauri 桌面', 'tauri-mobile': 'Tauri 移动' }
+const KIND_LABEL: Readonly<Record<string, string>> = { datapack: '数据包', resourcepack: '资源包', plugin: '插件', mod: 'Mod' }
+
+const message = (code: string): string => GENERIC_MESSAGES[code as RejectCode | PendingCode] ?? '未知原因'
+const stored = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+const store = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // 存不了只影响下次启动的偏好
+  }
+}
+
+export function mountShell(host: HTMLElement): Shell {
+  let theme: Theme = stored(THEME_KEY) === 'dark' ? 'dark' : 'light'
+  let scale = Number(stored(SCALE_KEY)) || 100
+  if (!SCALES.includes(scale)) scale = 100
+  let bootState = 'verifying'
+  let attached: ShellAttach | undefined
+  let adjudicating = false
+  let importing = 0
+  let seq = 0
+  const tasks: SlotModel[] = []
+  const log: Array<{ at: number; text: string; error?: boolean }> = []
+  let seenObservations = 0
+  let expired = false
+
+  const addLog = (text: string, error = false) => {
+    log.push({ at: Date.now(), text, error })
+    if (log.length > LOG_LIMIT) log.splice(0, log.length - LOG_LIMIT)
+    renderTopbar()
+  }
+
+  // —— 骨架 ——
+  const topbar = h('div', { class: 'topbar', role: 'toolbar', 'aria-label': '外壳操作' })
+  const meta = h('dl', { class: 'meta-list' })
+  const left = h('aside', { class: 'pane-left' })
+  const phase = h('div', { class: 'phase', 'aria-live': 'polite' })
+  const slots = h('ul', { class: 'slots' })
+  const dock = h('div', { class: 'dock' })
+  const footer = h('div', { class: 'footer' })
+  const shell = h('div', { class: 'app-shell' },
+    topbar,
+    h('main', { class: 'main' }, h('div', { class: 'card' }, left, h('section', { class: 'pane-right' }, phase, slots, dock))),
+    footer)
+  const modalLayer = h('div', {})
+  const root = h('div', { id: 'mr-shell' }, shell, modalLayer)
+  host.prepend(root)
+
+  const applyTheme = () => {
+    document.documentElement.classList.toggle('theme-dark', theme === 'dark')
+    void attached?.trust.ui.setTheme(theme).catch(() => addLog('信任页未能切换主题', true))
+  }
+  const applyScale = () => {
+    shell.style.setProperty('zoom', String(scale / 100))
+  }
+  document.addEventListener('visibilitychange', () => root.classList.toggle('perf-frozen', document.hidden))
+
+  // —— 常规模态层（Layer 2） ——
+  const openModal = (title: string, body: Node, actions: (close: () => void) => Node[] = (close) => [h('button', { class: 'btn', type: 'button', onclick: close }, '关闭')]) => {
+    const opener = document.activeElement as HTMLElement | null
+    const close = () => {
+      mask.remove()
+      opener?.focus()
+    }
+    const foot = h('div', { class: 'modal-foot' }, ...actions(close))
+    const dialog = h('div', {
+      class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title,
+      onkeydown: (ev: Event) => {
+        if ((ev as KeyboardEvent).key === 'Escape') close()
+      },
+    }, h('div', { class: 'modal-head' }, h('h2', { class: 'modal-title' }, title)), h('div', { class: 'modal-body' }, body), foot)
+    const mask = h('div', { class: 'modal-mask', onclick: (ev: Event) => { if (ev.target === mask) close() } }, dialog)
+    modalLayer.appendChild(mask)
+    foot.querySelector('button')?.focus()
+    return close
+  }
+
+  const showLog = () => {
+    const a = attached
+    const items = log.slice().reverse().map((e) => h('li', {}, h('time', {}, formatTime(e.at) ?? ''), h('span', { class: e.error ? 'err' : '' }, e.text)))
+    openModal(`运行日志（最近 ${LOG_LIMIT} 条）`, h('div', {},
+      a && h('p', { class: 'note' }, `准入拒绝 ${a.control.report().length} 条 · 观测记录 ${a.control.observations().length} 条（观测只是留痕，不代表已阻止）`),
+      items.length ? h('ul', { class: 'log-list' }, ...items) : h('p', { class: 'note' }, '暂无日志')))
+  }
+
+  const startImport = (label: string, ref: PackSourceRef) => {
+    const a = attached
+    if (!a) return
+    const key = `import-${++seq}`
+    tasks.unshift({ key, name: label, state: 'verifying', meta: '扩展单元', detail: '正在解析清单并核验' })
+    importing++
+    addLog(`开始装载：${label}`)
+    render()
+    a.control.load(ref).then((outcomes) => finishImport(key, label, outcomes), () => finishImport(key, label, [{ status: 'rejected', code: 'GUARD_INDETERMINATE' }]))
+  }
+
+  const finishImport = (key: string, label: string, outcomes: LoadOutcome[]) => {
+    importing--
+    const at = tasks.findIndex((t) => t.key === key)
+    const units = attached?.control.units() ?? []
+    // 装载成功的单元出现在下方的已装载列表里；任务槽只留下被拒的结果
+    const results: SlotModel[] = []
+    outcomes.forEach((o, i) => {
+      if (o.status === 'loaded') {
+        const info = units.find((u) => u.id === o.id)
+        addLog(`已装载：${info?.name ?? o.id}（${KIND_LABEL[o.kind] ?? o.kind}）`)
+        return
+      }
+      addLog(`拒绝装载：${o.id ?? label}（${o.code}：${message(o.code)}）`, true)
+      results.push({ key: `${key}-${i}`, name: o.id ?? label, state: 'error-fatal', meta: '未装载', detail: `${o.code}：${message(o.code)}` })
+    })
+    if (at >= 0) tasks.splice(at, 1, ...results)
+    render()
+  }
+
+  const showImport = () => {
+    const a = attached
+    if (!a) return
+    const list = h('div', {})
+    const close = openModal('离线导入扩展单元', h('div', {},
+      h('p', { class: 'note' }, '选择一个包目录或 ZIP 文件。每个单元都会先经准入判定；需要你确认时会弹出独立的信任页。'),
+      list), (closeModal) => [
+      h('button', { class: 'btn', type: 'button', onclick: closeModal }, '取消'),
+      h('button', { class: 'btn', type: 'button', onclick: () => pick('zip', closeModal) }, '选择 ZIP 文件…'),
+      h('button', { class: 'btn primary', type: 'button', onclick: () => pick('directory', closeModal) }, '选择目录…'),
+    ])
+    function pick(form: 'directory' | 'zip', closeModal: () => void) {
+      a!.picker.pick(form).then((picked) => {
+        if (!picked) return
+        closeModal()
+        startImport(picked.label, picked.ref)
+      }, (e: unknown) => {
+        replace(list, h('p', { class: 'note' }, `无法打开选择器：${e instanceof Error ? e.message : '当前平台不支持'}`))
+      })
+    }
+    if (a.picker.list) {
+      replace(list, h('p', { class: 'note' }, '正在读取应用数据目录中的包…'))
+      a.picker.list().then((choices) => {
+        replace(list, choices.length === 0
+          ? h('p', { class: 'note' }, '应用数据目录的 packs/ 中没有包。')
+          : h('ul', { class: 'pack-list' }, ...choices.map((c) => h('li', {},
+            h('span', {}, c.label),
+            h('button', {
+              class: 'btn', type: 'button',
+              onclick: () => {
+                close()
+                c.open().then((ref) => startImport(c.label, ref), () => addLog(`无法打开：${c.label}`, true))
+              },
+            }, '装载')))))
+      }, () => replace(list, h('p', { class: 'note' }, '读取应用数据目录失败。')))
+    }
+  }
+
+  const showExpired = () => openModal('官方签名清单已过期', h('div', {},
+    h('p', {}, '当前未能取得更新的官方签名清单。框架继续沿用本地已核验的清单：清单内的发布者照常装载，清单外的发布者仍需你在信任页确认。'),
+    h('p', { class: 'note' }, '请检查网络连接后重启应用以重试更新。')))
+
+  // —— 渲染 ——
+  function renderTopbar() {
+    const a = attached
+    const capsule = (label: string, onclick: (() => void) | undefined, extra: Record<string, string | boolean | undefined> = {}, ...children: Node[]) =>
+      h('button', { class: `capsule ${extra.class ?? ''}`, type: 'button', disabled: !onclick, onclick, title: extra.title }, label, ...children)
+    replace(topbar,
+      capsule('日志', showLog, {}, h('span', { class: 'count' }, String(log.length))),
+      capsule('离线导入', a ? showImport : undefined),
+      capsule('信任管理', a ? () => { void a.trust.ui.manage().catch(() => addLog('信任页未能打开撤销入口', true)) } : undefined),
+      // 所属功能尚未交付的入口：置灰并标「暂未提供」（附录 D Q40）
+      capsule('音效（暂未提供）', undefined, { title: '音频随 Phase 2 提供' }),
+      capsule('线路（暂未提供）', undefined, { title: '下载线路随 Phase 5 提供' }),
+      expired && capsule('⚠ 签名清单已过期 · 沿用本地清单', showExpired, { class: 'warning' }),
+      h('span', { class: 'spacer' }),
+      capsule(`Aa ${scale}%`, () => {
+        scale = SCALES[(SCALES.indexOf(scale) + 1) % SCALES.length]!
+        store(SCALE_KEY, String(scale))
+        applyScale()
+        renderTopbar()
+      }, { title: '显示比例' }),
+      capsule(theme === 'dark' ? '深色' : '浅色', () => {
+        theme = theme === 'dark' ? 'light' : 'dark'
+        store(THEME_KEY, theme)
+        applyTheme()
+        renderTopbar()
+      }, { title: '切换浅色／深色' }))
+  }
+
+  function renderLeft() {
+    const a = attached
+    const units = a?.control.units() ?? []
+    const item = (k: string, v: string, optional = false) => [h('dt', { class: optional ? 'optional' : '' }, k), h('dd', { class: optional ? 'optional' : '' }, v)]
+    replace(meta,
+      ...item('运行环境', a ? TIER_LABEL[a.tier] : '检测中'),
+      ...item('构建渠道', a ? (a.build.channel === 'debug' ? '调试（debug）' : '发布（release）') : '—', true),
+      ...item('构建标识', a?.build.buildId ?? '—', true),
+      ...item('已装载扩展单元', a ? `${units.length} 个` : '—'),
+      ...item('官方签名清单', a ? (expired ? '已过期，沿用本地清单' : '有效') : '—', true),
+      ...item('信任存储', '独立源隔离（外壳不可读写）', true))
+    replace(left,
+      h('div', { class: 'brand' },
+        h('div', { class: 'brand-icon', 'aria-hidden': 'true' }, 'A'),
+        h('div', {}, h('div', { class: 'brand-title' }, 'ADV 框架'), h('div', { class: 'brand-sub' }, 'Phase 0 · 内核与契约'))),
+      h('button', { class: 'capsule meta-toggle', type: 'button', onclick: () => left.classList.toggle('open') },
+        `运行环境：${a ? TIER_LABEL[a.tier] : '检测中'} · 已装载 ${units.length} 项`),
+      meta)
+  }
+
+  function renderPhase() {
+    let title: string
+    let detail: string
+    let tone = ''
+    if (bootState.startsWith('refused:')) {
+      const code = bootState.slice('refused:'.length)
+      title = '已拒绝启动'
+      detail = `${code}：${message(code)}。为保护你的设备，未加载任何根插件。`
+      tone = 'danger'
+    } else if (bootState === 'verifying') {
+      title = '正在校验产物'
+      detail = '核对根插件名单与内核入口'
+    } else if (bootState === 'loading') {
+      title = '正在装载根插件'
+      detail = '根插件逐个经准入判定'
+    } else if (adjudicating) {
+      title = '正在等待独立信任页裁决…'
+      detail = '请在弹出的安全确认窗口中审阅扩展身份与权限'
+      tone = 'pending'
+    } else if (importing > 0) {
+      title = '正在装载扩展单元'
+      detail = `${importing} 项进行中`
+    } else {
+      title = '框架就绪'
+      detail = 'Phase 0 尚无剧本播放；可经「离线导入」装载扩展单元。'
+    }
+    phase.className = `phase ${tone}`
+    replace(phase, h('h1', { class: 'phase-title' }, title), h('p', { class: 'phase-detail' }, detail))
+  }
+
+  function renderSlots() {
+    const a = attached
+    const shown = tasks.map((t) => (adjudicating && t.state === 'verifying' ? { ...t, state: 'pending-adjudication' as const } : t))
+    const loaded = a?.control.units() ?? []
+    const unitSlots = loaded.map((u): SlotModel => ({
+      key: `unit-${u.id}`, name: `${u.name}（${u.id}@${u.version}）`, state: 'complete', meta: KIND_LABEL[u.kind] ?? u.kind,
+      detail: `已通过准入并装载${u.signed ? '' : ' · 未签名，名称未经核验'}`,
+    }))
+    const items = [
+      ...shown.map((s) => renderSlot(s)),
+      ...unitSlots.map((s) => renderSlot(s, {
+        extra: (slot) => h('button', {
+          class: 'slot-btn', type: 'button',
+          onclick: () => {
+            const id = slot.key.slice('unit-'.length)
+            void a!.control.unload(id).then(() => addLog(`已卸载：${id}`))
+          },
+        }, '卸载'),
+      })),
+    ]
+    if (items.length === 0) replace(slots, h('li', { class: 'slots-empty' }, a ? '尚未装载扩展单元。' : '启动中…'))
+    else replace(slots, ...items)
+    renderDock(dock, { slots: [] })
+  }
+
+  function renderFooter() {
+    const a = attached
+    replace(footer,
+      h('span', {}, '信任存储：独立源隔离 · 安全确认只在独立信任页内完成'),
+      h('span', {}, a ? `构建 ${a.build.channel} · ${a.build.buildId}` : ''))
+  }
+
+  function render() {
+    renderTopbar()
+    renderLeft()
+    renderPhase()
+    renderSlots()
+    renderFooter()
+  }
+
+  applyTheme()
+  applyScale()
+  render()
+
+  return {
+    setBootState(state) {
+      if (state === bootState) return
+      bootState = state
+      addLog(state.startsWith('refused:') ? `拒绝启动：${state.slice(8)}（${message(state.slice(8))}）` : `启动阶段：${state}`, state.startsWith('refused:'))
+      render()
+    },
+    attach(a) {
+      attached = a
+      applyTheme()
+      a.trust.ui.onActive((active) => {
+        adjudicating = active
+        root.inert = active
+        shell.classList.toggle('state-adjudicating', active)
+        render()
+      })
+      a.control.subscribe(() => {
+        // 装载结果由导入流程记日志；这里只补记观测（观测只是留痕，不代表已阻止）
+        const obs = a.control.observations()
+        for (const o of obs.slice(seenObservations)) addLog(o.kind === 'dynamic-code' ? `观测：动态代码被拦截（${o.name}）` : `观测：根之外出现子树（${o.name}）`, true)
+        seenObservations = obs.length
+        render()
+      })
+      a.trust.binding.signingList().then((v) => {
+        expired = v.expired
+        render()
+      }, () => addLog('读取官方签名清单失败', true))
+      render()
+    },
+  }
+}

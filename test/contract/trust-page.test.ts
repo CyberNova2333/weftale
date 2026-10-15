@@ -18,6 +18,7 @@ const request = (id: string): DecisionRequest => ({
   codes: ['GUARD_UNSIGNED_UNAPPROVED'],
   unit: { id, version: '1.0.0', name: id, kind: 'datapack', signed: false },
   request: { publisher: { name: 'Example', normalized: 'Example', ascii: true, listed: false } },
+  capabilities: [],
   archiveHash: `sha256:${'a'.repeat(64)}`,
   fileTable: {},
   publisherSkeleton: 'Exarnple',

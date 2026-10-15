@@ -24,6 +24,8 @@ export interface KernelControl {
   pending(): string[]
   report(): readonly ReportEntry[]
   observations(): readonly Observation[]
+  /** 装载状态变化通知（内置外壳刷新展示用）；返回取消订阅。 */
+  subscribe(listener: () => void): () => void
 }
 
 /** boot 交给 Kernel 的其余根插件（除 Kernel 自己）：入口字节与执行入口分开，先核验身份再执行。 */
@@ -123,5 +125,6 @@ export async function apply(ctx: Context, config: KernelConfig): Promise<void> {
     pending: () => l.pending(),
     report: () => l.report(),
     observations: () => l.observations(),
+    subscribe: (listener) => l.subscribe(listener),
   })
 }

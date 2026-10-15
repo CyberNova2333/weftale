@@ -48,6 +48,10 @@ describe('分层约束', () => {
     const bad = core.flatMap((f) => imports(f).filter((i) => i.spec === 'cordis' && !i.typeOnly).map(() => rel(f)))
     expect(bad).toEqual([])
   })
+  it('核心层不引用界面专用的 DOM 工具', () => {
+    const bad = core.flatMap((f) => imports(f).filter((i) => target(f, i.spec) === 'src/shared/dom').map((i) => `${rel(f)} → ${i.spec}`))
+    expect(bad).toEqual([])
+  })
   it('src/shared 不依赖 src/core', () => {
     const bad = shared.flatMap((f) => imports(f).filter((i) => target(f, i.spec).startsWith('src/core')).map((i) => `${rel(f)} → ${i.spec}`))
     expect(bad).toEqual([])

@@ -39,11 +39,23 @@ function closure(entry: string): { files: string[]; external: string[] } {
 describe('安全关键 UI 不经资源管线（SUI1–SUI3）', () => {
   const { files, external } = closure(resolve(ROOT, 'src/boot/trust.ts'))
 
-  it('信任页引入闭包不含内核、资源管线与外部包来源', () => {
-    const bad = files.filter((f) => f.startsWith('src/core/') || /pack-source/.test(f))
+  it('信任页引入闭包不含内核、资源管线、外部包来源与外壳', () => {
+    const bad = files.filter((f) => f.startsWith('src/core/') || f.startsWith('src/shell/') || /pack-(source|picker)/.test(f))
     expect(bad).toEqual([])
-    // 仓库外只允许固定版本的兼容验签实现与构建期内嵌常量（签名清单与根公钥）
-    expect(external).toEqual(['@noble/ed25519', 'virtual:mr-build'])
+    // 仓库外只允许固定版本的兼容验签实现与构建期内嵌常量；样式只允许信任页自带的内置样式表
+    expect(external).toEqual(['@noble/ed25519', 'src/trust/trust.css', 'virtual:mr-build'])
+  })
+
+  it('信任页样式表只引用登记过哈希的内置字体，不引用外部资源', () => {
+    const css = readFileSync(resolve(ROOT, 'src/trust/trust.css'), 'utf8')
+    const readme = readFileSync(resolve(ROOT, 'src/trust/fonts/README.md'), 'utf8')
+    const urls = [...css.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)].map((m) => m[1]!)
+    expect(urls.length).toBeGreaterThan(0)
+    for (const u of urls) {
+      expect(u, u).toMatch(/^\.\/fonts\/[A-Za-z-]+\.otf$/)
+      expect(readme, u).toContain(`\`${u.slice('./fonts/'.length)}\``)
+    }
+    expect(css).not.toMatch(/@import/)
   })
 
   it('信任页源码不引用 VPath 或包内路径', () => {
@@ -54,7 +66,10 @@ describe('安全关键 UI 不经资源管线（SUI1–SUI3）', () => {
   it('内置字体与 README 登记的 sha256 一致（Q28）', () => {
     const readme = readFileSync(resolve(ROOT, 'src/trust/fonts/README.md'), 'utf8')
     const rows = [...readme.matchAll(/^\| `([^`]+)` \|[^|]*\| `([0-9a-f]{64})` \|$/gm)]
-    expect(rows.map((r) => r[1])).toEqual(['SourceHanSansSC-Regular.otf', 'SourceHanSansSC-Bold.otf', 'LICENSE.OFL.txt'])
+    expect(rows.map((r) => r[1])).toEqual([
+      'SourceHanSansSC-Regular.otf', 'SourceHanSansSC-Bold.otf', 'LICENSE.OFL.txt',
+      'SourceCodePro-Regular.otf', 'SourceCodePro-Medium.otf', 'LICENSE.SourceCodePro.txt',
+    ])
     for (const [, name, hex] of rows) {
       const actual = createHash('sha256').update(readFileSync(resolve(ROOT, 'src/trust/fonts', name!))).digest('hex')
       expect(actual, name).toBe(hex)

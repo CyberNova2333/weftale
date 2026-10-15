@@ -92,6 +92,7 @@ export class Loader implements WriteAuthorizer {
   readonly #pending = new Set<string>()
   readonly #report: ReportEntry[] = []
   readonly #observations: Observation[] = []
+  readonly #listeners = new Set<() => void>()
 
   constructor(private readonly config: LoaderConfig) {
     // 观测：直接挂在根上、却既非根插件也非单元作用域的子树（ctx.plugin 绕过装载器的痕迹）
@@ -125,6 +126,23 @@ export class Loader implements WriteAuthorizer {
   /** 宿主侧观测（经 boot 交入，不经 ctx）。 */
   observe(kind: Observation['kind'], name: string): void {
     this.#observations.push({ kind, name, at: Date.now() })
+    this.#changed()
+  }
+
+  /** 内置外壳订阅装载状态变化（挂起、装卸载、拒绝、观测）；只交给控制面，不进 ctx（L11）。 */
+  subscribe(listener: () => void): () => void {
+    this.#listeners.add(listener)
+    return () => void this.#listeners.delete(listener)
+  }
+
+  #changed(): void {
+    for (const l of this.#listeners) {
+      try {
+        l()
+      } catch {
+        // 外壳的展示错误不影响装载
+      }
+    }
   }
 
   // —— 写边授权（插槽在每次登记时调用） ——
@@ -175,6 +193,7 @@ export class Loader implements WriteAuthorizer {
     this.#units.delete(id)
     for (const [f, r] of this.#byFiber) if (r === record) this.#byFiber.delete(f)
     if (record.disposeGuard) await record.disposeGuard()
+    this.#changed()
   }
 
   // —— 内部 ——
@@ -184,6 +203,7 @@ export class Loader implements WriteAuthorizer {
     // 同一稳定 ID 已装载或正在判定：版本求解失败（②）
     if (this.#units.has(m.id) || this.#pending.has(m.id)) return this.#reject(m.id, 'LOADER_VERSION_UNSATISFIED')
     this.#pending.add(m.id)
+    this.#changed()
     try {
       let verdict: Verdict
       try {
@@ -197,10 +217,15 @@ export class Loader implements WriteAuthorizer {
         let answer: 'approved' | 'declined'
         try {
           const sourceInfo = await unit.reader.sourceInfo?.()
+          const hostCaps = host.capabilities()
           answer = await this.config.trust.decide({
             codes: verdict.codes,
             unit: { id: m.id, version: m.version, name: m.name, kind: m.kind, signed: unit.signature.state === 'valid' },
             request: verdict.request,
+            capabilities: m.caps.map((c) => {
+              const d = hostCaps.find((h) => h.name === c.name)
+              return { name: c.name, optional: c.optional, available: d?.available === true, ...(d ? { sensitivity: d.sensitivity } : {}) }
+            }),
             archiveHash: unit.archiveHash,
             fileTable: unit.fileTable,
             ...(sourceInfo === undefined ? {} : { sourceInfo: copySourceInfo(sourceInfo) }),
@@ -222,6 +247,7 @@ export class Loader implements WriteAuthorizer {
       return await this.#mount(unit, verdict, host)
     } finally {
       this.#pending.delete(m.id)
+      this.#changed()
     }
   }
 
@@ -266,6 +292,7 @@ export class Loader implements WriteAuthorizer {
     }
     const loaded = (): LoadOutcome => {
       this.config.ctx.emit('kernel:on-unit-loaded', { ...record.info })
+      this.#changed()
       return { status: 'loaded', id: m.id, kind: m.kind, notices: verdict.notices }
     }
     if (m.kind === 'datapack' || m.kind === 'resourcepack') {
@@ -344,6 +371,7 @@ export class Loader implements WriteAuthorizer {
     const unitId = id ?? '(未识别)'
     this.#report.push({ unitId, code, at: Date.now() })
     this.config.ctx.emit('kernel:on-unit-rejected', { id: unitId, code })
+    this.#changed()
     return id === undefined ? { status: 'rejected', code } : { status: 'rejected', id, code }
   }
 

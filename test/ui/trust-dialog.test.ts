@@ -1,0 +1,166 @@
+// 信任页裁决对话框与撤销入口（设计文稿 §16.4–§16.12、TF5；agy 设计稿 03）：只在浏览器里跑。
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { decisionDialog, type VisibilityGuard } from '../../src/trust/ui/dialog'
+import { manageDialog } from '../../src/trust/ui/manage'
+import type { PendingDecision, TrustManager } from '../../src/trust/page'
+import type { DecisionRequest } from '../../src/shared/trust-types'
+import type { TaggedHash } from '../../src/shared/hash'
+
+afterEach(() => {
+  vi.useRealTimers()
+  document.body.replaceChildren()
+})
+
+const FP_NEW = `sha256:${'ab12'.repeat(16)}` as TaggedHash
+const FP_OLD = `sha256:${'cd34'.repeat(16)}` as TaggedHash
+
+const okGuard = (ok = true): VisibilityGuard => ({ ok: () => ok, reason: () => '自检未通过', subscribe: () => () => {} })
+
+function pending(over: Partial<DecisionRequest> = {}, previous?: PendingDecision['previousApproval']) {
+  const request: DecisionRequest = {
+    codes: ['GUARD_PUBLISHER_UNLISTED'],
+    unit: { id: 'demo.unit', version: '1.0.0', name: '演示单元', kind: 'plugin', signed: true },
+    request: { publisher: { name: 'Demo', normalized: 'Demo', ascii: true, fingerprint: FP_NEW, listed: false } },
+    capabilities: [],
+    archiveHash: `sha256:${'e'.repeat(64)}` as TaggedHash,
+    fileTable: {},
+    publisherSkeleton: 'Dernp',
+    ...over,
+  }
+  const p = { request, approve: vi.fn(async () => {}), decline: vi.fn(), ...(previous ? { previousApproval: previous } : {}) }
+  return p as typeof p & PendingDecision
+}
+
+function mount(p: PendingDecision, guard = okGuard()) {
+  const done = vi.fn()
+  const handle = decisionDialog(p, guard, done)
+  document.body.append(handle.element)
+  handle.focus()
+  const buttons = () => [...handle.element.querySelectorAll<HTMLButtonElement>('.sui-foot button')]
+  return { handle, done, reject: () => buttons()[0]!, approve: () => buttons()[1]! }
+}
+
+describe('首次信任（TOFU）', () => {
+  it('同意按钮锁定 1.5 秒；默认焦点在「拒绝」；Esc 等于拒绝', () => {
+    vi.useFakeTimers()
+    const p = pending()
+    const d = mount(p)
+    expect(document.activeElement).toBe(d.reject())
+    expect(d.approve().disabled).toBe(true)
+    vi.advanceTimersByTime(1600)
+    expect(d.approve().disabled).toBe(false)
+    d.handle.element.querySelector('.sui-frame')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(p.decline).toHaveBeenCalledTimes(1)
+    expect(p.approve).not.toHaveBeenCalled()
+  })
+  it('解锁后点击才会写入；完整 64 位指纹与首尾锚点', async () => {
+    vi.useFakeTimers()
+    const p = pending()
+    const d = mount(p)
+    d.approve().click()
+    expect(p.approve).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1600)
+    d.approve().click()
+    expect(p.approve).toHaveBeenCalledTimes(1)
+    const grid = d.handle.element.querySelector('.fp-grid')!
+    expect([...grid.querySelectorAll('.fp-q')].map((q) => q.textContent).join('')).toBe('AB12'.repeat(16))
+    expect(grid.querySelectorAll('.fp-anchor').length).toBe(2)
+  })
+  it('可见性自检不通过时同意按钮一直锁定，并说明原因', () => {
+    vi.useFakeTimers()
+    const p = pending()
+    const d = mount(p, okGuard(false))
+    vi.advanceTimersByTime(5000)
+    expect(d.approve().disabled).toBe(true)
+    expect(d.handle.element.textContent).toContain('自检未通过')
+  })
+  it('能力分级：T2 置顶并标出需要同意，宿主不提供的可选能力标为降级', () => {
+    const p = pending({
+      codes: ['GUARD_PUBLISHER_UNLISTED', 'GUARD_CONSENT_REQUIRED'],
+      capabilities: [
+        { name: 'caps:base', optional: false, sensitivity: 'T1', available: true },
+        { name: 'caps:optional-x', optional: true, available: false },
+        { name: 'caps:fs-read', optional: false, sensitivity: 'T2', available: true },
+      ],
+      request: { publisher: { name: 'Demo', normalized: 'Demo', ascii: true, fingerprint: FP_NEW, listed: false }, consent: { caps: ['caps:fs-read'], trustedTargets: ['sample:resolve-value'] } },
+    })
+    const d = mount(p)
+    const items = [...d.handle.element.querySelectorAll('.cap-list li')].map((li) => li.textContent)
+    expect(items[0]).toContain('caps:fs-read')
+    expect(items[0]).toContain('需要你同意')
+    expect(items[2]).toContain('当前平台不提供，已降级')
+    expect(d.handle.element.querySelector('.target-list')!.textContent).toContain('sample:resolve-value')
+  })
+  it('非 ASCII 发布者名同时显示码位', () => {
+    const d = mount(pending({ request: { publisher: { name: '魔法工坊', normalized: '魔法工坊', ascii: false, fingerprint: FP_NEW, listed: false } } }))
+    expect(d.handle.element.textContent).toContain('\\u9B54\\u6CD5\\u5DE5\\u574A')
+  })
+})
+
+describe('同名异钥', () => {
+  it('并列显示新旧指纹；覆盖须再确认一次', () => {
+    vi.useFakeTimers()
+    const p = pending({
+      codes: ['GUARD_PUBLISHER_KEY_CONFLICT'],
+      request: { publisher: { name: 'Demo', normalized: 'Demo', ascii: true, fingerprint: FP_NEW, listed: true }, conflict: { fingerprint: FP_OLD, recordedAt: 1, listed: false } },
+    })
+    const d = mount(p)
+    const grids = d.handle.element.querySelectorAll('.cmp-col .fp-grid')
+    expect(grids.length).toBe(2)
+    expect(d.handle.element.textContent).toContain('旧记录可能是此前的仿冒抢占')
+    vi.advanceTimersByTime(1600)
+    d.approve().click()
+    expect(p.approve).not.toHaveBeenCalled()
+    expect(d.reject().textContent).toBe('返回')
+    vi.advanceTimersByTime(1600)
+    d.approve().click()
+    expect(p.approve).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('未签名单元重新批准', () => {
+  it('锁定 2 秒；列出新旧归档哈希与逐文件变化，可执行文件置顶；写入方查不到写「未知」', () => {
+    vi.useFakeTimers()
+    const h = (c: string) => `sha256:${c.repeat(64)}` as TaggedHash
+    const p = pending({
+      codes: ['GUARD_UNSIGNED_UNAPPROVED'],
+      unit: { id: 'demo.text', version: '1.0.1', name: '文本包', kind: 'datapack', signed: false },
+      request: { publisher: { name: 'Demo', normalized: 'Demo', ascii: true, listed: false }, approval: { previousArchiveHash: h('1'), archiveHash: h('2') } },
+      archiveHash: h('2'),
+      fileTable: { 'data/a.json': { sha256: h('3'), size: 2000 }, 'code/hook.js': { sha256: h('4'), size: 100 } },
+    }, { archiveHash: h('1'), approvedAt: 0, files: { 'data/a.json': { sha256: h('5'), size: 800 } } })
+    const d = mount(p)
+    vi.advanceTimersByTime(1600)
+    expect(d.approve().disabled).toBe(true)
+    vi.advanceTimersByTime(500)
+    expect(d.approve().disabled).toBe(false)
+    const rows = [...d.handle.element.querySelectorAll('.diff-list li')]
+    expect(rows[0]!.classList.contains('exec')).toBe(true)
+    expect(rows[0]!.textContent).toContain('code/hook.js')
+    expect(rows[1]!.textContent).toContain('+1 KB')
+    expect(d.handle.element.textContent).toContain('检出可执行文件变更（1 个）')
+    expect(d.handle.element.textContent).toContain('写入方：未知')
+    expect(d.handle.element.textContent).toContain('1'.repeat(64))
+    expect(d.handle.element.textContent).toContain('未签名，名称未经核验')
+  })
+})
+
+describe('撤销入口（TF5）', () => {
+  it('清除记录须二次确认，确认文案写明已装载单元继续运行', async () => {
+    const revoke = vi.fn(async () => {})
+    const manager: TrustManager = {
+      publishers: async () => [{ name: 'Demo', skeleton: 'Dernp', fingerprint: FP_NEW, recordedAt: 0 }],
+      revoke,
+    }
+    const done = vi.fn()
+    const handle = manageDialog(manager, okGuard(), done)
+    document.body.append(handle.element)
+    await vi.waitFor(() => expect(handle.element.querySelector('.pub-list')).not.toBeNull())
+    const button = (text: string) => [...handle.element.querySelectorAll('button')].find((b) => b.textContent === text)!
+    button('清除信任记录').click()
+    expect(handle.element.textContent).toContain('已装载的单元继续运行')
+    expect(revoke).not.toHaveBeenCalled()
+    button('确认清除记录').click()
+    await vi.waitFor(() => expect(revoke).toHaveBeenCalledWith('Demo'))
+  })
+})

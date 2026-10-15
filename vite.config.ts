@@ -48,7 +48,8 @@ export default defineConfig(({ mode }) => {
           extends: true,
           test: {
             name: 'web',
-            include: ['test/contract/**/*.test.ts'],
+            // 界面测试需要真实 DOM，只在浏览器里跑
+            include: ['test/contract/**/*.test.ts', 'test/ui/**/*.test.ts'],
             browser: {
               enabled: true,
               headless: true,

@@ -1,0 +1,84 @@
+// 信任页界面调度（设计文稿 §16.8、§16.10；附录 D Q32、Q41；agy 设计稿 03、05）。
+// 裁决请求逐个显示（先到先显示）；撤销入口与裁决互斥排队；主题只认 light／dark 枚举值。
+import type { PendingDecision, TrustManager, TrustTheme } from '../page'
+import { decisionDialog, type DialogHandle, type VisibilityGuard } from './dialog'
+import { manageDialog } from './manage'
+
+type Job =
+  | { kind: 'decision'; pending: PendingDecision }
+  | { kind: 'manage'; manager: TrustManager; closed: () => void }
+
+const MIN_WIDTH = 300
+const MIN_HEIGHT = 200
+const FONTS = ['400 16px "MR SUI Sans"', '700 16px "MR SUI Sans"', '400 12px "MR SUI Mono"', '500 12px "MR SUI Mono"']
+
+export interface TrustUi {
+  decision(pending: PendingDecision): void
+  manage(manager: TrustManager): Promise<void>
+  theme(theme: TrustTheme): void
+}
+
+export function startTrustUi(root: HTMLElement): TrustUi {
+  const queue: Job[] = []
+  let current: { job: Job; handle: DialogHandle } | undefined
+
+  // —— 自检：可见区域、页面可见性、内置字体 ——
+  let fontsReady = false
+  let fontsFailed = false
+  const listeners = new Set<() => void>()
+  const notify = () => { for (const l of listeners) l() }
+  const visible = () => window.innerWidth >= MIN_WIDTH && window.innerHeight >= MIN_HEIGHT && document.visibilityState === 'visible'
+  const guard: VisibilityGuard = {
+    ok: () => fontsReady && visible(),
+    reason: () => fontsFailed ? '内置字体加载失败，已锁定写操作（安全关键界面不得使用其他字体）。'
+      : !fontsReady ? '正在加载内置字体，写操作暂时锁定。'
+        : '信任页可见区域不足或当前不可见，已锁定写操作。',
+    subscribe(l) {
+      listeners.add(l)
+      return () => void listeners.delete(l)
+    },
+  }
+  window.addEventListener('resize', notify)
+  document.addEventListener('visibilitychange', notify)
+  Promise.all(FONTS.map((f) => document.fonts.load(f)))
+    .then(() => {
+      fontsReady = FONTS.every((f) => document.fonts.check(f))
+      fontsFailed = !fontsReady
+    }, () => { fontsFailed = true })
+    .finally(notify)
+
+  const show = () => {
+    if (current || queue.length === 0) return
+    const job = queue.shift()!
+    const finish = () => {
+      if (!current || current.job !== job) return
+      current.handle.dispose()
+      current.handle.element.remove()
+      current = undefined
+      if (job.kind === 'manage') job.closed()
+      document.documentElement.dataset.mrTrustPending = String(queue.length)
+      show()
+    }
+    const handle = job.kind === 'decision' ? decisionDialog(job.pending, guard, finish) : manageDialog(job.manager, guard, finish)
+    current = { job, handle }
+    root.appendChild(handle.element)
+    handle.focus()
+  }
+
+  return {
+    decision(pending) {
+      queue.push({ kind: 'decision', pending })
+      document.documentElement.dataset.mrTrustPending = String(queue.length + (current ? 1 : 0))
+      show()
+    },
+    manage(manager) {
+      return new Promise<void>((resolve) => {
+        queue.push({ kind: 'manage', manager, closed: resolve })
+        show()
+      })
+    },
+    theme(theme) {
+      document.documentElement.classList.toggle('theme-dark', theme === 'dark')
+    },
+  }
+}
