@@ -11,7 +11,9 @@ import { contractCompatible, majorCompatible, parseContract, parseIrRange } from
 import type { BuildChannel, Rpm, RpmSlot } from '../../../shared/rpm'
 import { checkPublisherName, relateNames } from '../../../shared/names'
 import type { UnitManifest } from '../manifest'
-import type { PendingCode, RejectCode } from './codes'
+import type { PendingCode, RejectCode } from '../../../shared/codes'
+import type { CapDescriptor, ContentFacts, Notice, PendingRequest, SignatureFacts, SigningListView, TrustSnapshot } from '../../../shared/guard-types'
+export type { CapDescriptor, ContentFacts, Notice, PendingRequest, SignatureFacts, SigningListView, TrustSnapshot, OfficialPublisher, PublisherRecord, Sensitivity } from '../../../shared/guard-types'
 
 /** 当前框架的剧本 IR 主版本（§12，IR4）。 */
 export const IR_CURRENT = 1
@@ -29,56 +31,6 @@ export const ISOLATED_SLOTS: readonly string[] = ['translate:codec@1']
 
 /** 构成「解码路径」的落点（§19.8 S2，doc-v1.1.0：机制插槽已改名 asset:resolve-decoding）。 */
 export const DECODE_PATH_TARGETS: readonly string[] = ['asset:decoder@1', 'asset:variant-producer@1', 'asset:resolve-decoding']
-
-export type Sensitivity = 'T1' | 'T2' | 'T3'
-
-/** 宿主上报的能力（TBD 10：维度一敏感度档 + 维度二宿主是否提供）。 */
-export interface CapDescriptor {
-  name: string
-  sensitivity: Sensitivity
-  available: boolean
-}
-
-export interface SignatureFacts {
-  state: 'valid' | 'invalid' | 'unsigned'
-  fingerprint?: TaggedHash
-}
-
-export interface ContentFacts {
-  hasCode: boolean
-  hasData: boolean
-  hasAssets: boolean
-  totalBytes: number
-  fileCount: number
-  largestFile: number
-}
-
-export interface OfficialPublisher {
-  name: string
-  fingerprint: TaggedHash
-}
-
-export interface SigningListView {
-  publishers: readonly OfficialPublisher[]
-  revoked: readonly TaggedHash[]
-  expired: boolean
-}
-
-export interface PublisherRecord {
-  name: string
-  fingerprint: TaggedHash
-  recordedAt: number
-}
-
-/** 与待判单元相关的信任快照（TBD 16、G3）：拿不到整库。 */
-export interface TrustSnapshot {
-  /** 名字相同或同形（skeleton 相同）的已记录发布者。 */
-  publishers: readonly PublisherRecord[]
-  /** 该稳定 ID 的未签名批准记录（TS5）。 */
-  approval?: { archiveHash: TaggedHash; approvedAt: number }
-  /** 该稳定 ID 的按单元同意记录（TS5，doc-v1.3.0）。 */
-  consent?: { archiveHash: TaggedHash; caps: readonly string[]; trustedTargets: readonly string[]; at: number }
-}
 
 export interface RuntimeState {
   hostCaps: readonly CapDescriptor[]
@@ -113,21 +65,6 @@ export interface RootInput {
 }
 
 export type GuardInput = UnitInput | RootInput
-
-export type Notice =
-  | { kind: 'cap-degraded'; cap: string }
-  | { kind: 'signing-list-expired' }
-  | { kind: 'unsigned-name-unverified' }
-
-export interface PendingRequest {
-  publisher: { name: string; normalized: string; ascii: boolean; fingerprint?: TaggedHash; listed: boolean }
-  /** 同名异钥时的既有记录（含是否来自官方清单）。 */
-  conflict?: { fingerprint: TaggedHash; recordedAt?: number; listed: boolean }
-  /** 需要同意的 T2 能力与 trusted 写入目标。 */
-  consent?: { caps: string[]; trustedTargets: string[] }
-  /** 未签名单元的批准：旧批准的归档 hash（无则为首次）。 */
-  approval?: { previousArchiveHash?: TaggedHash; archiveHash: TaggedHash }
-}
 
 export type Verdict =
   | { decision: 'allow'; classification?: UnitManifest['kind']; grantedCaps: string[]; notices: Notice[] }

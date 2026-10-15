@@ -4,7 +4,7 @@
 
 import type { TaggedHash } from '../shared/hash'
 import type { DecisionRequest, FileFact, TrustQuery } from '../shared/trust-types'
-import type { TrustSnapshot } from '../core/kernel/guard/judge'
+import type { TrustSnapshot } from '../shared/guard-types'
 
 export interface PublisherEntry {
   /** 规范化后的发布者名（TBD 19）。 */

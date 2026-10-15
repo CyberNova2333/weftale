@@ -1,7 +1,7 @@
 // 宿主后端 host:backend@1 的条目形状（设计文稿 §22.3 R2／R4、TBD 10）。
 // 宿主差异只存在于 src/host/<web|tauri>/ 的实现里；核心层只认这份接口，不判断运行环境。
 
-import type { CapDescriptor } from '../core/kernel/guard/judge'
+import type { CapDescriptor } from './guard-types'
 
 /** TBD 10 维度二：宿主能力档。 */
 export type HostTier = 'web' | 'tauri-desktop' | 'tauri-mobile'

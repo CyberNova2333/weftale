@@ -3,14 +3,22 @@
     "target": "ES2023",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "lib": ["ES2023"],
+    "lib": [
+      "ES2023"
+    ],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": ["node"]
+    "types": [
+      "node"
+    ]
   },
-  "include": ["build/**/*.ts", "vite.config.ts"]
+  "include": [
+    "build/**/*.ts",
+    "vite.config.ts",
+    "test/unit/**/*.ts"
+  ]
 }

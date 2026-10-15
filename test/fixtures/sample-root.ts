@@ -2,7 +2,7 @@
 // 以夹具中带机制插槽的样例根插件演示）。不进产物、不进 RPM 生成。
 import type { Context } from 'cordis'
 import { defineContract } from '../../src/shared/contract-decl'
-import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../src/core/kernel/slots'
+import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../src/shared/slots'
 
 export const contract = defineContract({
   id: 'sample',

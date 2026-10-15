@@ -1,6 +1,7 @@
 // Kernel 在真实 Cordis 上的集成用例：对应设计文稿 §24 Phase 0 出口条件（doc-v1.5.0）。两端各跑一遍。
 import { afterEach, describe, expect, it } from 'vitest'
-import { startKernel, type Harness } from '../helpers/kernel-harness'
+import { sampleRoot, startKernel, type Harness } from '../helpers/kernel-harness'
+import { StartupRejected, type RootModuleRef } from '../../src/core/kernel/index'
 import { baseManifest, makeUnit, newKeyPair, type FileMap } from '../helpers/packs'
 import type { SampleEngine } from '../fixtures/sample-root'
 import type { LoadOutcome } from '../../src/core/kernel/loader'
@@ -193,5 +194,25 @@ describe('分发包', () => {
     for (const [p, d] of Object.entries(a)) files[`u/a/${p}`] = d
     for (const [p, d] of Object.entries(b)) files[`u/b/${p}`] = d
     expect(status(await h.control.load(builtin(files)))).toEqual(['loaded:datapack', 'loaded:resourcepack'])
+  })
+})
+
+describe('启动期：装载根结构（§15.2、§15.8「某 rootPlugin 哈希不符 → 拒绝启动」）', () => {
+  const failsWith = async (roots: RootModuleRef[]) => {
+    try {
+      await startKernel({ roots })
+      return 'started'
+    } catch (e) {
+      return e instanceof StartupRejected ? `${e.code}:${e.rootId}` : String(e)
+    }
+  }
+  it('入口字节被改动 → 拒绝启动', async () => {
+    expect(await failsWith([sampleRoot(new TextEncoder().encode('tampered'))])).toBe('GUARD_ROOT_ENTRY_MISMATCH:sample')
+  })
+  it('多出 RPM 未登记的根插件 → 拒绝启动', async () => {
+    expect(await failsWith([sampleRoot(), { ...sampleRoot(), id: 'extra' }])).toBe('GUARD_ROOT_ENTRY_MISMATCH:extra')
+  })
+  it('缺少 RPM 登记的根插件 → 拒绝启动', async () => {
+    expect(await failsWith([])).toBe('GUARD_INDETERMINATE:sample')
   })
 })

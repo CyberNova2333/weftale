@@ -6,10 +6,12 @@ import type { HostBackend } from '../../shared/host-types'
 import type { TrustBinding } from '../../shared/trust-types'
 import contract from './contract'
 import './events'
-import type { SigningListView } from './guard/judge'
+import { judge, type SigningListView } from './guard/judge'
+import type { RejectCode } from '../../shared/codes'
+import { sha256 } from '../../shared/hash'
 import { Loader, type LoadOutcome, type Observation, type PackSourceRef, type ReportEntry, type UnitInfo } from './loader'
 import { builtinForm, directoryForm, zipForm, type PackReaderEntry } from './packs/reader'
-import { ImplSlot, type CallerCtx, type WriteRequest } from './slots'
+import { ImplSlot, type CallerCtx, type WriteRequest } from '../../shared/slots'
 
 export { contract }
 
@@ -23,14 +25,31 @@ export interface KernelControl {
   observations(): readonly Observation[]
 }
 
+/** boot 交给 Kernel 的其余根插件（除 Kernel 自己）：入口字节与执行入口分开，先核验身份再执行。 */
+export interface RootModuleRef {
+  id: string
+  contract: string
+  bytes(): Promise<Uint8Array>
+  load(): Promise<Record<string, unknown>>
+  config?: unknown
+}
+
 export interface KernelConfig {
   rpm: Rpm
   channel: BuildChannel
   host: HostBackend
   trust: TrustBinding
   signingList: () => SigningListView
-  rootFibers: () => ReadonlySet<Fiber>
+  roots: readonly RootModuleRef[]
   onControl(control: KernelControl): void
+}
+
+/** 启动期拒绝（拒绝启动）。 */
+export class StartupRejected extends Error {
+  constructor(readonly code: RejectCode, readonly rootId: string) {
+    super(`拒绝启动：${code}（${rootId}）`)
+    this.name = 'StartupRejected'
+  }
 }
 
 /** kernel:loader 服务：只读查询与写边授权，没有任何「接收代码并挂载」的接口（L11）。 */
@@ -53,14 +72,15 @@ const implSlot = (name: string) => {
 
 export const name = 'kernel'
 
-export function apply(ctx: Context, config: KernelConfig): void {
+export async function apply(ctx: Context, config: KernelConfig): Promise<void> {
   let loader: Loader | undefined
+  const rootFibers = new Set<Fiber>([ctx.fiber])
   const readers = new ImplSlot<PackReaderEntry>(implSlot('kernel:pack-reader@1'), () => loader)
   for (const form of [zipForm, directoryForm, builtinForm]) readers.registerBuiltin(form.form, form)
 
   loader = new Loader({
     ctx, rpm: config.rpm, channel: config.channel, host: config.host, trust: config.trust,
-    signingList: config.signingList, readers: () => readers, rootFibers: config.rootFibers,
+    signingList: config.signingList, readers: () => readers, rootFibers: () => rootFibers,
   })
   const l = loader
 
@@ -73,6 +93,21 @@ export function apply(ctx: Context, config: KernelConfig): void {
   ctx.provide('kernel:loader', service)
   const report: GuardReportService = { entries: () => l.report() }
   ctx.isolate('guard:report').provide('guard:report', report)
+
+  // 启动 = 装载根结构（一次），与装载单元走同一个 judge（§15.2）；任一不符即拒绝启动
+  const expected = config.rpm.rootPlugins.filter((p) => p.id !== 'kernel')
+  const given = new Map(config.roots.map((r) => [r.id, r]))
+  for (const r of config.roots) if (!expected.some((p) => p.id === r.id)) throw new StartupRejected('GUARD_ROOT_ENTRY_MISMATCH', r.id)
+  for (const p of expected) {
+    const ref = given.get(p.id)
+    if (!ref) throw new StartupRejected('GUARD_INDETERMINATE', p.id)
+    const verdict = judge({ target: 'root', rpm: config.rpm, id: ref.id, contract: ref.contract, actualEntryHash: await sha256(await ref.bytes()) })
+    if (verdict.decision !== 'allow') throw new StartupRejected(verdict.decision === 'reject' ? verdict.code : 'GUARD_INDETERMINATE', p.id)
+    const mod = await ref.load()
+    const fiber = ctx.root.plugin(mod as never, ref.config as never)
+    rootFibers.add(fiber)
+    await fiber
+  }
 
   config.onControl({
     load: (ref) => l.load(ref),

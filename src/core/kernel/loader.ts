@@ -15,11 +15,11 @@ import type { TrustBinding } from '../../shared/trust-types'
 import { checkPublisherName } from '../../shared/names'
 import type { TaggedHash } from '../../shared/hash'
 import { judge, type Notice, type SigningListView, type TrustSnapshot, type Verdict } from './guard/judge'
-import type { PendingCode, RejectCode } from './guard/codes'
+import type { PendingCode, RejectCode } from '../../shared/codes'
 import { inspect, type InspectedUnit, type InspectResult } from './inspect'
 import type { UnitManifest } from './manifest'
 import type { PackReaderEntry } from './packs/reader'
-import { SlotError, type CallerCtx, type ImplSlot, type MechanismSlot, type WriteAuthorizer, type WriteRequest } from './slots'
+import { SlotError, type CallerCtx, type ImplSlot, type MechanismSlot, type WriteAuthorizer, type WriteRequest } from '../../shared/slots'
 
 const ACTIVE = 2
 const FAILED = 3

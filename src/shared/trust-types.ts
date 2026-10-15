@@ -4,8 +4,8 @@
 // 信任页自身渲染的界面里点击触发（TBD 16），这里只有「请求裁决」，没有任何写接口。
 
 import type { TaggedHash } from './hash'
-import type { PendingCode } from '../core/kernel/guard/codes'
-import type { PendingRequest, TrustSnapshot } from '../core/kernel/guard/judge'
+import type { PendingCode } from './codes'
+import type { PendingRequest, TrustSnapshot } from './guard-types'
 
 export interface TrustQuery {
   publisher: { normalized: string; skeleton: string }

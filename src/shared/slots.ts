@@ -5,7 +5,7 @@
 // 一切写边先交装载器授权（与清单声明比对，未声明即报错），并挂在调用方的 effect 上：
 // 单元卸载时登记自动撤销，「卸载即还原」由此成立。
 
-import type { ImplSlotDecl, MechanismSlotDecl } from '../../shared/contract-decl'
+import type { ImplSlotDecl, MechanismSlotDecl } from './contract-decl'
 
 const TRACKER = Symbol.for('cordis.tracker')
 const ORIGINAL = Symbol.for('cordis.original')
