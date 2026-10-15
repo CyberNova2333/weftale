@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "test": "vitest run",
     "test:node": "vitest run --project node",
     "test:web": "vitest run --project web"
@@ -13,6 +13,7 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.12.3",
+    "@types/node": "24.19.2",
     "@vitest/browser-playwright": "5.0.4",
     "typescript": "7.0.2",
     "vite": "8.3.4",

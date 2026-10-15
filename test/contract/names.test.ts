@@ -27,6 +27,11 @@ describe('规范化与禁用字符（K1、NM3）', () => {
     for (const raw of ['Alice​', 'Al‍ice', '﻿Alice', 'Alice‮', 'Al⁦ice', 'Ali\u0007ce', ' Alice', 'Alice '])
       expect(code(raw)).toBe('GUARD_NAME_FORBIDDEN_CHAR')
   })
+  it('拒绝未分配码位（Cn）与私用区字符（Co）', () => {
+    expect(code('魔法͸')).toBe('GUARD_NAME_FORBIDDEN_CHAR')
+    expect(code('魔法')).toBe('GUARD_NAME_FORBIDDEN_CHAR')
+    expect(code('魔法\u{f0000}')).toBe('GUARD_NAME_FORBIDDEN_CHAR')
+  })
 })
 
 describe('字符集（NM1）', () => {

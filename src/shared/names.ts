@@ -1,7 +1,7 @@
 // 发布者名的规范化、字符集与同形检测（设计文稿 §16.7、NM1–NM3、TBD 19）。
 // 规范化与比对只用框架内置实现，不接受来自单元的任何数据作为规范化输入（NM2）。
 //
-// - 规范化：Unicode NFC；随后拒绝一切 Cc／Cf 类字符（含 Bidi 控制符与零宽字符）及首尾空白。
+// - 规范化：Unicode NFC；随后拒绝一切 Cc／Cf／Cn／Co 类字符（含 Bidi 控制符、零宽字符、未分配码位与私用区字符）及首尾空白。
 // - 字符集：ASCII 名须匹配 [A-Za-z0-9][A-Za-z0-9 ._-]{0,63}；非 ASCII 名中的 ASCII 字符只能是字母（按拉丁脚本参与脚本判定）、数字与分隔符。
 // - 混合脚本：按 UTS #39 的增强脚本集判定单一脚本（汉字＋平假名＋片假名算日文，汉字＋谚文算韩文，汉字＋注音算中文）。
 // - 同形：UTS #39 skeleton（NFD → confusables 映射 → NFD）。
@@ -14,7 +14,7 @@ export type NameCheck =
   | { ok: true; normalized: string; skeleton: string; ascii: boolean }
   | { ok: false; code: NameRejectCode }
 
-const FORBIDDEN = /[\p{Cc}\p{Cf}]/u
+const FORBIDDEN = /[\p{Cc}\p{Cf}\p{Cn}\p{Co}]/u
 const ASCII_ONLY = /^[\x00-\x7f]*$/
 const ASCII_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/
 const ASCII_IN_NON_ASCII = /^[A-Za-z0-9 ._-]$/
