@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "tauri": "tauri",
     "dev": "node build/dev.mjs",
     "build:debug": "vite build --mode debug --configLoader bundle",
     "build:release": "vite build --mode release --configLoader bundle",

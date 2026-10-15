@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "主窗口不授予 Tauri 核心插件权限。框架路由只经原生来源与随机口令双校验的宿主桥调用，不在 Tauri 默认 IPC 中注册。",
+  "windows": ["main"],
+  "permissions": []
+}

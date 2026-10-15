@@ -1,0 +1,302 @@
+//! Tauri 宿主（设计文稿 §15.7、§16.10、§22、TBD 1／3／16，doc-v1.5.1）。
+//!
+//! - **信任锚**：编译期常量记下前端 rpm.json 与 boot 模块的 SHA-256；启动时先自检内嵌资源，
+//!   boot 握手上报 buildId／manifestHash，不符则关闭全部路由（A2）。
+//! - **路由白名单**：前端只能调用 `routes.rs` 静态表里的路由；每条路由限定调用方（外壳源／信任页源）
+//!   与渠道（release／debug）。口令每次启动随机生成，经初始化脚本只交给对应源。
+//!   原生传输层单独提供真实来源，路由层同时核验来源、口令与握手（doc-v1.7.0）。
+//! - **调试接口**：调试路由与开发者工具只在 `debug-channel` 特性下编译进来，release 里根本不存在。
+//! - **信任页**：自定义协议 `trust` 提供独立源；信任存储由本侧持有，只有信任页源的路由可读写（TS1–TS3）。
+//! - **包内代码**：经自定义协议 `mrmod` 执行（§8.9 代价 2）。
+//! - 能力配置不授予任何 Tauri 核心插件权限。
+
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(feature = "debug-channel")]
+mod debug;
+mod routes;
+mod transport;
+mod trust_store;
+
+use sha2::{Digest, Sha256};
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use tauri::{http, Manager};
+
+pub mod consts {
+    include!(concat!(env!("OUT_DIR"), "/build_consts.rs"));
+}
+
+/// 调用方口令所在的请求头。
+pub const TOKEN_HEADER: &str = "mr-caller-token";
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Handshake {
+    Pending,
+    Ok,
+    Failed,
+}
+
+pub struct HostState {
+    pub shell_token: String,
+    pub trust_token: String,
+    pub self_check_ok: bool,
+    pub handshake: Mutex<Handshake>,
+    pub trust_file: Option<PathBuf>,
+    pub trust_write: Mutex<()>,
+    pub modules: Mutex<HashMap<String, Vec<u8>>>,
+}
+
+pub fn sha256_tagged(bytes: &[u8]) -> String {
+    format!(
+        "sha256:{}",
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    )
+}
+
+fn random_token() -> String {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).expect("取不到系统随机数");
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// 自定义协议在各平台上的源：Windows 与 Android 为 http://<scheme>.localhost，其余为 <scheme>://localhost。
+pub fn origin(scheme: &str) -> String {
+    if cfg!(any(windows, target_os = "android")) {
+        format!("http://{scheme}.localhost")
+    } else {
+        format!("{scheme}://localhost")
+    }
+}
+
+/// 只在指定源（可选：只在顶层文档）留下口令的初始化脚本。立即执行，口令只出现在函数体里。
+fn token_script(origin: &str, token: &str, top_only: bool) -> String {
+    let o = serde_json::to_string(origin).unwrap();
+    let top = if top_only {
+        "if(window.top!==window)return;"
+    } else {
+        ""
+    };
+    format!("(function(){{{top}if(location.origin!=={o})return;Object.defineProperty(window,'__MR_CALLER_TOKEN__',{{value:'{token}'}});}})();")
+}
+
+fn bridge_script() -> String {
+    #[cfg(target_os = "android")]
+    let script = include_str!("android-bridge.js");
+    #[cfg(not(target_os = "android"))]
+    let script = include_str!("protocol-bridge.js");
+    script
+        .replace(
+            "__SHELL_ORIGIN__",
+            &serde_json::to_string(&origin("tauri")).unwrap(),
+        )
+        .replace(
+            "__TRUST_ORIGIN__",
+            &serde_json::to_string(&origin("trust")).unwrap(),
+        )
+        .replace(
+            "__IPC_URL__",
+            &serde_json::to_string(&format!("{}/invoke", origin("mripc"))).unwrap(),
+        )
+}
+
+/// 启动自检：内嵌的 rpm.json 与 boot 模块必须与编译期记下的哈希一致（A2）。
+fn self_check<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    let resolver = app.asset_resolver();
+    let ok = |path: &str, expected: &str| {
+        resolver
+            .get(path.to_string())
+            .is_some_and(|a| sha256_tagged(&a.bytes) == expected)
+    };
+    ok("rpm.json", consts::RPM_SHA256) && ok(consts::BOOT_PATH, consts::BOOT_SHA256)
+}
+
+fn respond(
+    status: u16,
+    mime: &str,
+    body: Vec<u8>,
+    extra: &[(&str, String)],
+) -> http::Response<Cow<'static, [u8]>> {
+    let mut builder = http::Response::builder()
+        .status(status)
+        .header("Content-Type", mime);
+    for (k, v) in extra {
+        builder = builder.header(*k, v.as_str());
+    }
+    builder.body(Cow::Owned(body)).unwrap()
+}
+
+fn not_found() -> http::Response<Cow<'static, [u8]>> {
+    respond(404, "text/plain", Vec::new(), &[])
+}
+
+/// 信任页源：只提供 trust.html 及其 assets/ 下的资源（TBD 16 I2）。
+fn serve_trust<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    request: &http::Request<Vec<u8>>,
+) -> http::Response<Cow<'static, [u8]>> {
+    let path = request.uri().path();
+    let asset = match path {
+        "/" | "/trust.html" => "trust.html".to_string(),
+        p if p.starts_with("/assets/") && !p.contains("..") => {
+            p.trim_start_matches('/').to_string()
+        }
+        _ => return not_found(),
+    };
+    let resolver = app.asset_resolver();
+    // get() 对缺失路径会回退到 index.html；独立信任源不能使用这个外壳回退。
+    if !resolver
+        .iter()
+        .any(|(key, _)| key.as_ref() == format!("/{asset}"))
+    {
+        return not_found();
+    }
+    let Some(a) = resolver.get(asset) else {
+        return not_found();
+    };
+    let shell = origin("tauri");
+    let csp = format!("default-src 'self'; connect-src mripc: http://mripc.localhost; style-src 'self' 'unsafe-inline'; frame-ancestors {shell}");
+    respond(
+        200,
+        &a.mime_type,
+        a.bytes,
+        &[("Content-Security-Policy", csp)],
+    )
+}
+
+/// 包内代码源：只提供经 host.module.stage 暂存的模块（§8.9 代价 2）。
+fn serve_module<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    request: &http::Request<Vec<u8>>,
+) -> http::Response<Cow<'static, [u8]>> {
+    let id = request
+        .uri()
+        .path()
+        .trim_start_matches('/')
+        .trim_end_matches(".js");
+    let state = app.state::<HostState>();
+    let Some(bytes) = state.modules.lock().unwrap().get(id).cloned() else {
+        return not_found();
+    };
+    respond(
+        200,
+        "text/javascript",
+        bytes,
+        &[("Access-Control-Allow-Origin", origin("tauri"))],
+    )
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(android::init());
+    #[cfg(not(target_os = "android"))]
+    let builder = {
+        let table = routes::table();
+        builder.register_uri_scheme_protocol("mripc", move |ctx, request| {
+            transport::handle(ctx.app_handle(), &table, &request)
+        })
+    };
+    builder
+        .register_uri_scheme_protocol("trust", |ctx, request| {
+            serve_trust(ctx.app_handle(), &request)
+        })
+        .register_uri_scheme_protocol("mrmod", |ctx, request| {
+            serve_module(ctx.app_handle(), &request)
+        })
+        .setup(|app| {
+            let self_check_ok = self_check(app.handle());
+            if !self_check_ok {
+                eprintln!("[宿主] 内嵌资源与编译期记录不符：拒绝启动，关闭全部路由");
+            }
+            let state = HostState {
+                shell_token: random_token(),
+                trust_token: random_token(),
+                self_check_ok,
+                handshake: Mutex::new(if self_check_ok {
+                    Handshake::Pending
+                } else {
+                    Handshake::Failed
+                }),
+                trust_file: app
+                    .path()
+                    .app_local_data_dir()
+                    .ok()
+                    .map(|d| d.join("trust-store.json")),
+                trust_write: Mutex::new(()),
+                modules: Mutex::new(HashMap::new()),
+            };
+            let shell_script = token_script(&origin("tauri"), &state.shell_token, true);
+            let trust_script = token_script(&origin("trust"), &state.trust_token, false);
+            app.manage(state);
+            // 主窗口由这里创建（配置里 create: false），为的是挂上按源口令脚本
+            let config = app
+                .config()
+                .app
+                .windows
+                .first()
+                .cloned()
+                .expect("配置里缺主窗口");
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+                .initialization_script(&shell_script)
+                .initialization_script_for_all_frames(&trust_script)
+                .initialization_script_for_all_frames(bridge_script())
+                .build()?;
+            Ok(())
+        })
+        // 框架路由不在 Tauri 默认 IPC 中注册，不能绕到来源信息不完整的备用通道。
+        .invoke_handler(|_| false)
+        .run(tauri::generate_context!())
+        .expect("Tauri 宿主启动失败");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub(crate) fn state() -> HostState {
+        HostState {
+            shell_token: random_token(),
+            trust_token: random_token(),
+            self_check_ok: true,
+            handshake: Mutex::new(Handshake::Pending),
+            trust_file: None,
+            trust_write: Mutex::new(()),
+            modules: Mutex::new(HashMap::new()),
+        }
+    }
+
+    #[test]
+    fn tokens_are_random_hex() {
+        let (a, b) = (random_token(), random_token());
+        assert_eq!(a.len(), 64);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn token_script_guards_origin() {
+        let s = token_script("http://tauri.localhost", "ab12", true);
+        assert!(
+            s.contains(r#"location.origin!=="http://tauri.localhost""#),
+            "{s}"
+        );
+        assert!(s.contains("window.top!==window"));
+        let t = token_script("http://trust.localhost", "cd34", false);
+        assert!(!t.contains("window.top"));
+    }
+
+    #[test]
+    fn sha256_format() {
+        assert_eq!(
+            sha256_tagged(b""),
+            "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+    }
+}

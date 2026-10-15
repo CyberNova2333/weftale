@@ -1,4 +1,4 @@
-// 网页端信任存储绑定：外壳侧（设计文稿 §16.10、TBD 16 I1–I5，doc-v1.5.1）。
+// 信任存储绑定：外壳侧（网页与 Tauri 通用）（设计文稿 §16.10、TBD 16 I1–I5，doc-v1.5.1）。
 // 信任页在独立源的 iframe 里；boot 在装载任何扩展单元之前经 MessageChannel 建立专用通道。
 // 外壳只能「查与待判单元相关的快照」与「请求裁决」；写入只发生在信任页内、由用户点击触发。
 import type { DecisionRequest, TrustBinding, TrustQuery } from '../../shared/trust-types'

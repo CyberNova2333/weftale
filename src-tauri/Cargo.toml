@@ -1,0 +1,33 @@
+[package]
+name = "tauri-adv-framework"
+version = "0.1.0"
+description = "通用 ADV 框架的 Tauri 宿主"
+edition = "2021"
+publish = false
+
+[lib]
+# 库名带 _lib 后缀：Windows 上库与可执行文件同名会让 cargo 的产物互相覆盖
+name = "tauri_adv_framework_lib"
+# staticlib / cdylib 给 iOS 与 Android 用，rlib 给桌面的 main.rs 用
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# 调试渠道（设计文稿 TBD 1／TBD 3）：调试路由与开发者工具只在此特性下编译进来，release 构建里根本不存在。
+# build.rs 核对：前端 rpm.json 的 buildChannel 必须与本特性一致，否则拒绝编译。
+debug-channel = ["tauri/devtools"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+serde_json = "1"
+sha2 = "0.10"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# 原生 WebMessageListener → Rust，仅 Android 使用；复用锁文件中的版本。
+jni = "=0.21.1"
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+getrandom = "0.3"
+sha2 = "0.10"

@@ -8,7 +8,7 @@ import { MANIFEST_HASH } from 'virtual:mr-build'
 import { computeManifestHash, isRpmShape, type BuildChannel, type Rpm } from '../shared/rpm'
 import { sha256 } from '../shared/hash'
 import type { RejectCode } from '../shared/codes'
-import type { HostBackend } from '../shared/host-types'
+import type { HostBackend, HostTier } from '../shared/host-types'
 import type { TrustBinding } from '../shared/trust-types'
 import type { KernelConfig, KernelControl, RootModuleRef } from '../core/kernel/index'
 
@@ -23,8 +23,12 @@ export class BootRefused extends Error {
   }
 }
 
+let reportState: ((state: string) => Promise<void>) | undefined
+
 const setState = (state: string) => {
   document.documentElement.dataset.mrBoot = state
+  // 调试渠道：把启动状态经调试路由报给宿主（release 构建中这段连同 dev 挂载标记一并被剔除）
+  if (__MR_BUILD_CHANNEL__ === 'debug') void reportState?.(state).catch(console.error)
 }
 
 function coreUrl(id: string): string {
@@ -37,10 +41,28 @@ async function fetchBytes(url: string): Promise<Uint8Array> {
   return new Uint8Array(await res.arrayBuffer())
 }
 
-async function selectHost(): Promise<{ host: HostBackend; trust: TrustBinding }> {
-  // 全工程唯一判断运行环境之处；Tauri 宿主在 src/host/tauri/ 落地后于此分派
+async function selectHost(rpm: Rpm): Promise<{ host: HostBackend; trust: TrustBinding }> {
+  // 全工程唯一判断运行环境之处（R4、TBD 10 H1）
+  const { hasTauri, invoke, tauriOrigin } = await import('../host/tauri/ipc')
+  const { connectTrustFrame } = await import('../host/shared/trust-frame')
+  if (hasTauri()) {
+    // A2：握手上报 buildId／manifestHash，宿主对照编译期常量；不符即关闭全部路由
+    let tier: HostTier
+    try {
+      ;({ tier } = await invoke<{ tier: HostTier }>('host.boot.handshake', { buildId: rpm.buildId, manifestHash: rpm.manifestHash }))
+    } catch {
+      throw new BootRefused('GUARD_RPM_HASH_MISMATCH', '宿主握手失败')
+    }
+    if (__MR_BUILD_CHANNEL__ === 'debug') {
+      const { reportToHost } = await import('../host/tauri/debug-report')
+      reportState = (state) => reportToHost('boot', { state })
+    }
+    const { createTauriHost } = await import('../host/tauri/backend')
+    const trustOrigin = tauriOrigin('trust')
+    const frame = await connectTrustFrame(`${trustOrigin}/trust.html`, trustOrigin)
+    return { host: createTauriHost(tier), trust: frame.binding }
+  }
   const { createWebHost } = await import('../host/web/backend')
-  const { connectTrustFrame } = await import('../host/web/trust-binding')
   const frame = await connectTrustFrame(__MR_TRUST_PAGE__, __MR_TRUST_ORIGIN__)
   return { host: createWebHost(), trust: frame.binding }
 }
@@ -61,7 +83,7 @@ export async function boot(): Promise<KernelControl> {
   }
   const kernel = (await import(/* @vite-ignore */ coreUrl('kernel'))) as Record<string, unknown>
 
-  const { host, trust } = await selectHost()
+  const { host, trust } = await selectHost(rpm)
   const roots: RootModuleRef[] = rpm.rootPlugins
     .filter((p) => p.id !== 'kernel')
     .map((p) => ({

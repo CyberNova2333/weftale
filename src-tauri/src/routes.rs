@@ -1,0 +1,286 @@
+//! IPC 路由白名单（设计文稿 TBD 3 C1–C4，doc-v1.7.0）。
+//!
+//! 前端可调用的一切都在这张静态表里：`Route { name, callers, channel }`。
+//! - 来源由原生传输层传入，与口令分别核验；拒绝与同名 Tauri 未注册命令逐字相同。
+//! - `Debug` 路由连同处理函数只在 `debug-channel` 特性下编译（见 debug.rs），release 里不存在。
+use crate::{consts, trust_store, Handshake, HostState};
+use serde_json::{json, Value};
+use tauri::ipc::InvokeBody;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Callers {
+    /// 主外壳源的顶层文档。
+    Shell,
+    /// 信任存储的独立源（信任页）。
+    TrustFrame,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Channel {
+    Release,
+    #[allow(dead_code)]
+    Debug,
+}
+
+pub type Handler = fn(&HostState, &InvokeBody) -> Result<Value, String>;
+
+pub struct Route {
+    pub name: &'static str,
+    pub callers: Callers,
+    pub channel: Channel,
+    pub handler: Handler,
+}
+
+const HANDSHAKE: &str = "host.boot.handshake";
+
+pub fn table() -> Vec<Route> {
+    #[allow(unused_mut)]
+    let mut routes = vec![
+        Route {
+            name: HANDSHAKE,
+            callers: Callers::Shell,
+            channel: Channel::Release,
+            handler: handshake,
+        },
+        Route {
+            name: "host.module.stage",
+            callers: Callers::Shell,
+            channel: Channel::Release,
+            handler: stage_module,
+        },
+        Route {
+            name: "host.trust.load",
+            callers: Callers::TrustFrame,
+            channel: Channel::Release,
+            handler: trust_store::load,
+        },
+        Route {
+            name: "host.trust.save",
+            callers: Callers::TrustFrame,
+            channel: Channel::Release,
+            handler: trust_store::save,
+        },
+    ];
+    #[cfg(feature = "debug-channel")]
+    routes.extend(crate::debug::routes());
+    routes
+}
+
+fn allowed(route: &Route, state: &HostState, source: &str, token: Option<&str>) -> bool {
+    let (expected_source, expected_token) = match route.callers {
+        Callers::Shell => (crate::origin("tauri"), state.shell_token.as_str()),
+        Callers::TrustFrame => (crate::origin("trust"), state.trust_token.as_str()),
+    };
+    if source != expected_source || token != Some(expected_token) || !state.self_check_ok {
+        return false;
+    }
+    if route.channel == Channel::Debug && !cfg!(feature = "debug-channel") {
+        return false;
+    }
+    match *state.handshake.lock().unwrap() {
+        Handshake::Failed => false,
+        Handshake::Pending => route.name == HANDSHAKE,
+        Handshake::Ok => true,
+    }
+}
+
+pub fn unknown(command: &str) -> String {
+    format!("Command {command} not found")
+}
+
+/// source 只能来自原生传输层，不能从 body 或前端自定义头中取。
+pub fn dispatch(
+    state: &HostState,
+    table: &[Route],
+    command: &str,
+    source: &str,
+    token: Option<&str>,
+    body: &InvokeBody,
+) -> Result<Value, String> {
+    let route = table
+        .iter()
+        .find(|r| r.name == command)
+        .ok_or_else(|| unknown(command))?;
+    if !allowed(route, state, source, token) {
+        return Err(unknown(command));
+    }
+    (route.handler)(state, body)
+}
+
+/// boot 握手：上报的 buildId／manifestHash 必须与编译期常量一致，且启动自检已通过；否则关闭全部路由（A2）。
+fn handshake(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
+    let v = match body {
+        InvokeBody::Json(v) => v,
+        InvokeBody::Raw(_) => &Value::Null,
+    };
+    let ok = state.self_check_ok
+        && v.get("buildId").and_then(Value::as_str) == Some(consts::BUILD_ID)
+        && v.get("manifestHash").and_then(Value::as_str) == Some(consts::MANIFEST_HASH);
+    let mut h = state.handshake.lock().unwrap();
+    if *h == Handshake::Failed || !ok {
+        *h = Handshake::Failed;
+        return Err("产物与宿主不符".into());
+    }
+    *h = Handshake::Ok;
+    Ok(
+        json!({ "tier": if cfg!(mobile) { "tauri-mobile" } else { "tauri-desktop" }, "channel": consts::BUILD_CHANNEL }),
+    )
+}
+
+/// 暂存包内代码，交回 mrmod 源上的地址供前端 import()（§8.9 代价 2）。
+fn stage_module(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
+    let InvokeBody::Raw(bytes) = body else {
+        return Err("模块内容须为二进制".into());
+    };
+    let id = crate::sha256_tagged(bytes)
+        .trim_start_matches("sha256:")
+        .to_string();
+    state
+        .modules
+        .lock()
+        .unwrap()
+        .insert(id.clone(), bytes.clone());
+    Ok(Value::String(format!("{}/{id}.js", crate::origin("mrmod"))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_table_has_no_debug_routes() {
+        let t = table();
+        #[cfg(not(feature = "debug-channel"))]
+        assert!(t
+            .iter()
+            .all(|r| r.channel == Channel::Release && !r.name.starts_with("host.debug.")));
+        let mut names: Vec<_> = t.iter().map(|r| r.name).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), t.len(), "路由名重复");
+    }
+
+    #[test]
+    fn trust_routes_are_trust_frame_only() {
+        for r in table() {
+            if r.name.starts_with("host.trust.") {
+                assert_eq!(r.callers, Callers::TrustFrame, "{}", r.name);
+            }
+        }
+    }
+
+    #[test]
+    fn handshake_failure_closes_every_route_and_cannot_recover() {
+        for body in [
+            InvokeBody::Raw(vec![]),
+            InvokeBody::Json(json!({"buildId": "wrong"})),
+        ] {
+            let state = crate::tests::state();
+            let valid = InvokeBody::Json(
+                json!({"buildId": consts::BUILD_ID, "manifestHash": consts::MANIFEST_HASH}),
+            );
+            assert!(handshake(&state, &body).is_err());
+            assert!(handshake(&state, &valid).is_err());
+            for route in table() {
+                assert!(!allowed(
+                    &route,
+                    &state,
+                    &crate::origin("tauri"),
+                    Some(&state.shell_token)
+                ));
+                assert!(!allowed(
+                    &route,
+                    &state,
+                    &crate::origin("trust"),
+                    Some(&state.trust_token)
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn routes_require_handshake_and_their_own_caller_token() {
+        let state = crate::tests::state();
+        let t = table();
+        for route in &t {
+            assert_eq!(
+                allowed(
+                    route,
+                    &state,
+                    &crate::origin("tauri"),
+                    Some(&state.shell_token)
+                ),
+                route.name == HANDSHAKE
+            );
+            assert!(!allowed(
+                route,
+                &state,
+                &crate::origin("trust"),
+                Some(&state.trust_token)
+            ));
+        }
+        let valid = InvokeBody::Json(
+            json!({"buildId": consts::BUILD_ID, "manifestHash": consts::MANIFEST_HASH}),
+        );
+        assert!(handshake(&state, &valid).is_ok());
+        for route in &t {
+            assert!(!allowed(route, &state, &crate::origin("tauri"), None));
+            assert!(!allowed(
+                route,
+                &state,
+                &crate::origin("tauri"),
+                Some("wrong")
+            ));
+            assert_eq!(
+                allowed(
+                    route,
+                    &state,
+                    &crate::origin("tauri"),
+                    Some(&state.shell_token)
+                ),
+                route.callers == Callers::Shell
+            );
+            assert_eq!(
+                allowed(
+                    route,
+                    &state,
+                    &crate::origin("trust"),
+                    Some(&state.trust_token)
+                ),
+                route.callers == Callers::TrustFrame
+            );
+            assert!(!allowed(
+                route,
+                &state,
+                &crate::origin("trust"),
+                Some(&state.shell_token)
+            ));
+            assert!(!allowed(
+                route,
+                &state,
+                &crate::origin("tauri"),
+                Some(&state.trust_token)
+            ));
+            assert!(!allowed(route, &state, "", Some(&state.shell_token)));
+            assert!(!allowed(route, &state, "", Some(&state.trust_token)));
+        }
+    }
+
+    #[test]
+    fn forged_payload_origin_does_not_override_native_source() {
+        let state = crate::tests::state();
+        *state.handshake.lock().unwrap() = Handshake::Ok;
+        let command = "host.trust.load";
+        let body = InvokeBody::Json(json!({"sourceOrigin": crate::origin("trust")}));
+        let error = dispatch(
+            &state,
+            &table(),
+            command,
+            &crate::origin("tauri"),
+            Some(&state.trust_token),
+            &body,
+        )
+        .unwrap_err();
+        assert_eq!(error, unknown(command));
+    }
+}

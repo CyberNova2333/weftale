@@ -2,14 +2,19 @@
 // 它的运行环境判断也只放在 src/boot/ 下（R4）。界面待设计稿审定后实现，在此之前裁决请求只排队。
 import { serveTrustPage, type PendingDecision } from '../trust/page'
 import { indexedDbTrustStorage } from '../host/web/trust-store'
+import { tauriTrustStorage } from '../host/tauri/trust-store'
+import { hasTauri, tauriOrigin } from '../host/tauri/ipc'
 
 declare const __MR_SHELL_ORIGIN__: string
 
 const queue: PendingDecision[] = []
 
+// 信任页自己的运行环境判断（本文档唯一一处）
+const tauri = hasTauri()
+
 serveTrustPage({
-  shellOrigin: __MR_SHELL_ORIGIN__,
-  storage: indexedDbTrustStorage(),
+  shellOrigin: tauri ? tauriOrigin('tauri') : __MR_SHELL_ORIGIN__,
+  storage: tauri ? tauriTrustStorage() : indexedDbTrustStorage(),
   onDecision(pending) {
     queue.push(pending)
     document.documentElement.dataset.mrTrustPending = String(queue.length)
