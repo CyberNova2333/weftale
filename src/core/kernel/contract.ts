@@ -1,0 +1,22 @@
+// Kernel 大插件契约（设计文稿 §18 Kernel；§15.6 G2：无机制插槽，服务 policy 全 closed）。
+// 只登记已有真实实现的名字（TBD 4 防漂移）；构建插件据此生成 RPM。
+import { defineContract } from '../../shared/contract-decl'
+
+export default defineContract({
+  id: 'kernel',
+  contract: 'kernel@1',
+  services: [
+    { name: 'kernel:loader', policy: 'closed' },
+    { name: 'caps:*', policy: 'closed' },
+    { name: 'guard:report', policy: 'closed' },
+  ],
+  mechanismSlots: [],
+  notifySlots: [
+    { name: 'kernel:on-unit-loaded' },
+    { name: 'kernel:on-unit-rejected' },
+  ],
+  implSlots: [
+    // 三种包形态（目录树、ZIP、内嵌）为内置条目，第三方可按新形态名新增；实现名即形态名
+    { name: 'kernel:pack-reader@1', policy: 'public', cardinality: 'multi', onUnload: 'vacant' },
+  ],
+})

@@ -1,0 +1,39 @@
+// 信任存储的宿主绑定（设计文稿 §16.10 TS1–TS5、TBD 16、G3）。
+// 这份绑定**不注册进 ctx**：由 boot 直接交给装载器，是全框架唯一允许绕过内核通道的东西（L1 例外）。
+// 装载器只能读与待判单元相关的快照；一切写操作（TOFU 记录、覆盖、撤销、批准、同意）都由用户在
+// 信任页自身渲染的界面里点击触发（TBD 16），这里只有「请求裁决」，没有任何写接口。
+
+import type { TaggedHash } from './hash'
+import type { PendingCode } from '../core/kernel/guard/codes'
+import type { PendingRequest, TrustSnapshot } from '../core/kernel/guard/judge'
+
+export interface TrustQuery {
+  publisher: { normalized: string; skeleton: string }
+  stableId: string
+}
+
+export interface FileFact {
+  sha256: TaggedHash
+  size: number
+  modifiedAt?: number
+}
+
+/** 交给信任页渲染的裁决请求；信任页据此展示（§8.10 知情权）并在用户点击后自行写入信任存储。 */
+export interface DecisionRequest {
+  codes: PendingCode[]
+  unit: { id: string; version: string; name: string; kind: string; signed: boolean }
+  request: PendingRequest
+  /** 未签名单元批准所需：归档 hash 与完整文件表（UA2、UA4），写入方（UA3，查不到为 undefined → 「未知」）。 */
+  archiveHash: TaggedHash
+  fileTable: Readonly<Record<string, FileFact>>
+  writer?: string
+  /** 发布者名的 skeleton，供信任页记录 TOFU 时一并保存，以便日后按同形查询。 */
+  publisherSkeleton: string
+}
+
+export interface TrustBinding {
+  /** 读取与待判单元相关的信任快照（名字相同或同形的发布者记录、该稳定 ID 的批准与同意记录）。 */
+  snapshot(query: TrustQuery): Promise<TrustSnapshot>
+  /** 请信任页向用户展示裁决界面；用户在信任页内点击后由信任页写入存储，再把结果告诉装载器。 */
+  decide(request: DecisionRequest): Promise<'approved' | 'declined'>
+}

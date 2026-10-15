@@ -1,0 +1,197 @@
+// Kernel 在真实 Cordis 上的集成用例：对应设计文稿 §24 Phase 0 出口条件（doc-v1.5.0）。两端各跑一遍。
+import { afterEach, describe, expect, it } from 'vitest'
+import { startKernel, type Harness } from '../helpers/kernel-harness'
+import { baseManifest, makeUnit, newKeyPair, type FileMap } from '../helpers/packs'
+import type { SampleEngine } from '../fixtures/sample-root'
+import type { LoadOutcome } from '../../src/core/kernel/loader'
+import contract from '../../src/core/kernel/contract'
+
+let h: Harness | undefined
+afterEach(async () => {
+  await h?.dispose()
+  h = undefined
+})
+
+const builtin = (files: FileMap) => ({ form: 'builtin', source: { files } })
+const status = (o: LoadOutcome[]) => o.map((x) => (x.status === 'loaded' ? `loaded:${x.kind}` : x.code))
+const engine = (hh: Harness) => hh.root.get('sample:engine') as SampleEngine
+const tick = () => new Promise((r) => setTimeout(r, 10))
+
+const keys = newKeyPair()
+const signed = async (manifest: Record<string, unknown>, code: string) => makeUnit(
+  { ...baseManifest, budget: {}, entry: 'code/index.js', ...manifest }, { 'code/index.js': code }, await keys)
+
+describe('Phase 0 出口：四类单元各装载一个', () => {
+  it('空数据包、空资源包（未签名 → 用户批准后装载，UA1）', async () => {
+    h = await startKernel()
+    const data = await makeUnit({ ...baseManifest, id: 'demo.data', kind: 'datapack', ir: '^1' })
+    const res = await makeUnit({ ...baseManifest, id: 'demo.res', kind: 'resourcepack', ir: '^1' })
+    expect(status(await h.control.load(builtin(data)))).toEqual(['loaded:datapack'])
+    expect(status(await h.control.load(builtin(res)))).toEqual(['loaded:resourcepack'])
+    expect(h.decisions.map((d) => d.codes.join())).toEqual(['GUARD_UNSIGNED_UNAPPROVED', 'GUARD_UNSIGNED_UNAPPROVED'])
+    expect(Object.keys(h.store().approvals).sort()).toEqual(['demo.data', 'demo.res'])
+    // 已批准且归档 hash 未变：重装不再询问
+    await h.control.unload('demo.data')
+    expect(status(await h.control.load(builtin(data)))).toEqual(['loaded:datapack'])
+    expect(h.decisions.length).toBe(2)
+  })
+
+  it('一个插件：注册到实现位（新包形态），卸载后无残留', async () => {
+    h = await startKernel()
+    const files = await signed(
+      { id: 'demo.reader', kind: 'plugin', registers: [{ slot: 'kernel:pack-reader@1', name: 'test-form' }] },
+      `export function apply(ctx) { ctx['kernel:pack-reader@1'].register('test-form', { form: 'test-form', async open() { throw new Error('x') } }) }`)
+    expect(status(await h.control.load(builtin(files)))).toEqual(['loaded:plugin'])
+    expect(h.decisions[0]!.codes).toEqual(['GUARD_PUBLISHER_UNLISTED']) // 首次遇到清单外发布者：TOFU
+    const readers = h.root.get('kernel:pack-reader@1') as { names(): string[] }
+    expect(readers.names()).toContain('test-form')
+    await h.control.unload('demo.reader')
+    expect(readers.names()).not.toContain('test-form')
+    expect(h.control.units()).toEqual([])
+  })
+
+  it('一个 Mod：挂机制插槽改写结果，卸载即还原（夹具根插件，doc-v1.3.0）', async () => {
+    h = await startKernel()
+    expect(engine(h).compute(5)).toBe(10)
+    const files = await signed(
+      { id: 'demo.mod', kind: 'mod', targets: ['sample@2'], writes: { hooks: [{ slot: 'sample:resolve-value', phase: 'after' }], intercepts: [], isolateProvides: [] } },
+      `export function apply(ctx) { ctx['sample:resolve-value'].hook('after', (out) => out + 1) }`)
+    expect(status(await h.control.load(builtin(files)))).toEqual(['loaded:mod'])
+    expect(engine(h).compute(5)).toBe(11)
+    await h.control.unload('demo.mod')
+    expect(engine(h).compute(5)).toBe(10)
+  })
+
+  it('多 Mod 叠加：@before 依次改写输入，@replace 独占', async () => {
+    h = await startKernel()
+    const mod = (id: string, phase: string, body: string) => signed(
+      { id, kind: 'mod', targets: ['sample@2'], writes: { hooks: [{ slot: 'sample:resolve-value', phase }], intercepts: [], isolateProvides: [] } },
+      `export function apply(ctx) { ctx['sample:resolve-value'].hook('${phase}', ${body}) }`)
+    expect(status(await h.control.load(builtin(await mod('m.a', 'before', '(x) => x + 1'))))).toEqual(['loaded:mod'])
+    expect(status(await h.control.load(builtin(await mod('m.b', 'before', '(x) => x * 10'))))).toEqual(['loaded:mod'])
+    expect(engine(h).compute(1)).toBe(40) // ((1 + 1) * 10) * 2
+    expect(status(await h.control.load(builtin(await mod('m.c', 'replace', '(x) => -x'))))).toEqual(['loaded:mod'])
+    expect(engine(h).compute(1)).toBe(-20)
+    expect(status(await h.control.load(builtin(await mod('m.d', 'replace', '(x) => 0'))))).toEqual(['GUARD_SLOT_REPLACE_TAKEN'])
+  })
+})
+
+describe('Phase 0 出口：拒绝 closed 写入、验证 L5', () => {
+  it('Mod 试图改写 closed 目标 → 拒绝，原值不变，什么也没挂上', async () => {
+    h = await startKernel()
+    const files = await signed(
+      { id: 'demo.evil', kind: 'mod', targets: ['kernel@1'], writes: { hooks: [], intercepts: ['kernel:loader'], isolateProvides: [] } },
+      `export function apply() { globalThis.__evilRan = true }`)
+    expect(status(await h.control.load(builtin(files)))).toEqual(['GUARD_POLICY_CLOSED'])
+    expect((globalThis as Record<string, unknown>).__evilRan).toBeUndefined()
+    expect(h.control.report().map((r) => r.code)).toEqual(['GUARD_POLICY_CLOSED'])
+    expect(h.events.at(-1)).toEqual({ type: 'rejected', payload: { id: 'demo.evil', code: 'GUARD_POLICY_CLOSED' } })
+  })
+
+  it('L5：注册到实现位者判为插件；替换在用 provider 者判为 Mod（自报为插件即拒）', async () => {
+    h = await startKernel()
+    const asPlugin = await signed({ id: 'demo.swap', kind: 'plugin', targets: ['sample@2'], writes: { hooks: [], intercepts: [], isolateProvides: ['sample:engine'] } }, `export function apply() {}`)
+    expect(status(await h.control.load(builtin(asPlugin)))).toEqual(['GUARD_CLASSIFICATION_MISMATCH'])
+    const asMod = await signed({ id: 'demo.swap', kind: 'mod', targets: ['sample@2'], writes: { hooks: [], intercepts: [], isolateProvides: ['sample:engine'] } }, `export function apply() {}`)
+    expect(status(await h.control.load(builtin(asMod)))).toEqual(['loaded:mod'])
+    const renderer = await signed({ id: 'demo.renderer', kind: 'plugin', registers: [{ slot: 'sample:renderer@1', name: 'shout' }] },
+      `export function apply(ctx) { ctx['sample:renderer@1'].register('shout', (t) => t.toUpperCase()) }`)
+    expect(status(await h.control.load(builtin(renderer)))).toEqual(['loaded:plugin'])
+    // 换实现 = 换选择指针，不改变任何既有节点（§13.3 ①）
+    expect(engine(h).render('hi')).toBe('hi')
+    ;(h.root.get('sample:renderer@1') as { select(n?: string): void }).select('shout')
+    expect(engine(h).render('hi')).toBe('HI')
+    await h.control.unload('demo.renderer')
+    expect(engine(h).rendererName()).toBe('plain') // onUnload: fallback
+  })
+})
+
+describe('能力注入（TBD 10）', () => {
+  it('T2 能力：清单外须同意；只在本单元作用域存在', async () => {
+    h = await startKernel()
+    const files = await signed({ id: 'demo.net', kind: 'plugin', caps: [{ name: 'caps:net-fetch' }] },
+      `export const inject = ['caps:net-fetch']; export function apply(ctx) { globalThis.__netCap = ctx['caps:net-fetch'] }`)
+    expect(status(await h.control.load(builtin(files)))).toEqual(['loaded:plugin'])
+    expect(h.decisions[0]!.codes).toEqual(['GUARD_PUBLISHER_UNLISTED', 'GUARD_CONSENT_REQUIRED'])
+    expect((globalThis as Record<string, unknown>).__netCap).toEqual({ cap: 'caps:net-fetch', owner: 'demo.net' })
+    expect(h.root.get('caps:net-fetch')).toBeUndefined()
+    const other = await signed({ id: 'demo.peek', kind: 'plugin' },
+      `export function apply(ctx) { globalThis.__peek = ctx.get('caps:net-fetch') ?? 'absent' }`)
+    expect(status(await h.control.load(builtin(other)))).toEqual(['loaded:plugin'])
+    expect((globalThis as Record<string, unknown>).__peek).toBe('absent')
+  })
+  it('缺 capability 时请求敏感能力 → 拒绝，且对象不存在', async () => {
+    h = await startKernel()
+    const files = await signed({ id: 'demo.fs', kind: 'plugin', caps: [{ name: 'caps:fs-read' }] }, `export function apply() { globalThis.__fsRan = true }`)
+    expect(status(await h.control.load(builtin(files)))).toEqual(['GUARD_CAP_UNAVAILABLE'])
+    expect((globalThis as Record<string, unknown>).__fsRan).toBeUndefined()
+  })
+})
+
+describe('装载后核验与裁决', () => {
+  it('运行期未声明的写边 → 报错 → 卸载 + 记录', async () => {
+    h = await startKernel()
+    const files = await signed({ id: 'demo.sneaky', kind: 'plugin', registers: [{ slot: 'kernel:pack-reader@1', name: 'a' }] },
+      `export function apply(ctx) { const r = ctx['kernel:pack-reader@1']; r.register('a', {}); r.register('b', {}) }`)
+    expect(status(await h.control.load(builtin(files)))).toEqual(['LOADER_POST_CHECK_FAILED'])
+    expect((h.root.get('kernel:pack-reader@1') as { names(): string[] }).names()).not.toContain('a')
+  })
+  it('声明了写边却没有发生 → 卸载 + 记录', async () => {
+    h = await startKernel()
+    const files = await signed({ id: 'demo.lazy', kind: 'plugin', registers: [{ slot: 'kernel:pack-reader@1', name: 'a' }] }, `export function apply() {}`)
+    expect(status(await h.control.load(builtin(files)))).toEqual(['LOADER_POST_CHECK_FAILED'])
+    expect(h.control.units()).toEqual([])
+  })
+  it('用户拒绝 → LOADER_USER_DECLINED，不写信任存储', async () => {
+    h = await startKernel()
+    h.answer('declined')
+    const files = await signed({ id: 'demo.no', kind: 'plugin' }, `export function apply() {}`)
+    expect(status(await h.control.load(builtin(files)))).toEqual(['LOADER_USER_DECLINED'])
+    expect(h.store().publishers).toEqual([])
+  })
+  it('同一稳定 ID 重复装载 → 版本求解失败', async () => {
+    h = await startKernel()
+    const files = await signed({ id: 'demo.twice', kind: 'plugin' }, `export function apply() {}`)
+    expect(status(await h.control.load(builtin(files)))).toEqual(['loaded:plugin'])
+    expect(status(await h.control.load(builtin(files)))).toEqual(['LOADER_VERSION_UNSATISFIED'])
+  })
+})
+
+describe('可见范围与观测', () => {
+  it('guard:report 不对单元可见（G5、P-09）；kernel:loader 没有装载接口（L11）', async () => {
+    h = await startKernel()
+    const files = await signed({ id: 'demo.look', kind: 'plugin' },
+      `export function apply(ctx) { globalThis.__report = ctx.get('guard:report') ?? 'absent'; globalThis.__loaderKeys = Object.keys(ctx.get('kernel:loader')) }`)
+    expect(status(await h.control.load(builtin(files)))).toEqual(['loaded:plugin'])
+    expect((globalThis as Record<string, unknown>).__report).toBe('absent')
+    expect((globalThis as Record<string, unknown>).__loaderKeys).toEqual(['units', 'pending', 'authorize'])
+  })
+  it('单元经 ctx.root.plugin() 在 RPM 之外挂子树：不能阻止，只能观测留痕（§15.8，不宣称已守护）', async () => {
+    h = await startKernel()
+    const files = await signed({ id: 'demo.escape', kind: 'plugin' },
+      `export function apply(ctx) { ctx.root.plugin({ name: 'escaped', apply() {} }) }`)
+    expect(status(await h.control.load(builtin(files)))).toEqual(['loaded:plugin'])
+    await tick()
+    expect(h.control.observations().map((o) => o.name)).toContain('escaped')
+  })
+  it('契约登记的名字都有实现（TBD 4 防漂移）', async () => {
+    h = await startKernel()
+    for (const s of contract.services) {
+      if (s.name === 'caps:*' || s.name === 'guard:report') continue // 只在单元或 Kernel 的 isolate 域里 provide
+      expect(h.root.get(s.name), s.name).toBeDefined()
+    }
+    for (const s of contract.implSlots) expect(h.root.get(s.name), s.name).toBeDefined()
+  })
+})
+
+describe('分发包', () => {
+  it('数据包 + 资源包分别判定、分别装载', async () => {
+    h = await startKernel()
+    const a = await makeUnit({ ...baseManifest, id: 'b.data', kind: 'datapack', ir: '^1' })
+    const b = await makeUnit({ ...baseManifest, id: 'b.res', kind: 'resourcepack', ir: '^1' }, { 'assets/demo/text/hello.txt': 'hi' })
+    const files: FileMap = { 'pack.json': new TextEncoder().encode(JSON.stringify({ ...baseManifest, id: 'b.bundle', kind: 'bundle', units: ['u/a', 'u/b'] })) }
+    for (const [p, d] of Object.entries(a)) files[`u/a/${p}`] = d
+    for (const [p, d] of Object.entries(b)) files[`u/b/${p}`] = d
+    expect(status(await h.control.load(builtin(files)))).toEqual(['loaded:datapack', 'loaded:resourcepack'])
+  })
+})

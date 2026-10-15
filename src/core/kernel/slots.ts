@@ -1,0 +1,195 @@
+// 实现位与机制插槽（设计文稿 §13、L5、L7、L9，TBD 5／6，§7 多 Mod 叠加仲裁）。
+//
+// 插槽对象由所属大插件以服务名 provide；单元经 ctx[插槽名] 拿到的是 Cordis 追踪代理，
+// 方法里的 this.ctx 即调用方上下文（不 import cordis，靠 Symbol.for('cordis.tracker') 约定）。
+// 一切写边先交装载器授权（与清单声明比对，未声明即报错），并挂在调用方的 effect 上：
+// 单元卸载时登记自动撤销，「卸载即还原」由此成立。
+
+import type { ImplSlotDecl, MechanismSlotDecl } from '../../shared/contract-decl'
+
+const TRACKER = Symbol.for('cordis.tracker')
+const ORIGINAL = Symbol.for('cordis.original')
+
+/** 经 Cordis 追踪代理调用时 this 是 Proxy，读不到 #私有字段；取回原实例。私有字段保证单元无法绕过授权直接改内部表。 */
+function own<T extends object>(x: T): T {
+  return ((x as Record<symbol, unknown>)[ORIGINAL] as T | undefined) ?? x
+}
+
+/** 调用方上下文中本模块用到的最小形状。 */
+export interface CallerCtx {
+  effect(execute: () => () => void, label?: string): unknown
+}
+
+export type WriteRequest =
+  | { kind: 'register'; slot: string; name: string }
+  | { kind: 'hook'; slot: string; phase: 'before' | 'after' | 'replace' }
+
+/** 由装载器实现：核对调用方是否在清单里声明过该写边；未声明即抛错，并记下已发生的写边供装载后核验。 */
+export interface WriteAuthorizer {
+  authorize(caller: CallerCtx, request: WriteRequest): void
+}
+
+export class SlotError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'SlotError'
+  }
+}
+
+interface ImplEntry<T> {
+  impl: T
+  builtin: boolean
+  /** 该实现适用的宿主能力档（TBD 6 第 ③ 优先级）；缺省即不限。 */
+  tiers?: readonly string[]
+  seq: number
+}
+
+let seqCounter = 0
+
+/**
+ * 实现位：registry 型（Map<实现名, 实现> + 选择规则），不是「一个服务名只能被一个 provider 占据」（§13.3）。
+ * single：同时只有一个生效，按 TBD 6 的优先序选择；multi：全部生效，实现名即分派键。
+ */
+export class ImplSlot<T> {
+  declare ctx: CallerCtx
+  readonly [TRACKER] = { property: 'ctx' }
+  readonly #entries = new Map<string, ImplEntry<T>>()
+  #userPick: string | undefined
+
+  constructor(readonly decl: ImplSlotDecl, private readonly authorizer: () => WriteAuthorizer | undefined) {}
+
+  get name(): string {
+    return this.decl.name
+  }
+
+  /** 所属大插件登记内置条目（默认实现），不经授权、不可卸载。 */
+  registerBuiltin(name: string, impl: T, tiers?: readonly string[]): void {
+    const self = own(this)
+    if (self.#entries.has(name)) throw new SlotError(`实现位 ${this.name} 已有实现 ${name}`)
+    self.#entries.set(name, { impl, builtin: true, seq: seqCounter++, ...(tiers ? { tiers } : {}) })
+  }
+
+  /** 单元登记一个实现（Plugin 的唯一落点）。返回撤销函数；单元卸载时自动撤销。 */
+  register(name: string, impl: T, options: { tiers?: readonly string[] } = {}): () => void {
+    const caller = this.ctx
+    const self = own(this)
+    if (!caller) throw new SlotError('只能经服务代理调用 register')
+    self.authorizer()?.authorize(caller, { kind: 'register', slot: self.name, name })
+    // 同名即顶替在用实现，那是 Mod 行为（L5）；这里一律拒绝
+    if (self.#entries.has(name)) throw new SlotError(`实现位 ${this.name} 已有实现 ${name}`)
+    const entry: ImplEntry<T> = { impl, builtin: false, seq: seqCounter++, ...(options.tiers ? { tiers: options.tiers } : {}) }
+    const dispose = caller.effect(() => {
+      self.#entries.set(name, entry)
+      return () => {
+        if (self.#entries.get(name) !== entry) return
+        self.#entries.delete(name)
+        if (self.#userPick === name) self.#userPick = undefined
+      }
+    }, `slot:${self.name}#${name}`)
+    return () => void (dispose as () => unknown)()
+  }
+
+  names(): string[] {
+    return [...own(this).#entries.keys()]
+  }
+
+  has(name: string): boolean {
+    return own(this).#entries.has(name)
+  }
+
+  /** multi：按分派键取实现。 */
+  get(name: string): T | undefined {
+    return own(this).#entries.get(name)?.impl
+  }
+
+  /** single：用户显式选择（TBD 6 第 ① 优先级）；undefined 清除选择。 */
+  select(name: string | undefined): void {
+    const self = own(this)
+    if (name !== undefined && !self.#entries.has(name)) throw new SlotError(`实现位 ${self.name} 没有实现 ${name}`)
+    self.#userPick = name
+  }
+
+  /**
+   * single：当前生效条目。优先序：① 用户选择 ＞ ② 场景／数据声明（Phase 1 起）＞ ③ 能力档位匹配 ＞ ④ 默认条目；
+   * 全不可用时按 onUnload：fallback 回落默认（若默认仍在），vacant 则空缺（返回 undefined）。
+   */
+  current(hostTier?: string): { name: string; impl: T } | undefined {
+    const self = own(this)
+    const pick = self.#userPick !== undefined ? self.#entries.get(self.#userPick) : undefined
+    if (pick) return { name: self.#userPick!, impl: pick.impl }
+    if (hostTier) {
+      const matched = [...self.#entries.entries()]
+        .filter(([, e]) => e.tiers?.includes(hostTier))
+        .sort((a, b) => a[1].seq - b[1].seq)[0]
+      if (matched) return { name: matched[0], impl: matched[1].impl }
+    }
+    const def = self.decl.default !== undefined ? self.#entries.get(self.decl.default) : undefined
+    if (def) return { name: self.decl.default!, impl: def.impl }
+    return undefined
+  }
+}
+
+interface HookEntry<F> {
+  fn: F
+  seq: number
+}
+
+/**
+ * 机制插槽（改写型）。多 Mod 叠加仲裁（§7，doc-v1.1.0）：@before 按装载顺序依次改写输入；
+ * @replace 同时只允许一个；@after 按装载顺序依次改写输出。三者都是叠加层，卸载即摘除。
+ */
+export class MechanismSlot<I, O> {
+  declare ctx: CallerCtx
+  readonly [TRACKER] = { property: 'ctx' }
+  readonly #before: Array<HookEntry<(input: I) => I>> = []
+  readonly #after: Array<HookEntry<(output: O, input: I) => O>> = []
+  #replace: HookEntry<(input: I) => O> | undefined
+
+  constructor(readonly decl: MechanismSlotDecl, private readonly authorizer: () => WriteAuthorizer | undefined) {}
+
+  get name(): string {
+    return this.decl.name
+  }
+
+  get replaced(): boolean {
+    return own(this).#replace !== undefined
+  }
+
+  hook(phase: 'before', fn: (input: I) => I): () => void
+  hook(phase: 'after', fn: (output: O, input: I) => O): () => void
+  hook(phase: 'replace', fn: (input: I) => O): () => void
+  hook(phase: 'before' | 'after' | 'replace', fn: (...args: never[]) => unknown): () => void {
+    const caller = this.ctx
+    const self = own(this)
+    if (!caller) throw new SlotError('只能经服务代理调用 hook')
+    self.authorizer()?.authorize(caller, { kind: 'hook', slot: self.name, phase })
+    if (phase === 'replace' && self.#replace) throw new SlotError(`机制插槽 ${this.name} 的替换位已被占用`)
+    const entry = { fn, seq: seqCounter++ } as HookEntry<never>
+    const dispose = caller.effect(() => {
+      if (phase === 'before') self.#before.push(entry)
+      else if (phase === 'after') self.#after.push(entry)
+      else self.#replace = entry
+      return () => {
+        if (phase === 'before') removeFrom(self.#before, entry)
+        else if (phase === 'after') removeFrom(self.#after, entry)
+        else if (self.#replace === entry) self.#replace = undefined
+      }
+    }, `hook:${self.name}@${phase}`)
+    return () => void (dispose as () => unknown)()
+  }
+
+  /** 所属大插件执行本机制：默认实现 impl 只在无 @replace 时使用。 */
+  run(input: I, impl: (input: I) => O): O {
+    const self = own(this)
+    let x = input
+    for (const h of self.#before) x = h.fn(x)
+    let out = self.#replace ? self.#replace.fn(x) : impl(x)
+    for (const h of self.#after) out = h.fn(out, x)
+    return out
+  }
+}
+
+function removeFrom<T>(list: T[], item: T): void {
+  const i = list.indexOf(item)
+  if (i >= 0) list.splice(i, 1)
+}

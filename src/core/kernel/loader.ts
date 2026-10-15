@@ -1,0 +1,339 @@
+// 装载器（设计文稿 §15.3 装载管线、§15.6 G3／G8、§16、L10／L11）。
+//
+// ① 解析清单 → ② 版本求解 → ③ 签名核验（inspect）→ ④ guard 准入（judge，纯函数）
+//   ├ 拒绝：记录原因码（guard:report）、广播 kernel:on-unit-rejected
+//   ├ 待用户裁决：由装载器挂起并请信任页展示（G8）；用户在信任页内点击后重读快照、重新判定
+//   └ 允许 → ⑤ 建作用域（按单元 isolate 注入已批准的 caps:*）→ ⑥ 挂载 → ⑦ 装载后核验（异常即卸载）
+//
+// 装载器不对外暴露「接收代码并挂载」的接口（L11）：load／unload 只交给 boot 与内置外壳，
+// 对外的 kernel:loader 服务只有只读查询与写边授权。
+
+import type { Context, Fiber } from 'cordis'
+import type { Rpm, BuildChannel } from '../../shared/rpm'
+import type { HostBackend } from '../../shared/host-types'
+import type { TrustBinding } from '../../shared/trust-types'
+import { checkPublisherName } from '../../shared/names'
+import type { TaggedHash } from '../../shared/hash'
+import { judge, type Notice, type SigningListView, type TrustSnapshot, type Verdict } from './guard/judge'
+import type { PendingCode, RejectCode } from './guard/codes'
+import { inspect, type InspectedUnit, type InspectResult } from './inspect'
+import type { UnitManifest } from './manifest'
+import type { PackReaderEntry } from './packs/reader'
+import { SlotError, type CallerCtx, type ImplSlot, type MechanismSlot, type WriteAuthorizer, type WriteRequest } from './slots'
+
+const ACTIVE = 2
+const FAILED = 3
+
+export interface LoaderConfig {
+  /** Kernel 自己的上下文：单元挂在 ctx.root 下，生命周期由 Kernel 的 effect 兜底。 */
+  ctx: Context
+  rpm: Rpm
+  channel: BuildChannel
+  host: HostBackend
+  trust: TrustBinding
+  signingList: () => SigningListView
+  readers: () => ImplSlot<PackReaderEntry>
+  /** 已装载的根插件 fiber（含 Kernel 自己），用于判定写边调用方是否为框架本体。 */
+  rootFibers: () => ReadonlySet<Fiber>
+}
+
+export interface PackSourceRef {
+  form: string
+  source: unknown
+}
+
+export type LoadOutcome =
+  | { status: 'loaded'; id: string; kind: UnitManifest['kind']; notices: Notice[] }
+  | { status: 'rejected'; id?: string; code: RejectCode }
+
+export interface UnitInfo {
+  id: string
+  version: string
+  name: string
+  publisher: string
+  kind: UnitManifest['kind']
+  signed: boolean
+}
+
+export interface ReportEntry {
+  unitId: string
+  code: RejectCode | PendingCode
+  at: number
+}
+
+/** 可观测与留痕（§15.8 新增用例）：挂在 RPM 之外、又不属于任何单元作用域的子树。 */
+export interface Observation {
+  kind: 'foreign-subtree'
+  name: string
+  at: number
+}
+
+interface UnitRecord {
+  info: UnitInfo
+  archiveHash: TaggedHash
+  declared: Set<string>
+  performed: Set<string>
+  scope?: Fiber
+  unit?: Fiber
+  disposeGuard?: () => Promise<void>
+}
+
+const key = (r: WriteRequest) => (r.kind === 'register' ? `register:${r.slot}#${r.name}` : `hook:${r.slot}@${r.phase}`)
+
+export class Loader implements WriteAuthorizer {
+  readonly #units = new Map<string, UnitRecord>()
+  readonly #byFiber = new Map<Fiber, UnitRecord>()
+  readonly #pending = new Set<string>()
+  readonly #report: ReportEntry[] = []
+  readonly #observations: Observation[] = []
+
+  constructor(private readonly config: LoaderConfig) {
+    // 观测：直接挂在根上、却既非根插件也非单元作用域的子树（ctx.plugin 绕过装载器的痕迹）
+    config.ctx.effect(() => config.ctx.root.on('internal/plugin', (fiber: Fiber) => {
+      if (fiber.parent?.fiber !== config.ctx.root.fiber) return
+      queueMicrotask(() => {
+        if (this.#isKnownTop(fiber)) return
+        this.#observations.push({ kind: 'foreign-subtree', name: fiber.runtime?.name ?? '(匿名)', at: Date.now() })
+      })
+    }), 'kernel:observe-subtrees')
+  }
+
+  // —— 只读查询（kernel:loader 服务与内置界面） ——
+
+  units(): UnitInfo[] {
+    return [...this.#units.values()].map((r) => ({ ...r.info }))
+  }
+
+  pending(): string[] {
+    return [...this.#pending]
+  }
+
+  report(): readonly ReportEntry[] {
+    return this.#report.map((e) => ({ ...e }))
+  }
+
+  observations(): readonly Observation[] {
+    return this.#observations.map((e) => ({ ...e }))
+  }
+
+  // —— 写边授权（插槽在每次登记时调用） ——
+
+  authorize(caller: CallerCtx, request: WriteRequest): void {
+    const record = this.#recordOf(caller as unknown as Context)
+    if (record === 'framework') return
+    if (!record) throw new SlotError('写边调用方不属于框架本体或任何已装载单元')
+    const k = key(request)
+    if (!record.declared.has(k)) throw new SlotError(`单元 ${record.info.id} 未在清单中声明该写边：${k}`)
+    record.performed.add(k)
+  }
+
+  // —— 装载与卸载（只交给 boot 与内置外壳，L11） ——
+
+  async load(ref: PackSourceRef): Promise<LoadOutcome[]> {
+    const entry = this.config.readers().get(ref.form)
+    if (!entry) return [this.#reject(undefined, 'LOADER_MANIFEST_INVALID')]
+    let inspected: InspectResult
+    try {
+      inspected = await inspect(await entry.open(ref.source))
+    } catch {
+      return [this.#reject(undefined, 'LOADER_MANIFEST_INVALID')]
+    }
+    if (!inspected.ok) return [this.#reject(undefined, inspected.code)]
+    if (inspected.kind === 'bundle') {
+      // 分发包：各子单元分别判定、分别装载（§9）
+      const out: LoadOutcome[] = []
+      for (const u of inspected.units) {
+        if (!u.ok) out.push(this.#reject(undefined, u.code))
+        else if (u.kind === 'unit') out.push(await this.#loadUnit(u.unit))
+      }
+      return out
+    }
+    return [await this.#loadUnit(inspected.unit)]
+  }
+
+  async unload(id: string): Promise<void> {
+    const record = this.#units.get(id)
+    if (!record) return
+    this.#units.delete(id)
+    for (const [f, r] of this.#byFiber) if (r === record) this.#byFiber.delete(f)
+    if (record.disposeGuard) await record.disposeGuard()
+  }
+
+  // —— 内部 ——
+
+  async #loadUnit(unit: InspectedUnit): Promise<LoadOutcome> {
+    const m = unit.manifest
+    // 同一稳定 ID 已装载或正在判定：版本求解失败（②）
+    if (this.#units.has(m.id) || this.#pending.has(m.id)) return this.#reject(m.id, 'LOADER_VERSION_UNSATISFIED')
+    this.#pending.add(m.id)
+    try {
+      let verdict = await this.#judge(unit)
+      if (verdict.decision === 'pending') {
+        // 挂起新来者，由信任页向用户展示；写入只发生在信任页内（TBD 16）
+        const name = checkPublisherName(m.publisher)
+        const writer = unit.reader.writer ? await unit.reader.writer() : undefined
+        const answer = await this.config.trust.decide({
+          codes: verdict.codes,
+          unit: { id: m.id, version: m.version, name: m.name, kind: m.kind, signed: unit.signature.state === 'valid' },
+          request: verdict.request,
+          archiveHash: unit.archiveHash,
+          fileTable: unit.fileTable,
+          ...(writer !== undefined ? { writer } : {}),
+          publisherSkeleton: name.ok ? name.skeleton : '',
+        })
+        if (answer !== 'approved') return this.#reject(m.id, 'LOADER_USER_DECLINED')
+        verdict = await this.#judge(unit)
+        // 用户已裁决却仍判为待裁决：参照不完整，fail-closed（G4）
+        if (verdict.decision === 'pending') return this.#reject(m.id, 'GUARD_INDETERMINATE')
+      }
+      if (verdict.decision === 'reject') return this.#reject(m.id, verdict.code)
+      return await this.#mount(unit, verdict)
+    } finally {
+      this.#pending.delete(m.id)
+    }
+  }
+
+  async #judge(unit: InspectedUnit): Promise<Verdict> {
+    const m = unit.manifest
+    const name = checkPublisherName(m.publisher)
+    // 信任快照：每次判定前经宿主绑定读取一次，只含与待判单元相关的记录（G3、TBD 16）
+    const trust: TrustSnapshot = name.ok
+      ? await this.config.trust.snapshot({ publisher: { normalized: name.normalized, skeleton: name.skeleton }, stableId: m.id })
+      : { publishers: [] }
+    const root = this.config.ctx.root
+    const takenImplNames = new Map<string, Set<string>>()
+    for (const r of m.registers) {
+      const slot = root.get(r.slot) as ImplSlot<unknown> | undefined
+      if (slot && typeof slot.names === 'function') takenImplNames.set(r.slot, new Set(slot.names()))
+    }
+    const takenReplace = new Set<string>()
+    for (const h of m.writes.hooks) {
+      const slot = root.get(h.slot) as MechanismSlot<unknown, unknown> | undefined
+      if (slot && slot.replaced) takenReplace.add(h.slot)
+    }
+    return judge({
+      target: 'unit', rpm: this.config.rpm, channel: this.config.channel, manifest: m,
+      content: unit.content, signature: unit.signature, archiveHash: unit.archiveHash,
+      isolated: false,
+      runtime: { hostCaps: this.config.host.capabilities(), takenImplNames, takenReplace },
+      signingList: this.config.signingList(),
+      trust,
+    })
+  }
+
+  async #mount(unit: InspectedUnit, verdict: Extract<Verdict, { decision: 'allow' }>): Promise<LoadOutcome> {
+    const m = unit.manifest
+    const record: UnitRecord = {
+      info: { id: m.id, version: m.version, name: m.name, publisher: m.publisher, kind: m.kind, signed: unit.signature.state === 'valid' },
+      archiveHash: unit.archiveHash,
+      declared: new Set([
+        ...m.registers.map((r) => key({ kind: 'register', ...r })),
+        ...m.writes.hooks.map((h) => key({ kind: 'hook', ...h })),
+      ]),
+      performed: new Set(),
+    }
+    const loaded = (): LoadOutcome => {
+      this.config.ctx.emit('kernel:on-unit-loaded', { ...record.info })
+      return { status: 'loaded', id: m.id, kind: m.kind, notices: verdict.notices }
+    }
+    if (m.kind === 'datapack' || m.kind === 'resourcepack') {
+      // 数据包写入 registry、资源包压入来源栈分别属于 Phase 1 的 Registry 与 Asset；Phase 0 只登记装载
+      this.#units.set(m.id, record)
+      return loaded()
+    }
+
+    // ⑥ 代码单元：执行包内 ESM（只此一处，不对外暴露）
+    let mod: Record<string, unknown>
+    try {
+      mod = await this.config.host.importModule(await unit.reader.read(m.entry!), m.id)
+    } catch {
+      return this.#reject(m.id, 'LOADER_MANIFEST_INVALID')
+    }
+    const apply = mod.apply
+    if (typeof apply !== 'function') return this.#reject(m.id, 'LOADER_MANIFEST_INVALID')
+    const reads = Array.isArray(mod.inject) ? mod.inject.filter((x): x is string => typeof x === 'string') : []
+    const inject = [...new Set([...reads, ...m.registers.map((r) => r.slot), ...m.writes.hooks.map((h) => h.slot), ...verdict.grantedCaps])]
+
+    // ⑤ 作用域：每个已批准的能力只在本单元的 isolate 域里 provide；未批准的在此域里不存在
+    const root = this.config.ctx.root
+    let scopeCtx = root
+    for (const cap of verdict.grantedCaps) scopeCtx = scopeCtx.isolate(cap)
+    const host = this.config.host
+    const self = this
+    let unitFiber: Fiber | undefined
+    const scope = scopeCtx.plugin({
+      name: `unit-scope:${m.id}`,
+      apply(sctx: Context) {
+        // 先登记作用域 fiber：单元的 apply 可能在 plugin() 返回前就执行，授权要能从调用方往上找到本单元
+        self.#byFiber.set(sctx.fiber, record)
+        for (const cap of verdict.grantedCaps) sctx.provide(cap, host.createCap(cap, { id: m.id }))
+        unitFiber = sctx.plugin({ name: m.id, inject, apply: apply as (ctx: Context, config: unknown) => unknown })
+        record.unit = unitFiber
+      },
+    })
+    record.scope = scope
+    this.#units.set(m.id, record)
+    // Kernel 卸载时连同全部单元一起卸载
+    record.disposeGuard = this.config.ctx.effect(() => () => scope.dispose(), `kernel:unit#${m.id}`) as () => Promise<void>
+
+    try {
+      await scope
+      if (unitFiber) await unitFiber
+    } catch {
+      // apply 抛错：fiber 进入 FAILED，交由下面的装载后核验处理
+    }
+
+    // ⑦ 装载后核验：异常、或声明的写边没有真正发生 → 卸载 + 记录
+    const fiber = unitFiber
+    if (!fiber || fiber.state === FAILED) {
+      await this.unload(m.id)
+      return this.#reject(m.id, 'LOADER_POST_CHECK_FAILED')
+    }
+    if (fiber.state === ACTIVE && !this.#postCheck(record)) {
+      await this.unload(m.id)
+      return this.#reject(m.id, 'LOADER_POST_CHECK_FAILED')
+    }
+    if (fiber.state !== ACTIVE) {
+      // 依赖尚未出现（软依赖）：在其激活时补做装载后核验
+      const off = root.on('internal/status', (f: Fiber) => {
+        if (f !== fiber || f.state !== ACTIVE) return
+        off()
+        if (!this.#postCheck(record)) void this.unload(m.id).then(() => this.#reject(m.id, 'LOADER_POST_CHECK_FAILED'))
+      })
+    }
+    return loaded()
+  }
+
+  #postCheck(record: UnitRecord): boolean {
+    for (const k of record.declared) if (!record.performed.has(k)) return false
+    return true
+  }
+
+  #reject(id: string | undefined, code: RejectCode): LoadOutcome {
+    const unitId = id ?? '(未识别)'
+    this.#report.push({ unitId, code, at: Date.now() })
+    this.config.ctx.emit('kernel:on-unit-rejected', { id: unitId, code })
+    return id === undefined ? { status: 'rejected', code } : { status: 'rejected', id, code }
+  }
+
+  /** 调用方属于哪个单元；属于框架本体返回 'framework'；来路不明返回 undefined。 */
+  #recordOf(ctx: Context): UnitRecord | 'framework' | undefined {
+    const roots = this.config.rootFibers()
+    let fiber: Fiber | undefined = ctx?.fiber
+    while (fiber) {
+      const rec = this.#byFiber.get(fiber)
+      if (rec) return rec
+      if (roots.has(fiber)) return 'framework'
+      const parent: Context | undefined = fiber.parent
+      if (!parent || parent.fiber === this.config.ctx.root.fiber) return undefined
+      fiber = parent.fiber
+    }
+    return undefined
+  }
+
+  #isKnownTop(fiber: Fiber): boolean {
+    if (this.config.rootFibers().has(fiber)) return true
+    for (const r of this.#units.values()) if (r.scope === fiber) return true
+    return false
+  }
+}
