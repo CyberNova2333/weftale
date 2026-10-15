@@ -2,6 +2,7 @@
 // 只做形状与取值范围的机械校验；语义判定（契约兼容、落点、policy、签名……）一律交给 guard。
 
 import { isTaggedHash, type TaggedHash } from '../../shared/hash'
+import { isSafeRelativePath } from '../../shared/paths'
 
 export type DataKind = 'datapack' | 'resourcepack'
 export type CodeKind = 'plugin' | 'mod'
@@ -77,11 +78,7 @@ const IMPL_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/
 const CAP_NAME = /^caps:[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
 const KINDS: readonly string[] = ['datapack', 'resourcepack', 'plugin', 'mod', 'bundle']
 
-/** 包内相对路径：POSIX、无 `..`、无空段、无反斜杠、不以 / 开头。 */
-export function isSafeRelativePath(path: string): boolean {
-  if (!path || path.startsWith('/') || path.includes('\\') || path.includes('\0')) return false
-  return path.split('/').every((seg) => seg !== '' && seg !== '.' && seg !== '..')
-}
+export { isSafeRelativePath }
 
 export function parseManifest(value: unknown): ManifestResult {
   const bad = (detail: string): ManifestResult => ({ ok: false, code: 'LOADER_MANIFEST_INVALID', detail })

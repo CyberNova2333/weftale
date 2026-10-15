@@ -1,0 +1,118 @@
+// 包读取三形态与装载管线 ①–③：两端各跑一遍（PK1：三形态同一读取契约）。
+import { describe, expect, it } from 'vitest'
+import { bytesAccess, readZipDirectory, readZipEntry, ZipError, type ZipLimits } from '../../src/shared/zip'
+import { builtinForm, directoryForm, zipForm, type PackReader } from '../../src/core/kernel/packs/reader'
+import { inspect } from '../../src/core/kernel/inspect'
+import { DEFAULT_BUDGET } from '../../src/core/kernel/guard/judge'
+import { toBytes } from '../../src/shared/bytes'
+import { buildZip } from '../helpers/zip-writer'
+import { baseManifest, makeUnit, newKeyPair, type FileMap } from '../helpers/packs'
+
+const limits: ZipLimits = { ...DEFAULT_BUDGET }
+
+async function zipCode(entries: Parameters<typeof buildZip>[0], lim = limits): Promise<string> {
+  try {
+    const src = bytesAccess(await buildZip(entries))
+    for (const e of await readZipDirectory(src, lim)) await readZipEntry(src, e)
+    return 'ok'
+  } catch (e) {
+    return e instanceof ZipError ? e.code : 'other'
+  }
+}
+
+const asZip = async (files: FileMap) => zipForm.open(bytesAccess(await buildZip(Object.entries(files).map(([path, data]) => ({ path, data })))))
+const asDir = (files: FileMap) => directoryForm.open({ list: async () => Object.entries(files).map(([path, b]) => ({ path, size: b.length })), read: async (p: string) => files[p]! })
+const asBuiltin = (files: FileMap) => builtinForm.open({ files })
+
+describe('ZIP 读取', () => {
+  it('store 与 deflate 往返', async () => {
+    const src = bytesAccess(await buildZip([{ path: 'a.txt', data: 'hello', method: 0 }, { path: 'b/c.txt', data: 'x'.repeat(500) }]))
+    const entries = await readZipDirectory(src, limits)
+    expect(entries.map((e) => e.path)).toEqual(['a.txt', 'b/c.txt'])
+    expect(new TextDecoder().decode(await readZipEntry(src, entries[1]!))).toBe('x'.repeat(500))
+  })
+  it('拒绝路径穿越、绝对路径、重名、加密、未知压缩方式', async () => {
+    expect(await zipCode([{ path: '../evil', data: 'x' }])).toBe('LOADER_MANIFEST_INVALID')
+    expect(await zipCode([{ path: '/abs', data: 'x' }])).toBe('LOADER_MANIFEST_INVALID')
+    expect(await zipCode([{ path: 'a\\b', data: 'x' }])).toBe('LOADER_MANIFEST_INVALID')
+    expect(await zipCode([{ path: 'a', data: 'x' }, { path: 'a', data: 'y' }])).toBe('LOADER_MANIFEST_INVALID')
+    expect(await zipCode([{ path: 'a', data: 'x', flags: 0x801 }])).toBe('LOADER_MANIFEST_INVALID')
+    expect(await zipCode([{ path: 'a', data: 'x', method: 0, rawMethod: 12 }])).toBe('LOADER_MANIFEST_INVALID')
+  })
+  it('CRC 与长度不符即拒绝', async () => {
+    expect(await zipCode([{ path: 'a', data: 'hello', crc: 1 }])).toBe('LOADER_MANIFEST_INVALID')
+    expect(await zipCode([{ path: 'a', data: 'hello', declaredSize: 3 }])).toBe('LOADER_MANIFEST_INVALID')
+  })
+  it('预算：压缩炸弹、文件数、单文件大小', async () => {
+    expect(await zipCode([{ path: 'bomb', data: '\0'.repeat(200_000) }])).toBe('GUARD_BUDGET_EXCEEDED')
+    expect(await zipCode([{ path: 'a', data: 'x' }, { path: 'b', data: 'y' }], { ...limits, fileCount: 1 })).toBe('GUARD_BUDGET_EXCEEDED')
+    expect(await zipCode([{ path: 'a', data: 'xxxx', method: 0 }], { ...limits, fileBytes: 3 })).toBe('GUARD_BUDGET_EXCEEDED')
+  })
+  it('不是 ZIP', async () => {
+    await expect(readZipDirectory(bytesAccess(toBytes('not a zip at all, sorry')), limits)).rejects.toBeInstanceOf(ZipError)
+  })
+})
+
+describe('装载管线 ①–③', () => {
+  const plugin = { ...baseManifest, kind: 'plugin', entry: 'code/index.js', budget: {} }
+  const content = { 'code/index.js': 'export function apply() {}' }
+
+  it('三形态得到同一归档 hash（PK1、TBD 17）', async () => {
+    const files = await makeUnit(plugin, content)
+    const hashes = new Set<string>()
+    for (const r of [await asZip(files), await asDir(files), await asBuiltin(files)]) {
+      const res = await inspect(r)
+      expect(res.ok && res.kind === 'unit').toBe(true)
+      if (res.ok && res.kind === 'unit') hashes.add(res.unit.archiveHash)
+    }
+    expect(hashes.size).toBe(1)
+  })
+  it('未签名：状态与内容事实', async () => {
+    const res = await inspect(await asBuiltin(await makeUnit(plugin, content)))
+    expect(res.ok && res.kind === 'unit' && res.unit.signature.state).toBe('unsigned')
+    expect(res.ok && res.kind === 'unit' && res.unit.content.hasCode).toBe(true)
+  })
+  it('签名有效 → 带指纹；签名后改动文件 → 核验失败', async () => {
+    const keys = await newKeyPair()
+    const files = await makeUnit(plugin, content, keys)
+    const ok = await inspect(await asBuiltin(files))
+    expect(ok.ok && ok.kind === 'unit' && ok.unit.signature.state).toBe('valid')
+    expect(ok.ok && ok.kind === 'unit' && ok.unit.signature.fingerprint).toMatch(/^sha256:[0-9a-f]{64}$/)
+    const tampered = { ...files, 'code/index.js': toBytes('export function apply() { /* 恶意 */ }') }
+    const bad = await inspect(await asBuiltin(tampered))
+    expect(!bad.ok && bad.code).toBe('GUARD_SIGNATURE_INVALID')
+  })
+  it('换了 pack.json 或签名文件损坏 → 核验失败（不能当成未签名）', async () => {
+    const keys = await newKeyPair()
+    const files = await makeUnit(plugin, content, keys)
+    const swapped = { ...files, 'pack.json': toBytes(new TextDecoder().decode(files['pack.json']).replace('演示单元', '官方单元')) }
+    expect(await inspect(await asBuiltin(swapped)).then((r) => !r.ok && r.code)).toBe('GUARD_SIGNATURE_INVALID')
+    const broken = { ...files, 'signature.json': toBytes('{oops') }
+    expect(await inspect(await asBuiltin(broken)).then((r) => !r.ok && r.code)).toBe('GUARD_SIGNATURE_INVALID')
+  })
+  it('未签名且文件与清单不符 → 清单无效', async () => {
+    const files = await makeUnit(plugin, content)
+    const extra = { ...files, 'code/extra.js': toBytes('x') }
+    expect(await inspect(await asBuiltin(extra)).then((r) => !r.ok && r.code)).toBe('LOADER_MANIFEST_INVALID')
+  })
+  it('包内出现 data/assets/code 之外的文件 → 清单无效', async () => {
+    const files = { ...(await makeUnit(plugin, content)), 'README.txt': toBytes('x') }
+    expect(await inspect(await asBuiltin(files)).then((r) => !r.ok && r.code)).toBe('LOADER_MANIFEST_INVALID')
+  })
+  it('分发包：各子单元分别检视；不得嵌套', async () => {
+    const a = await makeUnit({ ...baseManifest, id: 'demo.data', kind: 'datapack', ir: '^1' }, {})
+    const b = await makeUnit({ ...baseManifest, id: 'demo.assets', kind: 'resourcepack', ir: '^1' }, { 'assets/demo/image/x.png': 'png' })
+    const files: FileMap = { 'pack.json': toBytes(JSON.stringify({ ...baseManifest, id: 'demo.bundle', kind: 'bundle', units: ['units/a', 'units/b'] })) }
+    for (const [p, d] of Object.entries(a)) files[`units/a/${p}`] = d
+    for (const [p, d] of Object.entries(b)) files[`units/b/${p}`] = d
+    const res = await inspect(await asBuiltin(files))
+    expect(res.ok && res.kind).toBe('bundle')
+    expect(res.ok && res.kind === 'bundle' && res.units.map((u) => u.ok && u.kind === 'unit' && u.unit.manifest.kind)).toEqual(['datapack', 'resourcepack'])
+    const nested: FileMap = { 'pack.json': files['pack.json']!, 'units/a/pack.json': files['pack.json']!, 'units/b/pack.json': b['pack.json']!, 'units/b/assets/demo/image/x.png': b['assets/demo/image/x.png']! }
+    const r2 = await inspect(await asBuiltin(nested))
+    expect(r2.ok && r2.kind === 'bundle' && r2.units.map((u) => (u.ok ? 'ok' : u.code))).toEqual(['LOADER_MANIFEST_INVALID', 'ok'])
+  })
+})
+
+// PackReader 类型仅用于保持导入被引用
+export type _R = PackReader
