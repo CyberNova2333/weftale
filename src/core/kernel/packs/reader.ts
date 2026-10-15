@@ -4,20 +4,19 @@
 import { DEFAULT_BUDGET } from '../guard/judge'
 import { isSafeRelativePath } from '../../../shared/paths'
 import { readZipDirectory, readZipEntry, type RandomAccess } from '../../../shared/zip'
+import { copyFileSourceInfo, copySourceInfo, type FileSourceInfo, type SourceInfo } from '../../../shared/source-info'
 
-export interface PackFile {
+export interface PackFile extends FileSourceInfo {
   path: string
   size: number
-  /** 修改时间（毫秒）；形态或宿主查不到时缺省（TBD 17）。 */
-  modifiedAt?: number
 }
 
 export interface PackReader {
   readonly form: string
   files(): Promise<readonly PackFile[]>
   read(path: string): Promise<Uint8Array>
-  /** 写入方（UA3、TBD 17）：查得到时返回，查不到返回 undefined，由界面显示「未知」。 */
-  writer?(): Promise<string | undefined>
+  /** 外部归档来源（TBD 17）；内部文件来源只放在 files() 的各条目中。 */
+  sourceInfo?(): Promise<SourceInfo | undefined>
 }
 
 /** kernel:pack-reader@1 的条目。 */
@@ -37,7 +36,11 @@ export class PackError extends Error {
 export interface DirectorySource {
   list(): Promise<readonly PackFile[]>
   read(path: string): Promise<Uint8Array>
-  writer?(): Promise<string | undefined>
+}
+
+/** ZIP 随机读取来源；可选查询的是外部归档文件的信息。 */
+export interface ZipSource extends RandomAccess {
+  sourceInfo?(): Promise<SourceInfo | undefined>
 }
 
 /** 内嵌形态的来源：随产物发布的文件表。 */
@@ -62,11 +65,11 @@ function checkListing(files: readonly PackFile[]): void {
 export const zipForm: PackReaderEntry = {
   form: 'zip',
   async open(source) {
-    const src = source as RandomAccess
+    const src = source as ZipSource
     const entries = await readZipDirectory(src, DEFAULT_BUDGET)
     const byPath = new Map(entries.map((e) => [e.path, e]))
     const files = entries.map((e) => ({ path: e.path, size: e.size }))
-    return {
+    const reader: PackReader = {
       form: 'zip',
       files: async () => files,
       async read(path) {
@@ -75,6 +78,11 @@ export const zipForm: PackReaderEntry = {
         return readZipEntry(src, e)
       },
     }
+    if (src.sourceInfo) reader.sourceInfo = async () => {
+      const info = await src.sourceInfo!()
+      return info === undefined ? undefined : copySourceInfo(info)
+    }
+    return reader
   },
 }
 
@@ -82,18 +90,17 @@ export const directoryForm: PackReaderEntry = {
   form: 'directory',
   async open(source) {
     const src = source as DirectorySource
-    const files = await src.list()
+    const files = (await src.list()).map(file => ({ path: file.path, size: file.size, ...copyFileSourceInfo(file) }))
     checkListing(files)
     const known = new Set(files.map((f) => f.path))
     const reader: PackReader = {
       form: 'directory',
-      files: async () => files,
+      files: async () => files.map(file => ({ path: file.path, size: file.size, ...copyFileSourceInfo(file) })),
       async read(path) {
         if (!known.has(path)) throw new PackError('LOADER_MANIFEST_INVALID', `包内没有该文件：${path}`)
         return src.read(path)
       },
     }
-    if (src.writer) reader.writer = () => src.writer!()
     return reader
   },
 }
@@ -124,10 +131,13 @@ export function subReader(parent: PackReader, prefix: string): PackReader {
     async files() {
       return (await parent.files())
         .filter((f) => f.path.startsWith(base))
-        .map((f) => ({ ...f, path: f.path.slice(base.length) }))
+        .map((f) => ({ path: f.path.slice(base.length), size: f.size, ...copyFileSourceInfo(f) }))
     },
     read: (path) => parent.read(base + path),
   }
-  if (parent.writer) reader.writer = () => parent.writer!()
+  if (parent.sourceInfo) reader.sourceInfo = async () => {
+    const info = await parent.sourceInfo!()
+    return info === undefined ? undefined : copySourceInfo(info)
+  }
   return reader
 }

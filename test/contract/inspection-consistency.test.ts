@@ -6,6 +6,8 @@ import { sha256 } from '../../src/shared/hash'
 import { toBytes } from '../../src/shared/bytes'
 import { baseManifest, makeUnit, newKeyPair } from '../helpers/packs'
 import { startKernel, testHost, type Harness } from '../helpers/kernel-harness'
+import { bytesAccess } from '../../src/shared/zip'
+import { buildZip } from '../helpers/zip-writer'
 
 let h: Harness | undefined
 afterEach(async () => { await h?.dispose(); h = undefined })
@@ -93,13 +95,12 @@ it('修改公开文件表不能覆盖读取器私有的核验期望值', async (
   await expect(result.unit.reader.read('code/index.js')).rejects.toThrow('核验后文件内容发生变化')
 })
 
-it('写入方查询异常产生拒绝报告并清理挂起状态，不让装载请求直接抛出', async () => {
+it('归档来源查询异常产生拒绝报告并清理挂起状态，不让装载请求直接抛出', async () => {
   const files = await makeUnit({ ...baseManifest, kind: 'datapack', ir: '^1' })
   h = await startKernel()
-  const result = await h.control.load({ form: 'directory', source: {
-    list: async () => Object.entries(files).map(([path, data]) => ({ path, size: data.length })),
-    read: async (path: string) => files[path]!,
-    writer: async () => { throw new Error('夹具读取异常') },
+  const result = await h.control.load({ form: 'zip', source: {
+    ...bytesAccess(await buildZip(Object.entries(files).map(([path, data]) => ({ path, data })))),
+    sourceInfo: async () => { throw new Error('夹具读取异常') },
   } })
   expect(result).toEqual([{ status: 'rejected', id: manifest.id, code: 'GUARD_INDETERMINATE' }])
   expect(h.control.pending()).toEqual([])

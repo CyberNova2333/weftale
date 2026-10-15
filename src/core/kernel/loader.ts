@@ -20,6 +20,7 @@ import { inspect, type InspectedUnit, type InspectResult } from './inspect'
 import type { UnitManifest } from './manifest'
 import { PackError, type PackReaderEntry } from './packs/reader'
 import { SlotError, type CallerCtx, type ImplSlot, type MechanismSlot, type WriteAuthorizer, type WriteRequest } from '../../shared/slots'
+import { copySourceInfo } from '../../shared/source-info'
 
 const ACTIVE = 2
 const FAILED = 3
@@ -186,14 +187,14 @@ export class Loader implements WriteAuthorizer {
         const name = checkPublisherName(m.publisher)
         let answer: 'approved' | 'declined'
         try {
-          const writer = unit.reader.writer ? await unit.reader.writer() : undefined
+          const sourceInfo = await unit.reader.sourceInfo?.()
           answer = await this.config.trust.decide({
             codes: verdict.codes,
             unit: { id: m.id, version: m.version, name: m.name, kind: m.kind, signed: unit.signature.state === 'valid' },
             request: verdict.request,
             archiveHash: unit.archiveHash,
             fileTable: unit.fileTable,
-            ...(writer !== undefined ? { writer } : {}),
+            ...(sourceInfo === undefined ? {} : { sourceInfo: copySourceInfo(sourceInfo) }),
             publisherSkeleton: name.ok ? name.skeleton : '',
           })
         } catch {

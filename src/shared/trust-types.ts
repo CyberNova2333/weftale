@@ -7,16 +7,16 @@ import type { TaggedHash } from './hash'
 import type { PendingCode } from './codes'
 import type { PendingRequest, SigningListView, TrustSnapshot } from './guard-types'
 import type { TrustStoreData } from '../trust/logic'
+import type { FileSourceInfo, SourceInfo } from './source-info'
 
 export interface TrustQuery {
   publisher: { normalized: string; skeleton: string }
   stableId: string
 }
 
-export interface FileFact {
+export interface FileFact extends FileSourceInfo {
   sha256: TaggedHash
   size: number
-  modifiedAt?: number
 }
 
 /** 交给信任页渲染的裁决请求；信任页据此展示（§8.10 知情权）并在用户点击后自行写入信任存储。 */
@@ -24,10 +24,11 @@ export interface DecisionRequest {
   codes: PendingCode[]
   unit: { id: string; version: string; name: string; kind: string; signed: boolean }
   request: PendingRequest
-  /** 未签名单元批准所需：归档 hash 与完整文件表（UA2、UA4），写入方（UA3，查不到为 undefined → 「未知」）。 */
+  /** 未签名单元批准所需：归档 hash 与完整文件表，逐文件来源信息未知时缺省（UA2–UA4）。 */
   archiveHash: TaggedHash
   fileTable: Readonly<Record<string, FileFact>>
-  writer?: string
+  /** 外部归档文件的来源信息，不代表归档内部条目的所有者或修改时间。 */
+  sourceInfo?: SourceInfo
   /** 发布者名的 skeleton，供信任页记录 TOFU 时一并保存，以便日后按同形查询。 */
   publisherSkeleton: string
 }

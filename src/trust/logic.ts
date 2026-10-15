@@ -108,7 +108,7 @@ export function applyApproval(store: TrustStoreData, req: DecisionRequest, now: 
     }
   }
   if (req.codes.includes('GUARD_UNSIGNED_UNAPPROVED')) {
-    next.approvals[req.unit.id] = { archiveHash: req.archiveHash, approvedAt: now, files: { ...req.fileTable } }
+    next.approvals[req.unit.id] = { archiveHash: req.archiveHash, approvedAt: now, files: structuredClone(req.fileTable) }
     next.log.push({ at: now, action: 'approve-unsigned', subject, detail: req.archiveHash })
   }
   if (req.codes.includes('GUARD_CONSENT_REQUIRED') && req.request.consent) {
