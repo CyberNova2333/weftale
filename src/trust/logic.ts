@@ -5,6 +5,7 @@
 import type { TaggedHash } from '../shared/hash'
 import type { DecisionRequest, FileFact, TrustQuery } from '../shared/trust-types'
 import type { TrustSnapshot } from '../shared/guard-types'
+import type { SignedSigningList } from '../shared/signing-list'
 
 export interface PublisherEntry {
   /** 规范化后的发布者名（TBD 19）。 */
@@ -42,6 +43,8 @@ export interface TrustStoreData {
   consents: Record<string, ConsentEntry>
   /** 留痕（TF4：覆盖必须留痕）。 */
   log: TrustLogEntry[]
+  /** 根签名覆盖的完整官方清单；序号保留在正文内，不信任外置计数。 */
+  signingList?: SignedSigningList
 }
 
 export function emptyStore(): TrustStoreData {

@@ -5,6 +5,8 @@
 // - decide：把裁决请求排队交给界面；只有用户在本页点击后才写入存储并回复（外壳伪造不了同意）。
 import type { DecisionRequest, TrustQuery, TrustStorage } from '../shared/trust-types'
 import { applyApproval, querySnapshot } from './logic'
+import { signingListAccess } from './signing-list'
+import { canonicalize } from '../shared/jcs'
 
 export interface PendingDecision {
   request: DecisionRequest
@@ -19,12 +21,15 @@ export interface TrustPageOptions {
   /** 有新的裁决请求时通知本页界面。 */
   onDecision(pending: PendingDecision): void
   now?: () => number
+  rootKey?: Uint8Array
+  embeddedSigningList?: unknown
 }
 
 export function serveTrustPage(options: TrustPageOptions): void {
   let connected = false
   // 一次批准的读改写不可与另一批准交错，否则后保存的旧快照会覆盖先前记录。
   let writes = Promise.resolve()
+  const signing = signingListAccess(options.storage, options.rootKey, options.embeddedSigningList)
   window.addEventListener('message', (ev: MessageEvent) => {
     if (connected || ev.origin !== options.shellOrigin || ev.source !== window.parent) return
     if ((ev.data as { type?: string })?.type !== 'mr-trust-connect' || !ev.ports[0]) return
@@ -38,11 +43,20 @@ export function serveTrustPage(options: TrustPageOptions): void {
     const reply = (result: unknown) => port.postMessage({ id: msg.id, result })
     const fail = (error: string) => port.postMessage({ id: msg.id, error })
     try {
-      if (msg.method === 'snapshot') {
+      if (msg.method === 'signingList') {
+        reply(await signing.signingList())
+      } else if (msg.method === 'updateSigningList') {
+        reply(await signing.updateSigningList(msg.params))
+      } else if (msg.method === 'snapshot') {
         await writes
         reply(querySnapshot(await options.storage.load(), msg.params as TrustQuery))
       } else if (msg.method === 'decide') {
         const request = msg.params as DecisionRequest
+        const query: TrustQuery = {
+          publisher: { normalized: request.request.publisher.normalized, skeleton: request.publisherSkeleton },
+          stableId: request.unit.id,
+        }
+        const shown = canonicalize(querySnapshot(await options.storage.load(), query))
         let settled = false
         options.onDecision({
           request,
@@ -51,7 +65,12 @@ export function serveTrustPage(options: TrustPageOptions): void {
             settled = true
             const now = (options.now ?? Date.now)()
             const write = writes.then(async () => {
-              await options.storage.save(applyApproval(await options.storage.load(), request, now))
+              for (;;) {
+                const previous = await options.storage.load()
+                // 用户看到的相关记录已变化时，必须重新展示，不能把旧确认覆盖到新记录上。
+                if (canonicalize(querySnapshot(previous, query)) !== shown) throw new Error('信任记录已变化，请重新发起裁决')
+                if (await options.storage.save(applyApproval(previous, request, now), previous)) break
+              }
             })
             // 单次失败不能阻断后续用户裁决；原错误仍交给本页界面处理。
             writes = write.catch(() => {})

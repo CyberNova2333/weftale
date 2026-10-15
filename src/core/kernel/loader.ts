@@ -31,7 +31,7 @@ export interface LoaderConfig {
   channel: BuildChannel
   host: HostBackend
   trust: TrustBinding
-  signingList: () => SigningListView
+  signingList: () => SigningListView | Promise<SigningListView>
   readers: () => ImplSlot<PackReaderEntry>
   /** 已装载的根插件 fiber（含 Kernel 自己），用于判定写边调用方是否为框架本体。 */
   rootFibers: () => ReadonlySet<Fiber>
@@ -230,7 +230,7 @@ export class Loader implements WriteAuthorizer {
       content: unit.content, signature: unit.signature, archiveHash: unit.archiveHash,
       isolated: false,
       runtime: { hostCaps: this.config.host.capabilities(), takenImplNames, takenReplace },
-      signingList: this.config.signingList(),
+      signingList: await this.config.signingList(),
       trust,
     })
   }

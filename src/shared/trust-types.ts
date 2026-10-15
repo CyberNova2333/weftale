@@ -1,11 +1,11 @@
 // 信任存储的宿主绑定（设计文稿 §16.10 TS1–TS5、TBD 16、G3）。
 // 这份绑定**不注册进 ctx**：由 boot 直接交给装载器，是全框架唯一允许绕过内核通道的东西（L1 例外）。
-// 装载器只能读与待判单元相关的快照；一切写操作（TOFU 记录、覆盖、撤销、批准、同意）都由用户在
-// 信任页自身渲染的界面里点击触发（TBD 16），这里只有「请求裁决」，没有任何写接口。
+// 装载器只能读与待判单元相关的个人信任快照；TOFU 记录、覆盖、撤销、批准、同意由用户在
+// 信任页内点击触发（TBD 16）。官方清单另有根签名授权的更新入口，不能用它改写个人批准。
 
 import type { TaggedHash } from './hash'
 import type { PendingCode } from './codes'
-import type { PendingRequest, TrustSnapshot } from './guard-types'
+import type { PendingRequest, SigningListView, TrustSnapshot } from './guard-types'
 import type { TrustStoreData } from '../trust/logic'
 
 export interface TrustQuery {
@@ -35,10 +35,15 @@ export interface DecisionRequest {
 /** 信任存储的持久化，由各宿主实现（网页：信任页源的 IndexedDB；Tauri：Rust 侧文件）。只在信任页内使用。 */
 export interface TrustStorage {
   load(): Promise<TrustStoreData>
-  save(data: TrustStoreData): Promise<void>
+  /** 旧快照仍匹配才原子保存；false 表示并发冲突，调用方必须重读重判。 */
+  save(data: TrustStoreData, expected: TrustStoreData): Promise<boolean>
 }
 
 export interface TrustBinding {
+  /** 已验签的官方名单视图；不含个人信任库。 */
+  signingList(): Promise<SigningListView>
+  /** 仅交给内置外壳；true 表示接受，false 表示序号不大于当前清单。 */
+  updateSigningList(input: unknown): Promise<boolean>
   /** 读取与待判单元相关的信任快照（名字相同或同形的发布者记录、该稳定 ID 的批准与同意记录）。 */
   snapshot(query: TrustQuery): Promise<TrustSnapshot>
   /** 请信任页向用户展示裁决界面；用户在信任页内点击后由信任页写入存储，再把结果告诉装载器。 */

@@ -2,6 +2,7 @@
 // 只在信任页里使用；外壳与扩展代码在另一个源，读写不到。
 import { emptyStore, type TrustStoreData } from '../../trust/logic'
 import type { TrustStorage } from '../../shared/trust-types'
+import { canonicalize } from '../../shared/jcs'
 
 const DB = 'mr-trust'
 const STORE = 'state'
@@ -30,13 +31,25 @@ export function indexedDbTrustStorage(): TrustStorage {
         db.close()
       }
     },
-    async save(data) {
+    async save(data, expected) {
       const db = await open()
       try {
-        await new Promise<void>((resolve, reject) => {
+        return await new Promise<boolean>((resolve, reject) => {
           const tx = db.transaction(STORE, 'readwrite')
-          tx.objectStore(STORE).put(data, KEY)
-          tx.oncomplete = () => resolve()
+          const state = tx.objectStore(STORE)
+          const read = state.get(KEY)
+          let saved = false
+          read.onsuccess = () => {
+            try {
+              if (canonicalize(read.result ?? emptyStore()) !== canonicalize(expected)) return
+              state.put(data, KEY)
+              saved = true
+            } catch (error) {
+              tx.abort()
+              reject(error)
+            }
+          }
+          tx.oncomplete = () => resolve(saved)
           tx.onerror = () => reject(tx.error)
           tx.onabort = () => reject(tx.error ?? new Error('信任存储事务已中止'))
         })

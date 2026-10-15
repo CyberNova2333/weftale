@@ -15,8 +15,9 @@ import { ImplSlot, type CallerCtx, type WriteRequest } from '../../shared/slots'
 
 export { contract }
 
-/** 交给 boot 与内置外壳的控制面：装载、卸载与只读报告。不注册进 ctx（L11、G5）。 */
+/** 交给 boot 与内置外壳的控制面：装卸载、官方清单更新与只读报告。不注册进 ctx（L11、G5）。 */
 export interface KernelControl {
+  updateSigningList(input: unknown): Promise<boolean>
   load(ref: PackSourceRef): Promise<LoadOutcome[]>
   unload(id: string): Promise<void>
   units(): UnitInfo[]
@@ -39,7 +40,7 @@ export interface KernelConfig {
   channel: BuildChannel
   host: HostBackend
   trust: TrustBinding
-  signingList: () => SigningListView
+  signingList: () => SigningListView | Promise<SigningListView>
   roots: readonly RootModuleRef[]
   onControl(control: KernelControl): void
 }
@@ -110,6 +111,7 @@ export async function apply(ctx: Context, config: KernelConfig): Promise<void> {
   }
 
   config.onControl({
+    updateSigningList: (input) => config.trust.updateSigningList(input),
     load: (ref) => l.load(ref),
     unload: (id) => l.unload(id),
     units: () => l.units(),

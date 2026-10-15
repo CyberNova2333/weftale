@@ -27,7 +27,7 @@ async (page) => {
     window.failSave = false;
     serveTrustPage({ shellOrigin: 'http://localhost:5173', storage: {
       load: async () => structuredClone(window.store),
-      save: async next => { if (window.failSave) throw new Error('夹具保存失败'); window.store = structuredClone(next) }
+      save: async next => { if (window.failSave) throw new Error('夹具保存失败'); window.store = structuredClone(next); return true }
     }, onDecision(pending) {
       const button = document.createElement('button');
       button.textContent = pending.request.unit.id;

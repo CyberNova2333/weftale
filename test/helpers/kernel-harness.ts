@@ -73,6 +73,8 @@ export async function startKernel(options: { channel?: BuildChannel; signingList
   let next: Answer = 'approved'
   const decisions: DecisionRequest[] = []
   const trust: TrustBinding = {
+    signingList: async () => options.signingList ?? { publishers: [], revoked: [], expired: false },
+    updateSigningList: async () => { throw new Error('本夹具未提供官方清单更新') },
     snapshot: async (q) => querySnapshot(store, q),
     decide: async (req) => {
       decisions.push(req)
@@ -87,7 +89,7 @@ export async function startKernel(options: { channel?: BuildChannel; signingList
   root.on('kernel:on-unit-rejected', (p) => void events.push({ type: 'rejected', payload: p }))
   const kf = root.plugin(kernel, {
     rpm: await fixtureRpm(channel), channel, host: options.host ?? testHost(), trust: options.trust ?? trust,
-    signingList: () => options.signingList ?? { publishers: [], revoked: [], expired: false },
+    signingList: () => (options.trust ?? trust).signingList(),
     roots: options.roots ?? [sampleRoot()],
     onControl: (c: KernelControl) => { control = c },
   })

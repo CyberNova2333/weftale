@@ -16,6 +16,7 @@ import { runnerImport, type Plugin, type ViteDevServer } from 'vite'
 import { validateContractDecl, type ContractDecl } from '../src/shared/contract-decl'
 import { canonicalize } from '../src/shared/jcs'
 import type { BuildChannel, Rpm, RpmBody } from '../src/shared/rpm'
+import { readSigningConfig } from './signing-list'
 
 export const DEV_MARKER = '__MR_DEV_ONLY_MOUNT__'
 export const HASH_PLACEHOLDER = 'sha256:' + 'MRMANIFESTHASHPLACEHOLDER'.padEnd(64, '0').toLowerCase()
@@ -24,7 +25,6 @@ const RESOLVED_ID = '\0' + VIRTUAL_ID
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const CORE_DIR = resolve(ROOT, 'src/core')
-const ROOT_KEY = resolve(ROOT, 'keys/root.pub')
 
 const sha256 = (data: string | Uint8Array) => 'sha256:' + createHash('sha256').update(data).digest('hex')
 
@@ -79,6 +79,7 @@ export function rpmPlugin(channel: BuildChannel): Plugin {
   let contracts: ContractDecl[] = []
   let id = ''
   let server: ViteDevServer | undefined
+  let signing: Awaited<ReturnType<typeof readSigningConfig>> = {}
 
   async function devRpm(): Promise<Rpm> {
     const hashes: Record<string, string> = {}
@@ -98,8 +99,8 @@ export function rpmPlugin(channel: BuildChannel): Plugin {
     async config(_, env) {
       contracts = await loadContracts()
       id = buildId(channel)
+      signing = await readSigningConfig(resolve(ROOT, 'keys'), channel)
       if (env.command === 'build') {
-        if (channel === 'release' && !existsSync(ROOT_KEY)) throw new Error('发布未就绪：缺少根公钥 keys/root.pub（TBD 18 J4，须由开发者生成并提供）')
         const input: Record<string, string> = {
           index: resolve(ROOT, 'index.html'),
           trust: resolve(ROOT, 'trust.html'),
@@ -129,6 +130,7 @@ export function rpmPlugin(channel: BuildChannel): Plugin {
       // 构建时先放占位符，generateBundle 回填；开发服务器即时按当前源码算
       const hash = server ? (await devRpm()).manifestHash : HASH_PLACEHOLDER
       return `export const MANIFEST_HASH = ${JSON.stringify(hash)}\nexport const BUILD_ID = ${JSON.stringify(id)}\n`
+        + `export const SIGNING_ROOT_KEY = ${JSON.stringify(signing.rootKey)}\nexport const EMBEDDED_SIGNING_LIST = ${JSON.stringify(signing.embedded)}\n`
     },
     configureServer(s) {
       server = s
@@ -179,4 +181,3 @@ export function rpmPlugin(channel: BuildChannel): Plugin {
     },
   }
 }
-

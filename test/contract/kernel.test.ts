@@ -133,6 +133,8 @@ describe('装载后核验与裁决', () => {
   it.each(['snapshot', 'decide', 'recheck'] as const)('信任页 %s 失败即拒绝，不执行代码并清理挂起状态', async failing => {
     let snapshots = 0
     h = await startKernel({ trust: {
+      signingList: async () => ({ publishers: [], revoked: [], expired: false }),
+      updateSigningList: async () => false,
       snapshot: async () => {
         snapshots++
         if (failing === 'snapshot' || (failing === 'recheck' && snapshots > 1)) throw new Error('夹具快照失败')

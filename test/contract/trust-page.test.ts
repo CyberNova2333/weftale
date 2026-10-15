@@ -50,7 +50,7 @@ describe('信任页批准的持久化与答复', () => {
     let store = emptyStore()
     const client = await connect({
       load: async () => structuredClone(store),
-      save: async next => { store = structuredClone(next) },
+      save: async next => { store = structuredClone(next); return true },
     })
     const first = await client.decide(1)
     const second = await client.decide(2)
@@ -62,7 +62,7 @@ describe('信任页批准的持久化与答复', () => {
 
   it.each(['load', 'save'] as const)('%s 失败回复错误，后续批准仍可写入', async failing => {
     let store = emptyStore()
-    let fail = true
+    let fail = false
     const client = await connect({
       load: async () => {
         if (fail && failing === 'load') throw new Error('夹具读取失败')
@@ -71,9 +71,11 @@ describe('信任页批准的持久化与答复', () => {
       save: async next => {
         if (fail && failing === 'save') throw new Error('夹具保存失败')
         store = structuredClone(next)
+        return true
       },
     })
     const first = await client.decide(1)
+    fail = true
     await expect(first.approve()).rejects.toThrow('夹具')
     await expect.poll(() => client.replies.find(r => r.id === 1)?.error).toBe('信任页处理失败')
     expect(store.approvals).toEqual({})
@@ -87,7 +89,7 @@ describe('信任页批准的持久化与答复', () => {
   it('保存中重复点击或拒绝不会重复答复，也不会提前报告同意', async () => {
     let release!: () => void
     const gate = new Promise<void>(resolve => { release = resolve })
-    const save = vi.fn(async () => { await gate })
+    const save = vi.fn(async () => { await gate; return true })
     const client = await connect({ load: async () => emptyStore(), save })
     const first = await client.decide(1)
     const approval = first.approve()
@@ -100,5 +102,37 @@ describe('信任页批准的持久化与答复', () => {
     await expect.poll(() => client.replies.filter(r => r.id === 1).length).toBe(1)
     expect(client.replies.find(r => r.id === 1)?.result).toBe('approved')
     expect(save).toHaveBeenCalledTimes(1)
+  })
+
+  it('保存冲突后保留其他单元的新批准，重新读取再保存', async () => {
+    let store = emptyStore()
+    let conflict = true
+    const client = await connect({
+      load: async () => structuredClone(store),
+      save: async next => {
+        if (conflict) {
+          conflict = false
+          store.approvals['demo.other'] = { archiveHash: request('demo.other').archiveHash, approvedAt: 1, files: {} }
+          return false
+        }
+        store = structuredClone(next)
+        return true
+      },
+    })
+    await (await client.decide(1)).approve()
+    expect(Object.keys(store.approvals).sort()).toEqual(['demo.1', 'demo.other'])
+  })
+
+  it('用户等待期间相关记录已变化则拒绝旧确认，保留新的批准', async () => {
+    let store = emptyStore()
+    const client = await connect({
+      load: async () => structuredClone(store),
+      save: async next => { store = structuredClone(next); return true },
+    })
+    const pending = await client.decide(1)
+    store.approvals['demo.1'] = { archiveHash: `sha256:${'b'.repeat(64)}`, approvedAt: 1, files: {} }
+    await expect(pending.approve()).rejects.toThrow('信任记录已变化')
+    await expect.poll(() => client.replies.find(r => r.id === 1)?.error).toBe('信任页处理失败')
+    expect(store.approvals['demo.1']?.archiveHash).toBe(`sha256:${'b'.repeat(64)}`)
   })
 })

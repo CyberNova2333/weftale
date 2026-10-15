@@ -84,6 +84,8 @@ export async function boot(): Promise<KernelControl> {
   const kernel = (await import(/* @vite-ignore */ coreUrl('kernel'))) as Record<string, unknown>
 
   const { host, trust } = await selectHost(rpm)
+  // 启动时先核验持久化与内嵌清单；无法核验不能带着空官方名单继续装载。
+  await trust.signingList()
   const roots: RootModuleRef[] = rpm.rootPlugins
     .filter((p) => p.id !== 'kernel')
     .map((p) => ({
@@ -99,8 +101,7 @@ export async function boot(): Promise<KernelControl> {
   let control: KernelControl | undefined
   const config: KernelConfig = {
     rpm, channel: __MR_BUILD_CHANNEL__, host, trust,
-    // 根公钥由开发者提供前没有可核验的官方清单（TBD 18 J4）：所有已签名单元都按清单外处理
-    signingList: () => ({ publishers: [], revoked: [], expired: false }),
+    signingList: () => trust.signingList(),
     roots,
     onControl: (c) => {
       control = c

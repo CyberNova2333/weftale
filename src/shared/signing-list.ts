@@ -1,0 +1,79 @@
+// 官方签名清单：只核验事实，不写信任存储、不替用户作个人信任裁决（TBD 18，doc-v1.9.0）。
+import { fromBase64, toBase64 } from './bytes'
+import { publicKeyFingerprint, verifyEd25519 } from './ed25519'
+import type { SigningListView } from './guard-types'
+import type { TaggedHash } from './hash'
+import { canonicalize } from './jcs'
+
+export interface SigningListBody {
+  format: 1
+  seq: number
+  issuedAt: number
+  expiresAt: number
+  publishers: Array<{ name: string; publicKey: string; fingerprint: TaggedHash }>
+  revoked: Array<{ fingerprint: TaggedHash; revokedAt: number; reason: string }>
+}
+
+export interface SignedSigningList {
+  list: SigningListBody
+  alg: 'ed25519'
+  signature: string
+}
+
+const object = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+const keys = (value: Record<string, unknown>, names: readonly string[]) =>
+  Object.keys(value).length === names.length && names.every(name => Object.hasOwn(value, name))
+const time = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+const fingerprint = (value: unknown): value is TaggedHash => typeof value === 'string' && /^sha256:[0-9a-f]{64}$/.test(value)
+
+function base64Bytes(value: string, length: number): Uint8Array {
+  const bytes = fromBase64(value)
+  if (bytes.length !== length || toBase64(bytes) !== value) throw new TypeError('签名清单中的 Base64 或字节长度不正确')
+  return bytes
+}
+
+/** 根公钥文件是原始 32 字节公钥的标准 Base64；允许文本文件末尾的换行。 */
+export function decodeRootPublicKey(text: string): Uint8Array {
+  return base64Bytes(text.trim(), 32)
+}
+
+function isEnvelope(value: unknown): value is SignedSigningList {
+  if (!object(value) || !keys(value, ['list', 'alg', 'signature']) || value.alg !== 'ed25519' || typeof value.signature !== 'string') return false
+  const list = value.list
+  if (!object(list) || !keys(list, ['format', 'seq', 'issuedAt', 'expiresAt', 'publishers', 'revoked'])) return false
+  if (list.format !== 1 || typeof list.seq !== 'number' || !Number.isSafeInteger(list.seq) || list.seq <= 0) return false
+  if (!time(list.issuedAt) || !time(list.expiresAt) || list.expiresAt <= list.issuedAt) return false
+  if (!Array.isArray(list.publishers) || !Array.isArray(list.revoked)) return false
+  return list.publishers.every(p => object(p) && keys(p, ['name', 'publicKey', 'fingerprint'])
+    && typeof p.name === 'string' && typeof p.publicKey === 'string' && fingerprint(p.fingerprint))
+    && list.revoked.every(r => object(r) && keys(r, ['fingerprint', 'revokedAt', 'reason'])
+      && fingerprint(r.fingerprint) && time(r.revokedAt) && typeof r.reason === 'string')
+}
+
+/**
+ * rootKey 必须来自构建期内嵌的根公钥；封装中不接受替代根密钥。
+ * 返回验签时的独立快照，调用方在异步验签期间修改输入不会改变已验证的内容。
+ * 过期不是验签失败：离线继续沿用名单，仅由视图上报过期提示。
+ */
+export async function verifySigningList(input: unknown, rootKey: Uint8Array): Promise<SignedSigningList> {
+  const copy: unknown = structuredClone(input)
+  const root = rootKey.slice()
+  if (!isEnvelope(copy)) throw new TypeError('签名清单格式不正确')
+  const signature = base64Bytes(copy.signature, 64)
+  if (!await verifyEd25519(root, signature, canonicalize(copy.list))) throw new Error('签名清单根签名核验失败')
+  for (const publisher of copy.list.publishers) {
+    const bytes = base64Bytes(publisher.publicKey, 32)
+    if (await publicKeyFingerprint(bytes) !== publisher.fingerprint) throw new Error('签名清单发布者公钥与指纹不符')
+  }
+  return copy
+}
+
+/** 只从已验证清单生成准入所需的名单视图；now 与清单时间都使用 UTC 秒。 */
+export function signingListView(verified: SignedSigningList, now: number): SigningListView {
+  return {
+    publishers: verified.list.publishers.map(({ name, fingerprint }) => ({ name, fingerprint })),
+    revoked: verified.list.revoked.map(({ fingerprint }) => fingerprint),
+    expired: now >= verified.list.expiresAt,
+  }
+}

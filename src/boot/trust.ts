@@ -4,6 +4,8 @@ import { serveTrustPage, type PendingDecision } from '../trust/page'
 import { indexedDbTrustStorage } from '../host/web/trust-store'
 import { tauriTrustStorage } from '../host/tauri/trust-store'
 import { hasTauri, tauriOrigin } from '../host/tauri/ipc'
+import { EMBEDDED_SIGNING_LIST, SIGNING_ROOT_KEY } from 'virtual:mr-build'
+import { decodeRootPublicKey } from '../shared/signing-list'
 
 declare const __MR_SHELL_ORIGIN__: string
 
@@ -15,6 +17,8 @@ const tauri = hasTauri()
 serveTrustPage({
   shellOrigin: tauri ? tauriOrigin('tauri') : __MR_SHELL_ORIGIN__,
   storage: tauri ? tauriTrustStorage() : indexedDbTrustStorage(),
+  rootKey: SIGNING_ROOT_KEY === undefined ? undefined : decodeRootPublicKey(SIGNING_ROOT_KEY),
+  embeddedSigningList: EMBEDDED_SIGNING_LIST,
   onDecision(pending) {
     queue.push(pending)
     document.documentElement.dataset.mrTrustPending = String(queue.length)

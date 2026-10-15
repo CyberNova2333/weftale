@@ -8,8 +8,8 @@ export function tauriTrustStorage(): TrustStorage {
     async load() {
       return (await invoke<TrustStoreData | null>('host.trust.load')) ?? emptyStore()
     },
-    async save(data) {
-      await invoke('host.trust.save', data)
+    async save(data, expected) {
+      return invoke<boolean>('host.trust.save', { data, expected })
     },
   }
 }

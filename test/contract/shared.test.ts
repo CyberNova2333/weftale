@@ -67,6 +67,11 @@ describe('Ed25519', () => {
   it('指纹是公钥原始字节的 SHA-256', async () => {
     expect(await publicKeyFingerprint(pub)).toBe(await sha256(pub))
   })
+  it('严格模式拒绝小阶公钥的伪造签名', async () => {
+    const identity = new Uint8Array(32); identity[0] = 1
+    const forged = new Uint8Array(64); forged[0] = 1
+    expect(await verifyEd25519(identity, forged, '任意消息')).toBe(false)
+  })
 })
 
 describe('契约兼容窗口（§14.7 V1／V2）', () => {

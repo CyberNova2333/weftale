@@ -3,23 +3,19 @@
 
 import { toBytes, type BytesLike } from './bytes'
 import { sha256, type TaggedHash } from './hash'
+import { verifyAsync } from '@noble/ed25519'
 
 export const ED25519_PUBLIC_KEY_LENGTH = 32
 export const ED25519_SIGNATURE_LENGTH = 64
 
 /**
- * 验证 Ed25519 签名。公钥或签名长度不对、密钥无法导入时返回 false（不抛错），
+ * 验证 Ed25519 签名。公钥或签名不合法时返回 false，
  * 由调用方把它判为「核验失败」而不是「未签名」（§16.2：三者不得合并）。
  */
 export async function verifyEd25519(publicKey: Uint8Array, signature: Uint8Array, message: BytesLike): Promise<boolean> {
   if (publicKey.length !== ED25519_PUBLIC_KEY_LENGTH || signature.length !== ED25519_SIGNATURE_LENGTH) return false
-  let key: CryptoKey
-  try {
-    key = await crypto.subtle.importKey('raw', publicKey.slice(), { name: 'Ed25519' }, false, ['verify'])
-  } catch {
-    return false
-  }
-  return crypto.subtle.verify({ name: 'Ed25519' }, key, signature.slice(), toBytes(message).slice())
+  // 统一使用兼容实现，旧 WebView 无须支持原生 Ed25519；禁用 ZIP215 的宽松验签规则。
+  return verifyAsync(signature.slice(), toBytes(message).slice(), publicKey.slice(), { zip215: false })
 }
 
 /** 公钥指纹：原始公钥字节的 SHA-256，界面须完整显示（§16.5）。 */

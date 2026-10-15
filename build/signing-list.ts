@@ -1,0 +1,21 @@
+// 构建期只读取开发者提供的公钥和已签名清单，绝不生成替代密钥。
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { decodeRootPublicKey, verifySigningList, type SignedSigningList } from '../src/shared/signing-list'
+import { toBase64 } from '../src/shared/bytes'
+import type { BuildChannel } from '../src/shared/rpm'
+
+export async function readSigningConfig(directory: string, channel: BuildChannel): Promise<{ rootKey?: string; embedded?: SignedSigningList }> {
+  const keyFile = join(directory, 'root.pub')
+  const listFile = join(directory, 'signing-list.json')
+  if (!existsSync(keyFile) && !existsSync(listFile) && channel === 'debug') return {}
+  if (!existsSync(keyFile)) throw new Error('发布未就绪：缺少根公钥 keys/root.pub，须由开发者生成并提供')
+  if (!existsSync(listFile)) throw new Error('发布未就绪：缺少内嵌签名清单 keys/signing-list.json')
+  try {
+    const root = decodeRootPublicKey(readFileSync(keyFile, 'utf8'))
+    const embedded = await verifySigningList(JSON.parse(readFileSync(listFile, 'utf8')), root)
+    return { rootKey: toBase64(root), embedded }
+  } catch (error) {
+    throw new Error('发布未就绪：根公钥或内嵌签名清单核验失败', { cause: error })
+  }
+}
