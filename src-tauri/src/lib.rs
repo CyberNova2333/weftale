@@ -14,6 +14,8 @@
 mod android;
 #[cfg(feature = "debug-channel")]
 mod debug;
+mod owner;
+mod packs;
 mod routes;
 mod transport;
 mod trust_store;
@@ -22,7 +24,7 @@ use sha2::{Digest, Sha256};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{http, Manager};
 
 pub mod consts {
@@ -47,6 +49,12 @@ pub struct HostState {
     pub trust_file: Option<PathBuf>,
     pub trust_write: Mutex<()>,
     pub modules: Mutex<HashMap<String, Vec<u8>>>,
+    /// 应用数据目录下的 packs/（附录 D Q27）。
+    pub packs_dir: Option<PathBuf>,
+    /// 宿主发出的外部包句柄 → 路径；前端只拿句柄，不能传路径。
+    pub pack_handles: Mutex<HashMap<String, packs::PackEntry>>,
+    /// 原生文件选择器；桌面端由 setup 注入。
+    pub picker: OnceLock<packs::Picker>,
 }
 
 pub fn sha256_tagged(bytes: &[u8]) -> String {
@@ -59,7 +67,7 @@ pub fn sha256_tagged(bytes: &[u8]) -> String {
     )
 }
 
-fn random_token() -> String {
+pub(crate) fn random_token() -> String {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).expect("取不到系统随机数");
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -198,11 +206,16 @@ pub fn run() {
     let builder = builder.plugin(android::init());
     #[cfg(not(target_os = "android"))]
     let builder = {
-        let table = routes::table();
-        builder.register_uri_scheme_protocol("mripc", move |ctx, request| {
-            transport::handle(ctx.app_handle(), &table, &request)
+        let table = Arc::new(routes::table());
+        // 异步协议：路由在后台线程分派，原生对话框等阻塞调用不会卡住界面线程
+        builder.register_asynchronous_uri_scheme_protocol("mripc", move |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            let table = table.clone();
+            std::thread::spawn(move || responder.respond(transport::handle(&app, &table, &request)));
         })
     };
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_dialog::init());
     builder
         .register_uri_scheme_protocol("trust", |ctx, request| {
             serve_trust(ctx.app_handle(), &request)
@@ -231,7 +244,23 @@ pub fn run() {
                     .map(|d| d.join("trust-store.json")),
                 trust_write: Mutex::new(()),
                 modules: Mutex::new(HashMap::new()),
+                packs_dir: app.path().app_local_data_dir().ok().map(|d| d.join("packs")),
+                pack_handles: Mutex::new(HashMap::new()),
+                picker: OnceLock::new(),
             };
+            #[cfg(desktop)]
+            {
+                use tauri_plugin_dialog::DialogExt;
+                let handle = app.handle().clone();
+                let _ = state.picker.set(Box::new(move |form| {
+                    let dialog = handle.dialog().file();
+                    let picked = match form {
+                        packs::Form::Directory => dialog.blocking_pick_folder(),
+                        packs::Form::Zip => dialog.add_filter("ZIP", &["zip"]).blocking_pick_file(),
+                    };
+                    picked.and_then(|p| p.into_path().ok())
+                }));
+            }
             let shell_script = token_script(&origin("tauri"), &state.shell_token, true);
             let trust_script = token_script(&origin("trust"), &state.trust_token, false);
             app.manage(state);
@@ -269,6 +298,9 @@ mod tests {
             trust_file: None,
             trust_write: Mutex::new(()),
             modules: Mutex::new(HashMap::new()),
+            packs_dir: None,
+            pack_handles: Mutex::new(HashMap::new()),
+            picker: OnceLock::new(),
         }
     }
 

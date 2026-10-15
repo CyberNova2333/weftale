@@ -21,6 +21,18 @@ tauri-build = { version = "2", features = [] }
 serde_json = "1"
 sha2 = "0.10"
 
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# 桌面端原生文件选择器（附录 D Q27）：只由宿主路由调起，能力配置不给前端任何插件权限。
+tauri-plugin-dialog = "=2.8.3"
+
+[target.'cfg(windows)'.dependencies]
+# 读文件所有者 SID 并反查账户名（TBD 17、附录 D Q29）；版本取锁文件已有。
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization"] }
+
+[target.'cfg(unix)'.dependencies]
+# uid 反查用户名（TBD 17、附录 D Q29）；版本取锁文件已有。
+libc = "=0.2.190"
+
 [target.'cfg(target_os = "android")'.dependencies]
 # 原生 WebMessageListener → Rust，仅 Android 使用；复用锁文件中的版本。
 jni = "=0.21.1"
