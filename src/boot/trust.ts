@@ -1,0 +1,17 @@
+// 信任页入口（设计文稿 §16.10、TBD 16）。信任页是独立源的另一个文档，有自己的入口；
+// 它的运行环境判断也只放在 src/boot/ 下（R4）。界面待设计稿审定后实现，在此之前裁决请求只排队。
+import { serveTrustPage, type PendingDecision } from '../trust/page'
+import { indexedDbTrustStorage } from '../host/web/trust-store'
+
+declare const __MR_SHELL_ORIGIN__: string
+
+const queue: PendingDecision[] = []
+
+serveTrustPage({
+  shellOrigin: __MR_SHELL_ORIGIN__,
+  storage: indexedDbTrustStorage(),
+  onDecision(pending) {
+    queue.push(pending)
+    document.documentElement.dataset.mrTrustPending = String(queue.length)
+  },
+})

@@ -1,0 +1,182 @@
+// RPM 生成构建插件（设计文稿 §14、TBD 1／4，doc-v1.5.1）。
+//
+// - 扫描 src/core/*/contract.ts（纯字面量 defineContract），按 §21 校验命名，违例即构建失败；
+// - 每个根插件入口 src/core/<id>/index.ts 作为独立入口，固定输出为 core/<id>.js（RPM 不新增 entry 字段）；
+// - entryHash = core/<id>.js 字节的 SHA-256；manifestHash = SHA-256(JCS(RPM 去掉 manifestHash))；
+// - boot 内嵌的 MANIFEST_HASH 先以等长占位符编译，生成 RPM 后回填（boot 不属于任何根插件，故无循环）；
+// - buildId = YYYY.MM.DD-<git 短哈希>，有未提交改动追加 -dirty，release 遇 -dirty 即失败；
+// - release 产物中检出 dev 挂载标记即构建失败；release 缺根公钥即报「发布未就绪」（TBD 18 J4）；
+// - 开发服务器视为 debug 渠道产物：每次请求按开发服务器实际下发的入口模块文本重算 RPM（A5）。
+import { readdirSync, existsSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { runnerImport, type Plugin, type ViteDevServer } from 'vite'
+import { validateContractDecl, type ContractDecl } from '../src/shared/contract-decl'
+import { canonicalize } from '../src/shared/jcs'
+import type { BuildChannel, Rpm, RpmBody } from '../src/shared/rpm'
+
+export const DEV_MARKER = '__MR_DEV_ONLY_MOUNT__'
+export const HASH_PLACEHOLDER = 'sha256:' + 'MRMANIFESTHASHPLACEHOLDER'.padEnd(64, '0').toLowerCase()
+const VIRTUAL_ID = 'virtual:mr-build'
+const RESOLVED_ID = '\0' + VIRTUAL_ID
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+const CORE_DIR = resolve(ROOT, 'src/core')
+const ROOT_KEY = resolve(ROOT, 'keys/root.pub')
+
+const sha256 = (data: string | Uint8Array) => 'sha256:' + createHash('sha256').update(data).digest('hex')
+
+export async function loadContracts(): Promise<ContractDecl[]> {
+  const ids = readdirSync(CORE_DIR, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort()
+  const out: ContractDecl[] = []
+  const errors: string[] = []
+  for (const id of ids) {
+    const file = resolve(CORE_DIR, id, 'contract.ts')
+    if (!existsSync(file)) { errors.push(`根插件 ${id} 缺少 contract.ts`); continue }
+    if (!existsSync(resolve(CORE_DIR, id, 'index.ts'))) { errors.push(`根插件 ${id} 缺少 index.ts`); continue }
+    const { module } = await runnerImport<{ default: ContractDecl }>(file, { configFile: false, logLevel: 'silent' })
+    const decl = module.default
+    if (!decl || decl.id !== id) { errors.push(`${id}/contract.ts 的 id 与目录名不符`); continue }
+    for (const e of validateContractDecl(decl)) errors.push(`${id}：${e}`)
+    out.push(decl)
+  }
+  if (!out.some((c) => c.id === 'kernel')) errors.push('缺少 Kernel 根插件')
+  if (errors.length) throw new Error(`契约校验失败：\n${errors.join('\n')}`)
+  return out
+}
+
+export function rpmBody(contracts: ContractDecl[], channel: BuildChannel, buildId: string, entryHashes: Record<string, string>): RpmBody {
+  return {
+    buildId,
+    buildChannel: channel,
+    rootPlugins: contracts.map((c) => ({ id: c.id, contract: c.contract, entryHash: entryHashes[c.id] as `sha256:${string}` })),
+    services: contracts.flatMap((c) => c.services.map((s) => ({ owner: c.id, id: s.name, policy: s.policy }))),
+    slots: contracts.flatMap((c) => [
+      ...c.implSlots.map((s) => ({ owner: c.id, id: s.name, policy: s.policy, kind: 'registry' as const })),
+      ...c.mechanismSlots.map((s) => ({ owner: c.id, id: s.name, policy: s.policy, kind: 'mechanism' as const })),
+    ]),
+  }
+}
+
+export function finishRpm(body: RpmBody): Rpm {
+  const { buildId, buildChannel, rootPlugins, services, slots } = body
+  return { ...body, manifestHash: sha256(canonicalize({ buildId, buildChannel, rootPlugins, services, slots })) as `sha256:${string}` }
+}
+
+function buildId(channel: BuildChannel): string {
+  const d = new Date()
+  const date = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`
+  const git = (args: string[]) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim()
+  const rev = git(['rev-parse', '--short', 'HEAD'])
+  const dirty = git(['status', '--porcelain']) !== ''
+  if (dirty && channel === 'release') throw new Error('release 构建要求工作区无未提交改动（buildId 不得带 -dirty）')
+  return `${date}-${rev}${dirty ? '-dirty' : ''}`
+}
+
+export function rpmPlugin(channel: BuildChannel): Plugin {
+  let contracts: ContractDecl[] = []
+  let id = ''
+  let server: ViteDevServer | undefined
+
+  async function devRpm(): Promise<Rpm> {
+    const hashes: Record<string, string> = {}
+    // A5：取开发服务器「实际下发」的入口模块文本（含其追加的内联 sourcemap 等），与 boot 读到的字节一致
+    const base = server!.resolvedUrls?.local[0]
+    if (!base) throw new Error('开发服务器尚未监听，无法生成 RPM')
+    for (const c of contracts) {
+      const res = await fetch(new URL(`/src/core/${c.id}/index.ts`, base))
+      if (!res.ok) throw new Error(`开发服务器取不到根插件入口：${c.id}`)
+      hashes[c.id] = sha256(new Uint8Array(await res.arrayBuffer()))
+    }
+    return finishRpm(rpmBody(contracts, 'debug', id, hashes))
+  }
+
+  return {
+    name: 'mr-rpm',
+    async config(_, env) {
+      contracts = await loadContracts()
+      id = buildId(channel)
+      if (env.command === 'build') {
+        if (channel === 'release' && !existsSync(ROOT_KEY)) throw new Error('发布未就绪：缺少根公钥 keys/root.pub（TBD 18 J4，须由开发者生成并提供）')
+        const input: Record<string, string> = {
+          index: resolve(ROOT, 'index.html'),
+          trust: resolve(ROOT, 'trust.html'),
+        }
+        for (const c of contracts) input[`core/${c.id}`] = resolve(CORE_DIR, c.id, 'index.ts')
+        return {
+          define: { __MR_BUILD_CHANNEL__: JSON.stringify(channel) },
+          build: {
+            rolldownOptions: {
+              input,
+              // 根插件入口必须原样保留导出（apply、name、inject、contract），且入口块只含本入口自己的导出
+              preserveEntrySignatures: 'strict',
+              output: {
+                entryFileNames: (chunk) => (chunk.name.startsWith('core/') ? `${chunk.name}.js` : 'assets/[name]-[hash].js'),
+              },
+            },
+          },
+        }
+      }
+      return { define: { __MR_BUILD_CHANNEL__: JSON.stringify('debug') } }
+    },
+    resolveId(source) {
+      return source === VIRTUAL_ID ? RESOLVED_ID : undefined
+    },
+    async load(moduleId) {
+      if (moduleId !== RESOLVED_ID) return undefined
+      // 构建时先放占位符，generateBundle 回填；开发服务器即时按当前源码算
+      const hash = server ? (await devRpm()).manifestHash : HASH_PLACEHOLDER
+      return `export const MANIFEST_HASH = ${JSON.stringify(hash)}\nexport const BUILD_ID = ${JSON.stringify(id)}\n`
+    },
+    configureServer(s) {
+      server = s
+      s.middlewares.use('/rpm.json', (_req, res) => {
+        devRpm().then((rpm) => {
+          res.setHeader('content-type', 'application/json')
+          res.end(JSON.stringify(rpm))
+        }, (e) => {
+          res.statusCode = 500
+          res.end(String(e))
+        })
+      })
+      // 根插件源码变更 → 重新生成 RPM：让 boot 的常量模块失效，整页重载
+      s.watcher.on('change', (file) => {
+        if (!file.replaceAll('\\', '/').includes('/src/core/')) return
+        const mod = s.moduleGraph.getModuleById(RESOLVED_ID)
+        if (mod) s.moduleGraph.invalidateModule(mod)
+        s.ws.send({ type: 'full-reload' })
+      })
+    },
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        const hashes: Record<string, string> = {}
+        for (const c of contracts) {
+          const chunk = bundle[`core/${c.id}.js`]
+          if (!chunk || chunk.type !== 'chunk') this.error(`产物中缺少根插件入口 core/${c.id}.js`)
+          if (chunk.code.includes(HASH_PLACEHOLDER)) this.error(`根插件 ${c.id} 的入口里出现了 boot 常量，会造成哈希循环`)
+          hashes[c.id] = sha256(chunk.code)
+        }
+        const rpm = finishRpm(rpmBody(contracts, channel, id, hashes))
+        let filled = 0
+        for (const file of Object.values(bundle)) {
+          if (file.type === 'chunk' && file.code.includes(HASH_PLACEHOLDER)) {
+            file.code = file.code.replaceAll(HASH_PLACEHOLDER, rpm.manifestHash)
+            filled++
+          }
+        }
+        if (filled === 0) this.error('产物中找不到 boot 的 MANIFEST_HASH 占位符')
+        this.emitFile({ type: 'asset', fileName: 'rpm.json', source: JSON.stringify(rpm, null, 2) + '\n' })
+        if (channel === 'release') {
+          for (const file of Object.values(bundle)) {
+            const text = file.type === 'chunk' ? file.code : typeof file.source === 'string' ? file.source : new TextDecoder().decode(file.source)
+            if (text.includes(DEV_MARKER)) this.error(`release 产物中检出 dev 挂载符号：${file.fileName}`)
+          }
+        }
+      },
+    },
+  }
+}
+

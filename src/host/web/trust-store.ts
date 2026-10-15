@@ -1,0 +1,47 @@
+// 网页端信任存储：信任页独立源自己的 IndexedDB（设计文稿 §16.10「纯浏览器」行、TBD 16 I1）。
+// 只在信任页里使用；外壳与扩展代码在另一个源，读写不到。
+import { emptyStore, type TrustStoreData } from '../../trust/logic'
+import type { TrustStorage } from '../../shared/trust-types'
+
+const DB = 'mr-trust'
+const STORE = 'state'
+const KEY = 'v1'
+
+function open(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB, 1)
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE)
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+}
+
+export function indexedDbTrustStorage(): TrustStorage {
+  return {
+    async load() {
+      const db = await open()
+      try {
+        return await new Promise<TrustStoreData>((resolve, reject) => {
+          const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(KEY)
+          req.onsuccess = () => resolve((req.result as TrustStoreData | undefined) ?? emptyStore())
+          req.onerror = () => reject(req.error)
+        })
+      } finally {
+        db.close()
+      }
+    },
+    async save(data) {
+      const db = await open()
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE, 'readwrite')
+          tx.objectStore(STORE).put(data, KEY)
+          tx.oncomplete = () => resolve()
+          tx.onerror = () => reject(tx.error)
+        })
+      } finally {
+        db.close()
+      }
+    },
+  }
+}

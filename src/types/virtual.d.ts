@@ -9,3 +9,10 @@ declare module 'virtual:mr-unicode' {
   /** 引擎支持的全部 ISO 15924 脚本代码。 */
   export const scriptCodes: readonly string[]
 }
+
+// 构建期生成：boot 内嵌的产物常量（见 build/rpm-plugin.ts、设计文稿 TBD 1）。
+declare module 'virtual:mr-build' {
+  /** 本产物 RPM 的 manifestHash；构建时以占位符编译、生成 RPM 后回填。 */
+  export const MANIFEST_HASH: `sha256:${string}`
+  export const BUILD_ID: string
+}

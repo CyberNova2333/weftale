@@ -6,6 +6,7 @@
 import type { TaggedHash } from './hash'
 import type { PendingCode } from './codes'
 import type { PendingRequest, TrustSnapshot } from './guard-types'
+import type { TrustStoreData } from '../trust/logic'
 
 export interface TrustQuery {
   publisher: { normalized: string; skeleton: string }
@@ -29,6 +30,12 @@ export interface DecisionRequest {
   writer?: string
   /** 发布者名的 skeleton，供信任页记录 TOFU 时一并保存，以便日后按同形查询。 */
   publisherSkeleton: string
+}
+
+/** 信任存储的持久化，由各宿主实现（网页：信任页源的 IndexedDB；Tauri：Rust 侧文件）。只在信任页内使用。 */
+export interface TrustStorage {
+  load(): Promise<TrustStoreData>
+  save(data: TrustStoreData): Promise<void>
 }
 
 export interface TrustBinding {
