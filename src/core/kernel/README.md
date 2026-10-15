@@ -1,0 +1,81 @@
+# Kernel 接口
+
+当前契约为 `kernel@1`，声明见 [contract.ts](contract.ts)，入口类型见 [index.ts](index.ts)。本页描述已有实现；完整阶段验收仍未完成。
+
+## 服务、机制插槽与实现位
+
+| 名称 | 类别 | policy | 当前行为 |
+| --- | --- | --- | --- |
+| `kernel:loader` | 服务 | `closed` | 查询单元与挂起列表，核对插槽登记的写入方；不提供装载入口 |
+| `caps:*` | 按单元注入的能力服务 | `closed` | 只在该单元的隔离作用域提供已批准且可用的能力 |
+| `guard:report` | 服务 | `closed` | `entries()` 返回判定报告；只在 Kernel 自身的隔离作用域可见 |
+| 无 | 机制插槽 | — | Kernel 不提供改写准入判定或装载管线的钩子 |
+| `kernel:pack-reader@1` | 实现位 | `public` | `multi`，按包形态分派；内置 `directory`、`zip`、`builtin` |
+
+包读取实现位的 `onUnload` 为 `vacant`：第三方形态撤销后，该形态不再可用；三个内置条目不随扩展卸载。新增实现通过 Cordis 的服务代理调用 `register`，在单元清单的 `registers` 中声明同一插槽与实现名，卸载时由其作用域自动撤销。重名登记被拒绝。
+
+`kernel:loader` 的方法：
+
+| 方法 | 返回值与作用 |
+| --- | --- |
+| `units()` | `UnitInfo[]`，每项包含 `id`、`version`、`name`、`publisher`、`kind`、`signed` |
+| `pending()` | 正在准入或等待裁决的稳定 ID 列表 |
+| `authorize(caller, request)` | 核对调用方归属与清单声明；不通过时抛出 `SlotError` |
+
+`authorize` 由插槽内部使用，不构成用户授权入口。声明登记与写边核对是框架的流程约束；同一 JavaScript realm 内无法全面阻止任意扩展绕过 Cordis 约定访问服务或创建子树。
+
+## 通知
+
+| 名称 | 载荷 | 触发时机 |
+| --- | --- | --- |
+| `kernel:on-unit-loaded` | `UnitInfo` | 单元完成当前装载流程 |
+| `kernel:on-unit-rejected` | `{ id, code }` | 单元被拒绝，或装载后核验失败；无法识别 ID 时为 `"(未识别)"` |
+
+这些通知通过 Cordis 广播，回调返回值不参与装载判定。
+
+## 外壳控制面
+
+boot 经 `KernelConfig.onControl` 接收 `KernelControl`，该对象不注册为扩展服务。配置中的 `rpm`、`channel`、`host`、`trust`、`signingList` 与根入口引用由 boot 提供。
+
+| 方法 | 参数与结果 |
+| --- | --- |
+| `load(ref)` | `ref` 为 `{ form, source }`；返回各单元的 `LoadOutcome[]`，分发包内各单元分别判定 |
+| `unload(id)` | 撤销该单元的作用域；ID 不存在时直接完成 |
+| `updateSigningList(input)` | 交给信任绑定核验官方清单；接受返回 `true`，序号不大于当前清单返回 `false`，格式、签名或存储异常则拒绝 Promise |
+| `units()`、`pending()` | 与上述服务相同的查询 |
+| `report()` | 返回 `{ unitId, code, at }` 列表，`at` 为 UTC 毫秒，不包含信任参照值 |
+| `observations()` | 返回直接挂在根上的未知子树记录；只是观测结果，不代表已阻止此行为 |
+
+成功结果为 `{ status: 'loaded', id, kind, notices }`；拒绝结果为 `{ status: 'rejected', id?, code }`。同一 ID 已装载或正在判定时，拒绝码为 `LOADER_VERSION_UNSATISFIED`。待用户裁决不是最终结果：`load` 保持等待，收到答复后重读信任快照并重新判定。
+
+根结构不符时，启动抛出带 `code`、`rootId` 的 `StartupRejected`。一般单元错误通过 `LoadOutcome` 和报告返回。原因码与通用说明集中在 [codes.ts](../../shared/codes.ts)。
+
+## 包来源与核验
+
+读取契约见 [packs/reader.ts](packs/reader.ts)：
+
+| 形态 | `source` 的形状 |
+| --- | --- |
+| `builtin` | `{ files: Record<相对路径, Uint8Array> }` |
+| `directory` | `list()` 返回 `{ path, size, modifiedAt? }[]`；`read(path)` 返回文件字节；可选 `writer()` 查询写入方 |
+| `zip` | `{ size, read(offset, length) }` 随机读取接口；只接受 store／deflate，拒绝分卷、ZIP64、加密、路径穿越、重名项和越界内容 |
+
+三种形态都返回 `PackReader`，提供 `form`、`files()`、`read(path)` 以及可选的 `writer()`。修改时间使用 UTC 毫秒；未知信息缺省。原生路径适配、文件选择界面和更完整的来源元数据尚未接入。
+
+包的清单类型和机械校验见 [manifest.ts](manifest.ts)，核验实现见 [inspect.ts](inspect.ts)。归档 hash 取全部文件（含清单和签名文件）的相对路径与 SHA-256 表，经 JCS 后再计算 SHA-256；文件时间和重打包方式不参与该 hash。
+
+清单解析与归档 hash 使用同一次读取的清单字节，签名文件也只读取一次。文件表和预算事实使用实际读取长度。通过核验的读取器在每次交付字节前复制并与私有哈希快照比对；核验后内容变化时，签名单元以 `GUARD_SIGNATURE_INVALID` 拒绝，未签名单元以 `LOADER_MANIFEST_INVALID` 拒绝。后续执行拿到的字节不再与来源缓冲区共用可变存储。
+
+## 信任与能力
+
+信任绑定类型见 [trust-types.ts](../../shared/trust-types.ts)。装载器只能取得待判单元相关快照、官方名单视图以及裁决结果，不读取整份个人信任库。
+
+有效根签名且序号递增的官方清单自动接受并持久化；重启重新验签。撤销只拒绝新装载，已装载单元继续运行；更高序号的清单可以恢复密钥。清单过期时沿用名单并返回提示。个人批准仍须信任页内的用户操作。
+
+能力按单元清单与宿主可用性判定。必需能力缺失则拒绝；可选能力缺失产生降级提示；获准能力仅在该单元作用域提供。当前两个内置宿主的能力清单均为空，尚未实现具体文件或网络能力对象。
+
+## 验证与当前限制
+
+共用契约用例覆盖四类单元装卸载、准入与拒绝、权限作用域、签名与清单更新、三种包形态及核验后文件变化，见 [test/contract](../../../test/contract)。网页和原生运行方法见 [项目 README](../../../README.md)。
+
+当前数据包和资源包仅完成装载登记，尚未写入内容 registry 或资源来源栈。内置信任页仅收集待处理请求，批准／拒绝界面尚未交付。正式签名材料、发布产物验收以及其余平台验证仍待完成。
