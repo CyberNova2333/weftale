@@ -1,0 +1,5 @@
+# cargo 产物
+/target/
+
+# tauri-build 生成的能力文件补全用 schema
+/gen/schemas

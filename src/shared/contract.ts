@@ -1,0 +1,38 @@
+// 契约版本与兼容窗口（设计文稿 §13.2 L6、§14.7 V1／V2／V4）。
+// 契约写作 `<大插件名>@<主版本>`；guard 接受的范围是 [current-1, current]（保证 N-1 兼容）。
+
+export interface ContractRef {
+  id: string
+  major: number
+}
+
+const CONTRACT = /^([a-z][a-z0-9-]*)@([1-9][0-9]*)$/
+const IR_RANGE = /^\^([1-9][0-9]*)$/
+
+export function parseContract(text: string): ContractRef | undefined {
+  const m = CONTRACT.exec(text)
+  if (!m) return undefined
+  return { id: m[1]!, major: Number(m[2]) }
+}
+
+/** 单元声明的主版本 target 能否在框架当前主版本 current 上运行（V1、V2）。 */
+export function majorCompatible(target: number, current: number): boolean {
+  return target === current || target === current - 1
+}
+
+/** `targets` 中的一项能否匹配 RPM 里的某个根插件契约。 */
+export function contractCompatible(target: string, rootContracts: readonly string[]): boolean {
+  const t = parseContract(target)
+  if (!t) return false
+  for (const c of rootContracts) {
+    const r = parseContract(c)
+    if (r && r.id === t.id) return majorCompatible(t.major, r.major)
+  }
+  return false
+}
+
+/** 解析数据包／资源包 manifest 的 `ir: "^N"`（IR4、V4）。 */
+export function parseIrRange(text: string): number | undefined {
+  const m = IR_RANGE.exec(text)
+  return m ? Number(m[1]) : undefined
+}
