@@ -48,7 +48,7 @@ boot 经 `KernelConfig.onControl` 接收 `KernelControl`，该对象不注册为
 | `updateSigningList(input)` | 交给信任绑定核验官方清单；接受返回 `true`，序号不大于当前清单返回 `false`，格式、签名或存储异常则拒绝 Promise |
 | `units()`、`pending()` | 与上述服务相同的查询 |
 | `report()` | 返回 `{ unitId, code, at }` 列表，`at` 为 UTC 毫秒，不包含信任参照值 |
-| `observations()` | 返回直接挂在根上的未知子树记录；只是观测结果，不代表已阻止此行为 |
+| `observations()` | 返回直接挂在根上的未知子树记录，以及启动层转入的 CSP 动态代码拦截记录；只是观测结果，不代表已阻止此行为 |
 
 成功结果为 `{ status: 'loaded', id, kind, notices }`；拒绝结果为 `{ status: 'rejected', id?, code }`。同一 ID 已装载或正在判定时，拒绝码为 `LOADER_VERSION_UNSATISFIED`。待用户裁决不是最终结果：`load` 保持等待，收到答复后重读信任快照并重新判定。
 

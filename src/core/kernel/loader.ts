@@ -63,9 +63,13 @@ export interface ReportEntry {
   at: number
 }
 
-/** 可观测与留痕（§15.8 新增用例）：挂在 RPM 之外、又不属于任何单元作用域的子树。 */
+/**
+ * 可观测与留痕（§15.8 新增用例）：
+ * - foreign-subtree：挂在 RPM 之外、又不属于任何单元作用域的子树，name 为子树名；
+ * - dynamic-code：宿主 CSP 拦下的 eval／new Function，name 为发起脚本的地址。
+ */
 export interface Observation {
-  kind: 'foreign-subtree'
+  kind: 'foreign-subtree' | 'dynamic-code'
   name: string
   at: number
 }
@@ -95,7 +99,7 @@ export class Loader implements WriteAuthorizer {
       if (fiber.parent?.fiber !== config.ctx.root.fiber) return
       queueMicrotask(() => {
         if (this.#isKnownTop(fiber)) return
-        this.#observations.push({ kind: 'foreign-subtree', name: fiber.runtime?.name ?? '(匿名)', at: Date.now() })
+        this.observe('foreign-subtree', fiber.runtime?.name ?? '(匿名)')
       })
     }), 'kernel:observe-subtrees')
   }
@@ -116,6 +120,11 @@ export class Loader implements WriteAuthorizer {
 
   observations(): readonly Observation[] {
     return this.#observations.map((e) => ({ ...e }))
+  }
+
+  /** 宿主侧观测（经 boot 交入，不经 ctx）。 */
+  observe(kind: Observation['kind'], name: string): void {
+    this.#observations.push({ kind, name, at: Date.now() })
   }
 
   // —— 写边授权（插槽在每次登记时调用） ——

@@ -36,6 +36,26 @@ async (page) => {
     await page.reload()
     await waitState('refused:GUARD_ROOT_ENTRY_MISMATCH')
     check(await page.evaluate(() => !globalThis.__tamperedKernelRan), 'Kernel 字节被篡改时拒绝且不执行')
+    await page.unrouteAll()
+
+    // Playwright MCP 的默认上下文绕过 CSP，动态代码留痕须在不绕过 CSP 的独立上下文中验证
+    const isolated = await page.context().browser().newContext({ bypassCSP: false })
+    try {
+      const p = await isolated.newPage()
+      await p.goto('http://localhost:5173/')
+      await p.waitForFunction(() => document.documentElement.dataset.mrBoot === 'ready', null, { timeout: 15_000 })
+      const probe = await p.evaluate(async () => {
+        const seen = []
+        document.addEventListener('securitypolicyviolation', e => seen.push(e.blockedURI))
+        const code = "let a=false,b=false;try{eval('1')}catch(e){a=e instanceof EvalError}try{new Function('')}catch(e){b=e instanceof EvalError}globalThis.__probe={a,b}"
+        await import(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })))
+        await new Promise(r => setTimeout(r, 100))
+        return { ...globalThis.__probe, seen }
+      })
+      check(probe.a && probe.b && probe.seen.filter(u => u === 'eval').length === 2, 'CSP 下 eval／new Function 被拦下并发出留痕事件')
+    } finally {
+      await isolated.close()
+    }
     return { passed: passed.length, checks: passed }
   } finally {
     await page.unrouteAll()

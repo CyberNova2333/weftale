@@ -44,6 +44,8 @@ export interface KernelConfig {
   signingList: () => SigningListView | Promise<SigningListView>
   roots: readonly RootModuleRef[]
   onControl(control: KernelControl): void
+  /** boot 交入的动态代码拦截来源（§15.8 留痕）；Kernel 不自己判断运行环境。 */
+  watchDynamicCode?(record: (source: string) => void): void
 }
 
 /** 启动期拒绝（拒绝启动）。 */
@@ -86,6 +88,7 @@ export async function apply(ctx: Context, config: KernelConfig): Promise<void> {
     signingList: config.signingList, readers: () => readers, rootFibers: () => rootFibers,
   })
   const l = loader
+  config.watchDynamicCode?.((source) => l.observe('dynamic-code', source))
 
   ctx.provide('kernel:pack-reader@1', readers)
   const service: LoaderService = {

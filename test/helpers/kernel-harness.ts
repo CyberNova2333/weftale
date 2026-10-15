@@ -2,7 +2,7 @@
 // 用内存信任存储代替信任页（写入逻辑与信任页共用 src/trust/logic.ts）。
 import { Context, type Fiber } from 'cordis'
 import * as kernel from '../../src/core/kernel/index'
-import type { KernelControl, RootModuleRef } from '../../src/core/kernel/index'
+import type { KernelConfig, KernelControl, RootModuleRef } from '../../src/core/kernel/index'
 import type { CapDescriptor, SigningListView } from '../../src/core/kernel/guard/judge'
 import type { HostBackend } from '../../src/shared/host-types'
 import type { DecisionRequest, TrustBinding } from '../../src/shared/trust-types'
@@ -72,7 +72,7 @@ export type _Fiber = Fiber
 
 export const sampleRoot = (bytes = SAMPLE_ENTRY_BYTES): RootModuleRef => ({ id: 'sample', contract: 'sample@2', bytes: async () => bytes, load: async () => sample })
 
-export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void> } = {}): Promise<Harness> {
+export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode'] } = {}): Promise<Harness> {
   const root = new Context()
   let store = options.store ?? emptyStore()
   let next: Answer = 'approved'
@@ -102,6 +102,7 @@ export async function startKernel(options: { channel?: BuildChannel; signingList
       load: async () => platform, config: { host },
     }],
     onControl: (c: KernelControl) => { control = c },
+    ...(options.watchDynamicCode ? { watchDynamicCode: options.watchDynamicCode } : {}),
   })
   await kf
   if (!control) throw new Error('Kernel 未交出控制面')

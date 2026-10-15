@@ -11,6 +11,7 @@ import type { RejectCode } from '../shared/codes'
 import type { HostBackend, HostTier } from '../shared/host-types'
 import type { TrustBinding } from '../shared/trust-types'
 import type { KernelConfig, KernelControl, RootModuleRef } from '../core/kernel/index'
+import { watchDynamicCode } from '../host/shared/dynamic-code'
 
 declare const __MR_BUILD_CHANNEL__: BuildChannel
 declare const __MR_TRUST_ORIGIN__: string
@@ -24,6 +25,13 @@ export class BootRefused extends Error {
 }
 
 let reportState: ((state: string) => Promise<void>) | undefined
+
+// 动态代码留痕（§15.8）：最先订阅，Kernel 就绪前的拦截先缓存，交给 Kernel 后补录
+const earlyDynamicCode: string[] = []
+let recordDynamicCode = (source: string) => {
+  earlyDynamicCode.push(source)
+}
+watchDynamicCode(document, (source) => recordDynamicCode(source))
 
 const setState = (state: string) => {
   document.documentElement.dataset.mrBoot = state
@@ -105,6 +113,10 @@ export async function boot(): Promise<KernelControl> {
     roots,
     onControl: (c) => {
       control = c
+    },
+    watchDynamicCode: (record) => {
+      for (const source of earlyDynamicCode.splice(0)) record(source)
+      recordDynamicCode = record
     },
   }
   await root.plugin(kernel as never, config as never)

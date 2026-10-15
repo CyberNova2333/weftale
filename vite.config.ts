@@ -7,6 +7,18 @@ import { rpmPlugin } from './build/rpm-plugin'
 export const DEV_SHELL_ORIGIN = 'http://localhost:5173'
 export const DEV_TRUST_ORIGIN = 'http://localhost:5174'
 
+// 开发与预览服务器的 CSP：与 Tauri 一样不放行 unsafe-eval，使 eval／new Function 可被观测留痕（§15.8）。
+// 网页正式部署须由托管方下发同等响应头（生产子域待 TBD 16）。
+const WEB_CSP = [
+  "default-src 'self'",
+  "script-src 'self' blob:",
+  `connect-src 'self' ws://localhost:5173 ws://localhost:5174`,
+  `frame-src ${DEV_TRUST_ORIGIN}`,
+  "img-src 'self' data: blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self'",
+].join('; ')
+
 export default defineConfig(({ mode }) => {
   const isTest = mode === 'test'
   // buildChannel 由构建命令的 mode 决定、经 define 编译期注入（TBD 1）；release 以外一律是 debug
@@ -18,8 +30,9 @@ export default defineConfig(({ mode }) => {
       __MR_TRUST_ORIGIN__: JSON.stringify(DEV_TRUST_ORIGIN),
       __MR_TRUST_PAGE__: JSON.stringify(`${DEV_TRUST_ORIGIN}/trust.html`),
     },
-    server: { port: 5173, strictPort: true },
-    preview: { port: 5173, strictPort: true },
+    // 测试模式不加 CSP：Vitest 浏览器页自身依赖内联脚本
+    server: { port: 5173, strictPort: true, headers: isTest ? {} : { 'Content-Security-Policy': WEB_CSP } },
+    preview: { port: 5173, strictPort: true, headers: { 'Content-Security-Policy': WEB_CSP } },
     // 契约测试「两端各跑一遍」（§22.3 R6）：node 项目跑单元测试与契约测试；web 项目在系统 Edge 里再跑一遍契约测试。
     test: {
       projects: [

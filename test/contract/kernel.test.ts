@@ -6,6 +6,7 @@ import { baseManifest, makeUnit, newKeyPair, type FileMap } from '../helpers/pac
 import type { SampleEngine } from '../fixtures/sample-root'
 import type { LoadOutcome } from '../../src/core/kernel/loader'
 import contract from '../../src/core/kernel/contract'
+import { watchDynamicCode } from '../../src/host/shared/dynamic-code'
 
 let h: Harness | undefined
 afterEach(async () => {
@@ -197,6 +198,27 @@ describe('可见范围与观测', () => {
     expect(status(await h.control.load(builtin(files)))).toEqual(['loaded:plugin'])
     await tick()
     expect(h.control.observations().map((o) => o.name)).toContain('escaped')
+  })
+  it('宿主拦下 eval／new Function：不可防护，只观测留痕（§15.8，不宣称已守护）', async () => {
+    const target = new EventTarget()
+    const violation = (blockedURI: string, sourceFile: string) =>
+      target.dispatchEvent(Object.assign(new Event('securitypolicyviolation'), { blockedURI, sourceFile }))
+    violation('eval', 'mrmod://localhost/early.js')
+    const early: string[] = []
+    const stop = watchDynamicCode(target, (s) => early.push(s))
+    violation('eval', 'mrmod://localhost/early.js')
+    h = await startKernel({
+      watchDynamicCode: (record) => {
+        for (const s of early.splice(0)) record(s)
+        watchDynamicCode(target, record)
+      },
+    })
+    stop()
+    violation('eval', 'blob:http://localhost:5173/unit')
+    violation('wasm-eval', '')
+    violation('inline', 'http://localhost:5173/')
+    expect(h.control.observations().filter((o) => o.kind === 'dynamic-code').map((o) => o.name))
+      .toEqual(['mrmod://localhost/early.js', 'blob:http://localhost:5173/unit', '(未知)'])
   })
   it('契约登记的名字都有实现（TBD 4 防漂移）', async () => {
     h = await startKernel()
