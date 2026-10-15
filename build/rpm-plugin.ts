@@ -12,12 +12,14 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { findMarkers } from './scan-release.mjs'
 import { runnerImport, type Plugin, type ViteDevServer } from 'vite'
 import { validateContractDecl, type ContractDecl } from '../src/shared/contract-decl'
 import { canonicalize } from '../src/shared/jcs'
 import type { BuildChannel, Rpm, RpmBody } from '../src/shared/rpm'
 import { readSigningConfig } from './signing-list'
 
+export { MARKERS } from './scan-release.mjs'
 export const DEV_MARKER = '__MR_DEV_ONLY_MOUNT__'
 export const HASH_PLACEHOLDER = 'sha256:' + 'MRMANIFESTHASHPLACEHOLDER'.padEnd(64, '0').toLowerCase()
 const VIRTUAL_ID = 'virtual:mr-build'
@@ -173,8 +175,9 @@ export function rpmPlugin(channel: BuildChannel): Plugin {
         this.emitFile({ type: 'asset', fileName: 'rpm.json', source: JSON.stringify(rpm, null, 2) + '\n' })
         if (channel === 'release') {
           for (const file of Object.values(bundle)) {
-            const text = file.type === 'chunk' ? file.code : typeof file.source === 'string' ? file.source : new TextDecoder().decode(file.source)
-            if (text.includes(DEV_MARKER)) this.error(`release 产物中检出 dev 挂载符号：${file.fileName}`)
+            const bytes = file.type === 'chunk' ? new TextEncoder().encode(file.code) : typeof file.source === 'string' ? new TextEncoder().encode(file.source) : file.source
+            const found = findMarkers(bytes)
+            if (found.length) this.error(`release 产物中检出调试标记 ${found.join('、')}：${file.fileName}`)
           }
         }
       },
