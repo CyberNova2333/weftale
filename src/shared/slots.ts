@@ -10,7 +10,7 @@ import type { ImplSlotDecl, MechanismSlotDecl } from './contract-decl'
 const TRACKER = Symbol.for('cordis.tracker')
 const ORIGINAL = Symbol.for('cordis.original')
 
-/** 经 Cordis 追踪代理调用时 this 是 Proxy，读不到 #私有字段；取回原实例。私有字段保证单元无法绕过授权直接改内部表。 */
+/** 经 Cordis 追踪代理调用时 this 是 Proxy，读不到 #私有字段；取回原实例。这不构成同 realm 的安全隔离。 */
 function own<T extends object>(x: T): T {
   return ((x as Record<symbol, unknown>)[ORIGINAL] as T | undefined) ?? x
 }
@@ -54,9 +54,18 @@ export class ImplSlot<T> {
   declare ctx: CallerCtx
   readonly [TRACKER] = { property: 'ctx' }
   readonly #entries = new Map<string, ImplEntry<T>>()
+  readonly #decl: Readonly<ImplSlotDecl>
+  readonly #authorizer: () => WriteAuthorizer | undefined
   #userPick: string | undefined
 
-  constructor(readonly decl: ImplSlotDecl, private readonly authorizer: () => WriteAuthorizer | undefined) {}
+  constructor(decl: ImplSlotDecl, authorizer: () => WriteAuthorizer | undefined) {
+    this.#decl = Object.freeze({ ...decl })
+    this.#authorizer = authorizer
+  }
+
+  get decl(): Readonly<ImplSlotDecl> {
+    return own(this).#decl
+  }
 
   get name(): string {
     return this.decl.name
@@ -64,6 +73,7 @@ export class ImplSlot<T> {
 
   /** 所属大插件登记内置条目（默认实现），不经授权、不可卸载。 */
   registerBuiltin(name: string, impl: T, tiers?: readonly string[]): void {
+    if (this.ctx) throw new SlotError('内置条目只能由所属大插件直接登记，不能经服务代理调用')
     const self = own(this)
     if (self.#entries.has(name)) throw new SlotError(`实现位 ${this.name} 已有实现 ${name}`)
     self.#entries.set(name, { impl, builtin: true, seq: seqCounter++, ...(tiers ? { tiers } : {}) })
@@ -74,7 +84,7 @@ export class ImplSlot<T> {
     const caller = this.ctx
     const self = own(this)
     if (!caller) throw new SlotError('只能经服务代理调用 register')
-    self.authorizer()?.authorize(caller, { kind: 'register', slot: self.name, name })
+    self.#authorizer()?.authorize(caller, { kind: 'register', slot: self.name, name })
     // 同名即顶替在用实现，那是 Mod 行为（L5）；这里一律拒绝
     if (self.#entries.has(name)) throw new SlotError(`实现位 ${this.name} 已有实现 ${name}`)
     const entry: ImplEntry<T> = { impl, builtin: false, seq: seqCounter++, ...(options.tiers ? { tiers: options.tiers } : {}) }
@@ -143,9 +153,18 @@ export class MechanismSlot<I, O> {
   readonly [TRACKER] = { property: 'ctx' }
   readonly #before: Array<HookEntry<(input: I) => I>> = []
   readonly #after: Array<HookEntry<(output: O, input: I) => O>> = []
+  readonly #decl: Readonly<MechanismSlotDecl>
+  readonly #authorizer: () => WriteAuthorizer | undefined
   #replace: HookEntry<(input: I) => O> | undefined
 
-  constructor(readonly decl: MechanismSlotDecl, private readonly authorizer: () => WriteAuthorizer | undefined) {}
+  constructor(decl: MechanismSlotDecl, authorizer: () => WriteAuthorizer | undefined) {
+    this.#decl = Object.freeze({ ...decl })
+    this.#authorizer = authorizer
+  }
+
+  get decl(): Readonly<MechanismSlotDecl> {
+    return own(this).#decl
+  }
 
   get name(): string {
     return this.decl.name
@@ -162,7 +181,7 @@ export class MechanismSlot<I, O> {
     const caller = this.ctx
     const self = own(this)
     if (!caller) throw new SlotError('只能经服务代理调用 hook')
-    self.authorizer()?.authorize(caller, { kind: 'hook', slot: self.name, phase })
+    self.#authorizer()?.authorize(caller, { kind: 'hook', slot: self.name, phase })
     if (phase === 'replace' && self.#replace) throw new SlotError(`机制插槽 ${this.name} 的替换位已被占用`)
     const entry = { fn, seq: seqCounter++ } as HookEntry<never>
     const dispose = caller.effect(() => {
