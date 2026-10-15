@@ -54,7 +54,7 @@ function input(over: Partial<UnitInput> & { manifest?: UnitManifest } = {}): Uni
   const isData = m.kind === 'datapack' || m.kind === 'resourcepack'
   return {
     target: 'unit', rpm, channel: 'release', manifest: m,
-    content: { hasCode: !isData, hasData: m.kind === 'datapack', hasAssets: m.kind === 'resourcepack', totalBytes: 10, fileCount: 1, largestFile: 10 },
+    content: { hasCode: !isData, hasData: m.kind === 'datapack', hasAssets: m.kind === 'resourcepack', hasSecureUiAssets: false, totalBytes: 10, fileCount: 1, largestFile: 10 },
     signature: { state: 'valid', fingerprint: FP_A },
     archiveHash: H('9'),
     isolated: false,
@@ -134,6 +134,15 @@ describe('§15.8 拒绝用例矩阵（guard 层）', () => {
     expect(code(judge(input({ manifest: manifest({ publisher: '0fficial' }) })))).toBe('GUARD_NAME_CONFUSABLE') // 数字 0 与 O 同形
     expect(code(judge(input({ manifest: manifest({ publisher: 'T3ster' }) })))).not.toBe('GUARD_NAME_CONFUSABLE')
   })
+  it('安全关键 UI 使用资源包字体：含保留命名空间 assets/sui/ 的单元 → 拒绝（doc-v1.15.0）', () => {
+    const approved = { publishers: [], approval: { archiveHash: H('9'), approvedAt: 1 } }
+    const pack = (kind: 'resourcepack' | 'datapack') => manifest({ kind, ir: '^1', entry: undefined })
+    const sui = { hasCode: false, hasData: false, hasAssets: true, hasSecureUiAssets: true, totalBytes: 1, fileCount: 1, largestFile: 1 }
+    expect(code(judge(input({ manifest: pack('resourcepack'), signature: { state: 'unsigned' }, trust: approved, content: sui })))).toBe('GUARD_SECURE_UI_OVERRIDE')
+    // 先于分类判定：数据包或代码单元夹带该目录同样以此码拒绝
+    expect(code(judge(input({ manifest: pack('datapack'), signature: { state: 'unsigned' }, trust: approved, content: sui })))).toBe('GUARD_SECURE_UI_OVERRIDE')
+    expect(code(judge(input({ content: { ...sui, hasCode: true } })))).toBe('GUARD_SECURE_UI_OVERRIDE')
+  })
 })
 
 describe('四态与 TOFU（§16.2、§16.4）', () => {
@@ -189,14 +198,14 @@ describe('分类、版本、预算、叠加仲裁', () => {
     const m = manifest({ kind: 'plugin', targets: ['sample@2'], writes: { hooks: [{ slot: 'sample:resolve-value', phase: 'before' }], intercepts: [], isolateProvides: [] } })
     expect(code(judge(input({ manifest: m })))).toBe('GUARD_CLASSIFICATION_MISMATCH')
     const approved = { publishers: [], approval: { archiveHash: H('9'), approvedAt: 1 } }
-    const empty = (kind: 'datapack' | 'resourcepack') => input({ manifest: manifest({ kind, ir: '^1', entry: undefined }), signature: { state: 'unsigned' }, trust: approved, content: { hasCode: false, hasData: false, hasAssets: false, totalBytes: 0, fileCount: 0, largestFile: 0 } })
+    const empty = (kind: 'datapack' | 'resourcepack') => input({ manifest: manifest({ kind, ir: '^1', entry: undefined }), signature: { state: 'unsigned' }, trust: approved, content: { hasCode: false, hasData: false, hasAssets: false, hasSecureUiAssets: false, totalBytes: 0, fileCount: 0, largestFile: 0 } })
     expect(code(judge(empty('datapack')))).toBe('allow')
     expect(code(judge(empty('resourcepack')))).toBe('allow')
   })
   it('数据单元含代码或数据与资源混装 → 拒绝', () => {
     const approved = { publishers: [], approval: { archiveHash: H('9'), approvedAt: 1 } }
     const d = manifest({ kind: 'datapack', ir: '^1' })
-    expect(code(judge(input({ manifest: d, signature: { state: 'unsigned' }, trust: approved, content: { hasCode: false, hasData: true, hasAssets: true, totalBytes: 1, fileCount: 2, largestFile: 1 } })))).toBe('GUARD_CLASSIFICATION_MISMATCH')
+    expect(code(judge(input({ manifest: d, signature: { state: 'unsigned' }, trust: approved, content: { hasCode: false, hasData: true, hasAssets: true, hasSecureUiAssets: false, totalBytes: 1, fileCount: 2, largestFile: 1 } })))).toBe('GUARD_CLASSIFICATION_MISMATCH')
   })
   it('IR 版本不在窗口内 → 拒绝', () => {
     const approved = { publishers: [], approval: { archiveHash: H('9'), approvedAt: 1 } }

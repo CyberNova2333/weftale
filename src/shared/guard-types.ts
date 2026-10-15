@@ -19,6 +19,8 @@ export interface ContentFacts {
   hasCode: boolean
   hasData: boolean
   hasAssets: boolean
+  /** 含保留命名空间 assets/sui/ 下的文件（SUI1–SUI3，doc-v1.15.0）。 */
+  hasSecureUiAssets: boolean
   totalBytes: number
   fileCount: number
   largestFile: number

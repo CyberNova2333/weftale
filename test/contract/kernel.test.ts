@@ -38,6 +38,15 @@ describe('Phase 0 出口：四类单元各装载一个', () => {
     expect(h.decisions.length).toBe(2)
   })
 
+  it('资源包含保留命名空间 assets/sui/（大小写不敏感）→ 拒绝，且不弹批准（doc-v1.15.0）', async () => {
+    h = await startKernel()
+    const lower = await makeUnit({ ...baseManifest, id: 'demo.sui', kind: 'resourcepack', ir: '^1' }, { 'assets/sui/font/trust.otf': 'x' })
+    const upper = await makeUnit({ ...baseManifest, id: 'demo.sui2', kind: 'resourcepack', ir: '^1' }, { 'assets/SUI/font/trust.otf': 'x' })
+    expect(status(await h.control.load(builtin(lower)))).toEqual(['GUARD_SECURE_UI_OVERRIDE'])
+    expect(status(await h.control.load(builtin(upper)))).toEqual(['GUARD_SECURE_UI_OVERRIDE'])
+    expect(h.decisions).toEqual([])
+  })
+
   it('一个插件：注册到实现位（新包形态），卸载后无残留', async () => {
     h = await startKernel()
     const files = await signed(

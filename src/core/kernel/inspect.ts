@@ -5,6 +5,7 @@ import { fromBase64, utf8Decode } from '../../shared/bytes'
 import { verifyEd25519, publicKeyFingerprint } from '../../shared/ed25519'
 import { sha256, type TaggedHash } from '../../shared/hash'
 import { canonicalize } from '../../shared/jcs'
+import { isSecureUiPath } from '../../shared/paths'
 import { ZipError } from '../../shared/zip'
 import type { ContentFacts, SignatureFacts } from './guard/judge'
 import { parseManifest, type BundleManifest, type UnitManifest } from './manifest'
@@ -115,6 +116,7 @@ async function inspectInner(reader: PackReader, nested: boolean): Promise<Inspec
     hasCode: contentFiles.some((f) => f.path.startsWith('code/')),
     hasData: contentFiles.some((f) => f.path.startsWith('data/')),
     hasAssets: contentFiles.some((f) => f.path.startsWith('assets/')),
+    hasSecureUiAssets: contentFiles.some((f) => isSecureUiPath(f.path)),
     totalBytes: Object.values(fileTable).reduce((n, f) => n + f.size, 0),
     fileCount: files.length,
     largestFile: Object.values(fileTable).reduce((n, f) => Math.max(n, f.size), 0),

@@ -97,6 +97,9 @@ function judgeUnit(input: UnitInput): Verdict {
   const isData = m.kind === 'datapack' || m.kind === 'resourcepack'
   const notices: Notice[] = []
 
+  // —— 安全关键 UI 的保留命名空间（SUI1–SUI3，doc-v1.15.0）：任何单元含 assets/sui/ 下文件即拒绝 ——
+  if (content.hasSecureUiAssets) return reject('GUARD_SECURE_UI_OVERRIDE')
+
   // —— 分类：写边是区分插件与 Mod 的唯一依据（§1 铁律一）；数据单元在第二问之前即已分流 ——
   const writeTargets = [...m.writes.hooks.map((h) => h.slot), ...m.writes.intercepts, ...m.writes.isolateProvides]
   if (isData) {
