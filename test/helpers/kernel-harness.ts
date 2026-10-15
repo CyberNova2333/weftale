@@ -62,6 +62,8 @@ export interface Harness {
   root: Context
   control: KernelControl
   store: () => TrustStoreData
+  /** 模拟用户在信任页内的其他写操作（如 TF5 撤销）。 */
+  updateStore: (f: (s: TrustStoreData) => TrustStoreData) => void
   decisions: DecisionRequest[]
   answer: (a: Answer) => void
   events: Array<{ type: 'loaded' | 'rejected'; payload: unknown }>
@@ -109,6 +111,7 @@ export async function startKernel(options: { channel?: BuildChannel; signingList
   return {
     root, control, decisions, events,
     store: () => store,
+    updateStore: (f) => { store = f(store) },
     answer: (a) => { next = a },
     dispose: async () => { await kf.dispose() },
   }

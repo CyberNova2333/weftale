@@ -118,7 +118,10 @@ export function applyApproval(store: TrustStoreData, req: DecisionRequest, now: 
   return next
 }
 
-/** 撤销入口（TF5）：清除某发布者的已记录密钥。 */
+/**
+ * 撤销入口（TF5）：清除某发布者的已记录密钥。只改信任存储：该发布者的新装载重新走首次裁决，
+ * 已装载单元继续运行，不卸载、不撤销作用域（doc-v1.16.0，与 SG3 口径一致）。
+ */
 export function revokePublisher(store: TrustStoreData, normalizedName: string, now: number): TrustStoreData {
   const next: TrustStoreData = structuredClone(store)
   const before = next.publishers.length

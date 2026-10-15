@@ -7,6 +7,7 @@ import type { SampleEngine } from '../fixtures/sample-root'
 import type { LoadOutcome } from '../../src/core/kernel/loader'
 import contract from '../../src/core/kernel/contract'
 import { watchDynamicCode } from '../../src/host/shared/dynamic-code'
+import { revokePublisher } from '../../src/trust/logic'
 
 let h: Harness | undefined
 afterEach(async () => {
@@ -188,6 +189,19 @@ describe('装载后核验与裁决', () => {
     const files = await signed({ id: 'demo.twice', kind: 'plugin' }, `export function apply() {}`)
     expect(status(await h.control.load(builtin(files)))).toEqual(['loaded:plugin'])
     expect(status(await h.control.load(builtin(files)))).toEqual(['LOADER_VERSION_UNSATISFIED'])
+  })
+  it('用户清除已记录密钥（TF5）：已装载单元继续运行，同一发布者的新装载重新走首次裁决（doc-v1.16.0）', async () => {
+    h = await startKernel()
+    const first = await signed({ id: 'demo.kept', kind: 'plugin' }, `export function apply() {}`)
+    expect(status(await h.control.load(builtin(first)))).toEqual(['loaded:plugin'])
+    const name = h.store().publishers[0]!.name
+    h.updateStore((s) => revokePublisher(s, name, Date.now()))
+    expect(h.store().publishers).toEqual([])
+    expect(h.control.units().map((u) => u.id)).toEqual(['demo.kept'])
+    const second = await signed({ id: 'demo.later', kind: 'plugin' }, `export function apply() {}`)
+    expect(status(await h.control.load(builtin(second)))).toEqual(['loaded:plugin'])
+    expect(h.decisions.map((d) => d.codes.join())).toEqual(['GUARD_PUBLISHER_UNLISTED', 'GUARD_PUBLISHER_UNLISTED'])
+    expect(h.control.units().map((u) => u.id).sort()).toEqual(['demo.kept', 'demo.later'])
   })
 })
 
