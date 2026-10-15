@@ -3,6 +3,7 @@ import { toBase64, toBytes } from '../../src/shared/bytes'
 import { canonicalize } from '../../src/shared/jcs'
 import { publicKeyFingerprint } from '../../src/shared/ed25519'
 import type { SignedSigningList } from '../../src/shared/signing-list'
+import { newKeyPair } from './test-keys'
 
 export interface SigningFixture {
   root: string
@@ -12,10 +13,9 @@ export interface SigningFixture {
 }
 
 export async function signingFixture(): Promise<SigningFixture> {
-  const root = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify'])
-  const publisher = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify'])
-  if (!('privateKey' in root) || !('privateKey' in publisher)) throw new Error('测试密钥生成失败')
-  const publicKey = new Uint8Array(await crypto.subtle.exportKey('raw', publisher.publicKey))
+  const root = await newKeyPair()
+  const publisher = await newKeyPair()
+  const publicKey = publisher.raw
   const fingerprint = await publicKeyFingerprint(publicKey)
   const signed = async (seq: number, revoked: boolean): Promise<SignedSigningList> => {
     const list = {
@@ -23,10 +23,10 @@ export async function signingFixture(): Promise<SigningFixture> {
       publishers: [{ name: 'Example', publicKey: toBase64(publicKey), fingerprint }],
       revoked: revoked ? [{ fingerprint, revokedAt: 150, reason: '测试撤销' }] : [],
     }
-    return { list, alg: 'ed25519', signature: toBase64(new Uint8Array(await crypto.subtle.sign('Ed25519', root.privateKey, toBytes(canonicalize(list)).slice()))) }
+    return { list, alg: 'ed25519', signature: toBase64(await root.sign(toBytes(canonicalize(list)))) }
   }
   return {
-    root: toBase64(new Uint8Array(await crypto.subtle.exportKey('raw', root.publicKey))),
+    root: toBase64(root.raw),
     baseline: await signed(1, false), revoked: await signed(2, true), restored: await signed(3, false),
   }
 }

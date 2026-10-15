@@ -4,11 +4,8 @@ import { toBase64, toBytes } from '../../src/shared/bytes'
 import { publicKeyFingerprint } from '../../src/shared/ed25519'
 import { canonicalize } from '../../src/shared/jcs'
 import { decodeRootPublicKey, signingListView, verifySigningList, type SigningListBody } from '../../src/shared/signing-list'
+import { newKeyPair as keys } from '../helpers/test-keys'
 
-const keys = async () => {
-  const pair = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']) as CryptoKeyPair
-  return { ...pair, raw: new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey)) }
-}
 const root = keys()
 const author = keys()
 async function body(): Promise<SigningListBody> {
@@ -23,7 +20,7 @@ async function sign(list: unknown, pair?: Awaited<ReturnType<typeof keys>>) {
   const signer = pair ?? await root
   return {
     list, alg: 'ed25519' as const,
-    signature: toBase64(new Uint8Array(await crypto.subtle.sign('Ed25519', signer.privateKey, toBytes(canonicalize(list)).slice()))),
+    signature: toBase64(await signer.sign(toBytes(canonicalize(list)))),
   }
 }
 

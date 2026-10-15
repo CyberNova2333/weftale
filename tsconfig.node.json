@@ -19,6 +19,7 @@
   "include": [
     "build/**/*.ts",
     "vite.config.ts",
+    "test/host/native.config.ts",
     "test/unit/**/*.ts"
   ]
 }

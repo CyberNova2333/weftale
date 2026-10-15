@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "test": "vitest run",
     "test:node": "vitest run --project node",
-    "test:web": "vitest run --project web"
+    "test:web": "vitest run --project web",
+    "test:tauri": "vitest run --config test/host/native.config.ts --configLoader bundle"
   },
   "dependencies": {
     "@noble/ed25519": "3.2.0",

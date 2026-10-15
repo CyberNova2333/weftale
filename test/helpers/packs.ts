@@ -2,19 +2,17 @@
 import { toBase64, toBytes } from '../../src/shared/bytes'
 import { sha256 } from '../../src/shared/hash'
 import { canonicalize } from '../../src/shared/jcs'
+import type { TestKeyPair } from './test-keys'
+export { newKeyPair } from './test-keys'
 
 export type FileMap = Record<string, Uint8Array>
 
-export async function newKeyPair(): Promise<CryptoKeyPair> {
-  return (await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify'])) as CryptoKeyPair
-}
-
-export async function rawPublicKey(pair: CryptoKeyPair): Promise<Uint8Array> {
-  return new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey))
+export async function rawPublicKey(pair: TestKeyPair): Promise<Uint8Array> {
+  return pair.raw.slice()
 }
 
 /** 按清单与内容文件组装一个单元的全部文件；files 表自动计算；给了密钥就签名。 */
-export async function makeUnit(manifest: Record<string, unknown>, content: Record<string, string | Uint8Array> = {}, keys?: CryptoKeyPair): Promise<FileMap> {
+export async function makeUnit(manifest: Record<string, unknown>, content: Record<string, string | Uint8Array> = {}, keys?: TestKeyPair): Promise<FileMap> {
   const out: FileMap = {}
   const files: Record<string, string> = {}
   for (const [path, data] of Object.entries(content)) {
@@ -24,7 +22,7 @@ export async function makeUnit(manifest: Record<string, unknown>, content: Recor
   const pack = { ...manifest, files }
   out['pack.json'] = toBytes(JSON.stringify(pack))
   if (keys) {
-    const sig = new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' }, keys.privateKey, toBytes(canonicalize(pack)).slice()))
+    const sig = await keys.sign(toBytes(canonicalize(pack)))
     out['signature.json'] = toBytes(JSON.stringify({ alg: 'ed25519', publicKey: toBase64(await rawPublicKey(keys)), signature: toBase64(sig) }))
   }
   return out

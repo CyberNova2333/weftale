@@ -19,7 +19,7 @@ async function signed(seq: number, revoked = false): Promise<SignedSigningList> 
     publishers: [{ name: baseManifest.publisher, publicKey: toBase64(key), fingerprint }],
     revoked: revoked ? [{ fingerprint, revokedAt: 150, reason: '测试撤销' }] : [],
   }
-  return { list, alg: 'ed25519', signature: toBase64(new Uint8Array(await crypto.subtle.sign('Ed25519', (await root).privateKey, toBytes(canonicalize(list)).slice()))) }
+  return { list, alg: 'ed25519', signature: toBase64(await (await root).sign(toBytes(canonicalize(list)))) }
 }
 function memory() {
   let store = emptyStore()
