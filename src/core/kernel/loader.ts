@@ -29,7 +29,8 @@ export interface LoaderConfig {
   ctx: Context
   rpm: Rpm
   channel: BuildChannel
-  host: HostBackend
+  /** 每次 load 开始时经 Cordis 读取当前后端；本次装载后续阶段固定使用该对象。 */
+  host: () => HostBackend | undefined
   trust: TrustBinding
   signingList: () => SigningListView | Promise<SigningListView>
   readers: () => ImplSlot<PackReaderEntry>
@@ -130,6 +131,13 @@ export class Loader implements WriteAuthorizer {
   // —— 装载与卸载（只交给 boot 与内置外壳，L11） ——
 
   async load(ref: PackSourceRef): Promise<LoadOutcome[]> {
+    let host: HostBackend | undefined
+    try {
+      host = this.config.host()
+    } catch {
+      return [this.#reject(undefined, 'GUARD_INDETERMINATE')]
+    }
+    if (!host) return [this.#reject(undefined, 'GUARD_INDETERMINATE')]
     const entry = this.config.readers().get(ref.form)
     if (!entry) return [this.#reject(undefined, 'LOADER_MANIFEST_INVALID')]
     let inspected: InspectResult
@@ -144,11 +152,11 @@ export class Loader implements WriteAuthorizer {
       const out: LoadOutcome[] = []
       for (const u of inspected.units) {
         if (!u.ok) out.push(this.#reject(undefined, u.code))
-        else if (u.kind === 'unit') out.push(await this.#loadUnit(u.unit))
+        else if (u.kind === 'unit') out.push(await this.#loadUnit(u.unit, host))
       }
       return out
     }
-    return [await this.#loadUnit(inspected.unit)]
+    return [await this.#loadUnit(inspected.unit, host)]
   }
 
   async unload(id: string): Promise<void> {
@@ -161,7 +169,7 @@ export class Loader implements WriteAuthorizer {
 
   // —— 内部 ——
 
-  async #loadUnit(unit: InspectedUnit): Promise<LoadOutcome> {
+  async #loadUnit(unit: InspectedUnit, host: HostBackend): Promise<LoadOutcome> {
     const m = unit.manifest
     // 同一稳定 ID 已装载或正在判定：版本求解失败（②）
     if (this.#units.has(m.id) || this.#pending.has(m.id)) return this.#reject(m.id, 'LOADER_VERSION_UNSATISFIED')
@@ -169,7 +177,7 @@ export class Loader implements WriteAuthorizer {
     try {
       let verdict: Verdict
       try {
-        verdict = await this.#judge(unit)
+        verdict = await this.#judge(unit, host)
       } catch {
         return this.#reject(m.id, 'GUARD_INDETERMINATE')
       }
@@ -193,7 +201,7 @@ export class Loader implements WriteAuthorizer {
         }
         if (answer !== 'approved') return this.#reject(m.id, 'LOADER_USER_DECLINED')
         try {
-          verdict = await this.#judge(unit)
+          verdict = await this.#judge(unit, host)
         } catch {
           return this.#reject(m.id, 'GUARD_INDETERMINATE')
         }
@@ -201,13 +209,13 @@ export class Loader implements WriteAuthorizer {
         if (verdict.decision === 'pending') return this.#reject(m.id, 'GUARD_INDETERMINATE')
       }
       if (verdict.decision === 'reject') return this.#reject(m.id, verdict.code)
-      return await this.#mount(unit, verdict)
+      return await this.#mount(unit, verdict, host)
     } finally {
       this.#pending.delete(m.id)
     }
   }
 
-  async #judge(unit: InspectedUnit): Promise<Verdict> {
+  async #judge(unit: InspectedUnit, host: HostBackend): Promise<Verdict> {
     const m = unit.manifest
     const name = checkPublisherName(m.publisher)
     // 信任快照：每次判定前经宿主绑定读取一次，只含与待判单元相关的记录（G3、TBD 16）
@@ -229,13 +237,13 @@ export class Loader implements WriteAuthorizer {
       target: 'unit', rpm: this.config.rpm, channel: this.config.channel, manifest: m,
       content: unit.content, signature: unit.signature, archiveHash: unit.archiveHash,
       isolated: false,
-      runtime: { hostCaps: this.config.host.capabilities(), takenImplNames, takenReplace },
+      runtime: { hostCaps: host.capabilities(), takenImplNames, takenReplace },
       signingList: await this.config.signingList(),
       trust,
     })
   }
 
-  async #mount(unit: InspectedUnit, verdict: Extract<Verdict, { decision: 'allow' }>): Promise<LoadOutcome> {
+  async #mount(unit: InspectedUnit, verdict: Extract<Verdict, { decision: 'allow' }>, host: HostBackend): Promise<LoadOutcome> {
     const m = unit.manifest
     const record: UnitRecord = {
       info: { id: m.id, version: m.version, name: m.name, publisher: m.publisher, kind: m.kind, signed: unit.signature.state === 'valid' },
@@ -259,7 +267,7 @@ export class Loader implements WriteAuthorizer {
     // ⑥ 代码单元：执行包内 ESM（只此一处，不对外暴露）
     let mod: Record<string, unknown>
     try {
-      mod = await this.config.host.importModule(await unit.reader.read(m.entry!), m.id)
+      mod = await host.importModule(await unit.reader.read(m.entry!), m.id)
     } catch (error) {
       return this.#reject(m.id, error instanceof PackError ? error.code : 'LOADER_MANIFEST_INVALID')
     }
@@ -272,7 +280,6 @@ export class Loader implements WriteAuthorizer {
     const root = this.config.ctx.root
     let scopeCtx = root
     for (const cap of verdict.grantedCaps) scopeCtx = scopeCtx.isolate(cap)
-    const host = this.config.host
     const self = this
     let unitFiber: Fiber | undefined
     const scope = scopeCtx.plugin({

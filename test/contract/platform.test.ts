@@ -1,4 +1,4 @@
-// Platform 服务与实现位的实际行为；宿主切换到装载器的接入另待裁定。
+// Platform 服务、实现位选择与回落通知；装载器联动见 host-switch.test.ts。
 import { afterEach, expect, it } from 'vitest'
 import { Context, type Fiber } from 'cordis'
 import * as platform from '../../src/core/platform/index'
@@ -27,20 +27,21 @@ async function setup() {
   await fiber
   const service = root.get('platform:host') as PlatformHostService
   const events: PlatformHostInfo[] = []
+  const revocations = new Map<string, () => void>()
   root.on('platform:on-capability-change', value => void events.push(value))
   const add = async (name: string) => {
     const extension = root.plugin({
       name: `fixture-${name}`, inject: ['host:backend@1'],
       apply(ctx: Context) {
         const slot = ctx.get('host:backend@1') as ImplSlot<HostBackend>
-        slot.register(name, backend(name))
+        revocations.set(name, slot.register(name, backend(name)))
       },
     })
     fibers.push(extension)
     await extension
     return extension
   }
-  return { root, host, caps, service, events, add }
+  return { root, host, caps, service, events, add, revocations }
 }
 
 it('报告 boot 交入的默认宿主，契约登记的服务与实现位均存在', async () => {
@@ -90,4 +91,26 @@ it('选中实现卸载后，后续查询回到默认实现', async () => {
   await extension.dispose()
   expect(h.service.info().backend).toBe('builtin')
   expect((h.root.get('host:backend@1') as ImplSlot<HostBackend>).names()).toEqual(['builtin'])
+  expect(h.events.map(event => event.backend)).toEqual(['alternate', 'builtin'])
+})
+
+it('显式撤销登记即回落并通知，重复撤销及随后卸载不重复通知', async () => {
+  const h = await setup()
+  const extension = await h.add('alternate')
+  h.service.select('alternate')
+  h.revocations.get('alternate')!()
+  h.revocations.get('alternate')!()
+  await extension.dispose()
+  expect(h.service.info().backend).toBe('builtin')
+  expect(h.events.map(event => event.backend)).toEqual(['alternate', 'builtin'])
+})
+
+it('卸载未选中的实现不改变当前后端，也不发送通知', async () => {
+  const h = await setup()
+  await h.add('selected')
+  const other = await h.add('other')
+  h.service.select('selected')
+  await other.dispose()
+  expect(h.service.info().backend).toBe('selected')
+  expect(h.events.map(event => event.backend)).toEqual(['selected'])
 })

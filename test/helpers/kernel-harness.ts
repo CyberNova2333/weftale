@@ -11,11 +11,13 @@ import { sha256, type TaggedHash } from '../../src/shared/hash'
 import { toBase64, toBytes } from '../../src/shared/bytes'
 import { applyApproval, emptyStore, querySnapshot, type TrustStoreData } from '../../src/trust/logic'
 import * as sample from '../fixtures/sample-root'
+import * as platform from '../../src/core/platform/index'
 
 const H = (c: string) => `sha256:${c.repeat(64).slice(0, 64)}` as TaggedHash
 
 /** 夹具根插件 sample 的「入口字节」：测试里以固定文本代替产物文件。 */
 export const SAMPLE_ENTRY_BYTES = toBytes('fixture:sample-root@2')
+const PLATFORM_ENTRY_BYTES = toBytes('fixture:platform@1')
 
 export async function fixtureRpm(channel: BuildChannel = 'release'): Promise<Rpm> {
   return {
@@ -24,17 +26,20 @@ export async function fixtureRpm(channel: BuildChannel = 'release'): Promise<Rpm
     rootPlugins: [
       { id: 'kernel', contract: 'kernel@1', entryHash: H('1') },
       { id: 'sample', contract: 'sample@2', entryHash: await sha256(SAMPLE_ENTRY_BYTES) },
+      { id: 'platform', contract: 'platform@1', entryHash: await sha256(PLATFORM_ENTRY_BYTES) },
     ],
     services: [
       { owner: 'kernel', id: 'kernel:loader', policy: 'closed' },
       { owner: 'kernel', id: 'caps:*', policy: 'closed' },
       { owner: 'kernel', id: 'guard:report', policy: 'closed' },
       { owner: 'sample', id: 'sample:engine', policy: 'public' },
+      { owner: 'platform', id: 'platform:host', policy: 'closed' },
     ],
     slots: [
       { owner: 'kernel', id: 'kernel:pack-reader@1', policy: 'public', kind: 'registry' },
       { owner: 'sample', id: 'sample:resolve-value', policy: 'public', kind: 'mechanism' },
       { owner: 'sample', id: 'sample:renderer@1', policy: 'public', kind: 'registry' },
+      { owner: 'platform', id: 'host:backend@1', policy: 'public', kind: 'registry' },
     ],
     manifestHash: H('f'),
   }
@@ -67,7 +72,7 @@ export type _Fiber = Fiber
 
 export const sampleRoot = (bytes = SAMPLE_ENTRY_BYTES): RootModuleRef => ({ id: 'sample', contract: 'sample@2', bytes: async () => bytes, load: async () => sample })
 
-export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding } = {}): Promise<Harness> {
+export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void> } = {}): Promise<Harness> {
   const root = new Context()
   let store = options.store ?? emptyStore()
   let next: Answer = 'approved'
@@ -78,6 +83,7 @@ export async function startKernel(options: { channel?: BuildChannel; signingList
     snapshot: async (q) => querySnapshot(store, q),
     decide: async (req) => {
       decisions.push(req)
+      await options.beforeDecision?.(req)
       if (next === 'approved') store = applyApproval(store, req, Date.now())
       return next
     },
@@ -85,12 +91,16 @@ export async function startKernel(options: { channel?: BuildChannel; signingList
   let control: KernelControl | undefined
   const channel = options.channel ?? 'release'
   const events: Harness['events'] = []
+  const host = options.host ?? testHost()
   root.on('kernel:on-unit-loaded', (p) => void events.push({ type: 'loaded', payload: p }))
   root.on('kernel:on-unit-rejected', (p) => void events.push({ type: 'rejected', payload: p }))
   const kf = root.plugin(kernel, {
-    rpm: await fixtureRpm(channel), channel, host: options.host ?? testHost(), trust: options.trust ?? trust,
+    rpm: await fixtureRpm(channel), channel, host, trust: options.trust ?? trust,
     signingList: () => (options.trust ?? trust).signingList(),
-    roots: options.roots ?? [sampleRoot()],
+    roots: options.roots ?? [sampleRoot(), {
+      id: 'platform', contract: 'platform@1', bytes: async () => PLATFORM_ENTRY_BYTES,
+      load: async () => platform, config: { host },
+    }],
     onControl: (c: KernelControl) => { control = c },
   })
   await kf

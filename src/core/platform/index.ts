@@ -3,7 +3,7 @@
 import type { Context } from 'cordis'
 import type { HostBackend, HostTier } from '../../shared/host-types'
 import type { CapDescriptor } from '../../shared/guard-types'
-import { ImplSlot, type WriteAuthorizer } from '../../shared/slots'
+import { ImplSlot, SlotError, type WriteAuthorizer } from '../../shared/slots'
 import contract from './contract'
 
 export { contract }
@@ -36,7 +36,29 @@ export const inject = ['kernel:loader']
 
 export function apply(ctx: Context, config: PlatformConfig): void {
   const decl = contract.implSlots[0]!
-  const backends = new ImplSlot<HostBackend>(decl, () => ctx.get('kernel:loader') as WriteAuthorizer | undefined)
+  // 登记与撤销沿用调用方 effect；所有选择路径共用通知，避免直接操作实现位漏报。
+  class BackendSlot extends ImplSlot<HostBackend> {
+    override register(name: string, impl: HostBackend, options: { tiers?: readonly string[] } = {}): () => void {
+      if (!this.ctx) throw new SlotError('只能经服务代理调用 register')
+      const dispose = this.ctx.effect(() => {
+        const revoke = super.register(name, impl, options)
+        notify()
+        return () => {
+          revoke()
+          // 已选条目卸载时固定回落内置后端，已有单元继续持有原来的能力对象。
+          if (announced.name === name) backends.select('builtin')
+          else notify()
+        }
+      }, `platform:backend#${name}`)
+      return () => void (dispose as () => unknown)()
+    }
+
+    override select(name: string | undefined): void {
+      super.select(name)
+      notify()
+    }
+  }
+  const backends = new BackendSlot(decl, () => ctx.get('kernel:loader') as WriteAuthorizer | undefined)
   backends.registerBuiltin('builtin', config.host)
   ctx.provide('host:backend@1', backends)
 
@@ -45,14 +67,16 @@ export function apply(ctx: Context, config: PlatformConfig): void {
     const host = cur?.impl ?? config.host
     return { backend: cur?.name ?? 'builtin', tier: host.tier, capabilities: host.capabilities().map(cap => ({ ...cap })) }
   }
+  let announced = { name: 'builtin', impl: config.host }
+  const notify = () => {
+    const current = backends.current(config.host.tier)!
+    if (current.name === announced.name && current.impl === announced.impl) return
+    announced = current
+    ctx.emit('platform:on-capability-change', info())
+  }
   const service: PlatformHostService = {
     info,
-    select(name) {
-      const before = info().backend
-      backends.select(name)
-      const after = info()
-      if (after.backend !== before) ctx.emit('platform:on-capability-change', after)
-    },
+    select: name => backends.select(name),
   }
   ctx.provide('platform:host', service)
 }

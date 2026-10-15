@@ -1,5 +1,5 @@
 // Kernel 根插件入口（设计文稿 §18 Kernel、§24 Phase 0）。
-// 不 import cordis，只收 ctx（D5）；宿主后端与信任存储绑定由 boot 经配置直接交入，不经 ctx（TS3）。
+// 不 import cordis，只收 ctx（D5）；当前宿主后端经 Cordis 读取，信任存储绑定由 boot 直接交入（TS3）。
 import type { Context, Fiber } from 'cordis'
 import type { BuildChannel, Rpm } from '../../shared/rpm'
 import type { HostBackend } from '../../shared/host-types'
@@ -38,6 +38,7 @@ export interface RootModuleRef {
 export interface KernelConfig {
   rpm: Rpm
   channel: BuildChannel
+  /** boot 选择的内置后端，仅用于实现位选择的基线能力档；执行后端每次经 Cordis 读取。 */
   host: HostBackend
   trust: TrustBinding
   signingList: () => SigningListView | Promise<SigningListView>
@@ -80,7 +81,8 @@ export async function apply(ctx: Context, config: KernelConfig): Promise<void> {
   for (const form of [zipForm, directoryForm, builtinForm]) readers.registerBuiltin(form.form, form)
 
   loader = new Loader({
-    ctx, rpm: config.rpm, channel: config.channel, host: config.host, trust: config.trust,
+    ctx, rpm: config.rpm, channel: config.channel, trust: config.trust,
+    host: () => (ctx.get('host:backend@1') as ImplSlot<HostBackend> | undefined)?.current(config.host.tier)?.impl,
     signingList: config.signingList, readers: () => readers, rootFibers: () => rootFibers,
   })
   const l = loader

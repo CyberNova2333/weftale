@@ -6,7 +6,7 @@
 
 | 名称 | 类别 | policy | 当前行为 |
 | --- | --- | --- | --- |
-| `platform:host` | 服务 | `closed` | `info()` 查询平台宿主信息，`select(name)` 选择报告所对应的后端 |
+| `platform:host` | 服务 | `closed` | `info()` 查询平台宿主信息，`select(name)` 选择后续装载使用的后端 |
 | 无 | 机制插槽 | — | 当前阶段未提供平台机制钩子 |
 | `host:backend@1` | 实现位 | `public` | `single`，默认 `builtin`，`onUnload: fallback` |
 
@@ -32,9 +32,9 @@ boot 只判断一次运行环境，把对应宿主实现以 `PlatformConfig.host
 
 `select(name)` 选择已登记的实现；`select(undefined)` 清除显式选择。未知名称抛出 `SlotError`，现有选择保留。选择顺序目前是显式选择、匹配宿主档的最早登记条目、默认条目；场景声明与选择持久化尚未接入。
 
-选择导致报告中的后端名称变化时，广播 `platform:on-capability-change`，载荷与 `info()` 相同。重复选择同一生效后端不重复广播。选中实现卸载后，后续 `info()` 查询回到默认实现。
+生效后端变化时广播 `platform:on-capability-change`，载荷与 `info()` 相同。直接操作实现位、按能力档自动选中、显式撤销登记和单元卸载均走同一通知路径。重复选择同一生效后端不重复广播；卸载未选中的条目不改变当前后端。选中条目卸载时回落 `builtin` 并广播通知。
 
-**尚未接通的行为**：Kernel 目前仍使用启动配置中的宿主。Platform 的选择尚不影响实际装载、能力创建和代码执行；实现卸载导致的自动回落也尚未广播变化通知。这部分生效范围仍待确认，不能以查询结果变化宣称实际宿主已切换。
+Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条目，并在读取来源前固定该后端。本次准入、裁决后的重新判定、能力创建和模块执行都使用同一对象，分发包中的各单元也沿用本次选择。中途切换或撤销后端登记不改变这次装载的选择。后续装载使用新的当前后端；已装载单元保留原有能力对象，不迁移、不重新创建。无法取得当前后端时，装载以 `GUARD_INDETERMINATE` 拒绝。
 
 ## 宿主条目
 
@@ -53,4 +53,4 @@ boot 只判断一次运行环境，把对应宿主实现以 `PlatformConfig.host
 
 ## 验证
 
-[Platform 契约用例](../../../test/contract/platform.test.ts)验证默认信息、返回值隔离、显式选择、未知名称拒绝和卸载后的查询回落。该夹具只覆盖 Platform 服务与实现位；装载准入由 Kernel 用例覆盖，实际宿主切换接通后还须补联动验收。
+[Platform 契约用例](../../../test/contract/platform.test.ts)验证信息快照、选择、撤销与回落通知；[宿主切换联动用例](../../../test/contract/host-switch.test.ts)在真实 Kernel 与 Platform 上装载签名夹具，验证能力准入、模块执行、等待裁决期间切换或卸载、旧单元保留能力，以及后续装载回落。
