@@ -115,7 +115,7 @@ export type _Fiber = Fiber
 
 export const sampleRoot = (bytes = SAMPLE_ENTRY_BYTES): RootModuleRef => ({ id: 'sample', contract: 'sample@2', bytes: async () => bytes, load: async () => sample })
 
-export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode']; builtinPacks?: RpmBuiltinPack[]; scriptplay?: boolean; asset?: boolean; text?: boolean; save?: boolean } = {}): Promise<Harness> {
+export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; surface?: unknown; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode']; builtinPacks?: RpmBuiltinPack[]; scriptplay?: boolean; asset?: boolean; text?: boolean; save?: boolean } = {}): Promise<Harness> {
   const root = new Context()
   let store = options.store ?? emptyStore()
   let next: Answer = 'approved'
@@ -143,7 +143,7 @@ export async function startKernel(options: { channel?: BuildChannel; signingList
     signingList: () => (options.trust ?? trust).signingList(),
     roots: options.roots ?? [sampleRoot(), {
       id: 'platform', contract: 'platform@1', bytes: async () => PLATFORM_ENTRY_BYTES,
-      load: async () => platform, config: { host },
+      load: async () => platform, config: { host, surface: options.surface },
     }, ...extra.map((id): RootModuleRef => ({
       id, contract: OPTIONAL_ROOTS[id].module.contract.contract, bytes: async () => OPTIONAL_ROOTS[id].bytes, load: async () => OPTIONAL_ROOTS[id].module,
     }))],

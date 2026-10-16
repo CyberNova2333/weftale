@@ -39,3 +39,4 @@
 - 内置对话框与选项只绘制到 `platform:host.surface()`，文本经 `text:view`，菜单请求经 `platform:on-ui-request`。
 - 已接入键盘、150 毫秒防连击、隐藏后只恢复、禁用选项提示、语言重绘与停止清理；自动／快进／历史尚未提供。
 - Windows WebView2 已通过停止、渲染器、章节与 Save 的 30 项相关契约用例；网页已实测完整的分支存读和接章流程。
+- 第二个对话渲染器见 `test/fixtures/card-dialog.js`：以普通插件登记卡片外观，经 Cordis 取得播放区与文字服务，不改变剧本或 VM。相关 3 项契约在系统 Edge 与 Windows WebView2 通过，覆盖无需 Mod 提权、同名顶替拒绝、显式选择、卸载回落和停止清理；Node 通过准入用例，跳过 2 项界面用例。
