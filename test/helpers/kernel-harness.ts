@@ -14,6 +14,7 @@ import * as sample from '../fixtures/sample-root'
 import * as platform from '../../src/core/platform/index'
 import * as scriptplay from '../../src/core/scriptplay/index'
 import * as asset from '../../src/core/asset/index'
+import * as text from '../../src/core/text/index'
 import type { ContractDecl } from '../../src/shared/contract-decl'
 
 const H = (c: string) => `sha256:${c.repeat(64).slice(0, 64)}` as TaggedHash
@@ -26,6 +27,7 @@ const PLATFORM_ENTRY_BYTES = toBytes('fixture:platform@1')
 const OPTIONAL_ROOTS = {
   scriptplay: { module: scriptplay, bytes: toBytes('fixture:scriptplay@1') },
   asset: { module: asset, bytes: toBytes('fixture:asset@1') },
+  text: { module: text, bytes: toBytes('fixture:text@1') },
 } as const
 export type OptionalRoot = keyof typeof OPTIONAL_ROOTS
 
@@ -111,7 +113,7 @@ export type _Fiber = Fiber
 
 export const sampleRoot = (bytes = SAMPLE_ENTRY_BYTES): RootModuleRef => ({ id: 'sample', contract: 'sample@2', bytes: async () => bytes, load: async () => sample })
 
-export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode']; builtinPacks?: RpmBuiltinPack[]; scriptplay?: boolean; asset?: boolean } = {}): Promise<Harness> {
+export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode']; builtinPacks?: RpmBuiltinPack[]; scriptplay?: boolean; asset?: boolean; text?: boolean } = {}): Promise<Harness> {
   const root = new Context()
   let store = options.store ?? emptyStore()
   let next: Answer = 'approved'
@@ -131,7 +133,7 @@ export async function startKernel(options: { channel?: BuildChannel; signingList
   const channel = options.channel ?? 'release'
   const events: Harness['events'] = []
   const host = options.host ?? testHost()
-  const extra: OptionalRoot[] = [...(options.scriptplay ? ['scriptplay' as const] : []), ...(options.asset ? ['asset' as const] : [])]
+  const extra: OptionalRoot[] = [...(options.scriptplay ? ['scriptplay' as const] : []), ...(options.asset || options.text ? ['asset' as const] : []), ...(options.text ? ['text' as const] : [])]
   root.on('kernel:on-unit-loaded', (p) => void events.push({ type: 'loaded', payload: p }))
   root.on('kernel:on-unit-rejected', (p) => void events.push({ type: 'rejected', payload: p }))
   const kf = root.plugin(kernel, {
