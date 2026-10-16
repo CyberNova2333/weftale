@@ -2,6 +2,9 @@
 // 由 boot 挂载并交给它装卸载控制面（L11）；它不是根插件、不进 ctx，扩展单元拿不到它。
 // 外壳不判断运行环境：选包方式、宿主档位都由 boot 交入。
 import './shell.css'
+import './playback.css'
+import type { Context } from 'cordis'
+import { mountPlayback } from './playback'
 import { h, replace } from '../shared/dom'
 import { formatTime } from '../shared/format'
 import { GENERIC_MESSAGES, type PendingCode, type RejectCode } from '../shared/codes'
@@ -26,6 +29,7 @@ export interface PackPicker {
 }
 
 export interface ShellAttach {
+  context: Context
   control: KernelControl
   trust: TrustFrame
   build: { buildId: string; channel: BuildChannel }
@@ -34,6 +38,7 @@ export interface ShellAttach {
 }
 
 export interface Shell {
+  surface: HTMLElement
   setBootState(state: string): void
   attach(a: ShellAttach): void
 }
@@ -75,6 +80,7 @@ export function mountShell(host: HTMLElement): Shell {
   const log: Array<{ at: number; text: string; error?: boolean }> = []
   let seenObservations = 0
   let expired = false
+  let playback: ReturnType<typeof mountPlayback> | undefined
 
   const addLog = (text: string, error = false) => {
     log.push({ at: Date.now(), text, error })
@@ -90,9 +96,12 @@ export function mountShell(host: HTMLElement): Shell {
   const slots = h('ul', { class: 'slots' })
   const dock = h('div', { class: 'dock' })
   const footer = h('div', { class: 'footer' })
+  const playbackControls = h('section', { class: 'playback-controls' })
+  const main = h('main', { class: 'main' }, h('div', { class: 'card' }, left, h('section', { class: 'pane-right' }, phase, playbackControls, slots, dock)))
+  const surface = h('section', { class: 'playback-stage', hidden: true, 'aria-label': '剧本播放区' })
   const shell = h('div', { class: 'app-shell' },
     topbar,
-    h('main', { class: 'main' }, h('div', { class: 'card' }, left, h('section', { class: 'pane-right' }, phase, slots, dock))),
+    main, surface,
     footer)
   const modalLayer = h('div', {})
   const root = h('div', { id: 'mr-shell' }, shell, modalLayer)
@@ -108,20 +117,39 @@ export function mountShell(host: HTMLElement): Shell {
   document.addEventListener('visibilitychange', () => root.classList.toggle('perf-frozen', document.hidden))
 
   // —— 常规模态层（Layer 2） ——
+  const modals: HTMLElement[] = []
   const openModal = (title: string, body: Node, actions: (close: () => void) => Node[] = (close) => [h('button', { class: 'btn', type: 'button', onclick: close }, '关闭')]) => {
     const opener = document.activeElement as HTMLElement | null
     const close = () => {
+      const index = modals.indexOf(mask)
+      if (index < 0) return
+      modals.splice(index, 1)
+      document.removeEventListener('keydown', handleKey, true)
       mask.remove()
-      opener?.focus()
+      shell.inert = modals.length > 0
+      if (modals.length) modals[modals.length - 1]!.inert = false
+      if (opener?.isConnected && !opener.closest('[inert]')) opener.focus()
     }
     const foot = h('div', { class: 'modal-foot' }, ...actions(close))
+    const handleKey = (ev: KeyboardEvent) => {
+      if (modals[modals.length - 1] !== mask) return
+      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close() }
+      if (ev.key === 'Tab') {
+        const targets = [...dialog.querySelectorAll<HTMLElement>('button:not(:disabled), textarea, input, select, [tabindex="0"]')].filter((item) => !item.closest('[hidden]'))
+        if (!targets.length) return
+        const index = targets.indexOf(document.activeElement as HTMLElement)
+        if (ev.shiftKey && index <= 0) { ev.preventDefault(); targets[targets.length - 1]!.focus() }
+        else if (!ev.shiftKey && (index < 0 || index === targets.length - 1)) { ev.preventDefault(); targets[0]!.focus() }
+      }
+    }
     const dialog = h('div', {
       class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title,
-      onkeydown: (ev: Event) => {
-        if ((ev as KeyboardEvent).key === 'Escape') close()
-      },
     }, h('div', { class: 'modal-head' }, h('h2', { class: 'modal-title' }, title)), h('div', { class: 'modal-body' }, body), foot)
     const mask = h('div', { class: 'modal-mask', onclick: (ev: Event) => { if (ev.target === mask) close() } }, dialog)
+    for (const modal of modals) modal.inert = true
+    modals.push(mask)
+    shell.inert = true
+    document.addEventListener('keydown', handleKey, true)
     modalLayer.appendChild(mask)
     foot.querySelector('button')?.focus()
     return close
@@ -249,7 +277,7 @@ export function mountShell(host: HTMLElement): Shell {
     replace(left,
       h('div', { class: 'brand' },
         h('div', { class: 'brand-icon', 'aria-hidden': 'true' }, 'A'),
-        h('div', {}, h('div', { class: 'brand-title' }, 'ADV 框架'), h('div', { class: 'brand-sub' }, 'Phase 0 · 内核与契约'))),
+        h('div', {}, h('div', { class: 'brand-title' }, 'ADV 框架'), h('div', { class: 'brand-sub' }, 'Phase 1 · 剧本与进度'))),
       h('button', { class: 'capsule meta-toggle', type: 'button', onclick: () => left.classList.toggle('open') },
         `运行环境：${a ? TIER_LABEL[a.tier] : '检测中'} · 已装载 ${units.length} 项`),
       meta)
@@ -279,7 +307,7 @@ export function mountShell(host: HTMLElement): Shell {
       detail = `${importing} 项进行中`
     } else {
       title = '框架就绪'
-      detail = 'Phase 0 尚无剧本播放；可经「离线导入」装载扩展单元。'
+      detail = '选择章节开始播放，或经「离线导入」装载扩展单元。'
     }
     phase.className = `phase ${tone}`
     replace(phase, h('h1', { class: 'phase-title' }, title), h('p', { class: 'phase-detail' }, detail))
@@ -330,6 +358,7 @@ export function mountShell(host: HTMLElement): Shell {
   render()
 
   return {
+    surface,
     setBootState(state) {
       if (state === bootState) return
       bootState = state
@@ -338,6 +367,7 @@ export function mountShell(host: HTMLElement): Shell {
     },
     attach(a) {
       attached = a
+      playback = mountPlayback(a.context, playbackControls, surface, main, openModal, a.control)
       applyTheme()
       a.trust.ui.onActive((active) => {
         adjudicating = active
@@ -351,6 +381,7 @@ export function mountShell(host: HTMLElement): Shell {
         for (const o of obs.slice(seenObservations)) addLog(o.kind === 'dynamic-code' ? `观测：动态代码被拦截（${o.name}）` : `观测：根之外出现子树（${o.name}）`, true)
         seenObservations = obs.length
         render()
+        playback?.refresh()
       })
       a.trust.binding.signingList().then((v) => {
         expired = v.expired

@@ -7,7 +7,7 @@
 | 名字 | 类型 | policy | 说明 |
 | --- | --- | --- | --- |
 | `script:vm` | 服务 | `trusted` | `start(图 ID, 种子?)`、`play()`、`stop()`、`snapshot()`、`restore(快照)`、`notices()`；给了种子即新开一局 |
-| `script:flow` | 服务 | `trusted` | `chapters()` 按插入点排序并标出 `requires` 是否成立；`hidden()` 列出锚点缺失而暂不出现的章节；`play(章节 ID)` 一章播完自动接下一章 |
+| `script:flow` | 服务 | `trusted` | `chapters()` 按插入点排序并标出 `requires` 是否成立；`hidden()` 列出锚点缺失而暂不出现的章节；`play(章节 ID)` 一章播完自动接下一章；`resume()` 从恢复的位置继续 |
 | `state:flags` | 服务 | `trusted` | 旗标读写；新写入须有单元在 `flagNamespaces` 中声明所属命名空间；`core`／`sui` 只由框架写 |
 | `script:graphs` | registry | `public` | 剧本图，按 IR v1 校验（`src/shared/ir.ts`）；正文 `id` 须与条目 ID 一致 |
 | `script:chapters` | registry | `public` | 章节序列；成环即 `LOADER_REGISTRY_CYCLE` |
@@ -25,7 +25,17 @@
 `restore` 在改变当前状态前检查整个快照，损坏的位置、旗标或随机数状态不会部分覆盖现有进度。
 恢复旧存档不丢弃缺失单元的旗标；对其新写入仍须等待所有者装载。持久化与归属登记由 Save 执行。
 
+`stop()` 返回 `Promise<void>`：可中断等待点击、选项或延时的运行。命令上下文提供只读 `signal`，
+`say(line, signal?)`／`choose(request, signal?)` 的第二参数供渲染器清理界面。
+旧渲染器不处理该参数也不会阻止 VM 停止，但它自己的界面只能由其实现负责清理。
+停止后的旧命令上下文不能再写旗标、选择分支或发送推进通知；这不是对扩展自行持有的外部引用或任意代码的沙箱保证。
+
+章节播放把身份保存到可选的 `position.chapter`，跨图跳转保留它。`resume()` 在章节结束后自动接下一章；
+缺失已记录的章节会明确报错。没有章节身份的旧存档只继续当前图，不根据图名反推章节。
+
 ## 现状
 
 - VM、旗标、章节推进、内置指令集与四个机制插槽已实现，契约用例在 Node 与系统 Edge 中通过。
-- 内置对话框与选项渲染器的界面按 Phase 1 设计稿实现中；在接入播放区之前，内置条目明确报错，不伪装为可用。
+- 内置对话框与选项只绘制到 `platform:host.surface()`，文本经 `text:view`，菜单请求经 `platform:on-ui-request`。
+- 已接入键盘、150 毫秒防连击、隐藏后只恢复、禁用选项提示、语言重绘与停止清理；自动／快进／历史尚未提供。
+- Windows WebView2 已通过停止、渲染器、章节与 Save 的 30 项相关契约用例；网页已实测完整的分支存读和接章流程。

@@ -47,7 +47,7 @@ function fixture() {
   const dependencies: SaveDependencies = {
     storage, backend: () => ({ name: 'indexeddb', impl: backend }), codec: () => jsonCodec,
     units: () => units,
-    vm: () => ({ snapshot: () => copySaveState(state), restore: (saved) => { state = copySaveState(saved) } }),
+    vm: () => ({ snapshot: () => copySaveState(state), restore: (saved) => { state = copySaveState(saved) }, stop: async () => {} }),
     resolveField: ({ value }) => value, emit,
   }
   return { manager: new SaveManager(dependencies), dependencies, storage, slots, emit,
@@ -58,6 +58,22 @@ function fixture() {
 }
 
 describe('存档与归属登记', () => {
+  it('读档先等旧运行停止，再恢复；章节身份经编解码保留', async () => {
+    const harness = fixture()
+    harness.state().position.chapter = 'demo:chapter'
+    await harness.manager.save('saved')
+    const restore = vi.fn()
+    let finish!: () => void
+    const stop = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))
+    harness.dependencies.vm = () => ({ snapshot: harness.state, restore, stop })
+    const pending = harness.manager.load('saved')
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce())
+    expect(restore).not.toHaveBeenCalled()
+    finish()
+    await pending
+    expect(restore).toHaveBeenCalledWith(expect.objectContaining({ position: expect.objectContaining({ chapter: 'demo:chapter' }) }))
+    expect(jsonCodec.decode(jsonCodec.encode(harness.slots.get('saved')!)).position.chapter).toBe('demo:chapter')
+  })
   it('保存位置、旗标、随机状态及分支记录；读取副本不会改动持久数据', async () => {
     const harness = fixture()
     const before = copySaveState(harness.state())

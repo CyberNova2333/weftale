@@ -1,0 +1,17 @@
+{
+  "value": {
+    "ir": "1.0",
+    "id": "sample:letter",
+    "entry": "start",
+    "nodes": {
+      "start": {
+        "body": [
+          { "op": "core:say", "args": { "speaker": "守钟人", "text": "你到了。谢谢你把这段路走完。" } },
+          { "op": "core:say", "args": { "text": "信封里只有一句话：\n“明天见。”\n钟声响起，小城的夜晚才刚刚开始。" } },
+          { "op": "core:end" }
+        ]
+      }
+    },
+    "edges": []
+  }
+}

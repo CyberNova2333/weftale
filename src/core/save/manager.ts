@@ -26,7 +26,7 @@ export interface SaveDependencies {
   backend(): { name: string; impl: SaveBackend }
   codec(): SaveCodec
   units(): SaveUnit[]
-  vm(): { snapshot(): SaveState | undefined; restore(snapshot: SaveState): void }
+  vm(): { snapshot(): SaveState | undefined; restore(snapshot: SaveState): void; stop(): Promise<void> }
   resolveField(input: { name: string; value: FlagValue }): FlagValue
   emit(event: 'save:on-save' | 'save:on-load', payload: SlotSummary | LoadResult): void
 }
@@ -159,7 +159,9 @@ export class SaveManager {
         ...entry, version: loaded.get(entry.unitId)!.version, lastClaimedAt: Math.max(at, entry.lastClaimedAt), cleanable: 'closed' as const,
       }))
       await deps.storage.record(claims)
-      deps.vm().restore(copySaveState(record))
+      const vm = deps.vm()
+      await vm.stop()
+      vm.restore(copySaveState(record))
       this.#retained = { flags: { ...record.flags }, units: record.units, records: metadata }
       const result = { slot, missingUnits }
       deps.emit('save:on-load', structuredClone(result))

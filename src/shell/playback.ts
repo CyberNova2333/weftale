@@ -1,0 +1,214 @@
+import type { Context } from 'cordis'
+import type { FlowService, VmService, VmResult } from '../core/scriptplay/index'
+import type { SaveSlotsService, SlotSummary } from '../core/save/index'
+import type { I18nService, TextViewService } from '../core/text/index'
+import type { Registry } from '../shared/registry'
+import type { ScriptGraph } from '../shared/ir'
+import type { KernelControl } from '../core/kernel/index'
+import { h, replace } from '../shared/dom'
+
+export type OpenModal = (title: string, body: Node, actions?: (close: () => void) => Node[]) => () => void
+
+export function mountPlayback(ctx: Context, controls: HTMLElement, stage: HTMLElement, home: HTMLElement, openModal: OpenModal, control: KernelControl) {
+  const vm = ctx.get('script:vm') as VmService
+  const flow = ctx.get('script:flow') as FlowService
+  const saves = ctx.get('save:slots') as SaveSlotsService
+  const graphs = ctx.get('script:graphs') as Registry<ScriptGraph>
+  const text = ctx.get('text:view') as TextViewService
+  const language = ctx.get('i18n:runtime') as I18nService
+  let generation = 0
+  let playing = false
+  let drawer: HTMLElement | undefined
+  let drawerOpener: HTMLElement | undefined
+  const positionText = (position: SlotSummary['position']) => `${position.chapter ? `${position.chapter} · ` : ''}${position.graph} / ${position.node} / PC ${position.pc}`
+  const time = (stamp: number) => new Date(stamp).toLocaleString('zh-CN', { hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error)
+  const showError = (error: unknown) => openModal('操作未完成', h('p', {}, errorMessage(error)))
+  const setPlaying = (active: boolean) => {
+    playing = active
+    stage.hidden = !active
+    home.hidden = active
+    refresh()
+  }
+  const leave = async () => {
+    generation++
+    await vm.stop()
+    closeDrawer()
+    setPlaying(false)
+  }
+
+  async function run(operation: () => Promise<{ result: VmResult }>) {
+    const current = ++generation
+    setPlaying(true)
+    try {
+      const { result } = await operation()
+      if (current !== generation || result.status === 'stopped') return
+      if (result.status === 'ended') {
+        openModal('本段剧本已结束', h('p', {}, '已播放完当前可用章节。'), (close) => [
+          h('button', { class: 'btn primary', onclick: () => { close(); void leave() } }, '返回外壳'),
+        ])
+      } else {
+        const detail = result.status === 'halted' ? `${result.code}\n未知指令：${result.op}` : result.detail
+        const report = `${detail}\n${positionText(result.at)}`
+        const body = h('div', {}, h('p', {}, '剧本已停止，未跳过导致停止的指令。可以加载其他进度，或返回外壳装载所需扩展。'), h('pre', { class: 'playback-error' }, report))
+        openModal('剧本停止', body, (close) => [
+          h('button', { class: 'btn', onclick: () => { close(); void leave() } }, '返回外壳'),
+          h('button', { class: 'btn', onclick: () => { void copy(report, body) } }, '复制错误日志'),
+          h('button', { class: 'btn primary', onclick: () => { close(); showSaves() } }, '加载存档'),
+        ])
+      }
+    } catch (error) {
+      if (current === generation) showError(error)
+    }
+  }
+
+  async function copy(value: string, body: HTMLElement) {
+    try {
+      await navigator.clipboard.writeText(value)
+      body.append(h('p', { role: 'status' }, '已复制'))
+    } catch {
+      const fallback = h('textarea', { readonly: true, class: 'playback-export', 'aria-label': '可手动复制的清单' }, value)
+      body.append(fallback)
+      fallback.focus()
+      fallback.select()
+    }
+  }
+
+  const notices = () => [
+    ...vm.notices().map((notice) => {
+      const instruction = graphs.get(notice.at.graph)?.nodes[notice.at.node]?.body[notice.at.pc]
+      return `${notice.kind === 'presentation-degraded' ? '演出已跳过' : '可选指令已跳过'}：${notice.op}\n${positionText(notice.at)}\n${instruction ? JSON.stringify(instruction.args ?? {}) : '源剧本未装载，参数无法读取'}`
+    }),
+    ...language.notices().map((notice) => `缺失翻译：${notice.key}\n语言：${notice.language}\n${time(notice.at)}`),
+  ]
+
+  function closeDrawer() {
+    drawer?.remove()
+    drawer = undefined
+    stage.classList.remove('degrade-open')
+    if (drawerOpener?.isConnected) drawerOpener.focus()
+    drawerOpener = undefined
+  }
+
+  function showDrawer() {
+    closeDrawer()
+    drawerOpener = document.activeElement as HTMLElement
+    const items = notices()
+    const body = h('div', { class: 'degrade-list' }, h('p', { class: 'note' }, '以下演出或可选内容已跳过，剧本继续推进。此清单不要求你批准降级。'), ...items.map((item) => h('pre', {}, item)))
+    drawer = h('aside', { class: 'degrade-drawer', 'aria-label': '降级记录', onkeydown: (event) => {
+      if ((event as KeyboardEvent).key === 'Escape') { event.stopPropagation(); closeDrawer() }
+    } }, h('h2', {}, `降级记录 · ${items.length}`), body, h('div', { class: 'degrade-actions' },
+      h('button', { class: 'btn', onclick: closeDrawer }, '关闭'),
+      h('button', { class: 'btn primary', onclick: () => { void copy(items.join('\n\n'), body) } }, '导出清单')))
+    stage.append(drawer)
+    stage.classList.add('degrade-open')
+    drawer.querySelector('button')?.focus()
+  }
+
+  function refresh() {
+    const chapters = flow.chapters()
+    const buttons = chapters.map(({ id, chapter, available }) => {
+      const title = h('span', {}, id)
+      void text.render(chapter.title, title).catch(() => { title.textContent = id })
+      return h('button', {
+        type: 'button', class: 'btn', disabled: !available,
+        onclick: () => { void run(async () => { await vm.stop(); return flow.play(id, crypto.getRandomValues(new Uint32Array(1))[0]!) }) },
+      }, title, !available ? ' · 条件未达成' : '')
+    })
+    replace(controls, h('h2', { class: 'playback-heading' }, '章节'),
+      chapters.length ? h('div', { class: 'chapter-buttons' }, ...buttons) : h('p', { class: 'note' }, '尚无可播放章节，请导入剧本数据包。'),
+      h('button', { class: 'btn', onclick: showSaves }, '存读档'))
+    stage.querySelector('.playback-bar')?.remove()
+    if (playing) stage.prepend(h('div', { class: 'playback-bar' },
+      h('button', { class: 'btn', onclick: showMenu }, '菜单'),
+      h('button', { class: 'btn', onclick: showDrawer }, `降级记录 · ${notices().length}`)))
+  }
+
+  function showMenu() {
+    openModal('播放菜单', h('p', {}, '存档会保留当前位置、旗标与分支状态。'), (close) => [
+      h('button', { class: 'btn', onclick: () => { close(); void leave() } }, '返回外壳'),
+      h('button', { class: 'btn', onclick: () => { close(); showSaves() } }, '存读档'),
+      h('button', { class: 'btn primary', onclick: close }, '继续播放'),
+    ])
+  }
+
+  function showSaves() {
+    const list = h('div', { class: 'save-grid' }, h('p', { role: 'status' }, '正在读取存档…'))
+    const body = h('div', { class: 'save-screen' }, h('div', { class: 'save-tabs' },
+      h('span', {}, '手动存档 · 01—20'),
+      h('button', { class: 'btn', disabled: true }, '自动 · 暂未提供'),
+      h('button', { class: 'btn', disabled: true }, '快速 · 暂未提供')), list)
+    const close = openModal('存读档', body)
+    body.closest('.modal')?.classList.add('save-modal')
+    let busy = false
+    const load = async (summary: SlotSummary) => {
+      if (busy) return
+      busy = true
+      generation++
+      try {
+        await saves.load(summary.slot)
+        close()
+        void run(() => flow.resume())
+      } catch (error) { showError(error) } finally { busy = false }
+    }
+    const chooseLoad = (summary: SlotSummary) => {
+      const current = new Set(control.units().map((unit) => unit.id))
+      const missing = summary.units.filter((unit) => !current.has(unit.id))
+      if (!missing.length) return void load(summary)
+      openModal('存档使用的部分单元未装载', h('div', {},
+        h('p', {}, '缺失单元只提示，不阻止读档；剧本图若不可用，将明确停止。'),
+        h('ul', { class: 'missing-units' }, ...missing.map((unit) => h('li', {}, `名称未保存在此存档中 · ${unit.id} @ ${unit.version}`)))), (dismiss) => [
+        h('button', { class: 'btn primary', onclick: () => { dismiss(); void load(summary) } }, '仍然读取'),
+        h('button', { class: 'btn', onclick: dismiss }, '取消'),
+      ])
+    }
+    const write = async (slot: string) => {
+      if (busy) return
+      busy = true
+      try { await saves.save(slot); await renderList() } catch (error) { showError(error) } finally { busy = false }
+    }
+    const chooseWrite = (slot: string, previous?: SlotSummary) => {
+      if (!previous) return void write(slot)
+      const current = vm.snapshot()
+      if (!current) return
+      openModal('确认覆盖存档', h('div', {},
+        h('p', {}, `旧进度：${time(previous.savedAt)} · ${positionText(previous.position)}`),
+        h('p', {}, `当前进度：${positionText(current.position)}`), h('p', { class: 'note' }, '原槽位内容将被替换，此操作不能撤销。')), (dismiss) => [
+        h('button', { class: 'btn', onclick: dismiss }, '取消'),
+        h('button', { class: 'btn primary', onclick: () => { dismiss(); void write(slot) } }, '覆盖存档'),
+      ])
+    }
+    async function renderList() {
+      const summaries = await saves.list()
+      const loaded = new Set(control.units().map((unit) => unit.id))
+      replace(list, ...Array.from({ length: 20 }, (_, index) => {
+        const slot = String(index + 1).padStart(2, '0')
+        const summary = summaries.find((item) => item.slot === slot)
+        const preview = h('div', { class: 'save-preview' })
+        if (summary) {
+          const graph = graphs.get(summary.position.graph)
+          const instruction = graph?.nodes[summary.position.node]?.body[summary.position.pc]
+          if (!graph) preview.textContent = '剧本未装载，无法预览'
+          else if (instruction?.op === 'core:say') void text.render(instruction.args!.text as Parameters<TextViewService['render']>[0], preview).catch(() => { preview.textContent = '无法读取台词预览' })
+          else preview.textContent = instruction?.op === 'core:choice' ? '分支选择位置' : '当前位置没有台词预览'
+        }
+        const missing = summary?.units.filter((unit) => !loaded.has(unit.id)).length ?? 0
+        return h('article', { class: 'save-card' }, h('h3', {}, `${slot} · ${summary ? '已有存档' : '空槽位'}`),
+          summary && h('p', { class: 'note' }, time(summary.savedAt)),
+          summary && h('p', { class: 'save-position' }, positionText(summary.position)), preview,
+          summary && h('p', { class: missing ? 'err' : 'note' }, missing ? `缺失 ${missing} 个单元` : `使用的 ${summary.units.length} 个单元均已装载`),
+          h('div', { class: 'save-actions' },
+            h('button', { class: 'btn', disabled: !vm.snapshot(), onclick: () => chooseWrite(slot, summary) }, summary ? '覆盖' : '保存'),
+            summary && h('button', { class: 'btn primary', onclick: () => chooseLoad(summary) }, '读取')))
+      }))
+    }
+    void renderList().catch((error) => replace(list, h('p', { class: 'err' }, errorMessage(error))))
+  }
+
+  ctx.on('platform:on-ui-request', (request) => { if (request.view === 'save') showSaves(); else if (request.view === 'menu') showMenu() })
+  ctx.on('script:on-command', () => { queueMicrotask(refresh) })
+  ctx.on('script:on-choice', () => { queueMicrotask(refresh) })
+  language.subscribe(refresh)
+  refresh()
+  return { refresh, showMenu, showSaves }
+}

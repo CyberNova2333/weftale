@@ -6,7 +6,8 @@
 
 | 名称 | 类别 | policy | 当前行为 |
 | --- | --- | --- | --- |
-| `platform:host` | 服务 | `closed` | `info()` 查询平台宿主信息，`select(name)` 选择后续装载使用的后端 |
+| `platform:host` | 服务 | `closed` | `info()` 查询平台宿主信息，`select(name)` 选择后续装载使用的后端，`surface()` 只读返回外壳播放区 |
+| `platform:on-ui-request` | 通知 | — | `{ view: 'save' \| 'menu' }` 请求外壳打开对应界面，不携带回调，返回值不影响剧本 |
 | 无 | 机制插槽 | — | 当前阶段未提供平台机制钩子 |
 | `host:backend@1` | 实现位 | `public` | `single`，默认 `builtin`，`onUnload: fallback` |
 

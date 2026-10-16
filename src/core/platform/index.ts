@@ -11,6 +11,7 @@ export { contract }
 declare module 'cordis' {
   interface Events {
     'platform:on-capability-change'(info: PlatformHostInfo): void
+    'platform:on-ui-request'(request: { view: 'save' | 'menu' }): void
   }
 }
 

@@ -8,7 +8,7 @@ export default defineContract({
   contract: 'platform@1',
   services: [{ name: 'platform:host', policy: 'closed' }],
   mechanismSlots: [],
-  notifySlots: [{ name: 'platform:on-capability-change' }],
+  notifySlots: [{ name: 'platform:on-capability-change' }, { name: 'platform:on-ui-request' }],
   implSlots: [
     // boot 选定的宿主后端以固定名 builtin 作为内置条目（网页与 Tauri 各自一份，名字相同）
     { name: 'host:backend@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin' },

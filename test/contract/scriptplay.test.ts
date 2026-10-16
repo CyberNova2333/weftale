@@ -155,6 +155,26 @@ describe('ScriptPlay', () => {
     const files = await makeUnit({ ...baseManifest, id: 'demo.story', kind: 'datapack', ir: '^1' }, { 'data/script/graphs/demo/other.json': entry(ch1) })
     expect(status(await h.control.load(builtin(files)))).toEqual(['LOADER_MANIFEST_INVALID'])
   })
+  it('章节身份随分支快照保留；读档继续后自动衔接下一章，旧存档不猜章节', async () => {
+    const { vm, flow } = await setup()
+    let saved: ReturnType<VmService['snapshot']>
+    probe().pick = () => { saved ??= vm.snapshot(); return 0 }
+    await flow.play('demo:c1', 7)
+    expect(saved!.position.chapter).toBe('demo:c1')
+    probe().lines = []
+    probe().pick = () => 1
+    vm.restore(saved!)
+    expect((await flow.resume()).chapter).toBe('demo:c2')
+    expect(probe().lines).toEqual(['右边', '第二章'])
+    probe().lines = []
+    const old = structuredClone(saved!)
+    delete old.position.chapter
+    vm.restore(old)
+    expect((await flow.resume()).chapter).toBeUndefined()
+    expect(probe().lines).toEqual(['右边'])
+    vm.restore({ ...saved!, position: { ...saved!.position, chapter: 'demo:missing' } })
+    expect((await flow.resume()).result).toMatchObject({ status: 'error', detail: expect.stringContaining('章节不存在') })
+  })
   it('章节插入成环 → LOADER_REGISTRY_CYCLE', async () => {
     h = await startKernel({ scriptplay: true })
     const files = await story([ch1], { 'demo:a': { title: 'a', entry: 'demo:ch1', after: 'demo:b' }, 'demo:b': { title: 'b', entry: 'demo:ch1', after: 'demo:a' } })

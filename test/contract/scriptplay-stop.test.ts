@@ -1,0 +1,105 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ScriptVm, type ChoiceRenderer, type CommandSet, type DialogRenderer, type VmContext, type VmDeps } from '../../src/core/scriptplay/vm'
+import { createFlags } from '../../src/core/scriptplay/flags'
+import { CORE_COMMAND_SET } from '../../src/core/scriptplay/core-commands'
+import { MechanismSlot } from '../../src/shared/slots'
+import type { ScriptGraph } from '../../src/shared/ir'
+
+afterEach(() => vi.useRealTimers())
+
+function deferred<Value>() {
+  let resolve!: (value: Value) => void
+  const promise = new Promise<Value>((done) => { resolve = done })
+  return { promise, resolve }
+}
+
+function setup(body: ScriptGraph['nodes'][string]['body'], options: { dialog?: DialogRenderer; choice?: ChoiceRenderer; commands?: CommandSet } = {}) {
+  const graph: ScriptGraph = { ir: '1.0', id: 'demo:test', entry: 'start', nodes: { start: { body }, end: { body: [{ op: 'core:end' }] } }, edges: [{ id: 'next', from: 'start', to: 'end' }] }
+  const slot = <Input, Output>(name: string) => new MechanismSlot<Input, Output>({ name, policy: 'trusted' }, () => undefined)
+  const flags = createFlags()
+  const events: string[] = []
+  const deps: VmDeps = {
+    graph: () => graph, flags,
+    commandSet: (name) => name === 'core' ? CORE_COMMAND_SET : options.commands,
+    resolveCommand: slot('script:resolve-command'), resolveCondition: slot('script:resolve-condition'),
+    resolvePresentation: slot('script:resolve-presentation'), resolveFlow: slot('script:resolve-flow'),
+    dialog: () => options.dialog, choice: () => options.choice,
+    emit: (event) => { events.push(event) },
+  }
+  const vm = new ScriptVm(deps)
+  vm.start(graph.id, 7)
+  return { vm, flags, events, deps }
+}
+
+describe('可中断的剧本运行', () => {
+  it('未处理 signal 的旧对话渲染器也不会阻止停止；迟到兑现不再推进', async () => {
+    const waiting = deferred<void>()
+    const entered = deferred<void>()
+    let signal: AbortSignal | undefined
+    const { vm, events } = setup([{ op: 'core:say', args: { text: '等待' } }], { dialog: { say: (_, current) => { signal = current; entered.resolve(); return waiting.promise } } })
+    const running = vm.play()
+    await entered.promise
+    await vm.stop()
+    expect(signal?.aborted).toBe(true)
+    expect((await running).status).toBe('stopped')
+    expect(vm.snapshot()!.position.pc).toBe(0)
+    waiting.resolve()
+    await Promise.resolve()
+    expect(events).not.toContain('script:on-advance')
+    expect(vm.snapshot()!.position.node).toBe('start')
+  })
+
+  it('选项停止后迟到结果不能选分支，也不能覆盖恢复的位置', async () => {
+    const waiting = deferred<number>()
+    const entered = deferred<void>()
+    const { vm, events } = setup([{ op: 'core:choice', args: { options: [{ text: '继续', edge: 'next' }] } }], { choice: { choose: () => { entered.resolve(); return waiting.promise } } })
+    const running = vm.play()
+    await entered.promise
+    await vm.stop()
+    vm.restore({ ...vm.snapshot()!, position: { graph: 'demo:test', node: 'end', pc: 0 } })
+    waiting.resolve(0)
+    await running
+    await Promise.resolve()
+    expect(events).not.toContain('script:on-choice')
+    expect(vm.snapshot()!.position.node).toBe('end')
+  })
+
+  it('停止使旧命令上下文失效，不能再次写旗标或调用渲染器', async () => {
+    const entered = deferred<VmContext>()
+    const { vm, flags } = setup([{ op: 'demo:wait' }], { commands: { ns: 'demo', commands: { wait: (_, context) => { entered.resolve(context); return new Promise(() => {}) } } } })
+    const running = vm.play()
+    const context = await entered.promise
+    const listener = vi.fn()
+    context.flags.subscribe(listener)
+    await vm.stop()
+    expect((await running).status).toBe('stopped')
+    expect(context.signal.aborted).toBe(true)
+    expect(() => context.flags.apply({ flag: 'demo:stale', op: 'set', value: true })).toThrow('停止')
+    expect(() => context.flags.restore({ 'demo:stale': true })).toThrow('停止')
+    await expect(context.say({ text: '迟到' })).rejects.toThrow('停止')
+    flags.apply({ flag: 'demo:live', op: 'set', value: true })
+    expect(listener).not.toHaveBeenCalled()
+    expect(flags.has('demo:stale')).toBe(false)
+  })
+
+  it('core:wait 中断时清除计时器；停止后可以重新播放', async () => {
+    vi.useFakeTimers()
+    const { vm } = setup([{ op: 'core:wait', args: { ms: 60_000 } }])
+    const running = vm.play()
+    await Promise.resolve()
+    expect(vi.getTimerCount()).toBe(1)
+    await vm.stop()
+    expect((await running).status).toBe('stopped')
+    expect(vi.getTimerCount()).toBe(0)
+    const next = vm.play()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect((await next).status).toBe('ended')
+  })
+
+  it('同步通知触发停止时，不执行空节点的出边和后续指令', async () => {
+    const { vm, deps } = setup([])
+    deps.emit = () => { void vm.stop() }
+    expect((await vm.play()).status).toBe('stopped')
+    expect(vm.snapshot()!.position.node).toBe('start')
+  })
+})

@@ -3,6 +3,7 @@
 import type { Condition, FlagOp, Instruction, IrText } from '../../shared/ir'
 import { PRESENTATION_OPS } from '../../shared/ir'
 import type { CommandHandler, CommandSet, SayLine } from './vm'
+import { waitForDelay } from './abort'
 
 const present = (op: string): CommandHandler => async (args, vm) => {
   await vm.present({ op, args } as Instruction)
@@ -24,7 +25,7 @@ export const CORE_COMMAND_SET: CommandSet = {
     },
     jump: (args) => ({ jump: args.to as string }),
     'jump-if': (args, vm) => (vm.evaluate(args.when as Condition) ? { jump: args.to as string } : undefined),
-    wait: (args) => new Promise<void>((resolve) => setTimeout(resolve, args.ms as number)),
+    wait: (args, vm) => waitForDelay(args.ms as number, vm.signal),
     end: () => ({ end: true }),
     ...Object.fromEntries(PRESENTATION_OPS.map((op) => [op.slice('core:'.length), present(op)])),
   },

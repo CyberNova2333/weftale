@@ -9,6 +9,7 @@ import { validateIr, type ScriptGraph } from '../../shared/ir'
 import { chapterCycle, orderChapters, validateChapter, type Chapter } from './chapters'
 import { createFlags, type FlagsService } from './flags'
 import { CORE_COMMAND_SET } from './core-commands'
+import { builtinRenderers } from './renderers'
 import { ScriptVm, type ChoiceRenderer, type CommandSet, type DialogRenderer, type VmDeps, type VmResult, type VmSnapshot } from './vm'
 
 export { contract }
@@ -27,7 +28,7 @@ declare module 'cordis' {
 export interface VmService {
   start(graphId: string, seed?: number): void
   play(): Promise<VmResult>
-  stop(): void
+  stop(): Promise<void>
   snapshot(): VmSnapshot | undefined
   restore(snapshot: VmSnapshot): void
   notices(): ReturnType<ScriptVm['notices']>
@@ -39,6 +40,7 @@ export interface FlowService {
   hidden(): string[]
   /** 从某章开始依次播放；兑现为最后一张剧本图的结果与停下时所在章节。 */
   play(chapterId: string, seed?: number): Promise<{ result: VmResult; chapter: string }>
+  resume(): Promise<{ result: VmResult; chapter?: string }>
 }
 
 /** 四个机制插槽的输入与输出（默认实现见 vm.ts）。 */
@@ -69,10 +71,9 @@ export function apply(ctx: Context): void {
   commandSets.registerBuiltin('core', CORE_COMMAND_SET)
   const dialog = new ImplSlot<DialogRenderer>(implDecl('dialog:renderer@1'), auth)
   const choice = new ImplSlot<ChoiceRenderer>(implDecl('choice:renderer@1'), auth)
-  // 内置渲染器的界面按 Phase 1 设计稿实现；在那之前内置条目明确报错，不伪装为可用
-  const unavailable = (what: string) => async () => { throw new Error(`${what}的内置界面尚未接入播放区`) }
-  dialog.registerBuiltin('builtin', { say: unavailable('对话框') })
-  choice.registerBuiltin('builtin', { choose: unavailable('选项') })
+  const builtin = builtinRenderers(ctx)
+  dialog.registerBuiltin('builtin', builtin.dialog)
+  choice.registerBuiltin('builtin', builtin.choice)
   const history = new ImplSlot<unknown>(implDecl('history:view@1'), auth)
   const autoplay = new ImplSlot<unknown>(implDecl('autoplay:policy@1'), auth)
 
@@ -136,6 +137,7 @@ export function apply(ctx: Context): void {
     notices: () => vm.notices(),
   }
   ctx.provide('script:vm', vmService)
+  ctx.effect(() => () => vm.stop())
 
   const evaluate = (c: Chapter['requires']) => c === undefined || vm.evaluate(c)
   const listed = () => {
@@ -155,7 +157,7 @@ export function apply(ctx: Context): void {
         const { all, order } = listed()
         const chapter = all.get(current)
         if (!chapter) throw new Error(`没有这个章节：${current}`)
-        vm.start(chapter.entry, first ? seed : undefined)
+        vm.start(chapter.entry, first ? seed : undefined, current)
         first = false
         const result = await vm.play()
         if (result.status !== 'ended') return { result, chapter: current }
@@ -164,6 +166,19 @@ export function apply(ctx: Context): void {
         if (!next) return { result, chapter: current }
         current = next
       }
+    },
+    async resume() {
+      const position = vm.position
+      if (!position) throw new Error('尚未恢复播放位置')
+      const current = position.chapter
+      if (current === undefined) return { result: await vm.play() }
+      if (!listed().all.has(current)) return { result: { status: 'error', detail: `存档所属章节不存在或已卸载：${current}`, at: position }, chapter: current }
+      const result = await vm.play()
+      if (result.status !== 'ended') return { result, chapter: current }
+      const { all, order } = listed()
+      if (!all.has(current) || !order.includes(current)) return { result: { status: 'error', detail: `当前章节不在可用序列中：${current}`, at: result.at }, chapter: current }
+      const next = order.slice(order.indexOf(current) + 1).find((id) => evaluate(all.get(id)!.requires))
+      return next ? flow.play(next) : { result, chapter: current }
     },
   }
   ctx.provide('script:flow', flow)

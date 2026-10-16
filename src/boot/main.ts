@@ -110,7 +110,7 @@ export async function boot(): Promise<KernelControl> {
       contract: p.contract,
       bytes: () => fetchBytes(coreUrl(p.id)),
       load: () => import(/* @vite-ignore */ coreUrl(p.id)) as Promise<Record<string, unknown>>,
-      ...(p.id === 'platform' ? { config: { host } } : {}),
+      ...(p.id === 'platform' ? { config: { host, surface: shell.surface } } : {}),
     }))
 
   setState('loading')
@@ -138,7 +138,7 @@ export async function boot(): Promise<KernelControl> {
     if (outcome.status !== 'loaded') throw new BootRefused(outcome.code, `内置包 ${pack.id} 未通过装载`)
   }
   // 控制面只交给内置外壳（L11），不进 ctx
-  shell.attach({ control, trust: frame, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker })
+  shell.attach({ context: root, control, trust: frame, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker })
   setState('ready')
   return control
 }

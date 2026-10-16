@@ -20,6 +20,12 @@ function writePack(root: string, dirName: string, files: FileMap) {
 }
 
 describe('构建期内置包扫描', () => {
+  it('仓库原创示例的清单完整，能按内置包规则核验', async () => {
+    const pack = readBuiltinPacks('builtin').find((pack) => pack.id === 'framework.sample')!
+    expect(pack).toBeDefined()
+    const result = await inspect(await builtinForm.open({ files: pack.files }))
+    expect(result.ok && result.kind === 'unit' && result.unit.archiveHash).toBe(pack.archiveHash)
+  })
   it('归档 hash 与装载器一致', async () => {
     const root = mkdtempSync(join(tmpdir(), 'mr-builtin-'))
     dirs.push(root)

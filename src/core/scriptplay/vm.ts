@@ -6,13 +6,14 @@ import type { Condition, Edge, Instruction, IrText, ScriptGraph } from '../../sh
 import type { MechanismSlot } from '../../shared/slots'
 import type { FlagsService } from './flags'
 import { copySaveState } from '../../shared/save-state'
+import { assertActive, interruptible } from './abort'
 
 export interface SayLine { speaker?: IrText | null; text: IrText; voice?: string }
 export interface ChoiceOption { text: IrText; enabled: boolean; hint?: IrText }
 /** dialog:renderer@1 条目（Q46）：用户推进后兑现。 */
-export interface DialogRenderer { say(line: SayLine): Promise<void> }
+export interface DialogRenderer { say(line: SayLine, signal?: AbortSignal): Promise<void> }
 /** choice:renderer@1 条目（Q46）：兑现为所选选项的序号。 */
-export interface ChoiceRenderer { choose(request: { prompt?: IrText; options: ChoiceOption[] }): Promise<number> }
+export interface ChoiceRenderer { choose(request: { prompt?: IrText; options: ChoiceOption[] }, signal?: AbortSignal): Promise<number> }
 
 /** 处理函数返回的控制流指示；不返回即继续下一条。 */
 export type Directive = { jump: string } | { edge: string } | { end: true }
@@ -22,6 +23,7 @@ export interface CommandSet { ns: string; commands: Readonly<Record<string, Comm
 export type PresentationHandler = (args: Record<string, unknown>) => void | Promise<void>
 
 export interface VmContext {
+  readonly signal: AbortSignal
   flags: FlagsService
   evaluate(condition: Condition): boolean
   say(line: SayLine): Promise<void>
@@ -32,7 +34,7 @@ export interface VmContext {
   readonly position: Position
 }
 
-export interface Position { graph: string; node: string; pc: number }
+export interface Position { graph: string; node: string; pc: number; chapter?: string }
 export interface VmSnapshot { position: Position; flags: Record<string, boolean | number | string>; rng: number; visited: string[] }
 export type VmNotice = { kind: 'presentation-degraded'; op: string; at: Position } | { kind: 'optional-skipped'; op: string; at: Position }
 export type VmResult =
@@ -88,8 +90,9 @@ export class ScriptVm {
   #rng = 1
   readonly #visited = new Set<string>()
   readonly #notices: VmNotice[] = []
-  #stopRequested = false
   #running = false
+  #controller: AbortController | undefined
+  #completion: Promise<VmResult> | undefined
 
   constructor(private readonly deps: VmDeps) {}
 
@@ -98,7 +101,7 @@ export class ScriptVm {
   }
 
   notices(): readonly VmNotice[] {
-    return this.#notices.map((n) => ({ ...n }))
+    return this.#notices.map((n) => ({ ...n, at: { ...n.at } }))
   }
 
   snapshot(): VmSnapshot | undefined {
@@ -121,11 +124,11 @@ export class ScriptVm {
    * 从某张图的入口开始播放。给了 seed 即新开一局：随机数状态取 seed、清空已走过的 once 边；
    * 不给则沿用当前状态（章节之间衔接，TBD 9）。
    */
-  start(graphId: string, seed?: number): void {
+  start(graphId: string, seed?: number, chapter?: string): void {
     if (this.#running) throw new Error('剧本运行中')
     const g = this.deps.graph(graphId)
     if (!g) throw new Error(`没有这张剧本图：${graphId}`)
-    this.#position = { graph: graphId, node: g.entry, pc: 0 }
+    this.#position = { graph: graphId, node: g.entry, pc: 0, ...(chapter === undefined ? {} : { chapter }) }
     if (seed !== undefined) {
       this.#rng = seed >>> 0
       this.#visited.clear()
@@ -137,51 +140,58 @@ export class ScriptVm {
     return this.#evaluate(c)
   }
 
-  stop(): void {
-    this.#stopRequested = true
+  async stop(): Promise<void> {
+    const completion = this.#completion
+    this.#controller?.abort()
+    await completion?.then(() => undefined, () => undefined)
   }
 
   async play(): Promise<VmResult> {
     if (this.#running) throw new Error('剧本运行中')
     if (!this.#position) throw new Error('尚未开始')
     this.#running = true
-    this.#stopRequested = false
-    try {
-      return await this.#loop()
-    } finally {
+    const controller = new AbortController()
+    this.#controller = controller
+    this.#completion = Promise.resolve().then(() => this.#loop(controller.signal)).finally(() => {
       this.#running = false
-    }
+      this.#controller = undefined
+      controller.abort()
+    })
+    return this.#completion
   }
 
-  async #loop(): Promise<VmResult> {
+  async #loop(signal: AbortSignal): Promise<VmResult> {
     const deps = this.deps
     let enteredNode = true
     for (;;) {
       const at = this.#position!
+      if (signal.aborted) return { status: 'stopped', at: { ...at } }
       const graph = deps.graph(at.graph)
       if (!graph) return { status: 'error', detail: `剧本图不存在或已卸载：${at.graph}`, at: { ...at } }
       const node = graph.nodes[at.node]
       if (!node) return { status: 'error', detail: `节点不存在：${at.node}`, at: { ...at } }
       if (enteredNode && at.pc === 0) deps.emit('script:on-scene-enter', { graph: at.graph, node: at.node })
       enteredNode = false
+      if (signal.aborted) return { status: 'stopped', at: { ...at } }
 
       if (at.pc >= node.body.length) {
         // 节点体执行完：按出边求值（TBD 11）
         const candidates = graph.edges.map((e, i) => ({ e, i })).filter(({ e, i }) =>
           e.from === at.node && (e.when === undefined || this.#evaluate(e.when)) && !(e.once && this.#visited.has(edgeKey(at.graph, e, i))))
         const chosen = deps.resolveFlow.run(
-          { graph, node: at.node, candidates: candidates.map((c) => c.e), rng: () => this.#random() },
+          { graph, node: at.node, candidates: candidates.map((c) => c.e), rng: () => { assertActive(signal); return this.#random() } },
           (input) => defaultFlow(input.candidates, input.rng),
         )
+        if (signal.aborted) return { status: 'stopped', at: { ...at } }
         if (!chosen) return { status: 'ended', at: { ...at } }
         this.#take(graph, chosen)
         enteredNode = true
         continue
       }
 
-      if (this.#stopRequested) return { status: 'stopped', at: { ...at } }
       const ins = node.body[at.pc]!
       deps.emit('script:on-command', { op: ins.op, at: { ...at } })
+      if (signal.aborted) return { status: 'stopped', at: { ...at } }
       const handler = deps.resolveCommand.run(ins, (i) => this.#defaultHandler(i))
       if (!handler) {
         if (ins.optional) {
@@ -193,11 +203,12 @@ export class ScriptVm {
       }
       let directive: void | Directive
       try {
-        directive = await handler(ins.args ?? {}, this.#context(graph))
+        directive = await interruptible(signal, () => handler(ins.args ?? {}, this.#context(graph, signal)))
       } catch (e) {
+        if (signal.aborted) return { status: 'stopped', at: { ...at } }
         return { status: 'error', detail: e instanceof Error ? e.message : String(e), at: { ...at } }
       }
-      if (this.#stopRequested) return { status: 'stopped', at: { ...this.#position! } }
+      if (signal.aborted) return { status: 'stopped', at: { ...this.#position! } }
       if (!directive) {
         at.pc++
       } else if ('end' in directive) {
@@ -223,9 +234,11 @@ export class ScriptVm {
     const index = graph.edges.indexOf(edge)
     if (edge.once) this.#visited.add(edgeKey(this.#position!.graph, edge, index))
     const hash = edge.to.indexOf('#')
+    const chapter = this.#position!.chapter
     this.#position = hash >= 0
       ? { graph: edge.to.slice(0, hash), node: edge.to.slice(hash + 1), pc: 0 }
       : { graph: this.#position!.graph, node: edge.to, pc: 0 }
+    if (chapter !== undefined) this.#position.chapter = chapter
   }
 
   #random(): number {
@@ -245,19 +258,36 @@ export class ScriptVm {
     return set?.commands[ins.op.slice(at + 1)]
   }
 
-  #context(graph: ScriptGraph): VmContext {
+  #context(graph: ScriptGraph, signal: AbortSignal): VmContext {
     const vm = this
     const deps = this.deps
     return {
-      flags: deps.flags,
-      evaluate: (c) => vm.#evaluate(c),
+      get signal() { return signal },
+      flags: {
+        get(name) { assertActive(signal); return deps.flags.get(name) },
+        has(name) { assertActive(signal); return deps.flags.has(name) },
+        apply(op) { assertActive(signal); deps.flags.apply(op) },
+        snapshot() { assertActive(signal); return deps.flags.snapshot() },
+        restore(data) { assertActive(signal); deps.flags.restore(data) },
+        subscribe(listener) {
+          assertActive(signal)
+          const remove = deps.flags.subscribe((name) => { if (!signal.aborted) listener(name) })
+          const dispose = () => { remove(); signal.removeEventListener('abort', dispose) }
+          signal.addEventListener('abort', dispose, { once: true })
+          return dispose
+        },
+      },
+      evaluate: (condition) => { assertActive(signal); return vm.#evaluate(condition) },
       async say(line) {
+        assertActive(signal)
         const r = deps.dialog()
         if (!r) throw new Error('没有可用的对话框渲染器')
-        await r.say(line)
+        await interruptible(signal, () => r.say(line, signal))
+        assertActive(signal)
         deps.emit('script:on-advance', { at: vm.position })
       },
       async choose(prompt, options) {
+        assertActive(signal)
         const r = deps.choice()
         if (!r) throw new Error('没有可用的选项渲染器')
         const shown: Array<{ index: number; option: ChoiceOption }> = []
@@ -272,7 +302,8 @@ export class ScriptVm {
         })
         if (!shown.some((s) => s.option.enabled)) throw new Error('选项全部不可选')
         for (;;) {
-          const picked = await r.choose({ ...(prompt === undefined ? {} : { prompt }), options: shown.map((s) => s.option) })
+          const picked = await interruptible(signal, () => r.choose({ ...(prompt === undefined ? {} : { prompt }), options: shown.map((s) => s.option) }, signal))
+          assertActive(signal)
           const s = shown[picked]
           if (s?.option.enabled) {
             deps.emit('script:on-choice', { at: vm.position, index: s.index })
@@ -282,11 +313,14 @@ export class ScriptVm {
         }
       },
       async present(ins) {
+        assertActive(signal)
         const handler = deps.resolvePresentation.run(ins, () => undefined)
-        if (handler) await handler(ins.args ?? {})
+        assertActive(signal)
+        if (handler) await interruptible(signal, () => handler(ins.args ?? {}))
         else vm.#notices.push({ kind: 'presentation-degraded', op: ins.op, at: { ...vm.#position! } })
       },
       get position() {
+        assertActive(signal)
         return { ...vm.#position! }
       },
     }

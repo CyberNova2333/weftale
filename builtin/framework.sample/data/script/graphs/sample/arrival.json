@@ -1,0 +1,39 @@
+{
+  "value": {
+    "ir": "1.0",
+    "id": "sample:arrival",
+    "entry": "start",
+    "nodes": {
+      "start": {
+        "body": [
+          { "op": "core:bg", "args": { "asset": null } },
+          { "op": "core:say", "args": { "text": "雨停了。小城的路灯逐盏亮起，一封没有署名的信等在门边。" } },
+          { "op": "core:say", "args": { "speaker": "信使", "text": [ { "text": "天黑之前，把它送到", "bold": true }, { "text": "旧钟楼", "color": "accent" }, { "text": "。\n你想走哪条路？" } ] } },
+          { "op": "core:choice", "args": { "prompt": "选择前往钟楼的路线", "options": [
+            { "text": "沿河边走，听听水声", "edge": "river" },
+            { "text": "穿过小巷，看看街灯", "edge": "lane" },
+            { "text": "打开锁着的捷径", "edge": "shortcut" }
+          ] } }
+        ]
+      },
+      "river": {
+        "body": [
+          { "op": "core:set", "args": { "ops": [ { "flag": "sample:route", "op": "set", "value": "river" } ] } },
+          { "op": "core:say", "args": { "text": "河水带走了最后一片云的倒影。你沿着石阶，绕到了钟楼背后。" } }
+        ]
+      },
+      "lane": {
+        "body": [
+          { "op": "core:set", "args": { "ops": [ { "flag": "sample:route", "op": "set", "value": "lane" } ] } },
+          { "op": "core:say", "args": { "text": "小巷的灯照亮一串湿脚印。转过最后一道弯，钟楼就在眼前。" } }
+        ]
+      },
+      "shortcut": { "body": [ { "op": "core:say", "args": { "text": "门后的台阶直通钟楼。" } } ] }
+    },
+    "edges": [
+      { "id": "river", "from": "start", "to": "river" },
+      { "id": "lane", "from": "start", "to": "lane" },
+      { "id": "shortcut", "from": "start", "to": "shortcut", "when": { "flag": "sample:key", "op": "set" }, "unmet": "disable", "unmetText": "需要钟楼钥匙" }
+    ]
+  }
+}
