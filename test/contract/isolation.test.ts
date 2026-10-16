@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest'
+import { runIsolatedBytes, TRANSLATE_BUDGET } from '../../src/core/kernel/isolated-realm'
+
+const bytes = () => new Uint8Array([3, 5, 8])
+const echo = 'self.onmessage = event => self.postMessage(event.data, [event.data.buffer])'
+const budget = { milliseconds: 3000, inputBytes: 1024, outputBytes: 1024 }
+
+describe('隔离预算', () => {
+  it('默认三十分钟、输入输出各一 GiB，拒绝非法预算', async () => {
+    expect(TRANSLATE_BUDGET).toEqual({ milliseconds: 1_800_000, inputBytes: 1_073_741_824, outputBytes: 1_073_741_824 })
+    await expect(runIsolatedBytes({ source: echo, bytes: bytes(), budget: { ...budget, milliseconds: NaN } })).rejects.toMatchObject({ reason: 'budget' })
+  })
+  it('启动之前拒绝超量输入与已取消任务', async () => {
+    await expect(runIsolatedBytes({ source: echo, bytes: bytes(), budget: { ...budget, inputBytes: 2 } })).rejects.toMatchObject({ reason: 'budget' })
+    const abort = new AbortController()
+    abort.abort()
+    await expect(runIsolatedBytes({ source: echo, bytes: bytes(), signal: abort.signal })).rejects.toMatchObject({ name: 'AbortError' })
+  })
+})
+
+describe.skipIf(typeof document === 'undefined')('隔离 Worker 字节通道', () => {
+  it('执行字节往返，输入在调用时复制，不转移调用方缓冲区', async () => {
+    const input = bytes()
+    const running = runIsolatedBytes({ source: echo, bytes: input, budget })
+    input.fill(0)
+    expect(await running).toEqual(bytes())
+    expect(input.byteLength).toBe(3)
+    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+  })
+  it('入口只有 Worker 全局，不能读取外壳存储或原生凭据', async () => {
+    const result = await runIsolatedBytes({ bytes: bytes(), budget, source: `
+      self.onmessage = () => {
+        let storage
+        try { indexedDB.open('isolation-probe'); storage = 'allowed' } catch (error) { storage = error.name }
+        self.postMessage(new TextEncoder().encode(JSON.stringify({
+          origin: self.origin, document: typeof document, window: typeof window,
+          token: typeof self.__MR_CALLER_TOKEN__, invoke: typeof self.__MR_HOST_INVOKE__, storage
+        })))
+      }
+    ` })
+    expect(JSON.parse(new TextDecoder().decode(result))).toEqual({
+      origin: 'null', document: 'undefined', window: 'undefined', token: 'undefined', invoke: 'undefined', storage: 'SecurityError',
+    })
+  })
+  it('隔离 Worker 内可装载字节构造的 ESM，不在主页面求值', async () => {
+    const entry = 'globalThis.__mrCodecProbe = true; export const formats = ["json"]; export function decode(bytes) { return bytes }'
+    const result = await runIsolatedBytes({ bytes: bytes(), budget, source: `
+      self.onmessage = async event => {
+        const url = URL.createObjectURL(new Blob([${JSON.stringify(entry)}], { type: 'text/javascript' }))
+        try { const module = await import(url); self.postMessage(module.decode(event.data)) }
+        finally { URL.revokeObjectURL(url) }
+      }
+    ` })
+    expect(result).toEqual(bytes())
+    expect('__mrCodecProbe' in globalThis).toBe(false)
+  })
+  it('拒绝执行错误与伪造控制消息，且撤销 iframe', async () => {
+    for (const source of ['throw new Error("夹具错误")', 'self.postMessage({ type: "result", bytes: new Uint8Array([1]) })']) {
+      await expect(runIsolatedBytes({ source, bytes: bytes(), budget })).rejects.toMatchObject({ reason: 'worker' })
+      expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+    }
+  })
+  it('按实际输出长度拒绝超预算结果', async () => {
+    await expect(runIsolatedBytes({ bytes: bytes(), budget: { ...budget, outputBytes: 2 }, source: echo })).rejects.toMatchObject({ reason: 'budget' })
+    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+  })
+  it('主线程超时可中止入口里的同步死循环', async () => {
+    await expect(runIsolatedBytes({ source: 'while (true) {}', bytes: bytes(), budget: { ...budget, milliseconds: 400 } })).rejects.toMatchObject({ reason: 'budget' })
+    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+  })
+  it('取消可中止等待中的任务，不影响下一次执行', async () => {
+    const abort = new AbortController()
+    const running = runIsolatedBytes({ source: 'self.onmessage = () => {}', bytes: bytes(), signal: abort.signal, budget })
+    setTimeout(() => abort.abort(), 200)
+    await expect(running).rejects.toMatchObject({ name: 'AbortError' })
+    expect(await runIsolatedBytes({ source: echo, bytes: bytes(), budget })).toEqual(bytes())
+  })
+  it('并行任务使用不同全局，不接收其他窗口伪造的握手', async () => {
+    const source = 'self.counter = (self.counter ?? 0) + 1; self.onmessage = () => self.postMessage(new Uint8Array([self.counter]))'
+    const running = Promise.all([1, 2].map(() => runIsolatedBytes({ source, bytes: bytes(), budget })))
+    window.postMessage({ type: 'mr-isolation-ready' }, '*')
+    expect(await running).toEqual([new Uint8Array([1]), new Uint8Array([1])])
+  })
+})

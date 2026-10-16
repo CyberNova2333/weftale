@@ -6,6 +6,7 @@ import { defineConfig } from 'vitest/config'
 import type { BrowserProviderOption } from 'vitest/node'
 import { playwright } from '@vitest/browser-playwright'
 import { unicodeData } from '../../build/unicode-plugin'
+import { isolationPlugin } from '../../build/isolation-plugin'
 
 const output = resolve('src-tauri/target/native-contract')
 mkdirSync(output, { recursive: true })
@@ -34,7 +35,7 @@ const provider: BrowserProviderOption = {
 }
 
 export default defineConfig({
-  plugins: [unicodeData(), {
+  plugins: [unicodeData(), isolationPlugin(), {
     name: 'native-contract-report',
     configureServer(server) {
       server.middlewares.use('/__native-summary', (_request, response) => {

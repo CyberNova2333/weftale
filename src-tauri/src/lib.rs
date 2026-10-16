@@ -273,6 +273,17 @@ pub fn run() {
                 .cloned()
                 .expect("配置里缺主窗口");
             tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+                .on_web_resource_request(|request, response| {
+                    if request.uri().path() == "/codec-sandbox.html" {
+                        *response.body_mut() =
+                            Cow::Borrowed(include_bytes!("../../dist/codec-sandbox.html"));
+                        response.headers_mut().remove(http::header::CONTENT_LENGTH);
+                        response.headers_mut().insert(
+                            http::header::CONTENT_SECURITY_POLICY,
+                            http::HeaderValue::from_static(include_str!("../../dist/codec-sandbox.csp")),
+                        );
+                    }
+                })
                 .initialization_script(&shell_script)
                 .initialization_script_for_all_frames(&trust_script)
                 .initialization_script_for_all_frames(bridge_script())

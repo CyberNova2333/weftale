@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config'
 import { playwright } from '@vitest/browser-playwright'
 import { unicodeData } from './build/unicode-plugin'
 import { rpmPlugin } from './build/rpm-plugin'
+import { isolationPlugin } from './build/isolation-plugin'
 
 // 开发期的两个源（设计文稿 TBD 16 I1：开发服务器的第二个端口作信任页的独立源）。生产子域仍待定。
 export const DEV_SHELL_ORIGIN = 'http://localhost:5173'
@@ -13,7 +14,7 @@ const WEB_CSP = [
   "default-src 'self'",
   "script-src 'self' blob:",
   `connect-src 'self' ws://localhost:5173 ws://localhost:5174`,
-  `frame-src ${DEV_TRUST_ORIGIN}`,
+  `frame-src 'self' ${DEV_TRUST_ORIGIN}`,
   "img-src 'self' data: blob:",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self'",
@@ -24,7 +25,7 @@ export default defineConfig(({ mode }) => {
   // buildChannel 由构建命令的 mode 决定、经 define 编译期注入（TBD 1）；release 以外一律是 debug
   const channel = mode === 'release' ? 'release' : 'debug'
   return {
-    plugins: [unicodeData(), ...(isTest ? [] : [rpmPlugin(channel)])],
+    plugins: [unicodeData(), isolationPlugin(), ...(isTest ? [] : [rpmPlugin(channel)])],
     define: isTest ? {} : {
       __MR_SHELL_ORIGIN__: JSON.stringify(DEV_SHELL_ORIGIN),
       __MR_TRUST_ORIGIN__: JSON.stringify(DEV_TRUST_ORIGIN),
