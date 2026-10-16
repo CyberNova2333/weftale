@@ -27,7 +27,7 @@ tauri-plugin-dialog = "=2.8.3"
 
 [target.'cfg(windows)'.dependencies]
 # 读文件所有者 SID 并反查账户名（TBD 17、附录 D Q29）；版本取锁文件已有。
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem"] }
 
 [target.'cfg(unix)'.dependencies]
 # uid 反查用户名（TBD 17、附录 D Q29）；版本取锁文件已有。

@@ -3,7 +3,7 @@
 //! 前端可调用的一切都在这张静态表里：`Route { name, callers, channel }`。
 //! - 来源由原生传输层传入，与口令分别核验；拒绝与同名 Tauri 未注册命令逐字相同。
 //! - `Debug` 路由连同处理函数只在 `debug-channel` 特性下编译（见 debug.rs），release 里不存在。
-use crate::{consts, packs, trust_store, Handshake, HostState};
+use crate::{consts, pack_writer, packs, trust_store, Handshake, HostState};
 use serde_json::{json, Value};
 use tauri::ipc::InvokeBody;
 
@@ -55,6 +55,10 @@ pub fn table() -> Vec<Route> {
         Route { name: "host.packs.read", callers: Callers::Shell, channel: Channel::Release, handler: packs::read },
         Route { name: "host.packs.archive", callers: Callers::Shell, channel: Channel::Release, handler: packs::archive },
         Route { name: "host.packs.range", callers: Callers::Shell, channel: Channel::Release, handler: packs::range },
+        Route { name: "host.packs.create", callers: Callers::Shell, channel: Channel::Release, handler: pack_writer::create },
+        Route { name: "host.packs.put", callers: Callers::Shell, channel: Channel::Release, handler: pack_writer::put },
+        Route { name: "host.packs.commit", callers: Callers::Shell, channel: Channel::Release, handler: pack_writer::commit },
+        Route { name: "host.packs.abort", callers: Callers::Shell, channel: Channel::Release, handler: pack_writer::abort },
         Route {
             name: "host.trust.load",
             callers: Callers::TrustFrame,

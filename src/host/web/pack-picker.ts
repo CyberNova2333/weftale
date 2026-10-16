@@ -2,6 +2,7 @@
 // 必须在用户点击事件里同步调用 pick，浏览器才会弹出选择框；包内路径取自选择框给出的相对路径。
 import type { PackPicker } from '../../shell/index'
 import { directorySource, zipSource } from './pack-source'
+import { listOpfsPacks } from './pack-writer'
 
 function choose(configure: (input: HTMLInputElement) => void): Promise<File[] | null> {
   const input = document.createElement('input')
@@ -16,6 +17,11 @@ function choose(configure: (input: HTMLInputElement) => void): Promise<File[] | 
 
 export function webPackPicker(): PackPicker {
   return {
+    async list() {
+      return (await listOpfsPacks()).map(({ name, source }) => ({
+        label: `${name}（目录）`, open: async () => ({ form: 'directory', source }),
+      }))
+    },
     async pick(form) {
       if (form === 'zip') {
         const files = await choose((i) => { i.accept = '.zip,application/zip' })

@@ -214,10 +214,10 @@ export function mountShell(host: HTMLElement): Shell {
       })
     }
     if (a.picker.list) {
-      replace(list, h('p', { class: 'note' }, '正在读取应用数据目录中的包…'))
+      replace(list, h('p', { class: 'note' }, '正在读取已保存的包…'))
       a.picker.list().then((choices) => {
         replace(list, choices.length === 0
-          ? h('p', { class: 'note' }, '应用数据目录的 packs/ 中没有包。')
+          ? h('p', { class: 'note' }, '没有已保存的包。')
           : h('ul', { class: 'pack-list' }, ...choices.map((c) => h('li', {},
             h('span', {}, c.label),
             h('button', {

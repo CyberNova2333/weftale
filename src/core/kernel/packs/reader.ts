@@ -4,12 +4,9 @@
 import { DEFAULT_BUDGET } from '../guard/judge'
 import { isSafeRelativePath } from '../../../shared/paths'
 import { readZipDirectory, readZipEntry, type RandomAccess } from '../../../shared/zip'
-import { copyFileSourceInfo, copySourceInfo, type FileSourceInfo, type SourceInfo } from '../../../shared/source-info'
-
-export interface PackFile extends FileSourceInfo {
-  path: string
-  size: number
-}
+import { copyFileSourceInfo, copySourceInfo, type SourceInfo } from '../../../shared/source-info'
+import type { DirectorySource, PackFile } from '../../../shared/pack-source'
+export type { DirectorySource, PackFile } from '../../../shared/pack-source'
 
 export interface PackReader {
   readonly form: string
@@ -30,12 +27,6 @@ export class PackError extends Error {
     super(message)
     this.name = 'PackError'
   }
-}
-
-/** 目录树形态的来源，由宿主实现（网页：用户授权的目录；Tauri：本地路径）。 */
-export interface DirectorySource {
-  list(): Promise<readonly PackFile[]>
-  read(path: string): Promise<Uint8Array>
 }
 
 /** ZIP 随机读取来源；可选查询的是外部归档文件的信息。 */

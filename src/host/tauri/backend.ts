@@ -2,12 +2,14 @@
 // Phase 0 不提供真实能力（与网页宿主相同，caps:* 的接口形状待消费方出现时再定）。
 import type { HostBackend, HostTier } from '../../shared/host-types'
 import { invoke } from './ipc'
+import { createTauriPack } from './pack-writer'
 
 export function createTauriHost(tier: HostTier): HostBackend {
   return {
     name: 'builtin',
     tier,
     capabilities: () => [],
+    createPack: createTauriPack,
     createCap(name) {
       throw new Error(`Tauri 宿主不提供能力：${name}`)
     },

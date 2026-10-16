@@ -63,7 +63,8 @@ fn form_of(path: &Path) -> Option<Form> {
 }
 
 /// 登记句柄：同一路径复用同一句柄。
-fn register(state: &HostState, path: PathBuf, form: Form) -> Value {
+pub(crate) fn register(state: &HostState, path: PathBuf, form: Form) -> Result<Value, String> {
+    let path = fs::canonicalize(path).map_err(|error| error.to_string())?;
     let mut handles = state.pack_handles.lock().unwrap();
     let handle = handles
         .iter()
@@ -75,7 +76,7 @@ fn register(state: &HostState, path: PathBuf, form: Form) -> Value {
             h
         });
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    json!({ "handle": handle, "form": form.as_str(), "name": name })
+    Ok(json!({ "handle": handle, "form": form.as_str(), "name": name }))
 }
 
 fn entry(state: &HostState, body: &InvokeBody, form: Form) -> Result<PackEntry, String> {
@@ -110,7 +111,7 @@ pub fn list(state: &HostState, _body: &InvokeBody) -> Result<Value, String> {
     for item in read.flatten() {
         let path = item.path();
         if let Some(form) = form_of(&path) {
-            out.push(register(state, path, form));
+            out.push(register(state, path, form)?);
         }
     }
     out.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
@@ -129,7 +130,7 @@ pub fn pick(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     if form_of(&path) != Some(form) {
         return Err("所选对象与要求的形态不符".into());
     }
-    Ok(register(state, path, form))
+    register(state, path, form)
 }
 
 /// host.packs.files：目录形态逐文件列出大小、修改时间与所有者。

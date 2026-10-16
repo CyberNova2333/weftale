@@ -1,12 +1,14 @@
 // 网页宿主后端（设计文稿 §22：网页版是基线；R4：宿主差异只在 src/host/）。
 // Phase 0 不提供真实能力：caps:* 的接口形状待其消费方（Phase 1 翻译层）出现时再定，不预先猜测。
 import type { HostBackend } from '../../shared/host-types'
+import { createOpfsPack } from './pack-writer'
 
 export function createWebHost(): HostBackend {
   return {
     name: 'builtin',
     tier: 'web',
     capabilities: () => [],
+    createPack: () => createOpfsPack(),
     createCap(name) {
       throw new Error(`网页宿主不提供能力：${name}`)
     },

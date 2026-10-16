@@ -1,0 +1,117 @@
+// 网页产物写出（设计文稿附录 D Q48，doc-v1.35.0）：写入外壳源 OPFS 的 packs/<随机名>/files/，
+// 提交时最后写 complete 标记；没有标记的目录不进入产物列表。保存在站点内部，不自动导出。
+import type { PackWriter } from '../../shared/host-types'
+import type { DirectorySource, PackFile } from '../../shared/pack-source'
+import { checkOutputPath, managedPackWriter } from '../shared/pack-writer'
+
+const notFound = (error: unknown) => error instanceof DOMException && error.name === 'NotFoundError'
+
+async function storage(): Promise<FileSystemDirectoryHandle> {
+  if (!navigator.storage?.getDirectory || !navigator.locks) throw new Error('当前网页宿主不支持 OPFS 产物写出')
+  return navigator.storage.getDirectory()
+}
+
+async function parent(root: FileSystemDirectoryHandle, path: string, create: boolean) {
+  checkOutputPath(path)
+  const segments = path.split('/')
+  const name = segments.pop()!
+  let directory = root
+  for (const segment of segments) directory = await directory.getDirectoryHandle(segment, { create })
+  return { directory, name }
+}
+
+function directorySource(root: FileSystemDirectoryHandle): DirectorySource {
+  return {
+    async list() {
+      const files: PackFile[] = []
+      const walk = async (directory: FileSystemDirectoryHandle, prefix: string) => {
+        for await (const [name, handle] of directory.entries()) {
+          const path = prefix + name
+          if (handle.kind === 'directory') await walk(handle as FileSystemDirectoryHandle, `${path}/`)
+          else {
+            const file = await (handle as FileSystemFileHandle).getFile()
+            files.push({ path, size: file.size, modifiedAt: file.lastModified })
+          }
+        }
+      }
+      await walk(root, '')
+      return files.sort((left, right) => left.path.localeCompare(right.path))
+    },
+    async read(path) {
+      const { directory, name } = await parent(root, path, false)
+      return new Uint8Array(await (await (await directory.getFileHandle(name)).getFile()).arrayBuffer())
+    },
+  }
+}
+
+export async function createOpfsPack(root?: FileSystemDirectoryHandle): Promise<PackWriter> {
+  const home = await (root ?? await storage()).getDirectoryHandle('packs', { create: true })
+  const pending = await navigator.locks.request('mr:opfs-pack-create', async () => {
+    let name: string
+    for (;;) {
+      name = crypto.randomUUID()
+      try { await home.getDirectoryHandle(name) } catch (error) {
+        if (notFound(error)) break
+        throw error
+      }
+    }
+    return { name, directory: await home.getDirectoryHandle(name, { create: true }) }
+  })
+  let files: FileSystemDirectoryHandle
+  try { files = await pending.directory.getDirectoryHandle('files', { create: true }) } catch (error) {
+    await home.removeEntry(pending.name, { recursive: true })
+    throw error
+  }
+  return managedPackWriter({
+    async put(path, bytes) {
+      const { directory, name } = await parent(files, path, true)
+      let exists = true
+      try { await directory.getFileHandle(name) } catch (error) {
+        if (!notFound(error)) throw error
+        exists = false
+      }
+      if (exists) throw new Error(`产物文件已存在，拒绝覆盖：${path}`)
+      const stream = await (await directory.getFileHandle(name, { create: true })).createWritable()
+      try {
+        await stream.write(bytes.slice())
+        await stream.close()
+      } catch (error) {
+        await stream.abort().catch(() => {})
+        throw error
+      }
+    },
+    async commit() {
+      const marker = await (await pending.directory.getFileHandle('complete', { create: true })).createWritable()
+      try {
+        await marker.write('1')
+        await marker.close()
+      } catch (error) {
+        await marker.abort().catch(() => {})
+        throw error
+      }
+      return directorySource(files)
+    },
+    abort: () => home.removeEntry(pending.name, { recursive: true }),
+  })
+}
+
+export async function listOpfsPacks(root?: FileSystemDirectoryHandle): Promise<Array<{ name: string; source: DirectorySource }>> {
+  let home: FileSystemDirectoryHandle
+  try { home = await (root ?? await storage()).getDirectoryHandle('packs') } catch (error) {
+    if (notFound(error)) return []
+    throw error
+  }
+  const packs: Array<{ name: string; source: DirectorySource }> = []
+  for await (const [name, handle] of home.entries()) {
+    if (handle.kind !== 'directory') continue
+    const directory = handle as FileSystemDirectoryHandle
+    try {
+      const marker = await (await directory.getFileHandle('complete')).getFile()
+      if (await marker.text() !== '1') continue
+      packs.push({ name, source: directorySource(await directory.getDirectoryHandle('files')) })
+    } catch (error) {
+      if (!notFound(error)) throw error
+    }
+  }
+  return packs.sort((left, right) => left.name.localeCompare(right.name))
+}

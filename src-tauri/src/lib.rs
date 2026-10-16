@@ -15,6 +15,7 @@ mod android;
 #[cfg(feature = "debug-channel")]
 mod debug;
 mod owner;
+mod pack_writer;
 mod packs;
 mod routes;
 mod transport;
@@ -53,6 +54,7 @@ pub struct HostState {
     pub packs_dir: Option<PathBuf>,
     /// 宿主发出的外部包句柄 → 路径；前端只拿句柄，不能传路径。
     pub pack_handles: Mutex<HashMap<String, packs::PackEntry>>,
+    pub pack_writes: Mutex<HashMap<String, pack_writer::PendingPack>>,
     /// 原生文件选择器；桌面端由 setup 注入。
     pub picker: OnceLock<packs::Picker>,
 }
@@ -246,6 +248,7 @@ pub fn run() {
                 modules: Mutex::new(HashMap::new()),
                 packs_dir: app.path().app_local_data_dir().ok().map(|d| d.join("packs")),
                 pack_handles: Mutex::new(HashMap::new()),
+                pack_writes: Mutex::new(HashMap::new()),
                 picker: OnceLock::new(),
             };
             #[cfg(desktop)]
@@ -311,6 +314,7 @@ mod tests {
             modules: Mutex::new(HashMap::new()),
             packs_dir: None,
             pack_handles: Mutex::new(HashMap::new()),
+            pack_writes: Mutex::new(HashMap::new()),
             picker: OnceLock::new(),
         }
     }

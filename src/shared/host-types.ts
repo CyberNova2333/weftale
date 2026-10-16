@@ -2,6 +2,15 @@
 // 宿主差异只存在于 src/host/<web|tauri>/ 的实现里；核心层只认这份接口，不判断运行环境。
 
 import type { CapDescriptor } from './guard-types'
+import type { DirectorySource } from './pack-source'
+
+/** 产物写出对象（附录 D Q48）：单包提交，不覆盖已有产物；commit 返回可交给装载器的目录来源。 */
+export interface PackWriter {
+  put(path: string, bytes: Uint8Array): Promise<void>
+  commit(): Promise<DirectorySource>
+  /** 只清理本次未提交的暂存内容；提交之后调用无效果。 */
+  abort(): Promise<void>
+}
 
 /** TBD 10 维度二：宿主能力档。 */
 export type HostTier = 'web' | 'tauri-desktop' | 'tauri-mobile'
@@ -14,6 +23,8 @@ export interface HostBackend {
   capabilities(): readonly CapDescriptor[]
   /** 为某个单元构造能力对象；只会对已批准的能力调用。 */
   createCap(name: string, unit: { id: string }): unknown
+  /** 建立一个产物暂存区（Q48）；宿主不支持写出时不提供此方法。 */
+  createPack?(): Promise<PackWriter>
   /** 执行包内 ESM（§8.9 代价 2 的执行方式：网页 blob:，Tauri 自定义协议）。 */
   importModule(code: Uint8Array, label: string): Promise<Record<string, unknown>>
 }
