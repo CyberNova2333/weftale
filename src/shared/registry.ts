@@ -23,15 +23,21 @@ export interface LayerEntry {
 
 /** 写入失败的原因码（映射到 TBD 2 码表）。 */
 export class RegistryError extends Error {
-  constructor(readonly code: 'LOADER_MANIFEST_INVALID' | 'GUARD_POLICY_CLOSED' | 'LOADER_REGISTRY_CYCLE', message: string) {
+  constructor(readonly code: 'LOADER_MANIFEST_INVALID' | 'GUARD_POLICY_CLOSED' | 'LOADER_REGISTRY_CYCLE' | 'GUARD_BUDGET_EXCEEDED', message: string) {
     super(message)
     this.name = 'RegistryError'
   }
 }
 
+/** 校验不通过的原因：超出预算单独成码（TBD 11 预算默认值 → GUARD_BUDGET_EXCEEDED）。 */
+export interface RegistryProblem {
+  code: 'LOADER_MANIFEST_INVALID' | 'GUARD_BUDGET_EXCEEDED'
+  detail: string
+}
+
 export interface RegistryOptions {
-  /** 单条生效值的 schema 校验；返回错误说明或 undefined。 */
-  validate?(value: unknown): string | undefined
+  /** 单条生效值的 schema 校验；返回错误说明（字符串视为 LOADER_MANIFEST_INVALID）或 undefined。 */
+  validate?(value: unknown): string | RegistryProblem | undefined
   /** 跨条目约束（如章节插入成环）；返回原因码或 undefined。 */
   crossCheck?(entries: ReadonlyMap<string, unknown>): 'LOADER_REGISTRY_CYCLE' | undefined
 }
@@ -175,7 +181,8 @@ export class Registry<T = unknown> {
           }
           const value = prev ? combine(prev.value, e.value, e.strategy) : structuredClone(e.value)
           const problem = this.#options.validate?.(value)
-          if (problem) throw new RegistryError('LOADER_MANIFEST_INVALID', `${e.id}：${problem}`)
+          if (typeof problem === 'string') throw new RegistryError('LOADER_MANIFEST_INVALID', `${e.id}：${problem}`)
+          if (problem) throw new RegistryError(problem.code, `${e.id}：${problem.detail}`)
           out.set(e.id, { value, policy: prev?.policy ?? e.policy ?? this.#decl.policy })
         } catch (error) {
           if (strict && layer === layers[layers.length - 1]) throw error

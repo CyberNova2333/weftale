@@ -19,6 +19,7 @@ import { canonicalize } from '../src/shared/jcs'
 import { hashedRpmFields, type BuildChannel, type Rpm, type RpmBody, type RpmBuiltinPack } from '../src/shared/rpm'
 import { readSigningConfig } from './signing-list'
 import { builtinPackJson, readBuiltinPacks, type BuiltinPack } from './builtin-packs'
+import { IR_V1_SCHEMA } from '../src/shared/ir'
 
 export { MARKERS } from './scan-release.mjs'
 export const DEV_MARKER = '__MR_DEV_ONLY_MOUNT__'
@@ -189,6 +190,8 @@ export function rpmPlugin(channel: BuildChannel): Plugin {
         }
         if (filled === 0) this.error('产物中找不到 boot 的 MANIFEST_HASH 占位符')
         this.emitFile({ type: 'asset', fileName: 'rpm.json', source: JSON.stringify(rpm, null, 2) + '\n' })
+        // 内部剧本 IR 的 schema 随产物提供（TBD 11 A13）
+        this.emitFile({ type: 'asset', fileName: 'ir-1.schema.json', source: JSON.stringify(IR_V1_SCHEMA, null, 2) + '\n' })
         if (channel === 'release') {
           for (const file of Object.values(bundle)) {
             const bytes = file.type === 'chunk' ? new TextEncoder().encode(file.code) : typeof file.source === 'string' ? new TextEncoder().encode(file.source) : file.source

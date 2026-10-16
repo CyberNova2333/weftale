@@ -1,0 +1,226 @@
+// 内部剧本 IR v1（设计文稿 §12、TBD 11，doc-v1.21.0）。
+// IR_V1_SCHEMA 是唯一来源：发布的 ir-1.schema.json 由它序列化而来，校验器直接解释它（A13「同源」）；
+// schema 表达不了的跨字段约束（引用、标签、预算）在 validateIr 里补查。
+import { validateSchema, type Schema } from './json-schema'
+
+export type SemanticColor = 'accent' | 'success' | 'warning' | 'danger' | 'neutral'
+export interface TextRun { text: string; bold?: true; color?: SemanticColor }
+/** 台词文本：字符串、文本段数组，或引用资源包 lang 表的键（TBD 11）。字符串内不解析任何标记。 */
+export type IrText = string | TextRun[] | { key: string }
+export type FlagValue = boolean | number | string
+export type Condition =
+  | { flag: string; op: 'eq' | 'ne' | 'lt' | 'le' | 'gt' | 'ge' | 'set' | 'unset'; value?: FlagValue }
+  | { all: Condition[] }
+  | { any: Condition[] }
+  | { not: Condition }
+export interface FlagOp { flag: string; op: 'set' | 'add' | 'toggle' | 'unset'; value?: FlagValue }
+export interface Instruction { op: string; args?: Record<string, unknown>; label?: string; optional?: true }
+export interface Edge {
+  id?: string
+  from: string
+  /** 本图节点 ID，或「<图 ID>#<节点 ID>」。 */
+  to: string
+  when?: Condition
+  weight?: number
+  once?: boolean
+  unmet?: 'hide' | 'disable'
+  unmetText?: IrText
+}
+export interface ScriptGraph {
+  ir: string
+  id: string
+  entry: string
+  nodes: Record<string, { body: Instruction[] }>
+  edges: Edge[]
+}
+
+/** 预算默认值（TBD 11）。 */
+export const IR_BUDGET = { nodes: 10_000, instructionsPerNode: 10_000, edges: 50_000, textBytes: 16 * 1024, conditionDepth: 16 } as const
+
+const ID = '^[^\\s#]{1,128}$'
+const NS_NAME = '^[a-z0-9][a-z0-9_.-]{0,63}:[^\\s#]{1,256}$'
+const OP = '^[a-z0-9][a-z0-9_.-]{0,63}:[a-z][a-z0-9-]{0,63}$'
+const VPATH = '^assets/[a-z0-9][a-z0-9_.-]{0,63}/[a-z0-9][a-z0-9_.-]{0,63}/[^\\s]{1,512}$'
+const TARGET = '^(?:[a-z0-9][a-z0-9_.-]{0,63}:[^\\s#]{1,256}#)?[^\\s#]{1,128}$'
+
+const ms = { type: 'integer', minimum: 0 }
+const volume = { type: 'number', minimum: 0, maximum: 1 }
+const ref = (name: string) => ({ $ref: `#/$defs/${name}` })
+const obj = (properties: Record<string, unknown>, required: string[] = [], extra: Record<string, unknown> = {}) =>
+  ({ type: 'object', properties, required, additionalProperties: false, ...extra })
+const whenOp = (op: string, args: string) => ({
+  if: { properties: { op: { const: op } }, required: ['op'] },
+  then: { properties: { args: ref(args) }, ...(op === 'core:end' ? {} : { required: ['args'] }) },
+})
+
+/** 核心指令与演出类指令的参数形状（TBD 11，doc-v1.21.0）。 */
+const CORE_ARGS: Record<string, string> = {
+  'core:say': 'args-say', 'core:choice': 'args-choice', 'core:set': 'args-set', 'core:jump': 'args-jump',
+  'core:jump-if': 'args-jump-if', 'core:wait': 'args-wait', 'core:end': 'args-end',
+  'core:bg': 'args-bg', 'core:cast': 'args-cast', 'core:bgm': 'args-bgm', 'core:se': 'args-se',
+  'core:effect': 'args-effect', 'core:transition': 'args-transition', 'core:camera': 'args-camera',
+}
+export const CORE_OPS: readonly string[] = Object.keys(CORE_ARGS)
+export const PRESENTATION_OPS: readonly string[] = ['core:bg', 'core:cast', 'core:bgm', 'core:se', 'core:effect', 'core:transition', 'core:camera']
+
+export const IR_V1_SCHEMA = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: 'ir-1.schema.json',
+  title: '内部剧本 IR v1（剧本图）',
+  type: 'object',
+  properties: {
+    ir: { type: 'string', pattern: '^1\\.(0|[1-9][0-9]*)$' },
+    id: { type: 'string', pattern: NS_NAME },
+    entry: { type: 'string', pattern: ID },
+    nodes: { type: 'object', propertyNames: { pattern: ID }, additionalProperties: ref('node') },
+    edges: { type: 'array', items: ref('edge') },
+  },
+  required: ['ir', 'id', 'entry', 'nodes', 'edges'],
+  additionalProperties: false,
+  $defs: {
+    id: { type: 'string', pattern: ID },
+    nsName: { type: 'string', pattern: NS_NAME },
+    vpath: { type: 'string', pattern: VPATH },
+    run: obj({ text: { type: 'string' }, bold: { const: true }, color: { enum: ['accent', 'success', 'warning', 'danger', 'neutral'] } }, ['text']),
+    text: { oneOf: [{ type: 'string' }, { type: 'array', minItems: 1, items: ref('run') }, obj({ key: ref('nsName') }, ['key'])] },
+    flagValue: { type: ['boolean', 'number', 'string'] },
+    condition: {
+      oneOf: [
+        obj({ flag: ref('nsName'), op: { enum: ['eq', 'ne', 'lt', 'le', 'gt', 'ge', 'set', 'unset'] }, value: ref('flagValue') }, ['flag', 'op'], {
+          allOf: [
+            { if: { properties: { op: { enum: ['eq', 'ne'] } } }, then: { required: ['value'] } },
+            { if: { properties: { op: { enum: ['lt', 'le', 'gt', 'ge'] } } }, then: { required: ['value'], properties: { value: { type: 'number' } } } },
+            { if: { properties: { op: { enum: ['set', 'unset'] } } }, then: { not: { required: ['value'] } } },
+          ],
+        }),
+        obj({ all: { type: 'array', minItems: 1, items: ref('condition') } }, ['all']),
+        obj({ any: { type: 'array', minItems: 1, items: ref('condition') } }, ['any']),
+        obj({ not: ref('condition') }, ['not']),
+      ],
+    },
+    flagOp: obj({ flag: ref('nsName'), op: { enum: ['set', 'add', 'toggle', 'unset'] }, value: ref('flagValue') }, ['flag', 'op'], {
+      allOf: [
+        { if: { properties: { op: { const: 'set' } } }, then: { required: ['value'] } },
+        { if: { properties: { op: { const: 'add' } } }, then: { required: ['value'], properties: { value: { type: 'number' } } } },
+        { if: { properties: { op: { enum: ['toggle', 'unset'] } } }, then: { not: { required: ['value'] } } },
+      ],
+    }),
+    instruction: obj({ op: { type: 'string', pattern: OP }, args: { type: 'object' }, label: ref('id'), optional: { const: true } }, ['op'], {
+      allOf: Object.entries(CORE_ARGS).map(([op, args]) => whenOp(op, args)),
+    }),
+    node: obj({ body: { type: 'array', items: ref('instruction') } }, ['body']),
+    edge: obj({
+      id: ref('id'), from: ref('id'), to: { type: 'string', pattern: TARGET }, when: ref('condition'),
+      weight: { type: 'number', exclusiveMinimum: 0 }, once: { type: 'boolean' },
+      unmet: { enum: ['hide', 'disable'] }, unmetText: ref('text'),
+    }, ['from', 'to']),
+    'args-say': obj({ speaker: { oneOf: [ref('text'), { type: 'null' }] }, text: ref('text'), voice: ref('vpath') }, ['text']),
+    'args-choice': obj({ prompt: ref('text'), options: { type: 'array', minItems: 1, items: obj({ text: ref('text'), edge: ref('id') }, ['text', 'edge']) } }, ['options']),
+    'args-set': obj({ ops: { type: 'array', minItems: 1, items: ref('flagOp') } }, ['ops']),
+    'args-jump': obj({ to: ref('id') }, ['to']),
+    'args-jump-if': obj({ when: ref('condition'), to: ref('id') }, ['when', 'to']),
+    'args-wait': obj({ ms }, ['ms']),
+    'args-end': obj({}),
+    'args-bg': obj({ asset: { oneOf: [ref('vpath'), { type: 'null' }] }, transition: ref('nsName'), ms }, ['asset']),
+    'args-cast': obj({
+      id: ref('id'), action: { enum: ['show', 'hide', 'change', 'move'] }, asset: ref('vpath'),
+      position: { oneOf: [{ enum: ['left', 'center', 'right'] }, { type: 'number', minimum: 0, maximum: 1 }] },
+      layer: { type: 'integer' }, transition: ref('nsName'), ms,
+    }, ['id', 'action'], { if: { properties: { action: { enum: ['show', 'change'] } } }, then: { required: ['asset'] } }),
+    'args-bgm': obj({ action: { enum: ['play', 'stop'] }, asset: ref('vpath'), loop: { type: 'boolean' }, volume, fadeMs: ms }, ['action'], {
+      if: { properties: { action: { const: 'play' } } }, then: { required: ['asset'] },
+    }),
+    'args-se': obj({ asset: ref('vpath'), volume }, ['asset']),
+    'args-effect': obj({ name: ref('nsName'), target: { anyOf: [{ const: 'screen' }, ref('id')] }, params: { type: 'object' } }, ['name']),
+    'args-transition': obj({ name: ref('nsName'), ms }, ['name']),
+    'args-camera': obj({ action: { enum: ['shake', 'zoom', 'pan', 'reset'] }, params: { type: 'object' }, ms }, ['action']),
+  },
+} as const
+
+export type IrResult = { ok: true; graph: ScriptGraph } | { ok: false; code: 'LOADER_MANIFEST_INVALID' | 'GUARD_BUDGET_EXCEEDED'; detail: string }
+
+const utf8Length = (s: string) => new TextEncoder().encode(s).length
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
+
+/** 预算（TBD 11）：先于结构校验，对任意形状都只做计数，不会因形状不合格而误判。 */
+function budgetProblem(doc: unknown): string | undefined {
+  if (!isObj(doc)) return undefined
+  if (isObj(doc.nodes)) {
+    const nodes = Object.values(doc.nodes)
+    if (nodes.length > IR_BUDGET.nodes) return `节点数超过 ${IR_BUDGET.nodes}`
+    for (const n of nodes) if (isObj(n) && Array.isArray(n.body) && n.body.length > IR_BUDGET.instructionsPerNode) return `单节点指令数超过 ${IR_BUDGET.instructionsPerNode}`
+  }
+  if (Array.isArray(doc.edges) && doc.edges.length > IR_BUDGET.edges) return `边数超过 ${IR_BUDGET.edges}`
+  let problem: string | undefined
+  const walk = (v: unknown, depth: number) => {
+    if (problem) return
+    if (typeof v === 'string') {
+      if (utf8Length(v) > IR_BUDGET.textBytes) problem = '单条文本超过 16 KiB'
+      return
+    }
+    if (Array.isArray(v)) {
+      // 文本段数组整体算一条文本
+      if (v.length > 0 && v.every((r) => isObj(r) && typeof r.text === 'string')) {
+        if (v.reduce((n, r) => n + utf8Length((r as TextRun).text), 0) > IR_BUDGET.textBytes) problem = '单条文本超过 16 KiB'
+      }
+      for (const x of v) walk(x, depth)
+      return
+    }
+    if (isObj(v)) {
+      const nested = 'all' in v || 'any' in v || 'not' in v
+      const d = nested ? depth + 1 : depth
+      if (d > IR_BUDGET.conditionDepth) {
+        problem = `条件嵌套深度超过 ${IR_BUDGET.conditionDepth}`
+        return
+      }
+      for (const x of Object.values(v)) walk(x, d)
+    }
+  }
+  walk(doc, 0)
+  return problem
+}
+
+/** 校验一张剧本图：预算 → schema → 跨字段约束。 */
+export function validateIr(doc: unknown): IrResult {
+  const budget = budgetProblem(doc)
+  if (budget) return { ok: false, code: 'GUARD_BUDGET_EXCEEDED', detail: budget }
+  const shape = validateSchema(IR_V1_SCHEMA as unknown as Schema, doc)
+  if (shape) return { ok: false, code: 'LOADER_MANIFEST_INVALID', detail: shape }
+  const g = doc as ScriptGraph
+  const bad = (detail: string): IrResult => ({ ok: false, code: 'LOADER_MANIFEST_INVALID', detail })
+  if (!(g.entry in g.nodes)) return bad(`entry 指向不存在的节点：${g.entry}`)
+  const edgeIds = new Map<string, Edge>()
+  for (const e of g.edges) {
+    if (!(e.from in g.nodes)) return bad(`边的 from 指向不存在的节点：${e.from}`)
+    if (!e.to.includes('#') && !(e.to in g.nodes)) return bad(`边的 to 指向不存在的节点：${e.to}`)
+    if (e.id !== undefined) {
+      if (e.id === 'continue') return bad('边 ID 不得取 continue')
+      if (edgeIds.has(e.id)) return bad(`边 ID 重复：${e.id}`)
+      edgeIds.set(e.id, e)
+    }
+  }
+  for (const [nodeId, node] of Object.entries(g.nodes)) {
+    const labels = new Set<string>()
+    for (const ins of node.body) {
+      if (ins.label !== undefined) {
+        if (labels.has(ins.label)) return bad(`节点 ${nodeId} 内标签重复：${ins.label}`)
+        labels.add(ins.label)
+      }
+    }
+    for (const ins of node.body) {
+      const args = ins.args ?? {}
+      if ((ins.op === 'core:jump' || ins.op === 'core:jump-if') && !labels.has(args.to as string)) {
+        return bad(`节点 ${nodeId} 内跳转到不存在的标签：${String(args.to)}`)
+      }
+      if (ins.op === 'core:choice') {
+        for (const o of args.options as Array<{ edge: string }>) {
+          if (o.edge === 'continue') continue
+          const e = edgeIds.get(o.edge)
+          if (!e) return bad(`选项引用不存在的边：${o.edge}`)
+          if (e.from !== nodeId) return bad(`选项引用的边不从本节点出发：${o.edge}`)
+        }
+      }
+    }
+  }
+  return { ok: true, graph: g }
+}
