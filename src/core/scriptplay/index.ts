@@ -10,10 +10,10 @@ import { chapterCycle, orderChapters, validateChapter, type Chapter } from './ch
 import { createFlags, type FlagsService } from './flags'
 import { CORE_COMMAND_SET } from './core-commands'
 import { builtinRenderers } from './renderers'
-import { ScriptVm, type ChoiceRenderer, type CommandSet, type DialogRenderer, type VmDeps, type VmResult, type VmSnapshot } from './vm'
+import { ScriptVm, type ChoiceRenderer, type CommandSet, type DialogRenderer, type PresentationEntry, type VmDeps, type VmResult, type VmSnapshot } from './vm'
 
 export { contract }
-export type { ChoiceRenderer, CommandSet, DialogRenderer, VmResult, VmSnapshot } from './vm'
+export type { ChoiceRenderer, CommandSet, DialogRenderer, PresentationContext, PresentationEntry, PresentationHandler, VmResult, VmSnapshot } from './vm'
 
 declare module 'cordis' {
   interface Events {
@@ -69,6 +69,7 @@ export function apply(ctx: Context): void {
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
   const commandSets = new ImplSlot<CommandSet>(implDecl('script:command-set@1'), auth)
   commandSets.registerBuiltin('core', CORE_COMMAND_SET)
+  const presentations = new ImplSlot<PresentationEntry>(implDecl('script:presentation@1'), auth)
   const dialog = new ImplSlot<DialogRenderer>(implDecl('dialog:renderer@1'), auth)
   const choice = new ImplSlot<ChoiceRenderer>(implDecl('choice:renderer@1'), auth)
   const builtin = builtinRenderers(ctx)
@@ -94,6 +95,7 @@ export function apply(ctx: Context): void {
   const chapters = new Registry<Chapter>(contract.registries[1]!, auth, { validate: validateChapter, crossCheck: chapterCycle })
 
   ctx.provide('script:command-set@1', commandSets)
+  ctx.provide('script:presentation@1', presentations)
   ctx.provide('dialog:renderer@1', dialog)
   ctx.provide('choice:renderer@1', choice)
   ctx.provide('history:view@1', history)
@@ -122,6 +124,7 @@ export function apply(ctx: Context): void {
     resolveCommand,
     resolveCondition,
     resolvePresentation,
+    presentation: (op) => presentations.get(op),
     resolveFlow,
     dialog: () => dialog.current()?.impl,
     choice: () => choice.current()?.impl,

@@ -1,6 +1,6 @@
 # ScriptPlay（剧本播放）
 
-依据设计文稿 §12、§18 ScriptPlay、TBD 9／11 与附录 D Q36／Q46／Q50。契约见 [contract.ts](contract.ts)，契约版本 `scriptplay@1`。
+依据设计文稿 §12、§18 ScriptPlay、TBD 9／11 与附录 D Q36／Q46／Q50／Q55／Q56／Q64。契约见 [contract.ts](contract.ts)，契约版本 `scriptplay@1`。
 
 ## 对外接口
 
@@ -13,10 +13,11 @@
 | `script:chapters` | registry | `public` | 章节序列；成环即 `LOADER_REGISTRY_CYCLE` |
 | `script:resolve-command` | 机制插槽 | `trusted` | 输入指令，输出处理函数；默认按命名空间查 `script:command-set@1` |
 | `script:resolve-condition` | 机制插槽 | `trusted` | 输入条件，输出布尔；默认只读 `state:flags` |
-| `script:resolve-presentation` | 机制插槽 | `trusted` | 输入演出类指令，输出执行者；默认无执行者，留降级记录照常推进 |
+| `script:resolve-presentation` | 机制插槽 | `trusted` | 输入演出类指令，输出执行函数 `(args, { signal, fast })`；默认按指令名查 `script:presentation@1`，查不到即留降级记录照常推进 |
 | `script:resolve-flow` | 机制插槽 | `trusted` | 输入候选出边，输出所选边；默认带权重抽取（未写权重按 1 计）否则取第一条 |
 | `script:on-command`／`on-scene-enter`／`on-choice`／`on-advance` | 通知 | — | 指令执行、进入节点、做出选择、台词推进 |
 | `script:command-set@1` | 实现位（multi） | `public` | 按命名空间分派；内置条目 `core` |
+| `script:presentation@1` | 实现位（multi） | `public` | 演出执行者 `{ run(args, { signal, fast }) }`，实现名即指令名（Q56）；Stage 登记 `core:bg`／`core:cast`／`core:effect`／`core:transition`／`core:camera`，Audio 登记 `core:bgm`／`core:se` |
 | `dialog:renderer@1`／`choice:renderer@1` | 实现位（single） | `public` | 默认条目 `builtin` |
 | `history:view@1`／`autoplay:policy@1` | 实现位（single） | `public` | Phase 2，本期只声明、为空缺 |
 
@@ -38,5 +39,7 @@
 - VM、旗标、章节推进、内置指令集与四个机制插槽已实现，契约用例在 Node 与系统 Edge 中通过。
 - 内置对话框与选项只绘制到 `platform:host.surface()`，文本经 `text:view`，菜单请求经 `platform:on-ui-request`。
 - 已接入键盘、150 毫秒防连击、隐藏后只恢复、禁用选项提示、语言重绘与停止清理；自动／快进／历史尚未提供。
+- 演出派发（Q56）：VM 逐条等待演出指令完成；执行者报错即留降级记录、照常推进；`fast` 在自动／快进落地前恒为假。
+- 内置对话框遇到带 `voice` 的台词经 `audio:channel.playVoice` 播放，推进、停止或读档时即停（Q64）；没有 Audio 时照旧标出「音频暂未提供」。点在舞台上也算推进。
 - Windows WebView2 已通过停止、渲染器、章节与 Save 的 30 项相关契约用例；网页已实测完整的分支存读和接章流程。
 - 第二个对话渲染器见 `test/fixtures/card-dialog.js`：以普通插件登记卡片外观，经 Cordis 取得播放区与文字服务，不改变剧本或 VM。相关 3 项契约在系统 Edge 与 Windows WebView2 通过，覆盖无需 Mod 提权、同名顶替拒绝、显式选择、卸载回落和停止清理；Node 通过准入用例，跳过 2 项界面用例。

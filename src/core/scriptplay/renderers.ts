@@ -5,6 +5,8 @@ import type { ChoiceRenderer, DialogRenderer } from './vm'
 interface TextView { render(text: IrText, container: Element): Promise<void> }
 interface Language { subscribe(listener: () => void): () => void }
 interface Platform { surface(): unknown }
+/** Audio 的 audio:channel 形状（只经 Cordis 取得，L2、L3）；core:say 的 voice 由内置对话框经它播放（Q56）。 */
+interface AudioChannel { playVoice(vpath: string): Promise<void>; stop(channel: 'voice'): void }
 
 export function builtinRenderers(ctx: Context): { dialog: DialogRenderer; choice: ChoiceRenderer } {
   let cancelCurrent: (() => void) | undefined
@@ -18,6 +20,8 @@ export function builtinRenderers(ctx: Context): { dialog: DialogRenderer; choice
     listen(target: EventTarget, event: string, listener: (event: Event) => void): void
     available(): boolean
     finish(value: Value): void
+    /** 本次渲染结束（推进、停止或读档）时执行。 */
+    onClose(dispose: () => void): void
   }) => void): Promise<Value> {
     cancelCurrent?.()
     return new Promise((resolve, reject) => {
@@ -71,6 +75,7 @@ export function builtinRenderers(ctx: Context): { dialog: DialogRenderer; choice
           },
           available: () => !settled && ready && Date.now() >= acceptAt && !document.hidden && !surface.closest('[inert], [hidden]') && document.defaultView?.getComputedStyle(region).visibility !== 'hidden',
           finish: (value) => finish(value),
+          onClose: (dispose) => { cleanup.push(dispose) },
         })
         cleanup.push(language.subscribe(() => { void paint() }))
         surface.append(region)
@@ -100,10 +105,19 @@ export function builtinRenderers(ctx: Context): { dialog: DialogRenderer; choice
             header.append(speaker)
           }
           if (line.voice) {
-            const voice = document.createElement('span')
-            voice.className = 'mr-voice'
-            voice.textContent = '已配置语音 · 音频暂未提供'
-            header.append(voice)
+            const audio = ctx.get('audio:channel') as AudioChannel | undefined
+            const badge = (text: string) => {
+              const voice = document.createElement('span')
+              voice.className = 'mr-voice'
+              voice.textContent = text
+              header.insertBefore(voice, header.querySelector('.mr-dialog-tools'))
+            }
+            if (!audio) badge('已配置语音 · 音频暂未提供')
+            else {
+              audio.playVoice(line.voice).catch(() => badge('语音播放失败'))
+              // Q64：推进到下一句（或停止、读档）时，这一句的语音即停
+              view.onClose(() => audio.stop('voice'))
+            }
           }
           const toolbar = document.createElement('div')
           toolbar.className = 'mr-dialog-tools'
@@ -147,8 +161,10 @@ export function builtinRenderers(ctx: Context): { dialog: DialogRenderer; choice
             else view.finish(undefined)
           }
           view.listen(surface, 'click', (event) => {
-            if (!region.contains(event.target as Node) && event.target !== surface) return
-            if ((event.target as Element).closest('button, a, input, textarea, select')) return
+            // 点在对话框、播放区空白处或舞台上都推进（舞台根节点 .mr-stage 在播放区最前，Q61 A1）
+            const target = event.target as Element
+            if (!region.contains(target) && target !== surface && !target.closest?.('.mr-stage')) return
+            if (target.closest('button, a, input, textarea, select')) return
             progress()
           })
           view.listen(surface, 'keydown', (event) => {

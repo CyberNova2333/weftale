@@ -32,4 +32,4 @@
 ## 现状
 
 - 已实现：两个服务、机制插槽、两个通知、两个实现位与内置条目。引擎单元测试用假上下文覆盖播放语义；契约用例在 Node 与系统 Edge 中通过；Edge 中另有一例真实点击解锁、补播与音效播完通知。
-- 未实现：演出指令 `core:bgm`／`core:se` 的执行者（随「演出派发接线」一步登记到 `script:presentation@1`）；快进中语音与音效不播（Q58）随该步一并处理。
+- 演出派发：向 `script:presentation@1` 登记 `core:bgm`（`loop` 缺省 true）与 `core:se` 的执行者；快进中 BGM 照常、音效省略（Q58）。`core:say` 的语音由内置对话框经 `audio:channel` 播放，推进即停（Q64）。

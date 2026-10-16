@@ -38,4 +38,5 @@
 ## 现状
 
 - 已实现：四个服务、两个机制插槽、两个通知、四个实现位与内置条目。调度器单元测试用假后端覆盖语义；契约用例在 Node 与系统 Edge 中通过（Edge 中含 canvas 实际绘制、插件渲染器优先、切换到 pixi 整台重建）；pixi 后端另在带开发 CSP 的页面里实测载入、渲染、镜头与卸载，未触发 CSP 违规。
-- 未实现：演出指令执行者（随「演出派发接线」一步登记到 `script:presentation@1`）；读档时依快照还原（随 Save 接线）。
+- 演出派发：向 `script:presentation@1` 登记 `core:bg`／`core:cast`／`core:camera`／`core:transition`／`core:effect` 的执行者，快进中一律以 `ms: 0` 立即完成。
+- 未实现：读档时依快照还原（随 Save 接线）。

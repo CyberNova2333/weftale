@@ -1,6 +1,6 @@
 // Audio 根插件入口（设计文稿 §18 Audio，附录 D Q55／Q56／Q58／Q59／Q60，doc-v1.48.0）。
 // 不 import cordis（D5）；音频经 Asset 的服务以 as: 'stream' 取用（只经 Cordis，不 import Asset）。
-// 演出指令 core:bgm／core:se 的执行者在「演出派发接线」一步登记（Q55 A2 顺序）。
+// 演出指令 core:bgm／core:se 的执行者登记到 script:presentation@1（Q56）。
 import type { Context } from 'cordis'
 import contract from './contract'
 import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slots'
@@ -37,6 +37,9 @@ export interface MixerService {
 interface StreamHandle { readonly value: unknown }
 type Acquire = (vpath: string, opts: { as: 'stream' }) => Promise<StreamHandle>
 type Release = (handle: StreamHandle) => void
+/** ScriptPlay 的 script:presentation@1 形状（Q56；只经 Cordis 取得）。 */
+interface PresentationCtx { readonly signal: AbortSignal; readonly fast: boolean }
+interface PresentationSlot { register(name: string, entry: { run(args: Record<string, unknown>, ctx: PresentationCtx): Promise<void> }): () => void }
 
 const implDecl = (name: string): ImplSlotDecl => {
   const d = contract.implSlots.find((s) => s.name === name)
@@ -94,4 +97,26 @@ export function apply(ctx: Context): void {
   })
   ctx.provide('audio:channel', channel)
   ctx.provide('audio:mixer', mixer)
+
+  // 演出派发（Q55 B1、Q56）：向 ScriptPlay 的 script:presentation@1 登记 core:bgm／core:se 的执行者。
+  // 快进中 BGM 照常、音效省略（Q58）。ScriptPlay 排在 Audio 之后装载，故按服务就位再登记。
+  ctx.inject(['script:presentation@1'], (sub) => {
+    const slot = sub.get('script:presentation@1') as PresentationSlot
+    slot.register('core:bgm', {
+      async run(a) {
+        if (a.action === 'stop') return engine.stop('bgm', a.fadeMs !== undefined ? { fadeMs: a.fadeMs as number } : {})
+        await engine.play('bgm', a.asset as string, {
+          loop: (a.loop as boolean | undefined) ?? true,
+          ...(a.volume !== undefined ? { volume: a.volume as number } : {}),
+          ...(a.fadeMs !== undefined ? { fadeMs: a.fadeMs as number } : {}),
+        })
+      },
+    })
+    slot.register('core:se', {
+      async run(a, c) {
+        if (c.fast) return
+        await engine.play('se', a.asset as string, a.volume !== undefined ? { volume: a.volume as number } : {})
+      },
+    })
+  })
 }

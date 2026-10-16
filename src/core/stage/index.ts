@@ -1,6 +1,6 @@
 // Stage 根插件入口（设计文稿 §18 Stage，附录 D Q55／Q56／Q58／Q61／Q62／Q63，doc-v1.53.0）。
 // 不 import cordis（D5）；纹理经 Asset 的服务以 as: 'texture' 取用，播放区经 platform:host.surface() 取得（只经 Cordis）。
-// 演出指令 core:bg／core:cast／core:effect／core:transition／core:camera 的执行者在「演出派发接线」一步登记（Q55 A2）。
+// 演出指令 core:bg／core:cast／core:effect／core:transition／core:camera 的执行者登记到 script:presentation@1（Q56）。
 import type { Context } from 'cordis'
 import contract from './contract'
 import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slots'
@@ -37,6 +37,9 @@ interface TextureHandle { readonly value: unknown }
 type Acquire = (vpath: string, opts: { as: 'texture' }) => Promise<TextureHandle>
 type Release = (handle: TextureHandle) => void
 interface PlatformHost { surface(): unknown }
+/** ScriptPlay 的 script:presentation@1 形状（Q56；只经 Cordis 取得）。 */
+interface PresentationCtx { readonly signal: AbortSignal; readonly fast: boolean }
+interface PresentationSlot { register(name: string, entry: { run(args: Record<string, unknown>, ctx: PresentationCtx): Promise<void> }): () => void }
 
 const implDecl = (name: string): ImplSlotDecl => {
   const d = contract.implSlots.find((s) => s.name === name)
@@ -116,6 +119,19 @@ export function apply(ctx: Context): void {
   ctx.provide('stage:transition-renderer@1', transitions)
   ctx.provide('stage:resolve-effect', resolveEffect)
   ctx.provide('stage:resolve-composition', resolveComposition)
+
+  // 演出派发（Q55 B1、Q56）：向 ScriptPlay 的 script:presentation@1 登记五条演出指令的执行者；快进中一律立即完成
+  ctx.inject(['script:presentation@1'], (sub) => {
+    const slot = sub.get('script:presentation@1') as PresentationSlot
+    const instant = (c: PresentationCtx, ms: unknown) => (c.fast ? { ms: 0 } : ms !== undefined ? { ms: ms as number } : {})
+    slot.register('core:bg', {
+      run: (a, c) => director.setBg(a.asset as string | null, { ...(a.transition !== undefined ? { transition: a.transition as string } : {}), ...instant(c, a.ms) }),
+    })
+    slot.register('core:cast', { run: (a, c) => director.applyCast({ ...(a as unknown as CastCommand), ...instant(c, a.ms) }) })
+    slot.register('core:camera', { run: (a, c) => director.applyCamera({ ...(a as unknown as CameraCommand), ...instant(c, a.ms) }) })
+    slot.register('core:transition', { run: (a, c) => director.screenTransition(a.name as string, c.fast ? 0 : (a.ms as number | undefined)) })
+    slot.register('core:effect', { run: (a, c) => director.effect(a.name as string, a.target as string | undefined, a.params, c.fast ? 0 : undefined) })
+  })
 
   ctx.provide('stage:bg', Object.freeze<BgService>({ set: (asset, opts) => director.setBg(asset, opts) }))
   ctx.provide('stage:cast', Object.freeze<CastService>({ apply: (cmd) => director.applyCast(cmd) }))

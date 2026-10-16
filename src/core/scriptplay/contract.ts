@@ -25,6 +25,8 @@ export default defineContract({
   implSlots: [
     // 指令集按命名空间分派；内置条目 core 不随扩展卸载
     { name: 'script:command-set@1', policy: 'public', cardinality: 'multi', onUnload: 'vacant' },
+    // Phase 2：演出执行者按完整指令名分派（Q55／Q56）
+    { name: 'script:presentation@1', policy: 'public', cardinality: 'multi', onUnload: 'vacant' },
     { name: 'dialog:renderer@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin' },
     { name: 'choice:renderer@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin' },
     // Phase 2：本期只声明、为空缺（附录 D Q46）

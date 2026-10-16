@@ -20,7 +20,17 @@ export type Directive = { jump: string } | { edge: string } | { end: true }
 export type CommandHandler = (args: Record<string, unknown>, vm: VmContext) => void | Directive | Promise<void | Directive>
 /** script:command-set@1 条目（Q46）：按命名空间分派。 */
 export interface CommandSet { ns: string; commands: Readonly<Record<string, CommandHandler>> }
-export type PresentationHandler = (args: Record<string, unknown>) => void | Promise<void>
+/** 演出执行者的上下文（Q56）：signal 在停止或读档时中止；fast 为真表示快进中，执行者应立即完成。 */
+export interface PresentationContext {
+  readonly signal: AbortSignal
+  readonly fast: boolean
+}
+/** script:presentation@1 条目（Q56）：实现名即指令名。 */
+export interface PresentationEntry {
+  run(args: Record<string, unknown>, ctx: PresentationContext): Promise<void>
+}
+/** script:resolve-presentation 的输出：演出执行函数。 */
+export type PresentationHandler = (args: Record<string, unknown>, ctx: PresentationContext) => void | Promise<void>
 
 export interface VmContext {
   readonly signal: AbortSignal
@@ -49,6 +59,8 @@ export interface VmDeps {
   resolveCommand: MechanismSlot<Instruction, CommandHandler | undefined>
   resolveCondition: MechanismSlot<Condition, boolean>
   resolvePresentation: MechanismSlot<Instruction, PresentationHandler | undefined>
+  /** script:presentation@1 按指令名取条目（Q55 B1：resolve-presentation 的默认实现查这个实现位）。 */
+  presentation?(op: string): PresentationEntry | undefined
   resolveFlow: MechanismSlot<{ graph: ScriptGraph; node: string; candidates: readonly Edge[]; rng: () => number }, Edge | undefined>
   dialog(): DialogRenderer | undefined
   choice(): ChoiceRenderer | undefined
@@ -314,10 +326,20 @@ export class ScriptVm {
       },
       async present(ins) {
         assertActive(signal)
-        const handler = deps.resolvePresentation.run(ins, () => undefined)
+        const handler = deps.resolvePresentation.run(ins, (input) => {
+          const entry = deps.presentation?.(input.op)
+          return entry ? (args, ctx) => entry.run(args, ctx) : undefined
+        })
         assertActive(signal)
-        if (handler) await interruptible(signal, () => handler(ins.args ?? {}))
-        else vm.#notices.push({ kind: 'presentation-degraded', op: ins.op, at: { ...vm.#position! } })
+        if (!handler) return void vm.#notices.push({ kind: 'presentation-degraded', op: ins.op, at: { ...vm.#position! } })
+        // Q56：VM 逐条等待演出指令完成；执行者报错即留降级记录、照常推进（与「查不到执行者」同一口径）
+        try {
+          await interruptible(signal, () => handler(ins.args ?? {}, Object.freeze({ signal, fast: false })))
+        } catch (error) {
+          if (signal.aborted) throw error
+          console.warn('[scriptplay] 演出执行者报错，已跳过：' + ins.op, error)
+          vm.#notices.push({ kind: 'presentation-degraded', op: ins.op, at: { ...vm.#position! } })
+        }
       },
       get position() {
         assertActive(signal)
