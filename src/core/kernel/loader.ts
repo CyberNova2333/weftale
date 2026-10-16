@@ -108,7 +108,7 @@ export class Loader implements WriteAuthorizer {
   constructor(private readonly config: LoaderConfig) {
     // 观测：直接挂在根上、却既非根插件也非单元作用域的子树（ctx.plugin 绕过装载器的痕迹）
     config.ctx.effect(() => config.ctx.root.on('internal/plugin', (fiber: Fiber) => {
-      if (fiber.parent?.fiber !== config.ctx.root.fiber) return
+      if (fiber.uid === null || fiber.parent?.fiber !== config.ctx.root.fiber) return
       queueMicrotask(() => {
         if (this.#isKnownTop(fiber)) return
         this.observe('foreign-subtree', fiber.runtime?.name ?? '(匿名)')
@@ -459,10 +459,10 @@ export class Loader implements WriteAuthorizer {
         self.#byFiber.set(sctx.fiber, record)
         for (const cap of providedCaps) sctx.provide(cap, host.createCap(cap, { id: m.id }))
         unitFiber = sctx.plugin({ name: m.id, inject, apply: apply as (ctx: Context, config: unknown) => unknown })
-        record.unit = unitFiber
+        record.unit = unitFiber.ctx.fiber
       },
     })
-    record.scope = scope
+    record.scope = scope.ctx.fiber
     this.#units.set(m.id, record)
     // Kernel 卸载时连同全部单元一起卸载
     record.disposeGuard = this.config.ctx.effect(() => () => scope.dispose(), `kernel:unit#${m.id}`) as () => Promise<void>
@@ -475,7 +475,7 @@ export class Loader implements WriteAuthorizer {
     }
 
     // ⑦ 装载后核验：异常、或声明的写边没有真正发生 → 卸载 + 记录
-    const fiber = unitFiber
+    const fiber = record.unit
     if (!fiber || fiber.state === FAILED) {
       await this.unload(m.id)
       return this.#reject(m.id, 'LOADER_POST_CHECK_FAILED')
@@ -486,7 +486,7 @@ export class Loader implements WriteAuthorizer {
     }
     if (fiber.state !== ACTIVE) {
       // 依赖尚未出现（软依赖）：在其激活时补做装载后核验
-      const off = root.on('internal/status', (f: Fiber) => {
+      const off = scope.ctx.on('internal/status', (f: Fiber) => {
         if (f !== fiber || f.state !== ACTIVE) return
         off()
         if (!this.#postCheck(record)) void this.unload(m.id).then(() => this.#reject(m.id, 'LOADER_POST_CHECK_FAILED'))

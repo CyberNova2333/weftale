@@ -126,7 +126,7 @@ export async function apply(ctx: Context, config: KernelConfig): Promise<void> {
     if (verdict.decision !== 'allow') throw new StartupRejected(verdict.decision === 'reject' ? verdict.code : 'GUARD_INDETERMINATE', p.id)
     const mod = await ref.load()
     const fiber = ctx.root.plugin(mod as never, ref.config as never)
-    rootFibers.add(fiber)
+    rootFibers.add(fiber.ctx.fiber)
     await fiber
   }
 

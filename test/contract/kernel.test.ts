@@ -1,6 +1,6 @@
 // Kernel 在真实 Cordis 上的集成用例：对应设计文稿 §24 Phase 0 出口条件（doc-v1.5.0）。两端各跑一遍。
 import { afterEach, describe, expect, it } from 'vitest'
-import { sampleRoot, startKernel, type Harness } from '../helpers/kernel-harness'
+import { platformRoot, sampleRoot, startKernel, type Harness } from '../helpers/kernel-harness'
 import { StartupRejected, type RootModuleRef } from '../../src/core/kernel/index'
 import { baseManifest, makeUnit, newKeyPair, type FileMap } from '../helpers/packs'
 import type { SampleEngine } from '../fixtures/sample-root'
@@ -8,6 +8,7 @@ import type { LoadOutcome } from '../../src/core/kernel/loader'
 import contract from '../../src/core/kernel/contract'
 import { watchDynamicCode } from '../../src/host/shared/dynamic-code'
 import { revokePublisher } from '../../src/trust/logic'
+import type { ImplSlot } from '../../src/shared/slots'
 
 let h: Harness | undefined
 afterEach(async () => {
@@ -177,6 +178,19 @@ describe('装载后核验与裁决', () => {
     expect(status(await h.control.load(builtin(files)))).toEqual(['LOADER_POST_CHECK_FAILED'])
     expect(h.control.units()).toEqual([])
   })
+  it.each([false, true])('等待依赖的单元激活后仍核验声明写边（实际登记：%s）', async (registers) => {
+    h = await startKernel()
+    const files = await signed({ id: 'demo.delayed', kind: 'plugin', registers: [{ slot: 'sample:renderer@1', name: 'delayed' }] },
+      `export const inject = ['demo:ready']; export function apply(ctx) { ${registers ? "ctx['sample:renderer@1'].register('delayed', text => text)" : ''} }`)
+    expect(status(await h.control.load(builtin(files)))).toEqual(['loaded:plugin'])
+    expect(h.control.units().map((unit) => unit.id)).toEqual(['demo.delayed'])
+    h.root.provide('demo:ready', {})
+    await tick()
+    expect(h.control.units().map((unit) => unit.id)).toEqual(registers ? ['demo.delayed'] : [])
+    expect(h.control.report().filter((entry) => entry.code === 'LOADER_POST_CHECK_FAILED').map((entry) => entry.unitId))
+      .toEqual(registers ? [] : ['demo.delayed'])
+    expect((h.root.get('sample:renderer@1') as ImplSlot<unknown>).has('delayed')).toBe(registers)
+  })
   it('用户拒绝 → LOADER_USER_DECLINED，不写信任存储', async () => {
     h = await startKernel()
     h.answer('declined')
@@ -225,6 +239,38 @@ describe('kernel:unit-files 与卸载通知（附录 D Q44）', () => {
 })
 
 describe('可见范围与观测', () => {
+  it('RPM 根插件与合法单元的创建、卸载不误报外来子树', async () => {
+    h = await startKernel({ scriptplay: true, asset: true, text: true, save: true, translate: true, author: true })
+    await tick()
+    expect(h.control.observations()).toEqual([])
+    const files = await signed({ id: 'demo.known', kind: 'plugin' }, `export function apply() {}`)
+    expect(status(await h.control.load(builtin(files)))).toEqual(['loaded:plugin'])
+    await tick()
+    expect(h.control.observations()).toEqual([])
+    await h.control.unload('demo.known')
+    await tick()
+    expect(h.control.observations()).toEqual([])
+  })
+  it('根插件的写边按框架身份授权，根上下文和外来子树仍被拒绝', async () => {
+    let register: (() => void) | undefined
+    const root = sampleRoot()
+    const load = root.load
+    root.load = async () => {
+      const module = await load()
+      return { ...module, apply(ctx: import('cordis').Context) {
+        (module.apply as (ctx: import('cordis').Context) => void)(ctx)
+        register = () => (ctx.get('sample:renderer@1') as ImplSlot<unknown>).register('framework', {})
+      } }
+    }
+    h = await startKernel({ roots: [root, platformRoot()] })
+    expect(register).toBeTypeOf('function')
+    expect(() => register!()).not.toThrow()
+    expect(() => (h!.root.get('sample:renderer@1') as ImplSlot<unknown>).register('root', {})).toThrow('写边调用方')
+    const foreign = h.root.plugin({ name: 'foreign', apply() {} })
+    await foreign
+    expect(() => (foreign.ctx.get('sample:renderer@1') as ImplSlot<unknown>).register('foreign', {})).toThrow('写边调用方')
+    await foreign.dispose()
+  })
   it('guard:report 不对单元可见（G5、P-09）；kernel:loader 没有装载接口（L11）', async () => {
     h = await startKernel()
     const files = await signed({ id: 'demo.look', kind: 'plugin' },
