@@ -32,6 +32,8 @@ const rpm: Rpm = {
     { owner: 'translate', id: 'translate:codec@1', policy: 'public', kind: 'registry' },
     { owner: 'asset', id: 'asset:decoder@1', policy: 'public', kind: 'registry' },
   ],
+  registries: [{ owner: 'sample', id: 'sample:entries', policy: 'public' }],
+  builtinPacks: [],
   manifestHash: H('f'),
 }
 
@@ -43,7 +45,7 @@ const hostCaps: CapDescriptor[] = [
 function manifest(over: Partial<UnitManifest>): UnitManifest {
   return {
     format: 1, id: 'test.unit', version: '1.0.0', name: '测试单元', publisher: 'Tester',
-    kind: 'plugin', files: {}, entry: 'code/index.js', targets: [], caps: [], budget: {},
+    kind: 'plugin', files: {}, entry: 'code/index.js', targets: [], caps: [], budget: {}, persistence: 'none',
     registers: [], writes: { hooks: [], intercepts: [], isolateProvides: [] },
     ...over,
   }
@@ -201,6 +203,13 @@ describe('分类、版本、预算、叠加仲裁', () => {
     const empty = (kind: 'datapack' | 'resourcepack') => input({ manifest: manifest({ kind, ir: '^1', entry: undefined }), signature: { state: 'unsigned' }, trust: approved, content: { hasCode: false, hasData: false, hasAssets: false, hasSecureUiAssets: false, totalBytes: 0, fileCount: 0, largestFile: 0 } })
     expect(code(judge(empty('datapack')))).toBe('allow')
     expect(code(judge(empty('resourcepack')))).toBe('allow')
+  })
+  it('代码单元未声明 persistence → 拒绝；数据单元不要求（§20.9，doc-v1.17.0）', () => {
+    const { persistence: _, ...noPersistence } = manifest({})
+    expect(code(judge(input({ manifest: noPersistence as UnitManifest })))).toBe('GUARD_PERSISTENCE_UNDECLARED')
+    const approved = { publishers: [], approval: { archiveHash: H('9'), approvedAt: 1 } }
+    const { persistence: __, ...data } = manifest({ kind: 'datapack', ir: '^1', entry: undefined })
+    expect(code(judge(input({ manifest: data as UnitManifest, signature: { state: 'unsigned' }, trust: approved, content: { hasCode: false, hasData: false, hasAssets: false, hasSecureUiAssets: false, totalBytes: 0, fileCount: 0, largestFile: 0 } })))).toBe('allow')
   })
   it('数据单元含代码或数据与资源混装 → 拒绝', () => {
     const approved = { publishers: [], approval: { archiveHash: H('9'), approvedAt: 1 } }

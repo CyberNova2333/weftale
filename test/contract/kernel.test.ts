@@ -205,6 +205,25 @@ describe('装载后核验与裁决', () => {
   })
 })
 
+describe('kernel:unit-files 与卸载通知（附录 D Q44）', () => {
+  it('只读开放已装载资源包的文件；代码单元的文件不经此暴露；卸载广播 kernel:on-unit-unloaded', async () => {
+    h = await startKernel()
+    const res = await makeUnit({ ...baseManifest, id: 'demo.res', kind: 'resourcepack', ir: '^1' }, { 'assets/demo/text/hello.txt': 'hi' })
+    expect(status(await h.control.load(builtin(res)))).toEqual(['loaded:resourcepack'])
+    const files = h.root.get('kernel:unit-files') as { read(id: string, path: string): Promise<Uint8Array> }
+    expect(new TextDecoder().decode(await files.read('demo.res', 'assets/demo/text/hello.txt'))).toBe('hi')
+    await expect(files.read('demo.res', 'pack.json')).rejects.toThrow()
+    const code = await signed({ id: 'demo.code', kind: 'plugin' }, `export function apply() {}`)
+    expect(status(await h.control.load(builtin(code)))).toEqual(['loaded:plugin'])
+    await expect(files.read('demo.code', 'code/index.js')).rejects.toThrow()
+    const unloaded: string[] = []
+    h.root.on('kernel:on-unit-unloaded', (info) => void unloaded.push(info.id))
+    await h.control.unload('demo.res')
+    expect(unloaded).toEqual(['demo.res'])
+    await expect(files.read('demo.res', 'assets/demo/text/hello.txt')).rejects.toThrow()
+  })
+})
+
 describe('可见范围与观测', () => {
   it('guard:report 不对单元可见（G5、P-09）；kernel:loader 没有装载接口（L11）', async () => {
     h = await startKernel()

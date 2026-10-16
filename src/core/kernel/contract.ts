@@ -9,11 +9,14 @@ export default defineContract({
     { name: 'kernel:loader', policy: 'closed' },
     { name: 'caps:*', policy: 'closed' },
     { name: 'guard:report', policy: 'closed' },
+    // 只读：已装载数据包与资源包的文件读取（附录 D Q44）
+    { name: 'kernel:unit-files', policy: 'closed' },
   ],
   mechanismSlots: [],
   notifySlots: [
     { name: 'kernel:on-unit-loaded' },
     { name: 'kernel:on-unit-rejected' },
+    { name: 'kernel:on-unit-unloaded' },
   ],
   implSlots: [
     // 三种包形态（目录树、ZIP、内嵌）为内置条目，第三方可按新形态名新增；实现名即形态名

@@ -30,4 +30,6 @@ export async function makeUnit(manifest: Record<string, unknown>, content: Recor
 
 export const baseManifest = {
   format: 1, id: 'demo.unit', version: '1.0.0', name: '演示单元', publisher: 'Tester',
+  // 代码单元必须声明可清理性（doc-v1.17.0）；数据单元带上也无妨
+  persistence: 'none',
 } as const

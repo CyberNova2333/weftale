@@ -112,6 +112,8 @@ function judgeUnit(input: UnitInput): Verdict {
     if (content.hasData || content.hasAssets) return reject('GUARD_CLASSIFICATION_MISMATCH')
     const computed = writeTargets.length > 0 ? 'mod' : 'plugin'
     if (computed !== m.kind) return reject('GUARD_CLASSIFICATION_MISMATCH')
+    // —— 可清理性声明（§20.9、TBD 7，doc-v1.17.0）：代码单元缺失即拒绝（fail-closed） ——
+    if (m.persistence === undefined) return reject('GUARD_PERSISTENCE_UNDECLARED')
   }
 
   // —— 契约兼容（§14.7 V1／V2）与 IR 版本（IR4、V4） ——

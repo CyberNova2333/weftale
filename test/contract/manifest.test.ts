@@ -26,6 +26,7 @@ describe('清单解析', () => {
       { ...base, kind: 'datapack', ir: '^1', files: { 'other/x': H } },          // 未知顶层目录
       { ...base, kind: 'plugin', files: {}, entry: 'code/a.js', budget: { bogus: 1 } },
       { ...base, kind: 'plugin', files: {}, entry: 'code/a.js', budget: {}, caps: [{ name: 'fs-read' }] },
+      { ...base, kind: 'plugin', files: {}, entry: 'code/a.js', budget: {}, persistence: 'sometimes' }, // persistence 取值不合法
     ]
     for (const v of bad) {
       const r = parseManifest(v)

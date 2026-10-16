@@ -33,6 +33,15 @@ export interface ImplSlotDecl {
   deprecated?: true
 }
 
+/** 接受数据包写入的 registry（TBD 5，doc-v1.17.0）：以同名服务对外只读（附录 D Q43）。 */
+export interface RegistryDecl {
+  name: string
+  /** 新建条目的缺省 policy；数据条目只取 closed／public（TBD 7）。 */
+  policy: 'closed' | 'public'
+  /** 条目校验所用 schema 的名字，由所属大插件提供校验函数。 */
+  schema?: string
+}
+
 export interface ContractDecl {
   id: string
   contract: string
@@ -40,6 +49,7 @@ export interface ContractDecl {
   mechanismSlots: readonly MechanismSlotDecl[]
   notifySlots: readonly NotifySlotDecl[]
   implSlots: readonly ImplSlotDecl[]
+  registries?: readonly RegistryDecl[]
 }
 
 export function defineContract<const T extends ContractDecl>(decl: T): T {
@@ -81,6 +91,11 @@ export function validateContractDecl(decl: ContractDecl): string[] {
     unique(s.name)
     if (!IMPL.test(s.name)) errors.push(`实现位须为 <域>:<名>@<主版本>：${s.name}`)
     if (s.onUnload === 'fallback' && !s.default) errors.push(`回落默认实现的实现位须声明 default：${s.name}`)
+  }
+  for (const r of decl.registries ?? []) {
+    unique(r.name)
+    if (!SERVICE.test(r.name) || NOTIFY.test(r.name)) errors.push(`registry 名须为 <域>:<名>：${r.name}`)
+    if (r.policy !== 'closed' && r.policy !== 'public') errors.push(`registry 条目的 policy 只取 closed 或 public：${r.name}`)
   }
   return errors
 }

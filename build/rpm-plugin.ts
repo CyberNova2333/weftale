@@ -16,7 +16,7 @@ import { findMarkers } from './scan-release.mjs'
 import { runnerImport, type Plugin, type ViteDevServer } from 'vite'
 import { validateContractDecl, type ContractDecl } from '../src/shared/contract-decl'
 import { canonicalize } from '../src/shared/jcs'
-import type { BuildChannel, Rpm, RpmBody } from '../src/shared/rpm'
+import { hashedRpmFields, type BuildChannel, type Rpm, type RpmBody, type RpmBuiltinPack } from '../src/shared/rpm'
 import { readSigningConfig } from './signing-list'
 
 export { MARKERS } from './scan-release.mjs'
@@ -49,7 +49,7 @@ export async function loadContracts(): Promise<ContractDecl[]> {
   return out
 }
 
-export function rpmBody(contracts: ContractDecl[], channel: BuildChannel, buildId: string, entryHashes: Record<string, string>): RpmBody {
+export function rpmBody(contracts: ContractDecl[], channel: BuildChannel, buildId: string, entryHashes: Record<string, string>, builtinPacks: RpmBuiltinPack[] = []): RpmBody {
   return {
     buildId,
     buildChannel: channel,
@@ -59,12 +59,13 @@ export function rpmBody(contracts: ContractDecl[], channel: BuildChannel, buildI
       ...c.implSlots.map((s) => ({ owner: c.id, id: s.name, policy: s.policy, kind: 'registry' as const })),
       ...c.mechanismSlots.map((s) => ({ owner: c.id, id: s.name, policy: s.policy, kind: 'mechanism' as const })),
     ]),
+    registries: contracts.flatMap((c) => (c.registries ?? []).map((r) => ({ owner: c.id, id: r.name, policy: r.policy }))),
+    builtinPacks,
   }
 }
 
 export function finishRpm(body: RpmBody): Rpm {
-  const { buildId, buildChannel, rootPlugins, services, slots } = body
-  return { ...body, manifestHash: sha256(canonicalize({ buildId, buildChannel, rootPlugins, services, slots })) as `sha256:${string}` }
+  return { ...body, manifestHash: sha256(canonicalize(hashedRpmFields(body))) as `sha256:${string}` }
 }
 
 function buildId(channel: BuildChannel): string {

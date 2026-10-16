@@ -6,6 +6,8 @@ declare module 'cordis' {
   interface Events {
     'kernel:on-unit-loaded'(info: UnitInfo): void
     'kernel:on-unit-rejected'(info: { id: string; code: RejectCode }): void
+    /** 载荷同 kernel:on-unit-loaded（附录 D Q44）。 */
+    'kernel:on-unit-unloaded'(info: UnitInfo): void
   }
 }
 

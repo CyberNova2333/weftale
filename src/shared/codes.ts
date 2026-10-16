@@ -28,6 +28,8 @@ export const REJECT_CODES = [
   'GUARD_INDETERMINATE',
   'LOADER_USER_DECLINED',
   'LOADER_POST_CHECK_FAILED',
+  'LOADER_REGISTRY_CYCLE',
+  'GUARD_PERSISTENCE_UNDECLARED',
 ] as const
 
 /** 判定为「待用户裁决」的码（G7）；挂起状态归属装载器（G8）。 */
@@ -40,6 +42,13 @@ export const PENDING_CODES = [
 
 export type RejectCode = (typeof REJECT_CODES)[number]
 export type PendingCode = (typeof PENDING_CODES)[number]
+
+/** 运行期码（TBD 11，doc-v1.17.0）：不属装载判定，不记入 guard:report。 */
+export const RUNTIME_CODES = ['SCRIPT_UNKNOWN_COMMAND'] as const
+export type RuntimeCode = (typeof RUNTIME_CODES)[number]
+export const RUNTIME_MESSAGES: Readonly<Record<RuntimeCode, string>> = {
+  SCRIPT_UNKNOWN_COMMAND: '剧本用到了没有任何单元提供的指令，已停止',
+}
 
 /** 给被拒单元看的通用说明：只说是哪一类问题，不含任何参照值（G6）。 */
 export const GENERIC_MESSAGES: Readonly<Record<RejectCode | PendingCode, string>> = {
@@ -68,6 +77,8 @@ export const GENERIC_MESSAGES: Readonly<Record<RejectCode | PendingCode, string>
   GUARD_INDETERMINATE: '判定条件不完整，按规定拒绝',
   LOADER_USER_DECLINED: '用户拒绝了该单元',
   LOADER_POST_CHECK_FAILED: '装载后核验发现实际行为与声明不符，已卸载',
+  LOADER_REGISTRY_CYCLE: '单元写入的条目与既有条目形成循环引用',
+  GUARD_PERSISTENCE_UNDECLARED: '代码单元未声明可清理性（persistence）',
   GUARD_PUBLISHER_UNLISTED: '发布者不在官方清单内，需要用户确认',
   GUARD_PUBLISHER_KEY_CONFLICT: '同名发布者出现了不同的密钥，需要用户裁决',
   GUARD_UNSIGNED_UNAPPROVED: '未签名单元需要用户批准',

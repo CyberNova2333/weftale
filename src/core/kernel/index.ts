@@ -65,6 +65,11 @@ export interface LoaderService {
   authorize(caller: CallerCtx, request: WriteRequest): void
 }
 
+/** kernel:unit-files 服务（closed，只读）：已装载数据包与资源包的文件读取，每次读取复核 sha256（附录 D Q44）。 */
+export interface UnitFilesService {
+  read(unitId: string, path: string): Promise<Uint8Array>
+}
+
 /** guard:report 服务：只读；只在 Kernel 自己的 isolate 域里 provide，不对四类可变单元可见（G5）。 */
 export interface GuardReportService {
   entries(): readonly ReportEntry[]
@@ -99,6 +104,8 @@ export async function apply(ctx: Context, config: KernelConfig): Promise<void> {
     authorize: (caller, request) => l.authorize(caller, request),
   }
   ctx.provide('kernel:loader', service)
+  const unitFiles: UnitFilesService = { read: (unitId, path) => l.readUnitFile(unitId, path) }
+  ctx.provide('kernel:unit-files', unitFiles)
   const report: GuardReportService = { entries: () => l.report() }
   ctx.isolate('guard:report').provide('guard:report', report)
 

@@ -18,7 +18,7 @@ import { judge, type Notice, type SigningListView, type TrustSnapshot, type Verd
 import type { PendingCode, RejectCode } from '../../shared/codes'
 import { inspect, type InspectedUnit, type InspectResult } from './inspect'
 import type { UnitManifest } from './manifest'
-import { PackError, type PackReaderEntry } from './packs/reader'
+import { PackError, type PackReader, type PackReaderEntry } from './packs/reader'
 import { SlotError, type CallerCtx, type ImplSlot, type MechanismSlot, type WriteAuthorizer, type WriteRequest } from '../../shared/slots'
 import { copySourceInfo } from '../../shared/source-info'
 
@@ -82,6 +82,9 @@ interface UnitRecord {
   scope?: Fiber
   unit?: Fiber
   disposeGuard?: () => Promise<void>
+  /** 数据包与资源包：已核验的读取器（每次读取复核 sha256），供 kernel:unit-files 只读访问（附录 D Q44）。 */
+  dataReader?: PackReader
+  dataFiles?: ReadonlySet<string>
 }
 
 const key = (r: WriteRequest) => (r.kind === 'register' ? `register:${r.slot}#${r.name}` : `hook:${r.slot}@${r.phase}`)
@@ -193,7 +196,15 @@ export class Loader implements WriteAuthorizer {
     this.#units.delete(id)
     for (const [f, r] of this.#byFiber) if (r === record) this.#byFiber.delete(f)
     if (record.disposeGuard) await record.disposeGuard()
+    this.config.ctx.emit('kernel:on-unit-unloaded', { ...record.info })
     this.#changed()
+  }
+
+  /** kernel:unit-files：只对已装载的数据包与资源包开放；代码单元的文件不经此暴露（附录 D Q44）。 */
+  async readUnitFile(unitId: string, path: string): Promise<Uint8Array> {
+    const record = this.#units.get(unitId)
+    if (!record?.dataReader || !record.dataFiles?.has(path)) throw new PackError('LOADER_MANIFEST_INVALID', `没有可读的文件：${unitId}/${path}`)
+    return (await record.dataReader.read(path)).slice()
   }
 
   // —— 内部 ——
@@ -296,7 +307,9 @@ export class Loader implements WriteAuthorizer {
       return { status: 'loaded', id: m.id, kind: m.kind, notices: verdict.notices }
     }
     if (m.kind === 'datapack' || m.kind === 'resourcepack') {
-      // 数据包写入 registry、资源包压入来源栈分别属于 Phase 1 的 Registry 与 Asset；Phase 0 只登记装载
+      // 资源包经 kernel:unit-files 供 Asset 读取；数据包写入 registry 见 Phase 1 的 registry 机制
+      record.dataReader = unit.reader
+      record.dataFiles = new Set(Object.keys(unit.fileTable).filter((p) => p !== 'pack.json' && p !== 'signature.json'))
       this.#units.set(m.id, record)
       return loaded()
     }

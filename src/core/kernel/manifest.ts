@@ -44,8 +44,13 @@ interface ManifestCommon {
   publisher: string
 }
 
+/** 可清理性声明（§20.9、TBD 7，doc-v1.17.0）：none 不写持久数据；closed 永不可清理；public 可清理。 */
+export type Persistence = 'none' | 'closed' | 'public'
+
 export interface UnitManifest extends ManifestCommon {
   kind: UnitKind
+  /** 代码单元必须声明，缺失由 guard 以 GUARD_PERSISTENCE_UNDECLARED 拒绝；数据单元不要求。 */
+  persistence?: Persistence
   /** 相对路径 → sha256；覆盖除 pack.json 与 signature.json 外全部文件。 */
   files: Record<string, TaggedHash>
   /** 数据包／资源包声明的剧本 IR 版本（IR4、V4）。 */
@@ -171,10 +176,13 @@ export function parseManifest(value: unknown): ManifestResult {
     writes = { hooks, intercepts: intercepts as string[], isolateProvides: isolateProvides as string[] }
   }
 
+  if (v.persistence !== undefined && !['none', 'closed', 'public'].includes(v.persistence as string)) return bad('persistence 只能取 none／closed／public')
+
   const manifest: UnitManifest = {
     ...common, kind, files,
     targets: targets as string[], caps, registers, writes,
   }
+  if (v.persistence !== undefined) manifest.persistence = v.persistence as Persistence
   if (isData) manifest.ir = v.ir as string
   else manifest.entry = v.entry as string
   if (budget) manifest.budget = budget
