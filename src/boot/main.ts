@@ -7,6 +7,7 @@ import { Context } from 'cordis'
 import { MANIFEST_HASH } from 'virtual:mr-build'
 import { computeManifestHash, isRpmShape, type BuildChannel, type Rpm } from '../shared/rpm'
 import { sha256 } from '../shared/hash'
+import { fromBase64 } from '../shared/bytes'
 import type { RejectCode } from '../shared/codes'
 import type { HostBackend, HostTier } from '../shared/host-types'
 import type { KernelConfig, KernelControl, RootModuleRef } from '../core/kernel/index'
@@ -129,6 +130,13 @@ export async function boot(): Promise<KernelControl> {
   }
   await root.plugin(kernel as never, config as never)
   if (!control) throw new BootRefused('GUARD_INDETERMINATE', 'Kernel 未交出控制面')
+  // 内置包（附录 D Q42）：根插件之后经同一装载器装载；与 RPM 登记不符即拒绝启动
+  for (const pack of rpm.builtinPacks) {
+    const raw = (await fetch(new URL(`builtin/${pack.id}.json`, document.baseURI), { cache: 'no-store' }).then((r) => r.json())) as { files?: Record<string, string> }
+    const files = Object.fromEntries(Object.entries(raw.files ?? {}).map(([p, b64]) => [p, fromBase64(b64)]))
+    const outcome = await control.loadBuiltin(pack.id, { form: 'builtin', source: { files } })
+    if (outcome.status !== 'loaded') throw new BootRefused(outcome.code, `内置包 ${pack.id} 未通过装载`)
+  }
   // 控制面只交给内置外壳（L11），不进 ctx
   shell.attach({ control, trust: frame, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker })
   setState('ready')

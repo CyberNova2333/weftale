@@ -6,7 +6,7 @@ import type { KernelConfig, KernelControl, RootModuleRef } from '../../src/core/
 import type { CapDescriptor, SigningListView } from '../../src/core/kernel/guard/judge'
 import type { HostBackend } from '../../src/shared/host-types'
 import type { DecisionRequest, TrustBinding } from '../../src/shared/trust-types'
-import type { Rpm, BuildChannel } from '../../src/shared/rpm'
+import type { Rpm, BuildChannel, RpmBuiltinPack } from '../../src/shared/rpm'
 import { sha256, type TaggedHash } from '../../src/shared/hash'
 import { toBase64, toBytes } from '../../src/shared/bytes'
 import { applyApproval, emptyStore, querySnapshot, type TrustStoreData } from '../../src/trust/logic'
@@ -19,7 +19,7 @@ const H = (c: string) => `sha256:${c.repeat(64).slice(0, 64)}` as TaggedHash
 export const SAMPLE_ENTRY_BYTES = toBytes('fixture:sample-root@2')
 const PLATFORM_ENTRY_BYTES = toBytes('fixture:platform@1')
 
-export async function fixtureRpm(channel: BuildChannel = 'release'): Promise<Rpm> {
+export async function fixtureRpm(channel: BuildChannel = 'release', builtinPacks: RpmBuiltinPack[] = []): Promise<Rpm> {
   return {
     buildId: '2026.10.15-test',
     buildChannel: channel,
@@ -42,7 +42,7 @@ export async function fixtureRpm(channel: BuildChannel = 'release'): Promise<Rpm
       { owner: 'platform', id: 'host:backend@1', policy: 'public', kind: 'registry' },
     ],
     registries: [{ owner: 'sample', id: 'sample:entries', policy: 'public' }],
-    builtinPacks: [],
+    builtinPacks,
     manifestHash: H('f'),
   }
 }
@@ -76,7 +76,7 @@ export type _Fiber = Fiber
 
 export const sampleRoot = (bytes = SAMPLE_ENTRY_BYTES): RootModuleRef => ({ id: 'sample', contract: 'sample@2', bytes: async () => bytes, load: async () => sample })
 
-export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode'] } = {}): Promise<Harness> {
+export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode']; builtinPacks?: RpmBuiltinPack[] } = {}): Promise<Harness> {
   const root = new Context()
   let store = options.store ?? emptyStore()
   let next: Answer = 'approved'
@@ -99,7 +99,7 @@ export async function startKernel(options: { channel?: BuildChannel; signingList
   root.on('kernel:on-unit-loaded', (p) => void events.push({ type: 'loaded', payload: p }))
   root.on('kernel:on-unit-rejected', (p) => void events.push({ type: 'rejected', payload: p }))
   const kf = root.plugin(kernel, {
-    rpm: await fixtureRpm(channel), channel, host, trust: options.trust ?? trust,
+    rpm: await fixtureRpm(channel, options.builtinPacks), channel, host, trust: options.trust ?? trust,
     signingList: () => (options.trust ?? trust).signingList(),
     roots: options.roots ?? [sampleRoot(), {
       id: 'platform', contract: 'platform@1', bytes: async () => PLATFORM_ENTRY_BYTES,

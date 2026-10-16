@@ -61,6 +61,8 @@ export interface UnitInput {
   isolated: boolean
   /** 数据包 data/ 解析出的写入；其他单元为空。 */
   dataWrites?: readonly DataWriteFact[]
+  /** 装载器已核对：本单元是 RPM 登记的内置包，且归档 hash 一致（附录 D Q42）。 */
+  builtinPack?: boolean
   runtime: RuntimeState
   signingList: SigningListView
   trust: TrustSnapshot
@@ -222,7 +224,9 @@ function judgeUnit(input: UnitInput): Verdict {
     if (!isData && input.channel === 'release') return reject('GUARD_UNSIGNED_IN_RELEASE')
     notices.push({ kind: 'unsigned-name-unverified' })
     const approved = input.trust.approval
-    if (!approved || approved.archiveHash !== input.archiveHash) {
+    // 内置包（附录 D Q42）：归档 hash 与 RPM 登记一致，信任锚同根插件，免 UA 批准；其余判定照常
+    const builtin = input.builtinPack === true && isData
+    if (!builtin && (!approved || approved.archiveHash !== input.archiveHash)) {
       pending.push('GUARD_UNSIGNED_UNAPPROVED')
       request.approval = { archiveHash: input.archiveHash, ...(approved ? { previousArchiveHash: approved.archiveHash } : {}) }
     }

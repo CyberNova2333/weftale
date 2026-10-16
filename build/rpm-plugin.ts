@@ -18,6 +18,7 @@ import { validateContractDecl, type ContractDecl } from '../src/shared/contract-
 import { canonicalize } from '../src/shared/jcs'
 import { hashedRpmFields, type BuildChannel, type Rpm, type RpmBody, type RpmBuiltinPack } from '../src/shared/rpm'
 import { readSigningConfig } from './signing-list'
+import { builtinPackJson, readBuiltinPacks, type BuiltinPack } from './builtin-packs'
 
 export { MARKERS } from './scan-release.mjs'
 export const DEV_MARKER = '__MR_DEV_ONLY_MOUNT__'
@@ -27,6 +28,8 @@ const RESOLVED_ID = '\0' + VIRTUAL_ID
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const CORE_DIR = resolve(ROOT, 'src/core')
+const BUILTIN_DIR = resolve(ROOT, 'builtin')
+const builtinEntries = (packs: BuiltinPack[]) => packs.map((p) => ({ id: p.id, archiveHash: p.archiveHash }))
 
 const sha256 = (data: string | Uint8Array) => 'sha256:' + createHash('sha256').update(data).digest('hex')
 
@@ -94,7 +97,7 @@ export function rpmPlugin(channel: BuildChannel): Plugin {
       if (!res.ok) throw new Error(`开发服务器取不到根插件入口：${c.id}`)
       hashes[c.id] = sha256(new Uint8Array(await res.arrayBuffer()))
     }
-    return finishRpm(rpmBody(contracts, 'debug', id, hashes))
+    return finishRpm(rpmBody(contracts, 'debug', id, hashes, builtinEntries(readBuiltinPacks(BUILTIN_DIR))))
   }
 
   return {
@@ -137,6 +140,14 @@ export function rpmPlugin(channel: BuildChannel): Plugin {
     },
     configureServer(s) {
       server = s
+      // 内置包：开发服务器按当前 builtin/ 目录即时生成（与产物同一形状）
+      s.middlewares.use('/builtin/', (req, res, next) => {
+        const id = decodeURIComponent((req.url ?? '').replace(/^\//, '').replace(/\.json$/, ''))
+        const pack = readBuiltinPacks(BUILTIN_DIR).find((p) => p.id === id)
+        if (!pack) return next()
+        res.setHeader('content-type', 'application/json')
+        res.end(builtinPackJson(pack))
+      })
       s.middlewares.use('/rpm.json', (_req, res) => {
         devRpm().then((rpm) => {
           res.setHeader('content-type', 'application/json')
@@ -147,8 +158,10 @@ export function rpmPlugin(channel: BuildChannel): Plugin {
         })
       })
       // 根插件源码变更 → 重新生成 RPM：让 boot 的常量模块失效，整页重载
+      s.watcher.add(BUILTIN_DIR)
       s.watcher.on('change', (file) => {
-        if (!file.replaceAll('\\', '/').includes('/src/core/')) return
+        const f = file.replaceAll('\\', '/')
+        if (!f.includes('/src/core/') && !f.includes('/builtin/')) return
         const mod = s.moduleGraph.getModuleById(RESOLVED_ID)
         if (mod) s.moduleGraph.invalidateModule(mod)
         s.ws.send({ type: 'full-reload' })
@@ -164,7 +177,9 @@ export function rpmPlugin(channel: BuildChannel): Plugin {
           if (chunk.code.includes(HASH_PLACEHOLDER)) this.error(`根插件 ${c.id} 的入口里出现了 boot 常量，会造成哈希循环`)
           hashes[c.id] = sha256(chunk.code)
         }
-        const rpm = finishRpm(rpmBody(contracts, channel, id, hashes))
+        const packs = readBuiltinPacks(BUILTIN_DIR)
+        const rpm = finishRpm(rpmBody(contracts, channel, id, hashes, builtinEntries(packs)))
+        for (const pack of packs) this.emitFile({ type: 'asset', fileName: `builtin/${pack.id}.json`, source: builtinPackJson(pack) })
         let filled = 0
         for (const file of Object.values(bundle)) {
           if (file.type === 'chunk' && file.code.includes(HASH_PLACEHOLDER)) {

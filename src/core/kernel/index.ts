@@ -19,6 +19,8 @@ export { contract }
 export interface KernelControl {
   updateSigningList(input: unknown): Promise<boolean>
   load(ref: PackSourceRef): Promise<LoadOutcome[]>
+  /** 内置包（附录 D Q42）：只由 boot 在根插件之后调用；与 RPM 登记不符即 GUARD_RPM_HASH_MISMATCH。 */
+  loadBuiltin(id: string, ref: PackSourceRef): Promise<LoadOutcome>
   unload(id: string): Promise<void>
   units(): UnitInfo[]
   pending(): string[]
@@ -127,6 +129,7 @@ export async function apply(ctx: Context, config: KernelConfig): Promise<void> {
   config.onControl({
     updateSigningList: (input) => config.trust.updateSigningList(input),
     load: (ref) => l.load(ref),
+    loadBuiltin: (id, ref) => l.loadBuiltin(id, ref),
     unload: (id) => l.unload(id),
     units: () => l.units(),
     pending: () => l.pending(),

@@ -194,6 +194,34 @@ export class Loader implements WriteAuthorizer {
     return [await this.#loadUnit(inspected.unit, host)]
   }
 
+  /**
+   * 内置包（附录 D Q42）：只由 boot 在根插件之后调用。必须是 RPM 登记的 id 与归档 hash，且只能是数据包或资源包；
+   * 不符即 GUARD_RPM_HASH_MISMATCH（boot 据此拒绝启动）。符合者免 UA 批准，其余判定照常。
+   */
+  async loadBuiltin(id: string, ref: PackSourceRef): Promise<LoadOutcome> {
+    const expected = this.config.rpm.builtinPacks.find((p) => p.id === id)
+    if (!expected) return this.#reject(id, 'GUARD_RPM_HASH_MISMATCH')
+    let host: HostBackend | undefined
+    try {
+      host = this.config.host()
+    } catch {
+      return this.#reject(id, 'GUARD_INDETERMINATE')
+    }
+    const entry = this.config.readers().get(ref.form)
+    if (!host || !entry) return this.#reject(id, 'GUARD_INDETERMINATE')
+    let inspected: InspectResult
+    try {
+      inspected = await inspect(await entry.open(ref.source))
+    } catch {
+      return this.#reject(id, 'GUARD_RPM_HASH_MISMATCH')
+    }
+    if (!inspected.ok || inspected.kind !== 'unit') return this.#reject(id, 'GUARD_RPM_HASH_MISMATCH')
+    const unit = inspected.unit
+    const isData = unit.manifest.kind === 'datapack' || unit.manifest.kind === 'resourcepack'
+    if (unit.manifest.id !== id || unit.archiveHash !== expected.archiveHash || !isData) return this.#reject(id, 'GUARD_RPM_HASH_MISMATCH')
+    return this.#loadUnit(unit, host, true)
+  }
+
   async unload(id: string): Promise<void> {
     const record = this.#units.get(id)
     if (!record) return
@@ -214,7 +242,7 @@ export class Loader implements WriteAuthorizer {
 
   // —— 内部 ——
 
-  async #loadUnit(unit: InspectedUnit, host: HostBackend): Promise<LoadOutcome> {
+  async #loadUnit(unit: InspectedUnit, host: HostBackend, builtin = false): Promise<LoadOutcome> {
     const m = unit.manifest
     // 同一稳定 ID 已装载或正在判定：版本求解失败（②）
     if (this.#units.has(m.id) || this.#pending.has(m.id)) return this.#reject(m.id, 'LOADER_VERSION_UNSATISFIED')
@@ -223,7 +251,7 @@ export class Loader implements WriteAuthorizer {
     try {
       let verdict: Verdict
       try {
-        verdict = await this.#judge(unit, host)
+        verdict = await this.#judge(unit, host, builtin)
       } catch {
         return this.#reject(m.id, 'GUARD_INDETERMINATE')
       }
@@ -252,7 +280,7 @@ export class Loader implements WriteAuthorizer {
         }
         if (answer !== 'approved') return this.#reject(m.id, 'LOADER_USER_DECLINED')
         try {
-          verdict = await this.#judge(unit, host)
+          verdict = await this.#judge(unit, host, builtin)
         } catch {
           return this.#reject(m.id, 'GUARD_INDETERMINATE')
         }
@@ -267,7 +295,7 @@ export class Loader implements WriteAuthorizer {
     }
   }
 
-  async #judge(unit: InspectedUnit, host: HostBackend): Promise<Verdict> {
+  async #judge(unit: InspectedUnit, host: HostBackend, builtin = false): Promise<Verdict> {
     const m = unit.manifest
     const name = checkPublisherName(m.publisher)
     // 信任快照：每次判定前经宿主绑定读取一次，只含与待判单元相关的记录（G3、TBD 16）
@@ -296,6 +324,7 @@ export class Loader implements WriteAuthorizer {
       content: unit.content, signature: unit.signature, archiveHash: unit.archiveHash,
       isolated: false,
       dataWrites: unit.dataWrites.map((w) => ({ registry: w.registry, id: w.entry.id, reservedNs: w.reservedNs })),
+      builtinPack: builtin,
       runtime: { hostCaps: host.capabilities(), takenImplNames, takenReplace, registryPolicies },
       signingList: await this.config.signingList(),
       trust,
