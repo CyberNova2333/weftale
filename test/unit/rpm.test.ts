@@ -19,6 +19,7 @@ describe('RPM 生成', () => {
     expect(rpm.registries).toEqual([
       { owner: 'scriptplay', id: 'script:graphs', policy: 'public' },
       { owner: 'scriptplay', id: 'script:chapters', policy: 'public' },
+      { owner: 'text', id: 'text:fonts', policy: 'public' },
       { owner: 'translate', id: 'translate:rules', policy: 'public' },
     ])
     // 同名的只读查询服务另作为服务登记，承载其 policy（§18 Translate）

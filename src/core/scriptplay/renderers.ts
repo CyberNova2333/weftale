@@ -3,7 +3,11 @@ import type { IrText } from '../../shared/ir'
 import type { ChoiceRenderer, DialogRenderer } from './vm'
 import type { AutoplayPolicy } from './autoplay'
 
-interface TextView { render(text: IrText, container: Element): Promise<void> }
+/** Text 的 text:view 形状（只经 Cordis 取得，L2、L3）；reveal 与 speed 见附录 D Q56／Q67。 */
+interface TextView {
+  render(text: IrText, container: Element, options?: { reveal?: { cps: number; signal?: AbortSignal } }): Promise<void>
+  speed?(): number
+}
 interface Language { subscribe(listener: () => void): () => void }
 interface Platform { surface(): unknown }
 /** Audio 的 audio:channel 形状（只经 Cordis 取得，L2、L3）；core:say 的 voice 由内置对话框经它播放（Q56）。 */
@@ -23,6 +27,14 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
     region: HTMLElement
     document: Document
     text(value: IrText, target: HTMLElement): void
+    /** 逐字显示的文字（Q67）：首次按 cps 逐字，换语言重画时直接显示全文。 */
+    reveal(value: IrText, target: HTMLElement, cps: number): void
+    /** 是否仍在逐字显示中。 */
+    revealing(): boolean
+    /** 立即显示全文。 */
+    skip(): void
+    /** 逐字显示完毕时执行。 */
+    onRevealed(listener: () => void): void
     listen(target: EventTarget, event: string, listener: (event: Event) => void): void
     available(): boolean
     finish(value: Value): void
@@ -44,8 +56,11 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
       const region = document.createElement('section')
       region.className = 'mr-play-view'
       const cleanup: Array<() => void> = []
-      const texts: Array<{ value: IrText; target: HTMLElement }> = []
+      const texts: Array<{ value: IrText; target: HTMLElement; cps?: number }> = []
       const readyListeners: Array<() => void> = []
+      const revealedListeners: Array<() => void> = []
+      let revealCtl: AbortController | undefined
+      let revealing = false
       let settled = false
       let ready = false
       let revision = 0
@@ -63,12 +78,27 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
       cancelCurrent = cancel
       signal?.addEventListener('abort', cancel, { once: true })
       cleanup.push(() => signal?.removeEventListener('abort', cancel))
+      cleanup.push(() => revealCtl?.abort())
       const paint = async () => {
         const current = ++revision
         ready = false
+        revealCtl?.abort()
         try {
-          await Promise.all(texts.map(({ value, target }) => text.render(value, target)))
+          await Promise.all(texts.filter((t) => t.cps === undefined).map(({ value, target }) => text.render(value, target)))
           if (settled || current !== revision) return
+          // 逐字显示不挡住「可推进」：先显示其余文字，正文另行逐字；换语言重画时直接显示全文（Q67）
+          for (const t of texts.filter((x) => x.cps !== undefined)) {
+            const ctl = new AbortController()
+            revealCtl = ctl
+            revealing = true
+            text.render(t.value, t.target, { reveal: { cps: current === 1 ? t.cps! : 0, signal: ctl.signal } }).then(() => {
+              if (revealCtl !== ctl || settled) return
+              revealing = false
+              for (const listener of revealedListeners) listener()
+            }, (error) => {
+              if (!settled && current === revision) finish(undefined, error)
+            })
+          }
           ready = true
           acceptAt = Date.now() + 150
           for (const listener of readyListeners) listener()
@@ -81,6 +111,10 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
         create({
           surface, region, document,
           text: (value, target) => { texts.push({ value, target }) },
+          reveal: (value, target, cps) => { texts.push({ value, target, cps }) },
+          revealing: () => revealing,
+          skip: () => revealCtl?.abort(),
+          onRevealed: (listener) => { revealedListeners.push(listener) },
           listen(target, event, listener) {
             target.addEventListener(event, listener)
             cleanup.push(() => target.removeEventListener(event, listener))
@@ -128,8 +162,12 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
             const state = policy?.get()
             if (!state || state.mode === 'off') return stopTimer()
             if (!view.ready()) return
-            if (state.mode === 'fast') return view.finish(undefined)
-            if (voiceDone && timer === undefined) {
+            if (state.mode === 'fast') {
+              view.skip()
+              return view.finish(undefined)
+            }
+            // 自动：等逐字显示完、语音结束后再计 delayMs（Q67）
+            if (voiceDone && !view.revealing() && timer === undefined) {
               timer = setTimeout(() => {
                 timer = undefined
                 if (policy?.get().mode === 'auto' && view.ready()) view.finish(undefined)
@@ -140,6 +178,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
             const unsubscribe = policy.subscribe(() => { stopTimer(); drive() })
             view.onClose(() => { unsubscribe(); stopTimer() })
             view.onReady(drive)
+            view.onRevealed(drive)
           }
           if (line.voice && !fastNow) {
             const audio = ctx.get('audio:channel') as AudioChannel | undefined
@@ -198,7 +237,8 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
           const body = document.createElement('div')
           body.className = 'mr-dialog-text'
           body.setAttribute('aria-live', 'polite')
-          view.text(line.text, body)
+          // 逐字显示（Q56、Q67）：快进中直接显示全文
+          view.reveal(line.text, body, fastNow ? 0 : (ctx.get('text:view') as TextView | undefined)?.speed?.() ?? 40)
           const advance = document.createElement('span')
           advance.className = 'mr-dialog-advance'
           advance.textContent = '▼ 点击 / 空格继续'
@@ -207,6 +247,8 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
           const progress = () => {
             if (!view.available() || Date.now() < restoreAt) return
             if (hidden) hide()
+            // 逐字过程中：第一下立即显示全文，第二下才推进（Q67）
+            else if (view.revealing()) view.skip()
             else view.finish(undefined)
           }
           view.listen(surface, 'click', (event) => {

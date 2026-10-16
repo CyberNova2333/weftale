@@ -55,6 +55,8 @@ describe('对话渲染器插件夹具', () => {
 
   it.skipIf(typeof document === 'undefined')('同一剧本换成可点击卡片界面；卸载回落内置界面，不改 VM 结果', async () => {
     const { vm, slot } = await setup()
+    // 本用例只测界面替换：逐字速度设为 0（立即显示），一下点击即推进（Q67）
+    ;(harness!.root.get('text:view') as { setSpeed(cps: number): void }).setSpeed(0)
     vm.start('demo:card', 7)
     const original = vm.play()
     await expect.poll(() => surface?.querySelector('.mr-dialog-text')?.textContent).toBe('<b>同一段原创台词</b>')
