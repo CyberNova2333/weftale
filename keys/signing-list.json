@@ -1,0 +1,12 @@
+{
+  "list": {
+    "format": 1,
+    "seq": 1,
+    "issuedAt": 1792109793,
+    "expiresAt": 185544379210593,
+    "publishers": [],
+    "revoked": []
+  },
+  "alg": "ed25519",
+  "signature": "9tdT0GNERtjK20BijGy/pg6fx0JSeheBB7+wVhAl3x70w8o1RnlhX+MglP4PffS4gsnctDIaxR7khIUquSlgDQ=="
+}
