@@ -18,3 +18,9 @@ declare module 'virtual:mr-build' {
   export const SIGNING_ROOT_KEY: string | undefined
   export const EMBEDDED_SIGNING_LIST: unknown
 }
+
+// 构建期编译的 acgcore wasm32 产物（见 build/acgcore-plugin.ts、附录 D Q52）：只在隔离环境中实例化。
+declare module 'virtual:acgcore-wasm' {
+  const base64: string
+  export default base64
+}

@@ -193,7 +193,8 @@ function judgeUnit(input: UnitInput): Verdict {
   const consentCaps: string[] = []
   for (const req of m.caps) {
     const cap = runtime.hostCaps.find((c) => c.name === req.name)
-    const usable = !!cap && cap.available && (cap.sensitivity !== 'T3' || input.isolated)
+    // T3 与「只发隔离单元」的能力只给隔离运行单元（TBD 10、附录 D Q52）
+    const usable = !!cap && cap.available && ((cap.sensitivity !== 'T3' && cap.isolatedOnly !== true) || input.isolated)
     if (!usable) {
       if (req.optional) {
         notices.push({ kind: 'cap-degraded', cap: req.name })

@@ -1,0 +1,30 @@
+// Translate 大插件契约（设计文稿 §10、§18 Translate，附录 D Q34／Q48／Q52，doc-v1.36.1）。
+// 四个服务均为 trusted（保护服务的改写，不限制普通调用）；translate:rules 同时是 registry，新条目缺省 public。
+import { defineContract } from '../../shared/contract-decl'
+
+export default defineContract({
+  id: 'translate',
+  contract: 'translate@1',
+  services: [
+    { name: 'translate:detect', policy: 'trusted' },
+    { name: 'translate:archive', policy: 'trusted' },
+    { name: 'translate:run', policy: 'trusted' },
+    { name: 'translate:rules', policy: 'trusted' },
+  ],
+  mechanismSlots: [
+    { name: 'translate:resolve-rule', policy: 'trusted' },
+    { name: 'translate:resolve-pipeline', policy: 'trusted' },
+  ],
+  notifySlots: [
+    { name: 'translate:on-progress' },
+    { name: 'translate:on-failed' },
+  ],
+  implSlots: [
+    // 强制隔离运行：登记只能由装载器以代理条目的形式完成（Q48／Q52）
+    { name: 'translate:codec@1', policy: 'public', cardinality: 'multi', onUnload: 'vacant' },
+    { name: 'translate:emitter@1', policy: 'trusted', cardinality: 'single', onUnload: 'fallback', default: 'directory' },
+  ],
+  registries: [
+    { name: 'translate:rules', policy: 'public', schema: 'rule-1' },
+  ],
+})

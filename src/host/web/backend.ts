@@ -1,16 +1,17 @@
 // 网页宿主后端（设计文稿 §22：网页版是基线；R4：宿主差异只在 src/host/）。
-// Phase 0 不提供真实能力：caps:* 的接口形状待其消费方（Phase 1 翻译层）出现时再定，不预先猜测。
+// 能力只为隔离翻译器声明（附录 D Q52），不向任何单元交出能力对象：隔离单元的能力只作授权记录，由框架代为读取。
 import type { HostBackend } from '../../shared/host-types'
 import { createOpfsPack } from './pack-writer'
+import { HOST_CAPABILITIES } from '../shared/capabilities'
 
 export function createWebHost(): HostBackend {
   return {
     name: 'builtin',
     tier: 'web',
-    capabilities: () => [],
+    capabilities: () => HOST_CAPABILITIES,
     createPack: () => createOpfsPack(),
     createCap(name) {
-      throw new Error(`网页宿主不提供能力：${name}`)
+      throw new Error(`网页宿主不向单元交出能力对象：${name}`)
     },
     async importModule(code) {
       // §8.9 代价 2：包内 ESM 经 blob: 动态 import()

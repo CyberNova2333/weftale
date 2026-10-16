@@ -1,3 +1,5 @@
+// 隔离运行环境（设计文稿 §10.4 ①、附录 D Q48）：不允许同源访问的沙箱 iframe 启动专用 Worker，主页面只经消息通道收发数据，
+// 按墙钟、输入、输出三项预算强制中止并销毁隔离环境。翻译器（Kernel 代理条目）与归档解压（Translate，Q52）共用。
 export interface IsolationBudget {
   milliseconds: number
   inputBytes: number
@@ -10,8 +12,18 @@ export const TRANSLATE_BUDGET: Readonly<IsolationBudget> = Object.freeze({
   outputBytes: 1024 * 1024 * 1024,
 })
 
+export type BudgetMetric = keyof IsolationBudget
+
+/**
+ * reason：budget 超预算（exceeded 给出超限的一项与实际／将达到的用量）；unavailable 宿主不支持；
+ * worker 翻译器执行失败或违反协议；invalid 翻译器导出的 formats 与清单声明不一致（附录 D Q52）。
+ */
 export class IsolationError extends Error {
-  constructor(readonly reason: 'budget' | 'unavailable' | 'worker', message: string) {
+  constructor(
+    readonly reason: 'budget' | 'unavailable' | 'worker' | 'invalid',
+    message: string,
+    readonly exceeded?: { metric: BudgetMetric; used: number },
+  ) {
     super(message)
     this.name = 'IsolationError'
   }
@@ -24,7 +36,7 @@ export function runIsolatedBytes(options: {
   signal?: AbortSignal
 }): Promise<Uint8Array<ArrayBuffer>> {
   if (options.signal?.aborted) return Promise.reject(new DOMException('翻译已取消', 'AbortError'))
-  if (options.bytes.byteLength > (options.budget ?? TRANSLATE_BUDGET).inputBytes) return Promise.reject(new IsolationError('budget', '翻译输入超过预算'))
+  if (options.bytes.byteLength > (options.budget ?? TRANSLATE_BUDGET).inputBytes) return Promise.reject(new IsolationError('budget', '翻译输入超过预算', { metric: 'inputBytes', used: options.bytes.byteLength }))
   const input = options.bytes.slice()
   return runIsolatedProtocol({
     ...options, payload: input, transfer: [input.buffer],
@@ -32,11 +44,11 @@ export function runIsolatedBytes(options: {
       if (!(value instanceof Uint8Array) || !(value.buffer instanceof ArrayBuffer)) {
         throw new IsolationError('worker', '隔离翻译执行失败或返回了非字节结果')
       }
-      if (value.byteLength > channel.budget.outputBytes) throw new IsolationError('budget', '翻译输出超过预算')
+      if (value.byteLength > channel.budget.outputBytes) throw new IsolationError('budget', '翻译输出超过预算', { metric: 'outputBytes', used: value.byteLength })
       channel.finish(value.slice())
     },
     check(budget) {
-      if (input.byteLength > budget.inputBytes) throw new IsolationError('budget', '翻译输入超过预算')
+      if (input.byteLength > budget.inputBytes) throw new IsolationError('budget', '翻译输入超过预算', { metric: 'inputBytes', used: input.byteLength })
     },
   })
 }
@@ -73,7 +85,9 @@ export function runIsolatedProtocol<Result>(options: {
     frame.setAttribute('sandbox', 'allow-scripts')
     frame.setAttribute('referrerpolicy', 'no-referrer')
     const channel = new MessageChannel()
-    const deadline = performance.now() + budget.milliseconds
+    const startedAt = performance.now()
+    const deadline = startedAt + budget.milliseconds
+    const overTime = () => new IsolationError('budget', '翻译时间超过预算', { metric: 'milliseconds', used: Math.round(performance.now() - startedAt) })
     let settled = false
     let started = false
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -102,7 +116,7 @@ export function runIsolatedProtocol<Result>(options: {
     }
     const timeout = () => {
       const remaining = deadline - performance.now()
-      if (remaining <= 0) finish(new IsolationError('budget', '翻译时间超过预算'))
+      if (remaining <= 0) finish(overTime())
       else timer = setTimeout(timeout, Math.min(remaining, 2_147_483_647))
     }
     const abort = () => finish(new DOMException('翻译已取消', 'AbortError'))
@@ -121,7 +135,7 @@ export function runIsolatedProtocol<Result>(options: {
         if (event.data?.type === 'closed') complete?.()
         return
       }
-      if (performance.now() >= deadline) return finish(new IsolationError('budget', '翻译时间超过预算'))
+      if (performance.now() >= deadline) return finish(overTime())
       const packet = event.data
       if (packet?.type === 'failed' && typeof packet.message === 'string') {
         return finish(new IsolationError('worker', `隔离翻译执行失败：${packet.message.slice(0, 256)}`))
@@ -132,13 +146,13 @@ export function runIsolatedProtocol<Result>(options: {
           budget,
           ensureActive() {
             if (settled) throw new DOMException('隔离翻译已结束', 'AbortError')
-            if (performance.now() >= deadline) throw new IsolationError('budget', '翻译时间超过预算')
+            if (performance.now() >= deadline) throw overTime()
           },
           send(value, transfer = []) {
             if (!settled) channel.port1.postMessage({ type: 'data', value }, transfer)
           },
           finish: value => performance.now() >= deadline
-            ? finish(new IsolationError('budget', '翻译时间超过预算')) : finish(undefined, value),
+            ? finish(overTime()) : finish(undefined, value),
         })
         if (handling) void handling.catch(error => finish(error))
       } catch (error) {

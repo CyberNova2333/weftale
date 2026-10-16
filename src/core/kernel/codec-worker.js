@@ -32,6 +32,14 @@
         || new Set(codec.formats).size !== codec.formats.length || typeof codec.decode !== 'function') {
         throw new Error('翻译器没有导出有效的 formats 与 decode')
       }
+      // 清单声明的 formats 须与导出一致（附录 D Q52）；不一致不读任何输入
+      if (Array.isArray(packet.formats)) {
+        const declared = new Set(packet.formats)
+        if (declared.size !== codec.formats.length || codec.formats.some(format => !declared.has(format))) {
+          send({ kind: 'mismatch' })
+          return
+        }
+      }
       if (!codec.formats.includes(packet.options.format)) throw new Error('翻译器不支持请求的格式')
       const bytes = await read(packet.options.path)
       const value = await codec.decode(bytes, { ...packet.options, read })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { runIsolatedBytes, TRANSLATE_BUDGET } from '../../src/core/kernel/isolated-realm'
+import { runIsolatedBytes, TRANSLATE_BUDGET } from '../../src/shared/isolated-realm'
 
 const bytes = () => new Uint8Array([3, 5, 8])
 const echo = 'self.onmessage = event => self.postMessage(event.data, [event.data.buffer])'

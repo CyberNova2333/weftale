@@ -8,6 +8,8 @@ export interface CapDescriptor {
   name: string
   sensitivity: Sensitivity
   available: boolean
+  /** 只发给隔离运行单元（附录 D Q52：Phase 1 的 caps:fs-read 只由框架代隔离 codec 读取本次输入）。 */
+  isolatedOnly?: true
 }
 
 export interface SignatureFacts {

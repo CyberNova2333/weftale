@@ -17,7 +17,8 @@ import type { TaggedHash } from '../../shared/hash'
 import { judge, type Notice, type SigningListView, type TrustSnapshot, type Verdict } from './guard/judge'
 import type { PendingCode, RejectCode } from '../../shared/codes'
 import { inspect, type InspectedUnit, type InspectResult } from './inspect'
-import type { UnitManifest } from './manifest'
+import { CODEC_SLOT, type UnitManifest } from './manifest'
+import { createCodecProxy } from './codec-proxy'
 import { PackError, type PackReader, type PackReaderEntry } from './packs/reader'
 import { SlotError, type CallerCtx, type ImplSlot, type MechanismSlot, type WriteAuthorizer, type WriteRequest } from '../../shared/slots'
 import { copySourceInfo } from '../../shared/source-info'
@@ -343,7 +344,8 @@ export class Loader implements WriteAuthorizer {
     return judge({
       target: 'unit', rpm: this.config.rpm, channel: this.config.channel, manifest: m,
       content: unit.content, signature: unit.signature, archiveHash: unit.archiveHash,
-      isolated: false,
+      // 落点为 translate:codec@1 的单元判为隔离运行；其余约束（只登记该位、无写边）由 judge 检查（Q48／Q52）
+      isolated: m.registers.some((r) => r.slot === CODEC_SLOT),
       dataWrites: unit.dataWrites.map((w) => ({ registry: w.registry, id: w.entry.id, reservedNs: w.reservedNs })),
       builtinPack: builtin,
       runtime: { hostCaps: host.capabilities(), takenImplNames, takenReplace, registryPolicies, takenFlagNamespaces: this.#takenFlagNamespaces(m.id) },
@@ -396,22 +398,42 @@ export class Loader implements WriteAuthorizer {
       return loaded()
     }
 
-    // ⑥ 代码单元：执行包内 ESM（只此一处，不对外暴露）
-    let mod: Record<string, unknown>
-    try {
-      mod = await host.importModule(await unit.reader.read(m.entry!), m.id)
-    } catch (error) {
-      return this.#reject(m.id, error instanceof PackError ? error.code : 'LOADER_MANIFEST_INVALID')
+    // ⑥ 代码单元：执行包内 ESM（只此一处，不对外暴露）。
+    // 隔离 codec 单元例外（Q48／Q52）：入口字节只作 Worker 源码，主 realm 不执行；装载器以该单元身份登记代理条目，
+    // 也不在其作用域里提供任何能力对象——已获准的能力只随代理条目记录，由 Translate 据此代为读取。
+    const isolatedCodec = m.registers.some((r) => r.slot === CODEC_SLOT)
+    let apply: unknown
+    let reads: string[] = []
+    if (isolatedCodec) {
+      let source: string
+      try {
+        source = new TextDecoder('utf-8', { fatal: true }).decode(await unit.reader.read(m.entry!))
+      } catch (error) {
+        return this.#reject(m.id, error instanceof PackError ? error.code : 'LOADER_MANIFEST_INVALID')
+      }
+      const unitInfo = { id: m.id, version: m.version }
+      apply = (ctx: Context) => {
+        const slot = (ctx as unknown as Record<string, ImplSlot<unknown>>)[CODEC_SLOT]!
+        for (const r of m.registers) slot.register(r.name, createCodecProxy({ unit: unitInfo, formats: r.formats!, caps: verdict.grantedCaps, source }))
+      }
+    } else {
+      let mod: Record<string, unknown>
+      try {
+        mod = await host.importModule(await unit.reader.read(m.entry!), m.id)
+      } catch (error) {
+        return this.#reject(m.id, error instanceof PackError ? error.code : 'LOADER_MANIFEST_INVALID')
+      }
+      apply = mod.apply
+      reads = Array.isArray(mod.inject) ? mod.inject.filter((x): x is string => typeof x === 'string') : []
     }
-    const apply = mod.apply
     if (typeof apply !== 'function') return this.#reject(m.id, 'LOADER_MANIFEST_INVALID')
-    const reads = Array.isArray(mod.inject) ? mod.inject.filter((x): x is string => typeof x === 'string') : []
-    const inject = [...new Set([...reads, ...m.registers.map((r) => r.slot), ...m.writes.hooks.map((h) => h.slot), ...verdict.grantedCaps])]
+    const providedCaps = isolatedCodec ? [] : verdict.grantedCaps
+    const inject = [...new Set([...reads, ...m.registers.map((r) => r.slot), ...m.writes.hooks.map((h) => h.slot), ...providedCaps])]
 
     // ⑤ 作用域：每个已批准的能力只在本单元的 isolate 域里 provide；未批准的在此域里不存在
     const root = this.config.ctx.root
     let scopeCtx = root
-    for (const cap of verdict.grantedCaps) scopeCtx = scopeCtx.isolate(cap)
+    for (const cap of providedCaps) scopeCtx = scopeCtx.isolate(cap)
     const self = this
     let unitFiber: Fiber | undefined
     this.#units.set(m.id, record)
@@ -420,7 +442,7 @@ export class Loader implements WriteAuthorizer {
       apply(sctx: Context) {
         // 先登记作用域 fiber：单元的 apply 可能在 plugin() 返回前就执行，授权要能从调用方往上找到本单元
         self.#byFiber.set(sctx.fiber, record)
-        for (const cap of verdict.grantedCaps) sctx.provide(cap, host.createCap(cap, { id: m.id }))
+        for (const cap of providedCaps) sctx.provide(cap, host.createCap(cap, { id: m.id }))
         unitFiber = sctx.plugin({ name: m.id, inject, apply: apply as (ctx: Context, config: unknown) => unknown })
         record.unit = unitFiber
       },

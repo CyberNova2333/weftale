@@ -1,4 +1,4 @@
-import { IsolationError } from './isolated-realm'
+import { IsolationError } from '../../shared/isolated-realm'
 import { parseManifest } from './manifest'
 import { parseDataFile } from './data-entries'
 import { canonicalize, type JsonValue } from '../../shared/jcs'
@@ -7,9 +7,8 @@ import { isSafeRelativePath, isSecureUiPath } from '../../shared/paths'
 
 type DraftFile = { path: string; bytes: Uint8Array<ArrayBuffer> } | { path: string; copyFrom: string }
 interface DraftPack { manifest: Record<string, JsonValue>; files: DraftFile[] }
-export interface CodecOutput {
-  packs: Array<{ manifest: Record<string, JsonValue>; files: Array<{ path: string; bytes: Uint8Array<ArrayBuffer> }> }>
-}
+export type { CodecOutput } from '../../shared/codec-types'
+import type { CodecOutput } from '../../shared/codec-types'
 
 function invalid(message: string): never { throw new IsolationError('worker', message) }
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -58,7 +57,7 @@ export async function prepareCodecOutput(
   ensureActive()
   let used = 0
   const count = (size: number) => {
-    if (size > outputLimit - used) throw new IsolationError('budget', '翻译累计输出超过预算')
+    if (size > outputLimit - used) throw new IsolationError('budget', '翻译累计输出超过预算', { metric: 'outputBytes', used: used + size })
     used += size
   }
   const drafts = validateDraft(value, directory, count)

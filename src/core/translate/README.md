@@ -1,0 +1,37 @@
+# Translate（翻译与适配）
+
+依据设计文稿 §10、§18 Translate 与附录 D Q33／Q34／Q48／Q52。契约见 [contract.ts](contract.ts)，契约版本 `translate@1`。
+框架自身不识别任何游戏格式：格式名、识别特征与映射全部来自 `translate:rules` 条目与 codec 单元；仓库内只有自造夹具（Q33）。
+
+## 对外接口
+
+| 名字 | 类型 | policy | 说明 |
+| --- | --- | --- | --- |
+| `translate:detect(input)` | 服务 | `trusted` | `input = { source: 目录来源, label? }` → `[{ rule, format, confidence }]`，置信度 = `detect.paths` 命中数 ÷ 总数，零命中不列出 |
+| `translate:run(job)` | 服务 | `trusted` | `job = { input, rule, codec?, budget?, signal? }` → `{ job, packs: [{ id, kind, source }] }`；产物写出后不自动装载 |
+| `translate:archive(input, options?)` | 服务 | `trusted` | 把 ZIP 展开为目录来源；返回 `{ source, close(), ended }` |
+| `translate:rules` | 服务 + registry | 服务 `trusted`，条目缺省 `public` | 规则条目 `rule-1`：`{ format, entry, detect: { paths }, rule }`，`rule` 只接受 JSON |
+| `translate:resolve-rule` | 机制插槽 | `trusted` | 输入 `{ rule, format, files }`，输出交给 codec 的规则 JSON；默认原样 |
+| `translate:resolve-pipeline` | 机制插槽 | `trusted` | 输入 `{ format, candidates }`，输出所用 codec 实现名；默认取作业指定者，否则按装载顺序第一个 |
+| `translate:on-progress` | 通知 | — | `{ job, stage, done, total }`，`stage` 取 `detect`／`decode`／`copy`／`emit` |
+| `translate:on-failed` | 通知 | — | `{ job, reason, code?, message, usage, budget }`；超预算时 `code` 为 `TRANSLATE_BUDGET_EXCEEDED` |
+| `translate:codec@1` | 实现位（multi） | `public` | 强制隔离运行：只能由装载器以代理条目登记（Kernel 的 `codec-proxy.ts`） |
+| `translate:emitter@1` | 实现位（single） | `trusted` | 默认 `directory`：经 `host:backend@1` 的 `createPack()` 写标准目录树 |
+
+## 作业
+
+1. 识别核验：规则存在、入口在输入内。
+2. 选翻译器：只在清单声明支持该格式的候选中选；翻译器须已获准 `caps:raw-bytes`（T3）与 `caps:fs-read`（T2）。
+3. 隔离运行：主 realm 代该单元读取本次输入；墙钟、输入、输出预算默认 30 分钟／1 GiB／1 GiB，可调高到 240 分钟／8 GiB／8 GiB。
+4. 逐包写出：单包提交，不含跨包事务；写出不授予信任，由用户逐个选择装载后走普通准入。
+
+## 归档解压
+
+ZIP 由仓库内与游戏无关的 Rust crate [acgcore](../../../acgcore/src/lib.rs) 解析，只支持存储与 deflate，ZIP64、分卷与加密条目明确报不支持；
+构建插件离线编译到 wasm32（需已安装 `wasm32-unknown-unknown` 目标），该 WASM 只在隔离环境的专用 Worker 中实例化，主页面 CSP 不放行 `wasm-unsafe-eval`。
+主页面只按偏移读取归档字节并转交；会话超出墙钟预算或被取消即销毁隔离环境。解出字节计入作业输入预算，单条目解压比上限 100 倍。
+
+## 现状
+
+- 服务、规则、装载代理、隔离运行、写出与归档解压已实现；契约用例在 Node 与系统 Edge 中通过（隔离运行与解压只在浏览器中跑）。
+- 翻译作业界面（设计稿 phase1/04）尚未接入外壳。

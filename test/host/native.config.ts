@@ -7,6 +7,7 @@ import type { BrowserProviderOption } from 'vitest/node'
 import { playwright } from '@vitest/browser-playwright'
 import { unicodeData } from '../../build/unicode-plugin'
 import { isolationPlugin } from '../../build/isolation-plugin'
+import { acgcoreWasm } from '../../build/acgcore-plugin'
 
 const output = resolve('src-tauri/target/native-contract')
 mkdirSync(output, { recursive: true })
@@ -35,7 +36,7 @@ const provider: BrowserProviderOption = {
 }
 
 export default defineConfig({
-  plugins: [unicodeData(), isolationPlugin(), {
+  plugins: [unicodeData(), isolationPlugin(), acgcoreWasm(), {
     name: 'native-contract-report',
     configureServer(server) {
       server.middlewares.use('/__native-summary', (_request, response) => {

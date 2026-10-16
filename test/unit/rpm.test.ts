@@ -4,9 +4,9 @@ import { finishRpm, loadContracts, rpmBody } from '../../build/rpm-plugin'
 import { computeManifestHash, isRpmShape } from '../../src/shared/rpm'
 
 describe('RPM 生成', () => {
-  it('扫描到的契约都通过 §21 校验，且含 Asset、Kernel、Platform、ScriptPlay 与 Text', async () => {
+  it('扫描到的契约都通过 §21 校验，且含 Asset、Kernel、Platform、Save、ScriptPlay、Text 与 Translate', async () => {
     const contracts = await loadContracts()
-    expect(contracts.map((c) => c.id)).toEqual(['asset', 'kernel', 'platform', 'save', 'scriptplay', 'text'])
+    expect(contracts.map((c) => c.id)).toEqual(['asset', 'kernel', 'platform', 'save', 'scriptplay', 'text', 'translate'])
   })
   it('RPM 列出各大插件登记的 registry（TBD 5）', async () => {
     const contracts = await loadContracts()
@@ -15,7 +15,10 @@ describe('RPM 生成', () => {
     expect(rpm.registries).toEqual([
       { owner: 'scriptplay', id: 'script:graphs', policy: 'public' },
       { owner: 'scriptplay', id: 'script:chapters', policy: 'public' },
+      { owner: 'translate', id: 'translate:rules', policy: 'public' },
     ])
+    // 同名的只读查询服务另作为服务登记，承载其 policy（§18 Translate）
+    expect(rpm.services.find((s) => s.id === 'translate:rules')).toEqual({ owner: 'translate', id: 'translate:rules', policy: 'trusted' })
   })
   it('构建期与运行期的 manifestHash 一致，形状合格', async () => {
     const contracts = await loadContracts()

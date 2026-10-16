@@ -1,0 +1,20 @@
+[package]
+name = "acgcore"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "与游戏无关的二进制解析（设计文稿 §19.8 S1、§10.4 ③、附录 D Q52）：Phase 1 只有 ZIP 的存储与 deflate"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# 纯 Rust 的 raw deflate 解压；版本取锁文件已有，不假设文件系统、线程或异步运行时（S1）。
+miniz_oxide = { version = "=0.8.9", default-features = false, features = ["with-alloc"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

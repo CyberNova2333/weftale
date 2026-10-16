@@ -8,6 +8,7 @@ data/
 
 # 构建产物
 dist/
+acgcore/target/
 
 # 测试产物
 .vitest/

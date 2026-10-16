@@ -1,17 +1,18 @@
 // Tauri 宿主后端（设计文稿 §22：Tauri 只补差异；TBD 10 维度二）。
-// Phase 0 不提供真实能力（与网页宿主相同，caps:* 的接口形状待消费方出现时再定）。
+// 能力声明与网页宿主相同（附录 D Q52），同样不向任何单元交出能力对象。
 import type { HostBackend, HostTier } from '../../shared/host-types'
 import { invoke } from './ipc'
 import { createTauriPack } from './pack-writer'
+import { HOST_CAPABILITIES } from '../shared/capabilities'
 
 export function createTauriHost(tier: HostTier): HostBackend {
   return {
     name: 'builtin',
     tier,
-    capabilities: () => [],
+    capabilities: () => HOST_CAPABILITIES,
     createPack: createTauriPack,
     createCap(name) {
-      throw new Error(`Tauri 宿主不提供能力：${name}`)
+      throw new Error(`Tauri 宿主不向单元交出能力对象：${name}`)
     },
     async importModule(code) {
       // §8.9 代价 2：包内 ESM 交宿主暂存后从 mrmod 自定义协议源 import()

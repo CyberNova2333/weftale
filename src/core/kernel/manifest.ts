@@ -23,6 +23,8 @@ export interface Budget {
 export interface Registration {
   slot: string
   name: string
+  /** 落点为 translate:codec@1 时必填：非空、去重的格式名（附录 D Q52），运行时与 Worker 导出核对。 */
+  formats?: readonly string[]
 }
 
 export interface HookDecl {
@@ -81,6 +83,8 @@ export const CONTENT_ROOTS = ['data/', 'assets/', 'code/'] as const
 const STABLE_ID = /^[a-z0-9][a-z0-9.-]{2,127}$/
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
 const IMPL_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/
+/** 必须隔离运行、且登记项须声明 formats 的实现位（附录 D Q48／Q52）。 */
+export const CODEC_SLOT = 'translate:codec@1'
 const CAP_NAME = /^caps:[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
 const KINDS: readonly string[] = ['datapack', 'resourcepack', 'plugin', 'mod', 'bundle']
 
@@ -157,6 +161,15 @@ export function parseManifest(value: unknown): ManifestResult {
     if (!isObject(r)) return bad('registers 的每一项须为对象')
     const rr = r as Record<string, unknown>
     if (typeof rr.slot !== 'string' || typeof rr.name !== 'string' || !IMPL_NAME.test(rr.name)) return bad('registers 项不合法')
+    if (rr.slot === CODEC_SLOT) {
+      const formats = rr.formats
+      if (!Array.isArray(formats) || formats.length === 0 || formats.some((x) => typeof x !== 'string' || !x.trim()) || new Set(formats).size !== formats.length) {
+        return bad('translate:codec@1 的登记项须声明非空、去重的 formats')
+      }
+      registers.push({ slot: rr.slot, name: rr.name, formats: Object.freeze([...formats] as string[]) })
+      continue
+    }
+    if (rr.formats !== undefined) return bad('只有 translate:codec@1 的登记项可以声明 formats')
     registers.push({ slot: rr.slot, name: rr.name })
   }
 

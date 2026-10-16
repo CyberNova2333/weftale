@@ -93,7 +93,8 @@ export function validateContractDecl(decl: ContractDecl): string[] {
     if (s.onUnload === 'fallback' && !s.default) errors.push(`回落默认实现的实现位须声明 default：${s.name}`)
   }
   for (const r of decl.registries ?? []) {
-    unique(r.name)
+    // registry 可与同名服务并列：服务一项承载其只读查询服务的 policy（§18 Translate：translate:rules 的查询服务为 trusted）
+    if (!decl.services.some((s) => s.name === r.name)) unique(r.name)
     if (!SERVICE.test(r.name) || NOTIFY.test(r.name)) errors.push(`registry 名须为 <域>:<名>：${r.name}`)
     if (r.policy !== 'closed' && r.policy !== 'public') errors.push(`registry 条目的 policy 只取 closed 或 public：${r.name}`)
   }

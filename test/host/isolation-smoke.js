@@ -15,7 +15,7 @@ async (page) => {
     await app.goto('http://localhost:5173/')
     await app.waitForFunction(() => document.documentElement.dataset.mrBoot === 'ready')
     const result = await app.evaluate(async () => {
-      const { runIsolatedBytes } = await import('/src/core/kernel/isolated-realm.ts')
+      const { runIsolatedBytes } = await import('/src/shared/isolated-realm.ts')
       const bytes = await runIsolatedBytes({
         bytes: new Uint8Array(), budget: { milliseconds: 5000, inputBytes: 1024, outputBytes: 4096 },
         source: `self.onmessage = async () => {
@@ -42,7 +42,7 @@ async (page) => {
     const closed = []
     app.on('worker', worker => worker.on('close', () => closed.push(worker.url())))
     const ended = await app.evaluate(async () => {
-      const { runIsolatedBytes } = await import('/src/core/kernel/isolated-realm.ts')
+      const { runIsolatedBytes } = await import('/src/shared/isolated-realm.ts')
       try {
         await runIsolatedBytes({ bytes: new Uint8Array(), budget: { milliseconds: 700, inputBytes: 1024, outputBytes: 1024 }, source: `
           const child = new Worker(URL.createObjectURL(new Blob(['while (true) {}'], { type: 'text/javascript' })))

@@ -44,10 +44,11 @@ export type RejectCode = (typeof REJECT_CODES)[number]
 export type PendingCode = (typeof PENDING_CODES)[number]
 
 /** 运行期码（TBD 11，doc-v1.17.0）：不属装载判定，不记入 guard:report。 */
-export const RUNTIME_CODES = ['SCRIPT_UNKNOWN_COMMAND'] as const
+export const RUNTIME_CODES = ['SCRIPT_UNKNOWN_COMMAND', 'TRANSLATE_BUDGET_EXCEEDED'] as const
 export type RuntimeCode = (typeof RUNTIME_CODES)[number]
 export const RUNTIME_MESSAGES: Readonly<Record<RuntimeCode, string>> = {
   SCRIPT_UNKNOWN_COMMAND: '剧本用到了没有任何单元提供的指令，已停止',
+  TRANSLATE_BUDGET_EXCEEDED: '翻译作业超出本次预算，已中止并清理暂存，可调高预算重试',
 }
 
 /** 给被拒单元看的通用说明：只说是哪一类问题，不含任何参照值（G6）。 */
