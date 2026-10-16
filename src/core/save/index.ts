@@ -3,7 +3,7 @@ import type { FlagValue } from '../../shared/ir'
 import type { ImplSlotDecl } from '../../shared/contract-decl'
 import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slots'
 import contract from './contract'
-import { jsonCodec, type SaveBackend, type SaveCodec } from './data'
+import { jsonCodec, type SaveBackend, type SaveCodec, type StageSnapshotData } from './data'
 import { SaveManager, type LoadResult, type OrphanRecord, type SaveDependencies, type SaveUnit, type SlotSummary } from './manager'
 import { indexedDbSaveStorage } from './storage'
 
@@ -25,6 +25,32 @@ declare module 'cordis' {
     'save:on-save'(payload: SlotSummary): void
     'save:on-load'(payload: LoadResult): void
     'save:on-orphan-detected'(payload: { records: OrphanRecord[] }): void
+  }
+}
+
+/** Stage 的四个服务形状（只经 Cordis 取得，L2、L3）；Stage 排在 Save 之后装载，故调用时再取。 */
+interface StageServices {
+  bg: { set(asset: string | null, opts: { ms: number }): Promise<void> }
+  cast: { apply(cmd: { id: string; action: 'show' | 'hide'; asset?: string; position?: StageSnapshotData['cast'][number]['position']; layer?: number; ms: number }): Promise<void> }
+  camera: { apply(cmd: { action: 'zoom'; params: { scale: number; x: number; y: number }; ms: number }): Promise<void> }
+  compose: { snapshot(): StageSnapshotData }
+}
+
+/** 舞台快照的保存与还原（Q61）：先撤下在场的立绘，再依快照依次设背景、上立绘、摆镜头，ms 一律 0。 */
+function stageServices(ctx: Context): ReturnType<NonNullable<SaveDependencies['stage']>> {
+  const s = {
+    bg: ctx.get('stage:bg'), cast: ctx.get('stage:cast'), camera: ctx.get('stage:camera'), compose: ctx.get('stage:compose'),
+  } as Partial<StageServices>
+  if (!s.bg || !s.cast || !s.camera || !s.compose) return undefined
+  const { bg, cast, camera, compose } = s as StageServices
+  return {
+    snapshot: () => compose.snapshot(),
+    async restore(snapshot) {
+      await bg.set(snapshot.bg, { ms: 0 })
+      for (const c of compose.snapshot().cast) await cast.apply({ id: c.id, action: 'hide', ms: 0 })
+      for (const c of snapshot.cast) await cast.apply({ id: c.id, action: 'show', asset: c.asset, position: c.position, layer: c.layer, ms: 0 })
+      await camera.apply({ action: 'zoom', params: { scale: snapshot.camera.zoom, x: snapshot.camera.x, y: snapshot.camera.y }, ms: 0 })
+    },
   }
 }
 
@@ -60,6 +86,7 @@ export function apply(ctx: Context): void {
     codec,
     units: () => loader().units(),
     vm: () => ctx.get('script:vm') as ReturnType<SaveDependencies['vm']>,
+    stage: () => stageServices(ctx),
     resolveField: (input) => resolveField.run(input, (field) => field.value),
     emit: (event, payload) => {
       if (event === 'save:on-save') ctx.emit(event, payload as SlotSummary)

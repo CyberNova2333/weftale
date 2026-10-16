@@ -46,6 +46,10 @@
 读档等待旧 VM 停止后再恢复，外壳随后经 `script:flow.resume()` 续播。
 播放位置可带 `chapter`；旧存档缺省时只继续当前图，未知的已记录章节明确提示，不能猜测章节归属。
 
+舞台快照（附录 D Q56／Q61，doc-v1.54.0）：Stage 在场时，存档带可选字段 `stage`（`stage:compose.snapshot()`，形状不对即视为存档损坏）。
+读档在恢复 VM 之后依快照还原舞台：先撤下在场的立绘，再依次调用 `stage:bg.set`、`stage:cast.apply`、`stage:camera.apply`，`ms` 一律 0。
+没有 Stage 或旧存档不带 `stage` 时不还原舞台；舞台还原失败只在控制台告警，不影响读档本身。整屏黑幕不在快照里，读档不改变它。
+
 ## 验证
 
 `test/contract/save.test.ts` 覆盖状态恢复、缺失单元、版本升级、失败写入、坏数据与显式删除。

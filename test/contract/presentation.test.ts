@@ -1,6 +1,6 @@
 // 演出派发接线（设计文稿附录 D Q55 B1、Q56、Q58，doc-v1.54.0）：Stage 与 Audio 向 script:presentation@1 登记执行者，
 // VM 逐条等待；执行者报错即留降级记录、照常推进。两端各跑一遍：Node 没有播放区，Stage 的执行者报错；网页端真实上台。
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { startKernel, type Harness } from '../helpers/kernel-harness'
 import { baseManifest, makeUnit, type FileMap } from '../helpers/packs'
 import type { LoadOutcome } from '../../src/core/kernel/loader'
@@ -49,15 +49,26 @@ async function png(w: number, h: number): Promise<Uint8Array> {
   return new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer())
 }
 
-async function setup() {
+const hold: ScriptGraph = {
+  ir: '1.0', id: 'demo:hold', entry: 'start',
+  nodes: { start: { body: [
+    { op: 'core:bg', args: { asset: BG } },
+    { op: 'core:cast', args: { id: 'hero', action: 'show', asset: CH, position: 'left' } },
+    { op: 'core:wait', args: { ms: 60000 } },
+  ] } },
+  edges: [],
+}
+
+async function setup(options: { save?: boolean } = {}) {
   if (dom) {
     surface = document.createElement('div')
     Object.assign(surface.style, { width: '640px', height: '360px', position: 'relative' })
     document.body.append(surface)
   }
-  h = await startKernel({ scriptplay: true, stage: true, audio: true, ...(surface ? { surface } : {}) })
+  h = await startKernel({ scriptplay: true, stage: true, audio: true, ...(options.save ? { save: true } : {}), ...(surface ? { surface } : {}) })
   const story = await makeUnit({ ...baseManifest, id: 'demo.story', kind: 'datapack', ir: '^1', flagNamespaces: ['demo'] }, {
     'data/script/graphs/demo/show.json': JSON.stringify({ value: graph }),
+    'data/script/graphs/demo/hold.json': JSON.stringify({ value: hold }),
   })
   expect(status(await h.control.load(builtin(story)))).toEqual(['loaded:datapack'])
   if (dom) await h.control.load(builtin(await makeUnit({ ...baseManifest, id: 'demo.art', kind: 'resourcepack', ir: '^1' }, { [BG]: await png(64, 36), [CH]: await png(20, 40) })))
@@ -76,6 +87,26 @@ describe('演出派发', () => {
     vm.start('demo:show', 1)
     expect((await vm.play()).status).toBe('ended')
     expect(vm.notices().map((n) => n.op)).toEqual(['core:bg', 'core:cast', 'core:transition', 'core:transition', 'core:camera', 'core:effect'])
+  })
+
+  it.skipIf(!dom)('存档带舞台快照；改动舞台后读档，舞台依快照还原（Q61）', async () => {
+    const { vm, compose } = await setup({ save: true })
+    const BG2 = 'assets/demo/image/bg2.png'
+    await h!.control.load(builtin(await makeUnit({ ...baseManifest, id: 'demo.art2', kind: 'resourcepack', ir: '^1' }, { [BG2]: await png(64, 36) })))
+    vm.start('demo:hold', 1)
+    const playing = vm.play()
+    await vi.waitFor(() => expect(compose.snapshot().cast).toHaveLength(1))
+    const slots = h!.root.get('save:slots') as { save(slot: string): Promise<unknown>; load(slot: string): Promise<unknown> }
+    await slots.save('s1')
+    const saved = compose.snapshot()
+    const bg = h!.root.get('stage:bg') as { set(a: string | null, o?: object): Promise<void> }
+    const cast = h!.root.get('stage:cast') as { apply(c: object): Promise<void> }
+    await bg.set(BG2)
+    await cast.apply({ id: 'hero', action: 'hide' })
+    await cast.apply({ id: 'rival', action: 'show', asset: CH, position: 'right' })
+    await slots.load('s1')
+    await playing.catch(() => undefined)
+    expect(compose.snapshot()).toEqual(saved)
   })
 
   it.skipIf(!dom)('有播放区：背景、立绘、黑场、镜头真实执行，只有没有执行者的效果降级', async () => {

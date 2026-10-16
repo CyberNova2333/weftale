@@ -1,7 +1,7 @@
 import type { FlagValue } from '../../shared/ir'
 import { canonicalize } from '../../shared/jcs'
 import { copySaveState, type SaveState } from '../../shared/save-state'
-import { blockId, blockLocation, checkSlot, copySaveRecord, type Provenance, type SaveBackend, type SaveCodec, type SaveRecord } from './data'
+import { blockId, blockLocation, checkSlot, copySaveRecord, copyStageSnapshot, type Provenance, type SaveBackend, type SaveCodec, type SaveRecord, type StageSnapshotData } from './data'
 import type { SaveStorage } from './storage'
 
 export interface SaveUnit {
@@ -27,6 +27,8 @@ export interface SaveDependencies {
   codec(): SaveCodec
   units(): SaveUnit[]
   vm(): { snapshot(): SaveState | undefined; restore(snapshot: SaveState): void; stop(): Promise<void> }
+  /** 舞台（Q56／Q61）：Stage 未装载时为 undefined，存档不带 stage 字段、读档不还原舞台。 */
+  stage?(): { snapshot(): unknown; restore(snapshot: StageSnapshotData): Promise<void> } | undefined
   resolveField(input: { name: string; value: FlagValue }): FlagValue
   emit(event: 'save:on-save' | 'save:on-load', payload: SlotSummary | LoadResult): void
 }
@@ -79,7 +81,8 @@ export class SaveManager {
           state.flags[name] = deps.resolveField({ name, value: original })
         }
       }
-      const record = copySaveRecord({ format: 1, slot, savedAt: at, ...state, units: [...keepUnits.values()] })
+      const stage = deps.stage?.()
+      const record = copySaveRecord({ format: 1, slot, savedAt: at, ...state, units: [...keepUnits.values()], ...(stage ? { stage: copyStageSnapshot(stage.snapshot()) } : {}) })
       const codec = deps.codec()
       const encoded = codec.encode(copySaveRecord(record))
       const roundTrip = copySaveRecord(codec.decode(encoded))
@@ -162,6 +165,9 @@ export class SaveManager {
       const vm = deps.vm()
       await vm.stop()
       vm.restore(copySaveState(record))
+      // 依快照还原舞台（Q61：依次调用 stage:bg.set、stage:cast.apply、stage:camera.apply，ms 一律 0）；还原失败不影响读档本身
+      const stage = record.stage ? deps.stage?.() : undefined
+      if (stage && record.stage) await stage.restore(copyStageSnapshot(record.stage)).catch((error) => console.warn('[save] 舞台还原失败', error))
       this.#retained = { flags: { ...record.flags }, units: record.units, records: metadata }
       const result = { slot, missingUnits }
       deps.emit('save:on-load', structuredClone(result))

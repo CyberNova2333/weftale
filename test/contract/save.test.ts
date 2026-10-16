@@ -57,6 +57,42 @@ function fixture() {
   }
 }
 
+describe('舞台快照（Q56／Q61）', () => {
+  const S1 = { bg: 'assets/demo/image/bg.png', cast: [{ id: 'hero', asset: 'assets/demo/image/hero.png', position: 'left' as const, layer: 0 }], camera: { zoom: 1.5, x: 0.5, y: 0.5 } }
+  it('Stage 在场：存档带可选字段 stage，读档在恢复 VM 之后依快照还原舞台', async () => {
+    const harness = fixture()
+    const order: string[] = []
+    const restore = vi.fn(async () => void order.push('stage'))
+    harness.dependencies.stage = () => ({ snapshot: () => structuredClone(S1), restore })
+    await harness.manager.save('s')
+    expect(harness.slots.get('s')!.stage).toEqual(S1)
+    const vm = harness.dependencies.vm()
+    harness.dependencies.vm = () => ({ ...vm, restore: (saved) => { order.push('vm'); vm.restore(saved) } })
+    await harness.manager.load('s')
+    expect(restore).toHaveBeenCalledWith(S1)
+    expect(order).toEqual(['vm', 'stage'])
+  })
+  it('没有 Stage 或旧存档不带 stage：不写该字段、不还原舞台；舞台还原失败不影响读档', async () => {
+    const harness = fixture()
+    await harness.manager.save('old')
+    expect(harness.slots.get('old')!.stage).toBeUndefined()
+    const restore = vi.fn(async () => {})
+    harness.dependencies.stage = () => ({ snapshot: () => S1, restore })
+    await harness.manager.load('old')
+    expect(restore).not.toHaveBeenCalled()
+    await harness.manager.save('s')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    harness.dependencies.stage = () => ({ snapshot: () => S1, restore: async () => { throw new Error('没有播放区') } })
+    await expect(harness.manager.load('s')).resolves.toMatchObject({ slot: 's' })
+  })
+  it('存档里的舞台快照形状不对即视为损坏', () => {
+    const base = { format: 1, slot: 'x', savedAt: 1, position: { graph: 'demo:story', node: 'start', pc: 0 }, flags: {}, rng: 1, visited: [], units: [] }
+    expect(() => copySaveRecord({ ...base, stage: { ...S1, camera: { zoom: 0, x: 0.5, y: 0.5 } } })).toThrow()
+    expect(() => copySaveRecord({ ...base, stage: { ...S1, cast: [S1.cast[0], S1.cast[0]] } })).toThrow()
+    expect(copySaveRecord({ ...base, stage: S1 }).stage).toEqual(S1)
+  })
+})
+
 describe('存档与归属登记', () => {
   it('读档先等旧运行停止，再恢复；章节身份经编解码保留', async () => {
     const harness = fixture()
