@@ -1,0 +1,124 @@
+// Stage 根插件入口（设计文稿 §18 Stage，附录 D Q55／Q56／Q58／Q61／Q62／Q63，doc-v1.53.0）。
+// 不 import cordis（D5）；纹理经 Asset 的服务以 as: 'texture' 取用，播放区经 platform:host.surface() 取得（只经 Cordis）。
+// 演出指令 core:bg／core:cast／core:effect／core:transition／core:camera 的执行者在「演出派发接线」一步登记（Q55 A2）。
+import type { Context } from 'cordis'
+import contract from './contract'
+import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slots'
+import type { ImplSlotDecl, MechanismSlotDecl } from '../../shared/contract-decl'
+import { canvasBgRenderer, canvasCastRenderer, canvasCompositor } from './canvas'
+import { pixiBgRenderer, pixiCastRenderer, pixiCompositor } from './pixi'
+import { BUILTIN_TRANSITIONS } from './transitions'
+import { StageDirector } from './director'
+import type {
+  BgOptions, CameraCommand, CastCommand, CompositionItem, EffectQuery, StageBackgroundRenderer, StageCastRenderer, StageCompositor,
+  StageEffect, StageSnapshot, StageTransitionRenderer,
+} from './types'
+
+export { contract }
+export { StageError } from './director'
+export { STAGE_HEIGHT, STAGE_WIDTH, positionX } from './types'
+export type * from './types'
+
+declare module 'cordis' {
+  interface Events {
+    'stage:on-transition'(payload: { readonly kind: 'bg' | 'cast' | 'screen'; readonly name: string; readonly state: 'start' | 'end' }): void
+    'stage:on-cast-change'(payload: { readonly id: string; readonly action: 'show' | 'hide' | 'change' | 'move' }): void
+  }
+}
+
+/** 四个服务（Q56）。 */
+export interface BgService { set(asset: string | null, opts?: BgOptions): Promise<void> }
+export interface CastService { apply(cmd: CastCommand): Promise<void> }
+export interface CameraService { apply(cmd: CameraCommand): Promise<void> }
+export interface ComposeService { snapshot(): StageSnapshot }
+
+/** 本插件用到的 Asset 与 Platform 服务形状（只经 Cordis 取得，L2、L3）。 */
+interface TextureHandle { readonly value: unknown }
+type Acquire = (vpath: string, opts: { as: 'texture' }) => Promise<TextureHandle>
+type Release = (handle: TextureHandle) => void
+interface PlatformHost { surface(): unknown }
+
+const implDecl = (name: string): ImplSlotDecl => {
+  const d = contract.implSlots.find((s) => s.name === name)
+  if (!d) throw new Error(`契约未登记实现位：${name}`)
+  return d
+}
+const mechDecl = (name: string): MechanismSlotDecl => {
+  const d = contract.mechanismSlots.find((s) => s.name === name)
+  if (!d) throw new Error(`契约未登记机制插槽：${name}`)
+  return d
+}
+
+/** 内置渲染器的条目名；Q62：插件条目在前，内置在后。 */
+const BUILTIN_BG = { 'canvas-image': canvasBgRenderer, 'pixi-image': pixiBgRenderer }
+const BUILTIN_CAST = { 'canvas-image': canvasCastRenderer, 'pixi-image': pixiCastRenderer }
+
+function ordered<T>(slot: ImplSlot<T>, builtins: Record<string, T>): T[] {
+  const names = slot.names()
+  return [...names.filter((n) => !(n in builtins)), ...names.filter((n) => n in builtins)].map((n) => slot.get(n)!).filter(Boolean)
+}
+
+export const name = 'stage'
+export const inject = ['kernel:loader', 'asset:acquire', 'asset:release']
+
+export function apply(ctx: Context): void {
+  const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
+  const compositors = new ImplSlot<StageCompositor>(implDecl('stage:compositor@1'), auth)
+  compositors.registerBuiltin('canvas', canvasCompositor)
+  compositors.registerBuiltin('pixi', pixiCompositor)
+  const casts = new ImplSlot<StageCastRenderer>(implDecl('stage:cast-renderer@1'), auth)
+  for (const [n, r] of Object.entries(BUILTIN_CAST)) casts.registerBuiltin(n, r)
+  const bgs = new ImplSlot<StageBackgroundRenderer>(implDecl('stage:bg-renderer@1'), auth)
+  for (const [n, r] of Object.entries(BUILTIN_BG)) bgs.registerBuiltin(n, r)
+  const transitions = new ImplSlot<StageTransitionRenderer>(implDecl('stage:transition-renderer@1'), auth)
+  for (const [n, t] of Object.entries(BUILTIN_TRANSITIONS)) transitions.registerBuiltin(n, t)
+  const resolveEffect = new MechanismSlot<EffectQuery, StageEffect | undefined>(mechDecl('stage:resolve-effect'), auth)
+  const resolveComposition = new MechanismSlot<readonly CompositionItem[], readonly CompositionItem[]>(mechDecl('stage:resolve-composition'), auth)
+
+  // 舞台根节点：放在播放区最前（对话框之下），第一条演出指令到来时创建（Q61 A1）
+  let root: HTMLElement | undefined
+  const stageRoot = (): HTMLElement | undefined => {
+    if (root?.isConnected) return root
+    const surface = (ctx.get('platform:host') as PlatformHost | undefined)?.surface() as HTMLElement | undefined
+    if (!surface?.ownerDocument) return undefined
+    root = surface.ownerDocument.createElement('div')
+    root.className = 'mr-stage'
+    root.setAttribute('aria-hidden', 'true')
+    surface.prepend(root)
+    return root
+  }
+
+  const director = new StageDirector({
+    root: stageRoot,
+    compositor: () => compositors.current()?.impl,
+    bgRenderers: () => ordered(bgs, BUILTIN_BG),
+    castRenderers: () => ordered(casts, BUILTIN_CAST),
+    transition: (n) => transitions.get(n),
+    acquire: async (vpath) => {
+      const handle = await (ctx.get('asset:acquire') as Acquire)(vpath, { as: 'texture' })
+      return { value: handle.value, release: () => (ctx.get('asset:release') as Release)(handle) }
+    },
+    resolveEffect,
+    resolveComposition,
+    onTransition: (payload) => ctx.emit('stage:on-transition', payload),
+    onCastChange: (payload) => ctx.emit('stage:on-cast-change', payload),
+    warn: (message) => console.warn(`[stage] ${message}`),
+  })
+  ctx.on('asset:on-invalidate', (payload) => director.invalidate(payload.vpaths))
+  ctx.effect(() => () => {
+    director.dispose()
+    root?.remove()
+  })
+
+  ctx.provide('stage:compositor@1', compositors)
+  ctx.provide('stage:cast-renderer@1', casts)
+  ctx.provide('stage:bg-renderer@1', bgs)
+  ctx.provide('stage:transition-renderer@1', transitions)
+  ctx.provide('stage:resolve-effect', resolveEffect)
+  ctx.provide('stage:resolve-composition', resolveComposition)
+
+  ctx.provide('stage:bg', Object.freeze<BgService>({ set: (asset, opts) => director.setBg(asset, opts) }))
+  ctx.provide('stage:cast', Object.freeze<CastService>({ apply: (cmd) => director.applyCast(cmd) }))
+  ctx.provide('stage:camera', Object.freeze<CameraService>({ apply: (cmd) => director.applyCamera(cmd) }))
+  ctx.provide('stage:compose', Object.freeze<ComposeService>({ snapshot: () => director.snapshot() }))
+}

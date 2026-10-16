@@ -1,0 +1,203 @@
+// Stage 调度器（设计文稿附录 D Q61／Q62／Q63，doc-v1.53.0）：用假后端直接驱动，不起 Kernel、不碰 DOM。
+import { describe, expect, it } from 'vitest'
+import { StageDirector, type DirectorDeps } from '../../src/core/stage/director'
+import { BUILTIN_TRANSITIONS } from '../../src/core/stage/transitions'
+import type { CameraState, CompositionItem, StageBackgroundRenderer, StageCastRenderer, StageCompositor, StageHandle, StageScene } from '../../src/core/stage/types'
+
+interface FakeHandle extends StageHandle { layer: string; view: { asset: string; position?: unknown; texture?: unknown }; alive: boolean }
+
+class FakeScene implements StageScene {
+  readonly layers = new Map<string, FakeHandle[]>()
+  readonly cameras: CameraState[] = []
+  screens: number[] = []
+  disposed = false
+  layer(kind: string, order: number) {
+    const key = `${kind}:${order}`
+    if (!this.layers.has(key)) this.layers.set(key, [])
+    return key
+  }
+  async camera(state: CameraState) { this.cameras.push(state) }
+  screen(o: number) { this.screens.push(o) }
+  dispose() { this.disposed = true }
+  /** 当前在场句柄，按图层次序与挂载先后。 */
+  shown() {
+    return [...this.layers.entries()].sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true })).flatMap(([, hs]) => hs.filter((h) => h.alive))
+  }
+}
+
+function backend(name: string) {
+  const scenes: FakeScene[] = []
+  const compositor: StageCompositor = { backend: name, mount: async () => { const s = new FakeScene(); scenes.push(s); return s } }
+  const renderer = <V extends { asset: string }>(): StageBackgroundRenderer & StageCastRenderer => ({
+    backend: name,
+    kinds: ['image'],
+    mount(layer: unknown, view: V) {
+      const scene = scenes.at(-1)!
+      const h: FakeHandle = { opacity: 1, layer: layer as string, view: { ...view }, alive: true }
+      scene.layers.get(layer as string)!.push(h)
+      return h
+    },
+    update(h: StageHandle, view: V) { (h as FakeHandle).view = { ...view } },
+    unmount(h: StageHandle) { (h as FakeHandle).alive = false },
+  } as never)
+  return { compositor, bg: renderer(), cast: renderer(), scenes }
+}
+
+const BG = (n: string) => `assets/demo/image/bg-${n}.png`
+const CH = (n: string) => `assets/demo/image/ch-${n}.png`
+
+function setup(options: { composition?: (items: readonly CompositionItem[], impl: (i: readonly CompositionItem[]) => readonly CompositionItem[]) => readonly CompositionItem[] } = {}) {
+  const a = backend('canvas')
+  let current = a
+  const acquired: string[] = []
+  const released: string[] = []
+  const gates = new Map<string, Promise<void>>()
+  const transitions: string[] = []
+  const changes: string[] = []
+  const warnings: string[] = []
+  let n = 0
+  const deps: DirectorDeps = {
+    root: () => 'root',
+    compositor: () => current.compositor,
+    bgRenderers: () => [current.bg],
+    castRenderers: () => [current.cast],
+    transition: (name) => (BUILTIN_TRANSITIONS as unknown as Record<string, never>)[name],
+    acquire: async (vpath) => {
+      acquired.push(vpath)
+      await gates.get(vpath)
+      const id = ++n
+      return { value: { vpath, id }, release: () => void released.push(`${vpath}#${id}`) }
+    },
+    resolveEffect: { run: (q, impl) => impl(q) },
+    resolveComposition: { run: (items, impl) => (options.composition ? options.composition(items, impl) : impl(items)) },
+    onTransition: (p) => void transitions.push(`${p.kind}:${p.name}:${p.state}`),
+    onCastChange: (p) => void changes.push(`${p.action}:${p.id}`),
+    warn: (m) => void warnings.push(m),
+  }
+  const director = new StageDirector(deps)
+  const scene = () => current.scenes.at(-1)!
+  return { director, acquired, released, gates, transitions, changes, warnings, scene, switchTo: (b: ReturnType<typeof backend>) => { current = b }, a }
+}
+
+describe('背景（Q61）', () => {
+  it('换背景释放旧纹理；null 清空；过渡结束时旧图退场、新图不透明', async () => {
+    const t = setup()
+    await t.director.setBg(BG('a'))
+    await t.director.setBg(BG('b'), { transition: 'core:fade', ms: 0 })
+    expect(t.scene().shown().map((h) => [h.view.asset, h.opacity])).toEqual([[BG('b'), 1]])
+    expect(t.released).toEqual([`${BG('a')}#1`])
+    expect(t.transitions).toEqual(['bg:core:fade:start', 'bg:core:fade:end'])
+    await t.director.setBg(null)
+    expect(t.scene().shown()).toEqual([])
+    expect(t.released).toEqual([`${BG('a')}#1`, `${BG('b')}#2`])
+  })
+  it('没有该过渡或参数不合法：明确报错，舞台不变', async () => {
+    const t = setup()
+    await t.director.setBg(BG('a'))
+    await expect(t.director.setBg(BG('b'), { transition: 'demo:wipe' })).rejects.toMatchObject({ reason: 'unsupported' })
+    await expect(t.director.setBg('data/x.png')).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(t.director.setBg(BG('b'), { ms: -1 })).rejects.toMatchObject({ reason: 'invalid' })
+    expect(t.director.snapshot().bg).toBe(BG('a'))
+  })
+  it('取用期间被更新的指令取代：旧的纹理随即释放、不上台', async () => {
+    const t = setup()
+    let open!: () => void
+    t.gates.set(BG('a'), new Promise<void>((r) => { open = r }))
+    const first = t.director.setBg(BG('a'))
+    await t.director.setBg(BG('b'))
+    open()
+    await first
+    expect(t.scene().shown().map((h) => h.view.asset)).toEqual([BG('b')])
+    expect(t.released).toEqual([`${BG('a')}#2`])
+  })
+})
+
+describe('立绘（Q61／Q63）', () => {
+  it('show 缺省站 center、层 0；对已在场的视同 change；change 对不在场的视同 show；hide 不在场不报错；move 不在场报错', async () => {
+    const t = setup()
+    await t.director.applyCast({ id: 'a', action: 'show', asset: CH('a') })
+    expect(t.director.snapshot().cast).toEqual([{ id: 'a', asset: CH('a'), position: 'center', layer: 0 }])
+    await t.director.applyCast({ id: 'a', action: 'show', asset: CH('a2'), position: 'left' })
+    await t.director.applyCast({ id: 'b', action: 'change', asset: CH('b') })
+    await t.director.applyCast({ id: 'z', action: 'hide' })
+    await expect(t.director.applyCast({ id: 'z', action: 'move', position: 'right' })).rejects.toMatchObject({ reason: 'not-found' })
+    await expect(t.director.applyCast({ id: 'c', action: 'show' })).rejects.toMatchObject({ reason: 'invalid' })
+    expect(t.changes).toEqual(['show:a', 'change:a', 'show:b'])
+    expect(t.director.snapshot().cast.map((c) => [c.id, c.asset, c.position])).toEqual([['a', CH('a2'), 'left'], ['b', CH('b'), 'center']])
+    expect(t.released).toEqual([`${CH('a')}#1`])
+  })
+  it('层次：按 layer 从小到大、同层按登场先后；Mod 经 stage:resolve-composition 可改次序', async () => {
+    const t = setup()
+    await t.director.setBg(BG('a'))
+    await t.director.applyCast({ id: 'a', action: 'show', asset: CH('a'), layer: 1 })
+    await t.director.applyCast({ id: 'b', action: 'show', asset: CH('b') })
+    await t.director.applyCast({ id: 'c', action: 'show', asset: CH('c') })
+    expect(t.scene().shown().map((h) => h.view.asset)).toEqual([BG('a'), CH('b'), CH('c'), CH('a')])
+    const r = setup({ composition: (items) => [...items].reverse() })
+    await r.director.applyCast({ id: 'b', action: 'show', asset: CH('b') })
+    await r.director.applyCast({ id: 'c', action: 'show', asset: CH('c') })
+    expect(r.scene().shown().map((h) => h.view.asset)).toEqual([CH('c'), CH('b')])
+  })
+  it('move 只改站位与层；hide 过渡后退场并释放', async () => {
+    const t = setup()
+    await t.director.applyCast({ id: 'a', action: 'show', asset: CH('a') })
+    await t.director.applyCast({ id: 'a', action: 'move', position: 0.8, ms: 0 })
+    expect(t.scene().shown()[0]!.view.position).toBe(0.8)
+    await t.director.applyCast({ id: 'a', action: 'hide', transition: 'core:fade', ms: 0 })
+    expect(t.scene().shown()).toEqual([])
+    expect(t.changes).toEqual(['show:a', 'move:a', 'hide:a'])
+    expect(t.released).toEqual([`${CH('a')}#1`])
+  })
+})
+
+describe('镜头、黑场与快照（Q61）', () => {
+  it('zoom／pan／reset 改镜头状态并随快照保存；shake 不进状态；参数不合法报错', async () => {
+    const t = setup()
+    await t.director.applyCamera({ action: 'zoom', params: { scale: 2, x: 0.25 } })
+    await t.director.applyCamera({ action: 'pan', params: { x: 0.6, y: 0.4 } })
+    await t.director.applyCamera({ action: 'shake' })
+    expect(t.scene().cameras.at(-1)).toEqual({ zoom: 2, x: 0.6, y: 0.4, shake: 12 })
+    expect(t.director.snapshot().camera).toEqual({ zoom: 2, x: 0.6, y: 0.4 })
+    await t.director.applyCamera({ action: 'reset' })
+    expect(t.director.snapshot().camera).toEqual({ zoom: 1, x: 0.5, y: 0.5 })
+    await expect(t.director.applyCamera({ action: 'zoom', params: { scale: 0 } })).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(t.director.applyCamera({ action: 'pan', params: { x: 2, y: 0 } })).rejects.toMatchObject({ reason: 'invalid' })
+  })
+  it('整屏 fade-out 后保持黑幕；没有效果执行者即报 unsupported', async () => {
+    const t = setup()
+    await t.director.screenTransition('core:fade-out', 0)
+    expect(t.scene().screens.at(-1)).toBe(1)
+    await t.director.screenTransition('core:fade-in', 0)
+    expect(t.scene().screens.at(-1)).toBe(0)
+    await expect(t.director.effect('demo:flash', undefined, {})).rejects.toMatchObject({ reason: 'unsupported' })
+  })
+})
+
+describe('切换合成器与资源失效（Q61 E4／E5）', () => {
+  it('换合成器即按当前状态整台重建：沿用已取的纹理，还原镜头与黑幕', async () => {
+    const t = setup()
+    await t.director.setBg(BG('a'))
+    await t.director.applyCast({ id: 'a', action: 'show', asset: CH('a'), position: 'right' })
+    await t.director.applyCamera({ action: 'zoom', params: { scale: 1.5 } })
+    await t.director.screenTransition('core:fade-out', 0)
+    const old = t.scene()
+    const b = backend('pixi')
+    t.switchTo(b)
+    await t.director.applyCast({ id: 'a', action: 'move', position: 'left' })
+    expect(old.disposed).toBe(true)
+    expect(b.scenes).toHaveLength(1)
+    expect(t.scene().shown().map((h) => [h.view.asset, h.view.position])).toEqual([[BG('a'), undefined], [CH('a'), 'left']])
+    expect(t.scene().cameras[0]).toEqual({ zoom: 1.5, x: 0.5, y: 0.5 })
+    expect(t.scene().screens).toEqual([1])
+    expect(t.acquired).toEqual([BG('a'), CH('a')])
+  })
+  it('asset:on-invalidate 命中在场资源：重新取用、更新渲染并释放旧纹理', async () => {
+    const t = setup()
+    await t.director.setBg(BG('a'))
+    t.director.invalidate([BG('a')])
+    await new Promise((r) => setTimeout(r, 0))
+    expect(t.acquired).toEqual([BG('a'), BG('a')])
+    expect((t.scene().shown()[0]!.view.texture as { id: number }).id).toBe(2)
+    expect(t.released).toEqual([`${BG('a')}#1`])
+  })
+})
