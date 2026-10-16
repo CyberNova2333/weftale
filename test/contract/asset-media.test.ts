@@ -6,6 +6,7 @@ import type { LoadOutcome } from '../../src/core/kernel/loader'
 import type { AcquireOptions, AssetHandle, Pcm } from '../../src/core/asset/index'
 import { sha256 } from '../../src/shared/hash'
 import fontUrl from '../../src/trust/fonts/SourceCodePro-Regular.otf?url'
+import hanUrl from '../../src/trust/fonts/SourceHanSansSC-Regular.otf?url'
 import { silentHca } from '../helpers/hca'
 
 let h: Harness | undefined
@@ -47,11 +48,38 @@ describe('Asset 完整版', () => {
     expect((await a.acquire(A, { as: 'text', variant: '3x' })).value).toBe('三倍')
   })
 
-  it('字体子集只用于 font；默认映射指向的生成器尚未登记时明确报错', async () => {
+  it('字体子集只用于 font', async () => {
     const a = await setup()
-    await a.h.control.load(builtin(await pack('demo.base', { [A]: 'x', 'assets/demo/font/a.otf': 'x' })))
+    await a.h.control.load(builtin(await pack('demo.base', { [A]: 'x' })))
     await expect(a.acquire(A, { as: 'text', variant: { subset: 'ab' } })).rejects.toMatchObject({ reason: 'unsupported' })
-    await expect(a.acquire('assets/demo/font/a.otf', { as: 'font', variant: { subset: 'ab' } })).rejects.toThrow(/font-subset/)
+  })
+
+  it.skipIf(!browser)('font-subset（Q57）：子集字体经浏览器校验载入，只收录要的字符；不是 sfnt 的明确报错', async () => {
+    const a = await setup()
+    const otf = new Uint8Array(await (await fetch(fontUrl)).arrayBuffer())
+    const cjk = new Uint8Array(await (await fetch(hanUrl)).arrayBuffer())
+    await a.h.control.load(builtin(await pack('demo.base', { 'assets/demo/font/code.otf': otf, 'assets/demo/font/han.otf': cjk, 'assets/demo/font/bad.otf': 'not a font file' })))
+    const f = await a.acquire('assets/demo/font/code.otf', { as: 'font', variant: { subset: 'AbA' } })
+    const face = f.value as FontFace
+    expect(face.status).toBe('loaded')
+    const full = (await a.acquire('assets/demo/font/code.otf', { as: 'font' })).value as FontFace
+    // family 按字体字节摘要：子集与原字体是不同的字节，名字也不同（Q57）
+    expect(face.family).not.toBe(full.family)
+    document.fonts.add(face)
+    document.fonts.add(full)
+    const width = (text: string, family: string) => {
+      const c = new OffscreenCanvas(10, 10).getContext('2d')!
+      c.font = `40px ${family}`
+      return c.measureText(text).width
+    }
+    // 收录的 A、b 与原字体同宽；没收录的 C 交给回退字体（这里指定 serif）
+    expect(width('Ab', `"${face.family}"`)).toBeCloseTo(width('Ab', `"${full.family}"`), 3)
+    expect(width('CCCC', `"${face.family}", serif`)).toBeCloseTo(width('CCCC', 'serif'), 3)
+    const h = await a.acquire('assets/demo/font/han.otf', { as: 'font', variant: { subset: '你好' } })
+    expect((h.value as FontFace).status).toBe('loaded')
+    await expect(a.acquire('assets/demo/font/bad.otf', { as: 'font', variant: { subset: 'a' } })).rejects.toThrow(/sfnt/)
+    document.fonts.delete(face)
+    document.fonts.delete(full)
   })
 
   it.skipIf(!browser)('hca-pcm（Q56／Q57）：.hca 在隔离环境里解码为 PCM，去掉前后静音、交付循环点；类型 56 缺 hcaKey 明确报错', async () => {

@@ -1,4 +1,4 @@
-// 隔离环境里的常驻媒体解码会话（设计文稿附录 D Q56／Q57）：沙箱 iframe + Worker 运行 acgcore WASM，
+// 隔离环境里的常驻媒体处理会话（设计文稿附录 D Q56／Q57：HCA 解码、字体子集化）：沙箱 iframe + Worker 运行 acgcore WASM，
 // 与 Translate 的解压同一机制（src/shared/isolated-realm.ts）。按需启动，空闲 60 秒即销毁，下次取用再起。
 import workerSource from './media-worker.js?raw'
 import wasmBase64 from 'virtual:acgcore-wasm'
@@ -38,6 +38,12 @@ export class IsolatedMedia {
       message.keyLo = Number(key & 0xffffffffn)
     }
     return this.#run<Pcm>(message, [input.buffer], signal)
+  }
+
+  /** 字体子集化；chars 为要保留的码位。 */
+  async fontSubset(bytes: Uint8Array, chars: readonly number[], signal?: AbortSignal): Promise<Uint8Array> {
+    const input = bytes.slice()
+    return this.#run<Uint8Array>({ kind: 'font-subset', bytes: input, chars: [...chars] }, [input.buffer], signal)
   }
 
   /** 立即结束会话（Asset 卸载时）。 */
@@ -91,6 +97,7 @@ export class IsolatedMedia {
         if (!waiter) throw new Error('解码会话收到无法对应的回复')
         pending.delete(packet.id!)
         if (packet.kind === 'pcm') waiter.resolve(packet.pcm)
+        else if (packet.kind === 'bytes' && (packet as { bytes?: unknown }).bytes instanceof Uint8Array) waiter.resolve((packet as { bytes: Uint8Array }).bytes)
         else waiter.reject(new Error(typeof packet.message === 'string' ? packet.message.slice(0, 256) : '解码失败'))
       },
     })

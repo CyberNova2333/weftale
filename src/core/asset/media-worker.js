@@ -1,10 +1,36 @@
-// 媒体解码会话（设计文稿附录 D Q56／Q57）：只在隔离环境的专用 Worker 中运行。
-// 第一条消息交入 acgcore 的 wasm32 产物；此后主页面逐次交入整份 HCA 字节与可选密钥，解码全部在 WASM 内完成，
+// 媒体处理会话（设计文稿附录 D Q56／Q57：HCA 解码、字体子集化）：只在隔离环境的专用 Worker 中运行。
+// 第一条消息交入 acgcore 的 wasm32 产物；此后主页面逐次交入整份 HCA 字节与可选密钥，或字体与要保留的码位，处理全部在 WASM 内完成，
 // 这里只搬运字节、按约定布局切出各声道。不导入任何宿主函数，没有网络与存储。
 (() => {
   const send = self.postMessage.bind(self)
   const text = new TextDecoder('utf-8', { fatal: true })
   let api
+
+  /** 交入两段字节的导出函数（字体与码位表）。 */
+  function call2(name, a, b) {
+    const pa = a.byteLength ? api.acg_alloc(a.byteLength) : 0
+    const pb = b.byteLength ? api.acg_alloc(b.byteLength) : 0
+    if (a.byteLength) new Uint8Array(api.memory.buffer, pa, a.byteLength).set(a)
+    if (b.byteLength) new Uint8Array(api.memory.buffer, pb, b.byteLength).set(b)
+    let result
+    try {
+      result = api[name](pa, a.byteLength, pb, b.byteLength)
+    } finally {
+      if (a.byteLength) api.acg_free(pa, a.byteLength)
+      if (b.byteLength) api.acg_free(pb, b.byteLength)
+    }
+    return take(result)
+  }
+
+  function take(result) {
+    const head = new DataView(api.memory.buffer, result, 8)
+    const status = head.getUint32(0, true)
+    const size = head.getUint32(4, true)
+    const payload = new Uint8Array(api.memory.buffer, result + 8, size).slice()
+    api.acg_free(result, 8 + size)
+    if (status !== 0) throw new Error(text.decode(payload))
+    return payload
+  }
 
   function call(name, bytes, ...args) {
     const length = bytes.byteLength
@@ -16,13 +42,7 @@
     } finally {
       if (length) api.acg_free(pointer, length)
     }
-    const head = new DataView(api.memory.buffer, result, 8)
-    const status = head.getUint32(0, true)
-    const size = head.getUint32(4, true)
-    const payload = new Uint8Array(api.memory.buffer, result + 8, size).slice()
-    api.acg_free(result, 8 + size)
-    if (status !== 0) throw new Error(text.decode(payload))
-    return payload
+    return take(result)
   }
 
   /** acg_hca_decode 的载荷：[采样率][声道数][每声道样本数][循环起点][循环终点]（u32 LE），随后各声道 f32 LE。 */
@@ -57,6 +77,10 @@
       if (packet.kind === 'hca') {
         const pcm = hca(packet)
         send({ kind: 'pcm', id, pcm }, pcm.channels.map((c) => c.buffer))
+      } else if (packet.kind === 'font-subset') {
+        const codes = new Uint8Array(new Uint32Array(packet.chars).buffer)
+        const bytes = call2('acg_font_subset', packet.bytes, codes)
+        send({ kind: 'bytes', id, bytes }, [bytes.buffer])
       } else send({ kind: 'error', id, message: '未知的解码请求' })
     } catch (error) {
       send({ kind: 'error', id, message: error instanceof Error ? error.message : '解码失败' })

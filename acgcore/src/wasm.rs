@@ -97,3 +97,13 @@ pub unsafe extern "C" fn acg_hca_decode(data: *const u8, data_len: usize, key_hi
         out
     }))
 }
+
+/// 字体子集化（附录 D Q57）：`chars` 为要保留的码位（u32 LE 数组，`chars_len` 为字节数），载荷为子集字体字节。
+///
+/// # Safety
+/// `font` 须指向 `font_len` 字节、`chars` 须指向 `chars_len` 字节的有效内存。
+#[no_mangle]
+pub unsafe extern "C" fn acg_font_subset(font: *const u8, font_len: usize, chars: *const u8, chars_len: usize) -> *mut u8 {
+    let codes: Vec<u32> = input(chars, chars_len).chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    reply(crate::font::subset(input(font, font_len), &codes))
+}

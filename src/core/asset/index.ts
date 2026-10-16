@@ -7,7 +7,7 @@ import type { ImplSlotDecl, MechanismSlotDecl } from '../../shared/contract-decl
 import { callableService } from '../../shared/callable'
 import { sha256 } from '../../shared/hash'
 import { BUILTIN_DECODERS, builtinBudget, builtinCache, exactResolver, packFetcher } from './builtins'
-import { MEDIA_DECODERS, copyTexture, hcaProducer } from './media'
+import { MEDIA_DECODERS, copyTexture, fontSubsetProducer, hcaProducer } from './media'
 import { IsolatedMedia } from './isolated'
 import {
   AssetPipeline, type AcquireOptions, type AssetHandle, type AssetSource, type BudgetPolicy, type CachePolicy,
@@ -64,9 +64,10 @@ export function apply(ctx: Context): void {
   const caches = new ImplSlot<CachePolicy>(implDecl('asset:cache-policy@1'), auth)
   caches.registerBuiltin('builtin', builtinCache)
   const variants = new ImplSlot<VariantProducer>(implDecl('asset:variant-producer@1'), auth)
-  // 内置 hca-pcm（Q56／Q57）：隔离环境里的常驻解码会话，空闲 60 秒即销毁
+  // 内置 hca-pcm 与 font-subset（Q56／Q57）：隔离环境里的常驻会话，空闲 60 秒即销毁
   const media = new IsolatedMedia()
   variants.registerBuiltin('hca-pcm', hcaProducer(media))
+  variants.registerBuiltin('font-subset', fontSubsetProducer(media))
   ctx.effect(() => () => media.dispose())
 
   const resolvePath = new MechanismSlot<PathQuery, AssetSource[]>(mechDecl('asset:resolve-path'), auth)

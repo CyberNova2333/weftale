@@ -21,7 +21,7 @@
 | `asset:budget-policy@1` | 实现位（single） | `public` | 默认条目 `builtin`：单文件 ≤ 256 MiB、解码后单个资源 ≤ 512 MiB |
 | `asset:decoder@1` | 实现位（multi） | `trusted` | 按格式分派；内置 `bytes`／`text`／`json`／`image`／`font`／`audio` |
 | `asset:cache-policy@1` | 实现位（single） | `public` | 默认条目 `builtin`：引用归零后按最近最少使用保留，单条超过 512 MiB 不保留，空闲总量 ≤ 512 MiB |
-| `asset:variant-producer@1` | 实现位（multi） | `trusted` | 内置 `hca-pcm`；`font-subset` 尚未落地（见「现状」） |
+| `asset:variant-producer@1` | 实现位（multi） | `trusted` | 内置 `hca-pcm` 与 `font-subset` |
 
 条目形状（Q57）：
 
@@ -76,5 +76,7 @@
 - 已实现：六种交付形态、字符串变体与 `{ subset }`、预算与缓存的 `builtin` 条目、变体生成器接入点（经 `asset:resolve-decoding`，`meta()` 读同包 `<源文件路径>.meta.json`）。契约用例在 Node 与系统 Edge 中通过；`texture`／`font`／`stream` 的浏览器解码用例只在网页端跑。
 - `hca-pcm`（Q56／Q57／Q66）：在隔离环境的常驻会话（沙箱 iframe + Worker，`isolated.ts`／`media-worker.js`）里用 acgcore 整段解码 HCA v1.3–v3.0（`ciph` 0／1／56），去掉编码器前置静音与末尾填充，循环点按「块号 × 1024 − 前置静音 ＋ r01／(1024 − r02)」换算为样本位置；类型 56 的密钥取自同包 `<源文件路径>.meta.json` 的 `hcaKey`（16 位十六进制），缺失即明确报错。会话空闲 60 秒即销毁，下次取用再起；没有隔离环境的宿主报 `unavailable`。
   验证：acgcore 单元测试（DCT-IV 与定义式一致、CRC、密码表为置换、合成静音文件的裁剪与循环点）；网页端契约用例经隔离会话解码合成文件；另在本机用一份真实的类型 56 加密 BGM（不入库）与 ffmpeg 9.0.2 的 HCA 解码器逐样本比对，749 万个样本最大误差 1.5×10⁻⁷。
-- 未实现：内置生成器 `font-subset`（字体子集化，acgcore 的 Rust 实现、在隔离环境中运行，Q57）；在此之前，带 `{ subset }` 的 `font` 取用会明确报「没有变体生成器」。
+- `font-subset`（Q57）：在同一个常驻会话里用 acgcore 生成子集字体，再交 `font` 解码器做成 `FontFace`。只接受 sfnt 封装的 TrueType（`glyf`）与 OpenType（`CFF `）单字体，WOFF／WOFF2／TTC／`CFF2` 报不支持；保留原字形编号，用不到的字形清空（复合字形的部件一并保留），重建 `cmap` 只含保留的字符，`CFF ` 子程序不裁，去掉失效的 `DSIG`。
+  验证：acgcore 单元测试（非 CID 的 CFF、合成的带复合字形的 TrueType、cmap 往返）；网页端契约用例中仓库自带的两款字体（含 CID 字体）的子集经浏览器校验载入，收录的字符与原字体同宽、没收录的交回退字体；另在本机用一款系统 TrueType 字体（不入库）核对，复合字形与原字体逐像素一致。
+  已知：CJK 的 CID 字体因子程序不裁、其他表原样保留，子集仍然较大（仓库自带的 16.5 MB 字体只留 22 个字时为 7.9 MB）。
 - `priority`／`cache` 接收但暂不生效（Q57）。

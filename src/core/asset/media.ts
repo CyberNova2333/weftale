@@ -1,6 +1,6 @@
 // 依赖浏览器自带解码器的三个内置解码器（设计文稿 §19.8 S1、附录 D Q56／Q57，doc-v1.45.0）：
 // image（标准图像 → ImageBitmap）、font（→ 未装入文档的 FontFace）、audio（标准音频经 decodeAudioData → 整段 PCM）。
-// 二进制格式（HCA、字体子集）不在这里，一律走隔离环境里的 acgcore（S1、Q57）。
+// 二进制格式（HCA、字体子集）一律走隔离环境里的 acgcore（S1、Q57），见下方的两个内置变体生成器。
 import { toHex } from '../../shared/bytes'
 import { sha256Bytes } from '../../shared/hash'
 import { AssetError, type Decoder, type Pcm, type VariantProducer } from './pipeline'
@@ -66,6 +66,21 @@ export function hcaProducer(media: IsolatedMedia): VariantProducer {
         key = BigInt(`0x${info.hcaKey}`)
       }
       return media.hca(bytes, key, signal)
+    },
+  }
+}
+
+/**
+ * 内置变体生成器 font-subset（Q56／Q57）：按 { subset } 的字符在隔离环境里用 acgcore 生成子集字体，
+ * 再交 font 解码器做成 FontFace（每个句柄重新解码一份，family 按子集字节摘要）。
+ */
+export function fontSubsetProducer(media: IsolatedMedia): VariantProducer {
+  return {
+    version: '1',
+    async produce({ vpath, variant, bytes }, { decode, signal }) {
+      if (typeof variant !== 'object' || variant === null || typeof variant.subset !== 'string') throw new AssetError('unsupported', `font-subset 须给出 { subset }：${vpath}`)
+      const chars = Array.from(variant.subset, (c) => c.codePointAt(0)!)
+      return decode('font', await media.fontSubset(bytes, chars, signal))
     },
   }
 }

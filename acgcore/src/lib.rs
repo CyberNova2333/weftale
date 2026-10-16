@@ -4,10 +4,11 @@
 //! 校验规则与装载器读包用的 JS 实现（`src/shared/zip.ts`）一致：拒绝不安全路径与重名项，
 //! 单条目解压比上限 100 倍，逐条目核对解压长度与 CRC32。
 //! 不读文件、不起线程：调用方按偏移把字节交进来，本 crate 只解析交进来的字节（S1）。
-//! HCA 解码见 `hca.rs`（Q57）。编译到 wasm32 后只在隔离环境中运行（Q52、Q57）；导出函数见 `wasm.rs`。
+//! HCA 解码见 `hca.rs`、字体子集化见 `font.rs`（Q57）。编译到 wasm32 后只在隔离环境中运行（Q52、Q57）；导出函数见 `wasm.rs`。
 
 use std::collections::HashSet;
 
+pub mod font;
 pub mod hca;
 
 #[cfg(target_arch = "wasm32")]
