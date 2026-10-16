@@ -1,0 +1,306 @@
+// 剧本 VM（设计文稿 §12、TBD 11，附录 D Q36／Q46，doc-v1.21.0）。
+// 单线程按输入逐条推进；指令处理可返回 Promise。核心指令也经指令集分派，处理函数以「指示」告诉 VM 控制流。
+// 机制插槽：resolve-command（解析处理函数）、resolve-condition（条件求值）、resolve-presentation（演出执行者）、
+// resolve-flow（出边选择），默认实现在本文件。
+import type { Condition, Edge, Instruction, IrText, ScriptGraph } from '../../shared/ir'
+import type { MechanismSlot } from '../../shared/slots'
+import type { FlagsService } from './flags'
+
+export interface SayLine { speaker?: IrText | null; text: IrText; voice?: string }
+export interface ChoiceOption { text: IrText; enabled: boolean; hint?: IrText }
+/** dialog:renderer@1 条目（Q46）：用户推进后兑现。 */
+export interface DialogRenderer { say(line: SayLine): Promise<void> }
+/** choice:renderer@1 条目（Q46）：兑现为所选选项的序号。 */
+export interface ChoiceRenderer { choose(request: { prompt?: IrText; options: ChoiceOption[] }): Promise<number> }
+
+/** 处理函数返回的控制流指示；不返回即继续下一条。 */
+export type Directive = { jump: string } | { edge: string } | { end: true }
+export type CommandHandler = (args: Record<string, unknown>, vm: VmContext) => void | Directive | Promise<void | Directive>
+/** script:command-set@1 条目（Q46）：按命名空间分派。 */
+export interface CommandSet { ns: string; commands: Readonly<Record<string, CommandHandler>> }
+export type PresentationHandler = (args: Record<string, unknown>) => void | Promise<void>
+
+export interface VmContext {
+  flags: FlagsService
+  evaluate(condition: Condition): boolean
+  say(line: SayLine): Promise<void>
+  /** 渲染选项并返回所选选项在 core:choice 原选项中的序号。 */
+  choose(prompt: IrText | undefined, options: ReadonlyArray<{ text: IrText; edge: string }>): Promise<number>
+  /** 演出类指令：有执行者即执行，否则留降级提示照常推进（TBD 11）。 */
+  present(ins: Instruction): Promise<void>
+  readonly position: Position
+}
+
+export interface Position { graph: string; node: string; pc: number }
+export interface VmSnapshot { position: Position; flags: Record<string, boolean | number | string>; rng: number; visited: string[] }
+export type VmNotice = { kind: 'presentation-degraded'; op: string; at: Position } | { kind: 'optional-skipped'; op: string; at: Position }
+export type VmResult =
+  | { status: 'ended'; at: Position }
+  | { status: 'halted'; code: 'SCRIPT_UNKNOWN_COMMAND'; op: string; at: Position }
+  | { status: 'stopped'; at: Position }
+  | { status: 'error'; detail: string; at: Position }
+
+export interface VmDeps {
+  graph(id: string): ScriptGraph | undefined
+  commandSet(ns: string): CommandSet | undefined
+  resolveCommand: MechanismSlot<Instruction, CommandHandler | undefined>
+  resolveCondition: MechanismSlot<Condition, boolean>
+  resolvePresentation: MechanismSlot<Instruction, PresentationHandler | undefined>
+  resolveFlow: MechanismSlot<{ graph: ScriptGraph; node: string; candidates: readonly Edge[]; rng: () => number }, Edge | undefined>
+  dialog(): DialogRenderer | undefined
+  choice(): ChoiceRenderer | undefined
+  flags: FlagsService & { setInternal(name: string, value: boolean | number | string): void }
+  emit(event: 'script:on-command' | 'script:on-scene-enter' | 'script:on-choice' | 'script:on-advance', payload: unknown): void
+}
+
+/** 可存档的伪随机数（mulberry32）：状态即种子，随存档保存，读档后抽取结果一致（TBD 11）。 */
+export function nextRandom(state: number): { value: number; state: number } {
+  let t = (state + 0x6d2b79f5) >>> 0
+  const next = t
+  t = Math.imul(t ^ (t >>> 15), t | 1)
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+  return { value: ((t ^ (t >>> 14)) >>> 0) / 4294967296, state: next }
+}
+
+export const edgeKey = (graphId: string, e: Edge, index: number) => `${graphId}#${e.id ?? `${e.from}->${e.to}@${index}`}`
+
+/** 条件求值的默认实现（IR5：只读 state:flags）。 */
+export function evaluateCondition(c: Condition, flags: FlagsService, recurse: (c: Condition) => boolean): boolean {
+  if ('all' in c) return c.all.every(recurse)
+  if ('any' in c) return c.any.some(recurse)
+  if ('not' in c) return !recurse(c.not)
+  const v = flags.get(c.flag)
+  switch (c.op) {
+    case 'set': return v !== undefined
+    case 'unset': return v === undefined
+    case 'eq': return v === c.value
+    case 'ne': return v !== c.value
+    case 'lt': return typeof v === 'number' && v < (c.value as number)
+    case 'le': return typeof v === 'number' && v <= (c.value as number)
+    case 'gt': return typeof v === 'number' && v > (c.value as number)
+    case 'ge': return typeof v === 'number' && v >= (c.value as number)
+  }
+}
+
+export class ScriptVm {
+  #position: Position | undefined
+  #rng = 1
+  readonly #visited = new Set<string>()
+  readonly #notices: VmNotice[] = []
+  #stopRequested = false
+  #running = false
+
+  constructor(private readonly deps: VmDeps) {}
+
+  get position(): Position | undefined {
+    return this.#position ? { ...this.#position } : undefined
+  }
+
+  notices(): readonly VmNotice[] {
+    return this.#notices.map((n) => ({ ...n }))
+  }
+
+  snapshot(): VmSnapshot | undefined {
+    if (!this.#position) return undefined
+    return { position: { ...this.#position }, flags: this.deps.flags.snapshot(), rng: this.#rng, visited: [...this.#visited] }
+  }
+
+  /** 读档：恢复位置、旗标、随机数状态与已走过的 once 边；之后调用 play() 从该位置继续。 */
+  restore(s: VmSnapshot): void {
+    if (this.#running) throw new Error('剧本运行中不能读档')
+    this.#position = { ...s.position }
+    this.deps.flags.restore(s.flags)
+    this.#rng = s.rng >>> 0
+    this.#visited.clear()
+    for (const v of s.visited) this.#visited.add(v)
+  }
+
+  /**
+   * 从某张图的入口开始播放。给了 seed 即新开一局：随机数状态取 seed、清空已走过的 once 边；
+   * 不给则沿用当前状态（章节之间衔接，TBD 9）。
+   */
+  start(graphId: string, seed?: number): void {
+    if (this.#running) throw new Error('剧本运行中')
+    const g = this.deps.graph(graphId)
+    if (!g) throw new Error(`没有这张剧本图：${graphId}`)
+    this.#position = { graph: graphId, node: g.entry, pc: 0 }
+    if (seed !== undefined) {
+      this.#rng = seed >>> 0
+      this.#visited.clear()
+    }
+  }
+
+  /** 条件求值（经 script:resolve-condition），供章节 requires 判定使用。 */
+  evaluate(c: Condition): boolean {
+    return this.#evaluate(c)
+  }
+
+  stop(): void {
+    this.#stopRequested = true
+  }
+
+  async play(): Promise<VmResult> {
+    if (this.#running) throw new Error('剧本运行中')
+    if (!this.#position) throw new Error('尚未开始')
+    this.#running = true
+    this.#stopRequested = false
+    try {
+      return await this.#loop()
+    } finally {
+      this.#running = false
+    }
+  }
+
+  async #loop(): Promise<VmResult> {
+    const deps = this.deps
+    let enteredNode = true
+    for (;;) {
+      const at = this.#position!
+      const graph = deps.graph(at.graph)
+      if (!graph) return { status: 'error', detail: `剧本图不存在或已卸载：${at.graph}`, at: { ...at } }
+      const node = graph.nodes[at.node]
+      if (!node) return { status: 'error', detail: `节点不存在：${at.node}`, at: { ...at } }
+      if (enteredNode && at.pc === 0) deps.emit('script:on-scene-enter', { graph: at.graph, node: at.node })
+      enteredNode = false
+
+      if (at.pc >= node.body.length) {
+        // 节点体执行完：按出边求值（TBD 11）
+        const candidates = graph.edges.map((e, i) => ({ e, i })).filter(({ e, i }) =>
+          e.from === at.node && (e.when === undefined || this.#evaluate(e.when)) && !(e.once && this.#visited.has(edgeKey(at.graph, e, i))))
+        const chosen = deps.resolveFlow.run(
+          { graph, node: at.node, candidates: candidates.map((c) => c.e), rng: () => this.#random() },
+          (input) => defaultFlow(input.candidates, input.rng),
+        )
+        if (!chosen) return { status: 'ended', at: { ...at } }
+        this.#take(graph, chosen)
+        enteredNode = true
+        continue
+      }
+
+      if (this.#stopRequested) return { status: 'stopped', at: { ...at } }
+      const ins = node.body[at.pc]!
+      deps.emit('script:on-command', { op: ins.op, at: { ...at } })
+      const handler = deps.resolveCommand.run(ins, (i) => this.#defaultHandler(i))
+      if (!handler) {
+        if (ins.optional) {
+          this.#notices.push({ kind: 'optional-skipped', op: ins.op, at: { ...at } })
+          at.pc++
+          continue
+        }
+        return { status: 'halted', code: 'SCRIPT_UNKNOWN_COMMAND', op: ins.op, at: { ...at } }
+      }
+      let directive: void | Directive
+      try {
+        directive = await handler(ins.args ?? {}, this.#context(graph))
+      } catch (e) {
+        return { status: 'error', detail: e instanceof Error ? e.message : String(e), at: { ...at } }
+      }
+      if (this.#stopRequested) return { status: 'stopped', at: { ...this.#position! } }
+      if (!directive) {
+        at.pc++
+      } else if ('end' in directive) {
+        return { status: 'ended', at: { ...at } }
+      } else if ('jump' in directive) {
+        const target = node.body.findIndex((x) => x.label === directive.jump)
+        if (target < 0) return { status: 'error', detail: `标签不存在：${directive.jump}`, at: { ...at } }
+        at.pc = target
+      } else {
+        if (directive.edge === 'continue') {
+          at.pc++
+          continue
+        }
+        const edge = graph.edges.find((e) => e.id === directive.edge)
+        if (!edge) return { status: 'error', detail: `边不存在：${directive.edge}`, at: { ...at } }
+        this.#take(graph, edge)
+        enteredNode = true
+      }
+    }
+  }
+
+  #take(graph: ScriptGraph, edge: Edge): void {
+    const index = graph.edges.indexOf(edge)
+    if (edge.once) this.#visited.add(edgeKey(this.#position!.graph, edge, index))
+    const hash = edge.to.indexOf('#')
+    this.#position = hash >= 0
+      ? { graph: edge.to.slice(0, hash), node: edge.to.slice(hash + 1), pc: 0 }
+      : { graph: this.#position!.graph, node: edge.to, pc: 0 }
+  }
+
+  #random(): number {
+    const r = nextRandom(this.#rng)
+    this.#rng = r.state
+    return r.value
+  }
+
+  #evaluate(c: Condition): boolean {
+    const recurse = (x: Condition): boolean => this.deps.resolveCondition.run(x, (y) => evaluateCondition(y, this.deps.flags, recurse))
+    return recurse(c)
+  }
+
+  #defaultHandler(ins: Instruction): CommandHandler | undefined {
+    const at = ins.op.indexOf(':')
+    const set = this.deps.commandSet(ins.op.slice(0, at))
+    return set?.commands[ins.op.slice(at + 1)]
+  }
+
+  #context(graph: ScriptGraph): VmContext {
+    const vm = this
+    const deps = this.deps
+    return {
+      flags: deps.flags,
+      evaluate: (c) => vm.#evaluate(c),
+      async say(line) {
+        const r = deps.dialog()
+        if (!r) throw new Error('没有可用的对话框渲染器')
+        await r.say(line)
+        deps.emit('script:on-advance', { at: vm.position })
+      },
+      async choose(prompt, options) {
+        const r = deps.choice()
+        if (!r) throw new Error('没有可用的选项渲染器')
+        const shown: Array<{ index: number; option: ChoiceOption }> = []
+        options.forEach((o, index) => {
+          if (o.edge === 'continue') return void shown.push({ index, option: { text: o.text, enabled: true } })
+          const ei = graph.edges.findIndex((e) => e.id === o.edge)
+          const e = graph.edges[ei]
+          const met = !!e && (e.when === undefined || vm.#evaluate(e.when)) && !(e.once && vm.#visited.has(edgeKey(vm.#position!.graph, e, ei)))
+          if (met) shown.push({ index, option: { text: o.text, enabled: true } })
+          else if (e?.unmet === 'disable') shown.push({ index, option: { text: o.text, enabled: false, hint: e.unmetText ?? '条件未达成' } })
+          // unmet 缺省为 hide：不显示（TBD 11）
+        })
+        if (!shown.some((s) => s.option.enabled)) throw new Error('选项全部不可选')
+        for (;;) {
+          const picked = await r.choose({ ...(prompt === undefined ? {} : { prompt }), options: shown.map((s) => s.option) })
+          const s = shown[picked]
+          if (s?.option.enabled) {
+            deps.emit('script:on-choice', { at: vm.position, index: s.index })
+            return s.index
+          }
+          // 渲染器返回了不可选的选项：不接受，重新请求
+        }
+      },
+      async present(ins) {
+        const handler = deps.resolvePresentation.run(ins, () => undefined)
+        if (handler) await handler(ins.args ?? {})
+        else vm.#notices.push({ kind: 'presentation-degraded', op: ins.op, at: { ...vm.#position! } })
+      },
+      get position() {
+        return { ...vm.#position! }
+      },
+    }
+  }
+}
+
+/** 出边选择的默认实现（TBD 11，doc-v1.22.0）：有带 weight 的候选即按权重抽取（未写 weight 的按 1 计），否则取第一条。 */
+export function defaultFlow(candidates: readonly Edge[], rng: () => number): Edge | undefined {
+  if (candidates.length === 0) return undefined
+  if (!candidates.some((e) => e.weight !== undefined)) return candidates[0]
+  const weightOf = (e: Edge) => e.weight ?? 1
+  const total = candidates.reduce((n, e) => n + weightOf(e), 0)
+  let x = rng() * total
+  for (const e of candidates) {
+    x -= weightOf(e)
+    if (x < 0) return e
+  }
+  return candidates[candidates.length - 1]
+}

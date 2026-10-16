@@ -1,0 +1,166 @@
+// ScriptPlay 根插件入口（设计文稿 §18 ScriptPlay、TBD 9／11，附录 D Q36／Q46，doc-v1.22.0）。
+// 不 import cordis（D5）；registry 写入只经装载器（Q43），剧本图按 IR v1 校验，章节按章节 schema 校验并检查成环。
+import type { Context } from 'cordis'
+import contract from './contract'
+import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slots'
+import type { ImplSlotDecl, MechanismSlotDecl } from '../../shared/contract-decl'
+import { Registry } from '../../shared/registry'
+import { validateIr, type ScriptGraph } from '../../shared/ir'
+import { chapterCycle, orderChapters, validateChapter, type Chapter } from './chapters'
+import { createFlags, type FlagsService } from './flags'
+import { CORE_COMMAND_SET } from './core-commands'
+import { ScriptVm, type ChoiceRenderer, type CommandSet, type DialogRenderer, type VmDeps, type VmResult, type VmSnapshot } from './vm'
+
+export { contract }
+export type { ChoiceRenderer, CommandSet, DialogRenderer, VmResult, VmSnapshot } from './vm'
+
+declare module 'cordis' {
+  interface Events {
+    'script:on-command'(payload: unknown): void
+    'script:on-scene-enter'(payload: unknown): void
+    'script:on-choice'(payload: unknown): void
+    'script:on-advance'(payload: unknown): void
+  }
+}
+
+/** script:vm：播放、读档快照与降级记录。 */
+export interface VmService {
+  start(graphId: string, seed?: number): void
+  play(): Promise<VmResult>
+  stop(): void
+  snapshot(): VmSnapshot | undefined
+  restore(snapshot: VmSnapshot): void
+  notices(): ReturnType<ScriptVm['notices']>
+}
+
+/** script:flow：按章节序列推进（TBD 9：一章播完自动接下一章，全部播完或其后无可用章节即结束）。 */
+export interface FlowService {
+  chapters(): Array<{ id: string; chapter: Chapter; available: boolean }>
+  hidden(): string[]
+  /** 从某章开始依次播放；兑现为最后一张剧本图的结果与停下时所在章节。 */
+  play(chapterId: string, seed?: number): Promise<{ result: VmResult; chapter: string }>
+}
+
+/** 四个机制插槽的输入与输出（默认实现见 vm.ts）。 */
+interface MechanismSlots {
+  'script:resolve-command': VmDeps['resolveCommand']
+  'script:resolve-condition': VmDeps['resolveCondition']
+  'script:resolve-presentation': VmDeps['resolvePresentation']
+  'script:resolve-flow': VmDeps['resolveFlow']
+}
+
+const implDecl = (name: string): ImplSlotDecl => {
+  const d = contract.implSlots.find((s) => s.name === name)
+  if (!d) throw new Error(`契约未登记实现位：${name}`)
+  return d
+}
+const mechDecl = (name: string): MechanismSlotDecl => {
+  const d = contract.mechanismSlots.find((s) => s.name === name)
+  if (!d) throw new Error(`契约未登记机制插槽：${name}`)
+  return d
+}
+
+export const name = 'scriptplay'
+export const inject = ['kernel:loader']
+
+export function apply(ctx: Context): void {
+  const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
+  const commandSets = new ImplSlot<CommandSet>(implDecl('script:command-set@1'), auth)
+  commandSets.registerBuiltin('core', CORE_COMMAND_SET)
+  const dialog = new ImplSlot<DialogRenderer>(implDecl('dialog:renderer@1'), auth)
+  const choice = new ImplSlot<ChoiceRenderer>(implDecl('choice:renderer@1'), auth)
+  // 内置渲染器的界面按 Phase 1 设计稿实现；在那之前内置条目明确报错，不伪装为可用
+  const unavailable = (what: string) => async () => { throw new Error(`${what}的内置界面尚未接入播放区`) }
+  dialog.registerBuiltin('builtin', { say: unavailable('对话框') })
+  choice.registerBuiltin('builtin', { choose: unavailable('选项') })
+  const history = new ImplSlot<unknown>(implDecl('history:view@1'), auth)
+  const autoplay = new ImplSlot<unknown>(implDecl('autoplay:policy@1'), auth)
+
+  const mech = <K extends keyof MechanismSlots>(n: K): MechanismSlots[K] => new MechanismSlot(mechDecl(n), auth) as MechanismSlots[K]
+  const resolveCommand = mech('script:resolve-command')
+  const resolveCondition = mech('script:resolve-condition')
+  const resolvePresentation = mech('script:resolve-presentation')
+  const resolveFlow = mech('script:resolve-flow')
+
+  const graphs = new Registry<ScriptGraph>(contract.registries[0]!, auth, {
+    validate: (v) => {
+      const r = validateIr(v)
+      return r.ok ? undefined : { code: r.code, detail: r.detail }
+    },
+    // 剧本图正文的 id 必须与条目 ID（由 data/ 路径决定）一致，跨图引用「<图 ID>#<节点 ID>」才不会指错
+    crossCheck: (entries) => ([...entries].some(([id, g]) => (g as ScriptGraph).id !== id) ? 'LOADER_MANIFEST_INVALID' : undefined),
+  })
+  const chapters = new Registry<Chapter>(contract.registries[1]!, auth, { validate: validateChapter, crossCheck: chapterCycle })
+
+  ctx.provide('script:command-set@1', commandSets)
+  ctx.provide('dialog:renderer@1', dialog)
+  ctx.provide('choice:renderer@1', choice)
+  ctx.provide('history:view@1', history)
+  ctx.provide('autoplay:policy@1', autoplay)
+  ctx.provide('script:resolve-command', resolveCommand)
+  ctx.provide('script:resolve-condition', resolveCondition)
+  ctx.provide('script:resolve-presentation', resolvePresentation)
+  ctx.provide('script:resolve-flow', resolveFlow)
+  ctx.provide('script:graphs', graphs)
+  ctx.provide('script:chapters', chapters)
+
+  const flags = createFlags()
+  const flagsService: FlagsService = {
+    get: (n) => flags.get(n), has: (n) => flags.has(n), apply: (op) => flags.apply(op),
+    snapshot: () => flags.snapshot(), restore: (d) => flags.restore(d), subscribe: (l) => flags.subscribe(l),
+  }
+  ctx.provide('state:flags', flagsService)
+
+  const vm = new ScriptVm({
+    graph: (id) => graphs.get(id),
+    commandSet: (ns) => commandSets.get(ns),
+    resolveCommand,
+    resolveCondition,
+    resolvePresentation,
+    resolveFlow,
+    dialog: () => dialog.current()?.impl,
+    choice: () => choice.current()?.impl,
+    flags,
+    emit: (event, payload) => ctx.emit(event, payload),
+  })
+  const vmService: VmService = {
+    start: (g, seed) => vm.start(g, seed),
+    play: () => vm.play(),
+    stop: () => vm.stop(),
+    snapshot: () => vm.snapshot(),
+    restore: (s) => vm.restore(s),
+    notices: () => vm.notices(),
+  }
+  ctx.provide('script:vm', vmService)
+
+  const evaluate = (c: Chapter['requires']) => c === undefined || vm.evaluate(c)
+  const listed = () => {
+    const all = new Map(chapters.ids().map((id) => [id, chapters.get(id)!]))
+    return { all, ...orderChapters(all) }
+  }
+  const flow: FlowService = {
+    chapters() {
+      const { all, order } = listed()
+      return order.map((id) => ({ id, chapter: all.get(id)!, available: evaluate(all.get(id)!.requires) }))
+    },
+    hidden: () => listed().hidden,
+    async play(chapterId, seed) {
+      let current = chapterId
+      let first = true
+      for (;;) {
+        const { all, order } = listed()
+        const chapter = all.get(current)
+        if (!chapter) throw new Error(`没有这个章节：${current}`)
+        vm.start(chapter.entry, first ? seed : undefined)
+        first = false
+        const result = await vm.play()
+        if (result.status !== 'ended') return { result, chapter: current }
+        // 一章播完：取序列中其后第一个 requires 成立的章节（TBD 9，doc-v1.22.0）
+        const next = order.slice(order.indexOf(current) + 1).find((id) => evaluate(all.get(id)!.requires))
+        if (!next) return { result, chapter: current }
+        current = next
+      }
+    },
+  }
+  ctx.provide('script:flow', flow)
+}

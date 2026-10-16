@@ -38,8 +38,8 @@ export interface RegistryProblem {
 export interface RegistryOptions {
   /** 单条生效值的 schema 校验；返回错误说明（字符串视为 LOADER_MANIFEST_INVALID）或 undefined。 */
   validate?(value: unknown): string | RegistryProblem | undefined
-  /** 跨条目约束（如章节插入成环）；返回原因码或 undefined。 */
-  crossCheck?(entries: ReadonlyMap<string, unknown>): 'LOADER_REGISTRY_CYCLE' | undefined
+  /** 跨条目约束（如章节插入成环、条目正文与条目 ID 一致）；返回原因码或 undefined。 */
+  crossCheck?(entries: ReadonlyMap<string, unknown>): 'LOADER_REGISTRY_CYCLE' | 'LOADER_MANIFEST_INVALID' | undefined
 }
 
 interface Layer {

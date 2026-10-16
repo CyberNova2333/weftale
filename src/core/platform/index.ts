@@ -16,6 +16,8 @@ declare module 'cordis' {
 
 export interface PlatformConfig {
   host: HostBackend
+  /** 内置外壳提供的播放区（附录 D Q46）；核心层不依赖 DOM 类型，只当不透明句柄转交给渲染器。 */
+  surface?: unknown
 }
 
 export interface PlatformHostInfo {
@@ -29,6 +31,8 @@ export interface PlatformHostService {
   info(): PlatformHostInfo
   /** 用户切换宿主后端（TBD 6 第 ① 优先级）；切换后广播 platform:on-capability-change。 */
   select(name: string | undefined): void
+  /** 播放区（附录 D Q46）：渲染器只在其中绘制；外壳未提供时为 undefined。 */
+  surface(): unknown
 }
 
 export const name = 'platform'
@@ -77,6 +81,7 @@ export function apply(ctx: Context, config: PlatformConfig): void {
   const service: PlatformHostService = {
     info,
     select: name => backends.select(name),
+    surface: () => config.surface,
   }
   ctx.provide('platform:host', service)
 }

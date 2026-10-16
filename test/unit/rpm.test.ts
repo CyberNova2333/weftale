@@ -4,9 +4,18 @@ import { finishRpm, loadContracts, rpmBody } from '../../build/rpm-plugin'
 import { computeManifestHash, isRpmShape } from '../../src/shared/rpm'
 
 describe('RPM 生成', () => {
-  it('扫描到的契约都通过 §21 校验，且含 Kernel 与 Platform', async () => {
+  it('扫描到的契约都通过 §21 校验，且含 Kernel、Platform 与 ScriptPlay', async () => {
     const contracts = await loadContracts()
-    expect(contracts.map((c) => c.id)).toEqual(['kernel', 'platform'])
+    expect(contracts.map((c) => c.id)).toEqual(['kernel', 'platform', 'scriptplay'])
+  })
+  it('RPM 列出各大插件登记的 registry（TBD 5）', async () => {
+    const contracts = await loadContracts()
+    const hashes = Object.fromEntries(contracts.map((c) => [c.id, `sha256:${'0'.repeat(64)}`]))
+    const rpm = finishRpm(rpmBody(contracts, 'debug', '2026.10.16-test', hashes))
+    expect(rpm.registries).toEqual([
+      { owner: 'scriptplay', id: 'script:graphs', policy: 'public' },
+      { owner: 'scriptplay', id: 'script:chapters', policy: 'public' },
+    ])
   })
   it('构建期与运行期的 manifestHash 一致，形状合格', async () => {
     const contracts = await loadContracts()
