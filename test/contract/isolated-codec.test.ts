@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { runIsolatedCodec } from '../../src/core/kernel/isolated-codec'
+import { sha256 } from '../../src/shared/hash'
 
 const entry = new TextEncoder().encode('{"line":"原创"}')
 const media = new Uint8Array([2, 4, 6, 8])
@@ -50,10 +51,12 @@ describe.skipIf(typeof document === 'undefined')('隔离翻译读取桥', () => 
     input.files[1]!.path = 'changed.bin'
     input.rule.language = 'changed'
     const result = await running
-    expect(adapter.mock.calls.map(([path]) => path)).toEqual(['story.json', 'media.bin'])
-    expect(result.packs[0]!.files).toEqual([
-      { path: 'assets/demo/inline.bin', bytes: media }, { path: 'assets/demo/copy.bin', copyFrom: 'media.bin' },
+    expect(adapter.mock.calls.map(([path]) => path)).toEqual(['story.json', 'media.bin', 'media.bin'])
+    expect(result.packs[0]!.files.slice(0, 2)).toEqual([
+      { path: 'assets/demo/inline.bin', bytes: media }, { path: 'assets/demo/copy.bin', bytes: media },
     ])
+    expect(result.packs[0]!.manifest.files).toEqual({ 'assets/demo/inline.bin': await sha256(media), 'assets/demo/copy.bin': await sha256(media) })
+    expect(result.packs[0]!.files.at(-1)!.path).toBe('pack.json')
     expect(media.byteLength).toBe(4)
     expect(document.querySelector('[data-mr-isolation]')).toBeNull()
   })
@@ -119,5 +122,47 @@ describe.skipIf(typeof document === 'undefined')('隔离翻译读取桥', () => 
     deliver(entry)
     expect(document.querySelector('[data-mr-isolation]')).toBeNull()
     expect(await run('return {packs:[]}')).toEqual({ packs: [] })
+  })
+  it('复制产物仍计入输入预算，不把 copyFrom 当成不计量旁路', async () => {
+    const adapter = vi.fn(read)
+    await expect(run(`return {packs:[{manifest:${JSON.stringify(manifest)},files:[{path:'assets/demo/copy.bin',copyFrom:'media.bin'}]}]}`, {
+      read: adapter, budget: { ...budget, inputBytes: entry.byteLength },
+    })).rejects.toMatchObject({ reason: 'budget' })
+    expect(adapter.mock.calls.map(([path]) => path)).toEqual(['story.json'])
+  })
+  it('复制阶段取消后不读取后续文件，不返回半成品', async () => {
+    let deliver!: (bytes: Uint8Array) => void
+    let notify!: () => void
+    const pending = new Promise<Uint8Array>(resolve => { deliver = resolve })
+    const requested = new Promise<void>(resolve => { notify = resolve })
+    const controller = new AbortController()
+    const adapter = vi.fn(async (path: string) => {
+      if (path === 'story.json') return entry
+      notify()
+      return pending
+    })
+    const running = run(`return {packs:[{manifest:${JSON.stringify(manifest)},files:[
+      {path:'assets/demo/first.bin',copyFrom:'media.bin'},{path:'assets/demo/second.bin',copyFrom:'media.bin'}
+    ]}]}`, { signal: controller.signal, read: adapter })
+    await requested
+    controller.abort()
+    await expect(running).rejects.toMatchObject({ name: 'AbortError' })
+    deliver(media)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(adapter.mock.calls.map(([path]) => path)).toEqual(['story.json', 'media.bin'])
+    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+  })
+  it('异步生成产物期间拒绝第二份结果，不能用空结果抢先结束', async () => {
+    let deliver!: (bytes: Uint8Array) => void
+    const pending = new Promise<Uint8Array>(resolve => { deliver = resolve })
+    await expect(run(`
+      self.postMessage({kind:'result',value:{packs:[{manifest:${JSON.stringify(manifest)},files:[
+        {path:'assets/demo/copy.bin',copyFrom:'media.bin'}
+      ]}]}})
+      self.postMessage({kind:'result',value:{packs:[]}})
+      return new Promise(() => {})
+    `, { read: path => path === 'story.json' ? Promise.resolve(entry) : pending })).rejects.toMatchObject({ reason: 'worker' })
+    deliver(media)
+    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
   })
 })

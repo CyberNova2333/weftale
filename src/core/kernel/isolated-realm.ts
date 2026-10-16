@@ -50,6 +50,7 @@ export function runIsolatedProtocol<Result>(options: {
   check?(budget: Readonly<IsolationBudget>): void
   receive(value: unknown, channel: {
     budget: Readonly<IsolationBudget>
+    ensureActive(): void
     send(value: unknown, transfer?: Transferable[]): void
     finish(value: Result): void
   }): void | Promise<void>
@@ -129,6 +130,10 @@ export function runIsolatedProtocol<Result>(options: {
       try {
         const handling = options.receive(packet.value, {
           budget,
+          ensureActive() {
+            if (settled) throw new DOMException('隔离翻译已结束', 'AbortError')
+            if (performance.now() >= deadline) throw new IsolationError('budget', '翻译时间超过预算')
+          },
           send(value, transfer = []) {
             if (!settled) channel.port1.postMessage({ type: 'data', value }, transfer)
           },

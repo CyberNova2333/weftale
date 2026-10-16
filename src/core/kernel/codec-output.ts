@@ -1,0 +1,96 @@
+import { IsolationError } from './isolated-realm'
+import { parseManifest } from './manifest'
+import { parseDataFile } from './data-entries'
+import { canonicalize, type JsonValue } from '../../shared/jcs'
+import { sha256, type TaggedHash } from '../../shared/hash'
+import { isSafeRelativePath, isSecureUiPath } from '../../shared/paths'
+
+type DraftFile = { path: string; bytes: Uint8Array<ArrayBuffer> } | { path: string; copyFrom: string }
+interface DraftPack { manifest: Record<string, JsonValue>; files: DraftFile[] }
+export interface CodecOutput {
+  packs: Array<{ manifest: Record<string, JsonValue>; files: Array<{ path: string; bytes: Uint8Array<ArrayBuffer> }> }>
+}
+
+function invalid(message: string): never { throw new IsolationError('worker', message) }
+const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+export function codecPathSafe(path: unknown): path is string {
+  return typeof path === 'string' && isSafeRelativePath(path) && !/^[a-z][a-z0-9+.-]*:/i.test(path)
+}
+
+function validateDraft(value: unknown, directory: ReadonlyMap<string, number>, count: (size: number) => void): DraftPack[] {
+  if (!record(value) || !Array.isArray(value.packs)) invalid('翻译器结果缺少 packs 数组')
+  const packs: DraftPack[] = []
+  for (const candidate of value.packs as unknown[]) {
+    if (!record(candidate) || !record(candidate.manifest) || !Array.isArray(candidate.files)) invalid('翻译产物缺少清单或文件数组')
+    const manifest = JSON.parse(canonicalize(candidate.manifest)) as Record<string, JsonValue>
+    if (manifest.kind !== 'datapack' && manifest.kind !== 'resourcepack') invalid('翻译产物只能是数据包或资源包')
+    const files: DraftFile[] = []
+    const paths = new Set<string>()
+    for (const file of candidate.files as unknown[]) {
+      if (!record(file) || !codecPathSafe(file.path) || paths.has(file.path) || isSecureUiPath(file.path)
+        || !file.path.startsWith(manifest.kind === 'datapack' ? 'data/' : 'assets/')) invalid('翻译产物路径不合法、重名或与包类型不符')
+      const path = file.path
+      paths.add(path)
+      if (('bytes' in file) === ('copyFrom' in file)) invalid('翻译产物须在字节与复制来源之间二选一')
+      if ('bytes' in file) {
+        if (!(file.bytes instanceof Uint8Array) || !(file.bytes.buffer instanceof ArrayBuffer)) invalid('翻译产物不是字节数组')
+        count(file.bytes.byteLength)
+        files.push({ path, bytes: file.bytes.slice() })
+      } else {
+        if (typeof file.copyFrom !== 'string' || !directory.has(file.copyFrom)) invalid('翻译产物复制来源未获准')
+        count(directory.get(file.copyFrom)!)
+        files.push({ path, copyFrom: file.copyFrom })
+      }
+    }
+    packs.push({ manifest, files })
+  }
+  return packs
+}
+
+export async function prepareCodecOutput(
+  value: unknown,
+  directory: ReadonlyMap<string, number>,
+  read: (path: string) => Promise<Uint8Array<ArrayBuffer>>,
+  outputLimit: number,
+  ensureActive: () => void,
+): Promise<CodecOutput> {
+  ensureActive()
+  let used = 0
+  const count = (size: number) => {
+    if (size > outputLimit - used) throw new IsolationError('budget', '翻译累计输出超过预算')
+    used += size
+  }
+  const drafts = validateDraft(value, directory, count)
+  const packs: CodecOutput['packs'] = []
+  for (const draft of drafts) {
+    const hashes: Record<string, TaggedHash> = {}
+    const files: CodecOutput['packs'][number]['files'] = []
+    for (const file of draft.files) {
+      ensureActive()
+      const bytes = 'bytes' in file ? file.bytes : await read(file.copyFrom)
+      ensureActive()
+      if (draft.manifest.kind === 'datapack') {
+        const parsed = parseDataFile(file.path, bytes)
+        if (typeof parsed === 'string') invalid(`翻译数据条目不合法：${parsed}`)
+      }
+      hashes[file.path] = await sha256(bytes)
+      ensureActive()
+      files.push({ path: file.path, bytes })
+    }
+    const manifest = { ...draft.manifest, files: hashes }
+    const parsed = parseManifest(manifest)
+    if (!parsed.ok) invalid(`翻译产物清单不合法：${parsed.detail}`)
+    if (parsed.manifest.kind === 'bundle') invalid('翻译产物不能是分发包')
+    if ('entry' in manifest || parsed.manifest.caps.length || parsed.manifest.registers.length
+      || parsed.manifest.writes.hooks.length || parsed.manifest.writes.intercepts.length || parsed.manifest.writes.isolateProvides.length) {
+      invalid('翻译数据产物不能声明代码入口、能力或写边')
+    }
+    const bytes = new TextEncoder().encode(canonicalize(manifest))
+    count(bytes.byteLength)
+    ensureActive()
+    files.push({ path: 'pack.json', bytes })
+    packs.push({ manifest, files })
+  }
+  return { packs }
+}
