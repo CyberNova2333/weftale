@@ -1,0 +1,123 @@
+import { describe, expect, it, vi } from 'vitest'
+import { runIsolatedCodec } from '../../src/core/kernel/isolated-codec'
+
+const entry = new TextEncoder().encode('{"line":"原创"}')
+const media = new Uint8Array([2, 4, 6, 8])
+const options = () => ({ path: 'story.json', format: 'json', rule: { language: 'zh-CN' }, files: [
+  { path: 'story.json', size: entry.byteLength }, { path: 'media.bin', size: media.byteLength },
+] })
+const budget = { milliseconds: 3000, inputBytes: 1024, outputBytes: 4096 }
+const manifest = { format: 1, id: 'demo.output', version: '1.0.0', name: '原创夹具', publisher: 'Tester', kind: 'resourcepack', ir: '^1' }
+const source = (body: string) => `export const formats = ['json']; export async function decode(bytes, options) { ${body} }`
+const read = (path: string) => Promise.resolve(path === 'story.json' ? entry : media)
+const run = (code: string, overrides: Partial<Parameters<typeof runIsolatedCodec>[0]> = {}) => runIsolatedCodec({
+  source: source(code), options: options(), read, budget, ...overrides,
+})
+
+describe('隔离翻译输入登记', () => {
+  it('目录拒绝重复、越界路径、URL、非法长度与不在目录内的入口', async () => {
+    const adapter = vi.fn(read)
+    const invalid = [
+      { ...options(), files: [options().files[0]!, options().files[0]!] },
+      { ...options(), files: [{ path: '../story.json', size: 1 }] },
+      { ...options(), files: [{ path: 'https://example.invalid/input', size: 1 }] },
+      { ...options(), files: [{ path: 'story.json', size: -1 }] },
+      { ...options(), path: 'missing.json' },
+    ]
+    for (const input of invalid) await expect(run('', { options: input, read: adapter })).rejects.toMatchObject({ reason: 'worker' })
+    expect(adapter).not.toHaveBeenCalled()
+  })
+  it('规则拒绝函数，不把闭包送入 Worker', async () => {
+    const input = options()
+    Object.assign(input.rule, { callback: () => {} })
+    await expect(run('', { options: input })).rejects.toThrow('JCS')
+  })
+})
+
+describe.skipIf(typeof document === 'undefined')('隔离翻译读取桥', () => {
+  it('真实调用 decode；逐文件读取与原样复制分离，目录与规则取调用时快照', async () => {
+    const input = options()
+    const adapter = vi.fn(read)
+    const running = run(`
+      if (typeof document !== 'undefined' || self.origin !== 'null') throw new Error('没有隔离')
+      if (options.rule.language !== 'zh-CN' || options.files[1].path !== 'media.bin') throw new Error('输入被外部修改')
+      const image = await options.read('media.bin')
+      return { packs: [{ manifest: ${JSON.stringify(manifest)}, files: [
+        { path: 'assets/demo/inline.bin', bytes: image },
+        { path: 'assets/demo/copy.bin', copyFrom: 'media.bin' }
+      ] }] }
+    `, { options: input, read: adapter })
+    input.files[1]!.path = 'changed.bin'
+    input.rule.language = 'changed'
+    const result = await running
+    expect(adapter.mock.calls.map(([path]) => path)).toEqual(['story.json', 'media.bin'])
+    expect(result.packs[0]!.files).toEqual([
+      { path: 'assets/demo/inline.bin', bytes: media }, { path: 'assets/demo/copy.bin', copyFrom: 'media.bin' },
+    ])
+    expect(media.byteLength).toBe(4)
+    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+  })
+  it('拒绝缺失或非法 formats 及不支持的格式，不读取输入内容', async () => {
+    const adapter = vi.fn(read)
+    for (const formats of ['[]', '["json", "json"]', '[""]', '["other"]']) {
+      await expect(run('', { source: `export const formats = ${formats}; export function decode() { return { packs: [] } }`, read: adapter })).rejects.toMatchObject({ reason: 'worker' })
+    }
+    expect(adapter).not.toHaveBeenCalled()
+  })
+  it('读取越权路径与伪造消息被主线程拒绝，不交给来源适配器', async () => {
+    for (const code of [
+      'await options.read("../outside")',
+      'await options.read("https://example.invalid/input")',
+      'self.postMessage({kind:"read",id:1,path:"media.bin"}); await new Promise(() => {})',
+      'self.postMessage({type:"closed"}); await new Promise(() => {})',
+    ]) {
+      const adapter = vi.fn(read)
+      await expect(run(code, { read: adapter })).rejects.toMatchObject({ reason: 'worker' })
+      expect(adapter.mock.calls.map(([path]) => path)).toEqual(['story.json'])
+      expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+    }
+  })
+  it('并发与重复读取累计计量，超限读取不调用适配器；读取长度必须与目录一致', async () => {
+    const adapter = vi.fn(read)
+    await expect(run('await Promise.all([options.read("media.bin"), options.read("media.bin")]); return {packs:[]}', {
+      read: adapter, budget: { ...budget, inputBytes: entry.byteLength + media.byteLength },
+    })).rejects.toMatchObject({ reason: 'budget' })
+    expect(adapter.mock.calls.map(([path]) => path)).toEqual(['story.json', 'media.bin'])
+    await expect(run('return {packs:[]}', { read: async () => new Uint8Array(0) })).rejects.toMatchObject({ reason: 'worker' })
+  })
+  it.each([
+    '{manifest:{kind:"plugin"},files:[]}',
+    '{manifest:{kind:"resourcepack"},files:[{path:"assets/demo/x",copyFrom:"missing"}]}',
+    '{manifest:{kind:"resourcepack"},files:[{path:"../outside",bytes:new Uint8Array(0)}]}',
+    '{manifest:{kind:"resourcepack"},files:[{path:"assets/sui/x",bytes:new Uint8Array(0)}]}',
+    '{manifest:{kind:"datapack"},files:[{path:"assets/demo/x",bytes:new Uint8Array(0)}]}',
+    '{manifest:{kind:"resourcepack"},files:[{path:"assets/demo/x",bytes:new Uint8Array(0),copyFrom:"media.bin"}]}',
+    '{manifest:{kind:"resourcepack"},files:[{path:"assets/demo/x",bytes:new Uint8Array(0)},{path:"assets/demo/x",copyFrom:"media.bin"}]}',
+  ])('主线程拒绝非法产物：%s', async (output) => {
+    await expect(run(`return {packs:[${output}]}`)).rejects.toMatchObject({ reason: 'worker' })
+  })
+  it('字节与复制引用都计入累计输出预算', async () => {
+    await expect(run('return {packs:[{manifest:{kind:"resourcepack"},files:[{path:"assets/demo/x",bytes:new Uint8Array(1024)}]}]}', {
+      budget: { ...budget, outputBytes: 500 },
+    })).rejects.toMatchObject({ reason: 'budget' })
+    const input = options()
+    input.files[1]!.size = 1024
+    await expect(run('return {packs:[{manifest:{kind:"resourcepack"},files:[{path:"assets/demo/x",copyFrom:"media.bin"}]}]}', {
+      options: input, budget: { ...budget, outputBytes: 500 },
+    })).rejects.toMatchObject({ reason: 'budget' })
+  })
+  it('取消尚未完成的来源读取后不回传迟到结果，下一次任务仍能执行', async () => {
+    let deliver!: (bytes: Uint8Array) => void
+    let notify!: () => void
+    const pending = new Promise<Uint8Array>(resolve => { deliver = resolve })
+    const requested = new Promise<void>(resolve => { notify = resolve })
+    const controller = new AbortController()
+    const running = run('return {packs:[]}', { signal: controller.signal, read: () => { notify(); return pending } })
+    await requested
+    controller.abort()
+    await expect(running).rejects.toMatchObject({ name: 'AbortError' })
+    deliver(entry)
+    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+    expect(await run('return {packs:[]}')).toEqual({ packs: [] })
+  })
+})
