@@ -93,7 +93,9 @@ export function apply(ctx: Context): void {
     const paths = new Set((await input.source.list()).map((f) => f.path))
     return detectRules(paths, rules.ids().map((id) => [id, rules.get(id)!]))
   }
+  const held: { current?: object } = {}
   const run: RunService = (job) => runJob({
+    held,
     rule: (id) => rules.get(id),
     codecs: () => codecs.names().map((n) => [n, codecs.get(n)!]),
     pickCodec: (query, preferred) => resolvePipeline.run(Object.freeze({ ...query, candidates: [...query.candidates] }), (q) =>

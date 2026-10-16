@@ -8,6 +8,12 @@ export interface CodecBudget {
   outputBytes: number
 }
 
+const MINUTE = 60 * 1000
+const GIB = 1024 * 1024 * 1024
+/** 翻译作业的默认预算（Q34）与重试时可调到的上限（Q52：墙钟 30–240 分钟、输入与输出各 1–8 GiB）。 */
+export const TRANSLATE_DEFAULT_BUDGET: Readonly<CodecBudget> = Object.freeze({ milliseconds: 30 * MINUTE, inputBytes: GIB, outputBytes: GIB })
+export const TRANSLATE_MAX_BUDGET: Readonly<CodecBudget> = Object.freeze({ milliseconds: 240 * MINUTE, inputBytes: 8 * GIB, outputBytes: 8 * GIB })
+
 /** 交给 codec 的 options（Q48 字段形状）；read 由 Worker 内置桥提供，不在此出现。 */
 export interface CodecRequest {
   path: string

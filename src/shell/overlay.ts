@@ -29,6 +29,8 @@ export interface SlotActions {
   redownload?(key: string): void
   verify?(key: string): void
   extra?: (slot: SlotModel) => Node | undefined
+  /** 覆盖状态文案（翻译作业的槽位不是下载，「下载中」改为「进行中」等）。 */
+  label?: Partial<Record<SlotState, string>>
 }
 
 const ICON: Readonly<Record<SlotState, string>> = {
@@ -97,10 +99,10 @@ export function renderSlot(s: SlotModel, actions: SlotActions = {}): HTMLElement
       ...buttons),
     h('div', {
       class: 'bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100,
-      'aria-valuenow': pct === undefined ? undefined : Math.round(pct), 'aria-valuetext': LABEL[s.state],
+      'aria-valuenow': pct === undefined ? undefined : Math.round(pct), 'aria-valuetext': actions.label?.[s.state] ?? LABEL[s.state],
     }, h('div', { class: 'bar-fill', style: `transform: scaleX(${fill})` })),
     h('div', { class: 'slot-foot' },
-      h('span', {}, s.state === 'pending-adjudication' ? '⏸ 挂起等待裁决 · 需在独立信任页授权' : LABEL[s.state]),
+      h('span', {}, s.state === 'pending-adjudication' ? '⏸ 挂起等待裁决 · 需在独立信任页授权' : actions.label?.[s.state] ?? LABEL[s.state]),
       s.detail && h('span', { class: 'slot-detail' }, s.detail),
       eta && h('span', {}, eta)))
 }

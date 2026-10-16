@@ -26,6 +26,8 @@ export interface KernelControl {
   pending(): string[]
   report(): readonly ReportEntry[]
   observations(): readonly Observation[]
+  /** 写过某 registry 条目的全部包（名称与版本，按叠加顺序）；只给控制面，单元经 registry 服务看不到（附录 D Q53）。 */
+  registrySources(registry: string, entryId: string): Array<{ id: string; name: string; version: string }>
   /** 装载状态变化通知（内置外壳刷新展示用）；返回取消订阅。 */
   subscribe(listener: () => void): () => void
 }
@@ -138,5 +140,6 @@ export async function apply(ctx: Context, config: KernelConfig): Promise<void> {
     report: () => l.report(),
     observations: () => l.observations(),
     subscribe: (listener) => l.subscribe(listener),
+    registrySources: (registry, entryId) => l.registrySources(registry, entryId),
   })
 }

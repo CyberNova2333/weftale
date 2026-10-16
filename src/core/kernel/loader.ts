@@ -91,6 +91,8 @@ interface UnitRecord {
   dataFiles?: ReadonlySet<string>
   /** 数据包挂过层的 registry；卸载时逐个移除（§4 还原义务）。 */
   registries?: string[]
+  /** 数据包写入的条目：registry 名 → 条目 ID 集合，供外壳经控制面查询规则来源（附录 D Q53）。 */
+  entries?: ReadonlyMap<string, ReadonlySet<string>>
 }
 
 const key = (r: Exclude<WriteRequest, { kind: 'registry' }>) => (r.kind === 'register' ? `register:${r.slot}#${r.name}` : `hook:${r.slot}@${r.phase}`)
@@ -234,6 +236,18 @@ export class Loader implements WriteAuthorizer {
     for (const name of record.registries ?? []) this.#registry(name)?.removeLayer(id)
     this.config.ctx.emit('kernel:on-unit-unloaded', this.#copyInfo(record.info))
     this.#changed()
+  }
+
+  /**
+   * 写过某 registry 条目的全部包，按叠加（装载）顺序（附录 D Q53）。只交给控制面（boot 与内置外壳），
+   * 不经 registry 服务暴露给单元（Q43 不变）。
+   */
+  registrySources(registry: string, entryId: string): Array<{ id: string; name: string; version: string }> {
+    const out: Array<{ id: string; name: string; version: string }> = []
+    for (const r of this.#units.values()) {
+      if (r.entries?.get(registry)?.has(entryId)) out.push({ id: r.info.id, name: r.info.name, version: r.info.version })
+    }
+    return out
   }
 
   /** kernel:unit-files：只对已装载的数据包与资源包开放；代码单元的文件不经此暴露（附录 D Q44）。 */
@@ -391,6 +405,7 @@ export class Loader implements WriteAuthorizer {
         }
       }
       record.registries = mounted
+      record.entries = new Map([...groups].map(([name, list]) => [name, new Set(list.map((e) => e.id))]))
       // 资源包经 kernel:unit-files 供 Asset 读取
       record.dataReader = unit.reader
       record.dataFiles = new Set(Object.keys(unit.fileTable).filter((p) => p !== 'pack.json' && p !== 'signature.json'))

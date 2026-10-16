@@ -1,17 +1,16 @@
-// 翻译作业（设计文稿 §10.3 离线翻译、附录 D Q34／Q48／Q52，doc-v1.36.1）：
+// 翻译作业（设计文稿 §10.3 离线翻译、附录 D Q34／Q48／Q52／Q53，doc-v1.37.0）：
 // 识别核验 → 经 translate:resolve-pipeline 选翻译器 → 隔离运行（主 realm 代该单元读取本次输入）→ 逐包写出。
 // 产物写出后不自动装载；失败一律发 translate:on-failed，超预算附 TRANSLATE_BUDGET_EXCEEDED 与三项实际值、上限。
+// 写出失败时保留尚未写出的包，拒绝值带 retryEmit()／discard()；同一时间只保留一份（Q53）。
 
-import type { CodecBudget, CodecFailure, CodecOutput, CodecProxy } from '../../shared/codec-types'
+import { TRANSLATE_DEFAULT_BUDGET, TRANSLATE_MAX_BUDGET, type CodecBudget, type CodecFailure, type CodecOutput, type CodecProxy } from '../../shared/codec-types'
 import type { DirectorySource, PackFile } from '../../shared/pack-source'
 import type { JsonValue } from '../../shared/jcs'
 import { inputPathSafe, type TranslateRule } from './rules'
 
-const MINUTE = 60 * 1000
-const GIB = 1024 * 1024 * 1024
-/** 默认预算（Q34）；重试时可调高到上限（Q52：墙钟 30–240 分钟、输入与输出各 1–8 GiB）。 */
-export const DEFAULT_BUDGET: Readonly<CodecBudget> = Object.freeze({ milliseconds: 30 * MINUTE, inputBytes: GIB, outputBytes: GIB })
-export const MAX_BUDGET: Readonly<CodecBudget> = Object.freeze({ milliseconds: 240 * MINUTE, inputBytes: 8 * GIB, outputBytes: 8 * GIB })
+/** 默认预算与上限定义在 shared/codec-types.ts，外壳与本插件共用。 */
+export const DEFAULT_BUDGET = TRANSLATE_DEFAULT_BUDGET
+export const MAX_BUDGET = TRANSLATE_MAX_BUDGET
 
 export type FailReason = 'budget' | 'unavailable' | 'worker' | 'invalid' | 'cancelled'
 export type Stage = 'detect' | 'decode' | 'copy' | 'emit'
@@ -44,12 +43,22 @@ export interface FailedPayload {
   budget: CodecBudget
 }
 
+/** 作业失败。stage 为失败所在工序；写出失败时 retryEmit／discard 可用（Q53）。 */
 export class TranslateError extends Error {
-  constructor(readonly reason: FailReason, message: string, readonly payload?: FailedPayload) {
+  constructor(
+    readonly reason: FailReason,
+    message: string,
+    readonly payload?: FailedPayload,
+    readonly stage?: Stage,
+    readonly retryEmit?: () => Promise<JobResult>,
+    readonly discard?: () => void,
+  ) {
     super(message)
     this.name = 'TranslateError'
   }
 }
+
+type Emitter = { emit(files: Record<string, Uint8Array>): Promise<DirectorySource> }
 
 export interface JobDeps {
   rule(id: string): TranslateRule | undefined
@@ -59,11 +68,13 @@ export interface JobDeps {
   /** translate:resolve-rule：输出交给 codec 的规则 JSON。 */
   resolveRule(query: { rule: TranslateRule; format: string; files: PackFile[] }): JsonValue
   /** translate:emitter@1 的当前条目；不可用返回 undefined。 */
-  emitter(): { emit(files: Record<string, Uint8Array>): Promise<DirectorySource> } | undefined
+  emitter(): Emitter | undefined
   progress(payload: ProgressPayload): void
   failed(payload: FailedPayload): void
   newId(): string
   now(): number
+  /** 写出失败后暂留的结果（同一时间只保留一份）：发起新作业时由这里释放旧的。 */
+  held: { current?: object }
 }
 
 /** 读取本地输入所需的能力（方案 B）：T3 字节通道 + 对应来源的 T2 读取能力。 */
@@ -85,17 +96,23 @@ export function resolveBudget(requested: Partial<CodecBudget> | undefined): Code
 const isCodecFailure = (e: unknown): e is CodecFailure =>
   typeof e === 'object' && e !== null && (e as { name?: unknown }).name === 'IsolationError' && typeof (e as { reason?: unknown }).reason === 'string'
 const isAbort = (e: unknown) => typeof e === 'object' && e !== null && (e as { name?: unknown }).name === 'AbortError'
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 export async function runJob(deps: JobDeps, job: TranslateJob): Promise<JobResult> {
+  deps.held.current = undefined // 发起新作业即释放上一份暂留结果（Q53）
   const id = deps.newId()
   const started = deps.now()
   const usage: CodecBudget = { milliseconds: 0, inputBytes: 0, outputBytes: 0 }
   let budget = { ...DEFAULT_BUDGET }
-  const fail = (reason: FailReason, message: string, code?: 'TRANSLATE_BUDGET_EXCEEDED'): never => {
+  let stage: Stage = 'detect'
+  const report = (reason: FailReason, text: string, code?: 'TRANSLATE_BUDGET_EXCEEDED'): FailedPayload => {
     usage.milliseconds = Math.max(usage.milliseconds, Math.round(deps.now() - started))
-    const payload: FailedPayload = { job: id, reason, ...(code ? { code } : {}), message, usage: { ...usage }, budget: { ...budget } }
+    const payload: FailedPayload = { job: id, reason, ...(code ? { code } : {}), message: text, usage: { ...usage }, budget: { ...budget } }
     deps.failed(payload)
-    throw new TranslateError(reason, message, payload)
+    return payload
+  }
+  const fail = (reason: FailReason, text: string, code?: 'TRANSLATE_BUDGET_EXCEEDED'): never => {
+    throw new TranslateError(reason, text, report(reason, text, code), stage)
   }
   try {
     budget = resolveBudget(job.budget)
@@ -103,11 +120,15 @@ export async function runJob(deps: JobDeps, job: TranslateJob): Promise<JobResul
     // ① 识别核验：规则存在、入口在输入内
     const rule = deps.rule(job.rule)
     if (!rule) return fail('invalid', `没有这条翻译规则：${job.rule}`)
-    const files = (await job.input.source.list()).map((f) => ({ path: f.path, size: f.size }))
+    let files: PackFile[]
+    try {
+      files = (await job.input.source.list()).map((f) => ({ path: f.path, size: f.size }))
+    } catch (error) {
+      return fail('unavailable', `无法读取输入：${message(error)}`)
+    }
     if (!files.every((f) => inputPathSafe(f.path) && Number.isSafeInteger(f.size) && f.size >= 0)) return fail('invalid', '输入中含有不合法的路径或大小')
     if (!files.some((f) => f.path === rule.entry)) return fail('invalid', `输入中没有规则指定的入口：${rule.entry}`)
     const total = files.reduce((n, f) => n + f.size, 0)
-    deps.progress({ job: id, stage: 'detect', done: 1, total: 1 })
 
     // 选翻译器：只在清单声明支持该格式的候选中选（Q52）
     const all = new Map(deps.codecs())
@@ -119,13 +140,16 @@ export async function runJob(deps: JobDeps, job: TranslateJob): Promise<JobResul
     if (missing.length > 0) return fail('unavailable', `翻译器未获准所需能力：${missing.join('、')}`)
     const emitter = deps.emitter()
     if (!emitter) return fail('unavailable', '没有可用的产物写出器')
+    deps.progress({ job: id, stage: 'detect', done: 1, total: 1 })
 
     // ② 隔离运行：主 realm 代该单元读取，仅限本次输入；读入与复制分别计进度
+    stage = 'decode'
     let copied = 0
-    const read = async (path: string, stage: 'decode' | 'copy') => {
+    const read = async (path: string, kind: 'decode' | 'copy') => {
       const bytes = await job.input.source.read(path)
       usage.inputBytes += bytes.byteLength
-      if (stage === 'copy') {
+      if (kind === 'copy') {
+        stage = 'copy'
         copied += bytes.byteLength
         deps.progress({ job: id, stage: 'copy', done: copied, total })
       } else deps.progress({ job: id, stage: 'decode', done: usage.inputBytes - copied, total })
@@ -141,32 +165,51 @@ export async function runJob(deps: JobDeps, job: TranslateJob): Promise<JobResul
         if (error.exceeded) usage[error.exceeded.metric] = error.exceeded.used
         return fail(error.reason, error.message, error.reason === 'budget' ? 'TRANSLATE_BUDGET_EXCEEDED' : undefined)
       }
-      return fail('worker', error instanceof Error ? error.message : '翻译器执行失败')
+      return fail('worker', message(error))
     }
 
     // ③ 逐包写出：单包提交，不含跨包事务（Q48）；写出不授予信任、不自动装载
+    stage = 'emit'
+    usage.milliseconds = Math.round(deps.now() - started)
     const outTotal = output.packs.reduce((n, p) => n + p.files.reduce((m, f) => m + f.bytes.byteLength, 0), 0)
-    const packs: JobResult['packs'] = []
-    for (const pack of output.packs) {
-      if (job.signal?.aborted) return fail('cancelled', '翻译已取消')
-      const files: Record<string, Uint8Array> = {}
-      for (const f of pack.files) files[f.path] = f.bytes
-      let source: DirectorySource
-      try {
-        source = await emitter.emit(files)
-      } catch (error) {
-        return fail('unavailable', `产物写出失败：${error instanceof Error ? error.message : String(error)}`)
+    const done: JobResult['packs'] = []
+    const remaining = [...output.packs]
+    const emitRemaining = async (): Promise<JobResult> => {
+      while (remaining.length > 0) {
+        const pack = remaining[0]!
+        const packFiles: Record<string, Uint8Array> = {}
+        for (const f of pack.files) packFiles[f.path] = f.bytes
+        let source: DirectorySource
+        try {
+          source = await emitter.emit(packFiles)
+        } catch (error) {
+          // 写出失败：保留尚未写出的包，交出只补写剩余包的入口（Q53）
+          const text = `产物写出失败：${message(error)}`
+          const token = {}
+          deps.held.current = token
+          const live = () => deps.held.current === token
+          const retryEmit = async (): Promise<JobResult> => {
+            if (!live()) throw new TranslateError('invalid', '暂留的翻译结果已释放，请重新发起作业', undefined, 'emit')
+            return emitRemaining()
+          }
+          const discard = () => { if (live()) deps.held.current = undefined }
+          throw new TranslateError('unavailable', text, report('unavailable', text), 'emit', retryEmit, discard)
+        }
+        remaining.shift()
+        usage.outputBytes += pack.files.reduce((m, f) => m + f.bytes.byteLength, 0)
+        deps.progress({ job: id, stage: 'emit', done: usage.outputBytes, total: outTotal })
+        done.push({ id: String(pack.manifest.id), kind: String(pack.manifest.kind), source })
       }
-      usage.outputBytes += pack.files.reduce((m, f) => m + f.bytes.byteLength, 0)
-      deps.progress({ job: id, stage: 'emit', done: usage.outputBytes, total: outTotal })
-      packs.push({ id: String(pack.manifest.id), kind: String(pack.manifest.kind), source })
+      deps.held.current = undefined
+      return { job: id, packs: [...done] }
     }
-    return { job: id, packs }
+    if (job.signal?.aborted) return fail('cancelled', '翻译已取消')
+    return await emitRemaining()
   } catch (error) {
     if (error instanceof TranslateError) {
       if (error.payload) throw error
       return fail(error.reason, error.message)
     }
-    return fail('worker', error instanceof Error ? error.message : '翻译作业失败')
+    return fail('worker', message(error))
   }
 }

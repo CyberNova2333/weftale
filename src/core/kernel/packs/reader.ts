@@ -5,8 +5,8 @@ import { DEFAULT_BUDGET } from '../guard/judge'
 import { isSafeRelativePath } from '../../../shared/paths'
 import { readZipDirectory, readZipEntry, type RandomAccess } from '../../../shared/zip'
 import { copyFileSourceInfo, copySourceInfo, type SourceInfo } from '../../../shared/source-info'
-import type { DirectorySource, PackFile } from '../../../shared/pack-source'
-export type { DirectorySource, PackFile } from '../../../shared/pack-source'
+import type { DirectorySource, PackFile, ZipSource } from '../../../shared/pack-source'
+export type { DirectorySource, PackFile, ZipSource } from '../../../shared/pack-source'
 
 export interface PackReader {
   readonly form: string
@@ -29,10 +29,6 @@ export class PackError extends Error {
   }
 }
 
-/** ZIP 随机读取来源；可选查询的是外部归档文件的信息。 */
-export interface ZipSource extends RandomAccess {
-  sourceInfo?(): Promise<SourceInfo | undefined>
-}
 
 /** 内嵌形态的来源：随产物发布的文件表。 */
 export interface BuiltinSource {

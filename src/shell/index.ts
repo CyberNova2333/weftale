@@ -3,8 +3,10 @@
 // 外壳不判断运行环境：选包方式、宿主档位都由 boot 交入。
 import './shell.css'
 import './playback.css'
+import './translate.css'
 import type { Context } from 'cordis'
 import { mountPlayback } from './playback'
+import { mountTranslateBoard } from './translate'
 import { h, replace } from '../shared/dom'
 import { formatTime } from '../shared/format'
 import { GENERIC_MESSAGES, type PendingCode, type RejectCode } from '../shared/codes'
@@ -81,6 +83,7 @@ export function mountShell(host: HTMLElement): Shell {
   let seenObservations = 0
   let expired = false
   let playback: ReturnType<typeof mountPlayback> | undefined
+  let translateBoard: ReturnType<typeof mountTranslateBoard> | undefined
 
   const addLog = (text: string, error = false) => {
     log.push({ at: Date.now(), text, error })
@@ -118,12 +121,13 @@ export function mountShell(host: HTMLElement): Shell {
 
   // —— 常规模态层（Layer 2） ——
   const modals: HTMLElement[] = []
-  const openModal = (title: string, body: Node, actions: (close: () => void) => Node[] = (close) => [h('button', { class: 'btn', type: 'button', onclick: close }, '关闭')]) => {
+  const openModal = (title: string, body: Node, actions: (close: () => void) => Node[] = (close) => [h('button', { class: 'btn', type: 'button', onclick: close }, '关闭')], options: { className?: string; onClose?: () => void } = {}) => {
     const opener = document.activeElement as HTMLElement | null
     const close = () => {
       const index = modals.indexOf(mask)
       if (index < 0) return
       modals.splice(index, 1)
+      options.onClose?.()
       document.removeEventListener('keydown', handleKey, true)
       mask.remove()
       shell.inert = modals.length > 0
@@ -143,7 +147,7 @@ export function mountShell(host: HTMLElement): Shell {
       }
     }
     const dialog = h('div', {
-      class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title,
+      class: options.className ? `modal ${options.className}` : 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title,
     }, h('div', { class: 'modal-head' }, h('h2', { class: 'modal-title' }, title)), h('div', { class: 'modal-body' }, body), foot)
     const mask = h('div', { class: 'modal-mask', onclick: (ev: Event) => { if (ev.target === mask) close() } }, dialog)
     for (const modal of modals) modal.inert = true
@@ -243,6 +247,7 @@ export function mountShell(host: HTMLElement): Shell {
     replace(topbar,
       capsule('日志', showLog, {}, h('span', { class: 'count' }, String(log.length))),
       capsule('离线导入', a ? showImport : undefined),
+      capsule('离线翻译', translateBoard ? () => translateBoard!.open() : undefined, { title: '把游戏资源翻译成框架的数据包与资源包' }),
       capsule('信任管理', a ? () => { void a.trust.ui.manage().catch(() => addLog('信任页未能打开撤销入口', true)) } : undefined),
       // 所属功能尚未交付的入口：置灰并标「暂未提供」（附录 D Q40）
       capsule('音效（暂未提供）', undefined, { title: '音频随 Phase 2 提供' }),
@@ -368,6 +373,7 @@ export function mountShell(host: HTMLElement): Shell {
     attach(a) {
       attached = a
       playback = mountPlayback(a.context, playbackControls, surface, main, openModal, a.control)
+      translateBoard = mountTranslateBoard({ context: a.context, control: a.control, tier: a.tier, picker: a.picker, openModal, addLog, startImport })
       applyTheme()
       a.trust.ui.onActive((active) => {
         adjudicating = active

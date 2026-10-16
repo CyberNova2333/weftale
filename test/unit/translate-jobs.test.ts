@@ -1,6 +1,6 @@
 // 翻译作业的失败映射与预算范围（附录 D Q34／Q52，doc-v1.36.1）：用伪造的代理条目，不起隔离环境。
 import { describe, expect, it } from 'vitest'
-import { runJob, resolveBudget, DEFAULT_BUDGET, MAX_BUDGET, type FailedPayload, type JobDeps } from '../../src/core/translate/jobs'
+import { runJob, resolveBudget, DEFAULT_BUDGET, MAX_BUDGET, TranslateError, type FailedPayload, type JobDeps } from '../../src/core/translate/jobs'
 import type { CodecFailure, CodecProxy } from '../../src/shared/codec-types'
 
 /** 与 Kernel 的 IsolationError 同形：Translate 只按字段识别，不 import Kernel。 */
@@ -27,6 +27,7 @@ function deps(run: CodecProxy['run'], failed: FailedPayload[]): JobDeps {
     failed: (p) => void failed.push(p),
     newId: () => 'job-1',
     now: () => (clock += 1000),
+    held: {},
   }
 }
 
@@ -64,5 +65,37 @@ describe('翻译作业', () => {
     for (const bad of [{ milliseconds: 241 * 60 * 1000 }, { outputBytes: 1024 ** 3 - 1 }, { inputBytes: 1.5 }]) {
       expect(() => resolveBudget(bad)).toThrow('预算超出可调范围')
     }
+  })
+  it('写出失败只补写尚未写出的包；放弃或发起新作业即释放暂留结果（Q53）', async () => {
+    const failed: FailedPayload[] = []
+    const pack = (id: string) => ({ manifest: { id, kind: 'resourcepack' }, files: [{ path: `assets/demo/x/${id}.bin`, bytes: new Uint8Array(3) }] })
+    const run: CodecProxy['run'] = async () => ({ packs: [pack('a'), pack('b')] })
+    const written: string[] = []
+    let breakB = true
+    const d = deps(run, failed)
+    d.emitter = () => ({
+      emit: async (files) => {
+        const name = Object.keys(files)[0]!
+        if (name.endsWith('b.bin') && breakB) throw new Error('磁盘已满')
+        written.push(name)
+        return source
+      },
+    })
+    const error = await runJob(d, { input: { source }, rule: 'demo:basic' }).catch((e: unknown) => e) as TranslateError
+    expect([error.reason, error.stage, written]).toEqual(['unavailable', 'emit', ['assets/demo/x/a.bin']])
+    expect(failed.map((f) => f.reason)).toEqual(['unavailable'])
+    breakB = false
+    const result = await error.retryEmit!()
+    expect(result.packs.map((p) => p.id)).toEqual(['a', 'b'])
+    expect(written).toEqual(['assets/demo/x/a.bin', 'assets/demo/x/b.bin'])
+    await expect(error.retryEmit!()).rejects.toThrow('已释放')
+
+    breakB = true
+    const again = await runJob(d, { input: { source }, rule: 'demo:basic' }).catch((e: unknown) => e) as TranslateError
+    again.discard!()
+    await expect(again.retryEmit!()).rejects.toThrow('已释放')
+    const third = await runJob(d, { input: { source }, rule: 'demo:basic' }).catch((e: unknown) => e) as TranslateError
+    await runJob(d, { input: { source }, rule: 'demo:basic' }).catch(() => undefined)
+    await expect(third.retryEmit!()).rejects.toThrow('已释放')
   })
 })
