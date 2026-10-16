@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | `script:vm` | 服务 | `trusted` | `start(图 ID, 种子?)`、`play()`、`stop()`、`snapshot()`、`restore(快照)`、`notices()`；给了种子即新开一局 |
 | `script:flow` | 服务 | `trusted` | `chapters()` 按插入点排序并标出 `requires` 是否成立；`hidden()` 列出锚点缺失而暂不出现的章节；`play(章节 ID)` 一章播完自动接下一章 |
-| `state:flags` | 服务 | `trusted` | 旗标读写；`core` 命名空间只由框架写（`once` 边的走过记录） |
+| `state:flags` | 服务 | `trusted` | 旗标读写；新写入须有单元在 `flagNamespaces` 中声明所属命名空间；`core`／`sui` 只由框架写 |
 | `script:graphs` | registry | `public` | 剧本图，按 IR v1 校验（`src/shared/ir.ts`）；正文 `id` 须与条目 ID 一致 |
 | `script:chapters` | registry | `public` | 章节序列；成环即 `LOADER_REGISTRY_CYCLE` |
 | `script:resolve-command` | 机制插槽 | `trusted` | 输入指令，输出处理函数；默认按命名空间查 `script:command-set@1` |
@@ -21,6 +21,9 @@
 | `history:view@1`／`autoplay:policy@1` | 实现位（single） | `public` | Phase 2，本期只声明、为空缺 |
 
 三个服务均为 `trusted`（Q50）：Mod 对它们 intercept 或在 isolate 内 provide，与经上表机制插槽改写一样须提权并审计。
+
+`restore` 在改变当前状态前检查整个快照，损坏的位置、旗标或随机数状态不会部分覆盖现有进度。
+恢复旧存档不丢弃缺失单元的旗标；对其新写入仍须等待所有者装载。持久化与归属登记由 Save 执行。
 
 ## 现状
 

@@ -5,6 +5,7 @@
 import type { Condition, Edge, Instruction, IrText, ScriptGraph } from '../../shared/ir'
 import type { MechanismSlot } from '../../shared/slots'
 import type { FlagsService } from './flags'
+import { copySaveState } from '../../shared/save-state'
 
 export interface SayLine { speaker?: IrText | null; text: IrText; voice?: string }
 export interface ChoiceOption { text: IrText; enabled: boolean; hint?: IrText }
@@ -108,11 +109,12 @@ export class ScriptVm {
   /** 读档：恢复位置、旗标、随机数状态与已走过的 once 边；之后调用 play() 从该位置继续。 */
   restore(s: VmSnapshot): void {
     if (this.#running) throw new Error('剧本运行中不能读档')
-    this.#position = { ...s.position }
-    this.deps.flags.restore(s.flags)
-    this.#rng = s.rng >>> 0
+    const snapshot = copySaveState(s)
+    this.#position = snapshot.position
+    this.deps.flags.restore(snapshot.flags)
+    this.#rng = snapshot.rng
     this.#visited.clear()
-    for (const v of s.visited) this.#visited.add(v)
+    for (const value of snapshot.visited) this.#visited.add(value)
   }
 
   /**

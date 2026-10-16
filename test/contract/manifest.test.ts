@@ -38,6 +38,16 @@ describe('清单解析', () => {
     expect(r.ok && r.manifest.kind).toBe('bundle')
     expect(parseManifest({ ...base, kind: 'bundle', units: ['a', 'a'] }).ok).toBe(false)
   })
+  it('旗标命名空间显式声明，拒绝格式错误与重复项，并独立保存声明', () => {
+    const flagNamespaces = ['demo', 'demo.extra']
+    const result = parseManifest({ ...base, kind: 'datapack', ir: '^1', files: {}, flagNamespaces })
+    expect(result.ok && result.manifest.kind !== 'bundle' && result.manifest.flagNamespaces).toEqual(flagNamespaces)
+    flagNamespaces.push('later')
+    expect(result.ok && result.manifest.kind !== 'bundle' && result.manifest.flagNamespaces).toEqual(['demo', 'demo.extra'])
+    for (const namespaces of ['demo', [1], ['demo:flag'], ['demo', 'demo'], ['']]) {
+      expect(parseManifest({ ...base, kind: 'datapack', ir: '^1', files: {}, flagNamespaces: namespaces }).ok).toBe(false)
+    }
+  })
   it('相对路径校验', () => {
     for (const p of ['a/b', 'code/x.js']) expect(isSafeRelativePath(p)).toBe(true)
     for (const p of ['', '/a', 'a/../b', 'a//b', 'a\\b', './a']) expect(isSafeRelativePath(p)).toBe(false)

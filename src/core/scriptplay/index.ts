@@ -104,7 +104,11 @@ export function apply(ctx: Context): void {
   ctx.provide('script:graphs', graphs)
   ctx.provide('script:chapters', chapters)
 
-  const flags = createFlags()
+  const flags = createFlags((flag) => {
+    const namespace = flag.slice(0, flag.indexOf(':'))
+    const loader = ctx.get('kernel:loader') as { units(): Array<{ flagNamespaces?: readonly string[] }> }
+    if (!loader.units().some((unit) => unit.flagNamespaces?.includes(namespace))) throw new Error(`旗标命名空间没有已装载的所有者：${namespace}`)
+  })
   const flagsService: FlagsService = {
     get: (n) => flags.get(n), has: (n) => flags.has(n), apply: (op) => flags.apply(op),
     snapshot: () => flags.snapshot(), restore: (d) => flags.restore(d), subscribe: (l) => flags.subscribe(l),

@@ -1,0 +1,55 @@
+# Save（进度与存档）
+
+依据设计文稿 §18 Save、§20、Q37／Q47 与 TBD 22。契约为 `save@1`，见 [contract.ts](contract.ts)。
+
+## 接口
+
+| 服务 | policy | 方法 |
+| --- | --- | --- |
+| `save:slots` | `trusted` | `list()` 返回槽位摘要；`save(slot)` 保存当前 VM；`load(slot)` 恢复 VM 并返回 `{ slot, missingUnits }`；`remove(slot)` 显式删除指定槽位 |
+| `save:codec` | `trusted` | `encode(data)` 返回 JSON 文本；`decode(text)` 校验并返回存档对象 |
+| `save:orphans` | `closed` | `list()` 异步返回归属记录副本，附当前 `orphan` 状态；不开放登记或清理方法 |
+| `progress:stats` | `trusted` | 本期仅声明，不提供实现 |
+
+槽位编号是非空字符串。槽位摘要含 `slot`、`savedAt`、`position`、`units`；`savedAt` 为 UTC 毫秒。
+存档对象含 `format: 1`、槽位编号、保存时间、播放位置、旗标、随机数状态、已走过的分支、单元稳定 ID 与版本。
+缺少单元时仍恢复全部旗标与状态，返回缺失单元提示；继续播放时仍须有相应剧本与指令实现。
+
+`save:resolve-field` 为 `trusted` 机制插槽，在保存时接收 `{ name, value }` 并返回旗标值。
+它不能更改框架确定的归属或用户进度的 `closed` 属性；不合法的返回值拒绝保存。
+`save:on-save` 在保存成功后广播槽位摘要，`save:on-load` 广播读档结果，`save:on-orphan-detected` 在卸载后广播受影响的归属记录。
+`save:on-gc-completed` 仅声明，GC 随后续阶段实现。
+
+## 实现位
+
+| 实现位 | policy | 默认条目 |
+| --- | --- | --- |
+| `save:backend@1` | `trusted` | `indexeddb`，两端都使用外壳源 IndexedDB；`list/read/write/remove` 均异步 |
+| `save:codec-impl@1` | `trusted` | `json`，校验字段与格式版本；保存时要求编解码往返不改变状态 |
+| `save:orphan-store@1` | `closed` | `indexeddb`，只读 `list()`；归属登记由框架内部执行 |
+
+三个实现位均为 `single`，选中实现卸载后回落默认。默认后端将槽位和归属写入同一事务，
+事务失败不广播保存成功。直接调用内置后端 `write` 也执行归属登记。
+外部后端不能与本地归属库共享事务，因此先登记不可清理的记录再调用写入；写入失败时保留保守记录并报告失败，
+不把外部后端的失败视为已成功保存。不同后端的归属数据块互相区分。
+
+## 旗标归属
+
+包通过可选 `flagNamespaces` 声明持有的旗标命名空间；同一命名空间只允许一个已装载单元声明，`core`／`sui` 保留。
+声明来自已核验清单，经 Kernel 只读查询和装卸通知提供。新旗标写入须有已装载所有者，进度按 `closed` 登记；
+所有者的可清理性声明不一致时告警。缺失单元的旧存档旗标保持原值，可再次保存；无所有者时不能写入新的值。
+
+归属记录包含 `schema: 1`、稳定 ID、版本、数据块编号、UTF-8 字节数、首次写入时间、最后认领时间和可清理性。
+数据块按后端、槽位、命名空间区分；同一稳定身份更新版本不另建数据块，首次写入时间保留。
+卸载只改变孤儿状态；装载不刷新认领时间，实际读档或写入才刷新。归属无法读取或损坏时拒绝相关操作，保留数据。
+没有 GC、云同步或自动删除；存读档界面尚未接入。
+
+## 验证
+
+`test/contract/save.test.ts` 覆盖状态恢复、缺失单元、版本升级、失败写入、坏数据与显式删除。
+`test/contract/save-indexeddb.test.ts` 在具有 IndexedDB 的宿主中检查真实事务、重开存储和 Kernel 接线；Node 跳过该文件。
+`test/contract/flag-namespaces.test.ts` 检查归属声明、保留区、并发装载与失去所有者后的写入拒绝。
+
+2026-10-16：完整回归 454 项通过；Node 不提供 IndexedDB，跳过的 3 项已在系统 Edge 通过。
+Windows Tauri 的 WebView2 中，Save、命名空间、清单与 ScriptPlay 共 27 项通过；应用测试前后正常启动。
+类型检查、前端调试构建与 Windows 调试宿主编译通过。上述结果不代表 Android 或其他平台已验证。

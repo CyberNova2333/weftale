@@ -56,6 +56,8 @@ export interface UnitInfo {
   publisher: string
   kind: UnitManifest['kind']
   signed: boolean
+  flagNamespaces?: readonly string[]
+  persistence?: UnitManifest['persistence']
 }
 
 export interface ReportEntry {
@@ -95,7 +97,7 @@ const key = (r: Exclude<WriteRequest, { kind: 'registry' }>) => (r.kind === 'reg
 export class Loader implements WriteAuthorizer {
   readonly #units = new Map<string, UnitRecord>()
   readonly #byFiber = new Map<Fiber, UnitRecord>()
-  readonly #pending = new Set<string>()
+  readonly #pending = new Map<string, readonly string[]>()
   readonly #report: ReportEntry[] = []
   readonly #observations: Observation[] = []
   readonly #listeners = new Set<() => void>()
@@ -114,11 +116,11 @@ export class Loader implements WriteAuthorizer {
   // —— 只读查询（kernel:loader 服务与内置界面） ——
 
   units(): UnitInfo[] {
-    return [...this.#units.values()].map((r) => ({ ...r.info }))
+    return [...this.#units.values()].map((record) => this.#copyInfo(record.info))
   }
 
   pending(): string[] {
-    return [...this.#pending]
+    return [...this.#pending.keys()]
   }
 
   report(): readonly ReportEntry[] {
@@ -229,7 +231,7 @@ export class Loader implements WriteAuthorizer {
     for (const [f, r] of this.#byFiber) if (r === record) this.#byFiber.delete(f)
     if (record.disposeGuard) await record.disposeGuard()
     for (const name of record.registries ?? []) this.#registry(name)?.removeLayer(id)
-    this.config.ctx.emit('kernel:on-unit-unloaded', { ...record.info })
+    this.config.ctx.emit('kernel:on-unit-unloaded', this.#copyInfo(record.info))
     this.#changed()
   }
 
@@ -249,11 +251,23 @@ export class Loader implements WriteAuthorizer {
 
   // —— 内部 ——
 
+  #copyInfo(info: UnitInfo): UnitInfo {
+    return Object.freeze({ ...info, ...(info.flagNamespaces ? { flagNamespaces: Object.freeze([...info.flagNamespaces]) } : {}) })
+  }
+
+  #takenFlagNamespaces(exceptId: string): Set<string> {
+    const taken = new Set<string>()
+    for (const [id, record] of this.#units) if (id !== exceptId) for (const namespace of record.info.flagNamespaces ?? []) taken.add(namespace)
+    for (const [id, namespaces] of this.#pending) if (id !== exceptId) for (const namespace of namespaces) taken.add(namespace)
+    return taken
+  }
+
   async #loadUnit(unit: InspectedUnit, host: HostBackend, builtin = false): Promise<LoadOutcome> {
     const m = unit.manifest
     // 同一稳定 ID 已装载或正在判定：版本求解失败（②）
     if (this.#units.has(m.id) || this.#pending.has(m.id)) return this.#reject(m.id, 'LOADER_VERSION_UNSATISFIED')
-    this.#pending.add(m.id)
+    if ((m.flagNamespaces ?? []).some((namespace) => this.#takenFlagNamespaces(m.id).has(namespace))) return this.#reject(m.id, 'LOADER_MANIFEST_INVALID')
+    this.#pending.set(m.id, m.flagNamespaces ?? [])
     this.#changed()
     try {
       let verdict: Verdict
@@ -332,7 +346,7 @@ export class Loader implements WriteAuthorizer {
       isolated: false,
       dataWrites: unit.dataWrites.map((w) => ({ registry: w.registry, id: w.entry.id, reservedNs: w.reservedNs })),
       builtinPack: builtin,
-      runtime: { hostCaps: host.capabilities(), takenImplNames, takenReplace, registryPolicies },
+      runtime: { hostCaps: host.capabilities(), takenImplNames, takenReplace, registryPolicies, takenFlagNamespaces: this.#takenFlagNamespaces(m.id) },
       signingList: await this.config.signingList(),
       trust,
     })
@@ -341,7 +355,10 @@ export class Loader implements WriteAuthorizer {
   async #mount(unit: InspectedUnit, verdict: Extract<Verdict, { decision: 'allow' }>, host: HostBackend): Promise<LoadOutcome> {
     const m = unit.manifest
     const record: UnitRecord = {
-      info: { id: m.id, version: m.version, name: m.name, publisher: m.publisher, kind: m.kind, signed: unit.signature.state === 'valid' },
+      info: { id: m.id, version: m.version, name: m.name, publisher: m.publisher, kind: m.kind, signed: unit.signature.state === 'valid',
+        ...(m.flagNamespaces ? { flagNamespaces: Object.freeze([...m.flagNamespaces]) } : {}),
+        ...(m.persistence ? { persistence: m.persistence } : {}),
+      },
       archiveHash: unit.archiveHash,
       declared: new Set([
         ...m.registers.map((r) => key({ kind: 'register', ...r })),
@@ -350,7 +367,7 @@ export class Loader implements WriteAuthorizer {
       performed: new Set(),
     }
     const loaded = (): LoadOutcome => {
-      this.config.ctx.emit('kernel:on-unit-loaded', { ...record.info })
+      this.config.ctx.emit('kernel:on-unit-loaded', this.#copyInfo(record.info))
       this.#changed()
       return { status: 'loaded', id: m.id, kind: m.kind, notices: verdict.notices }
     }
@@ -397,6 +414,7 @@ export class Loader implements WriteAuthorizer {
     for (const cap of verdict.grantedCaps) scopeCtx = scopeCtx.isolate(cap)
     const self = this
     let unitFiber: Fiber | undefined
+    this.#units.set(m.id, record)
     const scope = scopeCtx.plugin({
       name: `unit-scope:${m.id}`,
       apply(sctx: Context) {

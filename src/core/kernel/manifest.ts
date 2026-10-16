@@ -51,6 +51,7 @@ export interface UnitManifest extends ManifestCommon {
   kind: UnitKind
   /** 代码单元必须声明，缺失由 guard 以 GUARD_PERSISTENCE_UNDECLARED 拒绝；数据单元不要求。 */
   persistence?: Persistence
+  flagNamespaces?: string[]
   /** 相对路径 → sha256；覆盖除 pack.json 与 signature.json 外全部文件。 */
   files: Record<string, TaggedHash>
   /** 数据包／资源包声明的剧本 IR 版本（IR4、V4）。 */
@@ -177,12 +178,19 @@ export function parseManifest(value: unknown): ManifestResult {
   }
 
   if (v.persistence !== undefined && !['none', 'closed', 'public'].includes(v.persistence as string)) return bad('persistence 只能取 none／closed／public')
+  if (v.flagNamespaces !== undefined) {
+    if (!Array.isArray(v.flagNamespaces) || !v.flagNamespaces.every((namespace) => typeof namespace === 'string' && /^[a-z0-9][a-z0-9_.-]{0,63}$/.test(namespace))) {
+      return bad('flagNamespaces 须为合法命名空间的字符串数组')
+    }
+    if (new Set(v.flagNamespaces).size !== v.flagNamespaces.length) return bad('flagNamespaces 不得重复声明命名空间')
+  }
 
   const manifest: UnitManifest = {
     ...common, kind, files,
     targets: targets as string[], caps, registers, writes,
   }
   if (v.persistence !== undefined) manifest.persistence = v.persistence as Persistence
+  if (v.flagNamespaces !== undefined) manifest.flagNamespaces = [...v.flagNamespaces as string[]]
   if (isData) manifest.ir = v.ir as string
   else manifest.entry = v.entry as string
   if (budget) manifest.budget = budget

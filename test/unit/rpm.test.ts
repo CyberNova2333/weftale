@@ -6,7 +6,7 @@ import { computeManifestHash, isRpmShape } from '../../src/shared/rpm'
 describe('RPM 生成', () => {
   it('扫描到的契约都通过 §21 校验，且含 Asset、Kernel、Platform、ScriptPlay 与 Text', async () => {
     const contracts = await loadContracts()
-    expect(contracts.map((c) => c.id)).toEqual(['asset', 'kernel', 'platform', 'scriptplay', 'text'])
+    expect(contracts.map((c) => c.id)).toEqual(['asset', 'kernel', 'platform', 'save', 'scriptplay', 'text'])
   })
   it('RPM 列出各大插件登记的 registry（TBD 5）', async () => {
     const contracts = await loadContracts()

@@ -40,6 +40,7 @@ export interface RuntimeState {
   takenReplace: ReadonlySet<string>
   /** 本数据包要写的条目中已存在者的生效 policy，键为「registry#条目 ID」（附录 D Q43）。 */
   registryPolicies?: ReadonlyMap<string, 'closed' | 'public'>
+  takenFlagNamespaces?: ReadonlySet<string>
 }
 
 /** 数据包要写入的条目（TBD 7、附录 D Q43）。 */
@@ -112,6 +113,11 @@ function judgeUnit(input: UnitInput): Verdict {
 
   // —— 安全关键 UI 的保留命名空间（SUI1–SUI3，doc-v1.15.0）：任何单元含 assets/sui/ 下文件即拒绝 ——
   if (content.hasSecureUiAssets) return reject('GUARD_SECURE_UI_OVERRIDE')
+  for (const namespace of m.flagNamespaces ?? []) {
+    if (namespace === 'core' || namespace === 'sui') return reject('GUARD_POLICY_CLOSED')
+    if (!runtime.takenFlagNamespaces) return reject('GUARD_INDETERMINATE')
+    if (runtime.takenFlagNamespaces.has(namespace)) return reject('LOADER_MANIFEST_INVALID')
+  }
 
   // —— 分类：写边是区分插件与 Mod 的唯一依据（§1 铁律一）；数据单元在第二问之前即已分流 ——
   const writeTargets = [...m.writes.hooks.map((h) => h.slot), ...m.writes.intercepts, ...m.writes.isolateProvides]

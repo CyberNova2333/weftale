@@ -18,7 +18,7 @@ const valid = (v: unknown): v is FlagValue => typeof v === 'boolean' || typeof v
 
 export class FlagError extends Error {}
 
-export function createFlags(): FlagsService & { setInternal(name: string, value: FlagValue): void } {
+export function createFlags(checkWrite?: (name: string) => void): FlagsService & { setInternal(name: string, value: FlagValue): void } {
   const store = new Map<string, FlagValue>()
   const listeners = new Set<(name: string) => void>()
   const changed = (name: string) => {
@@ -41,6 +41,8 @@ export function createFlags(): FlagsService & { setInternal(name: string, value:
     apply(op) {
       if (!NAME.test(op.flag)) throw new FlagError(`旗标名不合法：${op.flag}`)
       if (op.flag.startsWith('core:')) throw new FlagError(`core 命名空间的旗标只由框架写入：${op.flag}`)
+      if (op.flag.startsWith('sui:')) throw new FlagError(`sui 命名空间的旗标只由框架写入：${op.flag}`)
+      checkWrite?.(op.flag)
       switch (op.op) {
         case 'set':
           if (!valid(op.value)) throw new FlagError(`旗标值不合法：${op.flag}`)
@@ -48,6 +50,7 @@ export function createFlags(): FlagsService & { setInternal(name: string, value:
         case 'add': {
           const cur = store.get(op.flag) ?? 0
           if (typeof cur !== 'number' || typeof op.value !== 'number') throw new FlagError(`add 只用于数字旗标：${op.flag}`)
+          if (!Number.isFinite(cur + op.value)) throw new FlagError(`add 的结果须为有限数字：${op.flag}`)
           return write(op.flag, cur + op.value)
         }
         case 'toggle':

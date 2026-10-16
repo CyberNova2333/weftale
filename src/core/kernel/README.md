@@ -21,7 +21,7 @@
 
 | 方法 | 返回值与作用 |
 | --- | --- |
-| `units()` | `UnitInfo[]`，每项包含 `id`、`version`、`name`、`publisher`、`kind`、`signed` |
+| `units()` | `UnitInfo[]`，每项包含 `id`、`version`、`name`、`publisher`、`kind`、`signed`，以及清单已声明的 `flagNamespaces`／`persistence`；返回只读副本 |
 | `pending()` | 正在准入或等待裁决的稳定 ID 列表 |
 | `authorize(caller, request)` | 核对调用方归属与清单声明；不通过时抛出 `SlotError` |
 
@@ -36,6 +36,9 @@
 | `kernel:on-unit-unloaded` | 同 `kernel:on-unit-loaded` | 单元已卸载（含装载后核验失败后的卸载） |
 
 这些通知通过 Cordis 广播，回调返回值不参与装载判定。
+
+`flagNamespaces` 是包持有的旗标命名空间列表；格式不合法、重复声明或与已装载／正在装载的单元冲突会被拒绝。
+`core`／`sui` 保留给框架。声明随单元卸载释放；卸载不删除已保存的旗标或归属登记。
 
 ## 外壳控制面
 

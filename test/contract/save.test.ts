@@ -1,0 +1,157 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { copySaveRecord, copyProvenance, jsonCodec, blockLocation, type Provenance, type SaveRecord } from '../../src/core/save/data'
+import { SaveManager, type SaveDependencies, type SaveUnit } from '../../src/core/save/manager'
+import type { SaveStorage } from '../../src/core/save/storage'
+import { copySaveState, type SaveState } from '../../src/shared/save-state'
+
+afterEach(() => vi.restoreAllMocks())
+
+function fixture() {
+  let state: SaveState = { position: { graph: 'demo:story', node: 'start', pc: 2 }, flags: { 'demo:route': 'left' }, rng: 123, visited: ['demo:story#left'] }
+  let records: Provenance[] = []
+  let units: SaveUnit[] = [{ id: 'demo.story', version: '1.0.0', flagNamespaces: ['demo'], persistence: 'closed' }]
+  const slots = new Map<string, SaveRecord>()
+  const backend = {
+    list: async () => [...slots.keys()],
+    read: async (slot: string) => slots.has(slot) ? copySaveRecord(slots.get(slot)) : undefined,
+    write: async (slot: string, record: SaveRecord) => { slots.set(slot, copySaveRecord(record)) },
+    remove: async (slot: string) => { slots.delete(slot) },
+  }
+  const storage: SaveStorage = {
+    backend,
+    records: async () => records.map(copyProvenance),
+    record: async (next) => {
+      for (const entry of next) {
+        records = records.filter((old) => !(old.unitId === entry.unitId && old.blockId === entry.blockId))
+        records.push(copyProvenance(entry))
+      }
+    },
+    commit: async (data, next) => {
+      slots.set(data.slot, copySaveRecord(data))
+      records = records.filter((entry) => blockLocation(entry.blockId)[1] !== data.slot)
+      records.push(...next.map(copyProvenance))
+    },
+    replaceRecords: async (backend, slot, next) => {
+      records = records.filter((entry) => {
+        const [name, savedSlot] = blockLocation(entry.blockId)
+        return name !== backend || savedSlot !== slot
+      })
+      records.push(...next.map(copyProvenance))
+    },
+    remove: async (slot) => {
+      slots.delete(slot)
+      records = records.filter((entry) => blockLocation(entry.blockId)[1] !== slot)
+    },
+  }
+  const emit = vi.fn()
+  const dependencies: SaveDependencies = {
+    storage, backend: () => ({ name: 'indexeddb', impl: backend }), codec: () => jsonCodec,
+    units: () => units,
+    vm: () => ({ snapshot: () => copySaveState(state), restore: (saved) => { state = copySaveState(saved) } }),
+    resolveField: ({ value }) => value, emit,
+  }
+  return { manager: new SaveManager(dependencies), dependencies, storage, slots, emit,
+    state: () => state, setState: (next: SaveState) => { state = next },
+    setUnits: (next: SaveUnit[]) => { units = next },
+    corruptRecords: () => { records = [{ schema: 99 } as unknown as Provenance] },
+  }
+}
+
+describe('存档与归属登记', () => {
+  it('保存位置、旗标、随机状态及分支记录；读取副本不会改动持久数据', async () => {
+    const harness = fixture()
+    const before = copySaveState(harness.state())
+    const summary = await harness.manager.save('manual-1')
+    summary.position.pc = 999
+    harness.setState({ ...before, rng: 1, visited: [], flags: {} })
+    expect(await harness.manager.load('manual-1')).toEqual({ slot: 'manual-1', missingUnits: [] })
+    expect(harness.state()).toEqual(before)
+    expect((await harness.manager.list())[0]!.position.pc).toBe(2)
+    expect(harness.emit.mock.calls.map(([event]) => event)).toEqual(['save:on-save', 'save:on-load'])
+    const records = await harness.manager.orphans()
+    expect(records).toHaveLength(1)
+    expect(records[0]).toMatchObject({ unitId: 'demo.story', version: '1.0.0', cleanable: 'closed', orphan: false })
+    expect(records[0]!.bytes).toBe(new TextEncoder().encode(JSON.stringify(before.flags)).length)
+  })
+
+  it('卸载保留进度；缺失包读档只提示，另存仍保留其旗标与归属', async () => {
+    const harness = fixture()
+    await harness.manager.save('original')
+    harness.setUnits([])
+    expect((await harness.manager.orphans())[0]!.orphan).toBe(true)
+    expect((await harness.manager.load('original')).missingUnits).toEqual([{ id: 'demo.story', version: '1.0.0' }])
+    await harness.manager.save('copy')
+    expect(harness.slots.get('copy')!.flags).toEqual({ 'demo:route': 'left' })
+    expect(harness.slots.get('copy')!.units).toEqual([{ id: 'demo.story', version: '1.0.0' }])
+    expect((await harness.manager.orphans()).map((record) => record.orphan)).toEqual([true, true])
+    harness.state().flags['unknown:new'] = true
+    await expect(harness.manager.save('bad')).rejects.toThrow('没有已装载的所有者')
+    expect(harness.slots.has('bad')).toBe(false)
+  })
+
+  it('同一稳定身份升级复用数据块；装载不刷新认领时间，实际读档才刷新', async () => {
+    const time = vi.spyOn(Date, 'now').mockReturnValue(100)
+    const harness = fixture()
+    await harness.manager.save('1')
+    harness.setUnits([])
+    time.mockReturnValue(200)
+    harness.setUnits([{ id: 'demo.story', version: '2.0.0', flagNamespaces: ['demo'], persistence: 'closed' }])
+    expect((await harness.manager.orphans())[0]).toMatchObject({ firstWrittenAt: 100, lastClaimedAt: 100, orphan: false })
+    await harness.manager.load('1')
+    expect((await harness.manager.orphans())[0]).toMatchObject({ firstWrittenAt: 100, lastClaimedAt: 200, version: '2.0.0' })
+    time.mockReturnValue(300)
+    await harness.manager.save('1')
+    expect(await harness.manager.orphans()).toHaveLength(1)
+    expect((await harness.manager.orphans())[0]).toMatchObject({ firstWrittenAt: 100, lastClaimedAt: 300 })
+  })
+
+  it('修改旗标的机制不能更改归属与可清理性；不合法的返回值拒绝保存', async () => {
+    const harness = fixture()
+    harness.setUnits([{ id: 'demo.story', version: '1.0.0', flagNamespaces: ['demo'], persistence: 'public' }])
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    harness.dependencies.resolveField = () => 'changed'
+    await harness.manager.save('1')
+    expect(harness.slots.get('1')!.flags['demo:route']).toBe('changed')
+    expect((await harness.manager.orphans())[0]).toMatchObject({ unitId: 'demo.story', cleanable: 'closed' })
+    expect(warn).toHaveBeenCalled()
+    harness.dependencies.resolveField = () => Infinity
+    await expect(harness.manager.save('2')).rejects.toThrow('旗标不合法')
+    expect(harness.slots.has('2')).toBe(false)
+  })
+
+  it('写入失败不广播保存成功，后续重试仍可成功；损坏归属拒绝写入和删除', async () => {
+    const harness = fixture()
+    const commit = harness.storage.commit
+    harness.storage.commit = async () => { throw new Error('空间不足') }
+    await expect(harness.manager.save('1')).rejects.toThrow('空间不足')
+    expect(harness.slots.size).toBe(0)
+    expect(harness.emit).not.toHaveBeenCalled()
+    harness.storage.commit = commit
+    await harness.manager.save('1')
+    harness.corruptRecords()
+    await expect(harness.manager.save('1')).rejects.toThrow('归属登记')
+    await expect(harness.manager.orphans()).rejects.toThrow('归属登记')
+    expect(harness.slots.get('1')!.flags['demo:route']).toBe('left')
+  })
+
+  it('损坏状态与改变内容的编解码器不覆盖运行状态或已存进度', async () => {
+    const harness = fixture()
+    await harness.manager.save('1')
+    const before = copySaveState(harness.state())
+    harness.slots.get('1')!.rng = -1
+    await expect(harness.manager.load('1')).rejects.toThrow('随机数状态')
+    expect(harness.state()).toEqual(before)
+    harness.dependencies.codec = () => ({ ...jsonCodec, decode: (text) => ({ ...jsonCodec.decode(text), rng: 999 }) })
+    await expect(harness.manager.save('2')).rejects.toThrow('未保留完整状态')
+    expect(harness.slots.has('2')).toBe(false)
+  })
+
+  it('显式删除一个槽位，只移除该槽位的数据与归属', async () => {
+    const harness = fixture()
+    await harness.manager.save('1')
+    await harness.manager.save('2')
+    await harness.manager.remove('1')
+    expect((await harness.manager.list()).map((slot) => slot.slot)).toEqual(['2'])
+    expect(await harness.manager.orphans()).toHaveLength(1)
+  })
+})

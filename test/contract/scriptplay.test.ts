@@ -41,7 +41,7 @@ const story = (graphs: ScriptGraph[], chapters: Record<string, unknown> = {}) =>
   const files: Record<string, string> = {}
   for (const g of graphs) files[`data/script/graphs/${g.id.replace(':', '/')}.json`] = entry(g)
   for (const [id, c] of Object.entries(chapters)) files[`data/script/chapters/${id.replace(':', '/')}.json`] = entry(c)
-  return makeUnit({ ...baseManifest, id: 'demo.story', kind: 'datapack', ir: '^1' }, files)
+  return makeUnit({ ...baseManifest, id: 'demo.story', kind: 'datapack', ir: '^1', flagNamespaces: ['demo'] }, files)
 }
 
 const keys = newKeyPair()
@@ -140,6 +140,15 @@ describe('ScriptPlay', () => {
     })
     expect(flow.chapters().map((c) => c.id)).toEqual(['demo:c0', 'demo:c1', 'demo:c3'])
     expect(flow.hidden()).toEqual(['demo:orphan'])
+  })
+  it('损坏快照不会部分覆盖当前播放状态', async () => {
+    const { vm } = await setup()
+    vm.start('demo:ch1', 123)
+    const before = vm.snapshot()!
+    expect(() => vm.restore({ ...before, position: { ...before.position, pc: -1 }, rng: 9 })).toThrow('播放位置')
+    expect(vm.snapshot()).toEqual(before)
+    expect(() => vm.restore({ ...before, flags: { 'demo:bad': Infinity } })).toThrow('旗标不合法')
+    expect(vm.snapshot()).toEqual(before)
   })
   it('剧本图正文的 id 与条目 ID 不一致 → LOADER_MANIFEST_INVALID', async () => {
     h = await startKernel({ scriptplay: true })
