@@ -1,0 +1,36 @@
+// Asset 大插件契约（设计文稿 §19，附录 D Q35／Q45／Q50，doc-v1.24.0）：一次声明 §19 的全部名字（V3）。
+// 六个服务与三个机制插槽为 trusted；解码路径上的两个实现位为 trusted（S2），其余实现位为 public（Q50）。
+import { defineContract } from '../../shared/contract-decl'
+
+export default defineContract({
+  id: 'asset',
+  contract: 'asset@1',
+  services: [
+    { name: 'asset:acquire', policy: 'trusted' },
+    { name: 'asset:release', policy: 'trusted' },
+    { name: 'asset:exists', policy: 'trusted' },
+    { name: 'asset:list', policy: 'trusted' },
+    { name: 'asset:fingerprint', policy: 'trusted' },
+    { name: 'asset:invalidate', policy: 'trusted' },
+  ],
+  mechanismSlots: [
+    { name: 'asset:resolve-path', policy: 'trusted' },
+    { name: 'asset:resolve-source-order', policy: 'trusted' },
+    { name: 'asset:resolve-decoding', policy: 'trusted' },
+  ],
+  notifySlots: [{ name: 'asset:on-invalidate' }],
+  implSlots: [
+    // ① 解析：Phase 1 只做精确路径匹配（Q35）
+    { name: 'asset:resolver@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'exact' },
+    // ② 获取：按 scheme 分派；内置 pack 经 kernel:unit-files 读取
+    { name: 'asset:fetcher@1', policy: 'public', cardinality: 'multi', onUnload: 'vacant' },
+    // ③ 预算：Phase 1 空缺
+    { name: 'asset:budget-policy@1', policy: 'public', cardinality: 'single', onUnload: 'vacant' },
+    // ④ 解码：按格式分派；内置 bytes／text／json
+    { name: 'asset:decoder@1', policy: 'trusted', cardinality: 'multi', onUnload: 'vacant' },
+    // ⑤ 缓存：Phase 1 空缺，引用计数归零即回收（§19.5「管线不长期持有所有权」）
+    { name: 'asset:cache-policy@1', policy: 'public', cardinality: 'single', onUnload: 'vacant' },
+    // 旁路：派生资源，Phase 1 空缺
+    { name: 'asset:variant-producer@1', policy: 'trusted', cardinality: 'multi', onUnload: 'vacant' },
+  ],
+})

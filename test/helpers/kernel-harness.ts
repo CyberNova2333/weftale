@@ -13,6 +13,7 @@ import { applyApproval, emptyStore, querySnapshot, type TrustStoreData } from '.
 import * as sample from '../fixtures/sample-root'
 import * as platform from '../../src/core/platform/index'
 import * as scriptplay from '../../src/core/scriptplay/index'
+import * as asset from '../../src/core/asset/index'
 import type { ContractDecl } from '../../src/shared/contract-decl'
 
 const H = (c: string) => `sha256:${c.repeat(64).slice(0, 64)}` as TaggedHash
@@ -21,7 +22,12 @@ const H = (c: string) => `sha256:${c.repeat(64).slice(0, 64)}` as TaggedHash
 export const SAMPLE_ENTRY_BYTES = toBytes('fixture:sample-root@2')
 const PLATFORM_ENTRY_BYTES = toBytes('fixture:platform@1')
 
-const SCRIPTPLAY_ENTRY_BYTES = toBytes('fixture:scriptplay@1')
+/** 可选的真实根插件：测试按需装上（入口字节以固定文本代替产物文件）。 */
+const OPTIONAL_ROOTS = {
+  scriptplay: { module: scriptplay, bytes: toBytes('fixture:scriptplay@1') },
+  asset: { module: asset, bytes: toBytes('fixture:asset@1') },
+} as const
+export type OptionalRoot = keyof typeof OPTIONAL_ROOTS
 
 /** 按契约声明生成 RPM 条目（与构建插件同一规则）。 */
 function contractEntries(c: ContractDecl): Pick<Rpm, 'services' | 'slots' | 'registries'> {
@@ -35,13 +41,16 @@ function contractEntries(c: ContractDecl): Pick<Rpm, 'services' | 'slots' | 'reg
   }
 }
 
-export async function fixtureRpm(channel: BuildChannel = 'release', builtinPacks: RpmBuiltinPack[] = [], withScriptPlay = false): Promise<Rpm> {
-  const extra = withScriptPlay ? contractEntries(scriptplay.contract) : { services: [], slots: [], registries: [] }
+export async function fixtureRpm(channel: BuildChannel = 'release', builtinPacks: RpmBuiltinPack[] = [], extra: readonly OptionalRoot[] = []): Promise<Rpm> {
   const rpm = await baseFixtureRpm(channel, builtinPacks)
-  if (withScriptPlay) rpm.rootPlugins.push({ id: 'scriptplay', contract: 'scriptplay@1', entryHash: await sha256(SCRIPTPLAY_ENTRY_BYTES) })
-  rpm.services.push(...extra.services)
-  rpm.slots.push(...extra.slots)
-  rpm.registries.push(...extra.registries)
+  for (const id of extra) {
+    const { module, bytes } = OPTIONAL_ROOTS[id]
+    const entries = contractEntries(module.contract)
+    rpm.rootPlugins.push({ id, contract: module.contract.contract, entryHash: await sha256(bytes) })
+    rpm.services.push(...entries.services)
+    rpm.slots.push(...entries.slots)
+    rpm.registries.push(...entries.registries)
+  }
   return rpm
 }
 
@@ -102,7 +111,7 @@ export type _Fiber = Fiber
 
 export const sampleRoot = (bytes = SAMPLE_ENTRY_BYTES): RootModuleRef => ({ id: 'sample', contract: 'sample@2', bytes: async () => bytes, load: async () => sample })
 
-export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode']; builtinPacks?: RpmBuiltinPack[]; scriptplay?: boolean } = {}): Promise<Harness> {
+export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode']; builtinPacks?: RpmBuiltinPack[]; scriptplay?: boolean; asset?: boolean } = {}): Promise<Harness> {
   const root = new Context()
   let store = options.store ?? emptyStore()
   let next: Answer = 'approved'
@@ -122,17 +131,18 @@ export async function startKernel(options: { channel?: BuildChannel; signingList
   const channel = options.channel ?? 'release'
   const events: Harness['events'] = []
   const host = options.host ?? testHost()
+  const extra: OptionalRoot[] = [...(options.scriptplay ? ['scriptplay' as const] : []), ...(options.asset ? ['asset' as const] : [])]
   root.on('kernel:on-unit-loaded', (p) => void events.push({ type: 'loaded', payload: p }))
   root.on('kernel:on-unit-rejected', (p) => void events.push({ type: 'rejected', payload: p }))
   const kf = root.plugin(kernel, {
-    rpm: await fixtureRpm(channel, options.builtinPacks, options.scriptplay), channel, host, trust: options.trust ?? trust,
+    rpm: await fixtureRpm(channel, options.builtinPacks, extra), channel, host, trust: options.trust ?? trust,
     signingList: () => (options.trust ?? trust).signingList(),
     roots: options.roots ?? [sampleRoot(), {
       id: 'platform', contract: 'platform@1', bytes: async () => PLATFORM_ENTRY_BYTES,
       load: async () => platform, config: { host },
-    }, ...(options.scriptplay ? [{
-      id: 'scriptplay', contract: 'scriptplay@1', bytes: async () => SCRIPTPLAY_ENTRY_BYTES, load: async () => scriptplay,
-    }] : [])],
+    }, ...extra.map((id): RootModuleRef => ({
+      id, contract: OPTIONAL_ROOTS[id].module.contract.contract, bytes: async () => OPTIONAL_ROOTS[id].bytes, load: async () => OPTIONAL_ROOTS[id].module,
+    }))],
     onControl: (c: KernelControl) => { control = c },
     ...(options.watchDynamicCode ? { watchDynamicCode: options.watchDynamicCode } : {}),
   })

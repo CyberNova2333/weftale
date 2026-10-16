@@ -1,14 +1,14 @@
-// ScriptPlay 大插件契约（设计文稿 §18 ScriptPlay、TBD 9／11，附录 D Q36／Q46，doc-v1.21.0）。
-// 服务 policy 文稿未单列，取 closed：改写剧本机制一律经下列 trusted 机制插槽（Mod 必审，§5）。
+// ScriptPlay 大插件契约（设计文稿 §18 ScriptPlay、TBD 9／11，附录 D Q36／Q46／Q50，doc-v1.24.0）。
+// 三个服务均为 trusted（Q50）：intercept 或 isolate 内 provide 须经 §5 提权与审计，与下列机制插槽同一强度。
 import { defineContract } from '../../shared/contract-decl'
 
 export default defineContract({
   id: 'scriptplay',
   contract: 'scriptplay@1',
   services: [
-    { name: 'script:vm', policy: 'closed' },
-    { name: 'script:flow', policy: 'closed' },
-    { name: 'state:flags', policy: 'closed' },
+    { name: 'script:vm', policy: 'trusted' },
+    { name: 'script:flow', policy: 'trusted' },
+    { name: 'state:flags', policy: 'trusted' },
   ],
   mechanismSlots: [
     { name: 'script:resolve-command', policy: 'trusted' },

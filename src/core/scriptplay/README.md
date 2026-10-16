@@ -1,14 +1,14 @@
 # ScriptPlay（剧本播放）
 
-依据设计文稿 §12、§18 ScriptPlay、TBD 9／11 与附录 D Q36／Q46。契约见 [contract.ts](contract.ts)，契约版本 `scriptplay@1`。
+依据设计文稿 §12、§18 ScriptPlay、TBD 9／11 与附录 D Q36／Q46／Q50。契约见 [contract.ts](contract.ts)，契约版本 `scriptplay@1`。
 
 ## 对外接口
 
 | 名字 | 类型 | policy | 说明 |
 | --- | --- | --- | --- |
-| `script:vm` | 服务 | `closed` | `start(图 ID, 种子?)`、`play()`、`stop()`、`snapshot()`、`restore(快照)`、`notices()`；给了种子即新开一局 |
-| `script:flow` | 服务 | `closed` | `chapters()` 按插入点排序并标出 `requires` 是否成立；`hidden()` 列出锚点缺失而暂不出现的章节；`play(章节 ID)` 一章播完自动接下一章 |
-| `state:flags` | 服务 | `closed` | 旗标读写；`core` 命名空间只由框架写（`once` 边的走过记录） |
+| `script:vm` | 服务 | `trusted` | `start(图 ID, 种子?)`、`play()`、`stop()`、`snapshot()`、`restore(快照)`、`notices()`；给了种子即新开一局 |
+| `script:flow` | 服务 | `trusted` | `chapters()` 按插入点排序并标出 `requires` 是否成立；`hidden()` 列出锚点缺失而暂不出现的章节；`play(章节 ID)` 一章播完自动接下一章 |
+| `state:flags` | 服务 | `trusted` | 旗标读写；`core` 命名空间只由框架写（`once` 边的走过记录） |
 | `script:graphs` | registry | `public` | 剧本图，按 IR v1 校验（`src/shared/ir.ts`）；正文 `id` 须与条目 ID 一致 |
 | `script:chapters` | registry | `public` | 章节序列；成环即 `LOADER_REGISTRY_CYCLE` |
 | `script:resolve-command` | 机制插槽 | `trusted` | 输入指令，输出处理函数；默认按命名空间查 `script:command-set@1` |
@@ -20,7 +20,7 @@
 | `dialog:renderer@1`／`choice:renderer@1` | 实现位（single） | `public` | 默认条目 `builtin` |
 | `history:view@1`／`autoplay:policy@1` | 实现位（single） | `public` | Phase 2，本期只声明、为空缺 |
 
-服务 policy 文稿未单列，均取 `closed`：改写剧本机制一律经上表的 `trusted` 机制插槽。
+三个服务均为 `trusted`（Q50）：Mod 对它们 intercept 或在 isolate 内 provide，与经上表机制插槽改写一样须提权并审计。
 
 ## 现状
 

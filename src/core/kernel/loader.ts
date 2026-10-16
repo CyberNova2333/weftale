@@ -240,6 +240,13 @@ export class Loader implements WriteAuthorizer {
     return (await record.dataReader.read(path)).slice()
   }
 
+  /** kernel:unit-files 的枚举：同上只对已装载的数据包与资源包开放（附录 D Q44，doc-v1.23.0）。 */
+  unitFileList(unitId: string): string[] {
+    const record = this.#units.get(unitId)
+    if (!record?.dataFiles) throw new PackError('LOADER_MANIFEST_INVALID', `没有可列出的单元：${unitId}`)
+    return [...record.dataFiles].sort()
+  }
+
   // —— 内部 ——
 
   async #loadUnit(unit: InspectedUnit, host: HostBackend, builtin = false): Promise<LoadOutcome> {

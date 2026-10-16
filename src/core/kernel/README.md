@@ -9,7 +9,7 @@
 | `kernel:loader` | 服务 | `closed` | 查询单元与挂起列表，核对插槽登记的写入方；不提供装载入口 |
 | `caps:*` | 按单元注入的能力服务 | `closed` | 只在该单元的隔离作用域提供已批准且可用的能力 |
 | `guard:report` | 服务 | `closed` | `entries()` 返回判定报告；只在 Kernel 自身的隔离作用域可见 |
-| `kernel:unit-files` | 服务 | `closed` | `read(unitId, path)` 只读访问已装载数据包与资源包的文件，每次读取复核 sha256；代码单元的文件与清单不经此暴露 |
+| `kernel:unit-files` | 服务 | `closed` | `read(unitId, path)` 只读访问已装载数据包与资源包的文件，每次读取复核 sha256；`files(unitId)` 列出其内容文件路径；代码单元的文件与清单不经此暴露 |
 | 无 | 机制插槽 | — | Kernel 不提供改写准入判定或装载管线的钩子 |
 | `kernel:pack-reader@1` | 实现位 | `public` | `multi`，按包形态分派；内置 `directory`、`zip`、`builtin` |
 
