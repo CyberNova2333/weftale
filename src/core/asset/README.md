@@ -1,27 +1,59 @@
 # Asset（资源管线）
 
-依据设计文稿 §19 与附录 D Q35／Q45／Q50。契约见 [contract.ts](contract.ts)，契约版本 `asset@1`。
+依据设计文稿 §19 与附录 D Q35／Q45／Q50／Q56／Q57（doc-v1.45.0）。契约见 [contract.ts](contract.ts)，契约版本 `asset@1`。
 
 ## 对外接口
 
 | 名字 | 类型 | policy | 说明 |
 | --- | --- | --- | --- |
-| `asset:acquire(vpath, { as, variant?, priority?, cache? })` | 服务 | `trusted` | 取句柄 `{ vpath, as, value }`（冻结）；`bytes` 每个句柄一份独立副本，`json` 深冻结；调用方 effect 结束时自动释放 |
-| `asset:release(handle)` | 服务 | `trusted` | 释放；重复释放无效果 |
+| `asset:acquire(vpath, { as, variant?, priority?, cache? })` | 服务 | `trusted` | 取句柄 `{ vpath, as, value }`（冻结）；调用方 effect 结束时自动释放。交付形态见下表 |
+| `asset:release(handle)` | 服务 | `trusted` | 释放；重复释放无效果；`texture` 的副本随即 `close()` |
 | `asset:exists(vpath)` | 服务 | `trusted` | 当前是否有来源提供该路径 |
 | `asset:list(prefix)` | 服务 | `trusted` | 前缀下可取到的路径，去重、按字典序；前缀须以 `assets/` 开头 |
 | `asset:fingerprint(vpath)` | 服务 | `trusted` | 生效来源文件内容的 sha256 |
 | `asset:invalidate(target)` | 服务 | `trusted` | 让一个路径或以 `/` 结尾的前缀下已缓存的内容失效 |
-| `asset:resolve-path` | 机制插槽 | `trusted` | ① 段：输入路径查询（含来源栈只读视图），输出候选来源 |
+| `asset:resolve-path` | 机制插槽 | `trusted` | ① 段：输入路径查询（含变体与来源栈只读视图），输出候选来源 |
 | `asset:resolve-source-order` | 机制插槽 | `trusted` | ① 段：输入候选来源，输出排好序的候选来源 |
-| `asset:resolve-decoding` | 机制插槽 | `trusted` | ④ 段：输入路径、形态与来源，输出解码器条目名（S2：与解码器实现位同一审计强度） |
-| `asset:on-invalidate` | 通知 | — | 载荷 `{ vpaths }`：资源包卸载、新包遮住已有路径、显式失效 |
-| `asset:resolver@1` | 实现位（single） | `public` | 默认条目 `exact`（精确路径匹配） |
+| `asset:resolve-decoding` | 机制插槽 | `trusted` | ④ 段：输入路径、形态、变体与来源，输出解码器条目名或 `{ producer }`（S2：与解码器、生成器实现位同一审计强度） |
+| `asset:on-invalidate` | 通知 | — | 载荷 `{ vpaths }`：资源包卸载、新包遮住已有路径（含带来某个变体文件）、显式失效 |
+| `asset:resolver@1` | 实现位（single） | `public` | 默认条目 `exact`：精确路径匹配，字符串变体的文件排在原文件之前 |
 | `asset:fetcher@1` | 实现位（multi） | `public` | 按 scheme 分派；内置 `pack`，经 `kernel:unit-files` 读取并由 Kernel 逐次复核 sha256 |
-| `asset:budget-policy@1` | 实现位（single） | `public` | Phase 1 空缺 |
-| `asset:decoder@1` | 实现位（multi） | `trusted` | 按格式分派；内置 `bytes`／`text`／`json` |
-| `asset:cache-policy@1` | 实现位（single） | `public` | Phase 1 空缺：引用计数归零即回收 |
-| `asset:variant-producer@1` | 实现位（multi） | `trusted` | Phase 1 空缺 |
+| `asset:budget-policy@1` | 实现位（single） | `public` | 默认条目 `builtin`：单文件 ≤ 256 MiB、解码后单个资源 ≤ 512 MiB |
+| `asset:decoder@1` | 实现位（multi） | `trusted` | 按格式分派；内置 `bytes`／`text`／`json`／`image`／`font`／`audio` |
+| `asset:cache-policy@1` | 实现位（single） | `public` | 默认条目 `builtin`：引用归零后按最近最少使用保留，单条超过 512 MiB 不保留，空闲总量 ≤ 512 MiB |
+| `asset:variant-producer@1` | 实现位（multi） | `trusted` | 内置 `hca-pcm`／`font-subset` 尚未落地（见「现状」） |
+
+条目形状（Q57）：
+
+| 实现位 | 形状 |
+| --- | --- |
+| `asset:resolver@1` | `{ resolve({ vpath, as, variant, layers }) → 候选来源[], list(prefix, layers) → string[] }` |
+| `asset:fetcher@1` | `{ fetch(来源) → Promise<Uint8Array> }` |
+| `asset:decoder@1` | `{ version, decode(bytes, { vpath, as }) → 值｜Promise<值> }` |
+| `asset:budget-policy@1` | `{ check({ vpath, stage: 'file'｜'decoded', size }) → 超限原因｜undefined }` |
+| `asset:cache-policy@1` | `{ retain({ key, vpath, size }) → boolean, evict(空闲表) → 要丢弃的键[] }`，空闲表由旧到新 |
+| `asset:variant-producer@1` | `{ version, produce({ vpath, as, variant, bytes }, { meta, decode, signal }) → Promise<值> }` |
+
+## 交付形态
+
+| `as` | 默认解码 | 句柄里的值 | 副本 |
+| --- | --- | --- | --- |
+| `bytes` | `bytes` | `ArrayBuffer` | 每个句柄一份 |
+| `text` | `text` | `string` | — |
+| `json` | `json` | 深冻结的对象 | 共享（已冻结） |
+| `texture` | `image`（浏览器解码） | `ImageBitmap` | 每个句柄一份 `createImageBitmap(主份)`，释放即 `close()`；主份随缓存条目回收 `close()` |
+| `stream` | `audio`（`decodeAudioData`）；`.hca` → `hca-pcm` | `{ sampleRate, channels: Float32Array[], loop? }`，`loop` 为采样位置 `{ start, end }`（`end` 不含） | 每个句柄一份 |
+| `font` | `font`；带 `{ subset }` → `font-subset` | 已 `load()`、未装入文档的 `FontFace`，`family` 为 `asset-<字体字节 sha256 前 12 位>` | 每个句柄重新解码一份 |
+
+- `decodeAudioData` 会重采样到上下文采样率；内置 `audio` 取 48 kHz，播放时由 Web Audio 再按设备采样率换算。
+- 解码体积（预算与缓存用）：纹理 宽 × 高 × 4，PCM 各声道字节之和，字节按长度，其余按文件字节。
+- 字体生成器须经 `ctx.decode('font', 字节)` 交付结果，管线据此为每个句柄重新解码。
+
+## 变体
+
+- 字符串变体 `v`：同目录、在扩展名前插 `@v` 的文件（`a.png` → `a@2x.png`），当前来源栈里没有就回退原文件；新装载的包带来该变体文件时，相关路径即失效。
+- `{ subset: "<字符>" }`：只用于 `font`；字符去重、按码位排序后取摘要进缓存键。
+- 变体名不能为空、不能含 `/`，插入后须仍是合法 VPath。
 
 ## 包内逻辑地址重定向
 
@@ -32,15 +64,15 @@
 - 取用、存在查询与指纹用同一重定向；枚举仍列实际包内路径。缓存键使用实际目标，来源包或目标包卸载都令相关逻辑路径失效。
 - 收到 `platform:on-asset-url-change` 即清空缓存并对已缓存路径发 `asset:on-invalidate`；读取期间发生相关失效，本次结果以 `invalidated` 拒绝交付。
 
-## 来源栈
+## 来源栈与缓存键
 
 - 只有资源包进入来源栈（§19.10）；随 `kernel:on-unit-loaded`／`kernel:on-unit-unloaded` 压入与移除，后挂者优先。
 - 内置资源包在根插件之后最先装载，位于最底（A2）。
 - 来源栈只在 ① 段构造（A3）；② 段之后只用 ① 段交出的候选来源序列。
-- 缓存键 = 来源包稳定 ID + 版本 + 路径 + 解码器条目名与版本（§19.6）。
+- 缓存键 = 来源包稳定 ID + 版本 + 实际路径 + VPath + 变体 + 形态 + 解码器（或生成器）条目名与版本（§19.6）；产出条目的解码器或生成器、或生成器经 `decode` 用过的解码器被替换，缓存条目即视为过期。
 
 ## 现状
 
-- Phase 1 最小版（Q35）已实现：`bytes`／`text`／`json`、精确路径匹配、`pack` 获取器；契约用例在 Node 与系统 Edge 中通过。
-- 传 `variant` 即报错（尚无变体候选）；`priority`／`cache` 接收但暂不生效。
-- `texture`／`stream`／`font` 形态、变体、预算与常驻缓存属后续阶段。
+- 已实现：六种交付形态、字符串变体与 `{ subset }`、预算与缓存的 `builtin` 条目、变体生成器接入点（经 `asset:resolve-decoding`，`meta()` 读同包 `<源文件路径>.meta.json`）。契约用例在 Node 与系统 Edge 中通过；`texture`／`font`／`stream` 的浏览器解码用例只在网页端跑。
+- 未实现：内置生成器 `hca-pcm`（HCA 解码）与 `font-subset`（字体子集化），两者为 acgcore 的 Rust 实现、在隔离环境中运行（Q57）；在此之前，默认映射到它们的取用会明确报「没有变体生成器」。
+- `priority`／`cache` 接收但暂不生效（Q57）。

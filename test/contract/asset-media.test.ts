@@ -1,0 +1,140 @@
+// Asset 完整版（设计文稿 §19，附录 D Q56／Q57，doc-v1.45.0）：两端各跑一遍；依赖浏览器解码器的用例只在网页端跑。
+import { afterEach, describe, expect, it } from 'vitest'
+import { startKernel, type Harness } from '../helpers/kernel-harness'
+import { baseManifest, makeUnit, newKeyPair, type FileMap } from '../helpers/packs'
+import type { LoadOutcome } from '../../src/core/kernel/loader'
+import type { AcquireOptions, AssetHandle, Pcm } from '../../src/core/asset/index'
+import { sha256 } from '../../src/shared/hash'
+import fontUrl from '../../src/trust/fonts/SourceCodePro-Regular.otf?url'
+
+let h: Harness | undefined
+afterEach(async () => { await h?.dispose(); h = undefined })
+
+const browser = typeof createImageBitmap === 'function' && typeof FontFace === 'function' && typeof OfflineAudioContext === 'function'
+
+const builtin = (files: FileMap) => ({ form: 'builtin', source: { files } })
+const status = (o: LoadOutcome[]) => o.map((x) => (x.status === 'loaded' ? `loaded:${x.kind}` : x.code))
+const pack = (id: string, files: Record<string, string | Uint8Array>) => makeUnit({ ...baseManifest, id, kind: 'resourcepack', ir: '^1' }, files)
+const keys = newKeyPair()
+const code = async (manifest: Record<string, unknown>, body: string) =>
+  makeUnit({ ...baseManifest, kind: 'plugin', entry: 'code/index.js', budget: {}, ...manifest }, { 'code/index.js': body }, await keys)
+
+async function setup() {
+  h = await startKernel({ asset: true })
+  const events: string[][] = []
+  h.root.on('asset:on-invalidate', (p) => void events.push([...p.vpaths]))
+  return {
+    h, events,
+    acquire: h.root.get('asset:acquire') as (vpath: string, opts: AcquireOptions) => Promise<AssetHandle>,
+    release: h.root.get('asset:release') as (handle: AssetHandle) => void,
+  }
+}
+
+const A = 'assets/demo/image/a.txt'
+const RAW = 'assets/demo/sound/a.raw'
+
+describe('Asset 完整版', () => {
+  it('字符串变体：扩展名前插 @v，来源栈里没有就回退原文件；新包带来变体文件即失效', async () => {
+    const a = await setup()
+    await a.h.control.load(builtin(await pack('demo.base', { [A]: '原', 'assets/demo/image/a@2x.txt': '二倍' })))
+    expect((await a.acquire(A, { as: 'text', variant: '2x' })).value).toBe('二倍')
+    expect((await a.acquire(A, { as: 'text', variant: '3x' })).value).toBe('原')
+    expect((await a.acquire(A, { as: 'text' })).value).toBe('原')
+    expect(a.events).toEqual([])
+    await a.h.control.load(builtin(await pack('demo.hd', { 'assets/demo/image/a@3x.txt': '三倍' })))
+    expect(a.events).toEqual([[A]])
+    expect((await a.acquire(A, { as: 'text', variant: '3x' })).value).toBe('三倍')
+  })
+
+  it('字体子集只用于 font；默认映射指向的生成器尚未登记时明确报错', async () => {
+    const a = await setup()
+    await a.h.control.load(builtin(await pack('demo.base', { [A]: 'x', 'assets/demo/font/a.otf': 'x', 'assets/demo/sound/b.HCA': 'x' })))
+    await expect(a.acquire(A, { as: 'text', variant: { subset: 'ab' } })).rejects.toMatchObject({ reason: 'unsupported' })
+    await expect(a.acquire('assets/demo/font/a.otf', { as: 'font', variant: { subset: 'ab' } })).rejects.toThrow(/font-subset/)
+    await expect(a.acquire('assets/demo/sound/b.HCA', { as: 'stream' })).rejects.toThrow(/hca-pcm/)
+  })
+
+  it('变体生成器（trusted）经 asset:resolve-decoding 接入：读同包元数据，PCM 每个句柄一份副本', async () => {
+    const a = await setup()
+    await a.h.control.load(builtin(await pack('demo.base', { [RAW]: new Uint8Array([0, 255, 51, 102]), [`${RAW}.meta.json`]: '{"loopStart":1,"loopEnd":3}' })))
+    const producer = await code({ id: 'demo.pcm', registers: [{ slot: 'asset:variant-producer@1', name: 'demo-pcm' }] }, `export const inject = ['asset:variant-producer@1']
+export function apply(ctx) {
+  ctx['asset:variant-producer@1'].register('demo-pcm', { version: '1', async produce(input, c) {
+    const meta = await c.meta()
+    const samples = Float32Array.from(input.bytes, (b) => b / 255)
+    return { sampleRate: 8000, channels: [samples], loop: { start: meta.loopStart, end: meta.loopEnd } }
+  } })
+}`)
+    expect(status(await a.h.control.load(builtin(producer)))).toEqual(['loaded:plugin'])
+    expect(a.h.decisions.at(-1)!.request.consent?.trustedTargets).toEqual(['asset:variant-producer@1'])
+    const mod = await code(
+      { id: 'demo.raw-route', kind: 'mod', targets: ['asset@1'], writes: { hooks: [{ slot: 'asset:resolve-decoding', phase: 'after' }], intercepts: [], isolateProvides: [] } },
+      `export function apply(ctx) { ctx['asset:resolve-decoding'].hook('after', (out, q) => q.as === 'stream' && q.vpath.endsWith('.raw') ? { producer: 'demo-pcm' } : out) }`)
+    expect(status(await a.h.control.load(builtin(mod)))).toEqual(['loaded:mod'])
+    const h1 = await a.acquire(RAW, { as: 'stream' })
+    const h2 = await a.acquire(RAW, { as: 'stream' })
+    const p1 = h1.value as Pcm
+    expect(p1.sampleRate).toBe(8000)
+    expect(p1.loop).toEqual({ start: 1, end: 3 })
+    expect(Object.isFrozen(p1)).toBe(true)
+    p1.channels[0]![1] = 0
+    expect((h2.value as Pcm).channels[0]![1]).toBe(1)
+  })
+
+  it.skipIf(!browser)('texture：每个句柄一份 ImageBitmap，释放即 close，别人的副本不受影响', async () => {
+    const a = await setup()
+    const canvas = new OffscreenCanvas(3, 2)
+    canvas.getContext('2d')!.fillRect(0, 0, 3, 2)
+    const png = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer())
+    await a.h.control.load(builtin(await pack('demo.base', { 'assets/demo/image/bg.png': png })))
+    const t1 = await a.acquire('assets/demo/image/bg.png', { as: 'texture' })
+    const t2 = await a.acquire('assets/demo/image/bg.png', { as: 'texture' })
+    const b1 = t1.value as ImageBitmap
+    const b2 = t2.value as ImageBitmap
+    expect(b1).not.toBe(b2)
+    expect([b1.width, b1.height]).toEqual([3, 2])
+    a.release(t1)
+    expect(b1.width).toBe(0)
+    expect(b2.width).toBe(3)
+  })
+
+  it.skipIf(!browser)('font：每个句柄一份已载入的 FontFace，family 按字体字节摘要', async () => {
+    const a = await setup()
+    const otf = new Uint8Array(await (await fetch(fontUrl)).arrayBuffer())
+    await a.h.control.load(builtin(await pack('demo.base', { 'assets/demo/font/code.otf': otf })))
+    const f1 = await a.acquire('assets/demo/font/code.otf', { as: 'font' })
+    const f2 = await a.acquire('assets/demo/font/code.otf', { as: 'font' })
+    const face1 = f1.value as FontFace
+    const face2 = f2.value as FontFace
+    expect(face1).not.toBe(face2)
+    expect(face1.status).toBe('loaded')
+    expect(face2.status).toBe('loaded')
+    const digest = (await sha256(otf)).slice('sha256:'.length, 'sha256:'.length + 12)
+    expect(face1.family).toBe(`asset-${digest}`)
+    expect(face2.family).toBe(face1.family)
+  })
+
+  it.skipIf(!browser)('stream：标准音频经 decodeAudioData 整段解码为 PCM', async () => {
+    const a = await setup()
+    await a.h.control.load(builtin(await pack('demo.base', { 'assets/demo/sound/tone.wav': wav(8000, 800) })))
+    const s = await a.acquire('assets/demo/sound/tone.wav', { as: 'stream' })
+    const pcm = s.value as Pcm
+    expect(pcm.sampleRate).toBe(48000)
+    expect(pcm.channels).toHaveLength(1)
+    expect(Math.abs(pcm.channels[0]!.length - 4800)).toBeLessThanOrEqual(2)
+    expect(pcm.loop).toBeUndefined()
+  })
+})
+
+/** 单声道 16 位 PCM WAV：一段方波。 */
+function wav(rate: number, samples: number): Uint8Array {
+  const out = new Uint8Array(44 + samples * 2)
+  const v = new DataView(out.buffer)
+  const ascii = (at: number, s: string) => { for (let i = 0; i < s.length; i++) out[at + i] = s.charCodeAt(i) }
+  ascii(0, 'RIFF'); v.setUint32(4, 36 + samples * 2, true); ascii(8, 'WAVE')
+  ascii(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true)
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true)
+  ascii(36, 'data'); v.setUint32(40, samples * 2, true)
+  for (let i = 0; i < samples; i++) v.setInt16(44 + i * 2, i % 20 < 10 ? 8000 : -8000, true)
+  return out
+}

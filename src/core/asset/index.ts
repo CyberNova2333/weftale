@@ -1,4 +1,4 @@
-// Asset 根插件入口（设计文稿 §19，附录 D Q35／Q45／Q50，doc-v1.24.0）。
+// Asset 根插件入口（设计文稿 §19，附录 D Q35／Q45／Q50／Q56／Q57，doc-v1.45.0）。
 // 不 import cordis（D5）；六个服务均为函数形态（§19.9），经调用方追踪拿到调用方，句柄随其 effect 自动释放。
 import type { Context } from 'cordis'
 import contract from './contract'
@@ -6,15 +6,19 @@ import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slot
 import type { ImplSlotDecl, MechanismSlotDecl } from '../../shared/contract-decl'
 import { callableService } from '../../shared/callable'
 import { sha256 } from '../../shared/hash'
-import { BUILTIN_DECODERS, exactResolver, packFetcher } from './builtins'
+import { BUILTIN_DECODERS, builtinBudget, builtinCache, exactResolver, packFetcher } from './builtins'
+import { MEDIA_DECODERS, copyTexture } from './media'
 import {
   AssetPipeline, type AcquireOptions, type AssetHandle, type AssetSource, type BudgetPolicy, type CachePolicy,
-  type Decoder, type DecodingQuery, type Fetcher, type PathQuery, type Resolver,
+  type Decoder, type DecodingPlan, type DecodingQuery, type Fetcher, type PathQuery, type Resolver, type VariantProducer,
 } from './pipeline'
 
 export { contract }
-export type { AcquireOptions, AssetHandle, AssetSource, BudgetPolicy, CachePolicy, Decoder, DecodingQuery, Fetcher, PathQuery, Resolver, SourceLayer } from './pipeline'
-export { AssetError, isVpath } from './pipeline'
+export type {
+  AcquireOptions, AssetAs, AssetHandle, AssetSource, AssetVariant, BudgetPolicy, CacheItem, CachePolicy, Decoder, DecodeContext,
+  DecodingPlan, DecodingQuery, Fetcher, PathQuery, Pcm, ProduceContext, ProduceInput, Resolver, SourceLayer, VariantProducer,
+} from './pipeline'
+export { AssetError, isVpath, variantPath } from './pipeline'
 
 declare module 'cordis' {
   interface Events {
@@ -53,19 +57,22 @@ export function apply(ctx: Context): void {
   const versionOf = (id: string) => loader()?.units().find((u) => u.id === id)?.version
   fetchers.registerBuiltin('pack', packFetcher(() => ctx.get('kernel:unit-files') as UnitFilesService | undefined, versionOf))
   const budgets = new ImplSlot<BudgetPolicy>(implDecl('asset:budget-policy@1'), auth)
+  budgets.registerBuiltin('builtin', builtinBudget)
   const decoders = new ImplSlot<Decoder>(implDecl('asset:decoder@1'), auth)
-  for (const [n, d] of Object.entries(BUILTIN_DECODERS)) decoders.registerBuiltin(n, d)
+  for (const [n, d] of Object.entries({ ...BUILTIN_DECODERS, ...MEDIA_DECODERS })) decoders.registerBuiltin(n, d)
   const caches = new ImplSlot<CachePolicy>(implDecl('asset:cache-policy@1'), auth)
-  const variants = new ImplSlot<unknown>(implDecl('asset:variant-producer@1'), auth)
+  caches.registerBuiltin('builtin', builtinCache)
+  const variants = new ImplSlot<VariantProducer>(implDecl('asset:variant-producer@1'), auth)
 
   const resolvePath = new MechanismSlot<PathQuery, AssetSource[]>(mechDecl('asset:resolve-path'), auth)
   const resolveSourceOrder = new MechanismSlot<AssetSource[], AssetSource[]>(mechDecl('asset:resolve-source-order'), auth)
-  const resolveDecoding = new MechanismSlot<DecodingQuery, string>(mechDecl('asset:resolve-decoding'), auth)
+  const resolveDecoding = new MechanismSlot<DecodingQuery, DecodingPlan>(mechDecl('asset:resolve-decoding'), auth)
 
   const pipeline = new AssetPipeline({
     resolver: () => resolvers.current()?.impl,
     fetcher: (scheme) => fetchers.get(scheme),
     decoder: (n) => decoders.get(n),
+    producer: (n) => variants.get(n),
     budget: () => budgets.current()?.impl,
     cache: () => caches.current()?.impl,
     resolvePath, resolveSourceOrder, resolveDecoding,
@@ -74,6 +81,7 @@ export function apply(ctx: Context): void {
       return host && typeof host.resolveAssetUrl === 'function' ? host.resolveAssetUrl(query) : query.source
     },
     hash: (bytes) => sha256(bytes),
+    copyTexture,
     emit: (payload) => ctx.emit('asset:on-invalidate', payload),
   })
 

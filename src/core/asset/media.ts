@@ -1,0 +1,57 @@
+// 依赖浏览器自带解码器的三个内置解码器（设计文稿 §19.8 S1、附录 D Q56／Q57，doc-v1.45.0）：
+// image（标准图像 → ImageBitmap）、font（→ 未装入文档的 FontFace）、audio（标准音频经 decodeAudioData → 整段 PCM）。
+// 二进制格式（HCA、字体子集）不在这里，一律走隔离环境里的 acgcore（S1、Q57）。
+import { toHex } from '../../shared/bytes'
+import { sha256Bytes } from '../../shared/hash'
+import { AssetError, type Decoder, type Pcm } from './pipeline'
+
+const missing = (api: string) => new AssetError('unsupported', `当前环境没有 ${api}`)
+
+/** image：交浏览器解码；句柄副本由管线经 createImageBitmap(主份) 另做（Q56）。 */
+export const imageDecoder: Decoder = {
+  version: '1',
+  async decode(bytes) {
+    if (typeof createImageBitmap !== 'function') throw missing('createImageBitmap')
+    return createImageBitmap(new Blob([bytes.slice()]))
+  },
+}
+
+/** font：family 按字体字节的 sha256 摘要生成（Q57，doc-v1.45.0），解码时即 load()，坏字体在取用时报错。 */
+export const fontDecoder: Decoder = {
+  version: '1',
+  async decode(bytes) {
+    if (typeof FontFace !== 'function') throw missing('FontFace')
+    const family = `asset-${toHex(await sha256Bytes(bytes)).slice(0, 12)}`
+    const face = new FontFace(family, bytes.slice())
+    await face.load()
+    return face
+  },
+}
+
+/** decodeAudioData 会重采样到上下文的采样率；取 48 kHz，Web Audio 播放时再按设备采样率换算。 */
+const AUDIO_DECODE_RATE = 48000
+
+/** audio：标准音频格式经浏览器 decodeAudioData 整段解码（Q56）。 */
+export const audioDecoder: Decoder = {
+  version: '1',
+  async decode(bytes): Promise<Pcm> {
+    if (typeof OfflineAudioContext !== 'function') throw missing('OfflineAudioContext')
+    const ctx = new OfflineAudioContext(1, 1, AUDIO_DECODE_RATE)
+    const buffer = await ctx.decodeAudioData(bytes.slice().buffer)
+    const channels: Float32Array[] = []
+    for (let i = 0; i < buffer.numberOfChannels; i++) channels.push(buffer.getChannelData(i).slice())
+    return { sampleRate: buffer.sampleRate, channels }
+  },
+}
+
+export const MEDIA_DECODERS: Readonly<Record<'image' | 'font' | 'audio', Decoder>> = {
+  image: imageDecoder,
+  font: fontDecoder,
+  audio: audioDecoder,
+}
+
+/** 纹理的句柄副本（Q56）。 */
+export function copyTexture(master: unknown): Promise<unknown> {
+  if (typeof createImageBitmap !== 'function') return Promise.reject(missing('createImageBitmap'))
+  return createImageBitmap(master as ImageBitmap)
+}

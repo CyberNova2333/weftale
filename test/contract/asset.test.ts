@@ -1,4 +1,4 @@
-// Asset（设计文稿 §19，附录 D Q35／Q45／Q50，doc-v1.24.0）：两端各跑一遍。
+// Asset（设计文稿 §19，附录 D Q35／Q45／Q50／Q57，doc-v1.45.0）：两端各跑一遍。
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { startKernel, type Harness } from '../helpers/kernel-harness'
 import { baseManifest, makeUnit, newKeyPair, type FileMap } from '../helpers/packs'
@@ -64,13 +64,15 @@ describe('Asset', () => {
     expect(await a.fingerprint(TXT)).toBe(await sha256(toBytes('你好')))
   })
 
-  it('不合法的路径、Phase 1 不支持的 variant 与形态一律报错', async () => {
+  it('不合法的路径、变体与形态一律报错', async () => {
     const a = await setup()
     await a.h.control.load(builtin(await pack('demo.base', { [TXT]: 'x' })))
     await expect(a.acquire('data/demo/x.json', { as: 'text' })).rejects.toMatchObject({ reason: 'invalid-vpath' })
     await expect(a.acquire('assets/demo/../x.txt', { as: 'text' })).rejects.toMatchObject({ reason: 'invalid-vpath' })
-    await expect(a.acquire(TXT, { as: 'text', variant: '@2x' })).rejects.toMatchObject({ reason: 'unsupported' })
-    await expect(a.acquire(TXT, { as: 'texture' as never })).rejects.toMatchObject({ reason: 'unsupported' })
+    for (const variant of ['', 'a/b', 42, { subset: 'ab', extra: 1 }]) {
+      await expect(a.acquire(TXT, { as: 'text', variant: variant as never })).rejects.toMatchObject({ reason: 'unsupported' })
+    }
+    await expect(a.acquire(TXT, { as: 'video' as never })).rejects.toMatchObject({ reason: 'unsupported' })
     await expect(a.acquire('assets/demo/text/none.txt', { as: 'text' })).rejects.toMatchObject({ reason: 'not-found' })
     expect(() => a.list('data/')).toThrow()
   })

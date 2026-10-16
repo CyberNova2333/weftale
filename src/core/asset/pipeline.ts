@@ -1,26 +1,36 @@
-// 五段资源管线（设计文稿 §19.3–§19.6，附录 D Q35／Q45／Q50；§18 Platform 包内地址重定向契约，doc-v1.41.0）。
+// 五段资源管线（设计文稿 §19.3–§19.6，附录 D Q35／Q45／Q50／Q56／Q57；§18 Platform 包内地址重定向契约，doc-v1.45.0）。
 // ① 解析 → ② 获取 → ③ 校验 → ④ 解码 → ⑤ 缓存与交付；结构不可变，Plugin 只换实现位条目，Mod 只改三个机制插槽。
 // 来源栈只在 ① 段构造（A3）：② 段之后只用 ① 段交出的候选来源序列，不再回看栈。
 // ① 段末尾对每个 pack 候选经 platform:host.resolveAssetUrl 重定向，目标按本次快照核对（契约 ①②③）。
+// ④ 段走解码器还是旁路的变体生成器，由 asset:resolve-decoding 一并决定（Q57）。
 
 import { isSafeRelativePath } from '../../shared/paths'
 import type { CallerCtx } from '../../shared/slots'
 
-/** Phase 1 的交付形态（Q35）；texture／stream／font 属后续阶段。 */
-export type AssetAs = 'bytes' | 'text' | 'json'
-export const ASSET_AS: readonly AssetAs[] = ['bytes', 'text', 'json']
+/** 交付形态（Q35、Q56）。 */
+export type AssetAs = 'bytes' | 'text' | 'json' | 'texture' | 'stream' | 'font'
+export const ASSET_AS: readonly AssetAs[] = ['bytes', 'text', 'json', 'texture', 'stream', 'font']
+
+/** 变体（Q57）：字符串为消费者声明的变体名（同目录、扩展名前插 @v，缺则回退原文件）；{ subset } 为字体子集。 */
+export type AssetVariant = string | { readonly subset: string }
 
 export interface AcquireOptions {
   as: AssetAs
-  /** Phase 1 没有变体候选：传入即报错（Q50）。 */
-  variant?: string
-  /** Phase 1 接收但暂不生效（Q50）。 */
+  variant?: AssetVariant
+  /** 接收但暂不生效（Q50、Q57）。 */
   priority?: unknown
-  /** Phase 1 接收但暂不生效（Q50）。 */
+  /** 接收但暂不生效（Q50、Q57）。 */
   cache?: unknown
 }
 
-/** 句柄（Q35）：冻结；bytes 每个句柄一份独立副本，json 深冻结（Q50）。消费者拿不到 URL（S4）。 */
+/** stream 的交付物（Q56）：整段解码的 PCM；loop 为采样位置（Q57），end 不含。 */
+export interface Pcm {
+  readonly sampleRate: number
+  readonly channels: readonly Float32Array[]
+  readonly loop?: { readonly start: number; readonly end: number }
+}
+
+/** 句柄（Q35）：冻结；bytes／texture／stream／font 每个句柄一份副本，json 深冻结（Q50、Q57）。消费者拿不到 URL（S4）。 */
 export interface AssetHandle {
   readonly vpath: string
   readonly as: AssetAs
@@ -47,41 +57,82 @@ export interface AssetSource {
 export interface PathQuery {
   readonly vpath: string
   readonly as: AssetAs
+  readonly variant: AssetVariant | undefined
   readonly layers: readonly SourceLayer[]
 }
 
-/** asset:resolve-decoding 的输入；输出为 asset:decoder@1 的条目名。 */
+/** asset:resolve-decoding 的输入。 */
 export interface DecodingQuery {
   readonly vpath: string
   readonly as: AssetAs
+  readonly variant: AssetVariant | undefined
   readonly source: AssetSource
 }
 
-/** asset:resolver@1 条目。 */
+/** asset:resolve-decoding 的输出（Q57）：asset:decoder@1 的条目名，或 asset:variant-producer@1 的条目。 */
+export type DecodingPlan = string | { readonly producer: string }
+
+/** asset:resolver@1 条目（Q57）。 */
 export interface Resolver {
   resolve(query: PathQuery): AssetSource[]
   list(prefix: string, layers: readonly SourceLayer[]): string[]
 }
 
-/** asset:fetcher@1 条目（按 scheme 分派）。 */
+/** asset:fetcher@1 条目（按 scheme 分派，Q57）。 */
 export interface Fetcher {
   fetch(source: AssetSource): Promise<Uint8Array>
 }
 
-/** asset:decoder@1 条目（按格式分派）；version 进入缓存键（§19.6）。 */
+export interface DecodeContext {
+  readonly vpath: string
+  readonly as: AssetAs
+}
+
+/** asset:decoder@1 条目（按格式分派，Q57）；version 进入缓存键（§19.6）；decode 可返回 Promise。 */
 export interface Decoder {
   version: string
-  decode(bytes: Uint8Array): unknown
+  decode(bytes: Uint8Array, ctx: DecodeContext): unknown
 }
 
-/** asset:budget-policy@1 条目：超限返回原因，管线即中止（S3）。 */
+export type BudgetStage = 'file' | 'decoded'
+
+/** asset:budget-policy@1 条目（Q57）：获取后按文件字节、解码后按解码体积各判一次；超限返回原因，管线即中止（S3）。 */
 export interface BudgetPolicy {
-  check(input: { vpath: string; size: number }): string | undefined
+  check(input: { readonly vpath: string; readonly stage: BudgetStage; readonly size: number }): string | undefined
 }
 
-/** asset:cache-policy@1 条目：引用归零时是否常驻（§19.5）。 */
+export interface CacheItem {
+  readonly key: string
+  readonly vpath: string
+  readonly size: number
+}
+
+/** asset:cache-policy@1 条目（Q57）：引用归零时先问 retain；保留的进入空闲表，再把空闲表（由旧到新）交给 evict。 */
 export interface CachePolicy {
-  retain(input: { vpath: string; key: string }): boolean
+  retain(input: CacheItem): boolean
+  evict(idle: readonly CacheItem[]): readonly string[]
+}
+
+export interface ProduceInput {
+  readonly vpath: string
+  readonly as: AssetAs
+  readonly variant: AssetVariant | undefined
+  readonly bytes: Uint8Array
+}
+
+export interface ProduceContext {
+  /** 与源文件同一资源包内的 <源文件路径>.meta.json（Q56）；没有则为 undefined。 */
+  meta(): Promise<unknown>
+  /** 复用 asset:decoder@1 的条目（Q57）。 */
+  decode(decoder: string, bytes: Uint8Array): Promise<unknown>
+  /** 缓存条目失效或被丢弃时中止。 */
+  readonly signal: AbortSignal
+}
+
+/** asset:variant-producer@1 条目（Q57）；version 进入缓存键。 */
+export interface VariantProducer {
+  version: string
+  produce(input: ProduceInput, ctx: ProduceContext): Promise<unknown>
 }
 
 /** 机制插槽在管线里只用到 run（实现见 shared/slots.ts）。 */
@@ -93,14 +144,17 @@ export interface PipelineDeps {
   resolver(): Resolver | undefined
   fetcher(scheme: string): Fetcher | undefined
   decoder(name: string): Decoder | undefined
+  producer(name: string): VariantProducer | undefined
   budget(): BudgetPolicy | undefined
   cache(): CachePolicy | undefined
   resolvePath: Mechanism<PathQuery, AssetSource[]>
   resolveSourceOrder: Mechanism<AssetSource[], AssetSource[]>
-  resolveDecoding: Mechanism<DecodingQuery, string>
+  resolveDecoding: Mechanism<DecodingQuery, DecodingPlan>
   /** 包内逻辑地址重定向（经 platform:host.resolveAssetUrl；Platform 不在时原样返回）。 */
   redirect(query: { readonly vpath: string; readonly as: AssetAs; readonly source: AssetSource }): AssetSource
   hash(bytes: Uint8Array): Promise<string>
+  /** 纹理的句柄副本（Q56：每个句柄一份 ImageBitmap；网页为 createImageBitmap(主份)）。 */
+  copyTexture(master: unknown): Promise<unknown>
   /** asset:on-invalidate（Q50：载荷 { vpaths }）。 */
   emit(payload: { readonly vpaths: readonly string[] }): void
 }
@@ -119,24 +173,97 @@ export function isVpath(vpath: unknown): vpath is string {
   return typeof vpath === 'string' && vpath.startsWith('assets/') && vpath.split('/').length >= 4 && isSafeRelativePath(vpath)
 }
 
+/** 字符串变体对应的文件（Q57）：在最后一段的扩展名前插入 @v（a.png → a@2x.png）；结果不是合法 VPath 时为 undefined。 */
+export function variantPath(vpath: string, variant: string): string | undefined {
+  const slash = vpath.lastIndexOf('/')
+  const name = vpath.slice(slash + 1)
+  const dot = name.lastIndexOf('.')
+  const stem = dot > 0 ? name.slice(0, dot) : name
+  const ext = dot > 0 ? name.slice(dot) : ''
+  const path = `${vpath.slice(0, slash + 1)}${stem}@${variant}${ext}`
+  return isVpath(path) ? path : undefined
+}
+
+/** asset:resolve-decoding 的默认实现（Q57）。 */
+export function defaultDecoding(q: DecodingQuery): DecodingPlan {
+  const subset = typeof q.variant === 'object'
+  if (subset && q.as !== 'font') throw new AssetError('unsupported', `字体子集只用于 font：${q.vpath}`)
+  switch (q.as) {
+    case 'texture': return 'image'
+    case 'font': return subset ? { producer: 'font-subset' } : 'font'
+    case 'stream': return /\.hca$/i.test(q.vpath) ? { producer: 'hca-pcm' } : 'audio'
+    default: return q.as
+  }
+}
+
+/** 规范化变体：字符串原样；{ subset } 的字符去重并按码位排序，缓存键按其摘要（Q57）。 */
+function normalizeVariant(vpath: string, variant: unknown): AssetVariant | undefined {
+  if (variant === undefined) return undefined
+  if (typeof variant === 'string') {
+    if (variant === '' || variant.includes('/') || !variantPath(vpath, variant)) throw new AssetError('unsupported', `变体名不合法：${variant}`)
+    return variant
+  }
+  if (typeof variant === 'object' && variant !== null && Object.keys(variant).length === 1 && typeof (variant as { subset?: unknown }).subset === 'string') {
+    const chars = [...new Set(Array.from((variant as { subset: string }).subset))].sort((a, b) => a.codePointAt(0)! - b.codePointAt(0)!)
+    return Object.freeze({ subset: chars.join('') })
+  }
+  throw new AssetError('unsupported', `变体须为字符串或 { subset }：${String(variant)}`)
+}
+
 function deepFreeze<T>(value: T): T {
-  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
+  if (typeof value === 'object' && value !== null && !Object.isFrozen(value) && !ArrayBuffer.isView(value)) {
     Object.freeze(value)
     for (const v of Object.values(value)) deepFreeze(v)
   }
   return value
 }
 
+const utf8 = new TextDecoder('utf-8', { fatal: true })
+const encoder = new TextEncoder()
+
+type Step =
+  | { readonly kind: 'decoder'; readonly name: string; readonly impl: Decoder }
+  | { readonly kind: 'producer'; readonly name: string; readonly impl: VariantProducer }
+
+interface Plan {
+  readonly source: AssetSource
+  readonly origin: string
+  readonly fetcher: Fetcher
+  readonly views: readonly SourceLayer[]
+  readonly variant: AssetVariant | undefined
+  readonly step: Step
+}
+
+/** 缓存里的主份：交付时按形态另做句柄副本。 */
+interface Master {
+  value: unknown
+  /** 解码体积（Q57）。 */
+  size: number
+  /** font：交给字体解码器的字节，每个句柄重新解码一份 FontFace（Q57）。 */
+  font?: { decoder: Decoder; bytes: Uint8Array; ctx: DecodeContext }
+  /** font：首份解码结果，交给第一个句柄。 */
+  spare?: unknown
+}
+
 interface CacheEntry {
   key: string
   vpath: string
+  as: AssetAs
+  variant: AssetVariant | undefined
   /** 实际读取的目标包；origin 为重定向前的来源包（契约 ⑤：两者卸载都令其失效）。 */
   unit: string
   origin: string
+  /** 产出本条的解码器或生成器；条目被替换即视为过期。 */
+  impl: Decoder | VariantProducer
+  /** 生成器经 decode 用过的解码器；任一被替换即视为过期（§19.6 解码器版本须进缓存键）。 */
+  uses: Array<{ name: string; impl: Decoder }>
   refs: number
-  value: Promise<unknown>
+  value: Promise<Master>
+  master?: Master
   /** 已被失效：加载尚未完成的取用不再交付（契约 ⑥）。 */
   invalidated: boolean
+  disposed: boolean
+  abort: AbortController
 }
 
 interface HandleRecord {
@@ -155,6 +282,8 @@ interface Layer {
 export class AssetPipeline {
   readonly #layers: Layer[] = []
   readonly #cache = new Map<string, CacheEntry>()
+  /** 引用归零而按 cache-policy 保留的条目；Map 的插入顺序即由旧到新。 */
+  readonly #idle = new Map<string, CacheEntry>()
   readonly #handles = new WeakMap<AssetHandle, HandleRecord>()
 
   constructor(private readonly deps: PipelineDeps) {}
@@ -170,6 +299,9 @@ export class AssetPipeline {
     for (const e of this.#cache.values()) if (files.has(e.vpath)) covered.add(e.vpath)
     const view: SourceLayer = Object.freeze({ unit, version, has: (p: string) => files.has(p), files: () => [...files].sort() })
     this.#layers.push({ unit, version, files, view })
+    // 新包带来某个字符串变体的文件：此前按该变体取用（可能回退到了原文件）的结果一并失效
+    const coversVariant = (e: CacheEntry) => typeof e.variant === 'string' && files.has(variantPath(e.vpath, e.variant) ?? '')
+    for (const e of this.#cache.values()) if (coversVariant(e)) covered.add(e.vpath)
     this.#invalidate((e) => covered.has(e.vpath), covered)
   }
 
@@ -193,7 +325,8 @@ export class AssetPipeline {
   async acquire(caller: CallerCtx | undefined, vpath: string, opts: AcquireOptions): Promise<AssetHandle> {
     if (!isVpath(vpath)) throw new AssetError('invalid-vpath', `不是合法的虚拟路径：${String(vpath)}`)
     if (typeof opts !== 'object' || opts === null || !ASSET_AS.includes(opts.as)) throw new AssetError('unsupported', `不支持的交付形态：${String(opts?.as)}`)
-    if (opts.variant !== undefined) throw new AssetError('unsupported', 'Phase 1 尚无变体候选，不能指定 variant')
+    const as = opts.as
+    const variant = normalizeVariant(vpath, opts.variant)
     // 调用方 effect 结束时自动释放（Q35）；登记在 await 之前，调用方中途卸载也能收回
     const ticket: { handle?: AssetHandle; gone: boolean } = { gone: false }
     const dispose = caller?.effect(() => () => {
@@ -201,19 +334,20 @@ export class AssetPipeline {
       if (ticket.handle) this.#drop(ticket.handle)
     }, `asset:handle:${vpath}`) as (() => void) | undefined
     try {
-      const { source, origin, fetcher, decoderName, decoder } = this.#plan(vpath, opts.as)
-      // 缓存键使用重定向后的实际目标（契约 ⑤）
-      const key = `${source.unit}@${source.version}|${source.path}|${vpath}|${decoderName}@${decoder.version}`
+      const plan = this.#plan(vpath, as, variant)
+      const pending = this.#key(vpath, as, plan)
+      const key = typeof pending === 'string' ? pending : await pending
       let entry = this.#cache.get(key)
-      if (!entry) {
-        const created: CacheEntry = { key, vpath, unit: source.unit, origin, refs: 0, value: this.#load(vpath, opts.as, source, fetcher, decoder), invalidated: false }
-        this.#cache.set(key, created)
-        entry = created
+      if (entry && this.#stale(entry, plan)) {
+        this.#discard(entry)
+        entry = undefined
       }
+      if (!entry) entry = this.#create(key, vpath, as, plan)
+      this.#idle.delete(key)
       entry.refs++
-      let value: unknown
+      let master: Master
       try {
-        value = await entry.value
+        master = await entry.value
       } catch (error) {
         this.#unref(entry, true)
         throw error
@@ -223,7 +357,19 @@ export class AssetPipeline {
         this.#unref(entry, true)
         throw new AssetError('invalidated', `读取期间资源已失效，请重新取用：${vpath}`)
       }
-      const handle: AssetHandle = Object.freeze({ vpath, as: opts.as, value: opts.as === 'bytes' ? (value as Uint8Array).slice().buffer : value })
+      let value: unknown
+      try {
+        value = await this.#copy(entry, master)
+      } catch (error) {
+        this.#unref(entry, false)
+        throw error
+      }
+      if (entry.invalidated) {
+        closeValue(as, value)
+        this.#unref(entry, true)
+        throw new AssetError('invalidated', `读取期间资源已失效，请重新取用：${vpath}`)
+      }
+      const handle: AssetHandle = Object.freeze({ vpath, as, value })
       this.#handles.set(handle, { entry, released: false, ...(dispose ? { dispose } : {}) })
       ticket.handle = handle
       if (ticket.gone) {
@@ -248,7 +394,7 @@ export class AssetPipeline {
   exists(vpath: string): boolean {
     if (!isVpath(vpath)) return false
     try {
-      this.#pick(vpath, 'bytes')
+      this.#pick(vpath, 'bytes', undefined)
       return true
     } catch (error) {
       if (error instanceof AssetError && error.reason === 'not-found') return false
@@ -265,7 +411,7 @@ export class AssetPipeline {
 
   async fingerprint(vpath: string): Promise<string> {
     if (!isVpath(vpath)) throw new AssetError('invalid-vpath', `不是合法的虚拟路径：${String(vpath)}`)
-    const { source, fetcher } = this.#pick(vpath, 'bytes')
+    const { source, fetcher } = this.#pick(vpath, 'bytes', undefined)
     return this.deps.hash(await fetcher.fetch(source))
   }
 
@@ -287,8 +433,8 @@ export class AssetPipeline {
   }
 
   /** ① 段：VPath → 候选来源序列（经 asset:resolve-path 与 asset:resolve-source-order）；views 为本次解析快照。 */
-  #sources(vpath: string, as: AssetAs, views: readonly SourceLayer[]): AssetSource[] {
-    const query: PathQuery = Object.freeze({ vpath, as, layers: Object.freeze([...views]) })
+  #sources(vpath: string, as: AssetAs, variant: AssetVariant | undefined, views: readonly SourceLayer[]): AssetSource[] {
+    const query: PathQuery = Object.freeze({ vpath, as, variant, layers: Object.freeze([...views]) })
     const found = this.deps.resolvePath.run(query, (q) => this.deps.resolver()?.resolve(q) ?? [])
     return this.deps.resolveSourceOrder.run(found.map((s) => Object.freeze({ ...s })), (s) => [...s])
   }
@@ -309,63 +455,266 @@ export class AssetPipeline {
   }
 
   /** 取第一个有 fetcher 的候选（重定向后）；其后不再回看来源栈（A3）。origin 为重定向前的来源包。 */
-  #pick(vpath: string, as: AssetAs): { source: AssetSource; origin: string; fetcher: Fetcher } {
+  #pick(vpath: string, as: AssetAs, variant: AssetVariant | undefined): { source: AssetSource; origin: string; fetcher: Fetcher; views: readonly SourceLayer[] } {
     const views = this.#views()
-    for (const candidate of this.#sources(vpath, as, views)) {
+    for (const candidate of this.#sources(vpath, as, variant, views)) {
       const source = this.#redirect(vpath, as, candidate, views)
       const fetcher = this.deps.fetcher(source.scheme)
-      if (fetcher) return { source, origin: candidate.unit, fetcher }
+      if (fetcher) return { source, origin: candidate.unit, fetcher, views }
     }
     throw new AssetError('not-found', `没有来源提供：${vpath}`)
   }
 
-  #plan(vpath: string, as: AssetAs) {
-    const { source, origin, fetcher } = this.#pick(vpath, as)
-    const decoderName = this.deps.resolveDecoding.run(Object.freeze({ vpath, as, source }), (q) => q.as)
-    const decoder = this.deps.decoder(decoderName)
-    if (!decoder) throw new AssetError('unsupported', `没有解码器 ${decoderName}：${vpath}`)
-    return { source, origin, fetcher, decoderName, decoder }
+  /** ④ 段的决定（Q57）：解码器名，或 { producer }。 */
+  #plan(vpath: string, as: AssetAs, variant: AssetVariant | undefined): Plan {
+    const picked = this.#pick(vpath, as, variant)
+    const decoding: unknown = this.deps.resolveDecoding.run(Object.freeze({ vpath, as, variant, source: picked.source }), defaultDecoding)
+    if (typeof decoding === 'string') {
+      const impl = this.deps.decoder(decoding)
+      if (!impl) throw new AssetError('unsupported', `没有解码器 ${decoding}：${vpath}`)
+      return { ...picked, variant, step: { kind: 'decoder', name: decoding, impl } }
+    }
+    const producer = typeof decoding === 'object' && decoding !== null ? (decoding as { producer?: unknown }).producer : undefined
+    if (typeof producer === 'string') {
+      const impl = this.deps.producer(producer)
+      if (!impl) throw new AssetError('unsupported', `没有变体生成器 ${producer}：${vpath}`)
+      return { ...picked, variant, step: { kind: 'producer', name: producer, impl } }
+    }
+    throw new AssetError('unsupported', `asset:resolve-decoding 的结果不是解码器名或 { producer }：${vpath}`)
   }
 
-  /** ② 获取 → ③ 校验（完整性由 Kernel 逐次复核；预算由 budget-policy 判定）→ ④ 解码。 */
-  async #load(vpath: string, as: AssetAs, source: AssetSource, fetcher: Fetcher, decoder: Decoder): Promise<unknown> {
-    const bytes = await fetcher.fetch(source)
-    const over = this.deps.budget()?.check({ vpath, size: bytes.byteLength })
+  /**
+   * 缓存键 = 来源包身份 + 版本 + 路径 + 变体 + 形态 + 解码器（或生成器）版本（§19.6）。
+   * 只有字体子集要等摘要；其余同步算出，获取在本次调用内即发起，并发取用合并到同一条目。
+   */
+  #key(vpath: string, as: AssetAs, plan: Plan): string | Promise<string> {
+    const { source, variant, step } = plan
+    const key = (v: string) => `${source.unit}@${source.version}|${source.path}|${vpath}|${v}|${as}|${step.kind === 'decoder' ? 'd' : 'p'}:${step.name}@${step.impl.version}`
+    if (typeof variant === 'object') return this.deps.hash(encoder.encode(variant.subset)).then((digest) => key(`s:${digest}`))
+    return key(variant === undefined ? '-' : `v:${variant}`)
+  }
+
+  #stale(entry: CacheEntry, plan: Plan): boolean {
+    return entry.impl !== plan.step.impl || entry.uses.some((u) => this.deps.decoder(u.name) !== u.impl)
+  }
+
+  #create(key: string, vpath: string, as: AssetAs, plan: Plan): CacheEntry {
+    const entry: CacheEntry = {
+      key, vpath, as, variant: plan.variant, unit: plan.source.unit, origin: plan.origin, impl: plan.step.impl, uses: [],
+      refs: 0, value: Promise.resolve(undefined as never), invalidated: false, disposed: false, abort: new AbortController(),
+    }
+    entry.value = this.#load(entry, plan)
+    this.#cache.set(key, entry)
+    return entry
+  }
+
+  /** ② 获取 → ③ 校验（完整性由 Kernel 逐次复核；预算由 budget-policy 判定）→ ④ 解码或生成 → 再判解码体积。 */
+  async #load(entry: CacheEntry, plan: Plan): Promise<Master> {
+    const { vpath, as } = entry
+    const bytes = await plan.fetcher.fetch(plan.source)
+    this.#check(vpath, 'file', bytes.byteLength)
+    const ctx: DecodeContext = Object.freeze({ vpath, as })
+    let font: Master['font']
+    const decodeWith = async (name: string, decoder: Decoder, input: Uint8Array): Promise<unknown> => {
+      if (plan.step.kind === 'producer') entry.uses.push({ name, impl: decoder })
+      if (as === 'font') font = { decoder, bytes: input.slice(), ctx }
+      return decoder.decode(as === 'font' ? input.slice() : input, ctx)
+    }
+    let value: unknown
+    if (plan.step.kind === 'decoder') {
+      value = await decodeWith(plan.step.name, plan.step.impl, bytes)
+    } else {
+      let decoded: { value: unknown } | undefined
+      const produceCtx: ProduceContext = Object.freeze({
+        meta: () => this.#meta(plan),
+        decode: async (name: string, input: Uint8Array) => {
+          const decoder = typeof name === 'string' ? this.deps.decoder(name) : undefined
+          if (!decoder) throw new AssetError('unsupported', `没有解码器 ${String(name)}：${vpath}`)
+          if (!(input instanceof Uint8Array)) throw new AssetError('unsupported', `交给解码器的不是字节：${vpath}`)
+          const out = await decodeWith(name, decoder, input)
+          decoded = { value: out }
+          return out
+        },
+        signal: entry.abort.signal,
+      })
+      value = await plan.step.impl.produce(Object.freeze({ vpath, as, variant: plan.variant, bytes: bytes.slice() }), produceCtx)
+      // 每个句柄要重新解码一份 FontFace，故字体生成器须经 decode 交付（Q57）
+      if (as === 'font' && (decoded === undefined || decoded.value !== value)) throw new AssetError('unsupported', `字体生成器须经 decode 交付结果：${vpath}`)
+    }
+    const master = settle(vpath, as, value, bytes, font)
+    try {
+      this.#check(vpath, 'decoded', master.size)
+    } catch (error) {
+      closeValue(as, master.value)
+      throw error
+    }
+    entry.master = master
+    return master
+  }
+
+  /** 与源文件同一资源包内的 <源文件路径>.meta.json（Q56）。 */
+  async #meta(plan: Plan): Promise<unknown> {
+    const { source, fetcher, views } = plan
+    const path = `${source.path}.meta.json`
+    if (source.scheme !== 'pack' || !isVpath(path) || !views.find((l) => l.unit === source.unit)?.has(path)) return undefined
+    return deepFreeze(JSON.parse(utf8.decode(await fetcher.fetch(Object.freeze({ ...source, path })))) as unknown)
+  }
+
+  #check(vpath: string, stage: BudgetStage, size: number): void {
+    const over = this.deps.budget()?.check(Object.freeze({ vpath, stage, size }))
     if (over !== undefined) throw new AssetError('budget', `${vpath} 超出预算：${over}`)
-    const value = decoder.decode(bytes)
-    if (as === 'bytes') {
-      if (value instanceof Uint8Array) return value.slice()
-      if (value instanceof ArrayBuffer) return new Uint8Array(value.slice(0))
-      throw new AssetError('unsupported', `解码结果不是字节：${vpath}`)
+  }
+
+  /** 句柄副本（Q50、Q57）。 */
+  async #copy(entry: CacheEntry, master: Master): Promise<unknown> {
+    switch (entry.as) {
+      case 'bytes':
+        return (master.value as Uint8Array).slice().buffer
+      case 'texture':
+        return this.deps.copyTexture(master.value)
+      case 'stream': {
+        const pcm = master.value as Pcm
+        return Object.freeze({ sampleRate: pcm.sampleRate, channels: Object.freeze(pcm.channels.map((c) => c.slice())), ...(pcm.loop ? { loop: pcm.loop } : {}) })
+      }
+      case 'font': {
+        if (master.spare !== undefined) {
+          const first = master.spare
+          master.spare = undefined
+          return first
+        }
+        const f = master.font!
+        return checkFont(entry.vpath, await f.decoder.decode(f.bytes.slice(), f.ctx))
+      }
+      default:
+        return master.value
     }
-    if (as === 'text') {
-      if (typeof value !== 'string') throw new AssetError('unsupported', `解码结果不是文本：${vpath}`)
-      return value
-    }
-    return deepFreeze(value)
   }
 
   #drop(handle: AssetHandle): void {
     const record = this.#handles.get(handle)
     if (!record || record.released) return
     record.released = true
+    closeValue(handle.as, handle.value)
     this.#unref(record.entry, false)
   }
 
-  /** 引用归零即回收，除非 cache-policy 声明常驻（§19.5）；失败的条目一律不留。 */
+  /** 引用归零：按 cache-policy 保留进空闲表并按其 evict 丢弃（Q57）；不保留或失败的条目即回收。 */
   #unref(entry: CacheEntry, failed: boolean): void {
     entry.refs--
-    if (entry.refs > 0 || this.#cache.get(entry.key) !== entry) return
-    if (!failed && this.deps.cache()?.retain({ vpath: entry.vpath, key: entry.key })) return
+    if (entry.refs > 0) return
+    if (this.#cache.get(entry.key) !== entry) return this.#dispose(entry)
+    const size = entry.master?.size
+    const policy = this.deps.cache()
+    if (!failed && !entry.invalidated && size !== undefined && policy) {
+      const item: CacheItem = Object.freeze({ key: entry.key, vpath: entry.vpath, size })
+      let keep = false
+      try {
+        keep = policy.retain(item) === true
+      } catch {
+        keep = false
+      }
+      if (keep) {
+        this.#idle.set(entry.key, entry)
+        let drop: readonly string[] = [entry.key]
+        try {
+          const out = policy.evict(Object.freeze([...this.#idle.values()].map((e) => Object.freeze({ key: e.key, vpath: e.vpath, size: e.master!.size }))))
+          drop = Array.isArray(out) ? out : []
+        } catch {
+          // 策略出错时只丢掉本条，不让空闲表无界增长
+        }
+        for (const k of drop) {
+          const e = this.#idle.get(k)
+          if (e) this.#discard(e)
+        }
+        return
+      }
+    }
     this.#cache.delete(entry.key)
+    this.#dispose(entry)
+  }
+
+  /** 移出缓存并标记失效；无人引用即回收主份。 */
+  #discard(entry: CacheEntry): void {
+    this.#idle.delete(entry.key)
+    if (this.#cache.get(entry.key) === entry) this.#cache.delete(entry.key)
+    entry.invalidated = true
+    entry.abort.abort()
+    if (entry.refs === 0) this.#dispose(entry)
+  }
+
+  /** 回收主份（纹理 close()，Q57）；加载未完成的等它结束再回收。 */
+  #dispose(entry: CacheEntry): void {
+    if (entry.disposed) return
+    entry.disposed = true
+    entry.abort.abort()
+    entry.value.then((m) => closeValue(entry.as, m.value), () => undefined)
   }
 
   #invalidate(hit: (e: CacheEntry) => boolean, vpaths: ReadonlySet<string>): void {
-    for (const [key, e] of this.#cache) {
-      if (!hit(e)) continue
-      e.invalidated = true
-      this.#cache.delete(key)
-    }
+    for (const e of [...this.#cache.values()]) if (hit(e)) this.#discard(e)
     if (vpaths.size > 0) this.deps.emit(Object.freeze({ vpaths: Object.freeze([...vpaths].sort()) }))
+  }
+}
+
+function closeValue(as: AssetAs, value: unknown): void {
+  if (as === 'texture' && typeof value === 'object' && value !== null && typeof (value as { close?: unknown }).close === 'function') {
+    (value as { close(): void }).close()
+  }
+}
+
+function checkFont(vpath: string, value: unknown): unknown {
+  if (typeof value !== 'object' || value === null || typeof (value as { family?: unknown }).family !== 'string') {
+    throw new AssetError('unsupported', `解码结果不是字体：${vpath}`)
+  }
+  return value
+}
+
+function checkPcm(vpath: string, value: unknown): Pcm {
+  const pcm = value as Partial<Pcm> | null
+  const channels = pcm?.channels
+  const ok = typeof pcm === 'object' && pcm !== null
+    && typeof pcm.sampleRate === 'number' && pcm.sampleRate > 0 && Number.isFinite(pcm.sampleRate)
+    && Array.isArray(channels) && channels.length > 0 && channels.every((c) => c instanceof Float32Array && c.length === channels[0]!.length)
+  if (!ok) throw new AssetError('unsupported', `解码结果不是 PCM：${vpath}`)
+  const length = channels![0]!.length
+  const loop = pcm!.loop
+  if (loop !== undefined && !(Number.isInteger(loop.start) && Number.isInteger(loop.end) && loop.start >= 0 && loop.start < loop.end && loop.end <= length)) {
+    throw new AssetError('unsupported', `PCM 循环点不合法：${vpath}`)
+  }
+  return Object.freeze({
+    sampleRate: pcm!.sampleRate!,
+    channels: Object.freeze([...channels!]),
+    ...(loop ? { loop: Object.freeze({ start: loop.start, end: loop.end }) } : {}),
+  })
+}
+
+/** 校验解码结果并计量解码体积（Q57：纹理 宽×高×4、PCM 各声道字节之和、字节按长度、其余按文件字节）。 */
+function settle(vpath: string, as: AssetAs, value: unknown, file: Uint8Array, font: Master['font']): Master {
+  switch (as) {
+    case 'bytes': {
+      const bytes = value instanceof Uint8Array ? value.slice() : value instanceof ArrayBuffer ? new Uint8Array(value.slice(0)) : undefined
+      if (!bytes) throw new AssetError('unsupported', `解码结果不是字节：${vpath}`)
+      return { value: bytes, size: bytes.byteLength }
+    }
+    case 'text':
+      if (typeof value !== 'string') throw new AssetError('unsupported', `解码结果不是文本：${vpath}`)
+      return { value, size: file.byteLength }
+    case 'json':
+      return { value: deepFreeze(value), size: file.byteLength }
+    case 'texture': {
+      const t = value as { width?: unknown; height?: unknown } | null
+      if (typeof t !== 'object' || t === null || !Number.isInteger(t.width) || !Number.isInteger(t.height)) {
+        closeValue(as, value)
+        throw new AssetError('unsupported', `解码结果不是纹理：${vpath}`)
+      }
+      return { value, size: (t.width as number) * (t.height as number) * 4 }
+    }
+    case 'stream': {
+      const pcm = checkPcm(vpath, value)
+      return { value: pcm, size: pcm.channels.reduce((n, c) => n + c.byteLength, 0) }
+    }
+    case 'font':
+      if (!font) throw new AssetError('unsupported', `字体须经解码器交付：${vpath}`)
+      return { value: undefined, size: file.byteLength, font, spare: checkFont(vpath, value) }
   }
 }

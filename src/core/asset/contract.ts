@@ -1,4 +1,4 @@
-// Asset 大插件契约（设计文稿 §19，附录 D Q35／Q45／Q50，doc-v1.24.0）：一次声明 §19 的全部名字（V3）。
+// Asset 大插件契约（设计文稿 §19，附录 D Q35／Q45／Q50／Q57，doc-v1.45.0）：一次声明 §19 的全部名字（V3）。
 // 六个服务与三个机制插槽为 trusted；解码路径上的两个实现位为 trusted（S2），其余实现位为 public（Q50）。
 import { defineContract } from '../../shared/contract-decl'
 
@@ -24,13 +24,13 @@ export default defineContract({
     { name: 'asset:resolver@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'exact' },
     // ② 获取：按 scheme 分派；内置 pack 经 kernel:unit-files 读取
     { name: 'asset:fetcher@1', policy: 'public', cardinality: 'multi', onUnload: 'vacant' },
-    // ③ 预算：Phase 1 空缺
-    { name: 'asset:budget-policy@1', policy: 'public', cardinality: 'single', onUnload: 'vacant' },
-    // ④ 解码：按格式分派；内置 bytes／text／json
+    // ③ 预算：内置 builtin（单文件 256 MiB、解码后单个资源 512 MiB，Q56／Q57）
+    { name: 'asset:budget-policy@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin' },
+    // ④ 解码：按格式分派；内置 bytes／text／json／image／font／audio（Q35、Q56、Q57）
     { name: 'asset:decoder@1', policy: 'trusted', cardinality: 'multi', onUnload: 'vacant' },
-    // ⑤ 缓存：Phase 1 空缺，引用计数归零即回收（§19.5「管线不长期持有所有权」）
-    { name: 'asset:cache-policy@1', policy: 'public', cardinality: 'single', onUnload: 'vacant' },
-    // 旁路：派生资源，Phase 1 空缺
+    // ⑤ 缓存：内置 builtin，引用归零后按最近最少使用保留、空闲总量 512 MiB（Q56／Q57）
+    { name: 'asset:cache-policy@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin' },
+    // 旁路：派生资源；内置 hca-pcm／font-subset 随 acgcore 落地（Q56、Q57）
     { name: 'asset:variant-producer@1', policy: 'trusted', cardinality: 'multi', onUnload: 'vacant' },
   ],
 })
