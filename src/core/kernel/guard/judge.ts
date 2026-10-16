@@ -159,6 +159,9 @@ function judgeUnit(input: UnitInput): Verdict {
     if (slot.policy === 'trusted') trustedTargets.push(slot.id)
     if (runtime.takenImplNames.get(slot.id)?.has(r.name)) return reject('GUARD_SLOT_NAME_TAKEN')
     if (ISOLATED_SLOTS.includes(slot.id) && !input.isolated) return reject('GUARD_ISOLATION_REQUIRED')
+    if (slot.id === 'translate:codec@1' && (m.registers.some((registration) => registration.slot !== slot.id) || writeTargets.length > 0)) {
+      return reject('GUARD_ISOLATION_REQUIRED')
+    }
   }
   const hookedOwners = new Set<string>()
   const replaceSlots = new Set<string>()

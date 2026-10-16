@@ -102,6 +102,20 @@ describe('§15.8 拒绝用例矩阵（guard 层）', () => {
   it('release 下装载调试类单元（声明 caps:debug-*）→ 拒绝装载', () => {
     expect(code(judge(input({ manifest: manifest({ caps: [{ name: 'caps:debug-report', optional: false }] }) })))).toBe('GUARD_CAP_UNAVAILABLE')
   })
+  it('隔离翻译单元不能同时登记普通实现位；独立普通插件不受影响', () => {
+    const codec = { slot: 'translate:codec@1', name: 'text' }
+    const renderer = { slot: 'sample:renderer@1', name: 'card' }
+    expect(code(judge(input({ manifest: manifest({ registers: [codec, renderer] }), isolated: true })))).toBe('GUARD_ISOLATION_REQUIRED')
+    expect(code(judge(input({ manifest: manifest({ registers: [renderer] }) })))).toBe('allow')
+    expect(code(judge(input({ manifest: manifest({ registers: [codec, { ...codec, name: 'json' }] }), isolated: true })))).toBe('allow')
+  })
+  it.each(['hooks', 'intercepts', 'isolateProvides'] as const)('隔离翻译单元不能混入 %s 写边，即使自报 Mod 也拒绝', (kind) => {
+    const writes: UnitManifest['writes'] = { hooks: [], intercepts: [], isolateProvides: [] }
+    if (kind === 'hooks') writes.hooks.push({ slot: 'sample:resolve-value', phase: 'before' })
+    else writes[kind].push('sample:engine')
+    const mixed = manifest({ kind: 'mod', targets: ['sample@2', 'translate@1'], registers: [{ slot: 'translate:codec@1', name: 'text' }], writes })
+    expect(code(judge(input({ manifest: mixed, isolated: true })))).toBe('GUARD_ISOLATION_REQUIRED')
+  })
   it('资源包试图影响解码路径 → 拒绝', () => {
     const m = manifest({ kind: 'resourcepack', ir: '^1', entry: undefined, registers: [{ slot: 'asset:decoder@1', name: 'x' }] })
     expect(code(judge(input({ manifest: m, signature: { state: 'unsigned' }, trust: { publishers: [], approval: { archiveHash: H('9'), approvedAt: 1 } } })))).toBe('GUARD_DECODE_PATH_FORBIDDEN')
