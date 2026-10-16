@@ -4,13 +4,13 @@ import { finishRpm, loadContracts, rpmBody } from '../../build/rpm-plugin'
 import { computeManifestHash, isRpmShape } from '../../src/shared/rpm'
 
 describe('RPM 生成', () => {
-  it('扫描到的契约都通过 §21 校验，且含 Asset、Kernel、Platform、Save、ScriptPlay、Text 与 Translate', async () => {
+  it('扫描到的契约都通过 §21 校验，且含 Asset、Audio、Kernel、Platform、Save、ScriptPlay、Text 与 Translate', async () => {
     const contracts = await loadContracts()
-    expect(contracts.map((c) => c.id)).toEqual(['asset', 'kernel', 'platform', 'save', 'scriptplay', 'text', 'translate'])
+    expect(contracts.map((c) => c.id)).toEqual(['asset', 'audio', 'kernel', 'platform', 'save', 'scriptplay', 'text', 'translate'])
   })
   it('构建目标：游戏运行时不含 Author，editor 目标含 Author（附录 D Q54）', async () => {
     expect((await loadContracts('runtime')).map((c) => c.id)).not.toContain('author')
-    expect((await loadContracts('editor')).map((c) => c.id)).toEqual(['asset', 'author', 'kernel', 'platform', 'save', 'scriptplay', 'text', 'translate'])
+    expect((await loadContracts('editor')).map((c) => c.id)).toEqual(['asset', 'audio', 'author', 'kernel', 'platform', 'save', 'scriptplay', 'text', 'translate'])
   })
   it('RPM 列出各大插件登记的 registry（TBD 5）', async () => {
     const contracts = await loadContracts()
