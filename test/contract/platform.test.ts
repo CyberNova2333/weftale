@@ -44,13 +44,14 @@ async function setup() {
   return { root, host, caps, service, events, add, revocations }
 }
 
-it('报告 boot 交入的默认宿主，契约登记的服务与实现位均存在', async () => {
+it('报告 boot 交入的默认宿主，契约登记的服务、实现位与机制插槽均存在', async () => {
   const h = await setup()
   expect(h.service.info()).toEqual({ backend: 'builtin', tier: 'web', capabilities: h.caps })
-  for (const declaration of [...platform.contract.services, ...platform.contract.implSlots]) {
+  for (const declaration of [...platform.contract.services, ...platform.contract.implSlots, ...platform.contract.mechanismSlots]) {
     expect(h.root.get(declaration.name), declaration.name).toBeDefined()
   }
-  expect(platform.contract.mechanismSlots).toEqual([])
+  // 包内逻辑地址重定向（§18 Platform 六点契约，doc-v1.41.0）
+  expect(platform.contract.mechanismSlots).toEqual([{ name: 'platform:resolve-asset-url', policy: 'trusted' }])
 })
 
 it('查询结果与通知中的能力描述不共享宿主可变对象', async () => {

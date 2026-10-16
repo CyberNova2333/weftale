@@ -26,6 +26,8 @@ declare module 'cordis' {
 interface UnitInfo { id: string; version: string; kind: string }
 interface LoaderService { units(): UnitInfo[] }
 interface UnitFilesService { read(unitId: string, path: string): Promise<Uint8Array>; files(unitId: string): string[] }
+/** 本插件用到的 Platform 服务形状（§18 Platform 包内地址重定向契约 ②）；Platform 排在 Asset 之后装载，故不声明依赖、调用时再取。 */
+interface PlatformHost { resolveAssetUrl(query: { vpath: string; as: string; source: AssetSource }): AssetSource }
 
 const implDecl = (name: string): ImplSlotDecl => {
   const d = contract.implSlots.find((s) => s.name === name)
@@ -67,6 +69,10 @@ export function apply(ctx: Context): void {
     budget: () => budgets.current()?.impl,
     cache: () => caches.current()?.impl,
     resolvePath, resolveSourceOrder, resolveDecoding,
+    redirect: (query) => {
+      const host = ctx.get('platform:host') as PlatformHost | undefined
+      return host && typeof host.resolveAssetUrl === 'function' ? host.resolveAssetUrl(query) : query.source
+    },
     hash: (bytes) => sha256(bytes),
     emit: (payload) => ctx.emit('asset:on-invalidate', payload),
   })
@@ -82,6 +88,8 @@ export function apply(ctx: Context): void {
   ctx.on('kernel:on-unit-unloaded', (info) => {
     if (info.kind === 'resourcepack') pipeline.removeLayer(info.id)
   })
+  // 重定向规则或生效宿主后端变化：保守清空缓存（契约 ⑤）
+  ctx.on('platform:on-asset-url-change', () => pipeline.resetRedirects())
 
   ctx.provide('asset:resolver@1', resolvers)
   ctx.provide('asset:fetcher@1', fetchers)

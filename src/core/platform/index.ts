@@ -3,7 +3,7 @@
 import type { Context } from 'cordis'
 import type { HostBackend, HostTier } from '../../shared/host-types'
 import type { CapDescriptor } from '../../shared/guard-types'
-import { ImplSlot, SlotError, type WriteAuthorizer } from '../../shared/slots'
+import { ImplSlot, MechanismSlot, SlotError, type WriteAuthorizer } from '../../shared/slots'
 import contract from './contract'
 
 export { contract }
@@ -12,6 +12,8 @@ declare module 'cordis' {
   interface Events {
     'platform:on-capability-change'(info: PlatformHostInfo): void
     'platform:on-ui-request'(request: { view: 'save' | 'menu' }): void
+    /** 无载荷：platform:resolve-asset-url 的钩子登记、撤销或生效宿主后端切换（§18 Platform 契约 ⑤）。 */
+    'platform:on-asset-url-change'(): void
   }
 }
 
@@ -34,6 +36,61 @@ export interface PlatformHostService {
   select(name: string | undefined): void
   /** 播放区（附录 D Q46）：渲染器只在其中绘制；外壳未提供时为 undefined。 */
   surface(): unknown
+  /**
+   * 包内逻辑地址重定向（§18 Platform 契约 ②）：执行 platform:resolve-asset-url，默认原样返回来源。
+   * 只做形状检查；目标是否在本次解析快照内由 Asset 核对（契约 ③）。
+   */
+  resolveAssetUrl(query: AssetUrlQuery): PackSource
+}
+
+/** 包内来源（与 Asset 的候选来源同形；Platform 不 import Asset）。 */
+export interface PackSource {
+  readonly scheme: 'pack'
+  readonly unit: string
+  readonly version: string
+  readonly path: string
+}
+
+export interface AssetUrlQuery {
+  readonly vpath: string
+  readonly as: string
+  readonly source: PackSource
+}
+
+const isPackSource = (v: unknown): v is PackSource => {
+  const r = v as Record<string, unknown> | null
+  return typeof r === 'object' && r !== null && r.scheme === 'pack' && typeof r.unit === 'string' && typeof r.version === 'string' && typeof r.path === 'string'
+}
+
+/**
+ * platform:resolve-asset-url（契约 ②⑤）：钩子随调用方 effect 登记与撤销；在同一调用方上再挂一个 effect，
+ * 登记与撤销时都发 platform:on-asset-url-change，Asset 据此清空可能已过时的缓存。
+ */
+class AssetUrlSlot extends MechanismSlot<AssetUrlQuery, PackSource> {
+  readonly #changed: () => void
+  constructor(decl: ConstructorParameters<typeof MechanismSlot>[0], authorizer: () => WriteAuthorizer | undefined, changed: () => void) {
+    super(decl, authorizer)
+    this.#changed = changed
+  }
+
+  override hook(phase: 'before', fn: (input: AssetUrlQuery) => AssetUrlQuery): () => void
+  override hook(phase: 'after', fn: (output: PackSource, input: AssetUrlQuery) => PackSource): () => void
+  override hook(phase: 'replace', fn: (input: AssetUrlQuery) => PackSource): () => void
+  override hook(phase: 'before' | 'after' | 'replace', fn: (...args: never[]) => unknown): () => void {
+    const caller = this.ctx
+    // 经 Cordis 追踪代理调用时 this 是 Proxy，读不到 #私有字段；先取回原实例
+    const self = ((this as unknown as Record<symbol, AssetUrlSlot | undefined>)[Symbol.for('cordis.original')]) ?? this
+    const changed = self.#changed
+    const revoke = (super.hook as (p: typeof phase, f: typeof fn) => () => void).call(this, phase, fn)
+    const dispose = caller.effect(() => {
+      changed()
+      return () => changed()
+    }, 'platform:asset-url-change') as () => unknown
+    return () => {
+      revoke()
+      void dispose()
+    }
+  }
 }
 
 export const name = 'platform'
@@ -78,11 +135,22 @@ export function apply(ctx: Context, config: PlatformConfig): void {
     if (current.name === announced.name && current.impl === announced.impl) return
     announced = current
     ctx.emit('platform:on-capability-change', info())
+    // 生效宿主后端切换也可能改变包内地址的解析结果（契约 ⑤）
+    ctx.emit('platform:on-asset-url-change')
   }
+  const assetUrl = new AssetUrlSlot(contract.mechanismSlots[0]!, () => ctx.get('kernel:loader') as WriteAuthorizer | undefined, () => ctx.emit('platform:on-asset-url-change'))
+  ctx.provide('platform:resolve-asset-url', assetUrl)
+
   const service: PlatformHostService = {
     info,
     select: name => backends.select(name),
     surface: () => config.surface,
+    resolveAssetUrl(query) {
+      const source = Object.freeze({ scheme: 'pack' as const, unit: query.source.unit, version: query.source.version, path: query.source.path })
+      const out = assetUrl.run(Object.freeze({ vpath: query.vpath, as: query.as, source }), (q) => q.source)
+      if (!isPackSource(out)) throw new SlotError('platform:resolve-asset-url 返回的不是包内来源')
+      return Object.freeze({ scheme: 'pack', unit: out.unit, version: out.version, path: out.path })
+    },
   }
   ctx.provide('platform:host', service)
 }

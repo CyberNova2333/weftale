@@ -23,6 +23,15 @@
 | `asset:cache-policy@1` | 实现位（single） | `public` | Phase 1 空缺：引用计数归零即回收 |
 | `asset:variant-producer@1` | 实现位（multi） | `trusted` | Phase 1 空缺 |
 
+## 包内逻辑地址重定向
+
+依据 §18 Platform 的六点契约（doc-v1.41.0）：
+
+- ① 段先经 `asset:resolve-path`、`asset:resolve-source-order` 得出候选来源，再对每个 `pack` 候选经 `platform:host.resolveAssetUrl` 重定向；Platform 排在 Asset 之后装载，故调用时再经 Cordis 取服务。
+- 目标可以是本次解析快照中任一已装载资源包的文件；包不在快照、版本不符、路径不合法或文件不存在即以 `redirect-invalid` 报错。
+- 取用、存在查询与指纹用同一重定向；枚举仍列实际包内路径。缓存键使用实际目标，来源包或目标包卸载都令相关逻辑路径失效。
+- 收到 `platform:on-asset-url-change` 即清空缓存并对已缓存路径发 `asset:on-invalidate`；读取期间发生相关失效，本次结果以 `invalidated` 拒绝交付。
+
 ## 来源栈
 
 - 只有资源包进入来源栈（§19.10）；随 `kernel:on-unit-loaded`／`kernel:on-unit-unloaded` 压入与移除，后挂者优先。

@@ -1,6 +1,7 @@
-// 五段资源管线（设计文稿 §19.3–§19.6，附录 D Q35／Q45／Q50，doc-v1.24.0）。
+// 五段资源管线（设计文稿 §19.3–§19.6，附录 D Q35／Q45／Q50；§18 Platform 包内地址重定向契约，doc-v1.41.0）。
 // ① 解析 → ② 获取 → ③ 校验 → ④ 解码 → ⑤ 缓存与交付；结构不可变，Plugin 只换实现位条目，Mod 只改三个机制插槽。
 // 来源栈只在 ① 段构造（A3）：② 段之后只用 ① 段交出的候选来源序列，不再回看栈。
+// ① 段末尾对每个 pack 候选经 platform:host.resolveAssetUrl 重定向，目标按本次快照核对（契约 ①②③）。
 
 import { isSafeRelativePath } from '../../shared/paths'
 import type { CallerCtx } from '../../shared/slots'
@@ -97,12 +98,14 @@ export interface PipelineDeps {
   resolvePath: Mechanism<PathQuery, AssetSource[]>
   resolveSourceOrder: Mechanism<AssetSource[], AssetSource[]>
   resolveDecoding: Mechanism<DecodingQuery, string>
+  /** 包内逻辑地址重定向（经 platform:host.resolveAssetUrl；Platform 不在时原样返回）。 */
+  redirect(query: { readonly vpath: string; readonly as: AssetAs; readonly source: AssetSource }): AssetSource
   hash(bytes: Uint8Array): Promise<string>
   /** asset:on-invalidate（Q50：载荷 { vpaths }）。 */
   emit(payload: { readonly vpaths: readonly string[] }): void
 }
 
-export type AssetErrorReason = 'invalid-vpath' | 'not-found' | 'unsupported' | 'budget' | 'caller-gone'
+export type AssetErrorReason = 'invalid-vpath' | 'not-found' | 'unsupported' | 'budget' | 'caller-gone' | 'redirect-invalid' | 'invalidated'
 
 export class AssetError extends Error {
   constructor(readonly reason: AssetErrorReason, message: string) {
@@ -127,9 +130,13 @@ function deepFreeze<T>(value: T): T {
 interface CacheEntry {
   key: string
   vpath: string
+  /** 实际读取的目标包；origin 为重定向前的来源包（契约 ⑤：两者卸载都令其失效）。 */
   unit: string
+  origin: string
   refs: number
   value: Promise<unknown>
+  /** 已被失效：加载尚未完成的取用不再交付（契约 ⑥）。 */
+  invalidated: boolean
 }
 
 interface HandleRecord {
@@ -171,7 +178,14 @@ export class AssetPipeline {
     const i = this.#layers.findIndex((l) => l.unit === unit)
     if (i < 0) return
     const [layer] = this.#layers.splice(i, 1)
-    this.#invalidate((e) => e.unit === unit || layer!.files.has(e.vpath), new Set(layer!.files))
+    const affected = new Set(layer!.files)
+    for (const e of this.#cache.values()) if (e.unit === unit || e.origin === unit) affected.add(e.vpath)
+    this.#invalidate((e) => e.unit === unit || e.origin === unit || layer!.files.has(e.vpath), affected)
+  }
+
+  /** platform:on-asset-url-change：重定向规则可能已变，保守清空缓存并通知已缓存的路径（契约 ⑤）。 */
+  resetRedirects(): void {
+    this.#invalidate(() => true, new Set([...this.#cache.values()].map((e) => e.vpath)))
   }
 
   // —— 对外服务（§19.9、Q50） ——
@@ -187,11 +201,12 @@ export class AssetPipeline {
       if (ticket.handle) this.#drop(ticket.handle)
     }, `asset:handle:${vpath}`) as (() => void) | undefined
     try {
-      const { source, fetcher, decoderName, decoder } = this.#plan(vpath, opts.as)
-      const key = `${source.unit}@${source.version}|${vpath}|${decoderName}@${decoder.version}`
+      const { source, origin, fetcher, decoderName, decoder } = this.#plan(vpath, opts.as)
+      // 缓存键使用重定向后的实际目标（契约 ⑤）
+      const key = `${source.unit}@${source.version}|${source.path}|${vpath}|${decoderName}@${decoder.version}`
       let entry = this.#cache.get(key)
       if (!entry) {
-        const created: CacheEntry = { key, vpath, unit: source.unit, refs: 0, value: this.#load(vpath, opts.as, source, fetcher, decoder) }
+        const created: CacheEntry = { key, vpath, unit: source.unit, origin, refs: 0, value: this.#load(vpath, opts.as, source, fetcher, decoder), invalidated: false }
         this.#cache.set(key, created)
         entry = created
       }
@@ -202,6 +217,11 @@ export class AssetPipeline {
       } catch (error) {
         this.#unref(entry, true)
         throw error
+      }
+      // 加载期间发生相关失效：本次结果不交付，由调用方重新取用（契约 ⑥）
+      if (entry.invalidated) {
+        this.#unref(entry, true)
+        throw new AssetError('invalidated', `读取期间资源已失效，请重新取用：${vpath}`)
       }
       const handle: AssetHandle = Object.freeze({ vpath, as: opts.as, value: opts.as === 'bytes' ? (value as Uint8Array).slice().buffer : value })
       this.#handles.set(handle, { entry, released: false, ...(dispose ? { dispose } : {}) })
@@ -224,9 +244,16 @@ export class AssetPipeline {
     else this.#drop(handle)
   }
 
+  /** 与取用同一套解析与重定向（契约 ④）：没有来源返回 false；重定向目标不合法照样明确报错。 */
   exists(vpath: string): boolean {
     if (!isVpath(vpath)) return false
-    return this.#sources(vpath, 'bytes').some((s) => this.deps.fetcher(s.scheme) !== undefined)
+    try {
+      this.#pick(vpath, 'bytes')
+      return true
+    } catch (error) {
+      if (error instanceof AssetError && error.reason === 'not-found') return false
+      throw error
+    }
   }
 
   list(prefix: string): string[] {
@@ -259,28 +286,45 @@ export class AssetPipeline {
     return this.#layers.map((l) => l.view).reverse()
   }
 
-  /** ① 段：VPath → 候选来源序列（经 asset:resolve-path 与 asset:resolve-source-order）。 */
-  #sources(vpath: string, as: AssetAs): AssetSource[] {
-    const query: PathQuery = Object.freeze({ vpath, as, layers: Object.freeze(this.#views()) })
+  /** ① 段：VPath → 候选来源序列（经 asset:resolve-path 与 asset:resolve-source-order）；views 为本次解析快照。 */
+  #sources(vpath: string, as: AssetAs, views: readonly SourceLayer[]): AssetSource[] {
+    const query: PathQuery = Object.freeze({ vpath, as, layers: Object.freeze([...views]) })
     const found = this.deps.resolvePath.run(query, (q) => this.deps.resolver()?.resolve(q) ?? [])
     return this.deps.resolveSourceOrder.run(found.map((s) => Object.freeze({ ...s })), (s) => [...s])
   }
 
-  /** 取第一个有 fetcher 的候选；其后不再回看来源栈（A3）。 */
-  #pick(vpath: string, as: AssetAs): { source: AssetSource; fetcher: Fetcher } {
-    for (const source of this.#sources(vpath, as)) {
+  /**
+   * ① 段末尾：pack 候选经 Platform 重定向（契约 ①②）。目标若有变化，须是本次快照中已装载资源包的文件，
+   * 包不在快照、版本不符、路径不合法或文件不存在一律明确报错，不静默改读其他文件（契约 ③）。
+   */
+  #redirect(vpath: string, as: AssetAs, candidate: AssetSource, views: readonly SourceLayer[]): AssetSource {
+    if (candidate.scheme !== 'pack') return candidate
+    const target = this.deps.redirect(Object.freeze({ vpath, as, source: candidate }))
+    if (target.scheme === 'pack' && target.unit === candidate.unit && target.version === candidate.version && target.path === candidate.path) return candidate
+    const layer = views.find((l) => l.unit === target.unit)
+    if (target.scheme !== 'pack' || !layer || layer.version !== target.version || !isVpath(target.path) || !layer.has(target.path)) {
+      throw new AssetError('redirect-invalid', `重定向目标不在本次解析快照中：${String(target.unit)}@${String(target.version)} ${String(target.path)}`)
+    }
+    return Object.freeze({ scheme: 'pack', unit: target.unit, version: target.version, path: target.path })
+  }
+
+  /** 取第一个有 fetcher 的候选（重定向后）；其后不再回看来源栈（A3）。origin 为重定向前的来源包。 */
+  #pick(vpath: string, as: AssetAs): { source: AssetSource; origin: string; fetcher: Fetcher } {
+    const views = this.#views()
+    for (const candidate of this.#sources(vpath, as, views)) {
+      const source = this.#redirect(vpath, as, candidate, views)
       const fetcher = this.deps.fetcher(source.scheme)
-      if (fetcher) return { source, fetcher }
+      if (fetcher) return { source, origin: candidate.unit, fetcher }
     }
     throw new AssetError('not-found', `没有来源提供：${vpath}`)
   }
 
   #plan(vpath: string, as: AssetAs) {
-    const { source, fetcher } = this.#pick(vpath, as)
+    const { source, origin, fetcher } = this.#pick(vpath, as)
     const decoderName = this.deps.resolveDecoding.run(Object.freeze({ vpath, as, source }), (q) => q.as)
     const decoder = this.deps.decoder(decoderName)
     if (!decoder) throw new AssetError('unsupported', `没有解码器 ${decoderName}：${vpath}`)
-    return { source, fetcher, decoderName, decoder }
+    return { source, origin, fetcher, decoderName, decoder }
   }
 
   /** ② 获取 → ③ 校验（完整性由 Kernel 逐次复核；预算由 budget-policy 判定）→ ④ 解码。 */
@@ -317,7 +361,11 @@ export class AssetPipeline {
   }
 
   #invalidate(hit: (e: CacheEntry) => boolean, vpaths: ReadonlySet<string>): void {
-    for (const [key, e] of this.#cache) if (hit(e)) this.#cache.delete(key)
+    for (const [key, e] of this.#cache) {
+      if (!hit(e)) continue
+      e.invalidated = true
+      this.#cache.delete(key)
+    }
     if (vpaths.size > 0) this.deps.emit(Object.freeze({ vpaths: Object.freeze([...vpaths].sort()) }))
   }
 }
