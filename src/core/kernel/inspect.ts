@@ -11,6 +11,7 @@ import type { ContentFacts, SignatureFacts } from './guard/judge'
 import { parseManifest, type BundleManifest, type UnitManifest } from './manifest'
 import { PackError, subReader, type PackReader } from './packs/reader'
 import { copyFileSourceInfo, copySourceInfo } from '../../shared/source-info'
+import { parseDataFile, type DataWrite } from './data-entries'
 import type { FileFact } from '../../shared/trust-types'
 
 export type FileRecord = FileFact
@@ -24,6 +25,8 @@ export interface InspectedUnit {
   /** 完整文件表，供未签名单元重新批准时逐文件比对（UA4、TBD 17）。 */
   fileTable: Record<string, FileRecord>
   reader: PackReader
+  /** 数据包 data/ 下解析出的条目（TBD 7）；与哈希同一次读取。 */
+  dataWrites: DataWrite[]
 }
 
 export type InspectResult =
@@ -74,11 +77,17 @@ async function inspectInner(reader: PackReader, nested: boolean): Promise<Inspec
 
   // 逐文件计算哈希，与清单的 files 对照
   const fileTable: Record<string, FileRecord> = {}
+  const dataWrites: DataWrite[] = []
   let signatureBytes: Uint8Array | undefined
   for (const f of files) {
-    // 清单解析、签名和归档 hash 必须基于各自同一次读取，避免在等待期间混入新内容。
+    // 清单解析、签名、归档 hash 与数据条目必须基于各自同一次读取，避免在等待期间混入新内容。
     const bytes = f.path === 'pack.json' ? manifestBytes : (await reader.read(f.path)).slice()
     if (f.path === 'signature.json') signatureBytes = bytes
+    if (manifest.kind === 'datapack' && f.path.startsWith('data/')) {
+      const parsedData = parseDataFile(f.path, bytes)
+      if (typeof parsedData === 'string') return bad(parsedData)
+      dataWrites.push(parsedData)
+    }
     const rec: FileRecord = { sha256: await sha256(bytes), size: bytes.length, ...copyFileSourceInfo(f) }
     fileTable[f.path] = rec
   }
@@ -142,5 +151,5 @@ async function inspectInner(reader: PackReader, nested: boolean): Promise<Inspec
     const info = await reader.sourceInfo!()
     return info === undefined ? undefined : copySourceInfo(info)
   }
-  return { ok: true, kind: 'unit', unit: { manifest, content, signature, archiveHash, fileTable, reader: verifiedReader } }
+  return { ok: true, kind: 'unit', unit: { manifest, content, signature, archiveHash, fileTable, reader: verifiedReader, dataWrites } }
 }

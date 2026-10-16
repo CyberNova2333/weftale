@@ -3,6 +3,7 @@
 import type { Context } from 'cordis'
 import { defineContract } from '../../src/shared/contract-decl'
 import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../src/shared/slots'
+import { Registry } from '../../src/shared/registry'
 
 export const contract = defineContract({
   id: 'sample',
@@ -11,7 +12,24 @@ export const contract = defineContract({
   mechanismSlots: [{ name: 'sample:resolve-value', policy: 'public' }],
   notifySlots: [],
   implSlots: [{ name: 'sample:renderer@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'plain' }],
+  // 数据包写入用的样例 registry（附录 D Q43）：条目须为对象；next 链接不得成环
+  registries: [{ name: 'sample:entries', policy: 'public', schema: 'sample-entry' }],
 })
+
+/** 样例 registry 的跨条目约束：沿 next 链接走，回到起点即成环。 */
+function sampleCycle(entries: ReadonlyMap<string, unknown>): 'LOADER_REGISTRY_CYCLE' | undefined {
+  for (const start of entries.keys()) {
+    const seen = new Set<string>()
+    let at: string | undefined = start
+    while (at !== undefined) {
+      if (seen.has(at)) return 'LOADER_REGISTRY_CYCLE'
+      seen.add(at)
+      const v = entries.get(at) as { next?: unknown } | undefined
+      at = typeof v?.next === 'string' ? v.next : undefined
+    }
+  }
+  return undefined
+}
 
 export interface SampleEngine {
   compute(n: number): number
@@ -29,6 +47,11 @@ export function apply(ctx: Context): void {
   renderer.registerBuiltin('plain', (t) => t)
   ctx.provide('sample:resolve-value', mechanism)
   ctx.provide('sample:renderer@1', renderer)
+  const entries = new Registry(contract.registries[0]!, auth, {
+    validate: (v) => (typeof v === 'object' && v !== null && !Array.isArray(v) ? undefined : '条目须为对象'),
+    crossCheck: sampleCycle,
+  })
+  ctx.provide('sample:entries', entries)
   const engine: SampleEngine = {
     compute: (n) => mechanism.run(n, (x) => x * 2),
     render: (t) => renderer.current()?.impl(t),

@@ -38,6 +38,15 @@ export interface RuntimeState {
   takenImplNames: ReadonlyMap<string, ReadonlySet<string>>
   /** 已被某个 Mod 以 @replace 占用的机制插槽。 */
   takenReplace: ReadonlySet<string>
+  /** 本数据包要写的条目中已存在者的生效 policy，键为「registry#条目 ID」（附录 D Q43）。 */
+  registryPolicies?: ReadonlyMap<string, 'closed' | 'public'>
+}
+
+/** 数据包要写入的条目（TBD 7、附录 D Q43）。 */
+export interface DataWriteFact {
+  registry: string
+  id: string
+  reservedNs: boolean
 }
 
 export interface UnitInput {
@@ -50,6 +59,8 @@ export interface UnitInput {
   archiveHash: TaggedHash
   /** 装载器是否会把它放进隔离 realm 运行。 */
   isolated: boolean
+  /** 数据包 data/ 解析出的写入；其他单元为空。 */
+  dataWrites?: readonly DataWriteFact[]
   runtime: RuntimeState
   signingList: SigningListView
   trust: TrustSnapshot
@@ -108,6 +119,12 @@ function judgeUnit(input: UnitInput): Verdict {
     if (content.hasCode || touched.length > 0 || m.caps.length > 0) return reject('GUARD_CLASSIFICATION_MISMATCH')
     if (m.kind === 'datapack' && content.hasAssets) return reject('GUARD_CLASSIFICATION_MISMATCH')
     if (m.kind === 'resourcepack' && content.hasData) return reject('GUARD_CLASSIFICATION_MISMATCH')
+    // —— 数据包落点（TBD 7、附录 D Q43）：只能写 RPM 登记的 registry；保留命名空间与 closed 条目不可写 ——
+    for (const w of input.dataWrites ?? []) {
+      if (!rpm.registries.some((r) => r.id === w.registry)) return reject('GUARD_SLOT_UNDECLARED')
+      if (w.reservedNs) return reject('GUARD_POLICY_CLOSED')
+      if (runtime.registryPolicies?.get(`${w.registry}#${w.id}`) === 'closed') return reject('GUARD_POLICY_CLOSED')
+    }
   } else {
     if (content.hasData || content.hasAssets) return reject('GUARD_CLASSIFICATION_MISMATCH')
     const computed = writeTargets.length > 0 ? 'mod' : 'plugin'

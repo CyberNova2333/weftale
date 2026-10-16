@@ -1,0 +1,40 @@
+// 字段级覆盖（设计文稿 TBD 7、§4「字段级 replace／merge／append」）。
+import { describe, expect, it } from 'vitest'
+import { combine, RegistryError } from '../../src/shared/registry'
+
+describe('字段级覆盖', () => {
+  it('未写 strategy 等于根路径 replace', () => {
+    expect(combine({ a: 1, b: 2 }, { a: 9 })).toEqual({ a: 9 })
+  })
+  it('merge 递归合并对象，子对象默认继续 merge，数组默认 replace', () => {
+    expect(combine({ a: { x: 1, y: 2 }, list: [1] }, { a: { y: 3 }, list: [2] }, { '': 'merge' }))
+      .toEqual({ a: { x: 1, y: 3 }, list: [2] })
+  })
+  it('append 只用于数组；可在 merge 内对某路径显式 append', () => {
+    expect(combine({ list: [1], n: 1 }, { list: [2] }, { '': 'merge', '/list': 'append' })).toEqual({ list: [1, 2], n: 1 })
+  })
+  it('merge 不允许以 null 删字段；类型不符或路径不存在即拒绝', () => {
+    const code = (f: () => unknown) => {
+      try {
+        f()
+        return 'ok'
+      } catch (e) {
+        return e instanceof RegistryError ? e.code : 'other'
+      }
+    }
+    expect(code(() => combine({ a: 1 }, { a: null }, { '': 'merge' }))).toBe('LOADER_MANIFEST_INVALID')
+    expect(code(() => combine({ a: 1 }, { a: [2] }, { '/a': 'append' }))).toBe('LOADER_MANIFEST_INVALID')
+    expect(code(() => combine([1], { a: 1 }, { '': 'merge' }))).toBe('LOADER_MANIFEST_INVALID')
+    expect(code(() => combine({}, { a: 1 }, { '/missing': 'merge' }))).toBe('LOADER_MANIFEST_INVALID')
+  })
+  it('JSON Pointer 的 ~0／~1 转义', () => {
+    expect(combine({ 'a/b': [1] }, { 'a/b': [2] }, { '': 'merge', '/a~1b': 'append' })).toEqual({ 'a/b': [1, 2] })
+  })
+  it('不修改入参', () => {
+    const prev = { a: { x: 1 } }
+    const next = { a: { y: 2 } }
+    combine(prev, next, { '': 'merge' })
+    expect(prev).toEqual({ a: { x: 1 } })
+    expect(next).toEqual({ a: { y: 2 } })
+  })
+})

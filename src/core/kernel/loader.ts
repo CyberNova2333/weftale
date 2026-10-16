@@ -21,6 +21,7 @@ import type { UnitManifest } from './manifest'
 import { PackError, type PackReader, type PackReaderEntry } from './packs/reader'
 import { SlotError, type CallerCtx, type ImplSlot, type MechanismSlot, type WriteAuthorizer, type WriteRequest } from '../../shared/slots'
 import { copySourceInfo } from '../../shared/source-info'
+import { RegistryError, type LayerEntry, type Registry } from '../../shared/registry'
 
 const ACTIVE = 2
 const FAILED = 3
@@ -85,9 +86,11 @@ interface UnitRecord {
   /** 数据包与资源包：已核验的读取器（每次读取复核 sha256），供 kernel:unit-files 只读访问（附录 D Q44）。 */
   dataReader?: PackReader
   dataFiles?: ReadonlySet<string>
+  /** 数据包挂过层的 registry；卸载时逐个移除（§4 还原义务）。 */
+  registries?: string[]
 }
 
-const key = (r: WriteRequest) => (r.kind === 'register' ? `register:${r.slot}#${r.name}` : `hook:${r.slot}@${r.phase}`)
+const key = (r: Exclude<WriteRequest, { kind: 'registry' }>) => (r.kind === 'register' ? `register:${r.slot}#${r.name}` : `hook:${r.slot}@${r.phase}`)
 
 export class Loader implements WriteAuthorizer {
   readonly #units = new Map<string, UnitRecord>()
@@ -154,6 +157,7 @@ export class Loader implements WriteAuthorizer {
     const record = this.#recordOf(caller as unknown as Context)
     if (record === 'framework') return
     if (!record) throw new SlotError('写边调用方不属于框架本体或任何已装载单元')
+    if (request.kind === 'registry') throw new SlotError(`单元 ${record.info.id} 不得直接写 registry ${request.registry}；数据只经数据包写入`)
     const k = key(request)
     if (!record.declared.has(k)) throw new SlotError(`单元 ${record.info.id} 未在清单中声明该写边：${k}`)
     record.performed.add(k)
@@ -196,6 +200,7 @@ export class Loader implements WriteAuthorizer {
     this.#units.delete(id)
     for (const [f, r] of this.#byFiber) if (r === record) this.#byFiber.delete(f)
     if (record.disposeGuard) await record.disposeGuard()
+    for (const name of record.registries ?? []) this.#registry(name)?.removeLayer(id)
     this.config.ctx.emit('kernel:on-unit-unloaded', { ...record.info })
     this.#changed()
   }
@@ -280,11 +285,18 @@ export class Loader implements WriteAuthorizer {
       const slot = root.get(h.slot) as MechanismSlot<unknown, unknown> | undefined
       if (slot && slot.replaced) takenReplace.add(h.slot)
     }
+    // 数据包要写的条目：查出已存在者的生效 policy（Q43）
+    const registryPolicies = new Map<string, 'closed' | 'public'>()
+    for (const w of unit.dataWrites) {
+      const policy = this.#registry(w.registry)?.policyOf(w.entry.id)
+      if (policy) registryPolicies.set(`${w.registry}#${w.entry.id}`, policy)
+    }
     return judge({
       target: 'unit', rpm: this.config.rpm, channel: this.config.channel, manifest: m,
       content: unit.content, signature: unit.signature, archiveHash: unit.archiveHash,
       isolated: false,
-      runtime: { hostCaps: host.capabilities(), takenImplNames, takenReplace },
+      dataWrites: unit.dataWrites.map((w) => ({ registry: w.registry, id: w.entry.id, reservedNs: w.reservedNs })),
+      runtime: { hostCaps: host.capabilities(), takenImplNames, takenReplace, registryPolicies },
       signingList: await this.config.signingList(),
       trust,
     })
@@ -307,7 +319,24 @@ export class Loader implements WriteAuthorizer {
       return { status: 'loaded', id: m.id, kind: m.kind, notices: verdict.notices }
     }
     if (m.kind === 'datapack' || m.kind === 'resourcepack') {
-      // 资源包经 kernel:unit-files 供 Asset 读取；数据包写入 registry 见 Phase 1 的 registry 机制
+      // 数据包：按 registry 分组挂层，任一层失败即回滚已挂的层（Q43）
+      const groups = new Map<string, LayerEntry[]>()
+      for (const w of unit.dataWrites) groups.set(w.registry, [...(groups.get(w.registry) ?? []), w.entry])
+      const mounted: string[] = []
+      for (const [name, entries] of groups) {
+        const registry = this.#registry(name)
+        try {
+          if (!registry) throw new RegistryError('LOADER_MANIFEST_INVALID', `registry 未提供：${name}`)
+          registry.mountLayer(m.id, entries)
+          mounted.push(name)
+        } catch (error) {
+          for (const done of mounted) this.#registry(done)?.removeLayer(m.id)
+          if (!registry) return this.#reject(m.id, 'GUARD_INDETERMINATE')
+          return this.#reject(m.id, error instanceof RegistryError ? error.code : 'LOADER_MANIFEST_INVALID')
+        }
+      }
+      record.registries = mounted
+      // 资源包经 kernel:unit-files 供 Asset 读取
       record.dataReader = unit.reader
       record.dataFiles = new Set(Object.keys(unit.fileTable).filter((p) => p !== 'pack.json' && p !== 'signature.json'))
       this.#units.set(m.id, record)
@@ -373,6 +402,12 @@ export class Loader implements WriteAuthorizer {
       })
     }
     return loaded()
+  }
+
+  /** 经 Kernel 自己的上下文取 registry 服务：调用方追踪为框架本体，写入授权据此放行（Q43）。 */
+  #registry(name: string): Registry | undefined {
+    const svc = this.config.ctx.get(name) as Registry | undefined
+    return svc && typeof svc.mountLayer === 'function' && typeof svc.policyOf === 'function' ? svc : undefined
   }
 
   #postCheck(record: UnitRecord): boolean {

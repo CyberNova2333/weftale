@@ -41,7 +41,7 @@ export async function fixtureRpm(channel: BuildChannel = 'release'): Promise<Rpm
       { owner: 'sample', id: 'sample:renderer@1', policy: 'public', kind: 'registry' },
       { owner: 'platform', id: 'host:backend@1', policy: 'public', kind: 'registry' },
     ],
-    registries: [],
+    registries: [{ owner: 'sample', id: 'sample:entries', policy: 'public' }],
     builtinPacks: [],
     manifestHash: H('f'),
   }

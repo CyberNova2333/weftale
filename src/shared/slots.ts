@@ -23,6 +23,8 @@ export interface CallerCtx {
 export type WriteRequest =
   | { kind: 'register'; slot: string; name: string }
   | { kind: 'hook'; slot: string; phase: 'before' | 'after' | 'replace' }
+  /** registry 写入只经装载器（附录 D Q43）：单元无从声明这类写边，直接写一律拒绝。 */
+  | { kind: 'registry'; registry: string }
 
 /** 由装载器实现：核对调用方是否在清单里声明过该写边；未声明即抛错，并记下已发生的写边供装载后核验。 */
 export interface WriteAuthorizer {

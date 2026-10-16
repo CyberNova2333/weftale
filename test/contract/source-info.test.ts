@@ -11,7 +11,7 @@ import { startKernel, type Harness } from '../helpers/kernel-harness'
 
 let h: Harness | undefined
 afterEach(async () => { await h?.dispose(); h = undefined })
-const data = () => makeUnit({ ...baseManifest, kind: 'datapack', ir: '^1' }, { 'data/item.json': '{}' })
+const data = () => makeUnit({ ...baseManifest, kind: 'datapack', ir: '^1' }, { 'data/sample/entries/demo/item.json': '{"value":{}}' })
 const zip = (files: FileMap) => buildZip(Object.entries(files).map(([path, bytes]) => ({ path, data: bytes, method: 0 })))
 
 it.each(['sid', 'uid'] as const)('目录逐文件保留 %s 所有者、未知名称和 UTC 毫秒，批准存储独立保存', async kind => {
@@ -28,7 +28,7 @@ it.each(['sid', 'uid'] as const)('目录逐文件保留 %s 所有者、未知名
   const request = h.decisions[0]!
   expect(request.sourceInfo).toBeUndefined()
   expect(request.fileTable['pack.json']!.modifiedAt).toBe(0)
-  expect(request.fileTable['data/item.json']!.modifiedAt).toBe(1792000000123)
+  expect(request.fileTable['data/sample/entries/demo/item.json']!.modifiedAt).toBe(1792000000123)
   expect(request.fileTable['pack.json']!.owner).toEqual(owner)
   expect(request.fileTable['pack.json']!.owner).not.toHaveProperty('name')
   const saved = structuredClone(h.store().approvals[baseManifest.id]!.files)
@@ -73,11 +73,11 @@ it('浏览器 File 的修改时间按目录或外部 ZIP 传递；不伪造所�
   const zipResult = await inspect(await zipForm.open(archived))
   if (!directoryResult.ok || directoryResult.kind !== 'unit' || !zipResult.ok || zipResult.kind !== 'unit') throw new Error('夹具检视失败')
   expect(directoryResult.unit.archiveHash).toBe(zipResult.unit.archiveHash)
-  expect(directoryResult.unit.fileTable['data/item.json']!.modifiedAt).toBe(1792000000123)
-  expect(directoryResult.unit.fileTable['data/item.json']).not.toHaveProperty('owner')
+  expect(directoryResult.unit.fileTable['data/sample/entries/demo/item.json']!.modifiedAt).toBe(1792000000123)
+  expect(directoryResult.unit.fileTable['data/sample/entries/demo/item.json']).not.toHaveProperty('owner')
   expect(await zipResult.unit.reader.sourceInfo!()).toEqual({ archive: { modifiedAt: 1792000000456 } })
   expect(zipResult.unit.fileTable['pack.json']).not.toHaveProperty('modifiedAt')
-  expect(await directory.read('data/item.json')).toEqual(files['data/item.json'])
+  expect(await directory.read('data/sample/entries/demo/item.json')).toEqual(files['data/sample/entries/demo/item.json'])
 })
 
 it('来源元数据变化不改变归档 hash，公开文件表也不能污染读取器的来源快照', async () => {
