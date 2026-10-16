@@ -6,7 +6,8 @@
 // - boot 内嵌的 MANIFEST_HASH 先以等长占位符编译，生成 RPM 后回填（boot 不属于任何根插件，故无循环）；
 // - buildId = YYYY.MM.DD-<git 短哈希>，有未提交改动追加 -dirty，release 遇 -dirty 即失败；
 // - release 产物中检出 dev 挂载标记即构建失败；release 缺根公钥即报「发布未就绪」（TBD 18 J4）；
-// - 开发服务器视为 debug 渠道产物：每次请求按开发服务器实际下发的入口模块文本重算 RPM（A5）。
+// - 开发服务器视为 debug 渠道产物：每次请求按开发服务器实际下发的入口模块文本重算 RPM（A5）；
+// - 构建目标（附录 D Q49／Q54）：runtime 入口 index.html，根插件集合不含 Author；editor 入口 editor.html，含 Author。
 import { readdirSync, existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -32,10 +33,16 @@ const CORE_DIR = resolve(ROOT, 'src/core')
 const BUILTIN_DIR = resolve(ROOT, 'builtin')
 const builtinEntries = (packs: BuiltinPack[]) => packs.map((p) => ({ id: p.id, archiveHash: p.archiveHash }))
 
+/** 构建目标（Q49／Q54）：游戏运行时不含编辑器，编辑器内嵌运行时。 */
+export type BuildTarget = 'runtime' | 'editor'
+/** 只进 editor 目标的根插件。 */
+export const EDITOR_ONLY_ROOTS: readonly string[] = ['author']
+
 const sha256 = (data: string | Uint8Array) => 'sha256:' + createHash('sha256').update(data).digest('hex')
 
-export async function loadContracts(): Promise<ContractDecl[]> {
-  const ids = readdirSync(CORE_DIR, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort()
+export async function loadContracts(target: BuildTarget = 'runtime'): Promise<ContractDecl[]> {
+  const ids = readdirSync(CORE_DIR, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)
+    .filter((id) => target === 'editor' || !EDITOR_ONLY_ROOTS.includes(id)).sort()
   const out: ContractDecl[] = []
   const errors: string[] = []
   for (const id of ids) {
@@ -82,7 +89,7 @@ function buildId(channel: BuildChannel): string {
   return `${date}-${rev}${dirty ? '-dirty' : ''}`
 }
 
-export function rpmPlugin(channel: BuildChannel): Plugin {
+export function rpmPlugin(channel: BuildChannel, target: BuildTarget = 'runtime'): Plugin {
   let contracts: ContractDecl[] = []
   let id = ''
   let server: ViteDevServer | undefined
@@ -104,18 +111,19 @@ export function rpmPlugin(channel: BuildChannel): Plugin {
   return {
     name: 'mr-rpm',
     async config(_, env) {
-      contracts = await loadContracts()
+      contracts = await loadContracts(target)
       id = buildId(channel)
       signing = await readSigningConfig(resolve(ROOT, 'keys'), channel)
       if (env.command === 'build') {
         const input: Record<string, string> = {
-          index: resolve(ROOT, 'index.html'),
+          ...(target === 'editor' ? { editor: resolve(ROOT, 'editor.html') } : { index: resolve(ROOT, 'index.html') }),
           trust: resolve(ROOT, 'trust.html'),
         }
         for (const c of contracts) input[`core/${c.id}`] = resolve(CORE_DIR, c.id, 'index.ts')
         return {
           define: { __MR_BUILD_CHANNEL__: JSON.stringify(channel) },
           build: {
+            ...(target === 'editor' ? { outDir: 'dist-editor' } : {}),
             rolldownOptions: {
               input,
               // 根插件入口必须原样保留导出（apply、name、inject、contract），且入口块只含本入口自己的导出

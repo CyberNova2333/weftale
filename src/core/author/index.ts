@@ -1,0 +1,62 @@
+// Author 根插件入口（设计文稿 §18 Author，附录 D Q38／Q49／Q54，doc-v1.38.0）。
+// 不 import cordis（D5）；只进 editor 构建目标，游戏运行时的 RPM 不含本插件（§18 Author「产物关系」）。
+// 本期只提供 editor:doc；编辑器界面、完整播放、运营后台与埋点随后续阶段。
+import type { Context } from 'cordis'
+import contract from './contract'
+import { ImplSlot, type WriteAuthorizer } from '../../shared/slots'
+import type { ImplSlotDecl } from '../../shared/contract-decl'
+import { EditorDoc, type Draft, type Validation } from './doc'
+
+export { contract }
+export { EditorError } from './doc'
+export type { Draft, Validation } from './doc'
+
+declare module 'cordis' {
+  interface Events {
+    'editor:on-doc-change'(payload: { readonly graphId: string | undefined }): void
+  }
+}
+
+/** editor:doc（Q54）。 */
+export interface EditorDocService {
+  load(draft: unknown): void
+  snapshot(): Draft | undefined
+  setEntry(nodeId: string): void
+  putNode(id: string, node: unknown): void
+  removeNode(id: string): boolean
+  addEdge(edge: unknown): void
+  removeEdge(index: number): void
+  validate(): Validation
+  saveDraft(): string
+  exportFormal(): string
+}
+
+const implDecl = (name: string): ImplSlotDecl => {
+  const d = contract.implSlots.find((s) => s.name === name)
+  if (!d) throw new Error(`契约未登记实现位：${name}`)
+  return d
+}
+
+export const name = 'author'
+export const inject = ['kernel:loader']
+
+export function apply(ctx: Context): void {
+  const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
+  ctx.provide('editor:view@1', new ImplSlot<unknown>(implDecl('editor:view@1'), auth))
+  ctx.provide('telemetry:sink-impl@1', new ImplSlot<unknown>(implDecl('telemetry:sink-impl@1'), auth))
+
+  const doc = new EditorDoc((graphId) => ctx.emit('editor:on-doc-change', Object.freeze({ graphId })))
+  const service: EditorDocService = {
+    load: (d) => doc.load(d),
+    snapshot: () => doc.snapshot(),
+    setEntry: (id) => doc.setEntry(id),
+    putNode: (id, node) => doc.putNode(id, node),
+    removeNode: (id) => doc.removeNode(id),
+    addEdge: (edge) => doc.addEdge(edge),
+    removeEdge: (index) => doc.removeEdge(index),
+    validate: () => doc.validate(),
+    saveDraft: () => doc.saveDraft(),
+    exportFormal: () => doc.exportFormal(),
+  }
+  ctx.provide('editor:doc', service)
+}

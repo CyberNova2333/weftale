@@ -8,6 +8,7 @@ data/
 
 # 构建产物
 dist/
+dist-editor/
 acgcore/target/
 
 # 测试产物

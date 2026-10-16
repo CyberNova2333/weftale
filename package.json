@@ -5,8 +5,10 @@
   "scripts": {
     "tauri": "tauri",
     "dev": "node build/dev.mjs",
+    "dev:editor": "node build/dev.mjs --editor",
     "build:debug": "vite build --mode debug --configLoader bundle",
     "build:release": "vite build --mode release --configLoader bundle",
+    "build:editor": "node build/editor.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "test": "vitest run",
     "test:node": "vitest run --project node",

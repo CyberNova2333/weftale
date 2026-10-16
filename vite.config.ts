@@ -25,8 +25,10 @@ export default defineConfig(({ mode }) => {
   const isTest = mode === 'test'
   // buildChannel 由构建命令的 mode 决定、经 define 编译期注入（TBD 1）；release 以外一律是 debug
   const channel = mode === 'release' ? 'release' : 'debug'
+  // 构建目标由 build/editor.mjs、build/dev.mjs --editor 经环境变量交入（附录 D Q54）；缺省为游戏运行时
+  const target = process.env.MR_BUILD_TARGET === 'editor' ? 'editor' : 'runtime'
   return {
-    plugins: [unicodeData(), isolationPlugin(), acgcoreWasm(), ...(isTest ? [] : [rpmPlugin(channel)])],
+    plugins: [unicodeData(), isolationPlugin(), acgcoreWasm(), ...(isTest ? [] : [rpmPlugin(channel, target)])],
     define: isTest ? {} : {
       __MR_SHELL_ORIGIN__: JSON.stringify(DEV_SHELL_ORIGIN),
       __MR_TRUST_ORIGIN__: JSON.stringify(DEV_TRUST_ORIGIN),

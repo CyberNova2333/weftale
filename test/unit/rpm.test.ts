@@ -8,6 +8,10 @@ describe('RPM 生成', () => {
     const contracts = await loadContracts()
     expect(contracts.map((c) => c.id)).toEqual(['asset', 'kernel', 'platform', 'save', 'scriptplay', 'text', 'translate'])
   })
+  it('构建目标：游戏运行时不含 Author，editor 目标含 Author（附录 D Q54）', async () => {
+    expect((await loadContracts('runtime')).map((c) => c.id)).not.toContain('author')
+    expect((await loadContracts('editor')).map((c) => c.id)).toEqual(['asset', 'author', 'kernel', 'platform', 'save', 'scriptplay', 'text', 'translate'])
+  })
   it('RPM 列出各大插件登记的 registry（TBD 5）', async () => {
     const contracts = await loadContracts()
     const hashes = Object.fromEntries(contracts.map((c) => [c.id, `sha256:${'0'.repeat(64)}`]))

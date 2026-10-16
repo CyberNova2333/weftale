@@ -1,9 +1,12 @@
 // 开发服务器：外壳与信任页各占一个端口，形成两个独立源（设计文稿 TBD 16 I1）。
-// 用法：npm run dev（debug 渠道；开发服务器即 debug 渠道产物，A5）
+// 用法：npm run dev（debug 渠道；开发服务器即 debug 渠道产物，A5）；npm run dev:editor 以 editor 目标启动（RPM 含 Author，附录 D Q54）
 import { createServer } from 'vite'
+
+const editor = process.argv.includes('--editor')
+if (editor) process.env.MR_BUILD_TARGET = 'editor'
 
 const shell = await createServer({ mode: 'debug', server: { port: 5173, strictPort: true } })
 const trust = await createServer({ mode: 'debug', server: { port: 5174, strictPort: true } })
 await shell.listen()
 await trust.listen()
-console.log('外壳：http://localhost:5173/   信任页源：http://localhost:5174/')
+console.log(editor ? '编辑器：http://localhost:5173/editor.html   信任页源：http://localhost:5174/' : '外壳：http://localhost:5173/   信任页源：http://localhost:5174/')
