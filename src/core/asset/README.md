@@ -1,6 +1,6 @@
 # Asset（资源管线）
 
-依据设计文稿 §19 与附录 D Q35／Q45／Q50／Q56／Q57（doc-v1.45.0）。契约见 [contract.ts](contract.ts)，契约版本 `asset@1`。
+依据设计文稿 §19 与附录 D Q35／Q45／Q50／Q56／Q57／Q66（doc-v1.55.1）。契约见 [contract.ts](contract.ts)，契约版本 `asset@1`。
 
 ## 对外接口
 
@@ -21,7 +21,7 @@
 | `asset:budget-policy@1` | 实现位（single） | `public` | 默认条目 `builtin`：单文件 ≤ 256 MiB、解码后单个资源 ≤ 512 MiB |
 | `asset:decoder@1` | 实现位（multi） | `trusted` | 按格式分派；内置 `bytes`／`text`／`json`／`image`／`font`／`audio` |
 | `asset:cache-policy@1` | 实现位（single） | `public` | 默认条目 `builtin`：引用归零后按最近最少使用保留，单条超过 512 MiB 不保留，空闲总量 ≤ 512 MiB |
-| `asset:variant-producer@1` | 实现位（multi） | `trusted` | 内置 `hca-pcm`／`font-subset` 尚未落地（见「现状」） |
+| `asset:variant-producer@1` | 实现位（multi） | `trusted` | 内置 `hca-pcm`；`font-subset` 尚未落地（见「现状」） |
 
 条目形状（Q57）：
 
@@ -74,5 +74,7 @@
 ## 现状
 
 - 已实现：六种交付形态、字符串变体与 `{ subset }`、预算与缓存的 `builtin` 条目、变体生成器接入点（经 `asset:resolve-decoding`，`meta()` 读同包 `<源文件路径>.meta.json`）。契约用例在 Node 与系统 Edge 中通过；`texture`／`font`／`stream` 的浏览器解码用例只在网页端跑。
-- 未实现：内置生成器 `hca-pcm`（HCA 解码）与 `font-subset`（字体子集化），两者为 acgcore 的 Rust 实现、在隔离环境中运行（Q57）；在此之前，默认映射到它们的取用会明确报「没有变体生成器」。
+- `hca-pcm`（Q56／Q57／Q66）：在隔离环境的常驻会话（沙箱 iframe + Worker，`isolated.ts`／`media-worker.js`）里用 acgcore 整段解码 HCA v1.3–v3.0（`ciph` 0／1／56），去掉编码器前置静音与末尾填充，循环点按「块号 × 1024 − 前置静音 ＋ r01／(1024 − r02)」换算为样本位置；类型 56 的密钥取自同包 `<源文件路径>.meta.json` 的 `hcaKey`（16 位十六进制），缺失即明确报错。会话空闲 60 秒即销毁，下次取用再起；没有隔离环境的宿主报 `unavailable`。
+  验证：acgcore 单元测试（DCT-IV 与定义式一致、CRC、密码表为置换、合成静音文件的裁剪与循环点）；网页端契约用例经隔离会话解码合成文件；另在本机用一份真实的类型 56 加密 BGM（不入库）与 ffmpeg 9.0.2 的 HCA 解码器逐样本比对，749 万个样本最大误差 1.5×10⁻⁷。
+- 未实现：内置生成器 `font-subset`（字体子集化，acgcore 的 Rust 实现、在隔离环境中运行，Q57）；在此之前，带 `{ subset }` 的 `font` 取用会明确报「没有变体生成器」。
 - `priority`／`cache` 接收但暂不生效（Q57）。

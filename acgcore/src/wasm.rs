@@ -72,3 +72,28 @@ pub unsafe extern "C" fn acg_zip_extract(data: *const u8, data_len: usize, metho
     let method = u16::try_from(method).unwrap_or(u16::MAX);
     reply(extract(method, expected, crc, input(data, data_len)))
 }
+
+/// HCA 整段解码（附录 D Q56／Q57）：`has_key` 非 0 时 `key_hi`／`key_lo` 拼成 64 位密钥。
+/// 载荷布局：`[采样率 u32][声道数 u32][每声道样本数 u32][循环起点 u32][循环终点 u32]`（无循环时两者为 0xFFFFFFFF），
+/// 随后各声道 f32 LE 依次排列。
+///
+/// # Safety
+/// `data` 须指向 `data_len` 字节的有效内存。
+#[no_mangle]
+pub unsafe extern "C" fn acg_hca_decode(data: *const u8, data_len: usize, key_hi: u32, key_lo: u32, has_key: u32) -> *mut u8 {
+    let key = if has_key != 0 { Some(((key_hi as u64) << 32) | key_lo as u64) } else { None };
+    reply(crate::hca::decode(input(data, data_len), key).map(|pcm| {
+        let frames = pcm.channels.first().map_or(0, Vec::len);
+        let (start, end) = pcm.loop_points.unwrap_or((u32::MAX, u32::MAX));
+        let mut out = Vec::with_capacity(20 + pcm.channels.len() * frames * 4);
+        for v in [pcm.sample_rate, pcm.channels.len() as u32, frames as u32, start, end] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        for channel in &pcm.channels {
+            for s in channel {
+                out.extend_from_slice(&s.to_le_bytes());
+            }
+        }
+        out
+    }))
+}

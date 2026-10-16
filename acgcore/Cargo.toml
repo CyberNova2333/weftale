@@ -3,7 +3,7 @@ name = "acgcore"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "与游戏无关的二进制解析（设计文稿 §19.8 S1、§10.4 ③、附录 D Q52）：Phase 1 只有 ZIP 的存储与 deflate"
+description = "与游戏无关的二进制解析（设计文稿 §19.8 S1、§10.4 ③、附录 D Q52／Q57／Q66）：ZIP 的存储与 deflate，HCA 解码"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

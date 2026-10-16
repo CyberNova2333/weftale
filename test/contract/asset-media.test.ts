@@ -6,6 +6,7 @@ import type { LoadOutcome } from '../../src/core/kernel/loader'
 import type { AcquireOptions, AssetHandle, Pcm } from '../../src/core/asset/index'
 import { sha256 } from '../../src/shared/hash'
 import fontUrl from '../../src/trust/fonts/SourceCodePro-Regular.otf?url'
+import { silentHca } from '../helpers/hca'
 
 let h: Harness | undefined
 afterEach(async () => { await h?.dispose(); h = undefined })
@@ -48,10 +49,33 @@ describe('Asset 完整版', () => {
 
   it('字体子集只用于 font；默认映射指向的生成器尚未登记时明确报错', async () => {
     const a = await setup()
-    await a.h.control.load(builtin(await pack('demo.base', { [A]: 'x', 'assets/demo/font/a.otf': 'x', 'assets/demo/sound/b.HCA': 'x' })))
+    await a.h.control.load(builtin(await pack('demo.base', { [A]: 'x', 'assets/demo/font/a.otf': 'x' })))
     await expect(a.acquire(A, { as: 'text', variant: { subset: 'ab' } })).rejects.toMatchObject({ reason: 'unsupported' })
     await expect(a.acquire('assets/demo/font/a.otf', { as: 'font', variant: { subset: 'ab' } })).rejects.toThrow(/font-subset/)
-    await expect(a.acquire('assets/demo/sound/b.HCA', { as: 'stream' })).rejects.toThrow(/hca-pcm/)
+  })
+
+  it.skipIf(!browser)('hca-pcm（Q56／Q57）：.hca 在隔离环境里解码为 PCM，去掉前后静音、交付循环点；类型 56 缺 hcaKey 明确报错', async () => {
+    const a = await setup()
+    await a.h.control.load(builtin(await pack('demo.base', {
+      'assets/demo/sound/loop.HCA': silentHca({ blocks: 4, delay: 100, padding: 28, loop: [1, 2, 10, 24] }),
+      'assets/demo/sound/locked.hca': silentHca({ blocks: 2, ciph: 56 }),
+      'assets/demo/sound/bad.hca': silentHca({ blocks: 2 }),
+      'assets/demo/sound/bad.hca.meta.json': '{"hcaKey":"xyz"}',
+    })))
+    const s = await a.acquire('assets/demo/sound/loop.HCA', { as: 'stream' })
+    const pcm = s.value as Pcm
+    expect(pcm.sampleRate).toBe(44100)
+    expect(pcm.channels.map((c) => c.length)).toEqual([4 * 1024 - 128, 4 * 1024 - 128])
+    expect(pcm.channels[0]!.every((x) => x === 0)).toBe(true)
+    expect(pcm.loop).toEqual({ start: 1024 + 10 - 100, end: 2 * 1024 + (1024 - 24) - 100 })
+    await expect(a.acquire('assets/demo/sound/locked.hca', { as: 'stream' })).rejects.toThrow(/hcaKey/)
+    await expect(a.acquire('assets/demo/sound/bad.hca', { as: 'stream' })).rejects.toThrow(/16 位十六进制/)
+  })
+
+  it.skipIf(browser)('hca-pcm：没有隔离环境的宿主明确报不支持', async () => {
+    const a = await setup()
+    await a.h.control.load(builtin(await pack('demo.base', { 'assets/demo/sound/b.hca': silentHca({ blocks: 1 }) })))
+    await expect(a.acquire('assets/demo/sound/b.hca', { as: 'stream' })).rejects.toMatchObject({ reason: 'unavailable' })
   })
 
   it('变体生成器（trusted）经 asset:resolve-decoding 接入：读同包元数据，PCM 每个句柄一份副本', async () => {

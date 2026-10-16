@@ -3,7 +3,8 @@
 // 二进制格式（HCA、字体子集）不在这里，一律走隔离环境里的 acgcore（S1、Q57）。
 import { toHex } from '../../shared/bytes'
 import { sha256Bytes } from '../../shared/hash'
-import { AssetError, type Decoder, type Pcm } from './pipeline'
+import { AssetError, type Decoder, type Pcm, type VariantProducer } from './pipeline'
+import type { IsolatedMedia } from './isolated'
 
 const missing = (api: string) => new AssetError('unsupported', `当前环境没有 ${api}`)
 
@@ -48,6 +49,25 @@ export const MEDIA_DECODERS: Readonly<Record<'image' | 'font' | 'audio', Decoder
   image: imageDecoder,
   font: fontDecoder,
   audio: audioDecoder,
+}
+
+/**
+ * 内置变体生成器 hca-pcm（Q56／Q57）：源文件为 HCA 时在隔离环境的常驻会话里用 acgcore 整段解码为 PCM，循环点随之交付。
+ * 密钥取自与源文件同一资源包内的 <VPath>.meta.json（{ "hcaKey": "<16 位十六进制>" }）；仓库不含任何密钥。
+ */
+export function hcaProducer(media: IsolatedMedia): VariantProducer {
+  return {
+    version: '1',
+    async produce({ vpath, bytes }, { meta, signal }) {
+      const info = (await meta()) as { hcaKey?: unknown } | undefined
+      let key: bigint | undefined
+      if (info !== undefined && info !== null && typeof info === 'object' && info.hcaKey !== undefined) {
+        if (typeof info.hcaKey !== 'string' || !/^[0-9a-fA-F]{16}$/.test(info.hcaKey)) throw new AssetError('unsupported', `meta.json 的 hcaKey 须为 16 位十六进制：${vpath}`)
+        key = BigInt(`0x${info.hcaKey}`)
+      }
+      return media.hca(bytes, key, signal)
+    },
+  }
 }
 
 /** 纹理的句柄副本（Q56）。 */
