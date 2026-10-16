@@ -31,7 +31,8 @@ export default defineContract({
     { name: 'choice:renderer@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin' },
     // Phase 2：本期只声明、为空缺（附录 D Q46）
     { name: 'history:view@1', policy: 'public', cardinality: 'single', onUnload: 'vacant' },
-    { name: 'autoplay:policy@1', policy: 'public', cardinality: 'single', onUnload: 'vacant' },
+    // 内置 builtin：{ get, set, subscribe }（Q56／Q65）
+    { name: 'autoplay:policy@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin' },
   ],
   registries: [
     { name: 'script:graphs', policy: 'public', schema: 'ir-1' },

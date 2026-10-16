@@ -49,7 +49,7 @@ describe.skipIf(typeof indexedDB === 'undefined')('真实 IndexedDB 存档', () 
     const { name, storage } = database()
     await storage.commit(data, [record])
     await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.open(name, 1)
+      const request = indexedDB.open(name)
       request.onerror = () => reject(request.error)
       request.onsuccess = () => {
         const database = request.result

@@ -5,7 +5,8 @@ import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slot
 import contract from './contract'
 import { jsonCodec, type SaveBackend, type SaveCodec, type StageSnapshotData } from './data'
 import { SaveManager, type LoadResult, type OrphanRecord, type SaveDependencies, type SaveUnit, type SlotSummary } from './manager'
-import { indexedDbSaveStorage } from './storage'
+import { indexedDbReadMarks, indexedDbSaveStorage } from './storage'
+import { ProgressStats } from './progress'
 
 export { contract }
 export type { SaveRecord, SaveBackend, SaveCodec, Provenance } from './data'
@@ -19,6 +20,12 @@ export interface SaveSlotsService {
 }
 
 export interface SaveOrphansService { list(): Promise<OrphanRecord[]> }
+
+/** progress:stats（附录 D Q65）：已读集合。 */
+export interface ProgressStatsService {
+  isRead(key: string): boolean
+  markRead(key: string): void
+}
 
 declare module 'cordis' {
   interface Events {
@@ -105,6 +112,8 @@ export function apply(ctx: Context): void {
   ctx.provide('save:resolve-field', resolveField)
   ctx.provide('save:codec', { encode: (data) => codec().encode(data), decode: (text) => codec().decode(text) } satisfies SaveCodec)
   ctx.provide('save:orphans', orphans)
+  const progress = new ProgressStats(indexedDbReadMarks(), (message) => console.warn(`[save] ${message}`))
+  ctx.provide('progress:stats', Object.freeze({ isRead: (key: string) => progress.isRead(key), markRead: (key: string) => progress.markRead(key) }) satisfies ProgressStatsService)
   ctx.provide('save:slots', {
     list: () => manager.list(), save: (slot) => manager.save(slot), load: (slot) => manager.load(slot), remove: (slot) => manager.remove(slot),
   } satisfies SaveSlotsService)

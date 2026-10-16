@@ -1,3 +1,4 @@
+import type { ReadMarkStore } from './progress'
 import { blockLocation, checkSlot, copyProvenance, copySaveRecord, type Provenance, type SaveBackend, type SaveRecord } from './data'
 
 export interface SaveStorage {
@@ -9,14 +10,16 @@ export interface SaveStorage {
   remove(slot: string, backendName?: string): Promise<void>
 }
 
-export function indexedDbSaveStorage(databaseName = 'mr-save'): SaveStorage {
-  const slots = 'slots'
-  const provenance = 'provenance'
-  const open = (): Promise<IDBDatabase> => new Promise((resolve, reject) => {
-    const request = indexedDB.open(databaseName, 1)
+/** 库版本 2 增加 progress 表存已读集合（附录 D Q56／Q65：与存档同库、清除存档不清它）。 */
+const DB_VERSION = 2
+const PROGRESS = 'progress'
+
+function openDatabase(databaseName: string): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(databaseName, DB_VERSION)
     request.onupgradeneeded = () => {
-      request.result.createObjectStore(slots)
-      request.result.createObjectStore(provenance)
+      const db = request.result
+      for (const name of ['slots', 'provenance', PROGRESS]) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name)
     }
     let blocked = false
     request.onblocked = () => { blocked = true; reject(new Error('存档数据库升级被其他窗口占用')) }
@@ -26,6 +29,40 @@ export function indexedDbSaveStorage(databaseName = 'mr-save'): SaveStorage {
       else resolve(request.result)
     }
   })
+}
+
+
+export function indexedDbReadMarks(databaseName = 'mr-save'): ReadMarkStore {
+  // 没有 IndexedDB 的环境（如 Node 单元测试）只记在内存里
+  if (typeof indexedDB === 'undefined') return { load: async () => [], add: async () => {} }
+  const run = async <T>(mode: IDBTransactionMode, operation: (store: IDBObjectStore, done: (value: T) => void) => void): Promise<T> => {
+    const db = await openDatabase(databaseName)
+    try {
+      return await new Promise<T>((resolve, reject) => {
+        const tx = db.transaction([PROGRESS], mode)
+        let result: T
+        tx.oncomplete = () => resolve(result)
+        tx.onabort = () => reject(tx.error ?? new Error('已读记录事务已中止'))
+        tx.onerror = () => reject(tx.error ?? new Error('已读记录事务失败'))
+        operation(tx.objectStore(PROGRESS), (value) => { result = value })
+      })
+    } finally {
+      db.close()
+    }
+  }
+  return {
+    load: () => run<string[]>('readonly', (store, done) => {
+      const request = store.getAllKeys()
+      request.onsuccess = () => done(request.result.filter((k): k is string => typeof k === 'string'))
+    }),
+    add: (keys) => run<void>('readwrite', (store) => { for (const key of keys) store.put(1, key) }),
+  }
+}
+
+export function indexedDbSaveStorage(databaseName = 'mr-save'): SaveStorage {
+  const slots = 'slots'
+  const provenance = 'provenance'
+  const open = () => openDatabase(databaseName)
 
   async function transaction<Result>(stores: string[], mode: IDBTransactionMode, operation: (tx: IDBTransaction, setResult: (value: Result) => void) => void): Promise<Result> {
     const database = await open()

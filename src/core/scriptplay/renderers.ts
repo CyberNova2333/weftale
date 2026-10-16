@@ -1,6 +1,7 @@
 import type { Context } from 'cordis'
 import type { IrText } from '../../shared/ir'
 import type { ChoiceRenderer, DialogRenderer } from './vm'
+import type { AutoplayPolicy } from './autoplay'
 
 interface TextView { render(text: IrText, container: Element): Promise<void> }
 interface Language { subscribe(listener: () => void): () => void }
@@ -8,7 +9,12 @@ interface Platform { surface(): unknown }
 /** Audio 的 audio:channel 形状（只经 Cordis 取得，L2、L3）；core:say 的 voice 由内置对话框经它播放（Q56）。 */
 interface AudioChannel { playVoice(vpath: string): Promise<void>; stop(channel: 'voice'): void }
 
-export function builtinRenderers(ctx: Context): { dialog: DialogRenderer; choice: ChoiceRenderer } {
+export interface RendererOptions {
+  /** autoplay:policy@1 的生效条目（Q65）：自动与快进由内置对话框按它推进。 */
+  autoplay(): AutoplayPolicy | undefined
+}
+
+export function builtinRenderers(ctx: Context, options: RendererOptions = { autoplay: () => undefined }): { dialog: DialogRenderer; choice: ChoiceRenderer } {
   let cancelCurrent: (() => void) | undefined
   ctx.effect(() => () => cancelCurrent?.())
 
@@ -22,6 +28,10 @@ export function builtinRenderers(ctx: Context): { dialog: DialogRenderer; choice
     finish(value: Value): void
     /** 本次渲染结束（推进、停止或读档）时执行。 */
     onClose(dispose: () => void): void
+    /** 文字画好（含换语言后重画）时执行。 */
+    onReady(listener: () => void): void
+    /** 文字已画好、尚未结束、页面可见（不含防连击间隔，供自动与快进用）。 */
+    ready(): boolean
   }) => void): Promise<Value> {
     cancelCurrent?.()
     return new Promise((resolve, reject) => {
@@ -35,6 +45,7 @@ export function builtinRenderers(ctx: Context): { dialog: DialogRenderer; choice
       region.className = 'mr-play-view'
       const cleanup: Array<() => void> = []
       const texts: Array<{ value: IrText; target: HTMLElement }> = []
+      const readyListeners: Array<() => void> = []
       let settled = false
       let ready = false
       let revision = 0
@@ -60,6 +71,7 @@ export function builtinRenderers(ctx: Context): { dialog: DialogRenderer; choice
           if (settled || current !== revision) return
           ready = true
           acceptAt = Date.now() + 150
+          for (const listener of readyListeners) listener()
           if (!surface.closest('[inert]')) (region.classList.contains('mr-dialog-view') ? region : region.querySelector<HTMLElement>('button:not(:disabled)') ?? region).focus()
         } catch (error) {
           if (!settled && current === revision) finish(undefined, error)
@@ -76,6 +88,8 @@ export function builtinRenderers(ctx: Context): { dialog: DialogRenderer; choice
           available: () => !settled && ready && Date.now() >= acceptAt && !document.hidden && !surface.closest('[inert], [hidden]') && document.defaultView?.getComputedStyle(region).visibility !== 'hidden',
           finish: (value) => finish(value),
           onClose: (dispose) => { cleanup.push(dispose) },
+          onReady: (listener) => { readyListeners.push(listener) },
+          ready: () => !settled && ready && !document.hidden && !surface.closest('[inert], [hidden]'),
         })
         cleanup.push(language.subscribe(() => { void paint() }))
         surface.append(region)
@@ -104,7 +118,30 @@ export function builtinRenderers(ctx: Context): { dialog: DialogRenderer; choice
             view.text(line.speaker, speaker)
             header.append(speaker)
           }
-          if (line.voice) {
+          // 自动与快进（Q56、Q58、Q65）：快进中不播语音、文字画好即推进；自动在语音结束（或没有语音）后等 delayMs 推进
+          const policy = options.autoplay()
+          const fastNow = policy?.get().mode === 'fast'
+          let voiceDone = true
+          let timer: ReturnType<typeof setTimeout> | undefined
+          const stopTimer = () => { if (timer !== undefined) { clearTimeout(timer); timer = undefined } }
+          const drive = () => {
+            const state = policy?.get()
+            if (!state || state.mode === 'off') return stopTimer()
+            if (!view.ready()) return
+            if (state.mode === 'fast') return view.finish(undefined)
+            if (voiceDone && timer === undefined) {
+              timer = setTimeout(() => {
+                timer = undefined
+                if (policy?.get().mode === 'auto' && view.ready()) view.finish(undefined)
+              }, state.delayMs)
+            }
+          }
+          if (policy) {
+            const unsubscribe = policy.subscribe(() => { stopTimer(); drive() })
+            view.onClose(() => { unsubscribe(); stopTimer() })
+            view.onReady(drive)
+          }
+          if (line.voice && !fastNow) {
             const audio = ctx.get('audio:channel') as AudioChannel | undefined
             const badge = (text: string) => {
               const voice = document.createElement('span')
@@ -114,7 +151,19 @@ export function builtinRenderers(ctx: Context): { dialog: DialogRenderer; choice
             }
             if (!audio) badge('已配置语音 · 音频暂未提供')
             else {
-              audio.playVoice(line.voice).catch(() => badge('语音播放失败'))
+              voiceDone = false
+              const voicePath = line.voice
+              const off = ctx.on('audio:on-voice', (event) => {
+                if (event.vpath !== voicePath || event.state !== 'end') return
+                voiceDone = true
+                drive()
+              })
+              view.onClose(() => off())
+              audio.playVoice(voicePath).catch(() => {
+                badge('语音播放失败')
+                voiceDone = true
+                drive()
+              })
               // Q64：推进到下一句（或停止、读档）时，这一句的语音即停
               view.onClose(() => audio.stop('voice'))
             }

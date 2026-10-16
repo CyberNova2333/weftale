@@ -61,6 +61,12 @@ export interface VmDeps {
   resolvePresentation: MechanismSlot<Instruction, PresentationHandler | undefined>
   /** script:presentation@1 按指令名取条目（Q55 B1：resolve-presentation 的默认实现查这个实现位）。 */
   presentation?(op: string): PresentationEntry | undefined
+  /** autoplay:policy@1 的生效条目（Q65）。 */
+  autoplay?(): { get(): { mode: 'off' | 'auto' | 'fast'; fastUnread: boolean }; set(partial: { mode: 'off' }, reason: 'unread' | 'choice'): void } | undefined
+  /** Save 的 progress:stats（Q65）；没有 Save 时视为一律未读。 */
+  progress?(): { isRead(key: string): boolean; markRead(key: string): void } | undefined
+  /** 新开一局（start 带种子）或读档：历史等本次游玩的状态随之清空（Q65）。 */
+  reset?(reason: 'start' | 'restore'): void
   resolveFlow: MechanismSlot<{ graph: ScriptGraph; node: string; candidates: readonly Edge[]; rng: () => number }, Edge | undefined>
   dialog(): DialogRenderer | undefined
   choice(): ChoiceRenderer | undefined
@@ -130,6 +136,7 @@ export class ScriptVm {
     this.#rng = snapshot.rng
     this.#visited.clear()
     for (const value of snapshot.visited) this.#visited.add(value)
+    this.deps.reset?.('restore')
   }
 
   /**
@@ -144,6 +151,7 @@ export class ScriptVm {
     if (seed !== undefined) {
       this.#rng = seed >>> 0
       this.#visited.clear()
+      this.deps.reset?.('start')
     }
   }
 
@@ -294,12 +302,24 @@ export class ScriptVm {
         assertActive(signal)
         const r = deps.dialog()
         if (!r) throw new Error('没有可用的对话框渲染器')
+        const at = { ...vm.#position! }
+        // 已读的键：<剧本图 ID>#<节点 ID>#<指令位置>（Q55 F2、Q65）
+        const key = `${at.graph}#${at.node}#${at.pc}`
+        const progress = deps.progress?.()
+        const policy = deps.autoplay?.()
+        const state = policy?.get()
+        // 快进只跳已读：遇到未读台词即切回 off、停在这句（Q55、Q65）
+        if (state?.mode === 'fast' && !state.fastUnread && !(progress?.isRead(key) ?? false)) policy!.set({ mode: 'off' }, 'unread')
         await interruptible(signal, () => r.say(line, signal))
         assertActive(signal)
-        deps.emit('script:on-advance', { at: vm.position })
+        progress?.markRead(key)
+        deps.emit('script:on-advance', { at, line: { ...(line.speaker !== undefined ? { speaker: line.speaker } : {}), text: line.text, ...(line.voice !== undefined ? { voice: line.voice } : {}) } })
       },
       async choose(prompt, options) {
         assertActive(signal)
+        // 遇到选项：快进停下，自动保持（Q65）
+        const policy = deps.autoplay?.()
+        if (policy?.get().mode === 'fast') policy.set({ mode: 'off' }, 'choice')
         const r = deps.choice()
         if (!r) throw new Error('没有可用的选项渲染器')
         const shown: Array<{ index: number; option: ChoiceOption }> = []
@@ -334,7 +354,8 @@ export class ScriptVm {
         if (!handler) return void vm.#notices.push({ kind: 'presentation-degraded', op: ins.op, at: { ...vm.#position! } })
         // Q56：VM 逐条等待演出指令完成；执行者报错即留降级记录、照常推进（与「查不到执行者」同一口径）
         try {
-          await interruptible(signal, () => handler(ins.args ?? {}, Object.freeze({ signal, fast: false })))
+          const fast = deps.autoplay?.()?.get().mode === 'fast'
+          await interruptible(signal, () => handler(ins.args ?? {}, Object.freeze({ signal, fast })))
         } catch (error) {
           if (signal.aborted) throw error
           console.warn('[scriptplay] 演出执行者报错，已跳过：' + ins.op, error)

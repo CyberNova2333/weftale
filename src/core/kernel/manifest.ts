@@ -83,6 +83,9 @@ export const CONTENT_ROOTS = ['data/', 'assets/', 'code/'] as const
 const STABLE_ID = /^[a-z0-9][a-z0-9.-]{2,127}$/
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
 const IMPL_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/
+/** script:presentation@1 的实现名即指令名（附录 D Q56），与 IR 的指令名同一写法。 */
+const PRESENTATION_SLOT = 'script:presentation@1'
+const OP_NAME = /^[a-z0-9][a-z0-9_.-]{0,63}:[a-z][a-z0-9-]{0,63}$/
 /** 必须隔离运行、且登记项须声明 formats 的实现位（附录 D Q48／Q52）。 */
 export const CODEC_SLOT = 'translate:codec@1'
 const CAP_NAME = /^caps:[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
@@ -160,7 +163,8 @@ export function parseManifest(value: unknown): ManifestResult {
   for (const r of regRaw) {
     if (!isObject(r)) return bad('registers 的每一项须为对象')
     const rr = r as Record<string, unknown>
-    if (typeof rr.slot !== 'string' || typeof rr.name !== 'string' || !IMPL_NAME.test(rr.name)) return bad('registers 项不合法')
+    if (typeof rr.slot !== 'string' || typeof rr.name !== 'string') return bad('registers 项不合法')
+    if (!(rr.slot === PRESENTATION_SLOT ? OP_NAME : IMPL_NAME).test(rr.name)) return bad('registers 项不合法')
     if (rr.slot === CODEC_SLOT) {
       const formats = rr.formats
       if (!Array.isArray(formats) || formats.length === 0 || formats.some((x) => typeof x !== 'string' || !x.trim()) || new Set(formats).size !== formats.length) {

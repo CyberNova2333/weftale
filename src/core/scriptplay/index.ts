@@ -10,9 +10,13 @@ import { chapterCycle, orderChapters, validateChapter, type Chapter } from './ch
 import { createFlags, type FlagsService } from './flags'
 import { CORE_COMMAND_SET } from './core-commands'
 import { builtinRenderers } from './renderers'
+import { builtinAutoplay, type AutoplayPolicy } from './autoplay'
+import { HistoryLog } from './history'
 import { ScriptVm, type ChoiceRenderer, type CommandSet, type DialogRenderer, type PresentationEntry, type VmDeps, type VmResult, type VmSnapshot } from './vm'
 
 export { contract }
+export type { AutoplayMode, AutoplayPolicy, AutoplayReason, AutoplayState } from './autoplay'
+export type { HistoryEntry } from './history'
 export type { ChoiceRenderer, CommandSet, DialogRenderer, PresentationContext, PresentationEntry, PresentationHandler, VmResult, VmSnapshot } from './vm'
 
 declare module 'cordis' {
@@ -72,11 +76,12 @@ export function apply(ctx: Context): void {
   const presentations = new ImplSlot<PresentationEntry>(implDecl('script:presentation@1'), auth)
   const dialog = new ImplSlot<DialogRenderer>(implDecl('dialog:renderer@1'), auth)
   const choice = new ImplSlot<ChoiceRenderer>(implDecl('choice:renderer@1'), auth)
-  const builtin = builtinRenderers(ctx)
+  const autoplay = new ImplSlot<AutoplayPolicy>(implDecl('autoplay:policy@1'), auth)
+  autoplay.registerBuiltin('builtin', builtinAutoplay())
+  const builtin = builtinRenderers(ctx, { autoplay: () => autoplay.current()?.impl })
   dialog.registerBuiltin('builtin', builtin.dialog)
   choice.registerBuiltin('builtin', builtin.choice)
   const history = new ImplSlot<unknown>(implDecl('history:view@1'), auth)
-  const autoplay = new ImplSlot<unknown>(implDecl('autoplay:policy@1'), auth)
 
   const mech = <K extends keyof MechanismSlots>(n: K): MechanismSlots[K] => new MechanismSlot(mechDecl(n), auth) as MechanismSlots[K]
   const resolveCommand = mech('script:resolve-command')
@@ -130,7 +135,13 @@ export function apply(ctx: Context): void {
     choice: () => choice.current()?.impl,
     flags,
     emit: (event, payload) => ctx.emit(event, payload),
+    autoplay: () => autoplay.current()?.impl,
+    progress: () => ctx.get('progress:stats') as ReturnType<NonNullable<VmDeps['progress']>>,
+    reset: () => historyLog.clear(),
   })
+  // 历史（Q65）：监听推进通知，保留最近 500 条；新开一局与读档时清空
+  const historyLog = new HistoryLog()
+  ctx.on('script:on-advance', (payload) => historyLog.push(payload as Parameters<HistoryLog['push']>[0]))
   const vmService: VmService = {
     start: (g, seed) => vm.start(g, seed),
     play: () => vm.play(),

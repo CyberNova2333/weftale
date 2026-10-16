@@ -50,6 +50,9 @@
 读档在恢复 VM 之后依快照还原舞台：先撤下在场的立绘，再依次调用 `stage:bg.set`、`stage:cast.apply`、`stage:camera.apply`，`ms` 一律 0。
 没有 Stage 或旧存档不带 `stage` 时不还原舞台；舞台还原失败只在控制台告警，不影响读档本身。整屏黑幕不在快照里，读档不改变它。
 
+已读集合（附录 D Q55 F2、Q56、Q65）：`progress:stats` 提供 `isRead(key)` 与 `markRead(key)`，键为 `<剧本图 ID>#<节点 ID>#<指令位置>`。
+集合存在同一个 IndexedDB 库（`mr-save`，库版本 2 起）的 `progress` 表，清除存档不清它；启动时整份载入内存供同步查询，记下的键合批写盘，载入或写盘失败只告警。没有 IndexedDB 的环境只记在内存里。
+
 ## 验证
 
 `test/contract/save.test.ts` 覆盖状态恢复、缺失单元、版本升级、失败写入、坏数据与显式删除。
