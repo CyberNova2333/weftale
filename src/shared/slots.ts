@@ -58,11 +58,13 @@ export class ImplSlot<T> {
   readonly #entries = new Map<string, ImplEntry<T>>()
   readonly #decl: Readonly<ImplSlotDecl>
   readonly #authorizer: () => WriteAuthorizer | undefined
+  readonly #changed: () => void
   #userPick: string | undefined
 
-  constructor(decl: ImplSlotDecl, authorizer: () => WriteAuthorizer | undefined) {
+  constructor(decl: ImplSlotDecl, authorizer: () => WriteAuthorizer | undefined, changed: () => void = () => {}) {
     this.#decl = Object.freeze({ ...decl })
     this.#authorizer = authorizer
+    this.#changed = changed
   }
 
   get decl(): Readonly<ImplSlotDecl> {
@@ -79,6 +81,7 @@ export class ImplSlot<T> {
     const self = own(this)
     if (self.#entries.has(name)) throw new SlotError(`实现位 ${this.name} 已有实现 ${name}`)
     self.#entries.set(name, { impl, builtin: true, seq: seqCounter++, ...(tiers ? { tiers } : {}) })
+    self.#changed()
   }
 
   /** 单元登记一个实现（Plugin 的唯一落点）。返回撤销函数；单元卸载时自动撤销。 */
@@ -92,10 +95,12 @@ export class ImplSlot<T> {
     const entry: ImplEntry<T> = { impl, builtin: false, seq: seqCounter++, ...(options.tiers ? { tiers: options.tiers } : {}) }
     const dispose = caller.effect(() => {
       self.#entries.set(name, entry)
+      self.#changed()
       return () => {
         if (self.#entries.get(name) !== entry) return
         self.#entries.delete(name)
         if (self.#userPick === name) self.#userPick = undefined
+        self.#changed()
       }
     }, `slot:${self.name}#${name}`)
     return () => void (dispose as () => unknown)()
@@ -119,6 +124,7 @@ export class ImplSlot<T> {
     const self = own(this)
     if (name !== undefined && !self.#entries.has(name)) throw new SlotError(`实现位 ${self.name} 没有实现 ${name}`)
     self.#userPick = name
+    self.#changed()
   }
 
   /**
@@ -157,11 +163,13 @@ export class MechanismSlot<I, O> {
   readonly #after: Array<HookEntry<(output: O, input: I) => O>> = []
   readonly #decl: Readonly<MechanismSlotDecl>
   readonly #authorizer: () => WriteAuthorizer | undefined
+  readonly #changed: () => void
   #replace: HookEntry<(input: I) => O> | undefined
 
-  constructor(decl: MechanismSlotDecl, authorizer: () => WriteAuthorizer | undefined) {
+  constructor(decl: MechanismSlotDecl, authorizer: () => WriteAuthorizer | undefined, changed: () => void = () => {}) {
     this.#decl = Object.freeze({ ...decl })
     this.#authorizer = authorizer
+    this.#changed = changed
   }
 
   get decl(): Readonly<MechanismSlotDecl> {
@@ -190,10 +198,12 @@ export class MechanismSlot<I, O> {
       if (phase === 'before') self.#before.push(entry)
       else if (phase === 'after') self.#after.push(entry)
       else self.#replace = entry
+      self.#changed()
       return () => {
         if (phase === 'before') removeFrom(self.#before, entry)
         else if (phase === 'after') removeFrom(self.#after, entry)
         else if (self.#replace === entry) self.#replace = undefined
+        self.#changed()
       }
     }, `hook:${self.name}@${phase}`)
     return () => void (dispose as () => unknown)()

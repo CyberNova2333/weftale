@@ -51,30 +51,32 @@ export const inject = ['kernel:loader', 'kernel:unit-files']
 export function apply(ctx: Context): void {
   const loader = () => ctx.get('kernel:loader') as LoaderService | undefined
   const auth = () => loader() as WriteAuthorizer | undefined
+  let pipeline!: AssetPipeline
+  const implementationChanged = () => pipeline?.invalidateImplementations()
 
-  const resolvers = new ImplSlot<Resolver>(implDecl('asset:resolver@1'), auth)
+  const resolvers = new ImplSlot<Resolver>(implDecl('asset:resolver@1'), auth, implementationChanged)
   resolvers.registerBuiltin('exact', exactResolver)
-  const fetchers = new ImplSlot<Fetcher>(implDecl('asset:fetcher@1'), auth)
+  const fetchers = new ImplSlot<Fetcher>(implDecl('asset:fetcher@1'), auth, implementationChanged)
   const versionOf = (id: string) => loader()?.units().find((u) => u.id === id)?.version
   fetchers.registerBuiltin('pack', packFetcher(() => ctx.get('kernel:unit-files') as UnitFilesService | undefined, versionOf))
-  const budgets = new ImplSlot<BudgetPolicy>(implDecl('asset:budget-policy@1'), auth)
+  const budgets = new ImplSlot<BudgetPolicy>(implDecl('asset:budget-policy@1'), auth, implementationChanged)
   budgets.registerBuiltin('builtin', builtinBudget)
-  const decoders = new ImplSlot<Decoder>(implDecl('asset:decoder@1'), auth)
+  const decoders = new ImplSlot<Decoder>(implDecl('asset:decoder@1'), auth, implementationChanged)
   for (const [n, d] of Object.entries({ ...BUILTIN_DECODERS, ...MEDIA_DECODERS })) decoders.registerBuiltin(n, d)
-  const caches = new ImplSlot<CachePolicy>(implDecl('asset:cache-policy@1'), auth)
+  const caches = new ImplSlot<CachePolicy>(implDecl('asset:cache-policy@1'), auth, implementationChanged)
   caches.registerBuiltin('builtin', builtinCache)
-  const variants = new ImplSlot<VariantProducer>(implDecl('asset:variant-producer@1'), auth)
+  const variants = new ImplSlot<VariantProducer>(implDecl('asset:variant-producer@1'), auth, implementationChanged)
   // 内置 hca-pcm 与 font-subset（Q56／Q57）：隔离环境里的常驻会话，空闲 60 秒即销毁
   const media = new IsolatedMedia()
   variants.registerBuiltin('hca-pcm', hcaProducer(media))
   variants.registerBuiltin('font-subset', fontSubsetProducer(media))
   ctx.effect(() => () => media.dispose())
 
-  const resolvePath = new MechanismSlot<PathQuery, AssetSource[]>(mechDecl('asset:resolve-path'), auth)
-  const resolveSourceOrder = new MechanismSlot<AssetSource[], AssetSource[]>(mechDecl('asset:resolve-source-order'), auth)
-  const resolveDecoding = new MechanismSlot<DecodingQuery, DecodingPlan>(mechDecl('asset:resolve-decoding'), auth)
+  const resolvePath = new MechanismSlot<PathQuery, AssetSource[]>(mechDecl('asset:resolve-path'), auth, implementationChanged)
+  const resolveSourceOrder = new MechanismSlot<AssetSource[], AssetSource[]>(mechDecl('asset:resolve-source-order'), auth, implementationChanged)
+  const resolveDecoding = new MechanismSlot<DecodingQuery, DecodingPlan>(mechDecl('asset:resolve-decoding'), auth, implementationChanged)
 
-  const pipeline = new AssetPipeline({
+  pipeline = new AssetPipeline({
     resolver: () => resolvers.current()?.impl,
     fetcher: (scheme) => fetchers.get(scheme),
     decoder: (n) => decoders.get(n),
@@ -98,8 +100,9 @@ export function apply(ctx: Context): void {
     if (files) pipeline.pushLayer(info.id, info.version, files.files(info.id))
   }
   for (const info of loader()?.units() ?? []) push(info)
-  ctx.on('kernel:on-unit-loaded', push)
+  ctx.on('kernel:on-unit-loaded', (info) => { pipeline.touch(); push(info) })
   ctx.on('kernel:on-unit-unloaded', (info) => {
+    pipeline.touch()
     if (info.kind === 'resourcepack') pipeline.removeLayer(info.id)
   })
   // 重定向规则或生效宿主后端变化：保守清空缓存（契约 ⑤）

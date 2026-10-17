@@ -76,6 +76,16 @@ describe('预算（Q57：获取后按文件字节、解码后按解码体积各�
     expect(builtinBudget.check({ vpath: TXT, stage: 'decoded', size: 512 * MiB })).toBeUndefined()
     expect(builtinBudget.check({ vpath: TXT, stage: 'decoded', size: 512 * MiB + 1 })).toMatch(/512 MiB/)
   })
+  it('解码实现变更会使进行中的旧结果失效并释放缓存引用', async () => {
+    let release!: () => void
+    const decoder = { version: '1', decode: () => new Promise<string>((resolve) => { release = () => resolve('旧实现结果') }) }
+    const { p } = direct({ [TXT]: bytes(1) }, { decoder: () => decoder })
+    const pending = p.acquire(undefined, TXT, { as: 'text' })
+    await Promise.resolve()
+    p.invalidateImplementations()
+    release()
+    await expect(pending).rejects.toMatchObject({ reason: 'invalidated' })
+  })
 })
 
 describe('缓存（Q57：引用归零后 retain，再交空闲表给 evict）', () => {
@@ -157,5 +167,48 @@ describe('进行中的读取', () => {
     p.resetRedirects()
     expect(handle.value).toBe('内容')
     expect(emitted).toEqual([[TXT]])
+  })
+})
+
+describe('变体摘要期间的来源代次', () => {
+  it('字体子集摘要等待期间换包时重新解析来源，不交付旧快照', async () => {
+    const path = 'assets/demo/font/test.otf'
+    const files = new Map<string, Uint8Array>([
+      ['old', new TextEncoder().encode('old')],
+      ['new', new TextEncoder().encode('new')],
+    ])
+    let releaseHash!: () => void
+    const hashReady = new Promise<void>((resolve) => { releaseHash = resolve })
+    let firstHash = true
+    const decoder = { version: '1', decode: (input: Uint8Array) => new TextDecoder().decode(input) }
+    const deps: PipelineDeps = {
+      resolver: () => exactResolver,
+      fetcher: (scheme) => scheme === 'pack' ? { fetch: async (source) => files.get(source.unit)!.slice() } : undefined,
+      decoder: (name) => name === 'text' ? decoder : undefined,
+      producer: () => undefined,
+      budget: () => undefined,
+      cache: () => undefined,
+      resolvePath: { run: (input, impl) => impl(input) },
+      resolveSourceOrder: { run: (input, impl) => impl(input) },
+      resolveDecoding: { run: () => 'text' },
+      redirect: ({ source }) => source,
+      hash: async () => {
+        if (firstHash) {
+          firstHash = false
+          await hashReady
+        }
+        return 'sha256:test'
+      },
+      copyTexture: async (value) => value,
+      emit: () => {},
+    }
+    const p = new AssetPipeline(deps)
+    p.pushLayer('old', '1', [path])
+    const pending = p.acquire(undefined, path, { as: 'text', variant: { subset: 'x' } })
+    await Promise.resolve()
+    p.removeLayer('old')
+    p.pushLayer('new', '1', [path])
+    releaseHash()
+    expect((await pending).value).toBe('new')
   })
 })

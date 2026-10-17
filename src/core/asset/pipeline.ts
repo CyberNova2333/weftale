@@ -276,17 +276,31 @@ interface Layer {
 export class AssetPipeline {
   readonly #layers: Layer[] = []
   readonly #cache = new Map<string, CacheEntry>()
+  /** 来源栈／重定向快照代次；异步变体摘要完成后用来拒绝旧计划。 */
+  #epoch = 0
   /** 引用归零而按 cache-policy 保留的条目；Map 的插入顺序即由旧到新。 */
   readonly #idle = new Map<string, CacheEntry>()
   readonly #handles = new WeakMap<AssetHandle, HandleRecord>()
 
   constructor(private readonly deps: PipelineDeps) {}
 
+  /** 外部解析来源或实现生命周期变化时递增代次；进行中的异步计划不可跨变化提交。 */
+  touch(): void {
+    this.#epoch++
+  }
+
+  /** Asset 实现位或机制发生变化：正在加载和已缓存的结果都不能继续代表旧实现。 */
+  invalidateImplementations(): void {
+    this.#epoch++
+    this.#invalidate(() => true, new Set([...this.#cache.values()].map((e) => e.vpath)))
+  }
+
   // —— 来源栈（Q45：随 kernel:on-unit-loaded／unloaded 压入与移除） ——
 
   /** 压入一个资源包；它遮住的已有路径与已缓存路径即失效（Q50）。 */
   pushLayer(unit: string, version: string, paths: readonly string[]): void {
     if (this.#layers.some((l) => l.unit === unit)) return
+    this.#epoch++
     const files = new Set(paths.filter(isVpath))
     const covered = new Set<string>()
     for (const p of files) if (this.#layers.some((l) => l.files.has(p))) covered.add(p)
@@ -303,6 +317,7 @@ export class AssetPipeline {
   removeLayer(unit: string): void {
     const i = this.#layers.findIndex((l) => l.unit === unit)
     if (i < 0) return
+    this.#epoch++
     const [layer] = this.#layers.splice(i, 1)
     const affected = new Set(layer!.files)
     for (const e of this.#cache.values()) if (e.unit === unit || e.origin === unit) affected.add(e.vpath)
@@ -311,6 +326,7 @@ export class AssetPipeline {
 
   /** platform:on-asset-url-change：重定向规则可能已变，保守清空缓存并通知已缓存的路径（契约 ⑤）。 */
   resetRedirects(): void {
+    this.#epoch++
     this.#invalidate(() => true, new Set([...this.#cache.values()].map((e) => e.vpath)))
   }
 
@@ -328,9 +344,20 @@ export class AssetPipeline {
       if (ticket.handle) this.#drop(ticket.handle)
     }, `asset:handle:${vpath}`) as (() => void) | undefined
     try {
-      const plan = this.#plan(vpath, as, variant)
-      const pending = this.#key(vpath, as, plan)
-      const key = typeof pending === 'string' ? pending : await pending
+      let key: string
+      let plan: Plan
+      // 字体子集的摘要计算会让出执行权；来源栈或重定向规则可能在这段时间变化。
+      // 重新取一次计划，避免在尚未建立 CacheEntry 时把旧快照写入缓存（Q18／§19.5）。
+      for (;;) {
+        const epoch = this.#epoch
+        plan = this.#plan(vpath, as, variant)
+        const pending = this.#key(vpath, as, plan)
+        key = typeof pending === 'string' ? pending : await pending
+        if (epoch === this.#epoch) {
+          // plan 仍在本作用域内，后续创建条目与它对应。
+          break
+        }
+      }
       let entry = this.#cache.get(key)
       if (entry && this.#stale(entry, plan)) {
         this.#discard(entry)
@@ -551,7 +578,10 @@ export class AssetPipeline {
     const { source, fetcher, views } = plan
     const path = `${source.path}.meta.json`
     if (source.scheme !== 'pack' || !isVpath(path) || !views.find((l) => l.unit === source.unit)?.has(path)) return undefined
-    return deepFreeze(JSON.parse(utf8.decode(await fetcher.fetch(Object.freeze({ ...source, path })))) as unknown)
+    const bytes = await fetcher.fetch(Object.freeze({ ...source, path }))
+    // 元数据也是输入文件：先过单文件预算再解析，超大或恶意的 .meta.json 不能绕过 256 MiB 上限
+    this.#check(path, 'file', bytes.byteLength)
+    return deepFreeze(JSON.parse(utf8.decode(bytes)) as unknown)
   }
 
   #check(vpath: string, stage: BudgetStage, size: number): void {
@@ -588,8 +618,12 @@ export class AssetPipeline {
     const record = this.#handles.get(handle)
     if (!record || record.released) return
     record.released = true
-    closeValue(handle.as, handle.value)
-    this.#unref(record.entry, false)
+    try {
+      closeValue(handle.as, handle.value)
+    } finally {
+      // 第三方纹理的 close() 可能抛错；引用计数仍须照常递减，否则缓存条目会被一直钉住
+      this.#unref(record.entry, false)
+    }
   }
 
   /** 引用归零：按 cache-policy 保留进空闲表并按其 evict 丢弃（Q57）；不保留或失败的条目即回收。 */
@@ -652,7 +686,11 @@ export class AssetPipeline {
 
 function closeValue(as: AssetAs, value: unknown): void {
   if (as === 'texture' && typeof value === 'object' && value !== null && typeof (value as { close?: unknown }).close === 'function') {
-    (value as { close(): void }).close()
+    try {
+      (value as { close(): void }).close()
+    } catch {
+      // 关闭只是尽力而为：平台的 ImageBitmap 拒绝 close() 时，也不能让缓存计数出错
+    }
   }
 }
 
