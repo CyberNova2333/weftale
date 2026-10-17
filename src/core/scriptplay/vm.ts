@@ -3,6 +3,7 @@
 // 机制插槽：resolve-command（解析处理函数）、resolve-condition（条件求值）、resolve-presentation（演出执行者）、
 // resolve-flow（出边选择），默认实现在本文件。
 import type { Condition, Edge, Instruction, IrText, ScriptGraph } from '../../shared/ir'
+import { pushBounded } from '../../shared/records'
 import type { MechanismSlot } from '../../shared/slots'
 import type { FlagsService } from './flags'
 import { copySaveState } from '../../shared/save-state'
@@ -215,7 +216,7 @@ export class ScriptVm {
       const handler = deps.resolveCommand.run(ins, (i) => this.#defaultHandler(i))
       if (!handler) {
         if (ins.optional) {
-          this.#notices.push({ kind: 'optional-skipped', op: ins.op, at: { ...at } })
+          pushBounded(this.#notices, { kind: 'optional-skipped', op: ins.op, at: { ...at } })
           at.pc++
           continue
         }
@@ -351,7 +352,7 @@ export class ScriptVm {
           return entry ? (args, ctx) => entry.run(args, ctx) : undefined
         })
         assertActive(signal)
-        if (!handler) return void vm.#notices.push({ kind: 'presentation-degraded', op: ins.op, at: { ...vm.#position! } })
+        if (!handler) return void pushBounded(vm.#notices, { kind: 'presentation-degraded', op: ins.op, at: { ...vm.#position! } })
         // Q56：VM 逐条等待演出指令完成；执行者报错即留降级记录、照常推进（与「查不到执行者」同一口径）
         try {
           const fast = deps.autoplay?.()?.get().mode === 'fast'
@@ -359,7 +360,7 @@ export class ScriptVm {
         } catch (error) {
           if (signal.aborted) throw error
           console.warn('[scriptplay] 演出执行者报错，已跳过：' + ins.op, error)
-          vm.#notices.push({ kind: 'presentation-degraded', op: ins.op, at: { ...vm.#position! } })
+          pushBounded(vm.#notices, { kind: 'presentation-degraded', op: ins.op, at: { ...vm.#position! } })
         }
       },
       get position() {

@@ -3,6 +3,7 @@
 // 查表按语言标签逐级去掉末尾子标签回退；查不到即原样显示 <ns>:<键> 并记降级记录，剧本照常推进。
 
 import type { IrText, SemanticColor, TextRun } from '../../shared/ir'
+import { pushBounded } from '../../shared/records'
 
 const TAG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/
 const NS = /^[a-z0-9][a-z0-9_.-]{0,63}$/
@@ -108,7 +109,8 @@ export class I18nRuntime {
     const key = String((text as { key?: unknown } | null)?.key)
     const found = await this.lookup(key)
     if (found !== undefined) return [{ text: found }]
-    this.#notices.push({ key, language: this.#language, at: Date.now() })
+    // 同一语言下同一个缺键只记一次，总数只留最近 RECORD_LIMIT 条（漏洞审计报告 P3-05）
+    if (!this.#notices.some((n) => n.key === key && n.language === this.#language)) pushBounded(this.#notices, { key, language: this.#language, at: Date.now() })
     return [{ text: key }]
   }
 

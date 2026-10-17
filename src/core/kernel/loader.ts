@@ -23,6 +23,7 @@ import { PackError, type PackReader, type PackReaderEntry } from './packs/reader
 import { SlotError, type CallerCtx, type ImplSlot, type MechanismSlot, type WriteAuthorizer, type WriteRequest } from '../../shared/slots'
 import { copySourceInfo } from '../../shared/source-info'
 import { RegistryError, type LayerEntry, type Registry } from '../../shared/registry'
+import { pushBounded } from '../../shared/records'
 
 const ACTIVE = 2
 const FAILED = 3
@@ -172,7 +173,8 @@ export class Loader implements WriteAuthorizer {
 
   /** 宿主侧观测（经 boot 交入，不经 ctx）。 */
   observe(kind: Observation['kind'], name: string): void {
-    this.#observations.push({ kind, name, at: Date.now() })
+    // 只留最近 RECORD_LIMIT 条（漏洞审计报告 P3-05）
+    pushBounded(this.#observations, { kind, name, at: Date.now() })
     this.#changed()
   }
 
@@ -575,7 +577,7 @@ export class Loader implements WriteAuthorizer {
 
   #reject(id: string | undefined, code: RejectCode): LoadOutcome {
     const unitId = id ?? '(未识别)'
-    this.#report.push({ unitId, code, at: Date.now() })
+    pushBounded(this.#report, { unitId, code, at: Date.now() })
     this.config.ctx.emit('kernel:on-unit-rejected', { id: unitId, code })
     this.#changed()
     return id === undefined ? { status: 'rejected', code } : { status: 'rejected', id, code }
