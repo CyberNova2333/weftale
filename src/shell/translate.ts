@@ -251,7 +251,7 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
         ...item('落盘位置', location),
         ...item('已用耗时', started ? `${(elapsed() / 1000).toFixed(1)} 秒 / ${(budget.milliseconds / 1000).toFixed(0)} 秒` : '—'),
         ...item('预算监控', budgetText(budget)),
-        ...item('知情权声明', '图像与音频按字节原样搬入资源包，不执行格式转换（格式转换随 Phase 2 提供）；翻译器在隔离环境中运行，只能读取本次选择的输入。'))
+        ...item('知情权声明', '图像与音频按字节原样搬入资源包，不执行格式转换；HCA 等格式在播放时于隔离环境中解码（Q55）。翻译器在隔离环境中运行，只能读取本次选择的输入。'))
     }
     function renderPills() {
       replace(pills,
