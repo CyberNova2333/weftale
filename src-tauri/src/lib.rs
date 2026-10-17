@@ -269,6 +269,13 @@ pub fn run() {
                     picked.and_then(|p| p.into_path().ok())
                 }));
             }
+            // 崩溃留下的暂存残留（附录 D Q48 修订、Q76）：此刻暂存表为空，同步列出后另起线程删除
+            if let Some(dir) = &state.packs_dir {
+                let orphans = pack_writer::orphans(dir);
+                if !orphans.is_empty() {
+                    std::thread::spawn(move || pack_writer::remove_orphans(orphans));
+                }
+            }
             let shell_script = token_script(&origin("tauri"), &state.shell_token, true);
             let trust_script = token_script(&origin("trust"), &state.trust_token, false);
             app.manage(state);
