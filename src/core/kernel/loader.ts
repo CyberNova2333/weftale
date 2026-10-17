@@ -3,7 +3,7 @@
 // ① 解析清单 → ② 版本求解 → ③ 签名核验（inspect）→ ④ guard 准入（judge，纯函数）
 //   ├ 拒绝：记录原因码（guard:report）、广播 kernel:on-unit-rejected
 //   ├ 待用户裁决：由装载器挂起并请信任页展示（G8）；用户在信任页内点击后重读快照、重新判定
-//   └ 允许 → ⑤ 建作用域（按单元 isolate 注入已批准的 caps:*）→ ⑥ 挂载 → ⑦ 装载后核验（异常即卸载）
+//   └ 允许 → ⑤ 建作用域（按单元 isolate 注入已批准的 caps:*）→ ⑥ 挂载（单元拿到按清单裁剪的 ctx，Q75）→ ⑦ 装载后核验（异常即卸载）
 //
 // 装载器不对外暴露「接收代码并挂载」的接口（L11）：load／unload 只交给 boot 与内置外壳，
 // 对外的 kernel:loader 服务只有只读查询与写边授权。
@@ -95,7 +95,41 @@ interface UnitRecord {
   entries?: ReadonlyMap<string, ReadonlySet<string>>
 }
 
-const key = (r: Exclude<WriteRequest, { kind: 'registry' }>) => (r.kind === 'register' ? `register:${r.slot}#${r.name}` : `hook:${r.slot}@${r.phase}`)
+/** 清单可声明的写边：插槽上的登记与 hook 经 WriteAuthorizer 核对；intercept 与 isolate 域内 provide 经单元上下文的裁剪包装核对（Q75）。 */
+type DeclaredWrite = Exclude<WriteRequest, { kind: 'registry' }> | { kind: 'intercept' | 'isolate-provide'; service: string }
+
+const key = (r: DeclaredWrite) =>
+  r.kind === 'register' ? `register:${r.slot}#${r.name}` : r.kind === 'hook' ? `hook:${r.slot}@${r.phase}` : `${r.kind}:${r.service}`
+
+const ISOLATE = Symbol.for('cordis.isolate')
+const isolateOf = (ctx: Context) => (ctx as unknown as Record<symbol, Record<string, symbol | undefined>>)[ISOLATE]!
+
+/**
+ * 按清单裁剪的单元上下文（§1 铁律一修订、附录 D Q75）：intercept 与 isolate 域内 provide 须已在 writes 中声明，
+ * isolate 域之外 provide 一律报错；发生的写边记入 record，供装载后核验比对。
+ * 覆盖写在派生上下文上：子插件以及 isolate／intercept 派生出的上下文都沿原型链继承。
+ * 按 §8.9，这是流程约束的辅助，不是安全边界：经 ctx.root 等途径绕开包装的调用不在此列。
+ */
+function trimContext(ctx: Context, base: Context, record: UnitRecord): Context {
+  const write = <T>(caller: Context, k: string, method: string, args: unknown[]): T => {
+    if (!record.declared.has(k)) throw new SlotError(`单元 ${record.info.id} 未在清单中声明该写边：${k}`)
+    // 跳过本层覆盖，取 Cordis 原有的实现，以调用方上下文为接收者
+    const original = Reflect.get(Object.getPrototypeOf(trimmed) as object, method, caller) as (...a: unknown[]) => T
+    const out = original.apply(caller, args)
+    record.performed.add(k)
+    return out
+  }
+  const trimmed: Context = ctx.extend({
+    intercept(this: Context, name: string, config: unknown) {
+      return write<Context>(this, key({ kind: 'intercept', service: name }), 'intercept', [name, config])
+    },
+    provide(this: Context, name: string, value: unknown, check?: unknown) {
+      if (isolateOf(this)[name] === isolateOf(base)[name]) throw new SlotError(`单元 ${record.info.id} 不得在 isolate 域之外 provide：${name}`)
+      return write<unknown>(this, key({ kind: 'isolate-provide', service: name }), 'provide', [name, value, check])
+    },
+  })
+  return trimmed
+}
 
 export class Loader implements WriteAuthorizer {
   readonly #units = new Map<string, UnitRecord>()
@@ -379,6 +413,8 @@ export class Loader implements WriteAuthorizer {
       declared: new Set([
         ...m.registers.map((r) => key({ kind: 'register', ...r })),
         ...m.writes.hooks.map((h) => key({ kind: 'hook', ...h })),
+        ...m.writes.intercepts.map((service) => key({ kind: 'intercept', service })),
+        ...m.writes.isolateProvides.map((service) => key({ kind: 'isolate-provide', service })),
       ]),
       performed: new Set(),
     }
@@ -442,6 +478,7 @@ export class Loader implements WriteAuthorizer {
       reads = Array.isArray(mod.inject) ? mod.inject.filter((x): x is string => typeof x === 'string') : []
     }
     if (typeof apply !== 'function') return this.#reject(m.id, 'LOADER_MANIFEST_INVALID')
+    const unitApply = apply as (ctx: Context, config: unknown) => unknown
     const providedCaps = isolatedCodec ? [] : verdict.grantedCaps
     const inject = [...new Set([...reads, ...m.registers.map((r) => r.slot), ...m.writes.hooks.map((h) => h.slot), ...providedCaps])]
 
@@ -458,7 +495,8 @@ export class Loader implements WriteAuthorizer {
         // 先登记作用域 fiber：单元的 apply 可能在 plugin() 返回前就执行，授权要能从调用方往上找到本单元
         self.#byFiber.set(sctx.fiber, record)
         for (const cap of providedCaps) sctx.provide(cap, host.createCap(cap, { id: m.id }))
-        unitFiber = sctx.plugin({ name: m.id, inject, apply: apply as (ctx: Context, config: unknown) => unknown })
+        // 单元拿到的是按清单裁剪过的上下文（Q75）
+        unitFiber = sctx.plugin({ name: m.id, inject, apply: (uctx: Context, config: unknown) => unitApply(trimContext(uctx, scopeCtx, record), config) })
         record.unit = unitFiber.ctx.fiber
       },
     })

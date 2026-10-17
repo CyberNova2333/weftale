@@ -27,6 +27,14 @@
 
 `authorize` 由插槽内部使用，不构成用户授权入口。声明登记与写边核对是框架的流程约束；同一 JavaScript realm 内无法全面阻止任意扩展绕过 Cordis 约定访问服务或创建子树。
 
+代码单元的 `apply` 拿到的是按清单裁剪过的上下文（设计文稿附录 D Q75）：
+
+- `intercept(名)` 的名字须在 `writes.intercepts` 内；
+- isolate 域内 `provide(名)` 的名字须在 `writes.isolateProvides` 内；
+- isolate 域之外的 `provide` 一律报错。单元不能在公共命名空间新增服务，对外提供的东西只经实现位或 registry。
+
+未声明的调用抛出 `SlotError`。这两类调用与插槽登记、hook 一起记为已发生的写边；装载后核验时，声明了却没有发生同样判为不符，并卸载单元。子插件，以及经 `isolate`、`intercept` 派生出的上下文，都继承这层裁剪；经 `ctx.root` 等途径绕开的调用不在此列。
+
 ## 通知
 
 | 名称 | 载荷 | 触发时机 |

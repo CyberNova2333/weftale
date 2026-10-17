@@ -105,8 +105,19 @@ describe('Phase 0 出口：拒绝 closed 写入、验证 L5', () => {
     h = await startKernel()
     const asPlugin = await signed({ id: 'demo.swap', kind: 'plugin', targets: ['sample@2'], writes: { hooks: [], intercepts: [], isolateProvides: ['sample:engine'] } }, `export function apply() {}`)
     expect(status(await h.control.load(builtin(asPlugin)))).toEqual(['GUARD_CLASSIFICATION_MISMATCH'])
-    const asMod = await signed({ id: 'demo.swap', kind: 'mod', targets: ['sample@2'], writes: { hooks: [], intercepts: [], isolateProvides: ['sample:engine'] } }, `export function apply() {}`)
+    // 在 isolate 域内替换在用 provider（Q75）：只有本单元的子树看到替换，卸载即还原
+    const asMod = await signed({ id: 'demo.swap', kind: 'mod', targets: ['sample@2'], writes: { hooks: [], intercepts: [], isolateProvides: ['sample:engine'] } }, `
+      export function apply(ctx) {
+        const scoped = ctx.isolate('sample:engine')
+        scoped.provide('sample:engine', { compute: () => -1, render: () => 'swapped', rendererName: () => 'swapped' })
+        scoped.plugin({ name: 'probe', inject: ['sample:engine'], apply(c) { globalThis.__swapSeen = c['sample:engine'].compute(3) } })
+      }`)
     expect(status(await h.control.load(builtin(asMod)))).toEqual(['loaded:mod'])
+    expect((globalThis as Record<string, unknown>).__swapSeen).toBe(-1)
+    expect(engine(h).compute(3)).toBe(6)
+    delete (globalThis as Record<string, unknown>).__swapSeen
+    await h.control.unload('demo.swap')
+    expect(engine(h).compute(3)).toBe(6)
     const renderer = await signed({ id: 'demo.renderer', kind: 'plugin', registers: [{ slot: 'sample:renderer@1', name: 'shout' }] },
       `export function apply(ctx) { ctx['sample:renderer@1'].register('shout', (t) => t.toUpperCase()) }`)
     expect(status(await h.control.load(builtin(renderer)))).toEqual(['loaded:plugin'])
@@ -177,6 +188,43 @@ describe('装载后核验与裁决', () => {
     const files = await signed({ id: 'demo.lazy', kind: 'plugin', registers: [{ slot: 'kernel:pack-reader@1', name: 'a' }] }, `export function apply() {}`)
     expect(status(await h.control.load(builtin(files)))).toEqual(['LOADER_POST_CHECK_FAILED'])
     expect(h.control.units()).toEqual([])
+  })
+
+  // 按清单裁剪的单元上下文（附录 D Q75）
+  const mod = (id: string, writes: { intercepts?: string[]; isolateProvides?: string[] }, body: string) =>
+    signed({ id, kind: writes.intercepts?.length || writes.isolateProvides?.length ? 'mod' : 'plugin', targets: ['sample@2'], writes: { hooks: [], intercepts: [], isolateProvides: [], ...writes } }, `export function apply(ctx) { ${body} }`)
+  it('Q75：未声明的 intercept、isolate 域内 provide 即报错；子插件同样受限', async () => {
+    h = await startKernel()
+    const cases = [
+      await mod('demo.q75a', {}, `ctx.intercept('sample:engine', { x: 1 })`),
+      await mod('demo.q75b', {}, `ctx.isolate('sample:engine').provide('sample:engine', {})`),
+      await mod('demo.q75c', { intercepts: ['sample:engine'] }, `ctx.intercept('sample:engine', {}); ctx.isolate('sample:engine').provide('sample:engine', {})`),
+    ]
+    for (const files of cases) expect(status(await h.control.load(builtin(files)))).toEqual(['LOADER_POST_CHECK_FAILED'])
+    expect(h.control.units()).toEqual([])
+    // 子插件沿原型链继承裁剪：调用即报错（与未声明的 hook 相同，只让该子插件失败，不会写进去）
+    const child = await mod('demo.q75d', {}, `ctx.plugin({ name: 'child', apply(c) { try { c.intercept('sample:engine', {}) } catch (e) { globalThis.__childError = String(e) } } })`)
+    expect(status(await h.control.load(builtin(child)))).toEqual(['loaded:plugin'])
+    expect(String((globalThis as Record<string, unknown>).__childError)).toContain('未在清单中声明该写边：intercept:sample:engine')
+    delete (globalThis as Record<string, unknown>).__childError
+    expect(engine(h).compute(3)).toBe(6)
+  })
+  it('Q75：isolate 域之外 provide 一律报错，声明过 isolateProvides 也不行', async () => {
+    h = await startKernel()
+    const plain = await mod('demo.q75e', {}, `ctx.provide('demo:extra', {})`)
+    const declared = await mod('demo.q75f', { isolateProvides: ['sample:engine'] }, `ctx.provide('sample:engine', {})`)
+    expect(status(await h.control.load(builtin(plain)))).toEqual(['LOADER_POST_CHECK_FAILED'])
+    expect(status(await h.control.load(builtin(declared)))).toEqual(['LOADER_POST_CHECK_FAILED'])
+    expect(h.root.get('demo:extra')).toBeUndefined()
+  })
+  it('Q75：声明了 intercept 或 isolateProvides 却没有发生 → 卸载；发生了即通过', async () => {
+    h = await startKernel()
+    const idle = await mod('demo.q75g', { intercepts: ['sample:engine'] }, ``)
+    const idle2 = await mod('demo.q75h', { isolateProvides: ['sample:engine'] }, `ctx.isolate('sample:engine')`)
+    const done = await mod('demo.q75i', { intercepts: ['sample:engine'] }, `ctx.intercept('sample:engine', { x: 1 })`)
+    expect(status(await h.control.load(builtin(idle)))).toEqual(['LOADER_POST_CHECK_FAILED'])
+    expect(status(await h.control.load(builtin(idle2)))).toEqual(['LOADER_POST_CHECK_FAILED'])
+    expect(status(await h.control.load(builtin(done)))).toEqual(['loaded:mod'])
   })
   it.each([false, true])('等待依赖的单元激活后仍核验声明写边（实际登记：%s）', async (registers) => {
     h = await startKernel()
