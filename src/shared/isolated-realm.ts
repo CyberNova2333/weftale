@@ -74,6 +74,8 @@ export function runIsolatedProtocol<Result>(options: {
     ensureActive(): void
     send(value: unknown, transfer?: Transferable[]): void
     finish(value: Result): void
+    /** 以错误结束并销毁隔离环境（例如会话外侧的读取超出预算）。 */
+    fail(error: unknown): void
   }): void | Promise<void>
 }): Promise<Result> {
   const budget = { ...(options.budget ?? TRANSLATE_BUDGET) }
@@ -170,6 +172,7 @@ export function runIsolatedProtocol<Result>(options: {
           },
           finish: value => performance.now() >= deadline
             ? finish(overTime()) : finish(undefined, value),
+          fail: error => finish(error),
         })
         if (handling) void handling.catch(error => finish(error))
       } catch (error) {

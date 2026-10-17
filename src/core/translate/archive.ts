@@ -1,15 +1,21 @@
 // translate:archive 的主页面侧（设计文稿 §10.4 ①③、附录 D Q52，doc-v1.36.1）：
 // 把 ZIP 输入展开为目录来源。解析在隔离环境里的 acgcore WASM 中完成，主页面只按偏移读字节、搬运字节；
 // 会话超出墙钟预算或被取消即销毁隔离环境，之后的读取一律失败。
+// 上限（附录 D Q79，doc-v1.69.0）：中央目录 ≤ 64 MiB，超出不先读入；每次读取先按目录声明的解压大小扣作业输入预算、
+// 再读，单个条目解压后 ≤ 256 MiB；超出即以错误结束会话。读取逐个进行，同一时刻只有一个条目的字节在途。
 import workerSource from './archive-worker.js?raw'
 import wasmBase64 from 'virtual:acgcore-wasm'
-import { runIsolatedProtocol, WORKER_READY_MS, type IsolationBudget } from '../../shared/isolated-realm'
+import { IsolationError, runIsolatedProtocol, TRANSLATE_BUDGET, WORKER_READY_MS, type IsolationBudget } from '../../shared/isolated-realm'
 import { fromBase64 } from '../../shared/bytes'
 import { CD_ENTRY_MAX, type RandomAccess } from '../../shared/zip'
 import type { DirectorySource, PackFile } from '../../shared/pack-source'
 
 /** 中央目录结尾的最大搜索范围（与 acgcore 的 TAIL_LEN 一致）。 */
 const TAIL_LEN = 22 + 0xffff
+/** 中央目录的长度上限（Q79）。 */
+export const ARCHIVE_DIRECTORY_MAX = 64 * 1024 * 1024
+/** 单个条目解压后的上限（Q79，与 TBD 15 单元包的单文件上限相同）。 */
+export const ARCHIVE_ENTRY_MAX = 256 * 1024 * 1024
 
 interface Entry {
   path: string
@@ -28,7 +34,7 @@ export interface ArchiveSession {
   readonly ended: Promise<void>
 }
 
-type Channel = { send(value: unknown, transfer?: Transferable[]): void; finish(value: undefined): void }
+type Channel = { send(value: unknown, transfer?: Transferable[]): void; finish(value: undefined): void; fail(error: unknown): void }
 
 export async function openZipArchive(input: RandomAccess, options: { budget?: IsolationBudget; signal?: AbortSignal } = {}): Promise<ArchiveSession> {
   const wasm = fromBase64(wasmBase64)
@@ -80,6 +86,14 @@ export async function openZipArchive(input: RandomAccess, options: { budget?: Is
   }
   const copy = (bytes: Uint8Array) => bytes.slice()
   const close = () => channel?.finish(undefined)
+  /** 以错误结束会话：隔离环境随即销毁，等待中与之后的读取都以该错误失败。 */
+  const end = (error: Error): never => {
+    channel?.fail(error)
+    throw error
+  }
+  const inputLimit = (options.budget ?? TRANSLATE_BUDGET).inputBytes
+  let charged = 0
+  let queue: Promise<unknown> = Promise.resolve()
 
   try {
     await ready
@@ -87,26 +101,39 @@ export async function openZipArchive(input: RandomAccess, options: { budget?: Is
     const tailLength = Math.min(size, TAIL_LEN)
     const tail = copy(await input.read(size - tailLength, tailLength))
     const located = await request<{ cdOffset: number; cdSize: number; total: number }>({ kind: 'locate', size, tail }, [tail.buffer])
-    // 中央目录长度须与条目数相符，否则不先读进来（漏洞审计报告 P1-08）
+    // 中央目录长度须与条目数相符（漏洞审计报告 P1-08），且不超过 64 MiB（Q79），否则不先读进来
     if (located.cdSize > located.total * CD_ENTRY_MAX) throw new Error('中央目录长度与条目数不符')
+    if (located.cdSize > ARCHIVE_DIRECTORY_MAX) throw new Error('中央目录超出上限（64 MiB）')
     const cd = copy(await input.read(located.cdOffset, located.cdSize))
     const list = await request<Entry[]>({ kind: 'directory', size, total: located.total, cd }, [cd.buffer])
     const entries = new Map(list.map((e) => [e.path, e]))
     const files: PackFile[] = list.map((e) => ({ path: e.path, size: e.size }))
     const source: DirectorySource = {
       list: async () => files.map((f) => ({ ...f })),
-      async read(path) {
+      read(path) {
         const e = entries.get(path)
-        if (!e) throw new Error(`归档中没有该文件：${path}`)
-        const lfh = copy(await input.read(e.localHeaderOffset, 30))
-        const offset = await request<number>({ kind: 'offset', size, offset: e.localHeaderOffset, compressed: e.compressedSize, lfh }, [lfh.buffer])
-        const data = copy(await input.read(offset, e.compressedSize))
-        return request<Uint8Array>({ kind: 'file', method: e.method, expected: e.size, crc32: e.crc32, bytes: data }, [data.buffer])
+        if (!e) return Promise.reject(new Error(`归档中没有该文件：${path}`))
+        const run = queue.then(async () => {
+          if (!channel) throw failure ?? new Error('解压会话已结束')
+          if (e.size > ARCHIVE_ENTRY_MAX) end(new IsolationError('budget', `归档条目解压后超出上限（256 MiB）：${path}`))
+          if (e.size > inputLimit - charged) {
+            end(new IsolationError('budget', '归档累计解出量超过作业输入预算', { metric: 'inputBytes', used: charged + e.size }))
+          }
+          charged += e.size
+          const lfh = copy(await input.read(e.localHeaderOffset, 30))
+          const offset = await request<number>({ kind: 'offset', size, offset: e.localHeaderOffset, compressed: e.compressedSize, lfh }, [lfh.buffer])
+          const data = copy(await input.read(offset, e.compressedSize))
+          return request<Uint8Array>({ kind: 'file', method: e.method, expected: e.size, crc32: e.crc32, bytes: data }, [data.buffer])
+        })
+        queue = run.catch(() => undefined)
+        return run
       },
     }
     return { source, close, ended: ended.then(() => undefined) }
   } catch (error) {
+    // 打开失败：等隔离环境撤完再报错，调用方拿到错误时不留残余
     close()
+    await ended.catch(() => undefined)
     throw error
   }
 }

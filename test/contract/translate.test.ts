@@ -248,4 +248,91 @@ describe.skipIf(!inBrowser)('Translate：translate:archive（acgcore WASM，隔�
     await expect(archive({ source: access(await makeZip([{ path: '../a.bin', data: media }])) })).rejects.toThrow('路径')
     await expect(archive({ source: access(new Uint8Array(40)) })).rejects.toThrow('中央目录结尾')
   })
+
+  // 上限（附录 D Q79）：用稀疏的随机读取来源构造超大声明，不真的分配那么多字节；记下每次读取，确认超限部分没有读进来
+  type Archive = (i: { source: RandomAccessLike }, o?: { budget?: { milliseconds: number; inputBytes: number; outputBytes: number } }) => Promise<ArchiveSession>
+  interface RandomAccessLike { size: number; read(o: number, l: number): Promise<Uint8Array> }
+  function sparse(size: number, parts: Array<[number, Uint8Array]>): RandomAccessLike & { reads: Array<[number, number]> } {
+    const reads: Array<[number, number]> = []
+    return {
+      size, reads,
+      async read(offset, length) {
+        reads.push([offset, length])
+        const out = new Uint8Array(length)
+        for (const [at, bytes] of parts) {
+          const from = Math.max(at, offset), to = Math.min(at + bytes.length, offset + length)
+          if (from < to) out.set(bytes.subarray(from - at, to - at), from - offset)
+        }
+        return out
+      },
+    }
+  }
+  function eocd(total: number, cdSize: number, cdOffset: number): Uint8Array {
+    const end = new DataView(new ArrayBuffer(22))
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, total, true); end.setUint16(10, total, true); end.setUint32(12, cdSize, true); end.setUint32(16, cdOffset, true)
+    return new Uint8Array(end.buffer)
+  }
+  it('中央目录超过 64 MiB 即拒绝，不先读入', async () => {
+    const t = await setup()
+    const archive = t.h.root.get('translate:archive') as Archive
+    const cdSize = 64 * 1024 * 1024 + 1
+    const source = sparse(cdSize + 22, [[cdSize, eocd(400, cdSize, 0)]])
+    await expect(archive({ source })).rejects.toThrow('中央目录超出上限')
+    expect(source.reads.every(([, length]) => length < 1024 * 1024)).toBe(true)
+    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+  })
+  it('单个条目解压后超过 256 MiB：照常列出，读到时拒绝并结束会话，压缩数据不读入', async () => {
+    const t = await setup()
+    const archive = t.h.root.get('translate:archive') as Archive
+    const name = new TextEncoder().encode('big.bin')
+    const size = 256 * 1024 * 1024 + 1
+    const compressed = Math.ceil(size / 100)
+    const local = new DataView(new ArrayBuffer(30))
+    local.setUint32(0, 0x04034b50, true); local.setUint16(6, 0x800, true); local.setUint16(8, 8, true)
+    local.setUint32(18, compressed, true); local.setUint32(22, size, true); local.setUint16(26, name.length, true)
+    const cd = new DataView(new ArrayBuffer(46))
+    cd.setUint32(0, 0x02014b50, true); cd.setUint16(8, 0x800, true); cd.setUint16(10, 8, true)
+    cd.setUint32(20, compressed, true); cd.setUint32(24, size, true); cd.setUint16(28, name.length, true); cd.setUint32(42, 0, true)
+    const cdOffset = 30 + name.length + compressed
+    const central = new Uint8Array(46 + name.length)
+    central.set(new Uint8Array(cd.buffer)); central.set(name, 46)
+    const source = sparse(cdOffset + central.length + 22, [
+      [0, new Uint8Array(local.buffer)], [30, name], [cdOffset, central], [cdOffset + central.length, eocd(1, central.length, cdOffset)],
+    ])
+    const session = await archive({ source })
+    expect(await session.source.list()).toEqual([{ path: 'big.bin', size }])
+    await expect(session.source.read('big.bin')).rejects.toThrow('256 MiB')
+    await expect(session.ended).rejects.toThrow('256 MiB')
+    await expect(session.source.read('big.bin')).rejects.toThrow()
+    expect(source.reads.every(([, length]) => length < compressed)).toBe(true)
+    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+  })
+  it('累计解出量先扣作业输入预算再读：超出即按预算结束会话', async () => {
+    const t = await setup()
+    const archive = t.h.root.get('translate:archive') as Archive
+    const zip = await makeZip([{ path: 'story.json', data: story, deflate: true }, { path: 'media.bin', data: media }])
+    const session = await archive({ source: access(zip) }, { budget: { milliseconds: 60_000, inputBytes: story.length + media.length - 1, outputBytes: 1 } })
+    expect(await session.source.read('story.json')).toEqual(story)
+    const over = session.source.read('media.bin')
+    await expect(over).rejects.toThrow('作业输入预算')
+    await expect(over).rejects.toMatchObject({ reason: 'budget', exceeded: { metric: 'inputBytes', used: story.length + media.length } })
+    await expect(session.ended).rejects.toThrow('作业输入预算')
+    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+  })
+  it('同时发出的读取逐个进行，结果各自对应', async () => {
+    const t = await setup()
+    const archive = t.h.root.get('translate:archive') as Archive
+    const zip = await makeZip([{ path: 'story.json', data: story, deflate: true }, { path: 'media.bin', data: media }])
+    const session = await archive({ source: access(zip) })
+    try {
+      const [a, b, c] = await Promise.all([session.source.read('media.bin'), session.source.read('story.json'), session.source.read('missing').catch((e: Error) => e)])
+      expect(a).toEqual(media)
+      expect(b).toEqual(story)
+      expect(c).toBeInstanceOf(Error)
+      expect(await session.source.read('media.bin')).toEqual(media)
+    } finally {
+      session.close()
+    }
+    await session.ended
+  })
 })
