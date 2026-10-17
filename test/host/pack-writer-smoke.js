@@ -24,7 +24,8 @@ async page => {
     app = browser.contexts()[0].pages().find(candidate => candidate.url().startsWith('http://tauri.localhost'))
     if (!app) throw new Error('未找到 Tauri 测试应用')
     await app.waitForFunction(() => document.documentElement.dataset.mrBoot === 'ready')
-    const trust = app.frames().find(frame => frame.url().startsWith('http://trust.localhost'))
+    // WebView2 下经 CDP 看到的信任页 frame 网址为空，按「非主 frame」定位（与 tauri-smoke 相同）
+    const trust = app.frames().find(frame => frame !== app.mainFrame())
     const denied = await call(trust, 'host.packs.create')
     check(!denied.ok && denied.error === 'Command host.packs.create not found', '信任页不能调用写出路由')
     const payload = 'AAEC/f7/'

@@ -75,6 +75,27 @@ async (page) => {
       return (await import(url)).result
     })
     check(moduleValue === 42, '包内 ESM 经真实 mrmod 协议执行')
+    // 一次性地址（漏洞审计报告 P1-03）：同一份字节每次拿到新地址、新的模块实例；取走后再取不到
+    const once = await app.evaluate(async () => {
+      const code = new TextEncoder().encode('export const box = {}')
+      const stage = () => window.__MR_HOST_INVOKE__('host.module.stage', code, { headers: { 'mr-caller-token': window.__MR_CALLER_TOKEN__ } })
+      const [a, b] = [await stage(), await stage()]
+      const [ma, mb] = [await import(a), await import(b)]
+      const again = await fetch(a).then(r => r.status, () => 'blocked')
+      return { distinct: a !== b, fresh: ma.box !== mb.box, again }
+    })
+    check(once.distinct && once.fresh, '同一份字节再装载得到新地址与新模块实例')
+    check(once.again !== 200, '模块地址取走即失效')
+    // 请求体限长与前端桥并发上限（P2-01／P2-10）
+    const oversize = await call(app, 'host.packs.list', { pad: 'x'.repeat(1024 * 1024 + 1) })
+    check(!oversize.ok && oversize.error.includes('请求体超出上限'), '小路由的请求体超过 1 MiB 即拒绝')
+    const burst = await app.evaluate(async () => {
+      const results = await Promise.allSettled(Array.from({ length: 80 }, () =>
+        window.__MR_HOST_INVOKE__('host.packs.list', {}, { headers: { 'mr-caller-token': window.__MR_CALLER_TOKEN__ } })))
+      return { ok: results.filter(r => r.status === 'fulfilled').length, capped: results.filter(r => r.status === 'rejected' && String(r.reason).includes('宿主请求过多')).length }
+    })
+    check(burst.ok === 64 && burst.capped === 16, '前端桥同时挂起至多 64 个请求，其余直接拒绝')
+    check((await call(app, 'host.packs.list')).ok, '并发高峰过后照常处理')
 
     const rpm = await app.evaluate(async () => (await fetch('/rpm.json')).json())
     check(!(await call(app, 'host.boot.handshake', { buildId: 'mismatch', manifestHash: rpm.manifestHash })).ok, '不匹配握手被拒绝')
