@@ -15,8 +15,9 @@ export async function newKeyPair(): Promise<TestKeyPair> {
       sign: async message => new Uint8Array(await crypto.subtle.sign('Ed25519', pair.privateKey, message.slice())),
     }
   } catch (error) {
-    if (!(error instanceof DOMException) || error.name !== 'NotSupportedError') throw error
-    // 旧 WebView 只在夹具准备阶段使用兼容签名；生产验签仍直接测试，未替换 crypto.subtle。
+    // 旧 WebView 报 NotSupportedError，Linux 版 WebKit 报 OperationError：都只在夹具准备阶段改用兼容签名；
+    // 生产验签仍直接测试，未替换 crypto.subtle。
+    if (!(error instanceof DOMException) || !['NotSupportedError', 'OperationError'].includes(error.name)) throw error
     const secret = utils.randomSecretKey()
     return { raw: await getPublicKeyAsync(secret), sign: message => signAsync(message, secret) }
   }

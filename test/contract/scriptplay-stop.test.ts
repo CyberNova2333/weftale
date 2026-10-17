@@ -139,11 +139,13 @@ describe('可中断的剧本运行', () => {
     expect(spun).toBeLessThanOrEqual(100_000)
   }, 60_000)
 
-  it('选项渲染器持续返回无效序号时不会形成微任务死循环', async () => {
+  it('选项渲染器持续返回无效序号时不会形成微任务死循环：期间让出宏任务，32 次后报错', async () => {
     const { vm } = setup([{ op: 'core:choice', args: { options: [{ text: '继续', edge: 'next' }] } }], { choice: { choose: async () => 999 } })
-    const running = vm.play()
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    await vm.stop()
-    expect((await running).status).toBe('stopped')
+    let ticks = 0
+    const timer = setInterval(() => void ticks++, 0)
+    const result = await vm.play()
+    clearInterval(timer)
+    expect(result).toMatchObject({ status: 'error', detail: '选项渲染器连续返回无效序号' })
+    expect(ticks).toBeGreaterThan(0)
   })
 })

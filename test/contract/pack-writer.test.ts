@@ -118,7 +118,9 @@ describe('Tauri 产物写出适配', () => {
   })
 })
 
+// 私有存储能否真正打开：WebKit 的临时会话（相当于无痕模式）里 getDirectory 直接拒绝，持久化会话正常
 const opfs = typeof navigator !== 'undefined' && !!navigator.storage?.getDirectory
+  && await navigator.storage.getDirectory().then(() => true, () => false)
 describe.skipIf(!opfs)('网页真实 OPFS 写出', () => {
   let root: FileSystemDirectoryHandle | undefined
   let name: string | undefined

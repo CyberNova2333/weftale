@@ -173,7 +173,8 @@ export function apply(ctx) {
     const pcm = s.value as Pcm
     expect(pcm.sampleRate).toBe(48000)
     expect(pcm.channels).toHaveLength(1)
-    expect(Math.abs(pcm.channels[0]!.length - 4800)).toBeLessThanOrEqual(2)
+    // 8 kHz → 48 kHz 的重采样，各引擎首尾会多出几个样本（WebKit 多 5 个）：容差取 1 毫秒
+    expect(Math.abs(pcm.channels[0]!.length - 4800)).toBeLessThanOrEqual(48)
     expect(pcm.loop).toBeUndefined()
   })
 })

@@ -74,7 +74,8 @@ describe('history:view@1 内置条目', () => {
     list.dispatchEvent(new Event('scroll'))
     expect(latest.hidden).toBe(false)
     latest.click()
-    await vi.waitFor(() => expect(list.scrollHeight - list.scrollTop - list.clientHeight).toBeLessThanOrEqual(8))
+    // 平滑滚动：WebKit 并行跑多个测试 iframe 时动画会被降频，给足 3 秒
+    await vi.waitFor(() => expect(list.scrollHeight - list.scrollTop - list.clientHeight).toBeLessThanOrEqual(8), { timeout: 3000 })
     expect(latest.hidden).toBe(true)
   })
 

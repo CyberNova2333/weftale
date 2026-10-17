@@ -8,7 +8,12 @@ const notFound = (error: unknown) => error instanceof DOMException && error.name
 
 async function storage(): Promise<FileSystemDirectoryHandle> {
   if (!navigator.storage?.getDirectory || !navigator.locks) throw new Error('当前网页宿主不支持 OPFS 产物写出')
-  return navigator.storage.getDirectory()
+  try {
+    return await navigator.storage.getDirectory()
+  } catch (error) {
+    // WebKit 系浏览器的无痕模式等场合，接口存在但打不开站点私有存储
+    throw new Error(`当前浏览器会话打不开站点私有存储（OPFS），无法写出产物；无痕模式下常见：${(error as Error)?.name ?? String(error)}`)
+  }
 }
 
 async function parent(root: FileSystemDirectoryHandle, path: string, create: boolean) {
