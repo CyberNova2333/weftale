@@ -9,12 +9,16 @@ async (page) => {
     passed.push(name)
   }
   try {
-    const app = browser.contexts()[0].pages().find(p => p.url().startsWith('http://tauri.localhost'))
+    // 宿主源随平台而变：Windows／Android 为 http://<scheme>.localhost，其余为 <scheme>://localhost（与 src-tauri/src/lib.rs 的 origin() 一致）
+    const app = browser.contexts()[0].pages().find(p => (url => url.startsWith('http://tauri.localhost') || url.startsWith('tauri://localhost'))(p.url()))
     check(!!app, '连接真实 Tauri WebView')
+    const originOf = scheme => (app.url().startsWith('http:') ? `http://${scheme}.localhost` : `${scheme}://localhost`)
+    const trustOrigin = originOf('trust')
+    const shellOrigin = originOf('tauri')
     await app.waitForFunction(() => document.documentElement.dataset.mrBoot === 'ready', null, { timeout: 15_000 })
     check(true, 'RPM 校验、宿主握手与根插件装载成功')
     const frame = app.frames().find(f => f !== app.mainFrame())
-    check(!!frame && await frame.evaluate(() => location.origin === 'http://trust.localhost'), '信任页独立源')
+    check(!!frame && await frame.evaluate(origin => location.origin === origin, trustOrigin), '信任页独立源')
 
     const call = (target, cmd, args = {}, token = 'own') => target.evaluate(async ({ cmd, args, token }) => {
       const headers = token === 'missing' ? {} : { 'mr-caller-token': token === 'own' ? window.__MR_CALLER_TOKEN__ : 'wrong' }
@@ -44,9 +48,9 @@ async (page) => {
         return { ok: true }
       } catch (error) { return { ok: false, error: String(error) } }
     }, { command, token, origin })
-    const deniedTrust = await otherToken(app, 'host.trust.load', trustToken, 'http://trust.localhost')
+    const deniedTrust = await otherToken(app, 'host.trust.load', trustToken, trustOrigin)
     check(refused(deniedTrust, 'host.trust.load'), '另一源正确口令及伪造来源不能读取信任库')
-    check(refused(await otherToken(frame, 'host.module.stage', shellToken, 'http://tauri.localhost'), 'host.module.stage'), '另一源正确口令不能调用外壳路由')
+    check(refused(await otherToken(frame, 'host.module.stage', shellToken, shellOrigin), 'host.module.stage'), '另一源正确口令不能调用外壳路由')
     const baseline = await app.evaluate(async () => {
       try { await window.__TAURI_INTERNALS__.invoke('host.trust.load'); return null }
       catch (e) { return String(e) }
@@ -59,7 +63,7 @@ async (page) => {
     // 信任页 CSP 不允许 fetch；经允许的脚本加载通道观察 HTTP 状态，不放宽 CSP。
     const missing = []
     for (const path of ['/assets/missing-test.js', '/index.html']) {
-      const response = app.waitForResponse(r => r.url() === `http://trust.localhost${path}`, { timeout: 5000 })
+      const response = app.waitForResponse(r => r.url() === `${trustOrigin}${path}`, { timeout: 5000 })
       await frame.evaluate(path => {
         const script = document.createElement('script')
         script.src = path

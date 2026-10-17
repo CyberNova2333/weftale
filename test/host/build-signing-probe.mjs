@@ -17,7 +17,7 @@ writeFileSync(`${outDir}/fixture.json`, JSON.stringify(fixture))
 writeFileSync(`${outDir}/run-native.js`, `async page => {
   const browser = await page.context().browser().browserType().connectOverCDP('http://127.0.0.1:9437', { noDefaults: true });
   try {
-    const app = browser.contexts()[0].pages().find(p => p.url().startsWith('http://tauri.localhost'));
+    const app = browser.contexts()[0].pages().find(p => (url => url.startsWith('http://tauri.localhost') || url.startsWith('tauri://localhost'))(p.url()));
     await app.waitForFunction(() => document.documentElement.dataset.mrBoot === 'ready', null, { timeout: 15000 });
     return await app.evaluate(async ({ code, fixture }) => {
       const headers = { 'mr-caller-token': window.__MR_CALLER_TOKEN__ };

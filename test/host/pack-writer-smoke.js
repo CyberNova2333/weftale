@@ -21,7 +21,7 @@ async page => {
     return result.value
   }
   try {
-    app = browser.contexts()[0].pages().find(candidate => candidate.url().startsWith('http://tauri.localhost'))
+    app = browser.contexts()[0].pages().find(candidate => (url => url.startsWith('http://tauri.localhost') || url.startsWith('tauri://localhost'))(candidate.url()))
     if (!app) throw new Error('未找到 Tauri 测试应用')
     await app.waitForFunction(() => document.documentElement.dataset.mrBoot === 'ready')
     // WebView2 下经 CDP 看到的信任页 frame 网址为空，按「非主 frame」定位（与 tauri-smoke 相同）

@@ -5,7 +5,7 @@ async page => {
   let app
   let originalUrl
   try {
-    app = browser.contexts()[0].pages().find(p => p.url().startsWith('http://tauri.localhost'))
+    app = browser.contexts()[0].pages().find(p => (url => url.startsWith('http://tauri.localhost') || url.startsWith('tauri://localhost'))(p.url()))
     if (!app) throw new Error('未找到待测试的 Tauri 外壳；每次运行须从正常启动的应用开始')
     await app.waitForFunction(() => document.documentElement.dataset.mrBoot === 'ready', null, { timeout: 15000 })
     originalUrl = app.url()
