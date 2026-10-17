@@ -1,6 +1,6 @@
 // Kernel 在真实 Cordis 上的集成用例：对应设计文稿 §24 Phase 0 出口条件（doc-v1.5.0）。两端各跑一遍。
 import { afterEach, describe, expect, it } from 'vitest'
-import { platformRoot, sampleRoot, startKernel, type Harness } from '../helpers/kernel-harness'
+import { platformRoot, sampleRoot, startKernel, testHost, type Harness } from '../helpers/kernel-harness'
 import { StartupRejected, type RootModuleRef } from '../../src/core/kernel/index'
 import { baseManifest, makeUnit, newKeyPair, type FileMap } from '../helpers/packs'
 import type { SampleEngine } from '../fixtures/sample-root'
@@ -86,6 +86,29 @@ describe('Phase 0 出口：四类单元各装载一个', () => {
     expect(status(await h.control.load(builtin(await mod('m.c', 'replace', '(x) => -x'))))).toEqual(['loaded:mod'])
     expect(engine(h).compute(1)).toBe(-20)
     expect(status(await h.control.load(builtin(await mod('m.d', 'replace', '(x) => 0'))))).toEqual(['GUARD_SLOT_REPLACE_TAKEN'])
+  })
+
+  it('并发装载争同一替换位、同一实现名：后到者得到规定的原因码，而不是笼统的核验失败', async () => {
+    // 执行入口有延迟：两次判定都发生在任何一个挂载之前，判定时都看不到对方
+    const base = testHost()
+    let delay = 0
+    h = await startKernel({ host: { ...base, importModule: async (code, label) => {
+      const wait = (delay += 30)
+      await new Promise((r) => setTimeout(r, wait))
+      return base.importModule(code, label)
+    } } })
+    const mod = (id: string) => signed(
+      { id, kind: 'mod', targets: ['sample@2'], writes: { hooks: [{ slot: 'sample:resolve-value', phase: 'replace' }], intercepts: [], isolateProvides: [] } },
+      `export function apply(ctx) { ctx['sample:resolve-value'].hook('replace', (x) => -x) }`)
+    const plugin = (id: string) => signed({ id, kind: 'plugin', registers: [{ slot: 'sample:renderer@1', name: 'same' }] },
+      `export function apply(ctx) { ctx['sample:renderer@1'].register('same', (t) => t) }`)
+    // 先装一个同发布者的单元，免得两个并发装载都停在首次裁决上
+    expect(status(await h.control.load(builtin(await plugin('p.first'))))).toEqual(['loaded:plugin'])
+    await h.control.unload('p.first')
+    const replace = (await Promise.all([h.control.load(builtin(await mod('m.x'))), h.control.load(builtin(await mod('m.y')))])).flatMap(status)
+    expect(replace.sort()).toEqual(['GUARD_SLOT_REPLACE_TAKEN', 'loaded:mod'])
+    const names = (await Promise.all([h.control.load(builtin(await plugin('p.x'))), h.control.load(builtin(await plugin('p.y')))])).flatMap(status)
+    expect(names.sort()).toEqual(['GUARD_SLOT_NAME_TAKEN', 'loaded:plugin'])
   })
 })
 

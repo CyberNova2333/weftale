@@ -486,6 +486,10 @@ export class Loader implements WriteAuthorizer {
     }
     if (this.#cancelled.has(m.id)) return this.#reject(m.id, 'LOADER_UNLOADED')
     if (typeof apply !== 'function') return this.#reject(m.id, 'LOADER_MANIFEST_INVALID')
+    // 判定之后经过了裁决与执行入口的等待，其间别的单元可能已登记同名实现或占了替换位：
+    // 挂载前按当前状态重判，给出规定的原因码，而不是在登记时报错、落成笼统的装载后核验失败（§7 多 Mod 仲裁）
+    const taken = this.#slotTaken(m)
+    if (taken) return this.#reject(m.id, taken)
     const unitApply = apply as (ctx: Context, config: unknown) => unknown
     const providedCaps = isolatedCodec ? [] : verdict.grantedCaps
     const inject = [...new Set([...reads, ...m.registers.map((r) => r.slot), ...m.writes.hooks.map((h) => h.slot), ...providedCaps])]
@@ -547,6 +551,21 @@ export class Loader implements WriteAuthorizer {
   #registry(name: string): Registry | undefined {
     const svc = this.config.ctx.get(name) as Registry | undefined
     return svc && typeof svc.mountLayer === 'function' && typeof svc.policyOf === 'function' ? svc : undefined
+  }
+
+  /** 清单要登记的实现名已被占用、或要占的替换位已有人：返回对应原因码。 */
+  #slotTaken(m: UnitManifest): 'GUARD_SLOT_NAME_TAKEN' | 'GUARD_SLOT_REPLACE_TAKEN' | undefined {
+    const root = this.config.ctx.root
+    for (const r of m.registers) {
+      const slot = root.get(r.slot) as ImplSlot<unknown> | undefined
+      if (slot && typeof slot.names === 'function' && slot.names().includes(r.name)) return 'GUARD_SLOT_NAME_TAKEN'
+    }
+    for (const h of m.writes.hooks) {
+      if (h.phase !== 'replace') continue
+      const slot = root.get(h.slot) as MechanismSlot<unknown, unknown> | undefined
+      if (slot?.replaced) return 'GUARD_SLOT_REPLACE_TAKEN'
+    }
+    return undefined
   }
 
   #postCheck(record: UnitRecord): boolean {
