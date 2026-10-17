@@ -1,0 +1,74 @@
+# tauri-adv-framework 的 CNB 流水线。
+#
+# 文档站：docs-site/（VitePress）→ EdgeOne Makers 项目 adv-framework-docs。
+# 推 main 且 docs-site/ 有改动时自动构建并部署；也可在分支页用「部署文档站」按钮手动触发。
+#
+# 密钥拆两份（平台对 allow_images 的两条规则方向相反）：
+#   tauri-adv-framework/deploy.yml  插件任务读，声明 allow_images
+#   tauri-adv-framework/domain.yml  脚本任务读，不声明 allow_images
+# 两份内容里的 Token 相同；合并成一份必然有一边读不到。
+
+.keys:
+  deploy: &key-deploy https://cnb.cool/Madoka-Realms/madoka-realms-keygens/-/blob/main/tauri-adv-framework/deploy.yml
+  domain: &key-domain https://cnb.cool/Madoka-Realms/madoka-realms-keygens/-/blob/main/tauri-adv-framework/domain.yml
+
+.deploy-docs: &deploy-docs
+  name: 部署文档站
+  lock:
+    key: adv-framework-docs
+    wait: true
+    cancel-in-wait: true
+  stages:
+    - name: 构建文档站
+      image: node:24-bookworm
+      script: |
+        set -euo pipefail
+        command -v git >/dev/null 2>&1 || {
+          apt-get update
+          apt-get install -y --no-install-recommends git
+        }
+        cd docs-site
+        npm ci --no-audit --no-fund --registry=https://registry.npmmirror.com
+        npm run docs:build
+        test -f .vitepress/dist/index.html
+        echo "文档站产物：$(find .vitepress/dist -type f | wc -l) 个文件"
+
+    # 必须是插件任务（image + settings、不写 script）：只有插件任务能读取声明了
+    # allow_images 的密钥文件；改回 image + script 会让这一步在准备阶段直接失败。
+    - name: 直传 EdgeOne Makers
+      image: tencentcom/deploy-eopages:latest
+      imports: *key-deploy
+      settings:
+        project_name: adv-framework-docs
+        api_token: $EDGEONE_PAGES_API_TOKEN
+        directory: docs-site/.vitepress/dist
+
+# 一次性初始化：创建 Makers 项目并绑定 framework.madoka-realms.top。
+# 幂等；已存在项目或已绑定域名时只回读状态。不修改 DNS。
+.setup-edgeone: &setup-edgeone
+  name: 初始化 EdgeOne 项目与域名
+  stages:
+    - name: 创建项目并绑定域名
+      image: node:22-alpine
+      imports: *key-domain
+      script: |
+        node tools/ci/edgeone-domain.mjs
+
+main:
+  push:
+    - <<: *deploy-docs
+      ifModify:
+        - docs-site/**
+        - .cnb.yml
+        - .cnb/web_trigger.yml
+
+$:
+  web_trigger_deploy_docs:
+    - *deploy-docs
+
+  web_trigger_setup_edgeone:
+    - *setup-edgeone
+
+  # 供 cnb build start-build --event api_trigger_setup_edgeone 调用。
+  api_trigger_setup_edgeone:
+    - <<: *setup-edgeone

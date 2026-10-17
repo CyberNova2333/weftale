@@ -1,0 +1,18 @@
+# 分支页自定义按钮。对应的流水线在 .cnb.yml 的 `$:` 下。
+branch:
+  - buttons:
+      - name: 部署文档站
+        description: 构建 docs-site/ 并直传 EdgeOne Makers（推 main 且 docs-site/ 有改动时会自动跑）
+        event: web_trigger_deploy_docs
+        groupName: 文档站
+        permissions:
+          roles:
+            - master
+
+      - name: 初始化 EdgeOne 项目
+        description: 创建 adv-framework-docs 项目并绑定 framework.madoka-realms.top；幂等，不改 DNS
+        event: web_trigger_setup_edgeone
+        groupName: 文档站
+        permissions:
+          roles:
+            - master
