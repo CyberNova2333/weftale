@@ -84,3 +84,16 @@ describe('翻译产物清单与摘要', () => {
     }
   })
 })
+
+describe('翻译产物的单元包上限（漏洞审计报告 P2-05）', () => {
+  it('单个文件、文件数、单包总量超出 TBD 15 的单元包预算即拒绝', async () => {
+    const MiB = 1024 * 1024
+    const big = new Map([['huge.bin', 300 * MiB], ['part.bin', 200 * MiB]])
+    const prepareBig = (files: unknown[]) => prepareCodecOutput({ packs: [{ manifest, files }] }, big, read, 8 * 1024 * MiB, active)
+    await expect(prepareBig([{ path: 'assets/demo/huge.bin', copyFrom: 'huge.bin' }])).rejects.toThrow('单个文件超出单元包上限')
+    const many = Array.from({ length: 6 }, (_, i) => ({ path: `assets/demo/p${i}.bin`, copyFrom: 'part.bin' }))
+    await expect(prepareBig(many)).rejects.toThrow('总量超出单元包上限')
+    const crowd = Array.from({ length: 100_000 }, (_, i) => ({ path: `assets/demo/f${i}.bin`, bytes: new Uint8Array(0) }))
+    await expect(prepare([{ manifest, files: crowd }], 4096)).rejects.toThrow('文件数超出单元包上限')
+  })
+})

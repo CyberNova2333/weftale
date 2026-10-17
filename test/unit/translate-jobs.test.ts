@@ -98,4 +98,42 @@ describe('翻译作业', () => {
     await runJob(d, { input: { source }, rule: 'demo:basic' }).catch(() => undefined)
     await expect(third.retryEmit!()).rejects.toThrow('已释放')
   })
+
+  it('写出途中取消即停，不再写下一个包；重试同时只能有一个（漏洞审计报告 P2-05／P2-26）', async () => {
+    const failed: FailedPayload[] = []
+    const pack = (id: string) => ({ manifest: { id, kind: 'resourcepack' }, files: [{ path: `assets/demo/x/${id}.bin`, bytes: new Uint8Array(3) }] })
+    const run: CodecProxy['run'] = async () => ({ packs: [pack('a'), pack('b'), pack('c')] })
+    const written: string[] = []
+    const controller = new AbortController()
+    const d = deps(run, failed)
+    d.emitter = () => ({
+      emit: async (files) => {
+        written.push(Object.keys(files)[0]!)
+        controller.abort()
+        return source
+      },
+    })
+    const cancelled = await runJob(d, { input: { source }, rule: 'demo:basic', signal: controller.signal }).catch((e: unknown) => e) as TranslateError
+    expect([cancelled.reason, written]).toEqual(['cancelled', ['assets/demo/x/a.bin']])
+
+    // 写出失败后连点两次重试：第二次被拒，同一个包不会写两遍
+    let fails = true
+    let release!: () => void
+    const slow = new Promise<void>((r) => { release = r })
+    written.length = 0
+    d.emitter = () => ({
+      emit: async (files) => {
+        if (fails) { fails = false; throw new Error('磁盘已满') }
+        await slow
+        written.push(Object.keys(files)[0]!)
+        return source
+      },
+    })
+    const error = await runJob(d, { input: { source }, rule: 'demo:basic' }).catch((e: unknown) => e) as TranslateError
+    const first = error.retryEmit!()
+    await expect(error.retryEmit!()).rejects.toThrow('写出正在进行')
+    release()
+    expect((await first).packs.map((p) => p.id)).toEqual(['a', 'b', 'c'])
+    expect(written).toEqual(['assets/demo/x/a.bin', 'assets/demo/x/b.bin', 'assets/demo/x/c.bin'])
+  })
 })

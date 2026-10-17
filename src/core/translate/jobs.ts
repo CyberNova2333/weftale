@@ -174,8 +174,24 @@ export async function runJob(deps: JobDeps, job: TranslateJob): Promise<JobResul
     const outTotal = output.packs.reduce((n, p) => n + p.files.reduce((m, f) => m + f.bytes.byteLength, 0), 0)
     const done: JobResult['packs'] = []
     const remaining = [...output.packs]
+    // 写出与重试同时只有一个在进行：重复或并发的重试不会同时消费剩余的包（漏洞审计报告 P2-26）
+    let emitting = false
+    const emitOnce = async (): Promise<JobResult> => {
+      if (emitting) throw new TranslateError('invalid', '写出正在进行，请等它结束', undefined, 'emit')
+      emitting = true
+      try {
+        return await emitRemaining()
+      } finally {
+        emitting = false
+      }
+    }
     const emitRemaining = async (): Promise<JobResult> => {
       while (remaining.length > 0) {
+        // 每写一个包之前都查一次取消，取消后不再写下一个（P2-05）
+        if (job.signal?.aborted) {
+          deps.held.current = undefined
+          return fail('cancelled', '翻译已取消')
+        }
         const pack = remaining[0]!
         const packFiles: Record<string, Uint8Array> = {}
         for (const f of pack.files) packFiles[f.path] = f.bytes
@@ -190,7 +206,7 @@ export async function runJob(deps: JobDeps, job: TranslateJob): Promise<JobResul
           const live = () => deps.held.current === token
           const retryEmit = async (): Promise<JobResult> => {
             if (!live()) throw new TranslateError('invalid', '暂留的翻译结果已释放，请重新发起作业', undefined, 'emit')
-            return emitRemaining()
+            return emitOnce()
           }
           const discard = () => { if (live()) deps.held.current = undefined }
           throw new TranslateError('unavailable', text, report('unavailable', text), 'emit', retryEmit, discard)
@@ -204,7 +220,7 @@ export async function runJob(deps: JobDeps, job: TranslateJob): Promise<JobResul
       return { job: id, packs: [...done] }
     }
     if (job.signal?.aborted) return fail('cancelled', '翻译已取消')
-    return await emitRemaining()
+    return await emitOnce()
   } catch (error) {
     if (error instanceof TranslateError) {
       if (error.payload) throw error

@@ -4,6 +4,7 @@ import { parseDataFile } from './data-entries'
 import { canonicalize, type JsonValue } from '../../shared/jcs'
 import { sha256, type TaggedHash } from '../../shared/hash'
 import { isSafeRelativePath, isSecureUiPath } from '../../shared/paths'
+import { DEFAULT_BUDGET } from './guard/judge'
 
 type DraftFile = { path: string; bytes: Uint8Array<ArrayBuffer> } | { path: string; copyFrom: string }
 interface DraftPack { manifest: Record<string, JsonValue>; files: DraftFile[] }
@@ -24,6 +25,14 @@ function validateDraft(value: unknown, directory: ReadonlyMap<string, number>, c
     if (!record(candidate) || !record(candidate.manifest) || !Array.isArray(candidate.files)) invalid('翻译产物缺少清单或文件数组')
     const manifest = JSON.parse(canonicalize(candidate.manifest)) as Record<string, JsonValue>
     if (manifest.kind !== 'datapack' && manifest.kind !== 'resourcepack') invalid('翻译产物只能是数据包或资源包')
+    // 产物还要作为单元装载：每个包按单元包预算（TBD 15）设限，超出的不再整理（漏洞审计报告 P2-05）
+    if (candidate.files.length + 1 > DEFAULT_BUDGET.fileCount) invalid('翻译产物的文件数超出单元包上限')
+    let packBytes = 0
+    const within = (size: number) => {
+      if (size > DEFAULT_BUDGET.fileBytes) invalid('翻译产物的单个文件超出单元包上限')
+      packBytes += size
+      if (packBytes > DEFAULT_BUDGET.archiveBytes) invalid('翻译产物的总量超出单元包上限')
+    }
     const files: DraftFile[] = []
     const paths = new Set<string>()
     for (const file of candidate.files as unknown[]) {
@@ -34,10 +43,12 @@ function validateDraft(value: unknown, directory: ReadonlyMap<string, number>, c
       if (('bytes' in file) === ('copyFrom' in file)) invalid('翻译产物须在字节与复制来源之间二选一')
       if ('bytes' in file) {
         if (!(file.bytes instanceof Uint8Array) || !(file.bytes.buffer instanceof ArrayBuffer)) invalid('翻译产物不是字节数组')
+        within(file.bytes.byteLength)
         count(file.bytes.byteLength)
         files.push({ path, bytes: file.bytes.slice() })
       } else {
         if (typeof file.copyFrom !== 'string' || !directory.has(file.copyFrom)) invalid('翻译产物复制来源未获准')
+        within(directory.get(file.copyFrom)!)
         count(directory.get(file.copyFrom)!)
         files.push({ path, copyFrom: file.copyFrom })
       }
