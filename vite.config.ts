@@ -21,6 +21,11 @@ const WEB_CSP = [
   "font-src 'self'",
 ].join('; ')
 
+const BROWSERS = ['webkit', 'chromium', 'firefox'] as const
+const requested = process.env.MR_TEST_BROWSER
+if (requested !== undefined && !(BROWSERS as readonly string[]).includes(requested)) throw new Error(`MR_TEST_BROWSER 只能取 ${BROWSERS.join('／')}：${requested}`)
+const testBrowser = requested as (typeof BROWSERS)[number] | undefined
+
 export default defineConfig(({ mode }) => {
   const isTest = mode === 'test'
   // buildChannel 由构建命令的 mode 决定、经 define 编译期注入（TBD 1）；release 以外一律是 debug
@@ -38,6 +43,7 @@ export default defineConfig(({ mode }) => {
     server: { port: 5173, strictPort: true, headers: isTest ? {} : { 'Content-Security-Policy': WEB_CSP } },
     preview: { port: 5173, strictPort: true, headers: { 'Content-Security-Policy': WEB_CSP } },
     // 契约测试「两端各跑一遍」（§22.3 R6）：node 项目跑单元测试与契约测试；web 项目在系统 Edge 里再跑一遍契约测试。
+    // MR_TEST_BROWSER=webkit／chromium／firefox 时改用 Playwright 自带的该浏览器（WSL 等没有系统 Edge 的环境），不设即系统 Edge。
     test: {
       projects: [
         {
@@ -57,8 +63,8 @@ export default defineConfig(({ mode }) => {
             browser: {
               enabled: true,
               headless: true,
-              provider: playwright({ launchOptions: { channel: 'msedge' } }),
-              instances: [{ browser: 'chromium' }],
+              provider: playwright(testBrowser ? {} : { launchOptions: { channel: 'msedge' } }),
+              instances: [{ browser: testBrowser ?? 'chromium' }],
             },
           },
         },
