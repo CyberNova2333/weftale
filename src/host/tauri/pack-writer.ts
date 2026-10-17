@@ -4,7 +4,8 @@ import type { PackWriter } from '../../shared/host-types'
 import { fromBase64 } from '../../shared/bytes'
 import { managedPackWriter } from '../shared/pack-writer'
 import { invoke } from './ipc'
-import { listHostFiles, type HostPackRef } from './pack-source'
+import { listHostFiles } from './pack-files'
+import type { HostPackRef } from './pack-source'
 
 function encode(bytes: Uint8Array): string {
   const parts: string[] = []
