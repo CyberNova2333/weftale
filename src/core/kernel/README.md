@@ -82,7 +82,7 @@ boot 经 `KernelConfig.onControl` 接收 `KernelControl`，该对象不注册为
 
 三种形态都返回 `PackReader`，提供 `form`、`files()`、`read(path)` 以及可选的 `sourceInfo()`。目录文件的所有者与修改时间逐文件记录；外部归档的来源信息单独传递，不冒充内部条目信息。修改时间使用 UTC 毫秒；宿主无法查得的信息缺省，不猜测写入方。
 
-包的清单类型和机械校验见 [manifest.ts](manifest.ts)，核验实现见 [inspect.ts](inspect.ts)。归档 hash 取全部文件（含清单和签名文件）的相对路径与 SHA-256 表，经 JCS 后再计算 SHA-256；文件时间和重打包方式不参与该 hash。
+包的清单类型和机械校验见 [manifest.ts](manifest.ts)，核验实现见 [inspect.ts](inspect.ts)。代码单元只许单文件入口（设计文稿附录 D Q76）：`code/` 下只能有清单 `entry` 指向的一个打包后的 ESM 文件，多出文件或入口不在文件表内即 `LOADER_MANIFEST_INVALID`；两端宿主都只暂存入口，包内模块之间的相对 import 不提供。归档 hash 取全部文件（含清单和签名文件）的相对路径与 SHA-256 表，经 JCS 后再计算 SHA-256；文件时间和重打包方式不参与该 hash。
 
 清单解析与归档 hash 使用同一次读取的清单字节，签名文件也只读取一次。文件表和预算事实使用实际读取长度。通过核验的读取器在每次交付字节前复制并与私有哈希快照比对；核验后内容变化时，签名单元以 `GUARD_SIGNATURE_INVALID` 拒绝，未签名单元以 `LOADER_MANIFEST_INVALID` 拒绝。后续执行拿到的字节不再与来源缓冲区共用可变存储。
 

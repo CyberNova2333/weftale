@@ -129,6 +129,9 @@ export function parseManifest(value: unknown): ManifestResult {
   if (isData && typeof v.ir !== 'string') return bad('数据包／资源包须声明 ir')
   if (!isData) {
     if (typeof v.entry !== 'string' || !isSafeRelativePath(v.entry) || !v.entry.startsWith('code/')) return bad('代码单元须声明 code/ 下的 entry')
+    // 只许单文件入口（附录 D Q76）：两端宿主都只暂存入口，包内模块之间的相对 import 不提供，单元须自行打包
+    const codeFiles = Object.keys(files).filter((p) => p.startsWith('code/'))
+    if (codeFiles.length !== 1 || codeFiles[0] !== v.entry) return bad('code/ 下只许有清单 entry 指向的单个文件（打包后的 ESM）')
     if (!isObject(v.budget)) return bad('代码单元须声明 budget')
   }
 

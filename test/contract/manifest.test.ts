@@ -33,6 +33,14 @@ describe('清单解析', () => {
       expect(r.ok ? 'ok' : r.code).toBe('LOADER_MANIFEST_INVALID')
     }
   })
+  it('代码单元只许单文件入口（附录 D Q76）：code/ 下多出文件、或入口不在文件表里都拒绝', () => {
+    const unit = { ...base, kind: 'plugin', entry: 'code/index.js', budget: {} }
+    expect(parseManifest({ ...unit, files: { 'code/index.js': H, 'data/x.json': H } }).ok).toBe(true)
+    for (const files of [{ 'code/index.js': H, 'code/helper.js': H }, { 'code/other.js': H }, {}]) {
+      const r = parseManifest({ ...unit, files })
+      expect(r.ok ? 'ok' : r.code).toBe('LOADER_MANIFEST_INVALID')
+    }
+  })
   it('分发包', () => {
     const r = parseManifest({ ...base, kind: 'bundle', units: ['units/a', 'units/b'] })
     expect(r.ok && r.manifest.kind).toBe('bundle')
