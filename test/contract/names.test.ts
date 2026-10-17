@@ -51,18 +51,18 @@ describe('字符集（NM1）', () => {
 
 describe('混合脚本（UTS #39 增强脚本集）', () => {
   it('日文、韩文、中文的增强集算单一脚本', () => {
-    expect(code('角色まどか')).toBe('ok')
-    expect(code('マギアレコード')).toBe('ok')
+    expect(code('物語のつづき')).toBe('ok')
+    expect(code('テストサークル')).toBe('ok')
     expect(code('한국어팀')).toBe('ok')
     expect(code('漢字한글')).toBe('ok')
     expect(code('ㄅㄆ注音')).toBe('ok')
-    expect([...(resolvedScriptSet('角色まどか') ?? [])]).toContain('Jpan')
+    expect([...(resolvedScriptSet('物語のつづき') ?? [])]).toContain('Jpan')
   })
   it('跨脚本混用即拒绝', () => {
     expect(code('Pаypal')).toBe('GUARD_NAME_CONFUSABLE') // 拉丁 + 西里尔 а
     expect(code('魔法Team')).toBe('GUARD_NAME_CONFUSABLE') // 汉字 + 拉丁
     expect(code('Ρуссκий')).toBe('GUARD_NAME_CONFUSABLE') // 希腊 + 西里尔
-    expect(code('まどか한글')).toBe('GUARD_NAME_CONFUSABLE') // 平假名 + 谚文
+    expect(code('つづき한글')).toBe('GUARD_NAME_CONFUSABLE') // 平假名 + 谚文
   })
 })
 
