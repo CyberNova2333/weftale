@@ -112,7 +112,7 @@ export class ChapterFonts {
     try {
       const chars = await chapterChars(chapter.entry, (id) => this.deps.graph(id), (t) => this.deps.resolve(t))
       if (chars === '') {
-        await this.#swap(undefined)
+        if (this.#key === key) await this.#swap(undefined)
         return undefined
       }
       const next = await this.deps.acquire(entry.asset, chars)
@@ -124,7 +124,8 @@ export class ChapterFonts {
       return next.face.family
     } catch (error) {
       this.deps.warn(`台词子集字体取用失败，改用原有字体：${entry.asset}（${String((error as Error)?.message ?? error)}）`)
-      if (this.#key === key) await this.#swap(undefined)
+      // 换字体失败时保留上一章的字体：#swap 先装新的再撤旧的，装新的抛错时在这里清空，会白白撤掉契约承诺的可用回退
+      if (this.#key === key && !this.#current) await this.#swap(undefined)
       return undefined
     }
   }
@@ -132,11 +133,20 @@ export class ChapterFonts {
   /** 换章或换语言：装入新的、撤下上一章的。 */
   async #swap(next: { face: Face; release(): void } | undefined): Promise<void> {
     const prev = this.#current
+    if (next) {
+      try {
+        this.deps.install(next.face)
+      } catch (error) {
+        try { next.release() } catch (releaseError) {
+          this.deps.warn(`安装字体失败后释放新字体也失败：${String((releaseError as Error)?.message ?? releaseError)}`)
+        }
+        throw error
+      }
+    }
     this.#current = next
-    if (next) this.deps.install(next.face)
     if (prev) {
-      this.deps.uninstall(prev.face)
-      prev.release()
+      try { this.deps.uninstall(prev.face) } catch (error) { this.deps.warn(`卸载旧字体失败：${String((error as Error)?.message ?? error)}`) }
+      try { prev.release() } catch (error) { this.deps.warn(`释放旧字体失败：${String((error as Error)?.message ?? error)}`) }
     }
   }
 }

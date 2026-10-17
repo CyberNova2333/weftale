@@ -87,4 +87,89 @@ describe('子集字体的更替（Q67 D1／D3／D4）', () => {
     expect(bad.log).toHaveLength(1)
     expect(bad.log[0]).toMatch(/^warn /)
   })
+
+  it('宿主安装新字体抛错时释放新句柄并保留旧字体', async () => {
+    const t = setup()
+    expect(await t.fontsMgr.family()).toBe('f1')
+    const deps: ChapterFontDeps = {
+      chapter: () => ({ id: 'demo:c1', entry: 'demo:a' }),
+      graph: (id) => graphs[id],
+      fonts: () => [{ asset: 'assets/demo/font/any.otf' }],
+      language: () => 'en',
+      resolve,
+      acquire: async () => ({ face: { family: 'f2' }, release: () => void t.log.push('release f2') }),
+      install: (face) => { throw new Error(`install ${face.family}`) },
+      uninstall: (face) => void t.log.push(`uninstall ${face.family}`),
+      warn: (m) => void t.log.push(`warn ${m}`),
+    }
+    // 另起一个管理器来触发安装失败，不改动第一个管理器的依赖对象
+    const manager = new ChapterFonts(deps)
+    expect(await manager.family()).toBeUndefined()
+    expect(t.log).toContain('release f2')
+  })
+
+  it('替换字体安装失败时仍保留上一章的字体作为回退', async () => {
+    let language = 'zh-Hans'
+    let failInstall = false
+    let n = 0
+    const log: string[] = []
+    const deps: ChapterFontDeps = {
+      chapter: () => ({ id: 'demo:c1', entry: 'demo:a' }),
+      graph: (id) => graphs[id],
+      fonts: () => [{ asset: 'assets/demo/font/zh.otf', languages: ['zh'] }, { asset: 'assets/demo/font/any.otf' }],
+      language: () => language,
+      resolve,
+      acquire: async (asset) => {
+        const family = `f${++n}`
+        return { face: { family }, release: () => void log.push(`release ${family}`) }
+      },
+      install: (face) => { if (failInstall) throw new Error(`install ${face.family}`); log.push(`install ${face.family}`) },
+      uninstall: (face) => void log.push(`uninstall ${face.family}`),
+      warn: (m) => void log.push(`warn ${m}`),
+    }
+    const manager = new ChapterFonts(deps)
+    expect(await manager.family()).toBe('f1')
+    language = 'en'
+    failInstall = true
+    expect(await manager.family()).toBeUndefined()
+    expect(log).not.toContain('uninstall f1')
+    expect(log).not.toContain('release f1')
+  })
+
+  it('旧章节的空字符异步结果不应卸载后来安装的字体', async () => {
+    let chapter: { id: string; entry: string } | undefined = { id: 'empty', entry: 'empty' }
+    let releaseEmpty!: () => void
+    const emptyDone = new Promise<void>((resolve) => { releaseEmpty = resolve })
+    const empty: ScriptGraph = {
+      ir: '1.0', id: 'empty', entry: 'n',
+      nodes: { n: { body: [{ op: 'core:say', args: { text: '等待' } }] } }, edges: [],
+    }
+    const log: string[] = []
+    let n = 0
+    const deps: ChapterFontDeps = {
+      chapter: () => chapter,
+      graph: (id) => id === 'empty' ? empty : graphs[id],
+      fonts: () => [{ asset: 'assets/demo/font/any.otf' }],
+      language: () => 'en',
+      resolve: async (t) => {
+        if (t === '等待') { await emptyDone; return [{ text: '' }] }
+        return resolve(t)
+      },
+      acquire: async () => {
+        const family = `f${++n}`
+        return { face: { family }, release: () => void log.push(`release ${family}`) }
+      },
+      install: (face) => void log.push(`install ${face.family}`),
+      uninstall: (face) => void log.push(`uninstall ${face.family}`),
+      warn: (m) => void log.push(`warn ${m}`),
+    }
+    const manager = new ChapterFonts(deps)
+    const old = manager.family()
+    chapter = { id: 'new', entry: 'demo:a' }
+    expect(await manager.family()).toBe('f1')
+    releaseEmpty()
+    expect(await old).toBeUndefined()
+    expect(await manager.family()).toBe('f1')
+    expect(log).toEqual(['install f1'])
+  })
 })
