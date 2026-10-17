@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { StageDirector, type DirectorDeps } from '../../src/core/stage/director'
 import { BUILTIN_TRANSITIONS } from '../../src/core/stage/transitions'
-import type { CameraState, CompositionItem, StageBackgroundRenderer, StageCastRenderer, StageCompositor, StageHandle, StageScene } from '../../src/core/stage/types'
+import type { CameraState, CompositionItem, StageBackgroundRenderer, StageCastRenderer, StageCompositor, StageHandle, StageScene, StageTransitionRenderer } from '../../src/core/stage/types'
 
 interface FakeHandle extends StageHandle { layer: string; view: { asset: string; position?: unknown; texture?: unknown; params?: object }; alive: boolean }
 
@@ -46,7 +46,7 @@ function backend(name: string) {
 const BG = (n: string) => `assets/demo/image/bg-${n}.png`
 const CH = (n: string) => `assets/demo/image/ch-${n}.png`
 
-function setup(options: { composition?: (items: readonly CompositionItem[], impl: (i: readonly CompositionItem[]) => readonly CompositionItem[]) => readonly CompositionItem[] } = {}) {
+function setup(options: { composition?: (items: readonly CompositionItem[], impl: (i: readonly CompositionItem[]) => readonly CompositionItem[]) => readonly CompositionItem[]; transition?: StageTransitionRenderer } = {}) {
   const a = backend('canvas')
   let current = a
   const acquired: string[] = []
@@ -61,7 +61,7 @@ function setup(options: { composition?: (items: readonly CompositionItem[], impl
     compositor: () => current.compositor,
     bgRenderers: () => [current.bg],
     castRenderers: () => [current.cast],
-    transition: (name) => (BUILTIN_TRANSITIONS as unknown as Record<string, never>)[name],
+    transition: (name) => options.transition && name === 'demo:wait' ? options.transition : (BUILTIN_TRANSITIONS as unknown as Record<string, never>)[name],
     acquire: async (vpath) => {
       acquired.push(vpath)
       await gates.get(vpath)
@@ -148,6 +148,42 @@ describe('立绘（Q61／Q63）', () => {
     expect(t.changes).toEqual(['show:a', 'move:a', 'hide:a'])
     expect(t.released).toEqual([`${CH('a')}#1`])
   })
+
+  it('隐藏重排挂载失败时恢复逻辑状态，不丢失旧句柄与纹理', async () => {
+    const t = setup()
+    await t.director.applyCast({ id: 'a', action: 'show', asset: CH('a') })
+    await t.director.applyCast({ id: 'b', action: 'show', asset: CH('b') })
+    const mount = t.a.cast.mount
+    let fail = true
+    t.a.cast.mount = ((layer: unknown, view: never) => {
+      if (fail) { fail = false; throw new Error('mount failed') }
+      return mount(layer, view)
+    }) as typeof t.a.cast.mount
+    await expect(t.director.applyCast({ id: 'a', action: 'hide' })).rejects.toThrow('mount failed')
+    expect(t.director.snapshot().cast.map((a) => a.id)).toEqual(['a', 'b'])
+    expect(t.scene().shown().map((h) => h.view.asset)).toEqual([CH('a'), CH('b')])
+    expect(t.released).toEqual([])
+  })
+
+  it('同模型 update 失败时回滚参数、站位与层', async () => {
+    const t = setup()
+    await t.director.applyCast({ id: 'a', action: 'show', asset: CH('a'), position: 'left', params: { face: 'old' } })
+    const update = t.a.cast.update
+    let fail = true
+    t.a.cast.update = ((handle: StageHandle, view: never) => {
+      if (fail) { fail = false; throw new Error('update failed') }
+      return update(handle, view)
+    }) as typeof t.a.cast.update
+    await expect(t.director.applyCast({ id: 'a', action: 'change', params: { face: 'new' }, position: 'right', layer: 3 })).rejects.toThrow('update failed')
+    expect(t.director.snapshot().cast).toEqual([{ id: 'a', asset: CH('a'), position: 'left', layer: 0, params: { face: 'old' } }])
+  })
+
+  it('新立绘参数不可结构化复制时释放已取纹理', async () => {
+    const t = setup()
+    await expect(t.director.applyCast({ id: 'a', action: 'show', asset: CH('a'), params: { callback: () => {} } })).rejects.toThrow()
+    expect(t.released).toEqual([`${CH('a')}#1`])
+    expect(t.director.snapshot().cast).toEqual([])
+  })
 })
 
 describe('镜头、黑场与快照（Q61）', () => {
@@ -199,6 +235,21 @@ describe('切换合成器与资源失效（Q61 E4／E5）', () => {
     expect(t.acquired).toEqual([BG('a'), BG('a')])
     expect((t.scene().shown()[0]!.view.texture as { id: number }).id).toBe(2)
     expect(t.released).toEqual([`${BG('a')}#1`])
+  })
+
+  it('失效重画失败时保留旧纹理，避免 Pixi 等后端引用已释放资源', async () => {
+    const t = setup()
+    await t.director.setBg(BG('a'))
+    const update = t.a.bg.update
+    let fail = true
+    t.a.bg.update = ((handle: StageHandle, value: never) => {
+      if (fail) { fail = false; throw new Error('redraw failed') }
+      return update(handle, value)
+    }) as typeof t.a.bg.update
+    t.director.invalidate([BG('a')])
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect((t.scene().shown()[0]!.view.texture as { id: number }).id).toBe(1)
+    expect(t.released).toEqual([`${BG('a')}#2`])
   })
 })
 
@@ -307,5 +358,48 @@ describe('异步竞态（漏洞审计报告 P1-06／P2-12／P2-24）', () => {
     const [bg] = t.scene().shown()
     expect((bg!.view.texture as { id: number }).id).toBe(2)
     expect(t.released).toEqual([`${BG('a')}#1`, `${BG('a')}#3`])
+  })
+
+  it('合成器切换期间失效资源：场景尚未有句柄时也提交新纹理', async () => {
+    const t = setup()
+    await t.director.setBg(BG('a'))
+    const b = backend('pixi')
+    const openScene = gated(b)
+    t.switchTo(b)
+    const switched = t.director.applyCamera({ action: 'reset' })
+    let openAsset!: () => void
+    t.gates.set(BG('a'), new Promise<void>((resolve) => { openAsset = resolve }))
+    t.director.invalidate([BG('a')])
+    openScene()
+    await switched
+    openAsset()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect((t.scene().shown()[0]!.view.texture as { id: number }).id).toBe(2)
+  })
+
+  it('过渡被下一条背景／立绘指令中止时，旧句柄仍会回收', async () => {
+    let calls = 0
+    const transition: StageTransitionRenderer = {
+      backend: 'canvas',
+      run: async (_scene, input) => {
+        if (++calls % 2 === 1) {
+          await new Promise<void>((_resolve, reject) => input.signal.addEventListener('abort', () => reject(new DOMException('中止', 'AbortError')), { once: true }))
+        }
+      },
+    }
+    const t = setup({ transition })
+    await t.director.setBg(BG('a'))
+    const bgOld = t.director.setBg(BG('b'), { transition: 'demo:wait' })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await t.director.setBg(BG('c'), { transition: 'demo:wait' })
+    await expect(bgOld).rejects.toMatchObject({ name: 'AbortError' })
+    expect(t.released).toEqual([`${BG('a')}#1`, `${BG('b')}#2`])
+
+    await t.director.applyCast({ id: 'x', action: 'show', asset: CH('a') })
+    const castOld = t.director.applyCast({ id: 'x', action: 'change', asset: CH('b'), transition: 'demo:wait' })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await t.director.applyCast({ id: 'x', action: 'change', asset: CH('c'), transition: 'demo:wait' })
+    await expect(castOld).rejects.toMatchObject({ name: 'AbortError' })
+    expect(t.released).toEqual([`${BG('a')}#1`, `${BG('b')}#2`, `${CH('a')}#4`, `${CH('b')}#5`])
   })
 })

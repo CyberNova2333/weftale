@@ -58,7 +58,7 @@ const BUILTIN_CAST = { 'canvas-image': canvasCastRenderer, 'pixi-image': pixiCas
 
 function ordered<T>(slot: ImplSlot<T>, builtins: Record<string, T>): T[] {
   const names = slot.names()
-  return [...names.filter((n) => !(n in builtins)), ...names.filter((n) => n in builtins)].map((n) => slot.get(n)!).filter(Boolean)
+  return [...names.filter((n) => !Object.hasOwn(builtins, n)), ...names.filter((n) => Object.hasOwn(builtins, n))].map((n) => slot.get(n)!).filter(Boolean)
 }
 
 export const name = 'stage'

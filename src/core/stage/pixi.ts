@@ -161,20 +161,26 @@ export const pixiCompositor: StageCompositor = {
     const host = element(root)
     const pixi = await load()
     const app = new pixi.Application()
-    await app.init({ width: STAGE_WIDTH, height: STAGE_HEIGHT, backgroundAlpha: 0, antialias: true, preference: 'webgl' })
-    host.replaceChildren()
-    Object.assign(host.style, { position: 'relative', overflow: 'hidden', background: '#000' })
-    // 画布是替换元素：object-fit: contain 即等比缩放、居中留黑边（Q55 E1）
-    Object.assign(app.canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', objectFit: 'contain' })
-    host.append(app.canvas)
-    app.stage.sortableChildren = true
-    const view = new pixi.Container()
-    view.sortableChildren = true
-    view.zIndex = 0
-    const black = new pixi.Graphics().rect(0, 0, STAGE_WIDTH, STAGE_HEIGHT).fill(0x000000)
-    black.alpha = 0
-    black.zIndex = 1
-    app.stage.addChild(view, black)
-    return new PixiScene(pixi, app, host, view, black)
+    try {
+      await app.init({ width: STAGE_WIDTH, height: STAGE_HEIGHT, backgroundAlpha: 0, antialias: true, preference: 'webgl' })
+      host.replaceChildren()
+      Object.assign(host.style, { position: 'relative', overflow: 'hidden', background: '#000' })
+      // 画布是替换元素：object-fit: contain 即等比缩放、居中留黑边（Q55 E1）
+      Object.assign(app.canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', objectFit: 'contain' })
+      host.append(app.canvas)
+      app.stage.sortableChildren = true
+      const view = new pixi.Container()
+      view.sortableChildren = true
+      view.zIndex = 0
+      const black = new pixi.Graphics().rect(0, 0, STAGE_WIDTH, STAGE_HEIGHT).fill(0x000000)
+      black.alpha = 0
+      black.zIndex = 1
+      app.stage.addChild(view, black)
+      return new PixiScene(pixi, app, host, view, black)
+    } catch (error) {
+      // init 失败前 Pixi 可能已建好渲染器（如 WebGL 不可用）：销毁它，免得 Stage 重试时泄漏 GPU 上下文与游离的画布
+      try { app.destroy({ removeView: true }, { children: true }) } catch { /* best effort */ }
+      throw error
+    }
   },
 }

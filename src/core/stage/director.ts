@@ -116,19 +116,34 @@ export class StageDirector {
       const renderer = this.#pick(this.deps.bgRenderers(), compositor.backend, kind)
       if (!renderer) throw new StageError('unsupported', `没有 ${compositor.backend} 后端、${kind} 类别的背景渲染器：${asset}`)
       const texture = await this.deps.acquire(asset)
-      if (token !== this.#bgToken || this.#mounted?.scene !== scene) return texture.release()
+      if (token !== this.#bgToken || this.#mounted?.scene !== scene) {
+        this.#safeRelease(texture.release, `过期背景纹理：${asset}`)
+        return
+      }
       next = { asset, kind, texture: texture.value, release: () => texture.release(), bgRenderer: renderer, handle: undefined, order: 0 }
     }
     const prev = this.#bg
     this.#bg = next
-    this.#arrange(scene)
-    if (next) {
-      next.handle = next.bgRenderer!.mount(scene.layer('bg', next.order), { asset: next.asset, texture: next.texture })
-      if (transition) next.handle.opacity = 0
+    try {
+      this.#arrange(scene)
+      if (next) {
+        next.handle = next.bgRenderer!.mount(scene.layer('bg', next.order), { asset: next.asset, texture: next.texture })
+        if (transition) next.handle.opacity = 0
+      }
+    } catch (error) {
+      this.#bg = prev
+      if (next) this.#retire(next)
+      try { this.#arrange(scene); this.#mountMissing(scene) } catch (restoreError) { this.deps.warn(`背景挂载失败后恢复舞台也失败：${String((restoreError as Error)?.message ?? restoreError)}`) }
+      throw error
     }
-    if (transition && (prev?.handle || next?.handle)) await this.#run(transition, opts.transition!, 'bg', 'bg', scene, prev?.handle, next?.handle, opts.ms ?? DEFAULT_TRANSITION_MS)
-    if (next?.handle && this.#bg === next) next.handle.opacity = 1
-    if (prev) this.#retire(prev)
+    try {
+      if (transition && (prev?.handle || next?.handle)) await this.#run(transition, opts.transition!, 'bg', 'bg', scene, prev?.handle, next?.handle, opts.ms ?? DEFAULT_TRANSITION_MS)
+      if (next?.handle && this.#bg === next) next.handle.opacity = 1
+    } finally {
+      // 过渡被下一条指令中止或渲染器拒绝时，也必须回收已被替换的旧背景。
+      if (next?.handle && this.#bg === next) next.handle.opacity = 1
+      if (prev && this.#bg !== prev) this.#retire(prev)
+    }
   }
 
   // —— stage:cast ——
@@ -165,9 +180,24 @@ export class StageDirector {
 
     if (action === 'hide') {
       this.#cast.delete(id)
-      this.#arrange(scene)
-      if (transition && existing!.handle) await this.#run(transition, cmd.transition!, 'cast', `cast:${id}`, scene, existing!.handle, undefined, ms)
-      this.#retire(existing!)
+      try {
+        this.#arrange(scene)
+      } catch (error) {
+        // 重排其余立绘时第三方渲染器出错：撤回这次逻辑删除，否则旧立绘仍挂着却已不在 #cast 里，纹理就泄漏了
+        this.#cast.set(id, existing!)
+        try {
+          this.#arrange(scene)
+          this.#mountMissing(scene)
+        } catch (restoreError) {
+          this.deps.warn(`隐藏立绘失败后恢复舞台也失败：${String((restoreError as Error)?.message ?? restoreError)}`)
+        }
+        throw error
+      }
+      try {
+        if (transition && existing!.handle) await this.#run(transition, cmd.transition!, 'cast', `cast:${id}`, scene, existing!.handle, undefined, ms)
+      } finally {
+        if (this.#cast.get(id) !== existing) this.#retire(existing!)
+      }
       return this.deps.onCastChange(Object.freeze({ id, action: 'hide' }))
     }
 
@@ -176,8 +206,20 @@ export class StageDirector {
       const from = positionX(actor.position)
       const to = cmd.position ?? actor.position
       if (cmd.layer !== undefined && cmd.layer !== actor.layer) {
+        const previousLayer = actor.layer
         actor.layer = cmd.layer
-        this.#arrange(scene)
+        try {
+          this.#arrange(scene)
+        } catch (error) {
+          actor.layer = previousLayer
+          try {
+            this.#arrange(scene)
+            this.#mountMissing(scene)
+          } catch (restoreError) {
+            this.deps.warn(`移动立绘失败后恢复舞台也失败：${String((restoreError as Error)?.message ?? restoreError)}`)
+          }
+          throw error
+        }
       }
       const target = positionX(to)
       const ctl = this.#track(`cast:${id}`)
@@ -198,13 +240,28 @@ export class StageDirector {
     // Q68：模型不变的 change 只把新参数交给渲染器 update（不重挂、不过渡），站位与层随指令即时生效
     const asset = cmd.asset ?? existing!.asset
     if (existing && asset === existing.asset) {
-      existing.params = copyParams(cmd.params)
-      if (cmd.position !== undefined) existing.position = cmd.position
-      if (cmd.layer !== undefined && cmd.layer !== existing.layer) {
-        existing.layer = cmd.layer
-        this.#arrange(scene)
+      const previous = { params: existing.params, position: existing.position, layer: existing.layer }
+      try {
+        existing.params = copyParams(cmd.params)
+        if (cmd.position !== undefined) existing.position = cmd.position
+        if (cmd.layer !== undefined && cmd.layer !== existing.layer) {
+          existing.layer = cmd.layer
+          this.#arrange(scene)
+        }
+        if (existing.handle) existing.castRenderer!.update(existing.handle, this.#view(existing))
+      } catch (error) {
+        existing.params = previous.params
+        existing.position = previous.position
+        existing.layer = previous.layer
+        try {
+          this.#arrange(scene)
+          this.#mountMissing(scene)
+          if (existing.handle) existing.castRenderer!.update(existing.handle, this.#view(existing))
+        } catch (restoreError) {
+          this.deps.warn(`更新立绘失败后恢复舞台也失败：${String((restoreError as Error)?.message ?? restoreError)}`)
+        }
+        throw error
       }
-      if (existing.handle) existing.castRenderer!.update(existing.handle, this.#view(existing))
       return this.deps.onCastChange(Object.freeze({ id, action }))
     }
 
@@ -214,21 +271,44 @@ export class StageDirector {
     if (!renderer) throw new StageError('unsupported', `没有 ${compositor.backend} 后端、${kind} 类别的立绘渲染器：${asset}`)
     // image 类由 Stage 取纹理（Q61）；其他类别（如 l2d）由渲染器自取
     const texture = kind === 'image' ? await this.deps.acquire(asset) : undefined
-    if (this.#castToken.get(id) !== token || this.#mounted?.scene !== scene) return texture?.release()
+    if (this.#castToken.get(id) !== token || this.#mounted?.scene !== scene) {
+      this.#safeRelease(texture?.release, `过期立绘纹理：${asset}`)
+      return
+    }
+    let params: Readonly<Record<string, unknown>> | undefined
+    try {
+      params = copyParams(cmd.params)
+    } catch (error) {
+      // 纹理先于参数复制取得：调用方给的参数不能结构化克隆（如带环）时，也不能把这份纹理漏掉
+      this.#safeRelease(texture?.release, `立绘参数复制失败后的纹理：${asset}`)
+      throw error
+    }
     const actor: Actor = {
       id, asset, kind, texture: texture?.value, release: texture ? () => texture.release() : undefined, castRenderer: renderer, handle: undefined, order: 0,
       position: cmd.position ?? existing?.position ?? 'center',
       layer: cmd.layer ?? existing?.layer ?? 0,
       seq: existing?.seq ?? ++this.#seq,
-      params: copyParams(cmd.params),
+      params,
     }
     this.#cast.set(id, actor)
-    this.#arrange(scene)
-    actor.handle = renderer.mount(scene.layer('cast', actor.order), this.#view(actor))
-    if (transition) actor.handle.opacity = 0
-    if (transition) await this.#run(transition, cmd.transition!, 'cast', `cast:${id}`, scene, existing?.handle, actor.handle, ms)
-    if (this.#cast.get(id) === actor) actor.handle.opacity = 1
-    if (existing) this.#retire(existing)
+    try {
+      this.#arrange(scene)
+      actor.handle = renderer.mount(scene.layer('cast', actor.order), this.#view(actor))
+      if (transition) actor.handle.opacity = 0
+    } catch (error) {
+      if (existing) this.#cast.set(id, existing)
+      else this.#cast.delete(id)
+      this.#retire(actor)
+      try { this.#arrange(scene); this.#mountMissing(scene) } catch (restoreError) { this.deps.warn(`立绘挂载失败后恢复舞台也失败：${String((restoreError as Error)?.message ?? restoreError)}`) }
+      throw error
+    }
+    try {
+      if (transition) await this.#run(transition, cmd.transition!, 'cast', `cast:${id}`, scene, existing?.handle, actor.handle, ms)
+      if (this.#cast.get(id) === actor) actor.handle.opacity = 1
+    } finally {
+      if (this.#cast.get(id) === actor) actor.handle.opacity = 1
+      if (existing && this.#cast.get(id) !== existing) this.#retire(existing)
+    }
     this.deps.onCastChange(Object.freeze({ id, action }))
   }
 
@@ -320,13 +400,37 @@ export class StageDirector {
       this.deps.acquire(s.asset).then((texture) => {
         const alive = s === this.#bg || [...this.#cast.values()].includes(s as Actor)
         // 连着两次失效时，先发的那次可能后取回：过期的纹理直接释放，不盖掉更新的
-        if (!alive || !s.handle || s.refetch !== generation) return texture.release()
+        if (!alive || s.refetch !== generation) return this.#safeRelease(texture.release, `资源失效后的过期纹理：${s.asset}`)
         const old = s.release
+        const oldValue = s.texture
+        const freshRelease = () => texture.release()
         s.texture = texture.value
-        s.release = () => texture.release()
-        if (s.bgRenderer) s.bgRenderer.update(s.handle, { asset: s.asset, texture: s.texture })
-        else s.castRenderer!.update(s.handle, this.#view(s as Actor))
-        old?.()
+        s.release = freshRelease
+        let committed = false
+        try {
+          if (s.handle) {
+            if (s.bgRenderer) s.bgRenderer.update(s.handle, { asset: s.asset, texture: s.texture })
+            else s.castRenderer!.update(s.handle, this.#view(s as Actor))
+          }
+          committed = true
+        } catch (updateError) {
+          // 渲染器可能在改动句柄前后任一时刻出错：保住旧资源、恢复逻辑状态并尽力重画，再释放新纹理
+          s.texture = oldValue
+          s.release = old
+          try {
+            if (s.handle) {
+              if (s.bgRenderer) s.bgRenderer.update(s.handle, { asset: s.asset, texture: oldValue })
+              else s.castRenderer!.update(s.handle, this.#view(s as Actor))
+            }
+          } catch (restoreError) {
+            this.deps.warn(`资源失效后恢复旧画面失败：${s.asset}（${String((restoreError as Error)?.message ?? restoreError)}）`)
+          }
+          this.deps.warn(`资源失效后重画失败：${s.asset}（${String((updateError as Error)?.message ?? updateError)}）`)
+          this.#safeRelease(freshRelease, `资源失效后的新纹理：${s.asset}`)
+        }
+        if (committed) {
+          this.#safeRelease(old, `资源失效后的旧纹理：${s.asset}`)
+        }
       }, (error) => this.deps.warn(`资源失效后重新取用失败：${s.asset}（${String((error as Error)?.message ?? error)}）`))
     }
   }
@@ -341,7 +445,7 @@ export class StageDirector {
     this.#cast.clear()
     this.#mounted = undefined
     this.#mounting = undefined
-    mounted?.scene.dispose()
+    if (mounted) this.#disposeScene(mounted.scene, '舞台销毁')
   }
 
   // —— 内部 ——
@@ -385,8 +489,9 @@ export class StageDirector {
 
   async #run(t: StageTransitionRenderer, name: string, kind: 'bg' | 'cast' | 'screen', key: string, scene: StageScene, from: StageHandle | undefined, to: StageHandle | undefined, ms: number): Promise<void> {
     const ctl = this.#track(key)
-    this.deps.onTransition(Object.freeze({ kind, name, state: 'start' }))
     try {
+      // 开始通知本身也放进清理范围：观察者抛错时，这个目标的 AbortController 也不能一直留着
+      this.deps.onTransition(Object.freeze({ kind, name, state: 'start' }))
       await t.run(this.#proxy(scene), Object.freeze({ target: kind, ...(from ? { from } : {}), ...(to ? { to } : {}), ms, signal: ctl.signal }))
     } finally {
       this.#untrack(key, ctl)
@@ -411,14 +516,35 @@ export class StageDirector {
 
   /** 退场：卸下句柄并释放纹理。 */
   #retire(s: Shown): void {
-    if (s.handle) {
-      if (s.bgRenderer) s.bgRenderer.unmount(s.handle)
-      else s.castRenderer!.unmount(s.handle)
-      s.handle = undefined
-    }
+    this.#unmount(s)
     const release = s.release
     s.release = undefined
-    release?.()
+    try { release?.() } catch (error) { this.deps.warn(`释放舞台资源失败：${String((error as Error)?.message ?? error)}`) }
+  }
+
+  #safeRelease(release: (() => void) | undefined, context: string): void {
+    try { release?.() } catch (error) {
+      this.deps.warn(`${context}释放失败：${String((error as Error)?.message ?? error)}`)
+    }
+  }
+
+  /** 卸下句柄时先清除逻辑引用；第三方 renderer 抛错也不能阻断场景清理。 */
+  #unmount(s: Shown): void {
+    const handle = s.handle
+    s.handle = undefined
+    if (!handle) return
+    try {
+      if (s.bgRenderer) s.bgRenderer.unmount(handle)
+      else s.castRenderer!.unmount(handle)
+    } catch (error) {
+      this.deps.warn(`卸载舞台句柄失败：${String((error as Error)?.message ?? error)}`)
+    }
+  }
+
+  #disposeScene(scene: StageScene, context: string): void {
+    try { scene.dispose() } catch (error) {
+      this.deps.warn(`${context}时释放场景失败：${String((error as Error)?.message ?? error)}`)
+    }
   }
 
   /**
@@ -438,7 +564,26 @@ export class StageDirector {
       this.deps.warn(`stage:resolve-composition 出错，按默认次序排列：${String((error as Error)?.message ?? error)}`)
       sorted = byDefault(items)
     }
-    if (!Array.isArray(sorted) || sorted.length !== items.length) sorted = byDefault(items)
+    const keyOf = (item: CompositionItem): string | undefined => {
+      if (item.kind === 'bg') return item.id === undefined ? 'bg' : undefined
+      if (item.kind === 'cast' && typeof item.id === 'string') return `cast:${item.id}`
+      return undefined
+    }
+    const expected = new Set(items.map((item) => keyOf(item)!))
+    const valid = Array.isArray(sorted) && sorted.length === items.length && (() => {
+      const seen = new Set<string>()
+      for (const item of sorted) {
+        if (typeof item !== 'object' || item === null) return false
+        const key = keyOf(item)
+        if (key === undefined || seen.has(key) || !expected.has(key)) return false
+        seen.add(key)
+      }
+      return seen.size === expected.size
+    })()
+    if (!valid) {
+      this.deps.warn('stage:resolve-composition 返回了与在场图不一致的集合，按默认次序排列')
+      sorted = byDefault(items)
+    }
     sorted.forEach((item, index) => {
       const shown = item.kind === 'bg' ? this.#bg : item.id !== undefined ? this.#cast.get(item.id) : undefined
       if (!shown) return
@@ -446,16 +591,39 @@ export class StageDirector {
       if (shown.order === order && shown.handle) return
       shown.order = order
       if (!shown.handle) return
-      const opacity = shown.handle.opacity
-      if (shown.bgRenderer) {
-        shown.bgRenderer.unmount(shown.handle)
-        shown.handle = shown.bgRenderer.mount(scene.layer('bg', order), { asset: shown.asset, texture: shown.texture })
-      } else {
-        shown.castRenderer!.unmount(shown.handle)
-        shown.handle = shown.castRenderer!.mount(scene.layer('cast', order), this.#view(shown as Actor))
+      const oldHandle = shown.handle
+      const opacity = oldHandle.opacity
+      shown.handle = undefined
+      try {
+        if (shown.bgRenderer) {
+          this.#unmount({ ...shown, handle: oldHandle })
+          shown.handle = shown.bgRenderer.mount(scene.layer('bg', order), { asset: shown.asset, texture: shown.texture })
+        } else {
+          this.#unmount({ ...shown, handle: oldHandle })
+          shown.handle = shown.castRenderer!.mount(scene.layer('cast', order), this.#view(shown as Actor))
+        }
+        shown.handle.opacity = opacity
+      } catch (error) {
+        // 不留已卸下句柄的引用；由调用方恢复逻辑状态后重排，或整台重建
+        shown.handle = undefined
+        throw error
       }
-      shown.handle.opacity = opacity
     })
+  }
+
+  /** 挂载失败后 #arrange 可能让原有条目没有句柄：回滚时把它们重新挂上，免得后续指令把挂不上的纹理当成在场的图。 */
+  #mountMissing(scene: StageScene): void {
+    const backend = this.#mounted?.compositor.backend
+    if (!backend) return
+    const shown: Shown[] = [...(this.#bg ? [this.#bg] : []), ...this.#cast.values()]
+    for (const s of shown) {
+      if (s.handle) continue
+      if (s.bgRenderer?.backend === backend) {
+        s.handle = s.bgRenderer.mount(scene.layer('bg', s.order), { asset: s.asset, texture: s.texture })
+      } else if (s.castRenderer?.backend === backend) {
+        s.handle = s.castRenderer.mount(scene.layer('cast', s.order), this.#view(s as Actor))
+      }
+    }
   }
 
   /** 当前合成器的场景；合成器换了即按当前舞台状态整台重建（Q61 E5）。 */
@@ -472,28 +640,29 @@ export class StageDirector {
       const old = this.#mounted
       this.#mounted = undefined
       for (const ctl of this.#busy.values()) ctl.abort()
-      for (const s of [...(this.#bg ? [this.#bg] : []), ...this.#cast.values()]) {
-        if (s.handle) {
-          if (s.bgRenderer) s.bgRenderer.unmount(s.handle)
-          else s.castRenderer!.unmount(s.handle)
-          s.handle = undefined
-        }
-      }
-      old?.scene.dispose()
+      for (const s of [...(this.#bg ? [this.#bg] : []), ...this.#cast.values()]) this.#unmount(s)
+      if (old) this.#disposeScene(old.scene, '切换合成器')
       const scene = await compositor.mount(root, { width: STAGE_WIDTH, height: STAGE_HEIGHT })
       // 挂载期间舞台已卸载：这份场景作废，不挂回去（P1-06）
       if (epoch !== this.#epoch) {
-        scene.dispose()
+        this.#disposeScene(scene, '舞台卸载后的场景清理')
         throw new StageError('unavailable', '舞台已卸载')
       }
       // 挂载期间合成器又换了：这份场景作废，改等当前合成器的挂载，免得旧场景盖掉新场景
       if (this.#mounting?.token !== token) {
-        scene.dispose()
+        this.#disposeScene(scene, '过期合成器场景清理')
         return this.#scene()
       }
       const mounted = { compositor, scene }
+      try {
+        this.#rebuild(mounted)
+      } catch (error) {
+        // 第三方渲染器可能在重建中途出错：销毁场景前先让各条目忘掉属于它的句柄，否则下次重试会把旧句柄当成在场而跳过重挂
+        for (const s of [...(this.#bg ? [this.#bg] : []), ...this.#cast.values()]) this.#unmount(s)
+        this.#disposeScene(scene, '舞台重建失败后')
+        throw error
+      }
       this.#mounted = mounted
-      this.#rebuild(mounted)
       return mounted
     })()
     this.#mounting = { compositor, promise, token }
