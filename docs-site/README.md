@@ -23,13 +23,29 @@ npm run docs:preview    # 本地预览构建产物
 
 ## 部署到 EdgeOne Makers
 
-站点是纯静态产物，与参考站相同的部署方式：
+站点是纯静态产物，已接入 CNB 流水线，部署到 EdgeOne Makers 项目 `adv-framework-docs`。
 
-1. 在 CNB／本地执行 `npm run docs:build`；
-2. 将 `docs-site/.vitepress/dist/` 直传 EdgeOne Makers（项目可命名为 `adv-framework-docs`，项目类型选「直接上传」）；
-3. 在 Makers 控制台绑定自定义域名 `framework.madoka-realms.top`，开启 HTTPS。
+| 项 | 值 |
+| --- | --- |
+| 项目名 | `adv-framework-docs` |
+| Project ID | `makers-5hgcdme5oe03` |
+| 项目类型 | 直接上传（Production 环境） |
+| 预设域名 | `adv-framework-docs-kni7xuzs.edgeone.cool`（global 项目预设域名，不面向公网） |
+| 自定义域名 | `framework.madoka-realms.top` |
+| DNS 目标 | `framework.madoka-realms.top` CNAME `adv-framework-docs-kni7xuzs.edgeone.cool` |
 
-若接入流水线，部署步骤的目录参数应指向 `docs-site/.vitepress/dist`。域名在 Makers 控制台绑定，站点自身不需要 `CNAME` 文件。
+流水线在仓库的 `.cnb.yml`：
+
+- 推 `main` 且 `docs-site/**` 有改动时自动构建并部署；
+- 也可在分支页点「部署文档站」手动触发；
+- 「初始化 EdgeOne 项目」用于首次建项或换域名，幂等，不修改 DNS。
+
+密钥仓库路径（保密仓库 `madoka-realms-keygens`）：
+
+- `tauri-adv-framework/deploy.yml`：插件任务读取，声明 `allow_images`，供 `tencentcom/deploy-eopages` 使用；
+- `tauri-adv-framework/domain.yml`：脚本任务读取，不声明 `allow_images`，供 `tools/ci/edgeone-domain.mjs` 使用。
+
+两份文件里的 Token 是同一把 EdgeOne Pages API Token，必须分别保存。DNS 由仓库主在域名服务商处配置；站点自身不需要 `CNAME` 文件。
 
 ## 内容分层
 
