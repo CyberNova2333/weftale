@@ -198,3 +198,38 @@ describe('音量与 audio:resolve-mix（Q58、Q59）', () => {
     expect(() => t.engine.stop('se', { fadeMs: -1 })).toThrow()
   })
 })
+
+describe('语音音量 voiceLevel（Q68）', () => {
+  class FakeAnalyser extends FakeNode {
+    fftSize = 2048
+    level = 0
+    getFloatTimeDomainData(a: Float32Array) { a.fill(this.level) }
+  }
+  it('没有分析节点的环境与没有语音在播时为 0', async () => {
+    const t = setup()
+    expect(t.engine.voiceLevel()).toBe(0)
+    await t.engine.play('voice', A)
+    expect(t.engine.voiceLevel()).toBe(0)
+  })
+  it('取调节之前的信号：分析节点从源接出、不接输出；语音调成 0 仍有音量；语音结束即回到 0', async () => {
+    const t = setup()
+    const analysers: FakeAnalyser[] = []
+    Object.assign(t.ctx, { createAnalyser: () => { const a = new FakeAnalyser(); analysers.push(a); return a } })
+    await t.engine.play('se', B)
+    expect(analysers).toHaveLength(0)
+    await t.engine.play('voice', A)
+    const source = t.ctx.sources[1]!
+    const analyser = analysers[0]!
+    expect(source.connected).toContain(analyser)
+    expect(analyser.connected).toEqual([])
+    analyser.level = 0.5
+    expect(t.engine.voiceLevel()).toBeCloseTo(0.5)
+    t.engine.setVolume('voice', 0)
+    t.engine.setVolume('master', 0)
+    expect(t.engine.voiceLevel()).toBeCloseTo(0.5)
+    analyser.level = -3
+    expect(t.engine.voiceLevel()).toBe(1)
+    source.onended!()
+    expect(t.engine.voiceLevel()).toBe(0)
+  })
+})

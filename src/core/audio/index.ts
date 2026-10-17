@@ -19,11 +19,13 @@ declare module 'cordis' {
   }
 }
 
-/** audio:channel（Q56）。 */
+/** audio:channel（Q56、Q68）。 */
 export interface ChannelService {
   play(channel: Channel, vpath: string, opts?: PlayOptions): Promise<void>
   stop(channel: Channel, opts?: StopOptions): void
   playVoice(vpath: string): Promise<void>
+  /** 当前语音的实时音量（0–1），取调节之前的信号；没有语音在播时为 0。 */
+  voiceLevel(): number
 }
 
 /** audio:mixer（Q56）。 */
@@ -89,6 +91,7 @@ export function apply(ctx: Context): void {
     play: (c: Channel, vpath: string, opts?: PlayOptions) => engine.play(c, vpath, opts),
     stop: (c: Channel, opts?: StopOptions) => engine.stop(c, opts),
     playVoice: (vpath: string) => engine.play('voice', vpath, {}),
+    voiceLevel: () => engine.voiceLevel(),
   })
   const mixer: MixerService = Object.freeze({
     volumes: () => engine.volumes(),

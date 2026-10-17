@@ -53,10 +53,16 @@ export interface SourceLike extends NodeLike {
   start(when?: number): void
   stop(when?: number): void
 }
+/** 语音音量用的分析节点（Q68）；没有它的环境 voiceLevel() 恒为 0。 */
+export interface AnalyserLike extends NodeLike {
+  fftSize: number
+  getFloatTimeDomainData(array: Float32Array<ArrayBuffer>): void
+}
 export interface ContextLike {
   readonly currentTime: number
   readonly destination: NodeLike
   createGain(): GainLike
+  createAnalyser?(): AnalyserLike
   createBuffer(channels: number, length: number, sampleRate: number): BufferLike
   createBufferSource(): SourceLike
   addEventListener(type: 'statechange', listener: () => void): void
@@ -135,6 +141,8 @@ interface Track {
   loop: boolean
   source: SourceLike
   gain: GainLike
+  /** 语音曲目在增益之前接出的分析节点（Q68）。 */
+  analyser?: AnalyserLike
   done: boolean
 }
 
@@ -186,6 +194,18 @@ export class AudioEngine {
     if (!unit(value)) throw new AudioError('invalid', '音量须为 0–1 的有限数')
     this.#volumes[target] = value
     for (const t of this.#tracks) this.#applyGain(t, 0, false)
+  }
+
+  /** 当前语音的实时音量（RMS，0–1）：取通道音量与总音量调节之前的信号，没有语音在播时为 0（Q68）。 */
+  voiceLevel(): number {
+    const analyser = this.#tracks.find((t) => t.channel === 'voice')?.analyser
+    if (!analyser) return 0
+    const samples = new Float32Array(analyser.fftSize)
+    analyser.getFloatTimeDomainData(samples)
+    let sum = 0
+    for (const v of samples) sum += v * v
+    const rms = Math.sqrt(sum / samples.length)
+    return Number.isFinite(rms) ? Math.min(1, rms) : 0
   }
 
   unlocked(): boolean {
@@ -269,7 +289,13 @@ export class AudioEngine {
     const gain = g.context.createGain()
     source.connect(gain as never)
     gain.connect(g.graph.input(channel) as never)
-    const track: Track = { channel, vpath, volume: o.volume ?? 1, loop, source, gain, done: false }
+    // 语音另接一个分析节点（不接到输出），供 voiceLevel 读取调节之前的音量（Q68）
+    const analyser = channel === 'voice' ? g.context.createAnalyser?.() : undefined
+    if (analyser) {
+      analyser.fftSize = 1024
+      source.connect(analyser as never)
+    }
+    const track: Track = { channel, vpath, volume: o.volume ?? 1, loop, source, gain, ...(analyser ? { analyser } : {}), done: false }
     this.#tracks.push(track)
     this.#applyGain(track, fadeMs, true)
     source.onended = () => {
@@ -278,6 +304,7 @@ export class AudioEngine {
       this.#tracks = this.#tracks.filter((x) => x !== track)
       source.disconnect()
       gain.disconnect()
+      analyser?.disconnect()
       if (!loop) this.deps.onTrackEnd(Object.freeze({ channel, vpath }))
       if (channel === 'voice') this.deps.onVoice(Object.freeze({ vpath, state: 'end' }))
     }
@@ -296,6 +323,7 @@ export class AudioEngine {
     track.source.onended = () => {
       track.source.disconnect()
       track.gain.disconnect()
+      track.analyser?.disconnect()
     }
     try {
       if (fadeMs > 0) {
