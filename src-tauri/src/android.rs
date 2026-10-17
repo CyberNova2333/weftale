@@ -1,5 +1,8 @@
 //! Android 原生来源桥（TBD 3，doc-v1.7.0）。来源参数只能由 WebMessageListener 原生回调传入。
-use crate::{routes, transport, HostState};
+//!
+//! 消息以 `{"id":<编号>,` 开头（前端桥这样拼），超长或无法解析时也能按编号作答，前端不会永远等着；
+//! 原始字节以 base64 文本传递，不再展开成 JSON 数组；请求体上限与桌面相同（漏洞审计报告 P2-01／P2-17）。
+use crate::{limits, pack_writer, routes, transport, HostState};
 use jni::{
     objects::{JObject, JString},
     sys::jstring,
@@ -31,14 +34,33 @@ struct Request {
     args: Value,
 }
 
+/// JSON 余量：命令名、口令等字段。
+const ENVELOPE: usize = 4096;
+
+/// 从消息开头取请求编号，不解析整条消息。
+fn leading_id(message: &str) -> Option<u64> {
+    let rest = message.strip_prefix("{\"id\":")?;
+    let end = rest.find(|c: char| !c.is_ascii_digit())?;
+    rest[..end].parse().ok()
+}
+
 fn dispatch(source: &str, message: &str) -> Value {
+    let fail = |error: &str| json!({"id": leading_id(message), "ok": false, "error": error});
+    if message.len() > limits::PUT_BODY + ENVELOPE {
+        return fail(limits::BODY_TOO_LARGE);
+    }
     let Ok(request) = serde_json::from_str::<Request>(message) else {
-        return json!({"id": null, "ok": false, "error": "宿主请求格式不合格"});
+        return fail("宿主请求格式不合格");
     };
+    let limit = limits::body_limit(&request.command);
     let body = if request.raw {
-        serde_json::from_value::<Vec<u8>>(request.args)
-            .map(InvokeBody::Raw)
-            .ok()
+        match request.args.as_str().map(pack_writer::decode) {
+            Some(Ok(bytes)) if bytes.len() <= limit => Some(InvokeBody::Raw(bytes)),
+            Some(Ok(_)) => return fail(limits::BODY_TOO_LARGE),
+            _ => None,
+        }
+    } else if message.len() > limit + ENVELOPE {
+        return fail(limits::BODY_TOO_LARGE);
     } else {
         Some(InvokeBody::Json(request.args))
     };

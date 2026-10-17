@@ -1,19 +1,28 @@
 // 宿主注入的协议桥：Origin 由 WebView 生成，前端只提供路由参数和本源口令。
+// 同时挂起的请求至多 64 个，再多即直接拒绝（漏洞审计报告 P2-01）。
 (() => {
   if (![__SHELL_ORIGIN__, __TRUST_ORIGIN__].includes(location.origin)) return
+  const MAX_PENDING = 64
+  let inflight = 0
   Object.defineProperty(window, '__MR_HOST_INVOKE__', { value: async (command, args, options) => {
-    const raw = args instanceof ArrayBuffer || ArrayBuffer.isView(args)
-    const response = await fetch(__IPC_URL__, {
-      method: 'POST',
-      headers: {
-        'Content-Type': raw ? 'application/octet-stream' : 'application/json',
-        'mr-command': command,
-        'mr-caller-token': options?.headers?.['mr-caller-token'] ?? '',
-      },
-      body: raw ? args : JSON.stringify(args ?? {}),
-    })
-    const reply = await response.json()
-    if (!reply.ok) throw reply.error
-    return reply.result
+    if (inflight >= MAX_PENDING) throw new Error('宿主请求过多，请稍后再试')
+    inflight++
+    try {
+      const raw = args instanceof ArrayBuffer || ArrayBuffer.isView(args)
+      const response = await fetch(__IPC_URL__, {
+        method: 'POST',
+        headers: {
+          'Content-Type': raw ? 'application/octet-stream' : 'application/json',
+          'mr-command': command,
+          'mr-caller-token': options?.headers?.['mr-caller-token'] ?? '',
+        },
+        body: raw ? args : JSON.stringify(args ?? {}),
+      })
+      const reply = await response.json()
+      if (!reply.ok) throw reply.error
+      return reply.result
+    } finally {
+      inflight--
+    }
   } })
 })()

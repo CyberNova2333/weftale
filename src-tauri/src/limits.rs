@@ -1,0 +1,51 @@
+//! 宿主侧的上限（漏洞审计报告 P2-01／P2-10／P2-17／P2-18，2026-10-17 开发者裁定）。
+//!
+//! 包与文件的三项沿用设计文稿 TBD 15 的单元包预算；请求体按单文件上限推出；并发数为开发者选定的推荐值。
+
+/// 单个文件 ≤ 256 MiB（TBD 15）。
+pub const FILE_BYTES: u64 = 256 * 1024 * 1024;
+/// 单个包的文件数 ≤ 100,000（TBD 15）。
+pub const FILE_COUNT: usize = 100_000;
+/// 单个包的总字节 ≤ 1 GiB（TBD 15 单个归档）；也作为尚未取走的暂存模块总量上限。
+pub const PACK_BYTES: u64 = 1024 * 1024 * 1024;
+
+/// 模块暂存的请求体：不超过单文件上限。
+pub const MODULE_BODY: usize = FILE_BYTES as usize;
+/// 产物写入块的请求体：单文件上限的 base64 长度再加 1 MiB 的 JSON 余量。
+pub const PUT_BODY: usize = (FILE_BYTES as usize).div_ceil(3) * 4 + 1024 * 1024;
+/// 其余路由的请求体：1 MiB。
+pub const SMALL_BODY: usize = 1024 * 1024;
+
+/// 按路由取请求体上限；超出的请求不进入解析与路由分派。
+pub fn body_limit(command: &str) -> usize {
+    match command {
+        "host.module.stage" => MODULE_BODY,
+        "host.packs.put" => PUT_BODY,
+        _ => SMALL_BODY,
+    }
+}
+
+// Android 的请求池在 Kotlin 一侧（HostBridgePlugin.kt），数值与这里相同
+/// 原生请求同时处理的个数。
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub const WORKERS: usize = 8;
+/// 排队等待处理的请求个数；再多即直接报「宿主繁忙」。
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub const QUEUE: usize = 64;
+
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub const BUSY: &str = "宿主繁忙，请稍后再试";
+pub const BODY_TOO_LARGE: &str = "请求体超出上限";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn body_limits_follow_the_file_budget() {
+        assert_eq!(body_limit("host.module.stage"), 256 * 1024 * 1024);
+        assert!(body_limit("host.packs.put") > (FILE_BYTES as usize) * 4 / 3);
+        assert_eq!(body_limit("host.packs.read"), 1024 * 1024);
+        assert_eq!(body_limit("host.boot.handshake"), 1024 * 1024);
+    }
+}

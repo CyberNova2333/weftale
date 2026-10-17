@@ -3,8 +3,9 @@
 //! 前端可调用的一切都在这张静态表里：`Route { name, callers, channel }`。
 //! - 来源由原生传输层传入，与口令分别核验；拒绝与同名 Tauri 未注册命令逐字相同。
 //! - `Debug` 路由连同处理函数只在 `debug-channel` 特性下编译（见 debug.rs），release 里不存在。
-use crate::{consts, pack_writer, packs, trust_store, Handshake, HostState};
+use crate::{consts, limits, pack_writer, packs, trust_store, Handshake, HostState};
 use serde_json::{json, Value};
+use std::collections::{HashMap, VecDeque};
 use tauri::ipc::InvokeBody;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -138,25 +139,75 @@ fn handshake(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     )
 }
 
-/// 暂存包内代码，交回 mrmod 源上的地址供前端 import()（§8.9 代价 2）。
+/// 已暂存、尚未被 import 取走的包内模块（漏洞审计报告 P1-03）。
+///
+/// 每次暂存发一个一次性地址，mrmod 取走即删；同一份字节再装载时拿到新地址、得到新的模块实例，与网页端
+/// 每次新建 blob URL 一致。暂存后始终没被取走的，总量超过单包上限（TBD 15，1 GiB）时先淘汰最早的。
+pub struct StagedModules {
+    entries: HashMap<String, Vec<u8>>,
+    order: VecDeque<String>,
+    bytes: usize,
+    cap: usize,
+}
+
+impl Default for StagedModules {
+    fn default() -> Self {
+        Self { entries: HashMap::new(), order: VecDeque::new(), bytes: 0, cap: limits::PACK_BYTES as usize }
+    }
+}
+
+impl StagedModules {
+    pub fn insert(&mut self, id: String, bytes: Vec<u8>) {
+        self.bytes += bytes.len();
+        self.order.push_back(id.clone());
+        self.entries.insert(id, bytes);
+        while self.bytes > self.cap {
+            let Some(oldest) = self.order.pop_front() else { break };
+            if let Some(old) = self.entries.remove(&oldest) {
+                self.bytes -= old.len();
+            }
+        }
+    }
+
+    pub fn take(&mut self, id: &str) -> Option<Vec<u8>> {
+        let bytes = self.entries.remove(id)?;
+        self.bytes -= bytes.len();
+        self.order.retain(|x| x != id);
+        Some(bytes)
+    }
+}
+
+/// 暂存包内代码，交回 mrmod 源上的一次性地址供前端 import()（§8.9 代价 2）。
 fn stage_module(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     let InvokeBody::Raw(bytes) = body else {
         return Err("模块内容须为二进制".into());
     };
-    let id = crate::sha256_tagged(bytes)
-        .trim_start_matches("sha256:")
-        .to_string();
-    state
-        .modules
-        .lock()
-        .unwrap()
-        .insert(id.clone(), bytes.clone());
+    let id = crate::random_token();
+    state.modules.lock().unwrap().insert(id.clone(), bytes.clone());
     Ok(Value::String(format!("{}/{id}.js", crate::origin("mrmod"))))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn staged_modules_are_taken_once_and_bounded() {
+        let state = crate::tests::state();
+        let url = stage_module(&state, &InvokeBody::Raw(b"export{}".to_vec())).unwrap();
+        let again = stage_module(&state, &InvokeBody::Raw(b"export{}".to_vec())).unwrap();
+        assert_ne!(url, again, "同一份字节每次拿到新地址");
+        let id = url.as_str().unwrap().rsplit('/').next().unwrap().trim_end_matches(".js").to_string();
+        assert_eq!(state.modules.lock().unwrap().take(&id).as_deref(), Some(b"export{}".as_slice()));
+        assert_eq!(state.modules.lock().unwrap().take(&id), None, "取走即删");
+        let mut staged = StagedModules { cap: 10, ..Default::default() };
+        for name in ["a", "b", "c"] {
+            staged.insert(name.into(), vec![0u8; 5]);
+        }
+        assert!(staged.take("a").is_none(), "超出总量先淘汰最早的");
+        assert!(staged.take("b").is_some() && staged.take("c").is_some());
+        assert_eq!(staged.bytes, 0);
+    }
 
     #[test]
     fn release_table_has_no_debug_routes() {

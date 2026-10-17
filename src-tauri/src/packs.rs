@@ -6,9 +6,12 @@
 //! - 目录形态按文件给出大小、修改时间（UTC 毫秒）与所有者；ZIP 只给外部归档文件的信息，
 //!   内部条目的信息由前端 ZIP 读取器从归档本身得出，宿主不冒充。
 //! - 符号链接一律不跟随；读取路径须为包内安全相对路径，且解析后仍在包根之内。
+//! - 读取先打开、再由句柄核对真实路径仍在登记时的包根内，之后只经该句柄读（漏洞审计报告 P1-04）；
+//!   列举与读取按 TBD 15 的单元包预算设限，超出即停（P2-08）。
 use crate::owner::owner;
-use crate::HostState;
+use crate::{fsguard, limits, HostState};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -36,6 +39,13 @@ impl Form {
 pub struct PackEntry {
     pub path: PathBuf,
     pub form: Form,
+}
+
+/// 宿主发出的包句柄（漏洞审计报告 P2-13）：句柄 → 条目，另按路径反查，同一路径复用同一句柄、登记不再线性扫描。
+#[derive(Default)]
+pub struct Handles {
+    by_handle: HashMap<String, PackEntry>,
+    by_path: HashMap<PathBuf, String>,
 }
 
 /// 原生文件选择器；由 setup 在桌面端注入，测试与移动端为空。
@@ -66,22 +76,22 @@ fn form_of(path: &Path) -> Option<Form> {
 pub(crate) fn register(state: &HostState, path: PathBuf, form: Form) -> Result<Value, String> {
     let path = fs::canonicalize(path).map_err(|error| error.to_string())?;
     let mut handles = state.pack_handles.lock().unwrap();
-    let handle = handles
-        .iter()
-        .find(|(_, e)| e.path == path)
-        .map(|(h, _)| h.clone())
-        .unwrap_or_else(|| {
+    let handle = match handles.by_path.get(&path) {
+        Some(h) => h.clone(),
+        None => {
             let h = crate::random_token();
-            handles.insert(h.clone(), PackEntry { path: path.clone(), form });
+            handles.by_handle.insert(h.clone(), PackEntry { path: path.clone(), form });
+            handles.by_path.insert(path.clone(), h.clone());
             h
-        });
+        }
+    };
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     Ok(json!({ "handle": handle, "form": form.as_str(), "name": name }))
 }
 
 fn entry(state: &HostState, body: &InvokeBody, form: Form) -> Result<PackEntry, String> {
     let handle = params(body).get("handle").and_then(Value::as_str).ok_or("缺少包句柄")?;
-    let e = state.pack_handles.lock().unwrap().get(handle).cloned().ok_or("包句柄无效")?;
+    let e = state.pack_handles.lock().unwrap().by_handle.get(handle).cloned().ok_or("包句柄无效")?;
     if e.form != form {
         return Err("包句柄的形态不符".into());
     }
@@ -106,7 +116,12 @@ fn source_info(path: &Path, meta: &fs::Metadata) -> Value {
 /// host.packs.list：扫描应用数据目录下的 packs/（子目录 = 目录形态，*.zip = ZIP 形态）。
 pub fn list(state: &HostState, _body: &InvokeBody) -> Result<Value, String> {
     let Some(dir) = &state.packs_dir else { return Ok(json!([])) };
-    let Ok(read) = fs::read_dir(dir) else { return Ok(json!([])) };
+    // 目录尚未建立即没有包；其他错误如实报出，不冒充「没有包」（P2-08）
+    let read = match fs::read_dir(dir) {
+        Ok(read) => read,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(json!([])),
+        Err(error) => return Err(error.to_string()),
+    };
     let mut out = Vec::new();
     for item in read.flatten() {
         let path = item.path();
@@ -136,56 +151,75 @@ pub fn pick(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
 /// host.packs.files：目录形态逐文件列出大小、修改时间与所有者。
 pub fn files(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     let e = entry(state, body, Form::Directory)?;
-    let mut out = Vec::new();
-    walk(&e.path, &e.path, &mut out)?;
-    Ok(Value::Array(out))
+    check_root(&e.path)?;
+    Ok(Value::Array(walk(&e.path)?))
 }
 
-fn walk(root: &Path, dir: &Path, out: &mut Vec<Value>) -> Result<(), String> {
-    for item in fs::read_dir(dir).map_err(|e| e.to_string())? {
-        let item = item.map_err(|e| e.to_string())?;
-        let path = item.path();
-        let meta = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
-        if meta.file_type().is_symlink() {
-            return Err(format!("包内不得含符号链接：{}", path.display()));
-        }
-        if meta.is_dir() {
-            walk(root, &path, out)?;
-        } else if meta.is_file() {
-            let rel = path.strip_prefix(root).map_err(|e| e.to_string())?;
-            let rel = rel.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect::<Vec<_>>().join("/");
-            let mut v = source_info(&path, &meta);
-            v["path"] = json!(rel);
-            v["size"] = json!(meta.len());
-            out.push(v);
-        }
+/// 包根登记时已 canonicalize；之后若被换成链接或移走，按变化处理，不跟着走。
+fn check_root(root: &Path) -> Result<(), String> {
+    let meta = fs::symlink_metadata(root).map_err(|e| e.to_string())?;
+    if meta.file_type().is_symlink() || !meta.is_dir() || fs::canonicalize(root).map_err(|e| e.to_string())? != root {
+        return Err("包目录发生变化".into());
     }
     Ok(())
 }
 
-fn safe_join(root: &Path, rel: &str) -> Result<PathBuf, String> {
+/// 逐层列出包内文件（显式栈，不递归）。文件数超出 TBD 15 上限即停：多列出的那一个足以让前端按预算拒绝，
+/// 不必把超大目录走完（P2-08）；单文件与总量由前端按列出的大小判定。
+fn walk(root: &Path) -> Result<Vec<Value>, String> {
+    let mut out = Vec::new();
+    let mut dirs = vec![root.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for item in fs::read_dir(&dir).map_err(|e| e.to_string())? {
+            let item = item.map_err(|e| e.to_string())?;
+            let path = item.path();
+            let meta = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
+            if meta.file_type().is_symlink() {
+                return Err(format!("包内不得含符号链接：{}", path.display()));
+            }
+            if meta.is_dir() {
+                dirs.push(path);
+            } else if meta.is_file() {
+                let rel = path.strip_prefix(root).map_err(|e| e.to_string())?;
+                let rel = rel.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect::<Vec<_>>().join("/");
+                let mut v = source_info(&path, &meta);
+                v["path"] = json!(rel);
+                v["size"] = json!(meta.len());
+                out.push(v);
+                if out.len() > limits::FILE_COUNT {
+                    return Ok(out);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// 包内相对路径只做形状检查；是否真在包内由打开后的句柄核对。
+fn check_relative(rel: &str) -> Result<&Path, String> {
     let p = Path::new(rel);
     if rel.is_empty() || rel.contains('\\') || p.components().any(|c| !matches!(c, Component::Normal(_))) {
         return Err("包内路径不合法".into());
     }
-    let joined = root.join(p);
-    let meta = fs::symlink_metadata(&joined).map_err(|_| "包内没有该文件".to_string())?;
-    if !meta.is_file() || meta.file_type().is_symlink() {
-        return Err("包内没有该文件".into());
-    }
-    let canon_root = fs::canonicalize(root).map_err(|e| e.to_string())?;
-    let canon = fs::canonicalize(&joined).map_err(|e| e.to_string())?;
-    if !canon.starts_with(&canon_root) {
-        return Err("包内路径越出包根".into());
-    }
-    Ok(joined)
+    Ok(p)
 }
 
 /// host.packs.read：目录形态按包内相对路径读取一个文件，内容以 base64 返回。
+/// 先打开（最后一段不跟随链接），再由句柄核对真实路径仍在包根内，之后只经该句柄读；单文件超过 TBD 15 上限即拒。
 pub fn read(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
+    use std::io::Read;
     let e = entry(state, body, Form::Directory)?;
     let rel = params(body).get("path").and_then(Value::as_str).ok_or("缺少 path")?;
-    let bytes = fs::read(safe_join(&e.path, rel)?).map_err(|e| e.to_string())?;
+    let file = fsguard::open_file_within(&e.path, &e.path.join(check_relative(rel)?))?;
+    let size = file.metadata().map_err(|e| e.to_string())?.len();
+    if size > limits::FILE_BYTES {
+        return Err("单个文件超出上限".into());
+    }
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.take(limits::FILE_BYTES + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > limits::FILE_BYTES {
+        return Err("单个文件超出上限".into());
+    }
     Ok(json!(base64(&bytes)))
 }
 
@@ -206,7 +240,8 @@ pub fn range(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     if length > MAX_RANGE {
         return Err("单次读取过长".into());
     }
-    let mut f = fs::File::open(&e.path).map_err(|e| e.to_string())?;
+    // 归档文件本身同样先打开、再核对真实路径与登记时一致（P1-04）
+    let mut f = fsguard::open_exact(&e.path)?;
     let size = f.metadata().map_err(|e| e.to_string())?.len();
     if offset.checked_add(length).is_none_or(|end| end > size) {
         return Err("读取越界".into());
@@ -293,6 +328,61 @@ mod tests {
         assert_eq!(r(0, 2).unwrap(), json!(base64(b"PK")));
         assert!(r(10, 5).is_err());
         assert!(r(0, MAX_RANGE + 1).is_err());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// 用 junction 模拟「检查之后把包内一级目录或包根换成链接」（P1-04）：不需要管理员权限。
+    #[cfg(windows)]
+    #[test]
+    fn junctions_inside_or_replacing_the_pack_cannot_redirect_reads() {
+        let d = temp();
+        fs::create_dir_all(d.join("outside")).unwrap();
+        fs::write(d.join("outside/secret.txt"), b"secret").unwrap();
+        let junction = |link: &Path, target: &Path| {
+            // mklink 不认正斜杠
+            let win = |p: &Path| p.to_string_lossy().replace('/', "\\");
+            let ok = std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .arg(win(link))
+                .arg(win(target))
+                .output()
+                .unwrap()
+                .status
+                .success();
+            assert!(ok, "mklink /J 失败");
+        };
+        let s = state_with(&d);
+        let listed = list(&s, &InvokeBody::Json(Value::Null)).unwrap();
+        let handle = listed[1]["handle"].as_str().unwrap().to_string();
+        let body = |p: &str| InvokeBody::Json(json!({ "handle": handle, "path": p }));
+        // 包内某一级换成指向包外的 junction：真实路径在包根外，拒绝
+        junction(&d.join("packs/demo/up"), &d.join("outside"));
+        assert!(read(&s, &body("up/secret.txt")).is_err());
+        assert!(files(&s, &InvokeBody::Json(json!({ "handle": handle }))).is_err(), "列举遇到链接即拒");
+        fs::remove_dir(d.join("packs/demo/up")).unwrap();
+        assert_eq!(read(&s, &body("code/index.js")).unwrap(), json!(base64(b"export{}")));
+        // 包根本身换成 junction：读取与列举都拒绝，不跟着走
+        fs::rename(d.join("packs/demo"), d.join("packs/demo-moved")).unwrap();
+        fs::create_dir_all(d.join("outside/code")).unwrap();
+        fs::write(d.join("outside/code/index.js"), b"stolen").unwrap();
+        junction(&d.join("packs/demo"), &d.join("outside"));
+        assert!(read(&s, &body("code/index.js")).is_err());
+        assert!(files(&s, &InvokeBody::Json(json!({ "handle": handle }))).is_err());
+        fs::remove_dir(d.join("packs/demo")).unwrap();
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn listing_stops_after_the_file_count_budget_and_reports_real_errors() {
+        let s = crate::tests::state();
+        let mut s = s;
+        let d = std::env::temp_dir().join(format!("adv-packs-{}", crate::random_token()));
+        s.packs_dir = Some(d.join("missing"));
+        assert_eq!(list(&s, &InvokeBody::Json(Value::Null)).unwrap(), json!([]), "目录尚未建立即没有包");
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("not-a-dir"), b"x").unwrap();
+        s.packs_dir = Some(d.join("not-a-dir"));
+        assert!(list(&s, &InvokeBody::Json(Value::Null)).is_err(), "其他错误如实报出");
         fs::remove_dir_all(&d).unwrap();
     }
 

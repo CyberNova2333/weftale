@@ -14,6 +14,8 @@
 mod android;
 #[cfg(feature = "debug-channel")]
 mod debug;
+mod fsguard;
+mod limits;
 mod owner;
 mod pack_writer;
 mod packs;
@@ -25,7 +27,9 @@ use sha2::{Digest, Sha256};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+#[cfg(not(target_os = "android"))]
+use std::sync::Arc;
+use std::sync::{Mutex, OnceLock};
 use tauri::{http, Manager};
 
 pub mod consts {
@@ -49,11 +53,12 @@ pub struct HostState {
     pub handshake: Mutex<Handshake>,
     pub trust_file: Option<PathBuf>,
     pub trust_write: Mutex<()>,
-    pub modules: Mutex<HashMap<String, Vec<u8>>>,
+    /// 已暂存、尚未被 import 取走的包内模块（地址一次性，见 routes::StagedModules）。
+    pub modules: Mutex<routes::StagedModules>,
     /// 应用数据目录下的 packs/（附录 D Q27）。
     pub packs_dir: Option<PathBuf>,
     /// 宿主发出的外部包句柄 → 路径；前端只拿句柄，不能传路径。
-    pub pack_handles: Mutex<HashMap<String, packs::PackEntry>>,
+    pub pack_handles: Mutex<packs::Handles>,
     pub pack_writes: Mutex<HashMap<String, pack_writer::PendingPack>>,
     /// 原生文件选择器；桌面端由 setup 注入。
     pub picker: OnceLock<packs::Picker>,
@@ -190,7 +195,8 @@ fn serve_module<R: tauri::Runtime>(
         .trim_start_matches('/')
         .trim_end_matches(".js");
     let state = app.state::<HostState>();
-    let Some(bytes) = state.modules.lock().unwrap().get(id).cloned() else {
+    // 地址一次性：取走即从暂存表删除，字节随响应移交，不再复制（漏洞审计报告 P1-03）
+    let Some(bytes) = state.modules.lock().unwrap().take(id) else {
         return not_found();
     };
     respond(
@@ -208,12 +214,11 @@ pub fn run() {
     let builder = builder.plugin(android::init());
     #[cfg(not(target_os = "android"))]
     let builder = {
-        let table = Arc::new(routes::table());
-        // 异步协议：路由在后台线程分派，原生对话框等阻塞调用不会卡住界面线程
+        // 异步协议：路由在固定大小的工作线程池里分派，原生对话框等阻塞调用不会卡住界面线程；
+        // 排队已满即直接答「宿主繁忙」，不为每个请求新开线程（漏洞审计报告 P2-01）
+        let pool = transport::Pool::new(Arc::new(routes::table()));
         builder.register_asynchronous_uri_scheme_protocol("mripc", move |ctx, request, responder| {
-            let app = ctx.app_handle().clone();
-            let table = table.clone();
-            std::thread::spawn(move || responder.respond(transport::handle(&app, &table, &request)));
+            pool.submit(ctx.app_handle().clone(), request, responder);
         })
     };
     #[cfg(desktop)]
@@ -245,9 +250,9 @@ pub fn run() {
                     .ok()
                     .map(|d| d.join("trust-store.json")),
                 trust_write: Mutex::new(()),
-                modules: Mutex::new(HashMap::new()),
+                modules: Mutex::default(),
                 packs_dir: app.path().app_local_data_dir().ok().map(|d| d.join("packs")),
-                pack_handles: Mutex::new(HashMap::new()),
+                pack_handles: Mutex::default(),
                 pack_writes: Mutex::new(HashMap::new()),
                 picker: OnceLock::new(),
             };
@@ -311,9 +316,9 @@ mod tests {
             handshake: Mutex::new(Handshake::Pending),
             trust_file: None,
             trust_write: Mutex::new(()),
-            modules: Mutex::new(HashMap::new()),
+            modules: Mutex::default(),
             packs_dir: None,
-            pack_handles: Mutex::new(HashMap::new()),
+            pack_handles: Mutex::default(),
             pack_writes: Mutex::new(HashMap::new()),
             picker: OnceLock::new(),
         }

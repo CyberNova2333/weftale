@@ -131,7 +131,8 @@ fn relative_parts(path: &str) -> Result<Vec<&str>, String> {
     Ok(parts)
 }
 
-fn decode(text: &str) -> Result<Vec<u8>, String> {
+/// 严格的标准 base64 解码（也供 Android 桥解原始字节）。
+pub(crate) fn decode(text: &str) -> Result<Vec<u8>, String> {
     if text.len() % 4 != 0 {
         return Err("产物字节编码不合法".into());
     }
