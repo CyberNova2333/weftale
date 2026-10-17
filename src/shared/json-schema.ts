@@ -12,8 +12,9 @@ const SUPPORTED = new Set([
   'oneOf', 'anyOf', 'allOf', 'not', 'if', 'then',
 ])
 
+// JSON 本身写不出 Infinity／NaN，但 1e400 之类会被解析成 Infinity：非有限数不算 number（漏洞审计报告 P2-23）
 const typeOf = (v: unknown): string =>
-  v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v === 'number' ? (Number.isInteger(v) ? 'integer' : 'number') : typeof v
+  v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v === 'number' ? (!Number.isFinite(v) ? 'non-finite' : Number.isInteger(v) ? 'integer' : 'number') : typeof v
 
 function matchesType(v: unknown, t: string): boolean {
   const actual = typeOf(v)

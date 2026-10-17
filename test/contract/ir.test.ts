@@ -1,6 +1,7 @@
 // 内部剧本 IR v1 校验（设计文稿 §12、TBD 11，doc-v1.21.0）：两端各跑一遍。
 import { describe, expect, it } from 'vitest'
 import { IR_BUDGET, validateIr, type ScriptGraph } from '../../src/shared/ir'
+import { defaultFlow } from '../../src/core/scriptplay/vm'
 
 const graph = (): ScriptGraph => ({
   ir: '1.0',
@@ -74,6 +75,29 @@ describe('IR v1 校验', () => {
     expect(code(mutate((g) => {
       for (let i = 0; i <= IR_BUDGET.nodes; i++) g.nodes[`n${i}`] = { body: [] }
     }))).toBe('GUARD_BUDGET_EXCEEDED')
+  })
+  it('单条指令的数组上限（附录 D Q76）：选项 64 项、旗标操作 1024 项，超出即预算拒绝', () => {
+    expect([IR_BUDGET.choiceOptions, IR_BUDGET.setOps]).toEqual([64, 1024])
+    const options = (n: number) => Array.from({ length: n }, () => ({ text: '原地', edge: 'continue' }))
+    const ops = (n: number) => Array.from({ length: n }, () => ({ flag: 'demo:met', op: 'set', value: true }))
+    expect(code(mutate((g) => { g.nodes.start!.body[5]!.args!.options = options(64) }))).toBe('ok')
+    expect(code(mutate((g) => { g.nodes.start!.body[5]!.args!.options = options(65) }))).toBe('GUARD_BUDGET_EXCEEDED')
+    expect(code(mutate((g) => { g.nodes.start!.body[2]!.args!.ops = ops(1024) }))).toBe('ok')
+    expect(code(mutate((g) => { g.nodes.start!.body[2]!.args!.ops = ops(1025) }))).toBe('GUARD_BUDGET_EXCEEDED')
+  })
+  it('非有限数（如 1e400 解析出的 Infinity）不算 number，权重等字段即不合格（漏洞审计报告 P2-23）', () => {
+    const doc = JSON.parse(JSON.stringify(graph()).replace('"weight":2', '"weight":1e400'))
+    expect(doc.edges[2].weight).toBe(Infinity)
+    expect(code(doc)).toBe('LOADER_MANIFEST_INVALID')
+  })
+})
+
+describe('出边的权重抽取', () => {
+  it('权重合计溢出也按比例抽取（P2-23）', () => {
+    const edges = [{ from: 'a', to: 'b', weight: 1e308 }, { from: 'a', to: 'c', weight: 1e308 }]
+    expect(defaultFlow(edges, () => 0.25)!.to).toBe('b')
+    expect(defaultFlow(edges, () => 0.75)!.to).toBe('c')
+    expect(defaultFlow([{ from: 'a', to: 'b', weight: 1 }, { from: 'a', to: 'c', weight: 3 }], () => 0.3)!.to).toBe('c')
   })
 })
 

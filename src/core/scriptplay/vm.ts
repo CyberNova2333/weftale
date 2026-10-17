@@ -374,12 +374,15 @@ export class ScriptVm {
 export function defaultFlow(candidates: readonly Edge[], rng: () => number): Edge | undefined {
   if (candidates.length === 0) return undefined
   if (!candidates.some((e) => e.weight !== undefined)) return candidates[0]
-  const weightOf = (e: Edge) => e.weight ?? 1
-  const total = candidates.reduce((n, e) => n + weightOf(e), 0)
+  // 先按最大权重归一：权重都是有限正数，但合计仍可能溢出成 Infinity（漏洞审计报告 P2-23）
+  const raw = candidates.map((e) => e.weight ?? 1)
+  const max = Math.max(...raw)
+  const weights = raw.map((w) => w / max)
+  const total = weights.reduce((n, w) => n + w, 0)
   let x = rng() * total
-  for (const e of candidates) {
-    x -= weightOf(e)
-    if (x < 0) return e
+  for (let i = 0; i < candidates.length; i++) {
+    x -= weights[i]!
+    if (x < 0) return candidates[i]
   }
   return candidates[candidates.length - 1]
 }

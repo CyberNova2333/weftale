@@ -34,8 +34,8 @@ export interface ScriptGraph {
   edges: Edge[]
 }
 
-/** 预算默认值（TBD 11；castParamsBytes 为 core:cast 的 params 序列化上限，Q68）。 */
-export const IR_BUDGET = { nodes: 10_000, instructionsPerNode: 10_000, edges: 50_000, textBytes: 16 * 1024, conditionDepth: 16, castParamsBytes: 4 * 1024 } as const
+/** 预算默认值（TBD 11；castParamsBytes 为 core:cast 的 params 序列化上限，Q68；choiceOptions、setOps 为单条指令的数组上限，Q76）。 */
+export const IR_BUDGET = { nodes: 10_000, instructionsPerNode: 10_000, edges: 50_000, textBytes: 16 * 1024, conditionDepth: 16, castParamsBytes: 4 * 1024, choiceOptions: 64, setOps: 1024 } as const
 
 const ID = '^[^\\s#]{1,128}$'
 const NS_NAME = '^[a-z0-9][a-z0-9_.-]{0,63}:[^\\s#]{1,256}$'
@@ -156,6 +156,15 @@ function budgetProblem(doc: unknown): string | undefined {
     const nodes = Object.values(doc.nodes)
     if (nodes.length > IR_BUDGET.nodes) return `节点数超过 ${IR_BUDGET.nodes}`
     for (const n of nodes) if (isObj(n) && Array.isArray(n.body) && n.body.length > IR_BUDGET.instructionsPerNode) return `单节点指令数超过 ${IR_BUDGET.instructionsPerNode}`
+    // 单条指令里的数组（Q76）：选项与旗标操作各有上限，免得一个节点塞进上百万项
+    for (const n of nodes) {
+      if (!isObj(n) || !Array.isArray(n.body)) continue
+      for (const ins of n.body) {
+        if (!isObj(ins) || !isObj(ins.args)) continue
+        if (ins.op === 'core:choice' && Array.isArray(ins.args.options) && ins.args.options.length > IR_BUDGET.choiceOptions) return `core:choice 的选项超过 ${IR_BUDGET.choiceOptions} 项`
+        if (ins.op === 'core:set' && Array.isArray(ins.args.ops) && ins.args.ops.length > IR_BUDGET.setOps) return `core:set 的操作超过 ${IR_BUDGET.setOps} 项`
+      }
+    }
   }
   if (Array.isArray(doc.edges) && doc.edges.length > IR_BUDGET.edges) return `边数超过 ${IR_BUDGET.edges}`
   let problem: string | undefined
