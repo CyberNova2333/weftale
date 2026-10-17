@@ -24,46 +24,72 @@ export interface TrustFrame {
   /** 信任页 iframe；需要用户操作时带 data-mr-trust-active 属性。 */
   element: HTMLIFrameElement
   ui: TrustFrameUi
+  /** 撤掉通道与 iframe，拒绝全部未完成的调用（启动失败时由 boot 调用）；重复调用无效果。 */
+  dispose(): void
 }
 
-export async function connectTrustFrame(trustPageUrl: string, trustOrigin: string): Promise<TrustFrame> {
+/** 信任页加载并应答的期限。 */
+export const TRUST_READY_MS = 10_000
+
+export async function connectTrustFrame(trustPageUrl: string, trustOrigin: string, readyMs = TRUST_READY_MS): Promise<TrustFrame> {
   const frame = document.createElement('iframe')
   frame.src = trustPageUrl
   frame.title = '信任与权限确认'
   frame.dataset.mrTrustFrame = ''
   // 「复制指纹」需要跨源 iframe 的剪贴板写入权限
   frame.allow = 'clipboard-write'
-  const loaded = new Promise<void>((resolve, reject) => {
-    frame.addEventListener('load', () => resolve(), { once: true })
-    frame.addEventListener('error', () => reject(new Error('信任页加载失败')), { once: true })
-  })
-  document.body.appendChild(frame)
-  await loaded
-
   const channel = new MessageChannel()
   const port = channel.port1
   const waiting = new Map<number, Pending>()
   let seq = 0
-  const ready = new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('信任页没有应答')), 10_000)
-    port.onmessage = (ev: MessageEvent) => {
-      const msg = ev.data as { type?: string; id?: number; result?: unknown; error?: string }
-      if (msg.type === 'ready') {
-        clearTimeout(timer)
-        resolve()
-        return
+
+  // 统一的关闭路径（漏洞审计报告 P2-04）：超时、消息无法读取、启动失败都走这里——撤掉 iframe、关掉端口、
+  // 拒绝全部未完成的调用。用户裁决本身不设期限：等的是人。
+  let closed: Error | undefined
+  let failStartup: (error: Error) => void = () => {}
+  const close = (reason: Error) => {
+    if (closed) return
+    closed = reason
+    failStartup(reason)
+    for (const p of waiting.values()) p.reject(reason)
+    waiting.clear()
+    port.onmessage = null
+    port.close()
+    frame.remove()
+  }
+  const startup = new Promise<never>((_, reject) => { failStartup = reject })
+  const deadline = setTimeout(() => close(new Error('信任页没有应答')), readyMs)
+  try {
+    const loaded = new Promise<void>((resolve, reject) => {
+      frame.addEventListener('load', () => resolve(), { once: true })
+      frame.addEventListener('error', () => reject(new Error('信任页加载失败')), { once: true })
+    })
+    document.body.appendChild(frame)
+    await Promise.race([loaded, startup])
+
+    const ready = new Promise<void>((resolve) => {
+      port.onmessage = (ev: MessageEvent) => {
+        const msg = ev.data as { type?: string; id?: number; result?: unknown; error?: string }
+        if (msg.type === 'ready') return resolve()
+        const p = msg.id !== undefined ? waiting.get(msg.id) : undefined
+        if (!p) return
+        waiting.delete(msg.id!)
+        if (msg.error !== undefined) p.reject(new Error(msg.error))
+        else p.resolve(msg.result)
       }
-      const p = msg.id !== undefined ? waiting.get(msg.id) : undefined
-      if (!p) return
-      waiting.delete(msg.id!)
-      if (msg.error !== undefined) p.reject(new Error(msg.error))
-      else p.resolve(msg.result)
-    }
-  })
-  frame.contentWindow!.postMessage({ type: 'mr-trust-connect' }, trustOrigin, [channel.port2])
-  await ready
+    })
+    port.onmessageerror = () => close(new Error('信任页消息无法读取'))
+    frame.contentWindow!.postMessage({ type: 'mr-trust-connect' }, trustOrigin, [channel.port2])
+    await Promise.race([ready, startup])
+  } catch (error) {
+    close(error instanceof Error ? error : new Error(String(error)))
+    throw error
+  } finally {
+    clearTimeout(deadline)
+  }
 
   const call = <T>(method: string, params: unknown): Promise<T> => new Promise<T>((resolve, reject) => {
+    if (closed) return reject(closed)
     const id = ++seq
     waiting.set(id, { resolve: resolve as (v: unknown) => void, reject })
     port.postMessage({ id, method, params })
@@ -103,5 +129,5 @@ export async function connectTrustFrame(trustPageUrl: string, trustOrigin: strin
       return () => void listeners.delete(listener)
     },
   }
-  return { binding, element: frame, ui }
+  return { binding, element: frame, ui, dispose: () => close(new Error('信任页通道已关闭')) }
 }
