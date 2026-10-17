@@ -190,6 +190,42 @@ describe('装载后核验与裁决', () => {
     expect(h.control.units()).toEqual([])
   })
 
+  // 装载进行中卸载（附录 D Q76）
+  it('Q76：等待用户裁决期间卸载 → LOADER_UNLOADED，入口不执行，不发装载完成通知', async () => {
+    const g = globalThis as Record<string, unknown>
+    let control: Harness['control'] | undefined
+    h = await startKernel({ beforeDecision: async () => { await control!.unload('demo.cancel') } })
+    control = h.control
+    const files = await signed({ id: 'demo.cancel', kind: 'plugin' }, `export function apply() { globalThis.__cancelRan = true }`)
+    expect(status(await h.control.load(builtin(files)))).toEqual(['LOADER_UNLOADED'])
+    expect(g.__cancelRan).toBeUndefined()
+    expect(h.control.units()).toEqual([])
+    expect(h.control.pending()).toEqual([])
+    expect(h.events).toEqual([{ type: 'rejected', payload: { id: 'demo.cancel', code: 'LOADER_UNLOADED' } }])
+    // 撤销只作用于那一次装载：再装照常
+    expect(status(await h.control.load(builtin(files)))).toEqual(['loaded:plugin'])
+    delete g.__cancelRan
+  })
+  it('Q76：挂载期间卸载 → LOADER_UNLOADED，迟到的登记被拒，不发装载完成通知', async () => {
+    const g = globalThis as Record<string, unknown>
+    h = await startKernel()
+    const files = await signed({ id: 'demo.slow', kind: 'plugin', registers: [{ slot: 'kernel:pack-reader@1', name: 'slow-form' }] }, `
+      export async function apply(ctx) {
+        await new Promise((r) => setTimeout(r, 50))
+        try { ctx['kernel:pack-reader@1'].register('slow-form', { form: 'slow-form', async open() { throw new Error('x') } }) }
+        catch (e) { globalThis.__lateError = String(e) }
+      }`)
+    const loading = h.control.load(builtin(files))
+    for (let i = 0; i < 200 && !h.control.units().some((u) => u.id === 'demo.slow'); i++) await new Promise((r) => setTimeout(r, 2))
+    await h.control.unload('demo.slow')
+    expect(status(await loading)).toEqual(['LOADER_UNLOADED'])
+    await new Promise((r) => setTimeout(r, 80))
+    expect((h.root.get('kernel:pack-reader@1') as { names(): string[] }).names()).not.toContain('slow-form')
+    expect(String(g.__lateError)).toContain('不属于框架本体或任何已装载单元')
+    expect(h.events.map((e) => e.type)).toEqual(['rejected'])
+    delete g.__lateError
+  })
+
   // 按清单裁剪的单元上下文（附录 D Q75）
   const mod = (id: string, writes: { intercepts?: string[]; isolateProvides?: string[] }, body: string) =>
     signed({ id, kind: writes.intercepts?.length || writes.isolateProvides?.length ? 'mod' : 'plugin', targets: ['sample@2'], writes: { hooks: [], intercepts: [], isolateProvides: [], ...writes } }, `export function apply(ctx) { ${body} }`)

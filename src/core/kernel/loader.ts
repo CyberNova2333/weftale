@@ -135,6 +135,8 @@ export class Loader implements WriteAuthorizer {
   readonly #units = new Map<string, UnitRecord>()
   readonly #byFiber = new Map<Fiber, UnitRecord>()
   readonly #pending = new Map<string, readonly string[]>()
+  /** 装载进行中收到卸载请求的稳定 ID：装载流程在下一个检查点以 LOADER_UNLOADED 结束（附录 D Q76）。 */
+  readonly #cancelled = new Set<string>()
   readonly #report: ReportEntry[] = []
   readonly #observations: Observation[] = []
   readonly #listeners = new Set<() => void>()
@@ -262,6 +264,8 @@ export class Loader implements WriteAuthorizer {
   }
 
   async unload(id: string): Promise<void> {
+    // 装载进行中（判定、裁决、执行入口或挂载期间）：记下撤销，不再吞掉这次请求（Q76）
+    if (this.#pending.has(id)) this.#cancelled.add(id)
     const record = this.#units.get(id)
     if (!record) return
     this.#units.delete(id)
@@ -348,6 +352,7 @@ export class Loader implements WriteAuthorizer {
         } catch {
           return this.#reject(m.id, 'GUARD_INDETERMINATE')
         }
+        if (this.#cancelled.has(m.id)) return this.#reject(m.id, 'LOADER_UNLOADED')
         if (answer !== 'approved') return this.#reject(m.id, 'LOADER_USER_DECLINED')
         try {
           verdict = await this.#judge(unit, host, builtin)
@@ -357,10 +362,12 @@ export class Loader implements WriteAuthorizer {
         // 用户已裁决却仍判为待裁决：参照不完整，fail-closed（G4）
         if (verdict.decision === 'pending') return this.#reject(m.id, 'GUARD_INDETERMINATE')
       }
+      if (this.#cancelled.has(m.id)) return this.#reject(m.id, 'LOADER_UNLOADED')
       if (verdict.decision === 'reject') return this.#reject(m.id, verdict.code)
       return await this.#mount(unit, verdict, host)
     } finally {
       this.#pending.delete(m.id)
+      this.#cancelled.delete(m.id)
       this.#changed()
     }
   }
@@ -477,6 +484,7 @@ export class Loader implements WriteAuthorizer {
       apply = mod.apply
       reads = Array.isArray(mod.inject) ? mod.inject.filter((x): x is string => typeof x === 'string') : []
     }
+    if (this.#cancelled.has(m.id)) return this.#reject(m.id, 'LOADER_UNLOADED')
     if (typeof apply !== 'function') return this.#reject(m.id, 'LOADER_MANIFEST_INVALID')
     const unitApply = apply as (ctx: Context, config: unknown) => unknown
     const providedCaps = isolatedCodec ? [] : verdict.grantedCaps
@@ -511,6 +519,8 @@ export class Loader implements WriteAuthorizer {
     } catch {
       // apply 抛错：fiber 进入 FAILED，交由下面的装载后核验处理
     }
+    // 挂载期间已被卸载：作用域已由 unload 撤掉，本次装载以 LOADER_UNLOADED 结束，不发装载完成通知（Q76）
+    if (this.#units.get(m.id) !== record) return this.#reject(m.id, 'LOADER_UNLOADED')
 
     // ⑦ 装载后核验：异常、或声明的写边没有真正发生 → 卸载 + 记录
     const fiber = record.unit

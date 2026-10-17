@@ -57,7 +57,7 @@ boot 经 `KernelConfig.onControl` 接收 `KernelControl`，该对象不注册为
 | 方法 | 参数与结果 |
 | --- | --- |
 | `load(ref)` | `ref` 为 `{ form, source }`；返回各单元的 `LoadOutcome[]`，分发包内各单元分别判定 |
-| `unload(id)` | 撤销该单元的作用域；ID 不存在时直接完成 |
+| `unload(id)` | 撤销该单元的作用域；ID 不存在时直接完成。该单元正在装载（判定、等待裁决、执行入口或挂载期间）时，本次装载在下一个检查点撤销，以 `LOADER_UNLOADED` 结束、不发 `kernel:on-unit-loaded`（附录 D Q76） |
 | `registrySources(registry, entryId)` | 写过该 registry 条目的全部包（名称与版本，按叠加顺序）；只给控制面，单元经 registry 服务看不到来源（附录 D Q53） |
 | `updateSigningList(input)` | 交给信任绑定核验官方清单；接受返回 `true`，序号不大于当前清单返回 `false`，格式、签名或存储异常则拒绝 Promise |
 | `units()`、`pending()` | 与上述服务相同的查询 |

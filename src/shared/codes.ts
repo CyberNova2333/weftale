@@ -30,6 +30,8 @@ export const REJECT_CODES = [
   'LOADER_POST_CHECK_FAILED',
   'LOADER_REGISTRY_CYCLE',
   'GUARD_PERSISTENCE_UNDECLARED',
+  /** 装载完成前收到同一单元的卸载请求（附录 D Q76）。 */
+  'LOADER_UNLOADED',
 ] as const
 
 /** 判定为「待用户裁决」的码（G7）；挂起状态归属装载器（G8）。 */
@@ -80,6 +82,7 @@ export const GENERIC_MESSAGES: Readonly<Record<RejectCode | PendingCode, string>
   LOADER_POST_CHECK_FAILED: '装载后核验发现实际行为与声明不符，已卸载',
   LOADER_REGISTRY_CYCLE: '单元写入的条目与既有条目形成循环引用',
   GUARD_PERSISTENCE_UNDECLARED: '代码单元未声明可清理性（persistence）',
+  LOADER_UNLOADED: '装载完成前已被卸载，本次装载已撤销',
   GUARD_PUBLISHER_UNLISTED: '发布者不在官方清单内，需要用户确认',
   GUARD_PUBLISHER_KEY_CONFLICT: '同名发布者出现了不同的密钥，需要用户裁决',
   GUARD_UNSIGNED_UNAPPROVED: '未签名单元需要用户批准',
