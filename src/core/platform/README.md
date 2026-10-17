@@ -7,7 +7,7 @@
 | 名称 | 类别 | policy | 当前行为 |
 | --- | --- | --- | --- |
 | `platform:host` | 服务 | `closed` | `info()` 查询平台宿主信息，`select(name)` 选择后续装载使用的后端，`surface()` 只读返回外壳播放区，`resolveAssetUrl({ vpath, as, source })` 执行包内地址重定向（默认原样返回） |
-| `platform:on-ui-request` | 通知 | — | `{ view: 'save' \| 'menu' }` 请求外壳打开对应界面，不携带回调，返回值不影响剧本 |
+| `platform:on-ui-request` | 通知 | — | `{ view: 'save' \| 'menu' \| 'history' \| 'settings' }` 请求外壳打开对应界面，不携带回调，返回值不影响剧本 |
 | `platform:resolve-asset-url` | 机制插槽 | `trusted` | 输入 `{ vpath, as, source }`，输出包内来源 `{ scheme: 'pack', unit, version, path }`；目标由 Asset 按本次解析快照核对 |
 | `platform:on-asset-url-change` | 通知 | — | 无载荷：上述插槽的钩子登记、撤销，或生效宿主后端切换时发出；Asset 收到即清空资源缓存 |
 | `host:backend@1` | 实现位 | `public` | `single`，默认 `builtin`，`onUnload: fallback` |

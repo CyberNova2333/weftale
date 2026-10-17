@@ -9,7 +9,7 @@
 | `save:slots` | `trusted` | `list()` 返回槽位摘要；`save(slot)` 保存当前 VM；`load(slot)` 恢复 VM 并返回 `{ slot, missingUnits }`；`remove(slot)` 显式删除指定槽位 |
 | `save:codec` | `trusted` | `encode(data)` 返回 JSON 文本；`decode(text)` 校验并返回存档对象 |
 | `save:orphans` | `closed` | `list()` 异步返回归属记录副本，附当前 `orphan` 状态；不开放登记或清理方法 |
-| `progress:stats` | `trusted` | 本期仅声明，不提供实现 |
+| `progress:stats` | `trusted` | `isRead(key)` 同步查询已读集合；`markRead(key)` 记录已读键并异步合批写入 |
 
 槽位编号是非空字符串。槽位摘要含 `slot`、`savedAt`、`position`、`units`；`savedAt` 为 UTC 毫秒。
 存档对象含 `format: 1`、槽位编号、保存时间、播放位置、旗标、随机数状态、已走过的分支、单元稳定 ID 与版本。
@@ -59,6 +59,4 @@
 `test/contract/save-indexeddb.test.ts` 在具有 IndexedDB 的宿主中检查真实事务、重开存储和 Kernel 接线；Node 跳过该文件。
 `test/contract/flag-namespaces.test.ts` 检查归属声明、保留区、并发装载与失去所有者后的写入拒绝。
 
-2026-10-16：完整回归 474 项通过；Node 不提供 DOM／IndexedDB，跳过的 8 项已在系统 Edge 通过。
-Windows Tauri 的 WebView2 中，Save、停止、默认渲染器与 ScriptPlay 共 30 项通过；应用测试前后正常启动。
-类型检查、前端调试构建与 Windows 调试宿主编译通过。上述结果不代表 Android 或其他平台已验证。
+2026-10-17：当前仓库 `npm run test` 为 107 个测试文件通过、736 项通过，2 个测试文件跳过、60 项跳过；`npm run typecheck` 与前端调试构建通过。Node 不提供 DOM／IndexedDB，相关用例按测试配置跳过；上述结果不代表 Android 或其他平台已验证。
