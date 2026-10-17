@@ -17,26 +17,49 @@ const frame: Frame = (callback) => {
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
 
-/** 在 ms 内把进度从 0 推到 1，每帧调用 step(进度)；ms 为 0 或已中止即直接 step(1)。 */
+/**
+ * 在 ms 内把进度从 0 推到 1，每帧调用 step(进度)；ms 为 0 或已中止即直接 step(1)。
+ * step 抛错（渲染器的 update 可来自插件）即停帧并拒绝，等待方按执行者报错处理，不会永远挂着。
+ */
 export function animate(ms: number, signal: AbortSignal | undefined, step: (progress: number) => void): Promise<void> {
   if (!(ms > 0) || signal?.aborted) {
-    step(1)
+    try {
+      step(1)
+    } catch (error) {
+      return Promise.reject(error)
+    }
     return Promise.resolve()
   }
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const start = now()
     let cancel = () => {}
-    const finish = () => {
+    let settled = false
+    const settle = (fn: () => void) => {
+      if (settled) return
+      settled = true
       cancel()
       signal?.removeEventListener('abort', finish)
-      step(1)
-      resolve()
+      fn()
+    }
+    const run = (p: number): boolean => {
+      try {
+        step(p)
+        return true
+      } catch (error) {
+        settle(() => reject(error))
+        return false
+      }
+    }
+    const finish = () => {
+      if (settled) return
+      cancel()
+      if (run(1)) settle(resolve)
     }
     const tick = () => {
+      if (settled) return
       const p = Math.min(1, (now() - start) / ms)
       if (p >= 1) return finish()
-      step(p)
-      cancel = frame(tick)
+      if (run(p)) cancel = frame(tick)
     }
     signal?.addEventListener('abort', finish, { once: true })
     cancel = frame(tick)
