@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { runIsolatedBytes, TRANSLATE_BUDGET } from '../../src/shared/isolated-realm'
+import { FRAME_READY_MS, runIsolatedBytes, runIsolatedProtocol, TRANSLATE_BUDGET, WORKER_READY_MS } from '../../src/shared/isolated-realm'
 
 const bytes = () => new Uint8Array([3, 5, 8])
 const echo = 'self.onmessage = event => self.postMessage(event.data, [event.data.buffer])'
@@ -8,6 +8,8 @@ const budget = { milliseconds: 3000, inputBytes: 1024, outputBytes: 1024 }
 describe('隔离预算', () => {
   it('默认三十分钟、输入输出各一 GiB，拒绝非法预算', async () => {
     expect(TRANSLATE_BUDGET).toEqual({ milliseconds: 1_800_000, inputBytes: 1_073_741_824, outputBytes: 1_073_741_824 })
+    // 启动期限（2026-10-17 开发者裁定）：启动页 10 秒、常驻会话的 Worker 就绪 30 秒
+    expect([FRAME_READY_MS, WORKER_READY_MS]).toEqual([10_000, 30_000])
     await expect(runIsolatedBytes({ source: echo, bytes: bytes(), budget: { ...budget, milliseconds: NaN } })).rejects.toMatchObject({ reason: 'budget' })
   })
   it('启动之前拒绝超量输入与已取消任务', async () => {
@@ -74,6 +76,17 @@ describe.skipIf(typeof document === 'undefined')('隔离 Worker 字节通道', (
     setTimeout(() => abort.abort(), 200)
     await expect(running).rejects.toMatchObject({ name: 'AbortError' })
     expect(await runIsolatedBytes({ source: echo, bytes: bytes(), budget })).toEqual(bytes())
+  })
+  it('启动页逾期不应答、或 Worker 逾期不发第一条消息：按不可用结束并撤掉 iframe（P1-09）', async () => {
+    const idle = { source: 'self.onmessage = () => {}', payload: null, budget, receive() {} }
+    await expect(runIsolatedProtocol({ ...idle, readyMs: 1 })).rejects.toMatchObject({ reason: 'unavailable', message: '隔离启动页没有应答' })
+    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+    await expect(runIsolatedProtocol({ ...idle, firstMessageMs: 200 })).rejects.toMatchObject({ reason: 'unavailable', message: '隔离环境内的模块启动超时' })
+    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+    // 收到第一条消息即解除该期限
+    const late = await runIsolatedProtocol<number>({ ...idle, firstMessageMs: 200, source: echo, payload: bytes(),
+      receive: (value, channel) => void setTimeout(() => channel.finish((value as Uint8Array).length), 400) })
+    expect(late).toBe(3)
   })
   it('并行任务使用不同全局，不接收其他窗口伪造的握手', async () => {
     const source = 'self.counter = (self.counter ?? 0) + 1; self.onmessage = () => self.postMessage(new Uint8Array([self.counter]))'

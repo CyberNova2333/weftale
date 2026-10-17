@@ -2,7 +2,7 @@
 // 与 Translate 的解压同一机制（src/shared/isolated-realm.ts）。按需启动，空闲 60 秒即销毁，下次取用再起。
 import workerSource from './media-worker.js?raw'
 import wasmBase64 from 'virtual:acgcore-wasm'
-import { runIsolatedProtocol, type IsolationBudget } from '../../shared/isolated-realm'
+import { runIsolatedProtocol, WORKER_READY_MS, type IsolationBudget } from '../../shared/isolated-realm'
 import { fromBase64 } from '../../shared/bytes'
 import type { Pcm } from './pipeline'
 
@@ -22,8 +22,26 @@ interface Session {
   close(): void
 }
 
+const aborted = () => new DOMException('解码已取消', 'AbortError')
+
+/** 等 work 兑现；signal 中止即拒绝（中止前、等待中都算），不再等底层结果（P2-25）。 */
+function whileActive<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return work
+  if (signal.aborted) {
+    work.catch(() => undefined)
+    return Promise.reject(aborted())
+  }
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(aborted())
+    signal.addEventListener('abort', abort, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+  })
+}
+
 export class IsolatedMedia {
   #session: Promise<Session> | undefined
+  /** 当前会话的启动控制：就绪之前 dispose 也能撤掉隔离环境（P1-09）。 */
+  #stop: AbortController | undefined
   #pending = 0
   #idle: ReturnType<typeof setTimeout> | undefined
 
@@ -52,23 +70,20 @@ export class IsolatedMedia {
     this.#idle = undefined
     const session = this.#session
     this.#session = undefined
+    this.#stop?.abort()
+    this.#stop = undefined
     void session?.then((s) => s.close(), () => undefined)
   }
 
   async #run<T>(message: Record<string, unknown>, transfer: Transferable[], signal?: AbortSignal): Promise<T> {
-    if (signal?.aborted) throw new DOMException('解码已取消', 'AbortError')
+    if (signal?.aborted) throw aborted()
     clearTimeout(this.#idle)
     this.#idle = undefined
     this.#pending++
     try {
-      const session = await (this.#session ??= this.#start())
-      const work = session.request<T>(message, transfer)
-      if (!signal) return await work
-      return await new Promise<T>((resolve, reject) => {
-        const abort = () => reject(new DOMException('解码已取消', 'AbortError'))
-        signal.addEventListener('abort', abort, { once: true })
-        work.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
-      })
+      // 等会话就绪期间中止也立即拒绝，且不再交出这次请求
+      const session = await whileActive(this.#session ??= this.#start(), signal)
+      return await whileActive(session.request<T>(message, transfer), signal)
     } finally {
       if (--this.#pending === 0) this.#idle = setTimeout(() => this.dispose(), this.idleMs)
     }
@@ -83,8 +98,12 @@ export class IsolatedMedia {
     let markReady!: () => void
     let markBroken!: (error: unknown) => void
     const ready = new Promise<void>((resolve, reject) => { markReady = resolve; markBroken = reject })
+    const stop = new AbortController()
+    this.#stop = stop
     const ended = runIsolatedProtocol<undefined>({
       source: workerSource, payload: { bytes: wasm }, transfer: [wasm.buffer as ArrayBuffer], budget: SESSION_BUDGET,
+      // Worker 装好 WASM 即发 ready；到期未就绪按不可用结束，下次取用重新启动（P1-09）
+      firstMessageMs: WORKER_READY_MS, signal: stop.signal,
       receive(value, ch) {
         const packet = value as { kind?: string; id?: number; pcm?: unknown; message?: unknown }
         if (packet?.kind === 'ready') {
@@ -110,6 +129,7 @@ export class IsolatedMedia {
       channel = undefined
       // 会话异常结束：下次取用重新启动
       if (this.#session === started) this.#session = undefined
+      if (this.#stop === stop) this.#stop = undefined
     })
     const started = ready.then((): Session => ({
       request<T>(message: Record<string, unknown>, transfer: Transferable[]): Promise<T> {

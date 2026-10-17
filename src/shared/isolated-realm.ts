@@ -14,6 +14,11 @@ export const TRANSLATE_BUDGET: Readonly<IsolationBudget> = Object.freeze({
 
 export type BudgetMetric = keyof IsolationBudget
 
+/** 隔离启动页应答的期限（漏洞审计报告 P1-09，2026-10-17 开发者裁定）：与信任页的应答期限相同。 */
+export const FRAME_READY_MS = 10_000
+/** 常驻会话里 Worker 装好 acgcore WASM 后报就绪的期限（同上裁定）：给慢设备的 WASM 编译留余量。 */
+export const WORKER_READY_MS = 30_000
+
 /**
  * reason：budget 超预算（exceeded 给出超限的一项与实际／将达到的用量）；unavailable 宿主不支持；
  * worker 翻译器执行失败或违反协议；invalid 翻译器导出的 formats 与清单声明不一致（附录 D Q52）。
@@ -59,6 +64,10 @@ export function runIsolatedProtocol<Result>(options: {
   transfer?: Transferable[]
   budget?: IsolationBudget
   signal?: AbortSignal
+  /** 启动页应答的期限，缺省 FRAME_READY_MS；超时即撤掉隔离环境，按 unavailable 拒绝。 */
+  readyMs?: number
+  /** 启动后收到第一条数据消息的期限；缺省不设（翻译器只受作业墙钟约束），常驻会话以此限定 Worker 就绪。 */
+  firstMessageMs?: number
   check?(budget: Readonly<IsolationBudget>): void
   receive(value: unknown, channel: {
     budget: Readonly<IsolationBudget>
@@ -91,12 +100,15 @@ export function runIsolatedProtocol<Result>(options: {
     let settled = false
     let started = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    // 启动期限（P1-09）：启动页应答、以及可选的第一条数据消息；到期仍未就绪即撤掉隔离环境
+    let startup: ReturnType<typeof setTimeout> | undefined
     let complete: (() => void) | undefined
 
     const finish = (error?: unknown, result?: Result) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      clearTimeout(startup)
       window.removeEventListener('message', ready)
       options.signal?.removeEventListener('abort', abort)
       let disposed = false
@@ -124,6 +136,10 @@ export function runIsolatedProtocol<Result>(options: {
       if (settled || started || event.source !== frame.contentWindow || event.origin !== 'null'
         || event.data?.type !== 'mr-isolation-ready') return
       started = true
+      clearTimeout(startup)
+      if (options.firstMessageMs !== undefined) {
+        startup = setTimeout(() => finish(new IsolationError('unavailable', '隔离环境内的模块启动超时')), options.firstMessageMs)
+      }
       try {
         frame.contentWindow!.postMessage({ type: 'mr-isolation-start', source, payload: options.payload }, '*', [channel.port2, ...options.transfer ?? []])
       } catch {
@@ -136,6 +152,7 @@ export function runIsolatedProtocol<Result>(options: {
         return
       }
       if (performance.now() >= deadline) return finish(overTime())
+      clearTimeout(startup)
       const packet = event.data
       if (packet?.type === 'failed' && typeof packet.message === 'string') {
         return finish(new IsolationError('worker', `隔离翻译执行失败：${packet.message.slice(0, 256)}`))
@@ -165,6 +182,7 @@ export function runIsolatedProtocol<Result>(options: {
     options.signal?.addEventListener('abort', abort, { once: true })
     frame.src = new URL('/codec-sandbox.html', document.baseURI).href
     document.body.append(frame)
+    startup = setTimeout(() => finish(new IsolationError('unavailable', '隔离启动页没有应答')), options.readyMs ?? FRAME_READY_MS)
     timeout()
   })
 }

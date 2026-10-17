@@ -3,7 +3,7 @@
 // 会话超出墙钟预算或被取消即销毁隔离环境，之后的读取一律失败。
 import workerSource from './archive-worker.js?raw'
 import wasmBase64 from 'virtual:acgcore-wasm'
-import { runIsolatedProtocol, type IsolationBudget } from '../../shared/isolated-realm'
+import { runIsolatedProtocol, WORKER_READY_MS, type IsolationBudget } from '../../shared/isolated-realm'
 import { fromBase64 } from '../../shared/bytes'
 import type { RandomAccess } from '../../shared/zip'
 import type { DirectorySource, PackFile } from '../../shared/pack-source'
@@ -42,6 +42,8 @@ export async function openZipArchive(input: RandomAccess, options: { budget?: Is
 
   const ended = runIsolatedProtocol<undefined>({
     source: workerSource, payload: { kind: 'file', bytes: wasm }, transfer: [wasm.buffer as ArrayBuffer],
+    // Worker 装好 WASM 即发 ready；到期未就绪按不可用结束（P1-09）
+    firstMessageMs: WORKER_READY_MS,
     ...(options.budget ? { budget: options.budget } : {}), ...(options.signal ? { signal: options.signal } : {}),
     receive(value, ch) {
       const packet = value as { kind?: string; id?: number; value?: unknown; bytes?: unknown; message?: unknown }

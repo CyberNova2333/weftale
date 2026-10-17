@@ -30,4 +30,20 @@ describe('IsolatedMedia', () => {
     await expect(media.hca(broken, undefined)).rejects.toThrow(/校验失败/)
     media.dispose()
   })
+
+  it('等会话就绪期间取消即拒绝；就绪之前 dispose 也能撤掉隔离环境（P1-09／P2-25）', async () => {
+    // 上一例 dispose 后的隔离环境还在关闭等待中，先等它撤完
+    for (let i = 0; i < 40 && frames() > 0; i++) await new Promise((r) => setTimeout(r, 50))
+    const media = new IsolatedMedia(300)
+    const before = frames()
+    const ctl = new AbortController()
+    const cancelled = media.hca(silentHca({ blocks: 1 }), undefined, ctl.signal)
+    ctl.abort()
+    await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' })
+    const starting = media.hca(silentHca({ blocks: 1 }), undefined)
+    media.dispose()
+    await expect(starting).rejects.toBeDefined()
+    await new Promise((r) => setTimeout(r, 1200))
+    expect(frames()).toBe(before)
+  })
 })
