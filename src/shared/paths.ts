@@ -6,6 +6,18 @@ export function isSafeRelativePath(path: string): boolean {
   return path.split('/').every((seg) => seg !== '' && seg !== '.' && seg !== '..')
 }
 
+const RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
+
+/**
+ * 各平台都能落盘的产物路径（漏洞审计报告 P3-06，§22.3 R6 两端同契约）：在 isSafeRelativePath 之上取各平台
+ * 文件名限制的交集——不含冒号、`<>"|?*` 与控制字符，段名不以点或空格结尾，不是 Windows 设备名（不论扩展名）。
+ * 只用于写出；读取已有包的路径规则不变。Tauri 宿主的写出路由按同一规则核对（src-tauri/src/pack_writer.rs）。
+ */
+export function isPortablePath(path: string): boolean {
+  if (!isSafeRelativePath(path) || /[:<>"|?*\u0000-\u001f]/.test(path)) return false
+  return path.split('/').every((seg) => !/[ .]$/.test(seg) && !RESERVED_NAME.test(seg.split('.')[0]!))
+}
+
 /** 安全关键 UI 的保留命名空间（doc-v1.15.0、SUI1–SUI3）：任何单元不得提供其下文件。 */
 export const SECURE_UI_PREFIX = 'assets/sui/'
 

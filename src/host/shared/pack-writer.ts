@@ -1,11 +1,11 @@
 // 产物写出的公共状态机（设计文稿附录 D Q48，doc-v1.35.0）：两端宿主共用。
 // 写入按调用顺序串行；任一步失败即清理本次暂存，提交或取消之后不再接受写入；提交后取消不删除已发布的产物。
 import type { PackWriter } from '../../shared/host-types'
-import { isSafeRelativePath } from '../../shared/paths'
+import { isPortablePath } from '../../shared/paths'
 
-/** 只接受包内相对路径：不能越出、不能是 URL 或盘符路径。 */
+/** 只接受各平台都能落盘的包内相对路径：不能越出、不能是 URL 或盘符路径（P3-06，两端同一规则）。 */
 export function checkOutputPath(path: string): void {
-  if (!isSafeRelativePath(path) || /^[a-z][a-z0-9+.-]*:/i.test(path)) throw new Error('产物路径必须是包内相对路径')
+  if (!isPortablePath(path)) throw new Error('产物路径必须是各平台都能落盘的包内相对路径')
 }
 
 export function managedPackWriter(driver: PackWriter): PackWriter {

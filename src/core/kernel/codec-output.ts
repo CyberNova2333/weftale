@@ -3,7 +3,7 @@ import { parseManifest } from './manifest'
 import { parseDataFile } from './data-entries'
 import { canonicalize, type JsonValue } from '../../shared/jcs'
 import { sha256, type TaggedHash } from '../../shared/hash'
-import { isSafeRelativePath, isSecureUiPath } from '../../shared/paths'
+import { isPortablePath, isSafeRelativePath, isSecureUiPath } from '../../shared/paths'
 import { DEFAULT_BUDGET } from './guard/judge'
 
 type DraftFile = { path: string; bytes: Uint8Array<ArrayBuffer> } | { path: string; copyFrom: string }
@@ -36,7 +36,8 @@ function validateDraft(value: unknown, directory: ReadonlyMap<string, number>, c
     const files: DraftFile[] = []
     const paths = new Set<string>()
     for (const file of candidate.files as unknown[]) {
-      if (!record(file) || !codecPathSafe(file.path) || paths.has(file.path) || isSecureUiPath(file.path)
+      // 产物路径还要各平台都能落盘（P3-06）：网页能写、Windows 写不出的路径在这里就拒
+      if (!record(file) || !codecPathSafe(file.path) || !isPortablePath(file.path) || paths.has(file.path) || isSecureUiPath(file.path)
         || !file.path.startsWith(manifest.kind === 'datapack' ? 'data/' : 'assets/')) invalid('翻译产物路径不合法、重名或与包类型不符')
       const path = file.path
       paths.add(path)

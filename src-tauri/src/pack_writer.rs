@@ -134,11 +134,12 @@ fn relative_parts(path: &str) -> Result<Vec<&str>, String> {
     {
         return Err("产物路径必须是包内相对路径".into());
     }
-    #[cfg(windows)]
+    // 各平台同一规则（漏洞审计报告 P3-06，§22.3 R6）：取 Windows 文件名限制作为交集，与前端 isPortablePath 一致
     for part in &parts {
         let stem = part.split('.').next().unwrap().to_ascii_uppercase();
         if part.ends_with([' ', '.'])
             || part.contains(['<', '>', '"', '|', '?', '*'])
+            || part.chars().any(|c| c.is_ascii_control())
             || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
             || ((stem.starts_with("COM") || stem.starts_with("LPT"))
                 && stem.len() == 4
@@ -529,6 +530,17 @@ mod tests {
         assert!(commit(&fixture.state, &body("unknown")).is_err());
         assert!(abort(&fixture.state, &body("unknown")).is_ok());
         assert_eq!(fixture.listing(), json!([]));
+    }
+
+    /// 与前端 isPortablePath 同一规则，各平台都查（P3-06）。
+    #[test]
+    fn output_names_follow_the_portable_rule_on_every_platform() {
+        for path in ["pack.json", "assets/demo/bg-01.png", "a/b.c.d", "console/x.txt", "COM0.txt"] {
+            assert!(relative_parts(path).is_ok(), "{path}");
+        }
+        for path in ["a:b", "a/b?", "a/<b>", "a/b|c", "a/b*", "a/tab	name", "dir./x", "x ", "CON", "con.txt", "a/NUL.json", "COM1", "lpt9.bin"] {
+            assert!(relative_parts(path).is_err(), "{path}");
+        }
     }
 
     #[test]
