@@ -32,7 +32,7 @@ npm run docs:preview    # 本地预览构建产物
 | 项目类型 | 直接上传（Production 环境） |
 | 预设域名 | `adv-framework-docs-kni7xuzs.edgeone.cool`（global 项目预设域名，不面向公网） |
 | 自定义域名 | `framework.madoka-realms.top` |
-| DNS 目标 | `framework.madoka-realms.top` CNAME `adv-framework-docs-kni7xuzs.edgeone.cool` |
+| DNS 目标 | `framework.madoka-realms.top` CNAME `framework.madoka-realms.top.pages.dnsoe6.com.` |
 
 流水线在仓库的 `.cnb.yml`：
 
