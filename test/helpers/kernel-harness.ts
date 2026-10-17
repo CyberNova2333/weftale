@@ -20,6 +20,7 @@ import * as translate from '../../src/core/translate/index'
 import * as author from '../../src/core/author/index'
 import * as audio from '../../src/core/audio/index'
 import * as stage from '../../src/core/stage/index'
+import * as battle from '../../src/core/battle/index'
 import type { ContractDecl } from '../../src/shared/contract-decl'
 
 const H = (c: string) => `sha256:${c.repeat(64).slice(0, 64)}` as TaggedHash
@@ -38,6 +39,7 @@ const OPTIONAL_ROOTS = {
   save: { module: save, bytes: toBytes('fixture:save@1') },
   translate: { module: translate, bytes: toBytes('fixture:translate@1') },
   author: { module: author, bytes: toBytes('fixture:author@1') },
+  battle: { module: battle, bytes: toBytes('fixture:battle@1') },
 } as const
 export type OptionalRoot = keyof typeof OPTIONAL_ROOTS
 
@@ -129,7 +131,7 @@ export const platformRoot = (host = testHost(), surface?: unknown): RootModuleRe
   load: async () => platform, config: { host, surface },
 })
 
-export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; surface?: unknown; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode']; builtinPacks?: RpmBuiltinPack[]; scriptplay?: boolean; asset?: boolean; text?: boolean; save?: boolean; translate?: boolean; author?: boolean; audio?: boolean; stage?: boolean } = {}): Promise<Harness> {
+export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; surface?: unknown; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode']; builtinPacks?: RpmBuiltinPack[]; scriptplay?: boolean; asset?: boolean; text?: boolean; save?: boolean; translate?: boolean; author?: boolean; audio?: boolean; stage?: boolean; battle?: boolean } = {}): Promise<Harness> {
   const root = new Context()
   let store = options.store ?? emptyStore()
   let next: Answer = 'approved'
@@ -149,7 +151,7 @@ export async function startKernel(options: { channel?: BuildChannel; signingList
   const channel = options.channel ?? 'release'
   const events: Harness['events'] = []
   const host = options.host ?? testHost()
-  const extra: OptionalRoot[] = [...(options.scriptplay || options.save ? ['scriptplay' as const] : []), ...(options.asset || options.text || options.audio || options.stage ? ['asset' as const] : []), ...(options.audio ? ['audio' as const] : []), ...(options.stage ? ['stage' as const] : []), ...(options.text ? ['text' as const] : []), ...(options.save ? ['save' as const] : []), ...(options.translate ? ['translate' as const] : []), ...(options.author ? ['author' as const] : [])]
+  const extra: OptionalRoot[] = [...(options.scriptplay || options.save ? ['scriptplay' as const] : []), ...(options.asset || options.text || options.audio || options.stage ? ['asset' as const] : []), ...(options.audio ? ['audio' as const] : []), ...(options.stage ? ['stage' as const] : []), ...(options.text ? ['text' as const] : []), ...(options.save ? ['save' as const] : []), ...(options.translate ? ['translate' as const] : []), ...(options.author ? ['author' as const] : []), ...(options.battle ? ['battle' as const] : [])]
   root.on('kernel:on-unit-loaded', (p) => void events.push({ type: 'loaded', payload: p }))
   root.on('kernel:on-unit-rejected', (p) => void events.push({ type: 'rejected', payload: p }))
   const kf = root.plugin(kernel, {
