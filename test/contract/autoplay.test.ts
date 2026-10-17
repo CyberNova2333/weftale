@@ -104,7 +104,7 @@ describe.skipIf(typeof document === 'undefined')('内置对话框的自动与快
     vi.useRealTimers()
   })
 
-  function harness(policy: AutoplayPolicy) {
+  function harness(policy: AutoplayPolicy, unlocked = true) {
     vi.useFakeTimers()
     const surface = document.createElement('section')
     document.body.append(surface)
@@ -115,6 +115,7 @@ describe.skipIf(typeof document === 'undefined')('内置对话框的自动与快
     ctx.provide('text:view', { render: async (text: IrText, target: Element) => { target.textContent = String(text) } })
     ctx.provide('i18n:runtime', { subscribe: () => () => {} })
     ctx.provide('audio:channel', { playVoice: async (v: string) => void voices.push(`play:${v}`), stop: (c: string) => void voices.push(`stop:${c}`) })
+    ctx.provide('audio:mixer', { unlocked: () => unlocked })
     return { ctx, voices, renderers: builtinRenderers(ctx, { autoplay: () => policy }) }
   }
 
@@ -132,6 +133,20 @@ describe.skipIf(typeof document === 'undefined')('内置对话框的自动与快
     await vi.advanceTimersByTimeAsync(2)
     await pending
     expect(t.voices).toEqual(['play:assets/demo/voice/a.ogg', 'stop:voice'])
+  })
+
+  it('自动：音频未解锁时语音被丢弃（Q59），这一句按没有语音处理，等 delayMs 照常推进', async () => {
+    const policy = builtinAutoplay()
+    policy.set({ mode: 'auto', delayMs: 1000 })
+    const t = harness(policy, false)
+    let done = false
+    const pending = t.renderers.dialog.say({ text: '台词', voice: 'assets/demo/voice/a.ogg' }).then(() => { done = true })
+    await vi.advanceTimersByTimeAsync(999)
+    expect(done).toBe(false)
+    await vi.advanceTimersByTimeAsync(2)
+    await pending
+    // 仍交给 Audio 一次：引擎借此先拿到上下文，解锁后才收得到状态变化；没有在播的语音，推进时不必停
+    expect(t.voices).toEqual(['play:assets/demo/voice/a.ogg'])
   })
 
   it('快进：不播语音、文字画好即推进；中途切到 off 即停止自动推进', async () => {

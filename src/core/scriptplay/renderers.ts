@@ -12,6 +12,8 @@ interface Language { subscribe(listener: () => void): () => void }
 interface Platform { surface(): unknown }
 /** Audio 的 audio:channel 形状（只经 Cordis 取得，L2、L3）；core:say 的 voice 由内置对话框经它播放（Q56）。 */
 interface AudioChannel { playVoice(vpath: string): Promise<void>; stop(channel: 'voice'): void }
+/** audio:mixer 的解锁查询（Q59）：未解锁时 voice 直接丢弃，不会有结束事件。 */
+interface AudioMixer { unlocked(): boolean }
 
 export interface RendererOptions {
   /** autoplay:policy@1 的生效条目（Q65）：自动与快进由内置对话框按它推进。 */
@@ -216,8 +218,12 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
               voice.textContent = text
               header.insertBefore(voice, header.querySelector('.mr-dialog-tools'))
             }
+            const mixer = ctx.get('audio:mixer') as AudioMixer | undefined
             if (!audio) badge('已配置语音 · 音频暂未提供')
-            else {
+            else if (mixer?.unlocked() === false) {
+              // Q59：解锁前 voice 直接丢弃，这一句按没有语音处理（Q65），自动照常推进；解锁提示由外壳负责
+              audio.playVoice(line.voice).catch(() => undefined)
+            } else {
               voiceDone = false
               const voicePath = line.voice
               const off = ctx.on('audio:on-voice', (event) => {
