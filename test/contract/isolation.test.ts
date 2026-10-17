@@ -3,7 +3,8 @@ import { FRAME_READY_MS, runIsolatedBytes, runIsolatedProtocol, TRANSLATE_BUDGET
 
 const bytes = () => new Uint8Array([3, 5, 8])
 const echo = 'self.onmessage = event => self.postMessage(event.data, [event.data.buffer])'
-const budget = { milliseconds: 3000, inputBytes: 1024, outputBytes: 1024 }
+// 墙钟给足 10 秒：Node 与浏览器两个项目同时跑时隔离页冷启动会超过 3 秒，专测超时的用例另设自己的期限
+const budget = { milliseconds: 10_000, inputBytes: 1024, outputBytes: 1024 }
 
 describe('隔离预算', () => {
   it('默认三十分钟、输入输出各一 GiB，拒绝非法预算', async () => {

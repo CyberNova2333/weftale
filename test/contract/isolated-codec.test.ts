@@ -7,8 +7,9 @@ const media = new Uint8Array([2, 4, 6, 8])
 const options = () => ({ path: 'story.json', format: 'json', rule: { language: 'zh-CN' }, files: [
   { path: 'story.json', size: entry.byteLength }, { path: 'media.bin', size: media.byteLength },
 ] })
-// 每次读取至少按 MIN_READ_CHARGE 计入输入预算（漏洞审计报告 P2-20）
-const budget = { milliseconds: 3000, inputBytes: 16 * MIN_READ_CHARGE, outputBytes: 4096 }
+// 每次读取至少按 MIN_READ_CHARGE 计入输入预算（漏洞审计报告 P2-20）；墙钟给足 10 秒：Node 与浏览器两个项目
+// 同时跑时隔离页冷启动会超过 3 秒，专测超时的用例另设自己的期限
+const budget = { milliseconds: 10_000, inputBytes: 16 * MIN_READ_CHARGE, outputBytes: 4096 }
 const manifest = { format: 1, id: 'demo.output', version: '1.0.0', name: '原创夹具', publisher: 'Tester', kind: 'resourcepack', ir: '^1' }
 const source = (body: string) => `export const formats = ['json']; export async function decode(bytes, options) { ${body} }`
 const read = (path: string) => Promise.resolve(path === 'story.json' ? entry : media)
