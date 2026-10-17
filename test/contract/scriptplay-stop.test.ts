@@ -13,8 +13,8 @@ function deferred<Value>() {
   return { promise, resolve }
 }
 
-function setup(body: ScriptGraph['nodes'][string]['body'], options: { dialog?: DialogRenderer; choice?: ChoiceRenderer; commands?: CommandSet } = {}) {
-  const graph: ScriptGraph = { ir: '1.0', id: 'demo:test', entry: 'start', nodes: { start: { body }, end: { body: [{ op: 'core:end' }] } }, edges: [{ id: 'next', from: 'start', to: 'end' }] }
+function setup(body: ScriptGraph['nodes'][string]['body'], options: { dialog?: DialogRenderer; choice?: ChoiceRenderer; commands?: CommandSet; graph?: ScriptGraph } = {}) {
+  const graph: ScriptGraph = options.graph ?? { ir: '1.0', id: 'demo:test', entry: 'start', nodes: { start: { body }, end: { body: [{ op: 'core:end' }] } }, edges: [{ id: 'next', from: 'start', to: 'end' }] }
   const slot = <Input, Output>(name: string) => new MechanismSlot<Input, Output>({ name, policy: 'trusted' }, () => undefined)
   const flags = createFlags()
   const events: string[] = []
@@ -101,5 +101,49 @@ describe('可中断的剧本运行', () => {
     deps.emit = () => { void vm.stop() }
     expect((await vm.play()).status).toBe('stopped')
     expect(vm.snapshot()!.position.node).toBe('start')
+  })
+
+  it('命令名为 constructor 时不读取命令表原型链', async () => {
+    const { vm } = setup([{ op: 'core:constructor' }])
+    await expect(vm.play()).resolves.toMatchObject({ status: 'halted', code: 'SCRIPT_UNKNOWN_COMMAND', op: 'core:constructor' })
+  })
+
+  it('空节点自环会定期让出宏任务，外部 stop 可以中止', async () => {
+    const graph: ScriptGraph = {
+      ir: '1.0', id: 'demo:loop', entry: 'start', nodes: { start: { body: [] } },
+      edges: [{ id: 'loop', from: 'start', to: 'start' }],
+    }
+    const { vm } = setup([], { graph })
+    const running = vm.play()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await vm.stop()
+    expect((await running).status).toBe('stopped')
+    expect(vm.snapshot()!.position).toEqual({ graph: 'demo:loop', node: 'start', pc: 0 })
+  })
+
+  it('连续同步推进超过 10 万步判为死循环；其间有过真实等待即重新计数（附录 D Q78）', async () => {
+    let spun = 0
+    // 6 万步同步自旋 → core:wait 计时等待 → 再 6 万步：累计 12 万步，但没有哪一段连续超过 10 万
+    const paced: CommandSet = { ns: 'demo', commands: {
+      spin: () => (++spun % 60_000 === 0 ? undefined : { jump: 'a' }),
+      spin2: () => (++spun % 60_000 === 0 ? undefined : { jump: 'b' }),
+    } }
+    const { vm } = setup([{ op: 'demo:spin', label: 'a' }, { op: 'core:wait', args: { ms: 1 } }, { op: 'demo:spin2', label: 'b' }, { op: 'core:end' }], { commands: paced })
+    await expect(vm.play()).resolves.toMatchObject({ status: 'ended' })
+    expect(spun).toBe(120_000)
+    // 不等待地一直自旋：到第 10 万步即判为死循环
+    spun = 0
+    const forever: CommandSet = { ns: 'demo', commands: { spin: () => (spun++, { jump: 'a' }) } }
+    const { vm: looping } = setup([{ op: 'demo:spin', label: 'a' }], { commands: forever })
+    await expect(looping.play()).resolves.toMatchObject({ status: 'error', detail: expect.stringContaining('判为死循环') })
+    expect(spun).toBeLessThanOrEqual(100_000)
+  }, 60_000)
+
+  it('选项渲染器持续返回无效序号时不会形成微任务死循环', async () => {
+    const { vm } = setup([{ op: 'core:choice', args: { options: [{ text: '继续', edge: 'next' }] } }], { choice: { choose: async () => 999 } })
+    const running = vm.play()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await vm.stop()
+    expect((await running).status).toBe('stopped')
   })
 })

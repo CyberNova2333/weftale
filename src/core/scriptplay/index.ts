@@ -179,7 +179,10 @@ export function apply(ctx: Context): void {
         const result = await vm.play()
         if (result.status !== 'ended') return { result, chapter: current }
         // 一章播完：取序列中其后第一个 requires 成立的章节（TBD 9，doc-v1.22.0）
-        const next = order.slice(order.indexOf(current) + 1).find((id) => evaluate(all.get(id)!.requires))
+        const currentIndex = order.indexOf(current)
+        // 播放期间章节条目可能已被卸载：按终止处理，不能因 indexOf 为 -1 而从首章重新开始
+        if (currentIndex < 0) return { result: { status: 'error', detail: `当前章节已卸载：${current}`, at: result.at }, chapter: current }
+        const next = order.slice(currentIndex + 1).find((id) => evaluate(all.get(id)!.requires))
         if (!next) return { result, chapter: current }
         current = next
       }

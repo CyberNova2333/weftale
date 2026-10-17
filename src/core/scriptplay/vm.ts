@@ -7,7 +7,7 @@ import { pushBounded } from '../../shared/records'
 import type { MechanismSlot } from '../../shared/slots'
 import type { FlagsService } from './flags'
 import { copySaveState } from '../../shared/save-state'
-import { assertActive, interruptible } from './abort'
+import { assertActive, interruptible, timedWaitCount } from './abort'
 
 export interface SayLine { speaker?: IrText | null; text: IrText; voice?: string }
 export interface ChoiceOption { text: IrText; enabled: boolean; hint?: IrText }
@@ -53,6 +53,14 @@ export type VmResult =
   | { status: 'halted'; code: 'SCRIPT_UNKNOWN_COMMAND'; op: string; at: Position }
   | { status: 'stopped'; at: Position }
   | { status: 'error'; detail: string; at: Position }
+
+/**
+ * 连续同步推进的上限（附录 D Q78）：只统计其间没有任何真实等待的推进步数，某条指令确实等过
+ * （用户点击、计时、演出执行者）即归零；超过即视为死循环，本次播放以 error 结束。合法的有条件环不受影响。
+ */
+const VM_STEP_BUDGET = 100_000
+/** 每推进这么多步让出一次宏任务，保证界面输入、计时器与 stop() 能执行（Q78）。 */
+const VM_YIELD_INTERVAL = 256
 
 export interface VmDeps {
   graph(id: string): ScriptGraph | undefined
@@ -110,6 +118,8 @@ export class ScriptVm {
   readonly #visited = new Set<string>()
   readonly #notices: VmNotice[] = []
   #running = false
+  /** 对话、选项与演出执行者等完的次数（Q78）：判断两步之间是否有过真实等待。 */
+  #waits = 0
   #controller: AbortController | undefined
   #completion: Promise<VmResult> | undefined
 
@@ -184,9 +194,18 @@ export class ScriptVm {
   async #loop(signal: AbortSignal): Promise<VmResult> {
     const deps = this.deps
     let enteredNode = true
+    let steps = 0
+    let sinceYield = 0
     for (;;) {
       const at = this.#position!
       if (signal.aborted) return { status: 'stopped', at: { ...at } }
+      if (++steps > VM_STEP_BUDGET) return { status: 'error', detail: `连续同步推进超过 ${VM_STEP_BUDGET} 步，判为死循环`, at: { ...at } }
+      if (++sinceYield >= VM_YIELD_INTERVAL) {
+        sinceYield = 0
+        // 让出到宏任务，保证 stop()、计时器和界面输入有机会执行；微任务不能打破自环饿死。
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+        if (signal.aborted) return { status: 'stopped', at: { ...this.#position! } }
+      }
       const graph = deps.graph(at.graph)
       if (!graph) return { status: 'error', detail: `剧本图不存在或已卸载：${at.graph}`, at: { ...at } }
       const node = graph.nodes[at.node]
@@ -223,12 +242,15 @@ export class ScriptVm {
         return { status: 'halted', code: 'SCRIPT_UNKNOWN_COMMAND', op: ins.op, at: { ...at } }
       }
       let directive: void | Directive
+      // 这一步里有过真实等待（对话、选项、演出执行者或计时到点），连续同步推进的计数归零（Q78）
+      const waitsBefore = this.#waits + timedWaitCount()
       try {
         directive = await interruptible(signal, () => handler(ins.args ?? {}, this.#context(graph, signal)))
       } catch (e) {
         if (signal.aborted) return { status: 'stopped', at: { ...at } }
         return { status: 'error', detail: e instanceof Error ? e.message : String(e), at: { ...at } }
       }
+      if (this.#waits + timedWaitCount() !== waitsBefore) steps = 0
       if (signal.aborted) return { status: 'stopped', at: { ...this.#position! } }
       if (!directive) {
         at.pc++
@@ -276,7 +298,8 @@ export class ScriptVm {
   #defaultHandler(ins: Instruction): CommandHandler | undefined {
     const at = ins.op.indexOf(':')
     const set = this.deps.commandSet(ins.op.slice(0, at))
-    return set?.commands[ins.op.slice(at + 1)]
+    const name = ins.op.slice(at + 1)
+    return set && Object.hasOwn(set.commands, name) ? set.commands[name] : undefined
   }
 
   #context(graph: ScriptGraph, signal: AbortSignal): VmContext {
@@ -312,6 +335,7 @@ export class ScriptVm {
         // 快进只跳已读：遇到未读台词即切回 off、停在这句（Q55、Q65）
         if (state?.mode === 'fast' && !state.fastUnread && !(progress?.isRead(key) ?? false)) policy!.set({ mode: 'off' }, 'unread')
         await interruptible(signal, () => r.say(line, signal))
+        vm.#waits++
         assertActive(signal)
         progress?.markRead(key)
         deps.emit('script:on-advance', { at, line: { ...(line.speaker !== undefined ? { speaker: line.speaker } : {}), text: line.text, ...(line.voice !== undefined ? { voice: line.voice } : {}) } })
@@ -334,8 +358,15 @@ export class ScriptVm {
           // unmet 缺省为 hide：不显示（TBD 11）
         })
         if (!shown.some((s) => s.option.enabled)) throw new Error('选项全部不可选')
+        let retries = 0
         for (;;) {
+          if (++retries > 32) throw new Error('选项渲染器连续返回无效序号')
+          if (retries % 8 === 0) {
+            await new Promise<void>((resolve) => setTimeout(resolve, 0))
+            assertActive(signal)
+          }
           const picked = await interruptible(signal, () => r.choose({ ...(prompt === undefined ? {} : { prompt }), options: shown.map((s) => s.option) }, signal))
+          vm.#waits++
           assertActive(signal)
           const s = shown[picked]
           if (s?.option.enabled) {
@@ -357,6 +388,7 @@ export class ScriptVm {
         try {
           const fast = deps.autoplay?.()?.get().mode === 'fast'
           await interruptible(signal, () => handler(ins.args ?? {}, Object.freeze({ signal, fast })))
+          vm.#waits++
         } catch (error) {
           if (signal.aborted) throw error
           console.warn('[scriptplay] 演出执行者报错，已跳过：' + ins.op, error)

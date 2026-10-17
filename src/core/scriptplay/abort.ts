@@ -16,6 +16,10 @@ export function interruptible<Value>(signal: AbortSignal, operation: () => Value
   })
 }
 
+/** 计时等待到点的次数（附录 D Q78）：VM 据此判断两步之间是否有过真实等待，不新增对外接口。 */
+let timedWaits = 0
+export const timedWaitCount = (): number => timedWaits
+
 export function waitForDelay(milliseconds: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(new DOMException('剧本已停止', 'AbortError'))
@@ -25,6 +29,7 @@ export function waitForDelay(milliseconds: number, signal: AbortSignal): Promise
     }
     const timer = setTimeout(() => {
       signal.removeEventListener('abort', abort)
+      timedWaits++
       resolve()
     }, milliseconds)
     signal.addEventListener('abort', abort, { once: true })
