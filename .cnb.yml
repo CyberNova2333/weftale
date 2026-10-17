@@ -12,6 +12,39 @@
   deploy: &key-deploy https://cnb.cool/Madoka-Realms/madoka-realms-keygens/-/blob/main/tauri-adv-framework/deploy.yml
   domain: &key-domain https://cnb.cool/Madoka-Realms/madoka-realms-keygens/-/blob/main/tauri-adv-framework/domain.yml
 
+.build-docs: &build-docs
+  name: 构建文档站
+  image: node:24-bookworm
+  script: |
+    set -eu
+    command -v git >/dev/null 2>&1 || {
+      apt-get update
+      apt-get install -y --no-install-recommends git
+    }
+    cd docs-site
+    npm ci --no-audit --no-fund --registry=https://registry.npmmirror.com
+    npm run docs:build
+    test -f .vitepress/dist/index.html
+    echo "文档站产物：$(find .vitepress/dist -type f | wc -l) 个文件"
+
+# 必须是插件任务（image + settings、不写 script）：只有插件任务能读取声明了
+# allow_images 的密钥文件；改回 image + script 会让这一步在准备阶段直接失败。
+.deploy-stage: &deploy-stage
+  name: 直传 EdgeOne Makers
+  image: tencentcom/deploy-eopages:latest
+  imports: *key-deploy
+  settings:
+    project_name: adv-framework-docs
+    api_token: $EDGEONE_PAGES_API_TOKEN
+    directory: docs-site/.vitepress/dist
+
+.bind-domain: &bind-domain
+  name: 绑定自定义域名
+  image: node:22-alpine
+  imports: *key-domain
+  script: |
+    node tools/ci/edgeone-domain.mjs
+
 .deploy-docs: &deploy-docs
   name: 部署文档站
   lock:
@@ -19,40 +52,21 @@
     wait: true
     cancel-in-wait: true
   stages:
-    - name: 构建文档站
-      image: node:24-bookworm
-      script: |
-        set -eu
-        command -v git >/dev/null 2>&1 || {
-          apt-get update
-          apt-get install -y --no-install-recommends git
-        }
-        cd docs-site
-        npm ci --no-audit --no-fund --registry=https://registry.npmmirror.com
-        npm run docs:build
-        test -f .vitepress/dist/index.html
-        echo "文档站产物：$(find .vitepress/dist -type f | wc -l) 个文件"
+    - *build-docs
+    - *deploy-stage
 
-    # 必须是插件任务（image + settings、不写 script）：只有插件任务能读取声明了
-    # allow_images 的密钥文件；改回 image + script 会让这一步在准备阶段直接失败。
-    - name: 直传 EdgeOne Makers
-      image: tencentcom/deploy-eopages:latest
-      imports: *key-deploy
-      settings:
-        project_name: adv-framework-docs
-        api_token: $EDGEONE_PAGES_API_TOKEN
-        directory: docs-site/.vitepress/dist
-
-# 一次性初始化：创建 Makers 项目并绑定 framework.madoka-realms.top。
-# 幂等；已存在项目或已绑定域名时只回读状态。不修改 DNS。
+# 一次性初始化：先构建部署（Makers 要求 Production 已有部署才能绑域名），
+# 再创建/查找项目并绑定 framework.madoka-realms.top。幂等；不修改 DNS。
 .setup-edgeone: &setup-edgeone
   name: 初始化 EdgeOne 项目与域名
+  lock:
+    key: adv-framework-docs
+    wait: true
+    cancel-in-wait: true
   stages:
-    - name: 创建项目并绑定域名
-      image: node:22-alpine
-      imports: *key-domain
-      script: |
-        node tools/ci/edgeone-domain.mjs
+    - *build-docs
+    - *deploy-stage
+    - *bind-domain
 
 main:
   push:
