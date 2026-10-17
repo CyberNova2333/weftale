@@ -7,6 +7,13 @@ export type { CodecOutput } from './codec-output'
 interface CodecFile { path: string; size: number }
 interface CodecOptions { path: string; format: string; rule: JsonValue; files: CodecFile[] }
 
+/**
+ * 隔离翻译器的读请求（漏洞审计报告 P2-20，2026-10-17 开发者裁定）：同时至多 64 个；每次读取至少按 4 KiB 计入
+ * 输入预算，零字节文件也不能被无限次读取。
+ */
+export const MAX_OUTSTANDING_READS = 64
+export const MIN_READ_CHARGE = 4096
+
 function invalid(message: string): never { throw new IsolationError('worker', message) }
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const jsonCopy = (value: unknown): JsonValue => JSON.parse(canonicalize(value)) as JsonValue
@@ -34,6 +41,7 @@ export async function runIsolatedCodec(options: {
   const read = options.read
   const requests = new Set<number>()
   let consumed = 0
+  let outstanding = 0
   let finalizing = false
   return runIsolatedProtocol<CodecOutput>({
     source: workerSource, payload: { source: options.source, options: request, ...(options.formats ? { formats: [...options.formats] } : {}) }, budget: options.budget, signal: options.signal,
@@ -44,8 +52,9 @@ export async function runIsolatedCodec(options: {
         channel.ensureActive()
         const size = directory.get(path)
         if (size === undefined) invalid('翻译器请求了未获准的输入')
-        if (size > channel.budget.inputBytes - consumed) throw new IsolationError('budget', '翻译累计输入超过预算', { metric: 'inputBytes', used: consumed + size })
-        consumed += size
+        const charge = Math.max(size, MIN_READ_CHARGE)
+        if (charge > channel.budget.inputBytes - consumed) throw new IsolationError('budget', '翻译累计输入超过预算', { metric: 'inputBytes', used: consumed + charge })
+        consumed += charge
         const bytes = await read(path, stage)
         channel.ensureActive()
         if (!(bytes instanceof Uint8Array) || !(bytes.buffer instanceof ArrayBuffer) || bytes.byteLength !== size) invalid('翻译输入内容长度与获准目录不一致')
@@ -55,8 +64,15 @@ export async function runIsolatedCodec(options: {
         if (!Number.isSafeInteger(value.id) || (value.id as number) < 1 || requests.has(value.id as number)
           || typeof value.path !== 'string' || !directory.has(value.path)) invalid('翻译器请求了未获准的输入或重复请求编号')
         requests.add(value.id as number)
+        if (outstanding >= MAX_OUTSTANDING_READS) invalid('翻译器同时发出的读请求过多')
         const path = value.path as string
-        const bytes = await readFile(path)
+        outstanding++
+        let bytes: Uint8Array<ArrayBuffer>
+        try {
+          bytes = await readFile(path)
+        } finally {
+          outstanding--
+        }
         if (!finalizing) channel.send({ kind: 'file', id: value.id, bytes }, [bytes.buffer])
         return
       }
