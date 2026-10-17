@@ -31,7 +31,13 @@ export function managedPackWriter(driver: PackWriter): PackWriter {
   }
   return {
     put(path, bytes) {
-      const snapshot = bytes.slice()
+      // 调用方可能在提交/取消后仍持有大块输入；先拒绝已结束的写出，避免无意义地
+      // 复制整块字节并把它挂在 promise 队列上（队列的正常串行语义不变）。
+      if (state !== 'open') return Promise.reject(new Error('产物写出已结束，不能继续写入或提交'))
+      // 分配由 ArrayBuffer 支持的快照，既隔离调用方后续对输入的修改，
+      // 也满足 FileSystemWritableFileStream.write 更严格的 ArrayBufferView 类型。
+      const snapshot = new Uint8Array(bytes.byteLength)
+      snapshot.set(bytes)
       return enqueue(() => write(async () => {
         checkOutputPath(path)
         await driver.put(path, snapshot)

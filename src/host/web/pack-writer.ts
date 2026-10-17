@@ -75,7 +75,9 @@ export async function createOpfsPack(root?: FileSystemDirectoryHandle): Promise<
       if (exists) throw new Error(`产物文件已存在，拒绝覆盖：${path}`)
       const stream = await (await directory.getFileHandle(name, { create: true })).createWritable()
       try {
-        await stream.write(bytes.slice())
+        // managedPackWriter 已在入队时复制输入；这里直接交给 OPFS，避免写出前再保留
+        // 一份同样大小的临时 Uint8Array。
+        await stream.write(bytes as Uint8Array<ArrayBuffer>)
         await stream.close()
       } catch (error) {
         await stream.abort().catch(() => {})
