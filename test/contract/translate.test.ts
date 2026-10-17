@@ -162,6 +162,33 @@ describe.skipIf(!inBrowser)('Translate：隔离运行与产物', () => {
     expect(graphs.get('demo:ch1')!.nodes.start.body[0]!.args.text).toBe('原创台词！')
     expect([...host.written.get('out-2')!.get('assets/demo/image/bg.bin')!]).toEqual([...media])
   })
+  it('一次作业内各包写到作业开始时的后端：写出途中切换后端只影响之后的作业（复核审计报告 P2-03）', async () => {
+    const host = memoryHost()
+    const t = await setup(host)
+    // 自造插件登记第二个后端，只记写出了几个包
+    const other = await makeUnit({ ...baseManifest, id: 'demo.backend', kind: 'plugin', entry: 'code/index.js', budget: {},
+      registers: [{ slot: 'host:backend@1', name: 'other' }] }, { 'code/index.js': `export const inject = ['host:backend@1']
+export function apply(ctx) {
+  const written = globalThis.__otherWritten = { count: 0 }
+  const empty = { list: async () => [], read: async () => new Uint8Array() }
+  ctx.get('host:backend@1').register('other', {
+    name: 'other', tier: 'web', capabilities: () => [], createCap: () => ({}), importModule: () => Promise.reject(new Error('不支持')),
+    createPack: async () => ({ put: async () => {}, commit: async () => { written.count++; return empty }, abort: async () => {} }),
+  })
+}` }, await keys)
+    expect(status(await t.h.control.load(builtin(other)))).toEqual(['loaded:plugin'])
+    const backends = t.h.root.get('host:backend@1') as ImplSlot<HostBackend>
+    const create = host.createPack!
+    // 写第一个包时用户切换了后端
+    host.createPack = async () => { backends.select('other'); return create() }
+    await t.h.control.load(builtin(await rulePack()))
+    await t.h.control.load(builtin(await codecUnit()))
+    const written = () => [host.written.size, (globalThis as { __otherWritten?: { count: number } }).__otherWritten!.count]
+    expect((await t.run({ input: input(), rule: 'demo:basic' })).packs).toHaveLength(2)
+    expect(written()).toEqual([2, 0])
+    await t.run({ input: input(), rule: 'demo:basic' })
+    expect(written()).toEqual([2, 2])
+  })
   it('清单声明的 formats 与导出不一致 → invalid；翻译器自身失败 → worker', async () => {
     const t = await setup()
     await t.h.control.load(builtin(await rulePack()))

@@ -64,9 +64,9 @@ export function apply(ctx: Context): void {
     const tier = (ctx.get('platform:host') as PlatformHost | undefined)?.info().tier
     return (ctx.get('host:backend@1') as ImplSlot<HostBackend> | undefined)?.current(tier)?.impl
   }
-  emitters.registerBuiltin('directory', {
+  // 一次作业内各包写到同一个后端（复核审计报告 P2-03）：作业开始时取一次当前后端并绑定，写出途中切换后端只影响之后的作业
+  const directoryEmitter = (backend: HostBackend | undefined): Emitter => ({
     async emit(files) {
-      const backend = host()
       if (!backend?.createPack) throw new Error('当前宿主不支持写出产物')
       const writer = await backend.createPack()
       try {
@@ -78,6 +78,8 @@ export function apply(ctx: Context): void {
       }
     },
   })
+  const builtinEmitter: Emitter = { emit: (files) => directoryEmitter(host()).emit(files) }
+  emitters.registerBuiltin('directory', builtinEmitter)
 
   const resolveRule = new MechanismSlot<{ rule: TranslateRule; format: string; files: PackFile[] }, JsonValue>(mechDecl('translate:resolve-rule'), auth)
   const resolvePipeline = new MechanismSlot<{ format: string; candidates: string[] }, string | undefined>(mechDecl('translate:resolve-pipeline'), auth)
@@ -101,7 +103,10 @@ export function apply(ctx: Context): void {
     pickCodec: (query, preferred) => resolvePipeline.run(Object.freeze({ ...query, candidates: [...query.candidates] }), (q) =>
       preferred !== undefined && q.candidates.includes(preferred) ? preferred : q.candidates[0]),
     resolveRule: (query) => resolveRule.run(query, (q) => structuredClone(q.rule.rule)),
-    emitter: () => emitters.current()?.impl,
+    emitter: () => {
+      const impl = emitters.current()?.impl
+      return impl === builtinEmitter ? directoryEmitter(host()) : impl
+    },
     progress: (payload) => ctx.emit('translate:on-progress', Object.freeze(payload)),
     failed: (payload) => ctx.emit('translate:on-failed', Object.freeze(payload)),
     newId: () => crypto.randomUUID(),
