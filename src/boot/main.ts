@@ -31,10 +31,12 @@ let reportState: ((state: string) => Promise<void>) | undefined
 // 内置外壳最先挂载，校验失败、拒绝启动也能显示（附录 D Q41）
 const shell = mountShell(document.body)
 
-// 动态代码留痕（§15.8）：最先订阅，Kernel 就绪前的拦截先缓存，交给 Kernel 后补录
+// 动态代码留痕（§15.8）：最先订阅，Kernel 就绪前的拦截先缓存，交给 Kernel 后补录；只留最近 1000 条（漏洞审计报告 P2-15）
+const EARLY_DYNAMIC_CODE_MAX = 1000
 const earlyDynamicCode: string[] = []
 let recordDynamicCode = (source: string) => {
   earlyDynamicCode.push(source)
+  if (earlyDynamicCode.length > EARLY_DYNAMIC_CODE_MAX) earlyDynamicCode.shift()
 }
 watchDynamicCode(document, (source) => recordDynamicCode(source))
 
@@ -84,6 +86,23 @@ async function selectHost(rpm: Rpm): Promise<{ host: HostBackend; trust: TrustFr
 }
 
 export async function boot(): Promise<KernelControl> {
+  // 启动失败（漏洞审计报告 P2-15）：撤掉已建立的信任页通道与已挂上的根插件，停在拒绝态，不留半启动的根代码
+  const cleanup: Array<() => unknown> = []
+  try {
+    return await bootSteps(cleanup)
+  } catch (error) {
+    for (const undo of cleanup.reverse()) {
+      try {
+        await undo()
+      } catch (undoError) {
+        console.error(undoError)
+      }
+    }
+    throw error
+  }
+}
+
+async function bootSteps(cleanup: Array<() => unknown>): Promise<KernelControl> {
   setState('verifying')
   const raw: unknown = await fetch(new URL('rpm.json', document.baseURI), { cache: 'no-store' }).then((r) => r.json())
   if (!isRpmShape(raw)) throw new BootRefused('GUARD_INDETERMINATE', 'rpm.json 形状不合格')
@@ -100,6 +119,7 @@ export async function boot(): Promise<KernelControl> {
   const kernel = (await import(/* @vite-ignore */ coreUrl('kernel'))) as Record<string, unknown>
 
   const { host, trust: frame, picker } = await selectHost(rpm)
+  cleanup.push(() => frame.dispose())
   const trust = frame.binding
   // 启动时先核验持久化与内嵌清单；无法核验不能带着空官方名单继续装载。
   await trust.signingList()
@@ -128,7 +148,9 @@ export async function boot(): Promise<KernelControl> {
       recordDynamicCode = record
     },
   }
-  await root.plugin(kernel as never, config as never)
+  const kernelFiber = root.plugin(kernel as never, config as never)
+  cleanup.push(() => kernelFiber.dispose())
+  await kernelFiber
   if (!control) throw new BootRefused('GUARD_INDETERMINATE', 'Kernel 未交出控制面')
   // 内置包（附录 D Q42）：根插件之后经同一装载器装载；与 RPM 登记不符即拒绝启动
   for (const pack of rpm.builtinPacks) {
