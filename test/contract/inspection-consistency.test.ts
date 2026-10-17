@@ -95,6 +95,27 @@ it('修改公开文件表不能覆盖读取器私有的核验期望值', async (
   await expect(result.unit.reader.read('code/index.js')).rejects.toThrow('核验后文件内容发生变化')
 })
 
+it('ZIP 包按单元声明的更小解压比复核：超出即 GUARD_BUDGET_EXCEEDED，不声明则按默认 100:1（复核审计报告 P2-05）', async () => {
+    // 伪随机数字串：deflate 后约 2.3:1，在默认 100:1 之内、超出单元声明的 1.5:1
+    let seed = 7
+    const digits = Array.from({ length: 4096 }, () => String((seed = (seed * 1103515245 + 12345) % 2 ** 31) % 10)).join('')
+    const load = async (budget: Record<string, number>) => {
+      const files = await makeUnit({ ...baseManifest, kind: 'resourcepack', ir: '^1', budget }, { 'assets/demo/digits.txt': digits })
+      return h!.control.load({ form: 'zip', source: bytesAccess(await buildZip(Object.entries(files).map(([path, data]) => ({ path, data })))) })
+    }
+    h = await startKernel()
+    expect(await load({ ratio: 1.5 })).toEqual([{ status: 'rejected', id: manifest.id, code: 'GUARD_BUDGET_EXCEEDED' }])
+    expect((await load({}))[0]).toMatchObject({ status: 'loaded' })
+  })
+
+it('读取器在打开阶段判定的超限经装载器照实报 GUARD_BUDGET_EXCEEDED：压缩炸弹、目录形态的文件数（TBD 15、Q77）', async () => {
+    h = await startKernel()
+    const bomb = await buildZip([{ path: 'pack.json', data: '{}' }, { path: 'assets/demo/zeros.bin', data: new Uint8Array(1 << 16) }])
+    expect(await h.control.load({ form: 'zip', source: bytesAccess(bomb) })).toEqual([{ status: 'rejected', code: 'GUARD_BUDGET_EXCEEDED' }])
+    const crowd = { list: async () => Array.from({ length: 100_001 }, (_, i) => ({ path: `assets/demo/${i}.bin`, size: 0 })), read: async () => new Uint8Array() }
+    expect(await h.control.load({ form: 'directory', source: crowd })).toEqual([{ status: 'rejected', code: 'GUARD_BUDGET_EXCEEDED' }])
+  })
+
 it('归档来源查询异常产生拒绝报告并清理挂起状态，不让装载请求直接抛出', async () => {
   const files = await makeUnit({ ...baseManifest, kind: 'datapack', ir: '^1' })
   h = await startKernel()

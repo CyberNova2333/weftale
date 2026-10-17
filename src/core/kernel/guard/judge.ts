@@ -212,7 +212,8 @@ function judgeUnit(input: UnitInput): Verdict {
   for (const k of Object.keys(DEFAULT_BUDGET) as Array<keyof typeof DEFAULT_BUDGET>) {
     if (budget[k] > DEFAULT_BUDGET[k]) return reject('GUARD_BUDGET_EXCEEDED')
   }
-  if (content.totalBytes > budget.archiveBytes || content.fileCount > budget.fileCount || content.largestFile > budget.fileBytes) {
+  if (content.totalBytes > budget.archiveBytes || content.fileCount > budget.fileCount || content.largestFile > budget.fileBytes
+    || (content.largestRatio ?? 0) > budget.ratio) {
     return reject('GUARD_BUDGET_EXCEEDED')
   }
 

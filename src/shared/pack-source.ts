@@ -26,6 +26,8 @@ export class ListingLimitError extends Error {
 export interface PackFile extends FileSourceInfo {
   path: string
   size: number
+  /** ZIP 条目的压缩后大小（只由 ZIP 读取器给出）：清单核验后按单元声明的解压比复核（TBD 15，复核审计报告 P2-05）。 */
+  compressedSize?: number
 }
 
 /** 目录树形态的来源，由宿主实现（网页：用户授权的目录或 OPFS 产物；Tauri：本地路径）。 */

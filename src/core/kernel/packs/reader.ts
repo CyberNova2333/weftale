@@ -55,7 +55,8 @@ export const zipForm: PackReaderEntry = {
     const src = source as ZipSource
     const entries = await readZipDirectory(src, DEFAULT_BUDGET)
     const byPath = new Map(entries.map((e) => [e.path, e]))
-    const files = entries.map((e) => ({ path: e.path, size: e.size }))
+    // 读清单之前只能按全局上限读目录；带上压缩后大小，清单核验后再按单元声明的解压比复核（P2-05）
+    const files = entries.map((e) => ({ path: e.path, size: e.size, compressedSize: e.compressedSize }))
     const reader: PackReader = {
       form: 'zip',
       files: async () => files,

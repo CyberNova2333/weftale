@@ -48,7 +48,8 @@ export async function inspect(reader: PackReader, nested = false): Promise<Inspe
 
 async function inspectInner(reader: PackReader, nested: boolean): Promise<InspectResult> {
   const bad = (detail: string): InspectResult => ({ ok: false, code: 'LOADER_MANIFEST_INVALID', detail })
-  const files = (await reader.files()).map(file => ({ path: file.path, size: file.size, ...copyFileSourceInfo(file) }))
+  const listed = await reader.files()
+  const files = listed.map(file => ({ path: file.path, size: file.size, ...copyFileSourceInfo(file) }))
   if (!files.some((f) => f.path === 'pack.json')) return bad('缺少 pack.json')
   let raw: unknown
   let manifestBytes: Uint8Array
@@ -129,6 +130,11 @@ async function inspectInner(reader: PackReader, nested: boolean): Promise<Inspec
     totalBytes: Object.values(fileTable).reduce((n, f) => n + f.size, 0),
     fileCount: files.length,
     largestFile: Object.values(fileTable).reduce((n, f) => Math.max(n, f.size), 0),
+    // ZIP 读取器在读清单之前只能按全局上限 100:1 放行，这里给出实际的最大解压比，交 judge 按单元声明复核
+    largestRatio: listed.reduce((n, f) => {
+      if (typeof f.compressedSize !== 'number') return n
+      return Math.max(n, f.compressedSize === 0 ? (f.size > 0 ? Infinity : 0) : f.size / f.compressedSize)
+    }, 0),
   }
   // 不常驻整个归档。后续每次消费都复制并复核所读取的字节，阻止核验之后替换入口或内容。
   // 私有期望值不与向外提供的文件表共用可变对象。

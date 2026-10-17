@@ -20,6 +20,7 @@ import { inspect, type InspectedUnit, type InspectResult } from './inspect'
 import { CODEC_SLOT, type UnitManifest } from './manifest'
 import { createCodecProxy } from './codec-proxy'
 import { PackError, type PackReader, type PackReaderEntry } from './packs/reader'
+import { ZipError } from '../../shared/zip'
 import { SlotError, type CallerCtx, type ImplSlot, type MechanismSlot, type WriteAuthorizer, type WriteRequest } from '../../shared/slots'
 import { copySourceInfo } from '../../shared/source-info'
 import { RegistryError, type LayerEntry, type Registry } from '../../shared/registry'
@@ -221,8 +222,10 @@ export class Loader implements WriteAuthorizer {
     let inspected: InspectResult
     try {
       inspected = await inspect(await entry.open(ref.source))
-    } catch {
-      return [this.#reject(undefined, 'LOADER_MANIFEST_INVALID')]
+    } catch (error) {
+      // 读取器在打开阶段就判定的原因照实报出：压缩炸弹、文件数或目录数超限是 GUARD_BUDGET_EXCEEDED（TBD 15、Q77、Q79），
+      // 不能一律当成清单不合法（复核审计报告 P2-05 核对时发现）
+      return [this.#reject(undefined, error instanceof PackError || error instanceof ZipError ? error.code : 'LOADER_MANIFEST_INVALID')]
     }
     if (!inspected.ok) return [this.#reject(undefined, inspected.code)]
     if (inspected.kind === 'bundle') {

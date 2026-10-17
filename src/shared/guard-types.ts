@@ -26,6 +26,8 @@ export interface ContentFacts {
   totalBytes: number
   fileCount: number
   largestFile: number
+  /** 条目的最大解压比（只有 ZIP 形态有；缺省为 0）：按单元声明的 budget.ratio 复核（TBD 15，复核审计报告 P2-05）。 */
+  largestRatio?: number
 }
 
 export interface OfficialPublisher {
