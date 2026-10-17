@@ -34,8 +34,8 @@ export interface ScriptGraph {
   edges: Edge[]
 }
 
-/** 预算默认值（TBD 11；castParamsBytes 为 core:cast 的 params 序列化上限，Q68；choiceOptions、setOps 为单条指令的数组上限，Q76）。 */
-export const IR_BUDGET = { nodes: 10_000, instructionsPerNode: 10_000, edges: 50_000, textBytes: 16 * 1024, conditionDepth: 16, castParamsBytes: 4 * 1024, choiceOptions: 64, setOps: 1024 } as const
+/** 预算默认值（TBD 11；castParamsBytes 为 core:cast 的 params 序列化上限，Q68；choiceOptions、setOps 为单条指令的数组上限，Q76；instructions 为全图指令总数，Q78）。 */
+export const IR_BUDGET = { nodes: 10_000, instructionsPerNode: 10_000, instructions: 1_000_000, edges: 50_000, textBytes: 16 * 1024, conditionDepth: 16, castParamsBytes: 4 * 1024, choiceOptions: 64, setOps: 1024 } as const
 
 const ID = '^[^\\s#]{1,128}$'
 const NS_NAME = '^[a-z0-9][a-z0-9_.-]{0,63}:[^\\s#]{1,256}$'
@@ -155,7 +155,13 @@ function budgetProblem(doc: unknown): string | undefined {
   if (isObj(doc.nodes)) {
     const nodes = Object.values(doc.nodes)
     if (nodes.length > IR_BUDGET.nodes) return `节点数超过 ${IR_BUDGET.nodes}`
-    for (const n of nodes) if (isObj(n) && Array.isArray(n.body) && n.body.length > IR_BUDGET.instructionsPerNode) return `单节点指令数超过 ${IR_BUDGET.instructionsPerNode}`
+    let instructionCount = 0
+    for (const n of nodes) {
+      if (!isObj(n) || !Array.isArray(n.body)) continue
+      if (n.body.length > IR_BUDGET.instructionsPerNode) return `单节点指令数超过 ${IR_BUDGET.instructionsPerNode}`
+      instructionCount += n.body.length
+      if (instructionCount > IR_BUDGET.instructions) return `剧本图指令总数超过 ${IR_BUDGET.instructions}`
+    }
     // 单条指令里的数组（Q76）：选项与旗标操作各有上限，免得一个节点塞进上百万项
     for (const n of nodes) {
       if (!isObj(n) || !Array.isArray(n.body)) continue
@@ -183,7 +189,7 @@ function budgetProblem(doc: unknown): string | undefined {
       return
     }
     if (isObj(v)) {
-      const nested = 'all' in v || 'any' in v || 'not' in v
+      const nested = Object.hasOwn(v, 'all') || Object.hasOwn(v, 'any') || Object.hasOwn(v, 'not')
       const d = nested ? depth + 1 : depth
       if (d > IR_BUDGET.conditionDepth) {
         problem = `条件嵌套深度超过 ${IR_BUDGET.conditionDepth}`
@@ -204,11 +210,11 @@ export function validateIr(doc: unknown): IrResult {
   if (shape) return { ok: false, code: 'LOADER_MANIFEST_INVALID', detail: shape }
   const g = doc as ScriptGraph
   const bad = (detail: string): IrResult => ({ ok: false, code: 'LOADER_MANIFEST_INVALID', detail })
-  if (!(g.entry in g.nodes)) return bad(`entry 指向不存在的节点：${g.entry}`)
+  if (!Object.hasOwn(g.nodes, g.entry)) return bad(`entry 指向不存在的节点：${g.entry}`)
   const edgeIds = new Map<string, Edge>()
   for (const e of g.edges) {
-    if (!(e.from in g.nodes)) return bad(`边的 from 指向不存在的节点：${e.from}`)
-    if (!e.to.includes('#') && !(e.to in g.nodes)) return bad(`边的 to 指向不存在的节点：${e.to}`)
+    if (!Object.hasOwn(g.nodes, e.from)) return bad(`边的 from 指向不存在的节点：${e.from}`)
+    if (!e.to.includes('#') && !Object.hasOwn(g.nodes, e.to)) return bad(`边的 to 指向不存在的节点：${e.to}`)
     if (e.id !== undefined) {
       if (e.id === 'continue') return bad('边 ID 不得取 continue')
       if (edgeIds.has(e.id)) return bad(`边 ID 重复：${e.id}`)

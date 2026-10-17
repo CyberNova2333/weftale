@@ -28,7 +28,8 @@ export function validateSchema(root: Schema, value: unknown): string | undefined
   const resolve = (ref: string): Schema => {
     if (!ref.startsWith('#/$defs/')) throw new Error(`只支持本文件内的 $ref：${ref}`)
     const defs = (root as { $defs?: Record<string, Schema> }).$defs ?? {}
-    const s = defs[ref.slice('#/$defs/'.length)]
+    const name = ref.slice('#/$defs/'.length)
+    const s = Object.hasOwn(defs, name) ? defs[name] : undefined
     if (s === undefined) throw new Error(`$ref 指向不存在的定义：${ref}`)
     return s
   }
@@ -59,14 +60,14 @@ export function validateSchema(root: Schema, value: unknown): string | undefined
     }
     if (isObj(v)) {
       const props = (s.properties ?? {}) as Record<string, Schema>
-      for (const req of (s.required ?? []) as string[]) if (!(req in v)) return `${at}：缺少 ${req}`
+      for (const req of (s.required ?? []) as string[]) if (!Object.hasOwn(v, req)) return `${at}：缺少 ${req}`
       if (typeof s.maxProperties === 'number' && Object.keys(v).length > s.maxProperties) return `${at}：字段过多`
       for (const [k, sub] of Object.entries(v)) {
         if (s.propertyNames !== undefined) {
           const r = check(s.propertyNames as Schema, k, `${at}（键 ${k}）`)
           if (r) return r
         }
-        const ps = props[k] ?? (s.additionalProperties as Schema | undefined) ?? true
+        const ps = (Object.hasOwn(props, k) ? props[k] : undefined) ?? (s.additionalProperties as Schema | undefined) ?? true
         const r = check(ps, sub, `${at}.${k}`)
         if (r) return r
       }

@@ -66,7 +66,7 @@ export function combine(prev: unknown, next: unknown, strategy: Readonly<Record<
   for (const ptr of Object.keys(strategy)) {
     let node: unknown = next
     for (const seg of pointerSegments(ptr)) {
-      if (!isObject(node) || !(seg in node)) throw new RegistryError('LOADER_MANIFEST_INVALID', `strategy 指向的路径不存在：${ptr}`)
+      if (!isObject(node) || !Object.hasOwn(node, seg)) throw new RegistryError('LOADER_MANIFEST_INVALID', `strategy 指向的路径不存在：${ptr}`)
       node = node[seg]
     }
   }
@@ -88,7 +88,7 @@ export function combine(prev: unknown, next: unknown, strategy: Readonly<Record<
     const out: Record<string, unknown> = structuredClone(a)
     for (const [k, v] of Object.entries(b)) {
       if (v === null) throw new RegistryError('LOADER_MANIFEST_INVALID', `merge 不允许以 null 删除字段：${join(ptr, k)}`)
-      out[k] = k in a ? walk(a[k], v, join(ptr, k), true) : structuredClone(v)
+      out[k] = Object.hasOwn(a, k) ? walk(a[k], v, join(ptr, k), true) : structuredClone(v)
     }
     return out
   }
@@ -157,8 +157,11 @@ export class Registry<T = unknown> {
     self.#authorize(this.ctx)
     const i = self.#layers.findIndex((l) => l.unitId === unitId)
     if (i < 0) return
+    // 先按快照重算：自定义校验或跨条目检查在非严格重建时也可能抛错，先改 #layers 会让层列表与生效表对不上
+    const layers = self.#layers.filter((_, index) => index !== i)
+    const next = self.#compute(layers, false)
     self.#layers.splice(i, 1)
-    self.#commit(self.#compute(self.#layers, false))
+    self.#commit(next)
   }
 
   #authorize(caller: CallerCtx | undefined): void {

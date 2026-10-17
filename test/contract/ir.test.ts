@@ -47,6 +47,7 @@ describe('IR v1 校验', () => {
     const cases: Array<(g: ScriptGraph) => void> = [
       (g) => { g.ir = '2.0' },                                                              // 主版本不对
       (g) => { (g as unknown as Record<string, unknown>).extra = 1 },                      // 未知字段
+      (g) => { Object.defineProperty(g, 'toString', { value: 1, enumerable: true, configurable: true, writable: true }) }, // 原型字段也不得绕过 additionalProperties
       (g) => { g.nodes.start!.body[1]!.args = { text: '<b>标记</b>', voice: 'voice.ogg' } }, // voice 不是 VPath
       (g) => { g.nodes.start!.body[1]!.args = { text: [{ text: 'x', color: 'red' }] } },    // 非语义色
       (g) => { g.nodes.start!.body[2]!.args = { ops: [{ flag: 'demo:x', op: 'add', value: 'a' }] } }, // add 须为数字
@@ -75,6 +76,13 @@ describe('IR v1 校验', () => {
     expect(code(mutate((g) => {
       for (let i = 0; i <= IR_BUDGET.nodes; i++) g.nodes[`n${i}`] = { body: [] }
     }))).toBe('GUARD_BUDGET_EXCEEDED')
+    expect(code(mutate((g) => {
+      for (let i = 0; i < 101; i++) g.nodes[`bulk${i}`] = { body: Array.from({ length: 10_000 }, () => ({ op: 'core:end', args: {} })) }
+    }))).toBe('GUARD_BUDGET_EXCEEDED')
+  })
+  it('跨字段引用不读取节点表原型链', () => {
+    expect(code(mutate((g) => { g.entry = 'constructor' }))).toBe('LOADER_MANIFEST_INVALID')
+    expect(code(mutate((g) => { g.edges[0]!.to = 'toString' }))).toBe('LOADER_MANIFEST_INVALID')
   })
   it('单条指令的数组上限（附录 D Q76）：选项 64 项、旗标操作 1024 项，超出即预算拒绝', () => {
     expect([IR_BUDGET.choiceOptions, IR_BUDGET.setOps]).toEqual([64, 1024])
