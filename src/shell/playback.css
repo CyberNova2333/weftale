@@ -139,6 +139,11 @@ html.theme-dark {
   --unlock-capsule-text: #ff8787;
 }
 
+/* 小屏播放：隐藏外壳顶栏与底栏，播放区占满屏幕（2026-10-17 开发者裁定）；返回外壳即恢复 */
+@media (max-height: 500px), (orientation: portrait) and (max-width: 600px) {
+  .app-shell.playing > .topbar, .app-shell.playing > .footer { display: none; }
+}
+
 /* 16:9 舞台按播放区等比缩放、留黑边（Q55、Q61；设计稿 04 §1）：舞台根节点、底板与剧本视图共用同一画面框 */
 .playback-stage { container-type: size; background: var(--stage-pillarbox-bg-pure); }
 .theme-dark .playback-stage { background: var(--stage-pillarbox-bg-pure); }

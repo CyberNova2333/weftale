@@ -56,6 +56,8 @@ export function mountPlayback(ctx: Context, controls: HTMLElement, stage: HTMLEl
     playing = active
     stage.hidden = !active
     home.hidden = active
+    // 小屏播放时外壳隐藏顶栏与底栏，播放区占满屏幕（2026-10-17 开发者裁定；样式见 playback.css）
+    stage.closest('.app-shell')?.classList.toggle('playing', active)
     refresh()
   }
   const leave = async () => {
