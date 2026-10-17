@@ -37,6 +37,8 @@ export class ZipError extends Error {
 const EOCD_SIG = 0x06054b50
 const CDH_SIG = 0x02014b50
 const LFH_SIG = 0x04034b50
+/** 中央目录单个条目头的最大长度：固定 46 字节加名称、扩展字段、注释各至多 65535 字节。 */
+export const CD_ENTRY_MAX = 46 + 3 * 0xffff
 
 export function bytesAccess(bytes: Uint8Array): RandomAccess {
   return {
@@ -67,6 +69,8 @@ export async function readZipDirectory(src: RandomAccess, limits: ZipLimits): Pr
   if (disk !== 0 || cdDisk !== 0) throw bad('不支持分卷归档')
   if (total === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) throw bad('不支持 ZIP64')
   if (cdOffset + cdSize > src.size) throw bad('中央目录越界')
+  // 每个条目头至多 46 + 3×65535 字节：超出即不是合法的中央目录，不先读进来（漏洞审计报告 P2-19）
+  if (cdSize > total * CD_ENTRY_MAX) throw bad('中央目录长度与条目数不符')
   if (total > limits.fileCount) throw over('文件数超出上限')
 
   const cd = await src.read(cdOffset, cdSize)

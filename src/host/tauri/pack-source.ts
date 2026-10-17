@@ -12,6 +12,27 @@ export interface HostPackRef {
   name: string
 }
 
+/** 与宿主 host.packs.range 的单次上限一致（src-tauri/src/packs.rs 的 MAX_RANGE）。 */
+export const RANGE_CHUNK = 64 * 1024 * 1024
+
+/**
+ * 按宿主的单次上限分段读取归档字节（漏洞审计报告 P1-08／P2-19）：此前超过 64 MiB 的中央目录或条目
+ * 在网页端能读、在 Tauri 端被宿主拒绝，两端行为不一致。
+ */
+export async function readRange(
+  range: (offset: number, length: number) => Promise<Uint8Array>, offset: number, length: number, chunk = RANGE_CHUNK,
+): Promise<Uint8Array> {
+  if (length <= chunk) return range(offset, length)
+  const out = new Uint8Array(length)
+  for (let at = 0; at < length; at += chunk) {
+    const n = Math.min(chunk, length - at)
+    const part = await range(offset + at, n)
+    if (part.length !== n) throw new Error('归档读取长度与请求不符')
+    out.set(part, at)
+  }
+  return out
+}
+
 /** 交给 KernelControl.load 的来源。 */
 export interface PackSourceRef {
   form: 'directory' | 'zip'
@@ -53,7 +74,7 @@ export async function openHostPack(ref: HostPackRef): Promise<PackSourceRef> {
   const info = await invoke<{ size: number; archive: FileSourceInfo }>('host.packs.archive', { handle })
   const source: ZipSource = {
     size: info.size,
-    read: async (offset, length) => fromBase64(await invoke<string>('host.packs.range', { handle, offset, length })),
+    read: (offset, length) => readRange(async (o, n) => fromBase64(await invoke<string>('host.packs.range', { handle, offset: o, length: n })), offset, length),
     sourceInfo: async () => ({ archive: info.archive }),
   }
   return { form: 'zip', source }

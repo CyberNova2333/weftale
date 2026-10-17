@@ -5,7 +5,7 @@ import workerSource from './archive-worker.js?raw'
 import wasmBase64 from 'virtual:acgcore-wasm'
 import { runIsolatedProtocol, WORKER_READY_MS, type IsolationBudget } from '../../shared/isolated-realm'
 import { fromBase64 } from '../../shared/bytes'
-import type { RandomAccess } from '../../shared/zip'
+import { CD_ENTRY_MAX, type RandomAccess } from '../../shared/zip'
 import type { DirectorySource, PackFile } from '../../shared/pack-source'
 
 /** 中央目录结尾的最大搜索范围（与 acgcore 的 TAIL_LEN 一致）。 */
@@ -87,6 +87,8 @@ export async function openZipArchive(input: RandomAccess, options: { budget?: Is
     const tailLength = Math.min(size, TAIL_LEN)
     const tail = copy(await input.read(size - tailLength, tailLength))
     const located = await request<{ cdOffset: number; cdSize: number; total: number }>({ kind: 'locate', size, tail }, [tail.buffer])
+    // 中央目录长度须与条目数相符，否则不先读进来（漏洞审计报告 P1-08）
+    if (located.cdSize > located.total * CD_ENTRY_MAX) throw new Error('中央目录长度与条目数不符')
     const cd = copy(await input.read(located.cdOffset, located.cdSize))
     const list = await request<Entry[]>({ kind: 'directory', size, total: located.total, cd }, [cd.buffer])
     const entries = new Map(list.map((e) => [e.path, e]))

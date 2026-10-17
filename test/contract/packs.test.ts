@@ -1,6 +1,7 @@
 // 包读取三形态与装载管线 ①–③：两端各跑一遍（PK1：三形态同一读取契约）。
 import { describe, expect, it } from 'vitest'
-import { bytesAccess, readZipDirectory, readZipEntry, ZipError, type ZipLimits } from '../../src/shared/zip'
+import { bytesAccess, CD_ENTRY_MAX, readZipDirectory, readZipEntry, ZipError, type ZipLimits } from '../../src/shared/zip'
+import { readRange } from '../../src/host/tauri/pack-source'
 import { builtinForm, directoryForm, zipForm, type PackReader } from '../../src/core/kernel/packs/reader'
 import { inspect } from '../../src/core/kernel/inspect'
 import { DEFAULT_BUDGET } from '../../src/core/kernel/guard/judge'
@@ -50,6 +51,30 @@ describe('ZIP 读取', () => {
   })
   it('不是 ZIP', async () => {
     await expect(readZipDirectory(bytesAccess(toBytes('not a zip at all, sorry')), limits)).rejects.toBeInstanceOf(ZipError)
+  })
+  it('中央目录长度超出条目数所能容纳的上限：不先读进来即拒绝（漏洞审计报告 P2-19）', async () => {
+    const cdSize = CD_ENTRY_MAX + 1
+    const bytes = new Uint8Array(cdSize + 22)
+    const v = new DataView(bytes.buffer)
+    v.setUint32(cdSize, 0x06054b50, true)
+    v.setUint16(cdSize + 8, 1, true)
+    v.setUint16(cdSize + 10, 1, true)
+    v.setUint32(cdSize + 12, cdSize, true)
+    v.setUint32(cdSize + 16, 0, true)
+    let reads = 0
+    const src = bytesAccess(bytes)
+    const counted = { size: src.size, read: (o: number, n: number) => { reads++; return src.read(o, n) } }
+    await expect(readZipDirectory(counted, limits)).rejects.toMatchObject({ message: '中央目录长度与条目数不符' })
+    expect(reads).toBe(1)
+  })
+  it('Tauri 端按宿主单次上限分段读取，拼回完整字节（P1-08）', async () => {
+    const data = Uint8Array.from({ length: 10 }, (_, i) => i)
+    const calls: Array<[number, number]> = []
+    const range = async (o: number, n: number) => { calls.push([o, n]); return data.slice(o, o + n) }
+    expect(await readRange(range, 1, 9, 4)).toEqual(data.slice(1))
+    expect(calls).toEqual([[1, 4], [5, 4], [9, 1]])
+    expect(await readRange(range, 0, 3, 4)).toEqual(data.slice(0, 3))
+    await expect(readRange(async () => new Uint8Array(1), 0, 9, 4)).rejects.toThrow('长度')
   })
 })
 
