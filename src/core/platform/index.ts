@@ -11,7 +11,7 @@ export { contract }
 declare module 'cordis' {
   interface Events {
     'platform:on-capability-change'(info: PlatformHostInfo): void
-    'platform:on-ui-request'(request: { view: 'save' | 'menu' }): void
+    'platform:on-ui-request'(request: { view: 'save' | 'menu' | 'history' | 'settings' }): void
     /** 无载荷：platform:resolve-asset-url 的钩子登记、撤销或生效宿主后端切换（§18 Platform 契约 ⑤）。 */
     'platform:on-asset-url-change'(): void
   }

@@ -1,6 +1,7 @@
 import { Context } from 'cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { builtinRenderers } from '../../src/core/scriptplay/renderers'
+import { builtinAutoplay } from '../../src/core/scriptplay/autoplay'
 import type { IrText } from '../../src/shared/ir'
 
 const roots: HTMLElement[] = []
@@ -60,11 +61,16 @@ describe.skipIf(typeof document === 'undefined')('内置播放渲染器', () => 
     const pending = harness.renderers.dialog.say({ text: '台词', voice: 'assets/demo/voice.ogg' }, harness.controller.signal).then(() => { finished = true })
     await ready()
     const buttons = [...harness.surface.querySelectorAll('button')]
-    expect(buttons.filter((button) => button.disabled)).toHaveLength(3)
+    // 工具条六个按钮（设计稿 02 + Phase 1 的存读档、隐藏）；没有自动策略时 AUTO／SKIP 置灰
+    expect(buttons.map((button) => button.textContent)).toEqual(['AUTO', 'SKIP', 'LOG', '存读档', '隐藏', '设置'])
+    expect(buttons.filter((button) => button.disabled).map((button) => button.textContent)).toEqual(['AUTO', 'SKIP'])
     expect(harness.surface.textContent).toContain('音频暂未提供')
     buttons.find((button) => button.textContent === '存读档')!.click()
+    buttons.find((button) => button.textContent === 'LOG')!.click()
+    buttons.find((button) => button.textContent === '设置')!.click()
     key(harness.surface.querySelector('.mr-dialog-view')!, 'Escape')
-    expect(requests).toEqual(['save', 'menu'])
+    key(harness.surface.querySelector('.mr-dialog-view')!, 'l')
+    expect(requests).toEqual(['save', 'history', 'settings', 'menu', 'history'])
     buttons.find((button) => button.textContent === '隐藏')!.click()
     expect(harness.surface.querySelector<HTMLElement>('.mr-dialog-panel')!.hidden).toBe(true)
     await ready()
@@ -129,5 +135,63 @@ describe.skipIf(typeof document === 'undefined')('内置播放渲染器', () => 
     expect(harness.surface.querySelector('.mr-choice-view')).not.toBeNull()
     harness.controller.abort()
     expect(await pending).toBe('AbortError')
+  })
+})
+
+describe.skipIf(typeof document === 'undefined')('工具条的自动与快进（设计稿 02，Q65）', () => {
+  function withPolicy() {
+    const harness = setup()
+    const policy = builtinAutoplay()
+    const renderers = builtinRenderers(harness.ctx, { autoplay: () => policy })
+    return { ...harness, policy, renderers }
+  }
+  const tool = (surface: Element, name: string) => surface.querySelector<HTMLButtonElement>(`.mr-tool-${name}`)!
+
+  it('AUTO／SKIP 改策略模式并互斥高亮；Esc 先停自动／快进，都没开时才请外壳开菜单；A／S 快捷键同样切换', async () => {
+    const harness = withPolicy()
+    const requests: string[] = []
+    harness.ctx.on('platform:on-ui-request', ({ view }) => { requests.push(view) })
+    const pending = harness.renderers.dialog.say({ text: '台词' }, harness.controller.signal).catch((error: Error) => error.name)
+    await ready()
+    const view = harness.surface.querySelector<HTMLElement>('.mr-dialog-view')!
+    expect(tool(harness.surface, 'auto').disabled).toBe(false)
+    tool(harness.surface, 'auto').click()
+    expect(harness.policy.get().mode).toBe('auto')
+    expect(tool(harness.surface, 'auto').classList.contains('active')).toBe(true)
+    expect(tool(harness.surface, 'auto').textContent).toBe('AUTO · 播中')
+    expect(harness.surface.querySelector('.mr-dialog-advance')!.textContent).toBe('自动推进中')
+    key(view, 'Escape')
+    expect(harness.policy.get().mode).toBe('off')
+    expect(requests).toEqual([])
+    key(view, 'a')
+    expect(harness.policy.get().mode).toBe('auto')
+    key(view, 'A')
+    expect(harness.policy.get().mode).toBe('off')
+    key(view, 'Escape')
+    expect(requests).toEqual(['menu'])
+    harness.policy.set({ mode: 'off', delayMs: 5000 })
+    tool(harness.surface, 'fast').click()
+    // 快进中台词画好即推进
+    expect(await pending).toBeUndefined()
+    expect(harness.policy.get().mode).toBe('fast')
+  })
+
+  it('快进因未读停下：这一句的说话人旁标出未读，并在对话框上方说明为什么停；下一句不再标', async () => {
+    const harness = withPolicy()
+    harness.policy.set({ mode: 'fast' })
+    // VM 在交台词前以 unread 切回 off（Q65）
+    harness.policy.set({ mode: 'off' }, 'unread')
+    const first = harness.renderers.dialog.say({ speaker: '甲', text: '未读的一句' }, harness.controller.signal)
+    await ready()
+    expect(harness.surface.querySelector('.mr-unread-badge')!.textContent).toBe('★ 未读新台词')
+    expect(harness.surface.querySelector('.mr-unread-notice')!.textContent).toContain('快进已自动停止')
+    harness.surface.querySelector<HTMLElement>('.mr-dialog-view')!.click()
+    await first
+    const second = harness.renderers.dialog.say({ speaker: '甲', text: '下一句' }, harness.controller.signal).catch((error: Error) => error.name)
+    await ready()
+    expect(harness.surface.querySelector('.mr-unread-badge')).toBeNull()
+    expect(harness.surface.querySelector('.mr-unread-notice')).toBeNull()
+    harness.controller.abort()
+    expect(await second).toBe('AbortError')
   })
 })

@@ -21,6 +21,20 @@ export interface RendererOptions {
 export function builtinRenderers(ctx: Context, options: RendererOptions = { autoplay: () => undefined }): { dialog: DialogRenderer; choice: ChoiceRenderer } {
   let cancelCurrent: (() => void) | undefined
   ctx.effect(() => () => cancelCurrent?.())
+  // 快进遇到未读台词时，VM 先以 unread 切回 off 再交台词（Q65）：常驻订阅记下，交到的那一句标出未读并说明为什么停
+  let unreadStop = false
+  let watched: AutoplayPolicy | undefined
+  let unwatch: (() => void) | undefined
+  const watch = () => {
+    const policy = options.autoplay()
+    if (policy === watched) return
+    unwatch?.()
+    watched = policy
+    unreadStop = false
+    unwatch = policy?.subscribe((_state, reason) => { if (reason === 'unread') unreadStop = true })
+  }
+  watch()
+  ctx.effect(() => () => unwatch?.())
 
   function render<Value>(signal: AbortSignal | undefined, create: (view: {
     surface: HTMLElement
@@ -152,6 +166,20 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
             view.text(line.speaker, speaker)
             header.append(speaker)
           }
+          // 快进因未读停在这句：说话人旁标出未读、对话框上方说明为什么停（设计稿 02 §3），推进即消失
+          watch()
+          if (unreadStop) {
+            unreadStop = false
+            const badge = document.createElement('span')
+            badge.className = 'mr-unread-badge'
+            badge.textContent = '★ 未读新台词'
+            header.append(badge)
+            const notice = document.createElement('div')
+            notice.className = 'mr-unread-notice'
+            notice.setAttribute('role', 'status')
+            notice.textContent = 'ℹ 遭遇未读新剧本 · 快进已自动停止'
+            region.append(notice)
+          }
           // 自动与快进（Q56、Q58、Q65）：快进中不播语音、文字画好即推进；自动在语音结束（或没有语音）后等 delayMs 推进
           const policy = options.autoplay()
           const fastNow = policy?.get().mode === 'fast'
@@ -175,7 +203,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
             }
           }
           if (policy) {
-            const unsubscribe = policy.subscribe(() => { stopTimer(); drive() })
+            const unsubscribe = policy.subscribe(() => { stopTimer(); refreshTools(); drive() })
             view.onClose(() => { unsubscribe(); stopTimer() })
             view.onReady(drive)
             view.onRevealed(drive)
@@ -219,18 +247,29 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
             region.focus()
             restoreAt = Date.now() + 150
           }
-          for (const label of ['AUTO', 'SKIP', 'LOG', 'SAVE', 'HIDE']) {
+          // 工具条（设计稿 02 §2；Phase 1 的存读档、隐藏保留）：AUTO／SKIP 改 autoplay:policy@1，LOG 与设置请外壳开面板（Q65、Q69）
+          const toggle = (mode: 'auto' | 'fast') => {
+            const current = options.autoplay()
+            if (!current) return
+            current.set({ mode: current.get().mode === mode ? 'off' : mode })
+          }
+          type Tool = 'auto' | 'fast' | 'log' | 'save' | 'hide' | 'settings'
+          const tools = {} as Record<Tool, HTMLButtonElement>
+          const actions: Array<[Tool, string, () => void]> = [
+            ['auto', 'AUTO', () => toggle('auto')],
+            ['fast', 'SKIP', () => toggle('fast')],
+            ['log', 'LOG', () => ctx.emit('platform:on-ui-request', { view: 'history' })],
+            ['save', '存读档', () => ctx.emit('platform:on-ui-request', { view: 'save' })],
+            ['hide', '隐藏', () => hide()],
+            ['settings', '设置', () => ctx.emit('platform:on-ui-request', { view: 'settings' })],
+          ]
+          for (const [name, label, act] of actions) {
             const button = document.createElement('button')
             button.type = 'button'
-            button.className = 'mr-tool'
-            const future = ['AUTO', 'SKIP', 'LOG'].includes(label)
-            button.disabled = future
-            button.textContent = future ? `${label} · 暂未提供` : label === 'SAVE' ? '存读档' : '隐藏'
-            if (!future) view.listen(button, 'click', () => {
-              if (!view.available()) return
-              if (label === 'HIDE') hide()
-              else ctx.emit('platform:on-ui-request', { view: 'save' })
-            })
+            button.className = `mr-tool mr-tool-${name}`
+            button.textContent = label
+            view.listen(button, 'click', () => { if (view.available()) act() })
+            tools[name] = button
             toolbar.append(button)
           }
           header.append(toolbar)
@@ -241,9 +280,22 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
           view.reveal(line.text, body, fastNow ? 0 : (ctx.get('text:view') as TextView | undefined)?.speed?.() ?? 40)
           const advance = document.createElement('span')
           advance.className = 'mr-dialog-advance'
-          advance.textContent = '▼ 点击 / 空格继续'
+          function refreshTools() {
+            const current = options.autoplay()
+            const mode = current?.get().mode ?? 'off'
+            tools.auto.disabled = !current
+            tools.fast.disabled = !current
+            tools.auto.classList.toggle('active', mode === 'auto')
+            tools.fast.classList.toggle('active', mode === 'fast')
+            tools.auto.setAttribute('aria-pressed', String(mode === 'auto'))
+            tools.fast.setAttribute('aria-pressed', String(mode === 'fast'))
+            tools.auto.textContent = mode === 'auto' ? 'AUTO · 播中' : 'AUTO'
+            tools.fast.textContent = mode === 'fast' ? 'SKIP · 快进中' : 'SKIP'
+            advance.textContent = mode === 'auto' ? '自动推进中' : mode === 'fast' ? '高速快进中' : '▼ 点击 / 空格继续'
+          }
+          refreshTools()
           panel.append(header, body, advance)
-          region.append(panel)
+          region.prepend(panel)
           const progress = () => {
             if (!view.available() || Date.now() < restoreAt) return
             if (hidden) hide()
@@ -262,12 +314,21 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
             const key = event as KeyboardEvent
             if (!region.contains(key.target as Node) && key.target !== surface) return
             if (key.repeat || !view.available()) return
+            const current = options.autoplay()
             if (key.key === 'Escape') {
               key.preventDefault()
-              ctx.emit('platform:on-ui-request', { view: 'menu' })
+              // Esc 先停自动／快进（设计稿 02 §2.1、05 §3），都没开时才打开菜单
+              if (current && current.get().mode !== 'off') current.set({ mode: 'off' })
+              else ctx.emit('platform:on-ui-request', { view: 'menu' })
             } else if ((key.key === ' ' || key.key === 'Enter') && !(key.target as Element).closest('button, input, textarea, select')) {
               key.preventDefault()
               progress()
+            } else if (!key.ctrlKey && !key.metaKey && !key.altKey && /^[asl]$/i.test(key.key)) {
+              // A／S／L：自动、快进、历史（设计稿 05 §3）
+              key.preventDefault()
+              const letter = key.key.toLowerCase()
+              if (letter === 'l') ctx.emit('platform:on-ui-request', { view: 'history' })
+              else toggle(letter === 'a' ? 'auto' : 'fast')
             }
           })
         })

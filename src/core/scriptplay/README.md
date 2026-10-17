@@ -20,7 +20,7 @@
 | `script:presentation@1` | 实现位（multi） | `public` | 演出执行者 `{ run(args, { signal, fast }) }`，实现名即指令名（Q56）；Stage 登记 `core:bg`／`core:cast`／`core:effect`／`core:transition`／`core:camera`，Audio 登记 `core:bgm`／`core:se` |
 | `dialog:renderer@1`／`choice:renderer@1` | 实现位（single） | `public` | 默认条目 `builtin` |
 | `autoplay:policy@1` | 实现位（single） | `public` | 默认条目 `builtin`：`{ get() → { mode, delayMs, fastUnread }, set(部分字段, 原因?), subscribe(listener) }`（Q65） |
-| `history:view@1` | 实现位（single） | `public` | 条目 `{ render(container, { close }) }`；内置条目随界面一步落地（待 Phase 2 设计稿审定） |
+| `history:view@1` | 实现位（single） | `public` | 默认条目 `builtin`：`{ render(container, { close }) → 撤销 }`，外壳在模态层开容器交给它画（Q65） |
 
 三个服务均为 `trusted`（Q50）：Mod 对它们 intercept 或在 isolate 内 provide，与经上表机制插槽改写一样须提权并审计。
 
@@ -39,11 +39,13 @@
 
 - VM、旗标、章节推进、内置指令集与四个机制插槽已实现，契约用例在 Node 与系统 Edge 中通过。
 - 内置对话框与选项只绘制到 `platform:host.surface()`，文本经 `text:view`，菜单请求经 `platform:on-ui-request`。
-- 已接入键盘、150 毫秒防连击、隐藏后只恢复、禁用选项提示、语言重绘与停止清理；自动／快进／历史尚未提供。
+- 已接入键盘、150 毫秒防连击、隐藏后只恢复、禁用选项提示、语言重绘与停止清理。
+- 工具条（agy Phase 2 设计稿 02，修订 03 放行）：AUTO、SKIP、LOG、存读档、隐藏、设置六个按钮。AUTO／SKIP 改 `autoplay:policy@1` 的模式并高亮当前模式，推进提示随之改为「自动推进中」「高速快进中」；LOG 与设置经 `platform:on-ui-request` 的 `history`／`settings` 请外壳开面板（Q65、Q69）。快捷键 A／S／L 对应自动、快进、历史；Esc 先停自动或快进，都没开时才请外壳开菜单。没有自动策略时 AUTO／SKIP 置灰。
+- 快进因未读停下的那一句：说话人旁标「★ 未读新台词」，对话框上方说明「遭遇未读新剧本 · 快进已自动停止」，推进即消失（设计稿 02 §3）。
 - 演出派发（Q56）：VM 逐条等待演出指令完成；执行者报错即留降级记录、照常推进；快进中 `ctx.fast` 为真。
 - 已读与快进（Q65）：台词的键为 `<剧本图>#<节点>#<指令位置>`，推进即经 Save 的 `progress:stats.markRead` 记为已读（没有 Save 时一律视为未读）。快进只跳已读：`fastUnread` 为假时遇到未读台词即以原因 `unread` 切回 `off`；遇到选项快进以原因 `choice` 切回 `off`，自动保持。`set` 的第二参数（原因）缺省 `user`，VM 自动停下时传 `unread`／`choice`。
 - 自动（Q56）：内置对话框在文字画好、语音结束（或没有语音）后等 `delayMs` 推进，玩家点击照常立即推进；快进中不播语音、文字画好即推进。
-- 历史（Q65）：内存中保留最近 500 条推进过的台词，同一次游玩内跨章节累加，新开一局（`start` 带种子）与读档时清空；面板界面随设计稿一步实现。
+- 历史（Q65）：内存中保留最近 500 条推进过的台词，同一次游玩内跨章节累加，新开一局（`start` 带种子）与读档时清空。内置面板（设计稿 01）打开即停在最新一条，旁白不画说话人、加引用线，有语音的条目可重播（经 `audio:channel.playVoice`，再点一次打断），往上滚出现「返回最新台词」；换语言按当前语言重画，关闭时停掉正在重播的语音。
 - 内置对话框遇到带 `voice` 的台词经 `audio:channel.playVoice` 播放，推进、停止或读档时即停（Q64）；没有 Audio 时照旧标出「音频暂未提供」。点在舞台上也算推进。
 - Windows WebView2 已通过停止、渲染器、章节与 Save 的 30 项相关契约用例；网页已实测完整的分支存读和接章流程。
 - 第二个对话渲染器见 `test/fixtures/card-dialog.js`：以普通插件登记卡片外观，经 Cordis 取得播放区与文字服务，不改变剧本或 VM。相关 3 项契约在系统 Edge 与 Windows WebView2 通过，覆盖无需 Mod 提权、同名顶替拒绝、显式选择、卸载回落和停止清理；Node 通过准入用例，跳过 2 项界面用例。

@@ -12,11 +12,13 @@ import { CORE_COMMAND_SET } from './core-commands'
 import { builtinRenderers } from './renderers'
 import { builtinAutoplay, type AutoplayPolicy } from './autoplay'
 import { HistoryLog } from './history'
+import { builtinHistoryView, type HistoryView } from './history-view'
 import { ScriptVm, type ChoiceRenderer, type CommandSet, type DialogRenderer, type PresentationEntry, type VmDeps, type VmResult, type VmSnapshot } from './vm'
 
 export { contract }
 export type { AutoplayMode, AutoplayPolicy, AutoplayReason, AutoplayState } from './autoplay'
 export type { HistoryEntry } from './history'
+export type { HistoryView } from './history-view'
 export type { ChoiceRenderer, CommandSet, DialogRenderer, PresentationContext, PresentationEntry, PresentationHandler, VmResult, VmSnapshot } from './vm'
 
 declare module 'cordis' {
@@ -81,7 +83,10 @@ export function apply(ctx: Context): void {
   const builtin = builtinRenderers(ctx, { autoplay: () => autoplay.current()?.impl })
   dialog.registerBuiltin('builtin', builtin.dialog)
   choice.registerBuiltin('builtin', builtin.choice)
-  const history = new ImplSlot<unknown>(implDecl('history:view@1'), auth)
+  // 历史（Q65）：监听推进通知，保留最近 500 条；新开一局与读档时清空；内置条目把它画进外壳给的容器
+  const historyLog = new HistoryLog()
+  const history = new ImplSlot<HistoryView>(implDecl('history:view@1'), auth)
+  history.registerBuiltin('builtin', builtinHistoryView(ctx, historyLog))
 
   const mech = <K extends keyof MechanismSlots>(n: K): MechanismSlots[K] => new MechanismSlot(mechDecl(n), auth) as MechanismSlots[K]
   const resolveCommand = mech('script:resolve-command')
@@ -139,8 +144,6 @@ export function apply(ctx: Context): void {
     progress: () => ctx.get('progress:stats') as ReturnType<NonNullable<VmDeps['progress']>>,
     reset: () => historyLog.clear(),
   })
-  // 历史（Q65）：监听推进通知，保留最近 500 条；新开一局与读档时清空
-  const historyLog = new HistoryLog()
   ctx.on('script:on-advance', (payload) => historyLog.push(payload as Parameters<HistoryLog['push']>[0]))
   const vmService: VmService = {
     start: (g, seed) => vm.start(g, seed),

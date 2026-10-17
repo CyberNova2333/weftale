@@ -29,8 +29,8 @@ export default defineContract({
     { name: 'script:presentation@1', policy: 'public', cardinality: 'multi', onUnload: 'vacant' },
     { name: 'dialog:renderer@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin' },
     { name: 'choice:renderer@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin' },
-    // Phase 2：本期只声明、为空缺（附录 D Q46）
-    { name: 'history:view@1', policy: 'public', cardinality: 'single', onUnload: 'vacant' },
+    // 内置 builtin：{ render(container, { close }) → 撤销 }（Q55／Q65）
+    { name: 'history:view@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin' },
     // 内置 builtin：{ get, set, subscribe }（Q56／Q65）
     { name: 'autoplay:policy@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin' },
   ],
