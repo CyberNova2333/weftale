@@ -9,6 +9,7 @@ import type { HostBackend } from '../../src/shared/host-types'
 import type { DirectorySource } from '../../src/shared/pack-source'
 import type { PackSourceRef } from '../../src/core/kernel/loader'
 import { toBytes } from '../../src/shared/bytes'
+import { crc32 } from '../../src/shared/zip'
 
 let h: Harness | undefined
 let root: HTMLElement | undefined
@@ -59,6 +60,35 @@ export async function decode(bytes) {
 const rules = (paths: string[]) => makeUnit({ ...baseManifest, id: 'demo.rules', name: '原创规则', kind: 'datapack', ir: '^1' },
   { 'data/translate/rules/demo/basic.json': JSON.stringify({ value: { format: 'demo-json', entry: 'story.json', detect: { paths }, rule: {} } }) })
 
+/** 只含存储条目的最小 ZIP（夹具自造）。 */
+function storedZip(files: Record<string, Uint8Array>): Uint8Array {
+  const enc = new TextEncoder()
+  const parts: Uint8Array[] = []
+  const central: Uint8Array[] = []
+  let offset = 0
+  for (const [path, data] of Object.entries(files)) {
+    const name = enc.encode(path)
+    const local = new DataView(new ArrayBuffer(30))
+    local.setUint32(0, 0x04034b50, true); local.setUint16(4, 20, true); local.setUint16(6, 0x800, true)
+    local.setUint32(14, crc32(data), true); local.setUint32(18, data.length, true); local.setUint32(22, data.length, true); local.setUint16(26, name.length, true)
+    const cd = new DataView(new ArrayBuffer(46))
+    cd.setUint32(0, 0x02014b50, true); cd.setUint16(4, 20, true); cd.setUint16(6, 20, true); cd.setUint16(8, 0x800, true)
+    cd.setUint32(16, crc32(data), true); cd.setUint32(20, data.length, true); cd.setUint32(24, data.length, true); cd.setUint16(28, name.length, true); cd.setUint32(42, offset, true)
+    parts.push(new Uint8Array(local.buffer), name, data)
+    central.push(new Uint8Array(cd.buffer), name)
+    offset += 30 + name.length + data.length
+  }
+  const size = central.reduce((n, c) => n + c.length, 0)
+  const end = new DataView(new ArrayBuffer(22))
+  const count = Object.keys(files).length
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, count, true); end.setUint16(10, count, true); end.setUint32(12, size, true); end.setUint32(16, offset, true)
+  const all = [...parts, ...central, new Uint8Array(end.buffer)]
+  const out = new Uint8Array(all.reduce((n, c) => n + c.length, 0))
+  let p = 0
+  for (const c of all) { out.set(c, p); p += c.length }
+  return out
+}
+
 async function mount(opts: { paths?: string[]; failWrites?: number; sources?: Array<() => DirectorySource> } = {}) {
   h = await startKernel({ translate: true, scriptplay: true, host: host(opts.failWrites) })
   await h.control.load(builtin(await rules(opts.paths ?? ['story.json', 'media.bin'])))
@@ -68,7 +98,13 @@ async function mount(opts: { paths?: string[]; failWrites?: number; sources?: Ar
   const imports: Array<{ label: string; ref: PackSourceRef }> = []
   const board = mountTranslateBoard({
     context: h.root, control: h.control, tier: 'web',
-    picker: { pick: async (form) => ({ label: '夹具输入', ref: { form, source: (opts.sources?.shift() ?? input)() } }) },
+    picker: {
+      pick: async (form) => {
+        if (form !== 'zip') return { label: '夹具输入', ref: { form, source: (opts.sources?.shift() ?? input)() } }
+        const zip = storedZip({ 'story.json': toBytes('{"line":"原创"}'), 'media.bin': new Uint8Array([1, 2, 3]) })
+        return { label: '夹具归档', ref: { form, source: { size: zip.length, read: async (o: number, l: number) => zip.slice(o, o + l) } } }
+      },
+    },
     openModal: (_title, body) => { root!.append(body); return () => body.remove() },
     addLog: () => undefined,
     startImport: (label, ref) => void imports.push({ label, ref }),
@@ -105,6 +141,16 @@ describe('离线翻译作业看板', () => {
     expect(root!.querySelectorAll('.slot')).toHaveLength(0)
     button('仍然发起').click()
     await until(() => root!.textContent!.includes('已写出 2 个产物包'))
+  })
+  it('ZIP 输入：识别结束、作业结束都关掉解压会话，不长期持有隔离环境（复核审计报告 P2-01）', async () => {
+    await mount()
+    const isolated = () => document.querySelectorAll('[data-mr-isolation]').length
+    button('选择 ZIP 文件…').click()
+    await until(() => root!.textContent!.includes('置信度 100%'))
+    await until(() => isolated() === 0)
+    button('发起离线翻译转换').click()
+    await until(() => root!.textContent!.includes('已写出 2 个产物包'))
+    await until(() => isolated() === 0)
   })
   it('写出失败：写出槽位可只重试写出，已写出的包不重写', async () => {
     await mount({ failWrites: 1 })

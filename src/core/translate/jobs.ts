@@ -74,7 +74,8 @@ export interface JobDeps {
   newId(): string
   now(): number
   /** 写出失败后暂留的结果（同一时间只保留一份）：发起新作业时由这里释放旧的。 */
-  held: { current?: object }
+  /** 暂留的写出失败结果（Q53）：current 为当前暂留者，latest 为最近一次发起的作业；只有最新作业能暂留或释放（复核审计报告 P2-04）。 */
+  held: { current?: object; latest?: object }
 }
 
 /** 读取本地输入所需的能力（方案 B）：T3 字节通道 + 对应来源的 T2 读取能力。 */
@@ -100,6 +101,11 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 export async function runJob(deps: JobDeps, job: TranslateJob): Promise<JobResult> {
   deps.held.current = undefined // 发起新作业即释放上一份暂留结果（Q53）
+  const epoch = {}
+  deps.held.latest = epoch
+  /** 本作业是否仍是最近一次发起的：旧作业稍后写出失败，不能把暂留结果写回、覆盖新作业的（P2-04）。 */
+  const latest = () => deps.held.latest === epoch
+  const release = () => { if (latest()) deps.held.current = undefined }
   const id = deps.newId()
   const started = deps.now()
   const usage: CodecBudget = { milliseconds: 0, inputBytes: 0, outputBytes: 0 }
@@ -193,7 +199,7 @@ export async function runJob(deps: JobDeps, job: TranslateJob): Promise<JobResul
       while (remaining.length > 0) {
         // 每写一个包之前都查一次取消，取消后不再写下一个（P2-05）
         if (job.signal?.aborted) {
-          deps.held.current = undefined
+          release()
           return fail('cancelled', '翻译已取消')
         }
         const pack = remaining[0]!
@@ -206,7 +212,7 @@ export async function runJob(deps: JobDeps, job: TranslateJob): Promise<JobResul
           // 写出失败：保留尚未写出的包，交出只补写剩余包的入口（Q53）
           const text = `产物写出失败：${message(error)}`
           const token = {}
-          deps.held.current = token
+          if (latest()) deps.held.current = token
           const live = () => deps.held.current === token
           const retryEmit = async (): Promise<JobResult> => {
             if (!live()) throw new TranslateError('invalid', '暂留的翻译结果已释放，请重新发起作业', undefined, 'emit')
@@ -220,7 +226,7 @@ export async function runJob(deps: JobDeps, job: TranslateJob): Promise<JobResul
         deps.progress({ job: id, stage: 'emit', done: usage.outputBytes, total: outTotal })
         done.push({ id: String(pack.manifest.id), kind: String(pack.manifest.kind), source })
       }
-      deps.held.current = undefined
+      release()
       return { job: id, packs: [...done] }
     }
     if (job.signal?.aborted) return fail('cancelled', '翻译已取消')

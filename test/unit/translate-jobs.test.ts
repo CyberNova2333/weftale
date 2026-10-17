@@ -140,6 +140,27 @@ describe('翻译作业', () => {
   })
 })
 
+describe('暂留结果只认最近一次作业（复核审计报告 P2-04）', () => {
+  it('旧作业稍后写出失败，不覆盖新作业的暂留结果；旧作业的重试即报已释放', async () => {
+    const failed: FailedPayload[] = []
+    const run = vi.fn<CodecProxy['run']>(async () => ({ packs: [{ manifest: { id: 'demo.out', kind: 'datapack' }, files: [] }] }))
+    const held = {}
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const slow = { ...deps(run, failed), held, emitter: () => ({ emit: async () => { await gate; throw new Error('旧作业写出失败') } }) }
+    const quick = { ...deps(run, failed), held, emitter: () => ({ emit: async (): Promise<DirectorySource> => { throw new Error('新作业写出失败') } }) }
+    const old = runJob(slow, { input: { source }, rule: 'demo:basic' }).then(() => { throw new Error('旧作业不应成功') }, (e: unknown) => e as TranslateError)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const fresh = await runJob(quick, { input: { source }, rule: 'demo:basic' }).then(() => { throw new Error('新作业不应成功') }, (e: unknown) => e as TranslateError)
+    release()
+    const stale = await old
+    expect([stale.message, fresh.message]).toEqual(['产物写出失败：旧作业写出失败', '产物写出失败：新作业写出失败'])
+    await expect(stale.retryEmit!()).rejects.toThrow('已释放')
+    // 新作业的暂留仍在：重试照常走到写出（这里写出器仍失败）
+    await expect(fresh.retryEmit!()).rejects.toThrow('新作业写出失败')
+  })
+})
+
 describe('目录输入的文件数上限（附录 D Q77）', () => {
   it('来源列到 100,001 个文件：作业明确报超限，不按截断后的目录继续', async () => {
     expect(LISTING_LIMIT).toBe(100_000)

@@ -77,6 +77,8 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
     let started = 0
     let finishedAt = 0
     let controller: AbortController | undefined
+    /** 进行中的作业：发起新作业、换输入前先中止它并等它结束（复核审计报告 P2-04）。 */
+    let running: Promise<unknown> | undefined
     let outcome: JobResult | undefined
     let failure: JobError | undefined
     let note = ''
@@ -117,7 +119,15 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
       render()
     })
 
-    const closeSession = () => { input?.session?.close() }
+    const closeSession = () => {
+      input?.session?.close()
+      if (input) input.session = undefined
+    }
+    /** 中止进行中的作业并等它结束，旧作业的写出与暂留不会和新作业交错。 */
+    const stopRunning = async () => {
+      controller?.abort()
+      await running?.catch(() => undefined)
+    }
     const close = deps.openModal('离线翻译作业看板', board, () => [], {
       className: 'translate-board',
       onClose: () => {
@@ -141,14 +151,19 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
       chosen = undefined
       note = ''
       render()
+      await stopRunning()
+      if (stale(gen)) return
+      // 识别用的解压会话只用到识别结束：发起作业时另开一个（墙钟预算与作业一致，Q52）；
+      // 识别成功、失败或过期都在 finally 里关掉，不长期持有隔离环境（复核审计报告 P2-01）
+      let session: ArchiveSession | undefined
       try {
+        let directory: DirectorySource
         if (picked.kind === 'zip') {
-          const session = await archive(picked.source, picked.label, budget)
-          if (stale(gen)) return session.close()
-          current.session = session
-          current.directory = session.source
-        } else current.directory = picked.source
-        const found = await detect({ source: current.directory, label: picked.label })
+          session = await archive(picked.source, picked.label, budget)
+          if (stale(gen)) return
+          directory = session.source
+        } else directory = current.directory = picked.source
+        const found = await detect({ source: directory, label: picked.label })
         if (stale(gen)) return
         results = found
         chosen = results[0]
@@ -159,6 +174,8 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
         if (stale(gen)) return
         phase = 'idle'
         note = `无法读取该输入：${error instanceof Error ? error.message : String(error)}`
+      } finally {
+        session?.close()
       }
       render()
     }
@@ -188,25 +205,41 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
       note = ''
       started = performance.now()
       finishedAt = 0
-      controller = new AbortController()
       clearInterval(ticker)
       ticker = setInterval(render, 500)
       render()
       deps.addLog(`开始离线翻译：${input.label}（规则 ${chosen.rule}）`)
-      try {
-        // ZIP：作业用自己的解压会话，墙钟预算与作业一致（Q52）
-        if (current.kind === 'zip') {
-          closeSession()
-          const session = await archive(current.source, current.label, budget)
-          if (stale(gen)) return session.close()
-          current.session = session
-          current.directory = session.source
+      const rule = chosen.rule
+      // 旧作业先中止并等它结束，再发起这一次（P2-04）
+      const previous = controller
+      const signal = (controller = new AbortController()).signal
+      previous?.abort()
+      await running?.catch(() => undefined)
+      if (stale(gen)) return
+      const job = (async () => {
+        // ZIP：作业用自己的解压会话，墙钟预算与作业一致（Q52）；作业结束即关（P2-01）
+        let session: ArchiveSession | undefined
+        try {
+          let directory = current.directory
+          if (current.kind === 'zip') {
+            closeSession()
+            session = await archive(current.source, current.label, budget)
+            if (stale(gen)) return
+            current.session = session
+            directory = session.source
+          }
+          const result = await run({ input: { source: directory!, label: current.label }, rule, budget, signal })
+          if (!stale(gen)) finish(result)
+        } catch (error) {
+          if (!stale(gen)) fail(error as JobError)
+        } finally {
+          session?.close()
+          if (current.session === session) current.session = undefined
         }
-        const result = await run({ input: { source: current.directory!, label: current.label }, rule: chosen.rule, budget, signal: controller.signal })
-        if (!stale(gen)) finish(result)
-      } catch (error) {
-        if (!stale(gen)) fail(error as JobError)
-      }
+      })()
+      running = job
+      await job
+      if (running === job) running = undefined
     }
     function finish(result: JobResult) {
       outcome = result
