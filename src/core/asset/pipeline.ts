@@ -5,6 +5,7 @@
 // ④ 段走解码器还是旁路的变体生成器，由 asset:resolve-decoding 一并决定（Q57）。
 
 import { isSafeRelativePath } from '../../shared/paths'
+import { deepFreeze } from '../../shared/freeze'
 import type { CallerCtx } from '../../shared/slots'
 
 /** 交付形态（Q35、Q56）。 */
@@ -210,13 +211,6 @@ function normalizeVariant(vpath: string, variant: unknown): AssetVariant | undef
   throw new AssetError('unsupported', `变体须为字符串或 { subset }：${String(variant)}`)
 }
 
-function deepFreeze<T>(value: T): T {
-  if (typeof value === 'object' && value !== null && !Object.isFrozen(value) && !ArrayBuffer.isView(value)) {
-    Object.freeze(value)
-    for (const v of Object.values(value)) deepFreeze(v)
-  }
-  return value
-}
 
 const utf8 = new TextDecoder('utf-8', { fatal: true })
 const encoder = new TextEncoder()

@@ -2,6 +2,7 @@
 // 条目以自己的实现名登记，声明所充当的界面名；同一界面名下按 TBD 6 选择生效者（L5「注册＋选择」）：
 // ① 用户选择 ＞ ④ 内置条目；没有内置条目的新界面不替换任何东西，取最早登记的条目。② 数据包声明暂无登记方式，未实现。
 import { ImplSlot, SlotError } from '../../shared/slots'
+import { deepFreeze } from '../../shared/freeze'
 
 /** ui:screen@1 条目（Q74）。 */
 export interface ScreenEntry {
@@ -77,13 +78,6 @@ export class ScreenSlot extends ImplSlot<ScreenEntry> {
   }
 }
 
-function freezeDeep<T>(value: T): T {
-  if (typeof value === 'object' && value !== null) {
-    for (const child of Object.values(value)) freezeDeep(child)
-    Object.freeze(value)
-  }
-  return value
-}
 
 export class Navigator implements NavigatorService {
   readonly #screens: ScreenSlot
@@ -103,7 +97,7 @@ export class Navigator implements NavigatorService {
     if (typeof params !== 'object' || params === null || Array.isArray(params)) throw new SlotError('界面参数须为对象')
     let copy: Record<string, unknown>
     try {
-      copy = freezeDeep(structuredClone(params))
+      copy = deepFreeze(structuredClone(params))
     } catch (error) {
       throw new SlotError(`界面参数须可结构化克隆：${String(error)}`)
     }

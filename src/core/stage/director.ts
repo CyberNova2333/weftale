@@ -1,6 +1,7 @@
 // Stage 的调度器（设计文稿附录 D Q56／Q61／Q62／Q63，doc-v1.53.0）：舞台状态、资源句柄、图层次序、过渡与镜头。
 // 只依赖条目形状（types.ts），不碰 DOM；内置 canvas／pixi 后端与单元测试的假后端都走同一套逻辑。
 import { isSafeRelativePath } from '../../shared/paths'
+import { deepFreeze } from '../../shared/freeze'
 import { animate } from './motion'
 import {
   backendMatches, positionX, STAGE_HEIGHT, STAGE_WIDTH, type BgOptions, type CameraCommand, type CameraState, type CastCommand,
@@ -77,13 +78,6 @@ const isPosition = (v: unknown): v is StagePosition => v === 'left' || v === 'ce
 const kindOf = (vpath: string) => vpath.split('/')[2]!
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 /** 立绘参数（Q68）：复制一份冻结，渲染器与快照拿到的都不与调用方共享。 */
-function deepFreeze<T>(value: T): T {
-  if (typeof value === 'object' && value !== null) {
-    for (const v of Object.values(value)) deepFreeze(v)
-    Object.freeze(value)
-  }
-  return value
-}
 const copyParams = (params: Readonly<Record<string, unknown>> | undefined) => (params === undefined ? undefined : deepFreeze(structuredClone(params) as Record<string, unknown>))
 
 function invalid(message: string): never {

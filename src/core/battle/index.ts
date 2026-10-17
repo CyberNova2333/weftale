@@ -6,6 +6,7 @@ import contract from './contract'
 import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slots'
 import type { ImplSlotDecl, MechanismSlotDecl } from '../../shared/contract-decl'
 import { RulePipeline } from '../../shared/rule-pipeline'
+import { deepFreeze } from '../../shared/freeze'
 
 export { contract }
 
@@ -50,19 +51,13 @@ const mechDecl = (name: string): MechanismSlotDecl => {
   return d
 }
 
-const freezeDeep = <T>(value: T, seen = new WeakSet<object>()): T => {
-  if (typeof value !== 'object' || value === null || seen.has(value)) return value
-  seen.add(value)
-  for (const child of Object.values(value as Record<string, unknown>)) freezeDeep(child, seen)
-  return Object.freeze(value)
-}
 
 const cloneOpaque = (value: BattleOpaque, label: string): BattleOpaque => {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error(`${label} 必须是对象`)
   }
   try {
-    return freezeDeep(structuredClone(value)) as BattleOpaque
+    return deepFreeze(structuredClone(value)) as BattleOpaque
   } catch (error) {
     throw new Error(`${label} 必须是可结构化克隆的不透明对象：${String(error)}`)
   }
