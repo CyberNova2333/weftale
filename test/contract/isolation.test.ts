@@ -83,9 +83,9 @@ describe.skipIf(typeof document === 'undefined')('隔离 Worker 字节通道', (
     expect(document.querySelector('[data-mr-isolation]')).toBeNull()
     await expect(runIsolatedProtocol({ ...idle, firstMessageMs: 200 })).rejects.toMatchObject({ reason: 'unavailable', message: '隔离环境内的模块启动超时' })
     expect(document.querySelector('[data-mr-isolation]')).toBeNull()
-    // 收到第一条消息即解除该期限
-    const late = await runIsolatedProtocol<number>({ ...idle, firstMessageMs: 200, source: echo, payload: bytes(),
-      receive: (value, channel) => void setTimeout(() => channel.finish((value as Uint8Array).length), 400) })
+    // 收到第一条消息即解除该期限：期限 2 秒（全量并行时 Worker 启动也来得及），结束在首条消息之后 2.5 秒
+    const late = await runIsolatedProtocol<number>({ ...idle, budget: { ...budget, milliseconds: 10_000 }, firstMessageMs: 2000, source: echo, payload: bytes(),
+      receive: (value, channel) => void setTimeout(() => channel.finish((value as Uint8Array).length), 2500) })
     expect(late).toBe(3)
   })
   it('并行任务使用不同全局，不接收其他窗口伪造的握手', async () => {
