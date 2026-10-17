@@ -22,7 +22,7 @@
     - name: 构建文档站
       image: node:24-bookworm
       script: |
-        set -euo pipefail
+        set -eu
         command -v git >/dev/null 2>&1 || {
           apt-get update
           apt-get install -y --no-install-recommends git
