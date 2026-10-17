@@ -45,6 +45,7 @@ const story = (graphs: ScriptGraph[], chapters: Record<string, unknown> = {}) =>
 }
 
 const keys = newKeyPair()
+const presentationModKeys = newKeyPair()
 const rendererPlugin = async () => makeUnit({
   ...baseManifest, id: 'demo.renderer', kind: 'plugin', entry: 'code/index.js', budget: {},
   registers: [{ slot: 'dialog:renderer@1', name: 'test' }, { slot: 'choice:renderer@1', name: 'test' }],
@@ -55,6 +56,23 @@ export function apply(ctx) {
   ctx['choice:renderer@1'].register('test', { choose: async (req) => { globalThis.__sp.choices.push(req); return globalThis.__sp.pick(req) } })
 }`,
 }, await keys)
+
+const presentationMod = async () => makeUnit({
+  ...baseManifest,
+  id: 'demo.presentation-mod',
+  kind: 'mod',
+  entry: 'code/index.js',
+  budget: {},
+  targets: ['scriptplay@1'],
+  writes: { hooks: [{ slot: 'script:resolve-presentation', phase: 'after' }], intercepts: [], isolateProvides: [] },
+}, {
+  'code/index.js': `export function apply(ctx) {
+  ctx['script:resolve-presentation'].hook('after', (out, input) => {
+    if (input.op !== 'core:effect') return out
+    return async () => { globalThis.__spEffectRuns = (globalThis.__spEffectRuns || 0) + 1 }
+  })
+}`,
+}, await presentationModKeys)
 
 async function setup(graphs: ScriptGraph[] = [ch1, ch2], chapters: Record<string, unknown> = { 'demo:c1': { title: '第一章', entry: 'demo:ch1' }, 'demo:c2': { title: '第二章', entry: 'demo:ch2', after: 'demo:c1' } }) {
   h = await startKernel({ scriptplay: true })
@@ -112,6 +130,32 @@ describe('ScriptPlay', () => {
     expect(r).toMatchObject({ status: 'halted', code: 'SCRIPT_UNKNOWN_COMMAND', op: 'demo:explode', at: { node: 'start', pc: 3 } })
     expect(probe().lines).toEqual(['还在'])
     expect(vm.notices().map((n) => `${n.kind}:${n.op}`)).toEqual(['presentation-degraded:core:bgm', 'optional-skipped:demo:sparkle'])
+  })
+  it('Mod 经 script:resolve-presentation 改写执行者，卸载后审计作用域回滚', async () => {
+    const g: ScriptGraph = {
+      ir: '1.0', id: 'demo:mod-effect', entry: 'start',
+      nodes: { start: { body: [{ op: 'core:effect', args: { name: 'demo:flash' } }, { op: 'core:end', args: {} }] } },
+      edges: [],
+    }
+    const { vm } = await setup([g], {})
+    delete (globalThis as Record<string, unknown>).__spEffectRuns
+    vm.start('demo:mod-effect', 1)
+    expect((await vm.play()).status).toBe('ended')
+    expect(vm.notices().map((n) => n.op)).toEqual(['core:effect'])
+    expect((globalThis as Record<string, unknown>).__spEffectRuns).toBeUndefined()
+
+    expect(status(await h!.control.load(builtin(await presentationMod())))).toEqual(['loaded:mod'])
+    probe().lines = []
+    vm.start('demo:mod-effect', 1)
+    expect((await vm.play()).status).toBe('ended')
+    expect(vm.notices().map((n) => n.op)).toEqual(['core:effect'])
+    expect((globalThis as Record<string, unknown>).__spEffectRuns).toBe(1)
+
+    await h!.control.unload('demo.presentation-mod')
+    vm.start('demo:mod-effect', 1)
+    expect((await vm.play()).status).toBe('ended')
+    expect(vm.notices().map((n) => n.op)).toEqual(['core:effect', 'core:effect'])
+    expect((globalThis as Record<string, unknown>).__spEffectRuns).toBe(1)
   })
   it('带权重的出边：同一种子结果一致；未写权重的按 1 计', async () => {
     const g: ScriptGraph = {
