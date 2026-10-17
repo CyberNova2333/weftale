@@ -76,8 +76,19 @@ fn form_of(path: &Path) -> Option<Form> {
 pub(crate) fn register(state: &HostState, path: PathBuf, form: Form) -> Result<Value, String> {
     let path = fs::canonicalize(path).map_err(|error| error.to_string())?;
     let mut handles = state.pack_handles.lock().unwrap();
-    let handle = match handles.by_path.get(&path) {
-        Some(h) => h.clone(),
+    // 同一路径的形态可能在两次扫描之间发生变化（例如目录被替换成同名 `.zip` 文件）。
+    // 不能复用旧句柄，否则返回给前端的新 form 与 by_handle 中的旧 form 不一致，后续所有
+    // 形态限定路由都会把这个刚发现的包拒绝掉。形态变化时撤销旧句柄并建立新句柄。
+    let handle = match handles.by_path.get(&path).cloned() {
+        Some(h) if handles.by_handle.get(&h).is_some_and(|entry| entry.form == form) => h,
+        Some(h) => {
+            handles.by_path.remove(&path);
+            handles.by_handle.remove(&h);
+            let h = crate::random_token();
+            handles.by_handle.insert(h.clone(), PackEntry { path: path.clone(), form });
+            handles.by_path.insert(path.clone(), h.clone());
+            h
+        }
         None => {
             let h = crate::random_token();
             handles.by_handle.insert(h.clone(), PackEntry { path: path.clone(), form });
@@ -116,19 +127,28 @@ fn source_info(path: &Path, meta: &fs::Metadata) -> Value {
 /// host.packs.list：扫描应用数据目录下的 packs/（子目录 = 目录形态，*.zip = ZIP 形态）。
 pub fn list(state: &HostState, _body: &InvokeBody) -> Result<Value, String> {
     let Some(dir) = &state.packs_dir else { return Ok(json!([])) };
-    // 目录尚未建立即没有包；其他错误如实报出，不冒充「没有包」（P2-08）
-    let read = match fs::read_dir(dir) {
-        Ok(read) => read,
+    // 目录尚未建立即没有包；根目录若是链接或已被替换则拒绝，不能把应用数据目录外的
+    // 内容当作包来扫描（P1-04）。枚举前后各核对一次，避免旧路径检查与 read_dir 脱节。
+    match fs::symlink_metadata(dir) {
+        Ok(_) => check_scan_root(dir)?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(json!([])),
         Err(error) => return Err(error.to_string()),
-    };
+    }
+    let canonical_root = fs::canonicalize(dir).map_err(|error| error.to_string())?;
+    let read = fs::read_dir(dir).map_err(|error| error.to_string())?;
     let mut out = Vec::new();
-    for item in read.flatten() {
+    for item in read {
+        let item = item.map_err(|error| error.to_string())?;
         let path = item.path();
         if let Some(form) = form_of(&path) {
+            let canonical = fs::canonicalize(&path).map_err(|error| error.to_string())?;
+            if !canonical.starts_with(&canonical_root) {
+                return Err("包目录中的条目越出包根".into());
+            }
             out.push(register(state, path, form)?);
         }
     }
+    check_scan_root(dir)?;
     out.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
     Ok(Value::Array(out))
 }
@@ -161,6 +181,18 @@ fn check_root(root: &Path) -> Result<(), String> {
     if meta.file_type().is_symlink() || !meta.is_dir() || fs::canonicalize(root).map_err(|e| e.to_string())? != root {
         return Err("包目录发生变化".into());
     }
+    Ok(())
+}
+
+/// 扫描宿主固定的 packs 根目录时，路径本身可能尚未经过 canonicalize（尤其是 Windows
+/// 的 `\\?\` 前缀差异），所以只核对它不是链接且确实能 canonicalize；登记后的包根仍由
+/// `check_root` 做严格的已登记路径核对。
+fn check_scan_root(root: &Path) -> Result<(), String> {
+    let meta = fs::symlink_metadata(root).map_err(|e| e.to_string())?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err("包目录发生变化".into());
+    }
+    fs::canonicalize(root).map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -226,7 +258,10 @@ pub fn read(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
 /// host.packs.archive：ZIP 形态的外部归档文件信息（大小、修改时间、所有者）。
 pub fn archive(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     let e = entry(state, body, Form::Zip)?;
-    let meta = fs::symlink_metadata(&e.path).map_err(|e| e.to_string())?;
+    // 与 range() 使用同一份句柄核验：登记后的 ZIP 若被替换成链接或其他路径对象，
+    // 不能先把其元数据交给前端，再让后续随机读取看到另一份文件。
+    let file = fsguard::open_exact(&e.path)?;
+    let meta = file.metadata().map_err(|error| error.to_string())?;
     Ok(json!({ "size": meta.len(), "archive": source_info(&e.path, &meta) }))
 }
 
@@ -383,6 +418,57 @@ mod tests {
         fs::write(d.join("not-a-dir"), b"x").unwrap();
         s.packs_dir = Some(d.join("not-a-dir"));
         assert!(list(&s, &InvokeBody::Json(Value::Null)).is_err(), "其他错误如实报出");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn replacing_a_pack_with_another_form_gets_a_new_handle() {
+        let d = temp();
+        let s = state_with(&d);
+        let path = d.join("packs/switch.zip");
+        fs::create_dir(&path).unwrap();
+        let directory = register(&s, path.clone(), Form::Directory).unwrap();
+        let old = directory["handle"].as_str().unwrap().to_owned();
+
+        fs::remove_dir(&path).unwrap();
+        fs::write(&path, b"PK").unwrap();
+        let zip = register(&s, path.clone(), Form::Zip).unwrap();
+        let new = zip["handle"].as_str().unwrap();
+        assert_ne!(new, old, "形态变化时不能复用旧句柄");
+        assert_eq!(zip["form"], json!("zip"));
+        assert!(archive(&s, &InvokeBody::Json(json!({ "handle": new }))).is_ok());
+        assert!(files(&s, &InvokeBody::Json(json!({ "handle": old }))).is_err());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn list_rejects_a_symlinked_packs_root() {
+        let d = temp();
+        let outside = d.join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("secret.txt"), b"x").unwrap();
+        fs::rename(d.join("packs"), d.join("packs-real")).unwrap();
+        std::os::unix::fs::symlink(&outside, d.join("packs")).unwrap();
+        let state = state_with(&d);
+        assert!(list(&state, &InvokeBody::Json(Value::Null)).is_err());
+        fs::remove_file(d.join("packs")).unwrap();
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn archive_rejects_a_replaced_symlink_before_reporting_metadata() {
+        let d = temp();
+        let state = state_with(&d);
+        let listed = list(&state, &InvokeBody::Json(Value::Null)).unwrap();
+        let handle = listed[0]["handle"].as_str().unwrap().to_owned();
+        let zip = d.join("packs/b.zip");
+        let moved = d.join("packs/b-real.zip");
+        fs::rename(&zip, &moved).unwrap();
+        std::os::unix::fs::symlink(&moved, &zip).unwrap();
+        assert!(archive(&state, &InvokeBody::Json(json!({ "handle": handle }))).is_err());
+        fs::remove_file(&zip).unwrap();
         fs::remove_dir_all(&d).unwrap();
     }
 

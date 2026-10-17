@@ -367,7 +367,15 @@ pub fn abort(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
 /// 启动时同步列出，之后另起线程删除；之后新建的暂存目录不在这份名单里。链接只删链接本身，不跟随。
 pub fn orphans(packs_dir: &Path) -> Vec<PathBuf> {
     let Some(parent) = packs_dir.parent() else { return Vec::new() };
-    let Ok(read) = fs::read_dir(parent.join("packs-staging")) else { return Vec::new() };
+    let staging = parent.join("packs-staging");
+    // 启动清理绝不能跟随 staging 根本身的链接；否则本地可写应用数据目录中的一个
+    // junction/symlink 就能让 remove_orphans 递归删除包目录之外的内容。
+    let Ok(meta) = fs::symlink_metadata(&staging) else { return Vec::new() };
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        eprintln!("[宿主] 暂存根目录不是普通目录，跳过残留清理：{}", staging.display());
+        return Vec::new();
+    }
+    let Ok(read) = fs::read_dir(staging) else { return Vec::new() };
     read.flatten().map(|item| item.path()).collect()
 }
 
@@ -611,6 +619,23 @@ mod tests {
         assert_eq!(fs::read_dir(&staging).unwrap().count(), 0);
         assert_eq!(fs::read(outside.join("keep")).unwrap(), b"keep", "链接只删链接本身");
         assert!(fixture.root.join("packs").join(&published).join("pack.json").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn startup_does_not_follow_a_symlinked_staging_root() {
+        let fixture = Fixture::new();
+        let staging = fixture.root.join("packs-staging");
+        let outside = fixture.root.join("outside-staging");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("keep"), b"keep").unwrap();
+        fs::remove_dir(&staging).unwrap();
+        std::os::unix::fs::symlink(&outside, &staging).unwrap();
+        let list = orphans(fixture.state.packs_dir.as_ref().unwrap());
+        assert!(list.is_empty());
+        remove_orphans(list);
+        assert_eq!(fs::read(outside.join("keep")).unwrap(), b"keep");
+        fs::remove_file(staging).unwrap();
     }
 
     #[test]

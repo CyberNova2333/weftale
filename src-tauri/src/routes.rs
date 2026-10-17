@@ -158,13 +158,18 @@ impl Default for StagedModules {
 
 impl StagedModules {
     pub fn insert(&mut self, id: String, bytes: Vec<u8>) {
-        self.bytes += bytes.len();
+        // 调用方复用地址时先撤销旧值及其 FIFO 记录，避免覆盖造成总量虚增或旧记录重复淘汰。
+        if let Some(old) = self.entries.remove(&id) {
+            self.bytes = self.bytes.saturating_sub(old.len());
+            self.order.retain(|item| item != &id);
+        }
+        self.bytes = self.bytes.saturating_add(bytes.len());
         self.order.push_back(id.clone());
         self.entries.insert(id, bytes);
         while self.bytes > self.cap {
             let Some(oldest) = self.order.pop_front() else { break };
             if let Some(old) = self.entries.remove(&oldest) {
-                self.bytes -= old.len();
+                self.bytes = self.bytes.saturating_sub(old.len());
             }
         }
     }
@@ -206,6 +211,18 @@ mod tests {
         }
         assert!(staged.take("a").is_none(), "超出总量先淘汰最早的");
         assert!(staged.take("b").is_some() && staged.take("c").is_some());
+        assert_eq!(staged.bytes, 0);
+    }
+
+    #[test]
+    fn staged_module_replacement_keeps_fifo_and_byte_count_consistent() {
+        let mut staged = StagedModules { cap: 10, ..Default::default() };
+        staged.insert("a".into(), vec![0; 5]);
+        staged.insert("b".into(), vec![0; 4]);
+        staged.insert("a".into(), vec![0; 2]);
+        assert_eq!(staged.bytes, 6);
+        assert_eq!(staged.take("b").map(|bytes| bytes.len()), Some(4));
+        assert_eq!(staged.take("a").map(|bytes| bytes.len()), Some(2));
         assert_eq!(staged.bytes, 0);
     }
 
