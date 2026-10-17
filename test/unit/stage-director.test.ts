@@ -244,3 +244,68 @@ describe('立绘参数 params（Q68，doc-v1.57.0）', () => {
     expect(t.director.snapshot().cast).toEqual([{ id: 'a', asset: CH('a'), position: 'center', layer: 0 }])
   })
 })
+
+describe('异步竞态（漏洞审计报告 P1-06／P2-12／P2-24）', () => {
+  /** 合成器挂载要等闸门打开。 */
+  const gated = (b: ReturnType<typeof backend>) => {
+    let open!: () => void
+    const gate = new Promise<void>((r) => { open = r })
+    const mount = b.compositor.mount.bind(b.compositor)
+    ;(b.compositor as { mount: StageCompositor['mount'] }).mount = async (root, size) => { await gate; return mount(root, size) }
+    return () => open()
+  }
+
+  it('挂载期间 dispose：返回的场景作废并销毁，指令按舞台不可用失败', async () => {
+    const t = setup()
+    const open = gated(t.a)
+    const pending = t.director.setBg(BG('a'))
+    t.director.dispose()
+    open()
+    await expect(pending).rejects.toMatchObject({ reason: 'unavailable' })
+    expect(t.a.scenes).toHaveLength(1)
+    expect(t.a.scenes[0]!.disposed).toBe(true)
+    expect(t.acquired).toEqual([])
+  })
+
+  it('挂载期间换了合成器：旧场景作废，先发的指令落到新合成器的场景上', async () => {
+    const t = setup()
+    const b = backend('pixi')
+    const open = gated(t.a)
+    const first = t.director.setBg(BG('a'))
+    t.switchTo(b)
+    await t.director.applyCast({ id: 'x', action: 'show', asset: CH('x') })
+    open()
+    await first
+    expect(t.a.scenes[0]!.disposed).toBe(true)
+    expect(b.scenes.map((s) => s.disposed)).toEqual([false])
+    expect(b.scenes[0]!.shown().map((h) => h.view.asset)).toEqual([BG('a'), CH('x')])
+  })
+
+  it('移动途中被同一立绘的新指令接手：移动不再落位、不再发过期通知', async () => {
+    const t = setup()
+    await t.director.applyCast({ id: 'x', action: 'show', asset: CH('x'), position: 'left' })
+    const moving = t.director.applyCast({ id: 'x', action: 'move', position: 'right', ms: 10_000 })
+    await new Promise((r) => setTimeout(r, 20))
+    await t.director.applyCast({ id: 'x', action: 'change', asset: CH('y') })
+    await moving
+    expect(t.changes).toEqual(['show:x', 'change:x'])
+    expect(t.director.snapshot().cast).toEqual([{ id: 'x', asset: CH('y'), position: 'left', layer: 0 }])
+  })
+
+  it('连着两次失效、先发的后取回：只提交最新的纹理，过期的释放', async () => {
+    const t = setup()
+    await t.director.setBg(BG('a'))
+    let openFirst!: () => void
+    t.gates.set(BG('a'), new Promise<void>((r) => { openFirst = r }))
+    t.director.invalidate([BG('a')])
+    t.gates.delete(BG('a'))
+    t.director.invalidate([BG('a')])
+    await new Promise((r) => setTimeout(r, 0))
+    openFirst()
+    await new Promise((r) => setTimeout(r, 0))
+    // 取回顺序：第二次（编号 2）先到，第一次（编号 3）后到
+    const [bg] = t.scene().shown()
+    expect((bg!.view.texture as { id: number }).id).toBe(2)
+    expect(t.released).toEqual([`${BG('a')}#1`, `${BG('a')}#3`])
+  })
+})

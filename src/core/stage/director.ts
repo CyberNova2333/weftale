@@ -48,6 +48,8 @@ interface Shown {
   castRenderer?: StageCastRenderer
   handle: StageHandle | undefined
   order: number
+  /** 资源失效后重新取用的代次：只有最新一次取回的纹理才提交（漏洞审计报告 P2-24）。 */
+  refetch?: number
 }
 
 interface Actor extends Shown {
@@ -90,7 +92,9 @@ function invalid(message: string): never {
 
 export class StageDirector {
   #mounted: Mounted | undefined
-  #mounting: { compositor: StageCompositor; promise: Promise<Mounted> } | undefined
+  #mounting: { compositor: StageCompositor; promise: Promise<Mounted>; token: object } | undefined
+  /** dispose 一次加一：挂载返回时代次已变即作废，不把舞台挂回已卸载的播放区（漏洞审计报告 P1-06）。 */
+  #epoch = 0
   #bg: Shown | undefined
   readonly #cast = new Map<string, Actor>()
   #camera: CameraState = { zoom: 1, x: 0.5, y: 0.5 }
@@ -157,6 +161,8 @@ export class StageDirector {
     if (action === 'move' && !existing) throw new StageError('not-found', `立绘不在场，无法移动：${id}`)
     if (action === 'hide' && !existing) return
     const { scene, compositor } = await this.#scene()
+    // 等舞台挂载期间，同一立绘可能已被别的指令换掉或撤下：按当前状态重新处理这条指令（P2-12）
+    if (this.#cast.get(id) !== existing) return this.applyCast(cmd)
     const transition = this.#transitionFor(cmd.transition, compositor)
     const ms = cmd.ms ?? (transition ? DEFAULT_TRANSITION_MS : 0)
     const token = (this.#castToken.get(id) ?? 0) + 1
@@ -188,6 +194,8 @@ export class StageDirector {
       } finally {
         this.#untrack(`cast:${id}`, ctl)
       }
+      // 移动期间有更新的指令接手了这个立绘：终态归它，这里不再落位、不再通知（P2-12）
+      if (this.#castToken.get(id) !== token || this.#cast.get(id) !== actor) return
       actor.position = to
       if (actor.handle) actor.castRenderer!.update(actor.handle, this.#view(actor))
       return this.deps.onCastChange(Object.freeze({ id, action: 'move' }))
@@ -314,9 +322,11 @@ export class StageDirector {
     const shown: Shown[] = [...(this.#bg ? [this.#bg] : []), ...this.#cast.values()]
     for (const s of shown) {
       if (!hit.has(s.asset) || s.release === undefined) continue
+      const generation = (s.refetch = (s.refetch ?? 0) + 1)
       this.deps.acquire(s.asset).then((texture) => {
         const alive = s === this.#bg || [...this.#cast.values()].includes(s as Actor)
-        if (!alive || !s.handle) return texture.release()
+        // 连着两次失效时，先发的那次可能后取回：过期的纹理直接释放，不盖掉更新的
+        if (!alive || !s.handle || s.refetch !== generation) return texture.release()
         const old = s.release
         s.texture = texture.value
         s.release = () => texture.release()
@@ -328,6 +338,7 @@ export class StageDirector {
   }
 
   dispose(): void {
+    this.#epoch++
     for (const ctl of this.#busy.values()) ctl.abort()
     this.#busy.clear()
     const mounted = this.#mounted
@@ -461,6 +472,8 @@ export class StageDirector {
     if (this.#mounting?.compositor === compositor) return this.#mounting.promise
     const root = this.deps.root()
     if (!root) throw new StageError('unavailable', '没有播放区，舞台无法挂载')
+    const epoch = this.#epoch
+    const token = {}
     const promise = (async (): Promise<Mounted> => {
       const old = this.#mounted
       this.#mounted = undefined
@@ -474,12 +487,22 @@ export class StageDirector {
       }
       old?.scene.dispose()
       const scene = await compositor.mount(root, { width: STAGE_WIDTH, height: STAGE_HEIGHT })
+      // 挂载期间舞台已卸载：这份场景作废，不挂回去（P1-06）
+      if (epoch !== this.#epoch) {
+        scene.dispose()
+        throw new StageError('unavailable', '舞台已卸载')
+      }
+      // 挂载期间合成器又换了：这份场景作废，改等当前合成器的挂载，免得旧场景盖掉新场景
+      if (this.#mounting?.token !== token) {
+        scene.dispose()
+        return this.#scene()
+      }
       const mounted = { compositor, scene }
       this.#mounted = mounted
       this.#rebuild(mounted)
       return mounted
     })()
-    this.#mounting = { compositor, promise }
+    this.#mounting = { compositor, promise, token }
     try {
       return await promise
     } finally {
@@ -507,7 +530,8 @@ export class StageDirector {
       if (s.bgRenderer?.backend === backend) s.handle = s.bgRenderer.mount(scene.layer('bg', s.order), { asset: s.asset, texture: s.texture })
       else if (s.castRenderer?.backend === backend) s.handle = s.castRenderer.mount(scene.layer('cast', s.order), this.#view(s as Actor))
     }
-    void scene.camera(this.#camera, { ms: 0, signal: new AbortController().signal })
+    scene.camera(this.#camera, { ms: 0, signal: new AbortController().signal }).catch((error: unknown) =>
+      this.deps.warn(`重建后还原镜头失败：${String((error as Error)?.message ?? error)}`))
     scene.screen(this.#screen)
   }
 }
