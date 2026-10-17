@@ -4,9 +4,14 @@ import type { Context } from 'cordis'
 import type { HostBackend, HostTier } from '../../shared/host-types'
 import type { CapDescriptor } from '../../shared/guard-types'
 import { ImplSlot, MechanismSlot, SlotError, type WriteAuthorizer } from '../../shared/slots'
+import { Registry } from '../../shared/registry'
+import { validateSkinEntry, type SkinEntry } from '../../shared/skin'
 import contract from './contract'
+import { Navigator, ScreenSlot } from './screens'
 
 export { contract }
+export type { ScreenEntry, ScreenState, NavigatorService } from './screens'
+export type { SkinEntry } from '../../shared/skin'
 
 declare module 'cordis' {
   interface Events {
@@ -14,6 +19,8 @@ declare module 'cordis' {
     'platform:on-ui-request'(request: { view: 'save' | 'menu' | 'history' | 'settings' }): void
     /** 无载荷：platform:resolve-asset-url 的钩子登记、撤销或生效宿主后端切换（§18 Platform 契约 ⑤）。 */
     'platform:on-asset-url-change'(): void
+    /** 导航栈变化（Q74）：只广播事实。 */
+    'ui:on-navigate'(payload: { readonly from?: string; readonly to: string }): void
   }
 }
 
@@ -153,4 +160,11 @@ export function apply(ctx: Context, config: PlatformConfig): void {
     },
   }
   ctx.provide('platform:host', service)
+
+  // 界面层（Q73／Q74）：界面条目以「注册＋选择」充当界面（L5），导航栈只记状态，画界面归外壳
+  const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
+  const screens = new ScreenSlot(contract.implSlots.find((s) => s.name === 'ui:screen@1')!, auth)
+  ctx.provide('ui:screen@1', screens)
+  ctx.provide('ui:navigator', new Navigator(screens, (payload) => ctx.emit('ui:on-navigate', payload)))
+  ctx.provide('ui:skins', new Registry<SkinEntry>(contract.registries[0]!, auth, { validate: validateSkinEntry }))
 }

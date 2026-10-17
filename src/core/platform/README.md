@@ -2,7 +2,7 @@
 
 当前契约为 `platform@1`，声明见 [contract.ts](contract.ts)，实现见 [index.ts](index.ts)。本页描述当前骨架，不代表平台功能已经全部交付。
 
-## 服务、机制插槽与实现位
+## 服务、机制插槽、实现位与 registry
 
 | 名称 | 类别 | policy | 当前行为 |
 | --- | --- | --- | --- |
@@ -11,6 +11,10 @@
 | `platform:resolve-asset-url` | 机制插槽 | `trusted` | 输入 `{ vpath, as, source }`，输出包内来源 `{ scheme: 'pack', unit, version, path }`；目标由 Asset 按本次解析快照核对 |
 | `platform:on-asset-url-change` | 通知 | — | 无载荷：上述插槽的钩子登记、撤销，或生效宿主后端切换时发出；Asset 收到即清空资源缓存 |
 | `host:backend@1` | 实现位 | `public` | `single`，默认 `builtin`，`onUnload: fallback` |
+| `ui:screen@1` | 实现位 | `public` | `multi`，`onUnload: vacant`；条目 `{ screen, render(container, { params, navigate, back }) }`，以自己的实现名登记、声明所充当的界面名 |
+| `ui:navigator` | 服务 | `trusted` | `open(name, params?)` 压栈、`back()` 弹栈（栈底返回 `false`）、`current()`、`subscribe(listener)` |
+| `ui:on-navigate` | 通知 | — | `{ from?, to }`：导航栈每次变化发出，只广播事实 |
+| `ui:skins` | registry | `public` | 条目 `{ name, tokens?, slices? }`，两份文件须为 `assets/<ns>/skin/` 下的 `.json`，至少一项 |
 
 boot 只判断一次运行环境，把对应宿主实现以 `PlatformConfig.host` 传入。Platform 自身不判断 Tauri、操作系统或浏览器类型。根插件通过 Cordis 使用服务与实现位，不直接导入另一个根插件。
 
@@ -53,6 +57,21 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 
 输入路由、性能档、无障碍与离线状态等功能尚未交付，未在当前根契约中预留空服务。
 
+## 界面层与皮肤
+
+界面层（[screens.ts](screens.ts)）只记状态，画界面归外壳。同一界面名下可以有多个条目，按「注册＋选择」决定生效者：用户为该界面选过的条目优先，其次是内置条目；没有内置条目的新界面取最早登记的条目。插件登记条目不会自动替换内置界面。所选条目卸载时回落内置条目，再选已卸载的条目报错。`candidates(screen)` 按登记先后列出某界面下的全部条目，供设置界面列出可选项；`choose(screen, name)` 记录用户选择，`choose(screen, undefined)` 清除。选择的长期保存由外壳负责，启动时再设回。数据包声明（选择优先级的第 ② 项）尚无登记方式，未实现。
+
+界面名与指令名写法相同（`<ns>:<名>`）。`open` 只接受已有条目的界面；参数须为对象，按结构化克隆复制后逐层冻结，不能克隆的值报错，栈不变。
+
+皮肤文件的校验见 [skin.ts](../../shared/skin.ts)，均为纯函数：
+
+- `tokens.json` 是设计变量的扁平表，只收白名单内的变量名（外壳与内置界面已有的颜色变量，不含字体族），值只收 `#rgb`、`#rrggbb`、`#rrggbbaa`、`rgb()`、`rgba()`。含 `url(`、`var(`、`;`、`}` 等写法的值一律拒绝。
+- `slices.json` 是「皮肤名 → `{ image, slice, repeat? }`」：`image` 须在 `assets/<ns>/skin/` 下，`slice` 为上、右、下、左 4 个 0–1024 的整数，`repeat` 只取 `stretch`（默认）或 `round`。
+- 皮肤名按控件逐个拆分，写作 `<界面>.<控件>[:<状态>]`，状态取 `hover`、`pressed`、`disabled`、`active`、`checked`、`playing`。查找时逐级回退，例如 `dialog.tool.auto:active` → `dialog.tool.auto` → `dialog.tool`。
+- 两份文件逐项校验，不合格的项列入 `rejected`，合格的部分照常可用。
+
+外壳读取 `ui:skins`、应用变量与九宫格、给控件标皮肤名，以及由导航栈驱动的界面容器，尚未接入。
+
 ## 验证
 
-[Platform 契约用例](../../../test/contract/platform.test.ts)验证信息快照、选择、撤销与回落通知；[宿主切换联动用例](../../../test/contract/host-switch.test.ts)在真实 Kernel 与 Platform 上装载签名夹具，验证能力准入、模块执行、等待裁决期间切换或卸载、旧单元保留能力，以及后续装载回落。
+[Platform 契约用例](../../../test/contract/platform.test.ts)验证信息快照、选择、撤销与回落通知；[宿主切换联动用例](../../../test/contract/host-switch.test.ts)在真实 Kernel 与 Platform 上装载签名夹具，验证能力准入、模块执行、等待裁决期间切换或卸载、旧单元保留能力，以及后续装载回落。[界面层用例](../../../test/unit/ui-screens.test.ts)验证注册＋选择、卸载回落与导航栈；[皮肤用例](../../../test/unit/skin.test.ts)验证变量白名单、注入写法拒绝、九宫格逐项校验与皮肤名回退。
