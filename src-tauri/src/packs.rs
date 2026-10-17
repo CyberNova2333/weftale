@@ -8,7 +8,9 @@
 //! - 符号链接一律不跟随；读取路径须为包内安全相对路径，且解析后仍在包根之内。
 //! - 读取先打开、再由句柄核对真实路径仍在登记时的包根内，之后只经该句柄读（漏洞审计报告 P1-04）；
 //!   列举与读取按 TBD 15 的单元包预算设限，超出即停（P2-08）。
-use crate::owner::owner;
+//! - 列举（包列表、目录形态的文件表）的每一项都先打开、再按句柄核对真实路径，形态、大小、修改时间与所有者
+//!   都取自该句柄；目录另行计数，到第 100,001 个即报超限（复核审计报告 P1-04，设计文稿附录 D Q79）。
+use crate::owner::Owners;
 use crate::{fsguard, limits, HostState};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -58,23 +60,21 @@ fn params(body: &InvokeBody) -> &Value {
     }
 }
 
-fn form_of(path: &Path) -> Option<Form> {
-    let meta = fs::symlink_metadata(path).ok()?;
-    if meta.file_type().is_symlink() {
-        return None;
-    }
-    if meta.is_dir() {
+/// 已按句柄核对的条目是哪种形态：链接一律不算。
+fn form_of(child: &fsguard::Child) -> Option<Form> {
+    if fsguard::is_link(&child.meta) {
+        None
+    } else if child.meta.is_dir() {
         Some(Form::Directory)
-    } else if meta.is_file() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
+    } else if child.meta.is_file() && child.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
         Some(Form::Zip)
     } else {
         None
     }
 }
 
-/// 登记句柄：同一路径复用同一句柄。
+/// 登记句柄：同一路径复用同一句柄。`path` 须是已按句柄核对过的真实路径，这里不再按路径重新解析（P1-04）。
 pub(crate) fn register(state: &HostState, path: PathBuf, form: Form) -> Result<Value, String> {
-    let path = fs::canonicalize(path).map_err(|error| error.to_string())?;
     let mut handles = state.pack_handles.lock().unwrap();
     // 同一路径的形态可能在两次扫描之间发生变化（例如目录被替换成同名 `.zip` 文件）。
     // 不能复用旧句柄，否则返回给前端的新 form 与 by_handle 中的旧 form 不一致，后续所有
@@ -113,12 +113,13 @@ fn modified_ms(meta: &fs::Metadata) -> Option<u64> {
     meta.modified().ok()?.duration_since(UNIX_EPOCH).ok().map(|d| d.as_millis() as u64)
 }
 
-fn source_info(path: &Path, meta: &fs::Metadata) -> Value {
+/// 来源信息取自已核对的句柄。
+fn source_info(file: &fs::File, meta: &fs::Metadata, owners: &mut Owners) -> Value {
     let mut v = json!({});
     if let Some(ms) = modified_ms(meta) {
         v["modifiedAt"] = json!(ms);
     }
-    if let Some(o) = owner(path) {
+    if let Some(o) = owners.of(file, meta) {
         v["owner"] = o.to_json();
     }
     v
@@ -127,28 +128,26 @@ fn source_info(path: &Path, meta: &fs::Metadata) -> Value {
 /// host.packs.list：扫描应用数据目录下的 packs/（子目录 = 目录形态，*.zip = ZIP 形态）。
 pub fn list(state: &HostState, _body: &InvokeBody) -> Result<Value, String> {
     let Some(dir) = &state.packs_dir else { return Ok(json!([])) };
-    // 目录尚未建立即没有包；根目录若是链接或已被替换则拒绝，不能把应用数据目录外的
-    // 内容当作包来扫描（P1-04）。枚举前后各核对一次，避免旧路径检查与 read_dir 脱节。
-    match fs::symlink_metadata(dir) {
-        Ok(_) => check_scan_root(dir)?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(json!([])),
-        Err(error) => return Err(error.to_string()),
+    // 目录尚未建立即没有包
+    if let Err(error) = fs::symlink_metadata(dir) {
+        return if error.kind() == std::io::ErrorKind::NotFound { Ok(json!([])) } else { Err(error.to_string()) };
     }
-    let canonical_root = fs::canonicalize(dir).map_err(|error| error.to_string())?;
-    let read = fs::read_dir(dir).map_err(|error| error.to_string())?;
+    // 根目录先打开（不跟随链接）并取真实路径；Windows 上持有期间它不能被改名。每一项再按句柄核对
+    // 真实路径正是「根/名称」，不能把应用数据目录外的内容当作包来扫描（P1-04）
+    let held = fsguard::open_dir(dir).map_err(|_| fsguard::CHANGED.to_string())?;
+    let root = fsguard::real_path(&held)?;
     let mut out = Vec::new();
-    for item in read {
+    for item in fs::read_dir(&root).map_err(|error| error.to_string())? {
         let item = item.map_err(|error| error.to_string())?;
-        let path = item.path();
-        if let Some(form) = form_of(&path) {
-            let canonical = fs::canonicalize(&path).map_err(|error| error.to_string())?;
-            if !canonical.starts_with(&canonical_root) {
-                return Err("包目录中的条目越出包根".into());
-            }
-            out.push(register(state, path, form)?);
+        let Some(child) = fsguard::open_child(&root, &item.file_name())? else { continue };
+        if let Some(form) = form_of(&child) {
+            out.push(register(state, child.path, form)?);
         }
     }
-    check_scan_root(dir)?;
+    // 列举期间根目录被改名或换掉（unix 上没有句柄固定）：前后真实路径须一致
+    if fsguard::real_path(&held)? != root {
+        return Err(fsguard::CHANGED.into());
+    }
     out.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
     Ok(Value::Array(out))
 }
@@ -162,66 +161,73 @@ pub fn pick(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     };
     let Some(picker) = state.picker.get() else { return Err("本平台不支持原生文件选择".into()) };
     let Some(path) = picker(form) else { return Ok(Value::Null) };
-    if form_of(&path) != Some(form) {
+    // 所选对象本身按句柄核对（不跟随链接），登记核对后的真实路径
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else { return Err("所选对象与要求的形态不符".into()) };
+    let parent = fs::canonicalize(parent).map_err(|error| error.to_string())?;
+    let Some(child) = fsguard::open_child(&parent, name)? else { return Err("所选对象已不存在".into()) };
+    if form_of(&child) != Some(form) {
         return Err("所选对象与要求的形态不符".into());
     }
-    register(state, path, form)
+    register(state, child.path, form)
 }
 
 /// host.packs.files：目录形态逐文件列出大小、修改时间与所有者。
 pub fn files(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     let e = entry(state, body, Form::Directory)?;
-    check_root(&e.path)?;
     Ok(Value::Array(walk(&e.path)?))
 }
 
-/// 包根登记时已 canonicalize；之后若被换成链接或移走，按变化处理，不跟着走。
-fn check_root(root: &Path) -> Result<(), String> {
-    let meta = fs::symlink_metadata(root).map_err(|e| e.to_string())?;
-    if meta.file_type().is_symlink() || !meta.is_dir() || fs::canonicalize(root).map_err(|e| e.to_string())? != root {
-        return Err("包目录发生变化".into());
-    }
-    Ok(())
-}
-
-/// 扫描宿主固定的 packs 根目录时，路径本身可能尚未经过 canonicalize（尤其是 Windows
-/// 的 `\\?\` 前缀差异），所以只核对它不是链接且确实能 canonicalize；登记后的包根仍由
-/// `check_root` 做严格的已登记路径核对。
-fn check_scan_root(root: &Path) -> Result<(), String> {
-    let meta = fs::symlink_metadata(root).map_err(|e| e.to_string())?;
-    if meta.file_type().is_symlink() || !meta.is_dir() {
-        return Err("包目录发生变化".into());
-    }
-    fs::canonicalize(root).map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// 逐层列出包内文件（显式栈，不递归）。文件数超出 TBD 15 上限即停：多列出的那一个足以让前端按预算拒绝，
-/// 不必把超大目录走完（P2-08）；单文件与总量由前端按列出的大小判定。
+/// 逐层列出包内文件（显式栈，不递归）。每一级目录先打开并核对真实路径（包根即登记时的真实路径，
+/// 被换成链接或移走即按变化处理），每一项再按句柄核对后取元数据（P1-04）。
+/// 文件数超出 TBD 15 上限、列出的总字节超过 1 GiB 即停：多列出的那一个足以让前端按预算拒绝，不必把超大目录走完
+/// （P2-08、Q79）；目录另行计数，超出即以 [`limits::DIRECTORY_LIMIT`] 报错，前端按原样识别为超出预算（Q79）。
 fn walk(root: &Path) -> Result<Vec<Value>, String> {
+    walk_within(root, Limits { files: limits::FILE_COUNT, dirs: limits::DIR_COUNT, bytes: limits::PACK_BYTES })
+}
+
+struct Limits {
+    files: usize,
+    dirs: usize,
+    bytes: u64,
+}
+
+fn walk_within(root: &Path, limit: Limits) -> Result<Vec<Value>, String> {
+    let mut owners = Owners::default();
     let mut out = Vec::new();
+    let mut total = 0u64;
+    let mut seen_dirs = 0usize;
     let mut dirs = vec![root.to_path_buf()];
     while let Some(dir) = dirs.pop() {
+        let held = fsguard::open_dir_exact(&dir).map_err(|_| fsguard::CHANGED.to_string())?;
         for item in fs::read_dir(&dir).map_err(|e| e.to_string())? {
             let item = item.map_err(|e| e.to_string())?;
-            let path = item.path();
-            let meta = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
-            if meta.file_type().is_symlink() {
-                return Err(format!("包内不得含符号链接：{}", path.display()));
+            let Some(child) = fsguard::open_child(&dir, &item.file_name())? else { continue };
+            if fsguard::is_link(&child.meta) {
+                return Err(format!("包内不得含符号链接：{}", child.path.display()));
             }
-            if meta.is_dir() {
-                dirs.push(path);
-            } else if meta.is_file() {
-                let rel = path.strip_prefix(root).map_err(|e| e.to_string())?;
+            if child.meta.is_dir() {
+                seen_dirs += 1;
+                if seen_dirs > limit.dirs {
+                    return Err(limits::DIRECTORY_LIMIT.into());
+                }
+                dirs.push(child.path);
+            } else if child.meta.is_file() {
+                let rel = child.path.strip_prefix(root).map_err(|e| e.to_string())?;
                 let rel = rel.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect::<Vec<_>>().join("/");
-                let mut v = source_info(&path, &meta);
+                let size = child.meta.len();
+                let mut v = source_info(&child.file, &child.meta, &mut owners);
                 v["path"] = json!(rel);
-                v["size"] = json!(meta.len());
+                v["size"] = json!(size);
                 out.push(v);
-                if out.len() > limits::FILE_COUNT {
+                total = total.saturating_add(size);
+                if out.len() > limit.files || total > limit.bytes {
                     return Ok(out);
                 }
             }
+        }
+        // unix 上目录在列举期间被改名或换掉：前后真实路径须一致
+        if fsguard::real_path(&held)? != dir {
+            return Err(fsguard::CHANGED.into());
         }
     }
     Ok(out)
@@ -262,7 +268,7 @@ pub fn archive(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     // 不能先把其元数据交给前端，再让后续随机读取看到另一份文件。
     let file = fsguard::open_exact(&e.path)?;
     let meta = file.metadata().map_err(|error| error.to_string())?;
-    Ok(json!({ "size": meta.len(), "archive": source_info(&e.path, &meta) }))
+    Ok(json!({ "size": meta.len(), "archive": source_info(&file, &meta, &mut Owners::default()) }))
 }
 
 /// host.packs.range：ZIP 形态按偏移读取一段字节，供前端 ZIP 读取器随机访问。
@@ -422,10 +428,27 @@ mod tests {
     }
 
     #[test]
+    fn listing_counts_directories_files_and_bytes_separately() {
+        let d = temp();
+        let root = fs::canonicalize(d.join("packs/demo")).unwrap();
+        fs::create_dir_all(root.join("a/b")).unwrap();
+        fs::write(root.join("a/b/x.bin"), [0u8; 10]).unwrap();
+        let limit = |files, dirs, bytes| Limits { files, dirs, bytes };
+        // code/、a/、a/b/ 三个目录：上限 2 即报目录数超限，说法与前端识别的一致
+        assert_eq!(walk_within(&root, limit(100, 2, 1 << 30)).unwrap_err(), limits::DIRECTORY_LIMIT);
+        assert_eq!(walk_within(&root, limit(100, 3, 1 << 30)).unwrap().len(), 3);
+        // 文件数、总字节超出即停，多列出的那一项让前端按预算拒绝
+        assert_eq!(walk_within(&root, limit(1, 3, 1 << 30)).unwrap().len(), 2);
+        let listed = walk_within(&root, limit(100, 3, 5)).unwrap();
+        assert!(listed.iter().map(|v| v["size"].as_u64().unwrap()).sum::<u64>() > 5);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn replacing_a_pack_with_another_form_gets_a_new_handle() {
         let d = temp();
         let s = state_with(&d);
-        let path = d.join("packs/switch.zip");
+        let path = fs::canonicalize(d.join("packs")).unwrap().join("switch.zip");
         fs::create_dir(&path).unwrap();
         let directory = register(&s, path.clone(), Form::Directory).unwrap();
         let old = directory["handle"].as_str().unwrap().to_owned();

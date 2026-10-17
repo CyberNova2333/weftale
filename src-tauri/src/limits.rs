@@ -8,6 +8,10 @@ pub const FILE_BYTES: u64 = 256 * 1024 * 1024;
 pub const FILE_COUNT: usize = 100_000;
 /// 单个包的总字节 ≤ 1 GiB（TBD 15 单个归档）；也作为尚未取走的暂存模块总量上限。
 pub const PACK_BYTES: u64 = 1024 * 1024 * 1024;
+/// 列举目录形态的包时，目录另行计数，同样到第 100,001 个即停（设计文稿附录 D Q79）。
+pub const DIR_COUNT: usize = 100_000;
+/// 目录数超限时 host.packs.files 的报错；前端按这句原样识别为超出预算（与 src/shared/pack-source.ts 的 DIRECTORY_LIMIT_MESSAGE 相同）。
+pub const DIRECTORY_LIMIT: &str = "目录数超出上限（100,000）";
 
 /// 模块暂存的请求体：不超过单文件上限。
 pub const MODULE_BODY: usize = FILE_BYTES as usize;

@@ -1,6 +1,7 @@
 // Tauri 端外部包来源（设计文稿附录 D Q27、TBD 17）：应用数据目录 packs/ 扫描 + 桌面端原生文件选择器。
 // 宿主只发不透明句柄，这里把句柄包装成装载器的 DirectorySource／ZipSource；前端从不传路径。
 import type { DirectorySource, PackFile, ZipSource } from '../../core/kernel/packs/reader'
+import { DIRECTORY_LIMIT_MESSAGE, ListingLimitError } from '../../shared/pack-source'
 import type { FileSourceInfo } from '../../shared/source-info'
 import { fromBase64 } from '../../shared/bytes'
 import { invoke } from './ipc'
@@ -39,6 +40,18 @@ export interface PackSourceRef {
   source: DirectorySource | ZipSource
 }
 
+/** 目录形态的文件表；宿主报目录数超限（Q79）即改抛 ListingLimitError，由装载器与翻译作业按超限处理。 */
+export async function listHostFiles(handle: string): Promise<PackFile[]> {
+  try {
+    return await invoke<PackFile[]>('host.packs.files', { handle })
+  } catch (error) {
+    // 宿主协议桥把路由报错原样作为字符串抛出
+    const text = typeof error === 'string' ? error : error instanceof Error ? error.message : undefined
+    if (text === DIRECTORY_LIMIT_MESSAGE) throw new ListingLimitError(text)
+    throw error
+  }
+}
+
 /** 扫描应用数据目录下的 packs/。 */
 export function listHostPacks(): Promise<HostPackRef[]> {
   return invoke<HostPackRef[]>('host.packs.list')
@@ -66,7 +79,7 @@ export async function openHostPack(ref: HostPackRef): Promise<PackSourceRef> {
   const handle = ref.handle
   if (ref.form === 'directory') {
     const source: DirectorySource = {
-      list: () => invoke<PackFile[]>('host.packs.files', { handle }),
+      list: () => listHostFiles(handle),
       read: async (path) => fromBase64(await invoke<string>('host.packs.read', { handle, path })),
     }
     return { form: 'directory', source }

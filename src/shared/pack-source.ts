@@ -9,6 +9,20 @@ import type { RandomAccess } from './zip'
  */
 export const LISTING_LIMIT = 100_000
 
+/**
+ * Tauri 宿主列举目录形态的包时，目录另行计数，同样到第 100,001 个即停并以这句报错（附录 D Q79；
+ * 与 src-tauri/src/limits.rs 的 DIRECTORY_LIMIT 逐字相同）。宿主来源据此改抛 {@link ListingLimitError}。
+ */
+export const DIRECTORY_LIMIT_MESSAGE = '目录数超出上限（100,000）'
+
+/** 来源在列举阶段就判定超限（附录 D Q79）：单元包按 GUARD_BUDGET_EXCEEDED 拒绝，翻译作业明确报超限。 */
+export class ListingLimitError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ListingLimitError'
+  }
+}
+
 export interface PackFile extends FileSourceInfo {
   path: string
   size: number

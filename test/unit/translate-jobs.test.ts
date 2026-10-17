@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { runJob, resolveBudget, DEFAULT_BUDGET, MAX_BUDGET, TranslateError, type FailedPayload, type JobDeps } from '../../src/core/translate/jobs'
 import type { CodecFailure, CodecProxy } from '../../src/shared/codec-types'
-import { LISTING_LIMIT, type DirectorySource } from '../../src/shared/pack-source'
+import { DIRECTORY_LIMIT_MESSAGE, LISTING_LIMIT, ListingLimitError, type DirectorySource } from '../../src/shared/pack-source'
 import { DEFAULT_BUDGET as PACK_BUDGET } from '../../src/core/kernel/guard/judge'
 
 /** 与 Kernel 的 IsolationError 同形：Translate 只按字段识别，不 import Kernel。 */
@@ -152,6 +152,14 @@ describe('目录输入的文件数上限（附录 D Q77）', () => {
     }
     const error = await runJob(deps(run, failed), { input: { source: crowd }, rule: 'demo:basic' }).catch((e: unknown) => e) as TranslateError
     expect([error.reason, error.message]).toEqual(['invalid', '输入目录的文件数超出上限（100,000）'])
+    expect(run).not.toHaveBeenCalled()
+  })
+  it('来源在列举时就报超限（宿主的目录数上限，附录 D Q79）：作业明确报超限，不按读不到处理', async () => {
+    const failed: FailedPayload[] = []
+    const run = vi.fn<CodecProxy['run']>(async () => ({ packs: [] }))
+    const deep: DirectorySource = { list: async () => { throw new ListingLimitError(DIRECTORY_LIMIT_MESSAGE) }, read: async () => new Uint8Array(0) }
+    const error = await runJob(deps(run, failed), { input: { source: deep }, rule: 'demo:basic' }).catch((e: unknown) => e) as TranslateError
+    expect([error.reason, error.message]).toEqual(['invalid', '输入目录的目录数超出上限（100,000）'])
     expect(run).not.toHaveBeenCalled()
   })
 })

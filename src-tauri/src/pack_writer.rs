@@ -7,10 +7,13 @@
 //! - 锁内只取状态、标记写入中，解码与磁盘写入在锁外进行；同一产物的写入须按顺序（漏洞审计报告 P2-02）。
 //! - 新文件建好后由句柄核对真实路径仍在本次暂存目录内；单文件、文件数、总量按 TBD 15 设限（P2-18）。
 //! - 崩溃留下的暂存目录由宿主在启动时清除，不触及 `packs/`（设计文稿附录 D Q48 修订、Q76）。
+//! - 提交、清理与残留清除都先打开暂存根与目标目录并按句柄核对，改名与删除相对这些句柄进行（复核审计报告 P1-04，
+//!   见 fsguard 模块说明）；发布后再按句柄核对落在 `packs/` 里的是普通目录，才登记。
 use crate::{fsguard, limits, packs, HostState};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::fs::{self, OpenOptions};
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use tauri::ipc::InvokeBody;
@@ -51,18 +54,21 @@ fn directory(path: &Path, create: bool) -> Result<PathBuf, String> {
     fs::canonicalize(path).map_err(|error| error.to_string())
 }
 
-fn check_pending(pending: &PendingPack) -> Result<(), String> {
-    if directory(&pending.staging_root, false)? != pending.staging_root
-        || directory(&pending.path, false)? != pending.staging_root.join(&pending.name)
-    {
-        return Err("产物暂存目录发生变化，拒绝操作".into());
-    }
-    Ok(())
+const PENDING_CHANGED: &str = "产物暂存目录发生变化，拒绝操作";
+
+/// 暂存根与本次暂存目录先打开并按句柄核对，返回两者的句柄：Windows 上持有期间它们都不能被改名。
+fn check_pending(pending: &PendingPack) -> Result<(File, File), String> {
+    let staging = fsguard::open_dir_exact(&pending.staging_root).map_err(|_| PENDING_CHANGED.to_string())?;
+    let dir = fsguard::open_dir_exact(&pending.path).map_err(|_| PENDING_CHANGED.to_string())?;
+    Ok((staging, dir))
 }
 
+/// 清理本次暂存目录：相对已核对的暂存根删除，不跟随链接。
 fn cleanup(pending: &PendingPack) -> Result<(), String> {
-    check_pending(pending)?;
-    fs::remove_dir_all(&pending.path).map_err(|error| error.to_string())
+    let (staging, dir) = check_pending(pending)?;
+    // 删除需要本目录不被自己的句柄挡着
+    drop(dir);
+    fsguard::remove_child(&staging, &pending.staging_root, OsStr::new(&pending.name)).map_err(|error| error.to_string())
 }
 
 pub fn create(state: &HostState, _body: &InvokeBody) -> Result<Value, String> {
@@ -221,7 +227,8 @@ pub fn put(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
 }
 
 fn write_one(pending: &PendingPack, body: &InvokeBody) -> Result<u64, String> {
-    check_pending(pending)?;
+    // 写入期间持有暂存根与本次暂存目录的句柄
+    let _held = check_pending(pending)?;
     let path = params(body)
         .get("path")
         .and_then(Value::as_str)
@@ -266,81 +273,25 @@ fn write_one(pending: &PendingPack, body: &InvokeBody) -> Result<u64, String> {
     Ok(size)
 }
 
-fn rename_new(source: &Path, destination: &Path) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::ffi::OsStrExt;
-        let source: Vec<_> = source.as_os_str().encode_wide().chain(Some(0)).collect();
-        let destination: Vec<_> = destination
-            .as_os_str()
-            .encode_wide()
-            .chain(Some(0))
-            .collect();
-        if unsafe {
-            windows_sys::Win32::Storage::FileSystem::MoveFileExW(
-                source.as_ptr(),
-                destination.as_ptr(),
-                0,
-            )
-        } != 0
-        {
-            return Ok(());
-        }
-    }
-    #[cfg(unix)]
-    {
-        use std::ffi::CString;
-        use std::os::unix::ffi::OsStrExt;
-        let source =
-            CString::new(source.as_os_str().as_bytes()).map_err(|error| error.to_string())?;
-        let destination =
-            CString::new(destination.as_os_str().as_bytes()).map_err(|error| error.to_string())?;
-        #[cfg(any(target_os = "linux", target_os = "android"))]
-        let result = unsafe {
-            libc::syscall(
-                libc::SYS_renameat2,
-                libc::AT_FDCWD,
-                source.as_ptr(),
-                libc::AT_FDCWD,
-                destination.as_ptr(),
-                libc::RENAME_NOREPLACE,
-            )
-        };
-        #[cfg(any(target_os = "macos", target_os = "ios"))]
-        let result =
-            unsafe { libc::renamex_np(source.as_ptr(), destination.as_ptr(), libc::RENAME_EXCL) };
-        #[cfg(not(any(
-            target_os = "linux",
-            target_os = "android",
-            target_os = "macos",
-            target_os = "ios"
-        )))]
-        return Err("本平台不支持不覆盖目标的原子提交".into());
-        #[cfg(any(
-            target_os = "linux",
-            target_os = "android",
-            target_os = "macos",
-            target_os = "ios"
-        ))]
-        if result == 0 {
-            return Ok(());
-        }
-    }
-    Err(std::io::Error::last_os_error().to_string())
-}
-
 pub fn commit(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     let handle = handle(body)?;
     let mut writes = state.pack_writes.lock().unwrap();
     let pending = &*idle(&mut writes, handle)?;
     let result = (|| {
-        check_pending(pending)?;
-        if directory(&pending.destination_root, false)? != pending.destination_root {
-            return Err("产物目标目录发生变化".into());
+        let (staging, dir) = check_pending(pending)?;
+        // 改名需要删除权限，本目录不能被自己的句柄挡着；暂存根与目标目录继续持有
+        drop(dir);
+        let destination = fsguard::open_dir_exact(&pending.destination_root).map_err(|_| "产物目标目录发生变化".to_string())?;
+        let name = OsStr::new(&pending.name);
+        fsguard::rename_child_new(&staging, &pending.staging_root, name, &destination, &pending.destination_root, name)?;
+        // 发布后再按句柄核对：核对与改名之间暂存目录若被换成链接，挪进来的只是链接本身——删掉它，不登记
+        let published = fsguard::open_child(&pending.destination_root, name)?.ok_or(PENDING_CHANGED)?;
+        if fsguard::is_link(&published.meta) || !published.meta.is_dir() {
+            drop(published);
+            let _ = fsguard::remove_child(&destination, &pending.destination_root, name);
+            return Err(PENDING_CHANGED.into());
         }
-        let destination = pending.destination_root.join(&pending.name);
-        rename_new(&pending.path, &destination)?;
-        packs::register(state, destination, packs::Form::Directory)
+        packs::register(state, published.path, packs::Form::Directory)
     })();
     match result {
         Ok(value) => {
@@ -363,35 +314,56 @@ pub fn abort(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     Ok(Value::Null)
 }
 
-/// 崩溃留下的暂存目录（Q48 修订、Q76）：宿主启动时暂存表必然为空，`packs-staging/` 下的一切都是上次未提交的残留。
-/// 启动时同步列出，之后另起线程删除；之后新建的暂存目录不在这份名单里。链接只删链接本身，不跟随。
-pub fn orphans(packs_dir: &Path) -> Vec<PathBuf> {
-    let Some(parent) = packs_dir.parent() else { return Vec::new() };
-    let staging = parent.join("packs-staging");
-    // 启动清理绝不能跟随 staging 根本身的链接；否则本地可写应用数据目录中的一个
-    // junction/symlink 就能让 remove_orphans 递归删除包目录之外的内容。
-    let Ok(meta) = fs::symlink_metadata(&staging) else { return Vec::new() };
-    if meta.file_type().is_symlink() || !meta.is_dir() {
-        eprintln!("[宿主] 暂存根目录不是普通目录，跳过残留清理：{}", staging.display());
-        return Vec::new();
-    }
-    let Ok(read) = fs::read_dir(staging) else { return Vec::new() };
-    read.flatten().map(|item| item.path()).collect()
+/// 启动时列出的暂存残留：持有已核对的暂存根句柄，删除相对它进行。
+pub struct Orphans {
+    root: Option<(File, PathBuf)>,
+    names: Vec<OsString>,
 }
 
-pub fn remove_orphans(list: Vec<PathBuf>) {
-    for path in list {
-        let Ok(meta) = fs::symlink_metadata(&path) else { continue };
-        let result = if meta.file_type().is_symlink() {
-            // Windows 的目录链接与 junction 要用 remove_dir 删链接本身
-            fs::remove_file(&path).or_else(|_| fs::remove_dir(&path))
-        } else if meta.is_dir() {
-            fs::remove_dir_all(&path)
-        } else {
-            fs::remove_file(&path)
-        };
-        if let Err(error) = result {
-            eprintln!("[宿主] 暂存残留清理未成功：{}：{error}", path.display());
+impl Orphans {
+    pub fn is_empty(&self) -> bool {
+        self.names.is_empty()
+    }
+}
+
+/// 崩溃留下的暂存目录（Q48 修订、Q76）：宿主启动时暂存表必然为空，`packs-staging/` 下的一切都是上次未提交的残留。
+/// 启动时同步列出，之后另起线程删除；之后新建的暂存目录不在这份名单里。链接只删链接本身，不跟随。
+pub fn orphans(packs_dir: &Path) -> Orphans {
+    let none = Orphans { root: None, names: Vec::new() };
+    let Some(parent) = packs_dir.parent() else { return none };
+    let Ok(parent) = fs::canonicalize(parent) else { return none };
+    let staging = parent.join("packs-staging");
+    if fs::symlink_metadata(&staging).is_err() {
+        return none;
+    }
+    // 暂存根先打开并核对：不是链接、真实路径正是应用数据目录下的 packs-staging。否则本地可写应用数据目录中的
+    // 一个 junction／符号链接就能让清理递归删除包目录之外的内容（P1-04）
+    let held = match fsguard::open_dir_exact(&staging) {
+        Ok(held) => held,
+        Err(_) => {
+            eprintln!("[宿主] 暂存根目录不是普通目录，跳过残留清理：{}", staging.display());
+            return none;
+        }
+    };
+    let Ok(read) = fs::read_dir(&staging) else { return none };
+    let names = read.flatten().map(|item| item.file_name()).collect();
+    Orphans { root: Some((held, staging)), names }
+}
+
+pub fn remove_orphans(list: Orphans) {
+    let Some((held, staging)) = list.root else { return };
+    for name in list.names {
+        // 逐项按句柄核对（对不上即跳过），再相对暂存根删除
+        match fsguard::open_child(&staging, &name) {
+            Ok(Some(_)) => (),
+            Ok(None) => continue,
+            Err(error) => {
+                eprintln!("[宿主] 暂存残留核对未通过，跳过：{error}");
+                continue;
+            }
+        }
+        if let Err(error) = fsguard::remove_child(&held, &staging, &name) {
+            eprintln!("[宿主] 暂存残留清理未成功：{}：{error}", staging.join(&name).display());
         }
     }
 }
@@ -614,7 +586,7 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(&outside, staging.join("link")).unwrap();
         let list = orphans(fixture.state.packs_dir.as_ref().unwrap());
-        assert_eq!(list.len(), 3);
+        assert_eq!(list.names.len(), 3);
         remove_orphans(list);
         assert_eq!(fs::read_dir(&staging).unwrap().count(), 0);
         assert_eq!(fs::read(outside.join("keep")).unwrap(), b"keep", "链接只删链接本身");
@@ -629,13 +601,72 @@ mod tests {
         let outside = fixture.root.join("outside-staging");
         fs::create_dir(&outside).unwrap();
         fs::write(outside.join("keep"), b"keep").unwrap();
-        fs::remove_dir(&staging).unwrap();
+        // 暂存根只在第一次建产物时才建立
+        let _ = fs::remove_dir(&staging);
         std::os::unix::fs::symlink(&outside, &staging).unwrap();
         let list = orphans(fixture.state.packs_dir.as_ref().unwrap());
         assert!(list.is_empty());
         remove_orphans(list);
         assert_eq!(fs::read(outside.join("keep")).unwrap(), b"keep");
         fs::remove_file(staging).unwrap();
+    }
+
+    /// 建 junction（Windows）或符号链接（unix），不需要管理员权限。
+    fn link_dir(link: &Path, target: &Path) {
+        #[cfg(windows)]
+        {
+            let win = |p: &Path| p.to_string_lossy().replace('/', "\\");
+            assert!(std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .arg(win(link))
+                .arg(win(target))
+                .output()
+                .unwrap()
+                .status
+                .success());
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn startup_does_not_follow_a_junctioned_staging_root() {
+        let fixture = Fixture::new();
+        let staging = fixture.root.join("packs-staging");
+        let outside = fixture.root.join("outside-staging");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("keep"), b"keep").unwrap();
+        // 暂存根只在第一次建产物时才建立
+        let _ = fs::remove_dir(&staging);
+        link_dir(&staging, &outside);
+        let list = orphans(fixture.state.packs_dir.as_ref().unwrap());
+        assert!(list.is_empty());
+        remove_orphans(list);
+        assert_eq!(fs::read(outside.join("keep")).unwrap(), b"keep");
+        fs::remove_dir(staging).unwrap();
+    }
+
+    #[test]
+    fn a_staging_directory_replaced_by_a_link_is_neither_published_nor_followed() {
+        let fixture = Fixture::new();
+        let outside = fixture.root.join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("keep"), b"keep").unwrap();
+        let handle = fixture.start();
+        write(&fixture.state, &handle, "pack.json", "e30=").unwrap();
+        let pending = fixture.root.join("packs-staging").join(&handle);
+        fs::rename(&pending, fixture.root.join("moved")).unwrap();
+        link_dir(&pending, &outside);
+        assert!(commit(&fixture.state, &body(&handle)).is_err());
+        assert_eq!(fixture.listing(), json!([]), "链接没有被发布");
+        assert_eq!(fs::read(outside.join("keep")).unwrap(), b"keep", "清理不跟随链接");
+        // 失败的产物不再接受操作；留下的链接由下次启动的残留清理删掉（只删链接本身）
+        assert!(commit(&fixture.state, &body(&handle)).is_err());
+        let list = orphans(fixture.state.packs_dir.as_ref().unwrap());
+        remove_orphans(list);
+        assert!(fs::symlink_metadata(&pending).is_err());
+        assert_eq!(fs::read(outside.join("keep")).unwrap(), b"keep");
     }
 
     #[test]

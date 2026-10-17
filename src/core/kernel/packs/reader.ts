@@ -5,7 +5,7 @@ import { DEFAULT_BUDGET } from '../guard/judge'
 import { isSafeRelativePath } from '../../../shared/paths'
 import { readZipDirectory, readZipEntry, type RandomAccess } from '../../../shared/zip'
 import { copyFileSourceInfo, copySourceInfo, type SourceInfo } from '../../../shared/source-info'
-import type { DirectorySource, PackFile, ZipSource } from '../../../shared/pack-source'
+import { ListingLimitError, type DirectorySource, type PackFile, type ZipSource } from '../../../shared/pack-source'
 export type { DirectorySource, PackFile, ZipSource } from '../../../shared/pack-source'
 
 export interface PackReader {
@@ -77,7 +77,15 @@ export const directoryForm: PackReaderEntry = {
   form: 'directory',
   async open(source) {
     const src = source as DirectorySource
-    const files = (await src.list()).map(file => ({ path: file.path, size: file.size, ...copyFileSourceInfo(file) }))
+    let listed: readonly PackFile[]
+    try {
+      listed = await src.list()
+    } catch (error) {
+      // 来源在列举阶段就判定超限（附录 D Q79，如宿主的目录数上限）：按超出预算拒绝
+      if (error instanceof ListingLimitError) throw new PackError('GUARD_BUDGET_EXCEEDED', error.message)
+      throw error
+    }
+    const files = listed.map(file => ({ path: file.path, size: file.size, ...copyFileSourceInfo(file) }))
     checkListing(files)
     const known = new Set(files.map((f) => f.path))
     const reader: PackReader = {
