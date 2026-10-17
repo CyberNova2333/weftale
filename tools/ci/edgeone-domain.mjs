@@ -57,7 +57,14 @@ async function call(action, body = {}, region = REGION) {
     error.code = payload.Code
     throw error
   }
-  return payload.Data?.Response ?? payload.Data ?? payload
+  const data = payload.Data?.Response ?? payload.Data ?? payload
+  // 部分 Makers 接口把业务错误放在 Data.Response.Error 里，顶层 Code 仍是 0。
+  if (data && data.Error) {
+    const error = new Error(`${action} 返回错误：${data.Error.Code || ''} ${data.Error.Message || ''}`)
+    error.code = data.Error.Code
+    throw error
+  }
+  return data
 }
 
 /** 先查名称过滤；平台若忽略 Filters，再在完整列表里按名称找。 */
@@ -171,6 +178,12 @@ function printDns(project, domainRecord, domains) {
   if (record.Status) console.log(`绑定状态：${record.Status}`)
   if (cname) console.log(`CNAME 目标：${cname}`)
   if (record.ZoneId) console.log(`Zone ID：${record.ZoneId}`)
+
+  if (!cname) {
+    console.log('')
+    console.log('域名记录（供核对；字段以控制台为准）：')
+    console.log(JSON.stringify(record, null, 2))
+  }
 
   const verification = record.OwnershipVerification
   const dnsVerification = verification?.DnsVerification
