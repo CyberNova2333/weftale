@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config'
+import { isIP } from 'node:net'
 import { playwright } from '@vitest/browser-playwright'
 import { unicodeData } from './build/unicode-plugin'
 import { rpmPlugin } from './build/rpm-plugin'
@@ -25,6 +26,10 @@ const BROWSERS = ['webkit', 'chromium', 'firefox'] as const
 const requested = process.env.MR_TEST_BROWSER
 if (requested !== undefined && !(BROWSERS as readonly string[]).includes(requested)) throw new Error(`MR_TEST_BROWSER 只能取 ${BROWSERS.join('／')}：${requested}`)
 const testBrowser = requested as (typeof BROWSERS)[number] | undefined
+// MR_TEST_HOST：web 项目的测试服务改绑到该地址。WSL 镜像网络模式下进程连不上自己的 127.0.0.1，改用 127.0.0.2 即可
+const testHost = process.env.MR_TEST_HOST
+const loopbackHost = (host: string) => host === 'localhost' || host === '::1' || host === '[::1]' || (isIP(host) === 4 && host.split('.')[0] === '127')
+if (testHost !== undefined && !loopbackHost(testHost)) throw new Error('MR_TEST_HOST 只能取 localhost 或回环地址')
 
 export default defineConfig(({ mode }) => {
   const isTest = mode === 'test'
@@ -66,6 +71,8 @@ export default defineConfig(({ mode }) => {
               provider: playwright(testBrowser ? {} : { launchOptions: { channel: 'msedge' } }),
               instances: [{ browser: testBrowser ?? 'chromium' }],
             },
+            // 127.0.0.2 同属本机回环，不对外暴露：写入与执行照常打开（vitest 对 localhost／127.0.0.1 以外的地址默认关闭）
+            ...(testHost ? { api: { host: testHost, allowWrite: true, allowExec: true } } : {}),
           },
         },
       ],
