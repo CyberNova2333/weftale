@@ -59,7 +59,7 @@ export async function decode(bytes) {
 const rules = (paths: string[]) => makeUnit({ ...baseManifest, id: 'demo.rules', name: '原创规则', kind: 'datapack', ir: '^1' },
   { 'data/translate/rules/demo/basic.json': JSON.stringify({ value: { format: 'demo-json', entry: 'story.json', detect: { paths }, rule: {} } }) })
 
-async function mount(opts: { paths?: string[]; failWrites?: number } = {}) {
+async function mount(opts: { paths?: string[]; failWrites?: number; sources?: Array<() => DirectorySource> } = {}) {
   h = await startKernel({ translate: true, scriptplay: true, host: host(opts.failWrites) })
   await h.control.load(builtin(await rules(opts.paths ?? ['story.json', 'media.bin'])))
   await h.control.load(builtin(await codec()))
@@ -68,7 +68,7 @@ async function mount(opts: { paths?: string[]; failWrites?: number } = {}) {
   const imports: Array<{ label: string; ref: PackSourceRef }> = []
   const board = mountTranslateBoard({
     context: h.root, control: h.control, tier: 'web',
-    picker: { pick: async (form) => ({ label: '夹具输入', ref: { form, source: input() } }) },
+    picker: { pick: async (form) => ({ label: '夹具输入', ref: { form, source: (opts.sources?.shift() ?? input)() } }) },
     openModal: (_title, body) => { root!.append(body); return () => body.remove() },
     addLog: () => undefined,
     startImport: (label, ref) => void imports.push({ label, ref }),
@@ -115,5 +115,26 @@ describe('离线翻译作业看板', () => {
     expect(root!.textContent).toContain('磁盘已满')
     button('只重试写出').click()
     await until(() => root!.textContent!.includes('已写出 2 个产物包'))
+  })
+})
+
+describe('快速换输入（漏洞审计报告 P2-11）', () => {
+  it('前一个输入识别得慢：结果作废，不会写到后一个输入上', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    const slow = (): DirectorySource => {
+      const inner = input()
+      return { ...inner, list: async () => { await gate; return inner.list() } }
+    }
+    // 后一个输入没有规则能识别
+    const other = () => memorySource({ 'unrelated.txt': toBytes('x') })
+    await mount({ sources: [slow, other] })
+    button('选择目录…').click()
+    button('选择目录…').click()
+    await vi.waitFor(() => expect(root!.textContent).toContain('没有翻译规则能识别这个输入'))
+    release()
+    await new Promise((r) => setTimeout(r, 100))
+    expect(root!.textContent).toContain('没有翻译规则能识别这个输入')
+    expect(button('发起离线翻译转换')).toBeUndefined()
   })
 })

@@ -81,6 +81,9 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
     let failure: JobError | undefined
     let note = ''
     let ticker: ReturnType<typeof setInterval> | undefined
+    // 换输入、发起作业、关闭看板各加一代（漏洞审计报告 P2-11）：await 回来时代次已变，结果作废、新开的会话即关
+    let generation = 0
+    const stale = (gen: number) => gen !== generation
 
     const pills = h('div', { class: 'translate-pills' })
     const meta = h('dl', { class: 'meta-list translate-meta' })
@@ -118,6 +121,7 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
     const close = deps.openModal('离线翻译作业看板', board, () => [], {
       className: 'translate-board',
       onClose: () => {
+        generation++
         controller?.abort()
         failure?.discard?.()
         closeSession()
@@ -128,8 +132,10 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
 
     // —— 输入 ——
     async function useInput(picked: PickedInput) {
+      const gen = ++generation
       closeSession()
-      input = picked
+      const current: NonNullable<typeof input> = picked
+      input = current
       phase = 'opening'
       results = []
       chosen = undefined
@@ -137,15 +143,20 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
       render()
       try {
         if (picked.kind === 'zip') {
-          input.session = await archive(picked.source, picked.label, budget)
-          input.directory = input.session.source
-        } else input.directory = picked.source
-        results = await detect({ source: input.directory, label: picked.label })
+          const session = await archive(picked.source, picked.label, budget)
+          if (stale(gen)) return session.close()
+          current.session = session
+          current.directory = session.source
+        } else current.directory = picked.source
+        const found = await detect({ source: current.directory, label: picked.label })
+        if (stale(gen)) return
+        results = found
         chosen = results[0]
         confirmLow = false
         phase = 'detected'
         if (results.length === 0) note = '没有翻译规则能识别这个输入。请先装载对应的规则数据包，或换一个输入。'
       } catch (error) {
+        if (stale(gen)) return
         phase = 'idle'
         note = `无法读取该输入：${error instanceof Error ? error.message : String(error)}`
       }
@@ -167,6 +178,8 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
     // —— 作业 ——
     async function start() {
       if (!input || !chosen) return
+      const gen = ++generation
+      const current = input
       phase = 'running'
       stages = new Map(STAGES.map((s) => [s.key, { state: 'wait' as SlotState }]))
       stages.set('detect', { state: 'running' })
@@ -182,14 +195,17 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
       deps.addLog(`开始离线翻译：${input.label}（规则 ${chosen.rule}）`)
       try {
         // ZIP：作业用自己的解压会话，墙钟预算与作业一致（Q52）
-        if (input.kind === 'zip') {
+        if (current.kind === 'zip') {
           closeSession()
-          input.session = await archive(input.source, input.label, budget)
-          input.directory = input.session.source
+          const session = await archive(current.source, current.label, budget)
+          if (stale(gen)) return session.close()
+          current.session = session
+          current.directory = session.source
         }
-        finish(await run({ input: { source: input.directory!, label: input.label }, rule: chosen.rule, budget, signal: controller.signal }))
+        const result = await run({ input: { source: current.directory!, label: current.label }, rule: chosen.rule, budget, signal: controller.signal })
+        if (!stale(gen)) finish(result)
       } catch (error) {
-        fail(error as JobError)
+        if (!stale(gen)) fail(error as JobError)
       }
     }
     function finish(result: JobResult) {
