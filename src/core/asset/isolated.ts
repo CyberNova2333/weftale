@@ -7,6 +7,16 @@ import { fromBase64 } from '../../shared/bytes'
 import type { Pcm } from './pipeline'
 
 export const MEDIA_IDLE_MS = 60_000
+/** HCA 文件头至多 65535 字节（数据偏移是 16 位）：读头部只交这么多。 */
+const HCA_HEAD_MAX = 0xffff
+
+/** HCA 文件头里的基本信息；frames 为去掉前后静音后的每声道样本数。 */
+export interface HcaInfo {
+  channels: number
+  sampleRate: number
+  frames: number
+  encrypted: boolean
+}
 
 /** 常驻会话不按单次作业计时：墙钟上限取一天，输入输出上限由 Asset 的预算（Q56）把关。 */
 const SESSION_BUDGET: Readonly<IsolationBudget> = Object.freeze({
@@ -47,10 +57,17 @@ export class IsolatedMedia {
 
   constructor(private readonly idleMs = MEDIA_IDLE_MS) {}
 
-  /** HCA 整段解码；key 为 64 位密钥（类型 56 需要）。 */
-  async hca(bytes: Uint8Array, key: bigint | undefined, signal?: AbortSignal): Promise<Pcm> {
+  /**
+   * HCA 整段解码；key 为 64 位密钥（类型 56 需要）。先只交文件头读出声道数与样本数，
+   * approve 据此判定解码后大小（抛错即不解码）；解码时把这个大小交给 WASM，在分配之前再核对一次（复核审计报告 P1-03）。
+   */
+  async hca(bytes: Uint8Array, key: bigint | undefined, signal?: AbortSignal, approve?: (info: HcaInfo) => void): Promise<Pcm> {
+    const head = bytes.slice(0, HCA_HEAD_MAX)
+    const info = await this.#run<HcaInfo>({ kind: 'hca-probe', head, total: bytes.byteLength }, [head.buffer], signal)
+    const limit = info.channels * info.frames * 4
+    approve?.(info)
     const input = bytes.slice()
-    const message: Record<string, unknown> = { kind: 'hca', bytes: input }
+    const message: Record<string, unknown> = { kind: 'hca', bytes: input, limit }
     if (key !== undefined) {
       message.keyHi = Number(key >> 32n)
       message.keyLo = Number(key & 0xffffffffn)
@@ -116,6 +133,7 @@ export class IsolatedMedia {
         if (!waiter) throw new Error('解码会话收到无法对应的回复')
         pending.delete(packet.id!)
         if (packet.kind === 'pcm') waiter.resolve(packet.pcm)
+        else if (packet.kind === 'reply') waiter.resolve((packet as { value?: unknown }).value)
         else if (packet.kind === 'bytes' && (packet as { bytes?: unknown }).bytes instanceof Uint8Array) waiter.resolve((packet as { bytes: Uint8Array }).bytes)
         else waiter.reject(new Error(typeof packet.message === 'string' ? packet.message.slice(0, 256) : '解码失败'))
       },

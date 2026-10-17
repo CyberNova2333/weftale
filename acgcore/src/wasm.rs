@@ -73,24 +73,39 @@ pub unsafe extern "C" fn acg_zip_extract(data: *const u8, data_len: usize, metho
     reply(extract(method, expected, crc, input(data, data_len)))
 }
 
-/// HCA 整段解码（附录 D Q56／Q57）：`has_key` 非 0 时 `key_hi`／`key_lo` 拼成 64 位密钥。
+/// 只读 HCA 文件头（附录 D Q56，复核审计报告 P1-03）：`head` 为文件开头一段（至少含完整文件头），`total_len` 为整个文件的长度。
+/// 载荷为 JSON：`{"channels","sampleRate","frames","encrypted"}`；调用方据此算出解码后大小、过预算，再决定是否解码。
+///
+/// # Safety
+/// `head` 须指向 `head_len` 字节的有效内存。
+#[no_mangle]
+pub unsafe extern "C" fn acg_hca_probe(head: *const u8, head_len: usize, total_len: u64) -> *mut u8 {
+    let total = usize::try_from(total_len).map_err(|_| "HCA 文件过大".to_string());
+    reply(total.and_then(|total| crate::hca::probe(input(head, head_len), total)).map(|(channels, rate, frames, encrypted)| {
+        format!("{{\"channels\":{channels},\"sampleRate\":{rate},\"frames\":{frames},\"encrypted\":{encrypted}}}").into_bytes()
+    }))
+}
+
+/// HCA 整段解码（附录 D Q56／Q57）：`has_key` 非 0 时 `key_hi`／`key_lo` 拼成 64 位密钥；
+/// `max_bytes` 为按预算批准的解码后字节数，头部算出的结果超出即拒绝、不分配。
 /// 载荷布局：`[采样率 u32][声道数 u32][每声道样本数 u32][循环起点 u32][循环终点 u32]`（无循环时两者为 0xFFFFFFFF），
 /// 随后各声道 f32 LE 依次排列。
 ///
 /// # Safety
 /// `data` 须指向 `data_len` 字节的有效内存。
 #[no_mangle]
-pub unsafe extern "C" fn acg_hca_decode(data: *const u8, data_len: usize, key_hi: u32, key_lo: u32, has_key: u32) -> *mut u8 {
+pub unsafe extern "C" fn acg_hca_decode(data: *const u8, data_len: usize, key_hi: u32, key_lo: u32, has_key: u32, max_bytes: u64) -> *mut u8 {
     let key = if has_key != 0 { Some(((key_hi as u64) << 32) | key_lo as u64) } else { None };
-    reply(crate::hca::decode(input(data, data_len), key).map(|pcm| {
+    reply(crate::hca::decode(input(data, data_len), key, max_bytes).map(|pcm| {
         let frames = pcm.channels.first().map_or(0, Vec::len);
         let (start, end) = pcm.loop_points.unwrap_or((u32::MAX, u32::MAX));
         let mut out = Vec::with_capacity(20 + pcm.channels.len() * frames * 4);
         for v in [pcm.sample_rate, pcm.channels.len() as u32, frames as u32, start, end] {
             out.extend_from_slice(&v.to_le_bytes());
         }
-        for channel in &pcm.channels {
-            for s in channel {
+        // 逐声道写入后即释放该声道
+        for channel in pcm.channels {
+            for s in &channel {
                 out.extend_from_slice(&s.to_le_bytes());
             }
         }

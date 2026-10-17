@@ -100,6 +100,13 @@ describe('Asset 完整版', () => {
     await expect(a.acquire('assets/demo/sound/bad.hca', { as: 'stream' })).rejects.toThrow(/16 位十六进制/)
   })
 
+  it.skipIf(!browser)('hca-pcm：解码后大小在分配之前按预算判定，超出即报 budget（复核审计报告 P1-03）', async () => {
+    const a = await setup()
+    // 65,537 块 × 1024 样本 × 2 声道 × 4 字节，比内置预算的 512 MiB 多一块；文件本身约 1 MiB
+    await a.h.control.load(builtin(await pack('demo.base', { 'assets/demo/sound/long.hca': silentHca({ blocks: 65_537 }) })))
+    await expect(a.acquire('assets/demo/sound/long.hca', { as: 'stream' })).rejects.toMatchObject({ reason: 'budget' })
+  })
+
   it.skipIf(browser)('hca-pcm：没有隔离环境的宿主明确报不支持', async () => {
     const a = await setup()
     await a.h.control.load(builtin(await pack('demo.base', { 'assets/demo/sound/b.hca': silentHca({ blocks: 1 }) })))

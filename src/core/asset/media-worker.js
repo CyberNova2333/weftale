@@ -1,6 +1,7 @@
 // 媒体处理会话（设计文稿附录 D Q56／Q57：HCA 解码、字体子集化）：只在隔离环境的专用 Worker 中运行。
 // 第一条消息交入 acgcore 的 wasm32 产物；此后主页面逐次交入整份 HCA 字节与可选密钥，或字体与要保留的码位，处理全部在 WASM 内完成，
 // 这里只搬运字节、按约定布局切出各声道。不导入任何宿主函数，没有网络与存储。
+// HCA 先只读文件头（主页面据此算出解码后大小、过预算），解码时再交入批准的字节数，由 WASM 在分配前核对（复核审计报告 P1-03）。
 (() => {
   const send = self.postMessage.bind(self)
   const text = new TextDecoder('utf-8', { fatal: true })
@@ -22,17 +23,20 @@
     return take(result)
   }
 
-  function take(result) {
+  /** 读出结果缓冲区：成功时把载荷交给 read（在 WASM 内存上直接取，不先整体复制），失败抛出说明；读完即释放。 */
+  function take(result, read = (memory, at, size) => new Uint8Array(memory, at, size).slice()) {
     const head = new DataView(api.memory.buffer, result, 8)
     const status = head.getUint32(0, true)
     const size = head.getUint32(4, true)
-    const payload = new Uint8Array(api.memory.buffer, result + 8, size).slice()
-    api.acg_free(result, 8 + size)
-    if (status !== 0) throw new Error(text.decode(payload))
-    return payload
+    try {
+      if (status !== 0) throw new Error(text.decode(new Uint8Array(api.memory.buffer, result + 8, size)))
+      return read(api.memory.buffer, result + 8, size)
+    } finally {
+      api.acg_free(result, 8 + size)
+    }
   }
 
-  function call(name, bytes, ...args) {
+  function call(name, bytes, args, read) {
     const length = bytes.byteLength
     const pointer = length ? api.acg_alloc(length) : 0
     if (length) new Uint8Array(api.memory.buffer, pointer, length).set(bytes)
@@ -42,22 +46,27 @@
     } finally {
       if (length) api.acg_free(pointer, length)
     }
-    return take(result)
+    return take(result, read)
   }
 
-  /** acg_hca_decode 的载荷：[采样率][声道数][每声道样本数][循环起点][循环终点]（u32 LE），随后各声道 f32 LE。 */
+  /** acg_hca_probe 的载荷为 JSON：{ channels, sampleRate, frames, encrypted }。 */
+  const probe = packet => JSON.parse(text.decode(call('acg_hca_probe', packet.head, [BigInt(packet.total)])))
+
+  /** acg_hca_decode 的载荷：[采样率][声道数][每声道样本数][循环起点][循环终点]（u32 LE），随后各声道 f32 LE；各声道直接从 WASM 内存切出。 */
   function hca(packet) {
     const hasKey = typeof packet.keyHi === 'number' && typeof packet.keyLo === 'number'
-    const payload = call('acg_hca_decode', packet.bytes, hasKey ? packet.keyHi : 0, hasKey ? packet.keyLo : 0, hasKey ? 1 : 0)
-    const view = new DataView(payload.buffer)
-    const sampleRate = view.getUint32(0, true)
-    const count = view.getUint32(4, true)
-    const frames = view.getUint32(8, true)
-    const start = view.getUint32(12, true)
-    const end = view.getUint32(16, true)
-    const channels = []
-    for (let c = 0; c < count; c++) channels.push(new Float32Array(payload.buffer.slice(20 + c * frames * 4, 20 + (c + 1) * frames * 4)))
-    return { sampleRate, channels, ...(start !== 0xffffffff ? { loop: { start, end } } : {}) }
+    const args = [hasKey ? packet.keyHi : 0, hasKey ? packet.keyLo : 0, hasKey ? 1 : 0, BigInt(packet.limit)]
+    return call('acg_hca_decode', packet.bytes, args, (memory, at) => {
+      const view = new DataView(memory, at, 20)
+      const sampleRate = view.getUint32(0, true)
+      const count = view.getUint32(4, true)
+      const frames = view.getUint32(8, true)
+      const start = view.getUint32(12, true)
+      const end = view.getUint32(16, true)
+      const channels = []
+      for (let c = 0; c < count; c++) channels.push(new Float32Array(memory.slice(at + 20 + c * frames * 4, at + 20 + (c + 1) * frames * 4)))
+      return { sampleRate, channels, ...(start !== 0xffffffff ? { loop: { start, end } } : {}) }
+    })
   }
 
   self.onmessage = async event => {
@@ -74,7 +83,9 @@
     }
     const { id } = packet
     try {
-      if (packet.kind === 'hca') {
+      if (packet.kind === 'hca-probe') {
+        send({ kind: 'reply', id, value: probe(packet) })
+      } else if (packet.kind === 'hca') {
         const pcm = hca(packet)
         send({ kind: 'pcm', id, pcm }, pcm.channels.map((c) => c.buffer))
       } else if (packet.kind === 'font-subset') {

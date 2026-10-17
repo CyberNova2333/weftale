@@ -55,7 +55,7 @@ export const MEDIA_DECODERS: Readonly<Record<'image' | 'font' | 'audio', Decoder
  * 内置变体生成器 hca-pcm（Q56／Q57）：源文件为 HCA 时在隔离环境的常驻会话里用 acgcore 整段解码为 PCM，循环点随之交付。
  * 密钥取自与源文件同一资源包内的 <VPath>.meta.json（{ "hcaKey": "<16 位十六进制>" }）；仓库不含任何密钥。
  */
-export function hcaProducer(media: IsolatedMedia): VariantProducer {
+export function hcaProducer(media: IsolatedMedia, checkDecoded: (vpath: string, size: number) => void = () => {}): VariantProducer {
   return {
     version: '1',
     async produce({ vpath, bytes }, { meta, signal }) {
@@ -65,7 +65,8 @@ export function hcaProducer(media: IsolatedMedia): VariantProducer {
         if (typeof info.hcaKey !== 'string' || !/^[0-9a-fA-F]{16}$/.test(info.hcaKey)) throw new AssetError('unsupported', `meta.json 的 hcaKey 须为 16 位十六进制：${vpath}`)
         key = BigInt(`0x${info.hcaKey}`)
       }
-      return media.hca(bytes, key, signal)
+      // 解码后大小在分配之前按预算判定（复核审计报告 P1-03）；解出后管线仍照常复核
+      return media.hca(bytes, key, signal, (info) => checkDecoded(vpath, info.channels * info.frames * 4))
     },
   }
 }

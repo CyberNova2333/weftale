@@ -1,6 +1,6 @@
 // 隔离环境里的常驻媒体解码会话（设计文稿附录 D Q56）：按需启动、空闲即销毁、下次取用再起。只在网页端跑。
 import { describe, expect, it } from 'vitest'
-import { IsolatedMedia } from '../../src/core/asset/isolated'
+import { IsolatedMedia, type HcaInfo } from '../../src/core/asset/isolated'
 import { silentHca } from '../helpers/hca'
 
 const frames = () => document.querySelectorAll('iframe[data-mr-isolation]').length
@@ -28,6 +28,18 @@ describe('IsolatedMedia', () => {
     const broken = silentHca({ blocks: 1 })
     broken[broken.length - 3]! ^= 1
     await expect(media.hca(broken, undefined)).rejects.toThrow(/校验失败/)
+    media.dispose()
+  })
+
+  it('先只读文件头：批准函数拿到声道数与样本数，拒绝即不解码；头部与文件长度不符在读头部时就拒绝（复核审计报告 P1-03）', async () => {
+    const media = new IsolatedMedia(300)
+    const seen: HcaInfo[] = []
+    const pcm = await media.hca(silentHca({ blocks: 4, delay: 100, padding: 28 }), undefined, undefined, (info) => void seen.push(info))
+    expect(seen).toEqual([{ channels: 2, sampleRate: 44100, frames: 4 * 1024 - 128, encrypted: false }])
+    expect(pcm.channels.map((c) => c.length)).toEqual([4 * 1024 - 128, 4 * 1024 - 128])
+    await expect(media.hca(silentHca({ blocks: 2 }), undefined, undefined, () => { throw new Error('超出预算') })).rejects.toThrow('超出预算')
+    const truncated = silentHca({ blocks: 4 }).slice(0, -16)
+    await expect(media.hca(truncated, undefined, undefined, () => { throw new Error('不应走到批准') })).rejects.toThrow('数据不完整')
     media.dispose()
   })
 

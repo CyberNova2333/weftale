@@ -10,7 +10,7 @@ import { BUILTIN_DECODERS, builtinBudget, builtinCache, exactResolver, packFetch
 import { MEDIA_DECODERS, copyTexture, fontSubsetProducer, hcaProducer } from './media'
 import { IsolatedMedia } from './isolated'
 import {
-  AssetPipeline, type AcquireOptions, type AssetHandle, type AssetSource, type BudgetPolicy, type CachePolicy,
+  AssetError, AssetPipeline, type AcquireOptions, type AssetHandle, type AssetSource, type BudgetPolicy, type CachePolicy,
   type Decoder, type DecodingPlan, type DecodingQuery, type Fetcher, type PathQuery, type Resolver, type VariantProducer,
 } from './pipeline'
 
@@ -68,7 +68,10 @@ export function apply(ctx: Context): void {
   const variants = new ImplSlot<VariantProducer>(implDecl('asset:variant-producer@1'), auth, implementationChanged)
   // 内置 hca-pcm 与 font-subset（Q56／Q57）：隔离环境里的常驻会话，空闲 60 秒即销毁
   const media = new IsolatedMedia()
-  variants.registerBuiltin('hca-pcm', hcaProducer(media))
+  variants.registerBuiltin('hca-pcm', hcaProducer(media, (vpath, size) => {
+    const over = budgets.current()?.impl.check(Object.freeze({ vpath, stage: 'decoded' as const, size }))
+    if (over !== undefined) throw new AssetError('budget', `${vpath} 超出预算：${over}`)
+  }))
   variants.registerBuiltin('font-subset', fontSubsetProducer(media))
   ctx.effect(() => () => media.dispose())
 

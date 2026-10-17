@@ -268,6 +268,8 @@ struct Header {
     sample_rate: u32,
     block_count: usize,
     block_size: usize,
+    /// 全部块的样本数（每声道，含前后静音），已核对不超过 u32 范围。
+    samples: usize,
     encoder_delay: usize,
     encoder_padding: usize,
     track_count: usize,
@@ -291,7 +293,9 @@ fn byte(d: &[u8], i: usize) -> Result<u8, String> {
     d.get(i).copied().ok_or_else(|| "HCA 文件头不完整".to_string())
 }
 
-fn parse_header(d: &[u8]) -> Result<Header, String> {
+/// 解析文件头。`d` 至少含完整的文件头（可以只是文件开头一段），`total_len` 为整个文件的长度。
+/// 头部给出的数量一律按溢出检查运算（漏洞审计报告复核 P1-03）：wasm32 的 usize 只有 32 位。
+fn parse_header(d: &[u8], total_len: usize) -> Result<Header, String> {
     if be32(d, 0)? & MASK != T_HCA {
         return Err("不是 HCA 文件".into());
     }
@@ -382,6 +386,9 @@ fn parse_header(d: &[u8]) -> Result<Header, String> {
                 if start > stop || stop >= block_count {
                     return Err("HCA 循环块号不合法".into());
                 }
+                if end_padding > SAMPLES_PER_BLOCK {
+                    return Err("HCA 循环末尾填充不合法".into());
+                }
                 loop_info = Some((start, stop, start_delay, end_padding));
                 p += 16;
             }
@@ -406,14 +413,16 @@ fn parse_header(d: &[u8]) -> Result<Header, String> {
     if base + stereo + hfr_groups > 128 {
         return Err("HCA 频带数不合法".into());
     }
-    if block_count.checked_mul(block_size).and_then(|n| n.checked_add(data_offset)).is_none_or(|n| n > d.len()) {
+    if block_count.checked_mul(block_size).and_then(|n| n.checked_add(data_offset)).is_none_or(|n| n > total_len) {
         return Err("HCA 数据不完整".into());
     }
-    if block_count * SAMPLES_PER_BLOCK < encoder_delay + encoder_padding {
+    // 交付布局以 u32 记每声道样本数：超出即拒绝，不在后面截断
+    let samples = block_count.checked_mul(SAMPLES_PER_BLOCK).filter(|&n| n as u64 <= u32::MAX as u64).ok_or("HCA 样本数超出范围")?;
+    if samples < encoder_delay + encoder_padding {
         return Err("HCA 前后静音长度不合法".into());
     }
     Ok(Header {
-        data_offset, channels, sample_rate, block_count, block_size, encoder_delay, encoder_padding, track_count, channel_config,
+        data_offset, channels, sample_rate, block_count, block_size, samples, encoder_delay, encoder_padding, track_count, channel_config,
         total_band_count: total, base_band_count: base, stereo_band_count: stereo, bands_per_hfr_group: hfr, ath_type, ciph_type, loop_info,
     })
 }
@@ -798,37 +807,55 @@ impl<'a> Decoder<'a> {
 }
 
 /// 读 HCA 文件头里的基本信息（不解码）：声道数、采样率、去掉前后静音后的样本数、是否需要密钥。
-pub fn probe(data: &[u8]) -> Result<(u32, u32, u64, bool), String> {
-    let h = parse_header(data)?;
-    let frames = (h.block_count * SAMPLES_PER_BLOCK - h.encoder_delay - h.encoder_padding) as u64;
+/// `head` 可以只是文件开头一段（至少含完整文件头），`total_len` 为整个文件的长度。
+pub fn probe(head: &[u8], total_len: usize) -> Result<(u32, u32, u64, bool), String> {
+    let h = parse_header(head, total_len)?;
+    let frames = (h.samples - h.encoder_delay - h.encoder_padding) as u64;
     Ok((h.channels as u32, h.sample_rate, frames, h.ciph_type == 56))
 }
 
+/// 解码后各声道 f32 样本的总字节数。
+fn decoded_bytes(h: &Header) -> u64 {
+    (h.samples - h.encoder_delay - h.encoder_padding) as u64 * h.channels as u64 * 4
+}
+
 /// 整段解码。`key` 为类型 56 的 64 位密钥（取自资源包内的 `<VPath>.meta.json`，Q56）。
-pub fn decode(data: &[u8], key: Option<u64>) -> Result<Pcm, String> {
-    let h = parse_header(data)?;
+/// `max_bytes` 为调用方按预算批准的解码后字节数：头部算出的结果超出即拒绝，在分配之前判定。
+pub fn decode(data: &[u8], key: Option<u64>, max_bytes: u64) -> Result<Pcm, String> {
+    let h = parse_header(data, data.len())?;
+    let need = decoded_bytes(&h);
+    if need > max_bytes {
+        return Err(format!("HCA 解码后为 {need} 字节，超出获准的 {max_bytes} 字节"));
+    }
+    if usize::try_from(h.samples as u64 * 4).is_err() {
+        return Err("HCA 样本数超出范围".into());
+    }
     let mut decoder = Decoder::new(&h, key)?;
-    let total = h.block_count * SAMPLES_PER_BLOCK;
-    let mut full: Vec<Vec<f32>> = (0..h.channels).map(|_| vec![0.0f32; total]).collect();
+    let mut full: Vec<Vec<f32>> = (0..h.channels).map(|_| vec![0.0f32; h.samples]).collect();
     for b in 0..h.block_count {
         let at = h.data_offset + b * h.block_size;
         decoder.block(b, &data[at..at + h.block_size], &mut full)?;
     }
-    // 去掉编码器前置静音与末尾填充；循环点换算为样本位置（参照 vgmstream clHCA）
-    let count = total - h.encoder_delay - h.encoder_padding;
-    let channels = full.into_iter().map(|c| c[h.encoder_delay..h.encoder_delay + count].to_vec()).collect();
+    // 去掉编码器前置静音与末尾填充（原地裁剪，不另复制一份）；循环点换算为样本位置（参照 vgmstream clHCA）
+    let count = h.samples - h.encoder_delay - h.encoder_padding;
+    for c in &mut full {
+        c.truncate(h.encoder_delay + count);
+        c.drain(..h.encoder_delay);
+    }
     let loop_points = match h.loop_info {
         None => None,
         Some((start_block, end_block, start_delay, end_padding)) => {
-            let start = (start_block * SAMPLES_PER_BLOCK + start_delay) as i64 - h.encoder_delay as i64;
-            let end = (end_block * SAMPLES_PER_BLOCK + (SAMPLES_PER_BLOCK as i64 - end_padding as i64) as usize) as i64 - h.encoder_delay as i64;
+            // 块号已核对小于块数、末尾填充不超过一块，以下按 i64 运算不会溢出
+            let block = SAMPLES_PER_BLOCK as i64;
+            let start = start_block as i64 * block + start_delay as i64 - h.encoder_delay as i64;
+            let end = end_block as i64 * block + (block - end_padding as i64) - h.encoder_delay as i64;
             if start < 0 || end <= start || end > count as i64 {
                 return Err(format!("HCA 循环点超出范围：{start}–{end}（共 {count} 个样本）"));
             }
             Some((start as u32, end as u32))
         }
     };
-    Ok(Pcm { sample_rate: h.sample_rate, channels, loop_points })
+    Ok(Pcm { sample_rate: h.sample_rate, channels: full, loop_points })
 }
 
 #[cfg(test)]
@@ -923,24 +950,49 @@ mod tests {
     #[test]
     fn silent_file_decodes_trims_and_loops() {
         let data = silent(4, 100, 28, Some((1, 2, 10, 24)), 0);
-        let pcm = decode(&data, None).unwrap();
+        let pcm = decode(&data, None, u64::MAX).unwrap();
         assert_eq!(pcm.sample_rate, 44100);
         assert_eq!(pcm.channels.len(), 2);
         assert_eq!(pcm.channels[0].len(), 4 * 1024 - 128);
         assert!(pcm.channels.iter().all(|c| c.iter().all(|&s| s == 0.0)));
         assert_eq!(pcm.loop_points, Some((1024 + 10 - 100, 2 * 1024 + (1024 - 24) - 100)));
-        assert_eq!(probe(&data).unwrap(), (2, 44100, 4 * 1024 - 128, false));
+        assert_eq!(probe(&data, data.len()).unwrap(), (2, 44100, 4 * 1024 - 128, false));
+        // 只交文件头也能读出基本信息
+        let head = u16::from_be_bytes([data[6], data[7]]) as usize;
+        assert_eq!(probe(&data[..head], data.len()).unwrap(), (2, 44100, 4 * 1024 - 128, false));
+    }
+
+    #[test]
+    fn decoded_size_is_checked_before_allocation() {
+        let data = silent(4, 100, 28, None, 0);
+        let need = (4 * 1024 - 128) as u64 * 2 * 4;
+        assert!(decode(&data, None, need).is_ok());
+        assert!(decode(&data, None, need - 1).unwrap_err().contains("超出获准"));
+    }
+
+    #[test]
+    fn header_arithmetic_is_checked() {
+        // 块数乘每块样本数超出 u32：只给文件头、声称整个文件足够长，也在解析时拒绝
+        let data = silent(1, 0, 0, None, 0);
+        let head = u16::from_be_bytes([data[6], data[7]]) as usize;
+        let mut huge = data[..head].to_vec();
+        huge[16..20].copy_from_slice(&(1u32 << 22).to_be_bytes());
+        let crc = crc16(&huge[..head - 2]);
+        huge[head - 2..head].copy_from_slice(&crc.to_be_bytes());
+        assert!(probe(&huge, usize::MAX / 2).unwrap_err().contains("样本数超出范围"));
+        // 循环末尾填充超过一块
+        assert!(decode(&silent(4, 0, 0, Some((1, 2, 0, 1025)), 0), None, u64::MAX).unwrap_err().contains("末尾填充"));
     }
 
     #[test]
     fn rejects_bad_input() {
-        assert!(decode(b"nope", None).is_err());
+        assert!(decode(b"nope", None, u64::MAX).is_err());
         let mut data = silent(2, 0, 0, None, 0);
         let n = data.len();
         data[n - 3] ^= 1;
-        assert!(decode(&data, None).unwrap_err().contains("校验失败"));
-        assert!(decode(&silent(2, 0, 0, None, 56), None).unwrap_err().contains("hcaKey"));
-        assert!(decode(&silent(2, 0, 0, Some((0, 5, 0, 0)), 0), None).is_err());
+        assert!(decode(&data, None, u64::MAX).unwrap_err().contains("校验失败"));
+        assert!(decode(&silent(2, 0, 0, None, 56), None, u64::MAX).unwrap_err().contains("hcaKey"));
+        assert!(decode(&silent(2, 0, 0, Some((0, 5, 0, 0)), 0), None, u64::MAX).is_err());
     }
 }
 
