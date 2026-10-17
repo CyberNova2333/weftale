@@ -5,9 +5,13 @@ import type { I18nService, TextViewService } from '../core/text/index'
 import type { Registry } from '../shared/registry'
 import type { ScriptGraph } from '../shared/ir'
 import type { KernelControl } from '../core/kernel/index'
+import type { HistoryView } from '../core/scriptplay/index'
+import type { MixerService } from '../core/audio/index'
+import type { ImplSlot } from '../shared/slots'
 import { h, replace } from '../shared/dom'
+import { applySettings, loadSettings, mountSettingsDrawer } from './settings'
 
-export type OpenModal = (title: string, body: Node, actions?: (close: () => void) => Node[]) => () => void
+export type OpenModal = (title: string, body: Node, actions?: (close: () => void) => Node[], options?: { className?: string; onClose?: () => void; bare?: boolean }) => () => void
 
 export function mountPlayback(ctx: Context, controls: HTMLElement, stage: HTMLElement, home: HTMLElement, openModal: OpenModal, control: KernelControl) {
   const vm = ctx.get('script:vm') as VmService
@@ -20,6 +24,30 @@ export function mountPlayback(ctx: Context, controls: HTMLElement, stage: HTMLEl
   let playing = false
   let drawer: HTMLElement | undefined
   let drawerOpener: HTMLElement | undefined
+  // 播放设置（Q58、Q65、Q67、Q69）：启动时按本地设置交给各服务，设置抽屉改动即保存
+  const settings = loadSettings()
+  applySettings(ctx, settings)
+  const settingsDrawer = mountSettingsDrawer(ctx, stage, settings)
+  // 转场提示（设计稿 04 §3）：舞台过渡进行中显示，结束即隐去
+  let transitions = 0
+  const transitionPill = h('div', { class: 'stage-transition-pill', role: 'status', hidden: true },
+    h('span', { class: 'stage-spin', 'aria-hidden': 'true' }), '演出转场进行中 · 请稍候…')
+  stage.append(transitionPill)
+  // 16:9 舞台底板：舞台根节点出现前也标出画面范围；不接收点击（点它与点播放区空白处一样推进）
+  stage.prepend(h('div', { class: 'stage-backdrop', 'aria-hidden': 'true' }))
+  const mixer = () => ctx.get('audio:mixer') as MixerService | undefined
+  /** 解锁胶囊的静音图标（只用一个 SVG，修订说明-03 第 4 条）。 */
+  const muteIcon = () => {
+    const ns = 'http://www.w3.org/2000/svg'
+    const svg = document.createElementNS(ns, 'svg')
+    for (const [k, v] of Object.entries({ width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'aria-hidden': 'true' })) svg.setAttribute(k, v)
+    for (const d of ['M11 5 6 9H2v6h4l5 4V5z', 'M23 9l-6 6', 'M17 9l6 6']) {
+      const path = document.createElementNS(ns, 'path')
+      path.setAttribute('d', d)
+      svg.append(path)
+    }
+    return svg
+  }
   const positionText = (position: SlotSummary['position']) => `${position.chapter ? `${position.chapter} · ` : ''}${position.graph} / ${position.node} / PC ${position.pc}`
   const time = (stamp: number) => new Date(stamp).toLocaleString('zh-CN', { hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
   const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error)
@@ -34,6 +62,9 @@ export function mountPlayback(ctx: Context, controls: HTMLElement, stage: HTMLEl
     generation++
     await vm.stop()
     closeDrawer()
+    settingsDrawer.close()
+    transitions = 0
+    transitionPill.hidden = true
     setPlaying(false)
   }
 
@@ -119,9 +150,40 @@ export function mountPlayback(ctx: Context, controls: HTMLElement, stage: HTMLEl
       chapters.length ? h('div', { class: 'chapter-buttons' }, ...buttons) : h('p', { class: 'note' }, '尚无可播放章节，请导入剧本数据包。'),
       h('button', { class: 'btn', onclick: showSaves }, '存读档'))
     stage.querySelector('.playback-bar')?.remove()
+    // 音频待解锁胶囊（设计稿 04 §4、Q59）：只在尚未解锁时出现，点它（或任何操作）即解锁并隐去
     if (playing) stage.prepend(h('div', { class: 'playback-bar' },
-      h('button', { class: 'btn', onclick: showMenu }, '菜单'),
+      h('div', { class: 'playback-bar-start' },
+        h('button', { class: 'btn', onclick: showMenu }, '菜单'),
+        h('button', { class: 'stage-unlock', type: 'button', hidden: mixer()?.unlocked() !== false, title: '浏览器要求先操作一次才能出声' },
+          muteIcon(), '点击解锁音频')),
       h('button', { class: 'btn', onclick: showDrawer }, `降级记录 · ${notices().length}`)))
+  }
+
+  /** 外壳在每次用户操作后重新查询 audio:mixer.unlocked()（Q59）；恢复上下文是异步的，故稍后再查几次。 */
+  const recheckUnlock = () => {
+    if (!playing) return
+    for (const ms of [0, 100, 400, 1200]) {
+      setTimeout(() => {
+        const capsule = stage.querySelector<HTMLElement>('.stage-unlock')
+        if (capsule) capsule.hidden = mixer()?.unlocked() !== false
+      }, ms)
+    }
+  }
+  for (const type of ['pointerdown', 'keydown', 'touchend']) document.addEventListener(type, recheckUnlock, true)
+
+  /** 历史面板（Q65）：外壳在模态层开容器，交给 history:view@1 的生效条目画；遮罩、焦点与 Esc 归外壳。 */
+  function showHistory() {
+    const view = (ctx.get('history:view@1') as ImplSlot<HistoryView> | undefined)?.current()?.impl
+    if (!view) return void openModal('剧情历史回顾', h('p', {}, '历史面板暂不可用。'))
+    const container = h('div', { class: 'history-host' })
+    let dispose: (() => void) | undefined
+    const close = openModal('剧情历史回顾', container, undefined, { className: 'history-modal', bare: true, onClose: () => dispose?.() })
+    try {
+      dispose = view.render(container, { close })
+    } catch (error) {
+      close()
+      showError(error)
+    }
   }
 
   function showMenu() {
@@ -205,7 +267,16 @@ export function mountPlayback(ctx: Context, controls: HTMLElement, stage: HTMLEl
     void renderList().catch((error) => replace(list, h('p', { class: 'err' }, errorMessage(error))))
   }
 
-  ctx.on('platform:on-ui-request', (request) => { if (request.view === 'save') showSaves(); else if (request.view === 'menu') showMenu() })
+  ctx.on('platform:on-ui-request', (request) => {
+    if (request.view === 'save') showSaves()
+    else if (request.view === 'menu') showMenu()
+    else if (request.view === 'history') showHistory()
+    else if (request.view === 'settings') settingsDrawer.toggle()
+  })
+  ctx.on('stage:on-transition', (event) => {
+    transitions = Math.max(0, transitions + (event.state === 'start' ? 1 : -1))
+    transitionPill.hidden = !playing || transitions === 0
+  })
   ctx.on('script:on-command', () => { queueMicrotask(refresh) })
   ctx.on('script:on-choice', () => { queueMicrotask(refresh) })
   language.subscribe(refresh)

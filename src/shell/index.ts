@@ -121,7 +121,8 @@ export function mountShell(host: HTMLElement): Shell {
 
   // —— 常规模态层（Layer 2） ——
   const modals: HTMLElement[] = []
-  const openModal = (title: string, body: Node, actions: (close: () => void) => Node[] = (close) => [h('button', { class: 'btn', type: 'button', onclick: close }, '关闭')], options: { className?: string; onClose?: () => void } = {}) => {
+  // bare：不画标题栏与按钮行，容器整个交给调用方画（history:view@1，Q65）；遮罩、焦点与 Esc 仍归外壳
+  const openModal = (title: string, body: Node, actions: (close: () => void) => Node[] = (close) => [h('button', { class: 'btn', type: 'button', onclick: close }, '关闭')], options: { className?: string; onClose?: () => void; bare?: boolean } = {}) => {
     const opener = document.activeElement as HTMLElement | null
     const close = () => {
       const index = modals.indexOf(mask)
@@ -134,7 +135,7 @@ export function mountShell(host: HTMLElement): Shell {
       if (modals.length) modals[modals.length - 1]!.inert = false
       if (opener?.isConnected && !opener.closest('[inert]')) opener.focus()
     }
-    const foot = h('div', { class: 'modal-foot' }, ...actions(close))
+    const foot = h('div', { class: 'modal-foot' }, ...(options.bare ? [] : actions(close)))
     const handleKey = (ev: KeyboardEvent) => {
       if (modals[modals.length - 1] !== mask) return
       if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close() }
@@ -146,9 +147,11 @@ export function mountShell(host: HTMLElement): Shell {
         else if (!ev.shiftKey && (index < 0 || index === targets.length - 1)) { ev.preventDefault(); targets[0]!.focus() }
       }
     }
-    const dialog = h('div', {
-      class: options.className ? `modal ${options.className}` : 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title,
-    }, h('div', { class: 'modal-head' }, h('h2', { class: 'modal-title' }, title)), h('div', { class: 'modal-body' }, body), foot)
+    const dialog = options.bare
+      ? h('div', { class: `modal modal-bare ${options.className ?? ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, body)
+      : h('div', {
+        class: options.className ? `modal ${options.className}` : 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title,
+      }, h('div', { class: 'modal-head' }, h('h2', { class: 'modal-title' }, title)), h('div', { class: 'modal-body' }, body), foot)
     const mask = h('div', { class: 'modal-mask', onclick: (ev: Event) => { if (ev.target === mask) close() } }, dialog)
     for (const modal of modals) modal.inert = true
     modals.push(mask)
@@ -249,8 +252,7 @@ export function mountShell(host: HTMLElement): Shell {
       capsule('离线导入', a ? showImport : undefined),
       capsule('离线翻译', translateBoard ? () => translateBoard!.open() : undefined, { title: '把游戏资源翻译成框架的数据包与资源包' }),
       capsule('信任管理', a ? () => { void a.trust.ui.manage().catch(() => addLog('信任页未能打开撤销入口', true)) } : undefined),
-      // 所属功能尚未交付的入口：置灰并标「暂未提供」（附录 D Q40）
-      capsule('音效（暂未提供）', undefined, { title: '音频随 Phase 2 提供' }),
+      // 所属功能尚未交付的入口：置灰并标「暂未提供」（附录 D Q40）；音量等设置在播放时从对话框的「设置」打开（Q69）
       capsule('线路（暂未提供）', undefined, { title: '下载线路随 Phase 5 提供' }),
       expired && capsule('⚠ 签名清单已过期 · 沿用本地清单', showExpired, { class: 'warning' }),
       h('span', { class: 'spacer' }),
