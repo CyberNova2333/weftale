@@ -18,6 +18,13 @@ export function codecPathSafe(path: unknown): path is string {
   return typeof path === 'string' && isSafeRelativePath(path) && !/^[a-z][a-z0-9+.-]*:/i.test(path)
 }
 
+/** 单元包上限的报错（隔离 Worker 交出前的核对与这里的复核共用同一说法，附录 D Q79）。 */
+export const PACK_LIMIT_MESSAGES = Object.freeze({
+  'file-count': '翻译产物的文件数超出单元包上限',
+  'file-bytes': '翻译产物的单个文件超出单元包上限',
+  'pack-bytes': '翻译产物的总量超出单元包上限',
+})
+
 function validateDraft(value: unknown, directory: ReadonlyMap<string, number>, count: (size: number) => void): DraftPack[] {
   if (!record(value) || !Array.isArray(value.packs)) invalid('翻译器结果缺少 packs 数组')
   const packs: DraftPack[] = []
@@ -26,12 +33,12 @@ function validateDraft(value: unknown, directory: ReadonlyMap<string, number>, c
     const manifest = JSON.parse(canonicalize(candidate.manifest)) as Record<string, JsonValue>
     if (manifest.kind !== 'datapack' && manifest.kind !== 'resourcepack') invalid('翻译产物只能是数据包或资源包')
     // 产物还要作为单元装载：每个包按单元包预算（TBD 15）设限，超出的不再整理（漏洞审计报告 P2-05）
-    if (candidate.files.length + 1 > DEFAULT_BUDGET.fileCount) invalid('翻译产物的文件数超出单元包上限')
+    if (candidate.files.length + 1 > DEFAULT_BUDGET.fileCount) invalid(PACK_LIMIT_MESSAGES['file-count'])
     let packBytes = 0
     const within = (size: number) => {
-      if (size > DEFAULT_BUDGET.fileBytes) invalid('翻译产物的单个文件超出单元包上限')
+      if (size > DEFAULT_BUDGET.fileBytes) invalid(PACK_LIMIT_MESSAGES['file-bytes'])
       packBytes += size
-      if (packBytes > DEFAULT_BUDGET.archiveBytes) invalid('翻译产物的总量超出单元包上限')
+      if (packBytes > DEFAULT_BUDGET.archiveBytes) invalid(PACK_LIMIT_MESSAGES['pack-bytes'])
     }
     const files: DraftFile[] = []
     const paths = new Set<string>()

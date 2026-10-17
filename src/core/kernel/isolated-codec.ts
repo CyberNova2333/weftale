@@ -1,7 +1,8 @@
 import workerSource from './codec-worker.js?raw'
-import { IsolationError, runIsolatedProtocol, type IsolationBudget } from '../../shared/isolated-realm'
+import { IsolationError, runIsolatedProtocol, TRANSLATE_BUDGET, type IsolationBudget } from '../../shared/isolated-realm'
 import { canonicalize, type JsonValue } from '../../shared/jcs'
-import { codecPathSafe, prepareCodecOutput, type CodecOutput } from './codec-output'
+import { codecPathSafe, PACK_LIMIT_MESSAGES, prepareCodecOutput, type CodecOutput } from './codec-output'
+import { DEFAULT_BUDGET } from './guard/judge'
 export type { CodecOutput } from './codec-output'
 
 interface CodecFile { path: string; size: number }
@@ -43,8 +44,13 @@ export async function runIsolatedCodec(options: {
   let consumed = 0
   let outstanding = 0
   let finalizing = false
+  // Worker 交出结果前先按这些上限核对（附录 D Q79）
+  const limits = {
+    outputBytes: (options.budget ?? TRANSLATE_BUDGET).outputBytes,
+    fileCount: DEFAULT_BUDGET.fileCount, fileBytes: DEFAULT_BUDGET.fileBytes, packBytes: DEFAULT_BUDGET.archiveBytes,
+  }
   return runIsolatedProtocol<CodecOutput>({
-    source: workerSource, payload: { source: options.source, options: request, ...(options.formats ? { formats: [...options.formats] } : {}) }, budget: options.budget, signal: options.signal,
+    source: workerSource, payload: { source: options.source, options: request, limits, ...(options.formats ? { formats: [...options.formats] } : {}) }, budget: options.budget, signal: options.signal,
     async receive(value, channel) {
       if (finalizing) invalid('翻译器在提交产物后继续发送消息')
       if (!record(value)) invalid('翻译器消息不合法')
@@ -77,6 +83,12 @@ export async function runIsolatedCodec(options: {
         return
       }
       if (value.kind === 'mismatch') throw new IsolationError('invalid', '翻译器导出的 formats 与清单声明不一致')
+      // Worker 交出前的核对（Q79）：只认固定的原因，说法与主页面复核相同；用量须确实超出预算，否则按刚超出计
+      if (value.kind === 'refused') invalid(Object.hasOwn(PACK_LIMIT_MESSAGES, value.code as string) ? PACK_LIMIT_MESSAGES[value.code as keyof typeof PACK_LIMIT_MESSAGES] : '翻译产物超出单元包上限')
+      if (value.kind === 'over') {
+        const used = Number.isSafeInteger(value.used) && (value.used as number) > channel.budget.outputBytes ? value.used as number : channel.budget.outputBytes + 1
+        throw new IsolationError('budget', '翻译累计输出超过预算', { metric: 'outputBytes', used })
+      }
       if (value.kind === 'failed') invalid(`隔离翻译执行失败：${typeof value.message === 'string' ? value.message.slice(0, 256) : '未知错误'}`)
       if (value.kind !== 'result') invalid('翻译器返回了未知消息')
       finalizing = true

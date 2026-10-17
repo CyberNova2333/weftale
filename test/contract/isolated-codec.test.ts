@@ -121,6 +121,23 @@ describe.skipIf(typeof document === 'undefined')('隔离翻译读取桥', () => 
       options: input, budget: { ...budget, outputBytes: 500 },
     })).rejects.toMatchObject({ reason: 'budget' })
   })
+  it('超限的结果在 Worker 内就被拦下、不转交主页面：报错与主页面复核相同（附录 D Q79）', async () => {
+    // 路径不合法会先被主页面复核拒绝；这里报的是超限，说明结果在 Worker 内就被拦下了
+    await expect(run('return {packs:[{manifest:{kind:"resourcepack"},files:[{path:"../x",bytes:new Uint8Array(1024)}]}]}', {
+      budget: { ...budget, outputBytes: 500 },
+    })).rejects.toMatchObject({ reason: 'budget', message: '翻译累计输出超过预算', exceeded: { metric: 'outputBytes', used: 1024 } })
+    const input = options()
+    input.files[1]!.size = 256 * 1024 * 1024 + 1
+    await expect(run('return {packs:[{manifest:{kind:"resourcepack"},files:[{path:"../x",copyFrom:"media.bin"}]}]}', {
+      options: input,
+    })).rejects.toMatchObject({ reason: 'worker', message: '翻译产物的单个文件超出单元包上限' })
+    await expect(run('return {packs:[{manifest:{kind:"resourcepack"},files:Array.from({length:100000},(_, i)=>({path:"../"+i,copyFrom:"story.json"}))}]}'))
+      .rejects.toMatchObject({ reason: 'worker', message: '翻译产物的文件数超出单元包上限' })
+    // 翻译器自己伪造的拦截消息只认固定原因，不显示它给的说明
+    await expect(run('self.postMessage({kind:"refused",code:"自定义说明"}); return new Promise(() => {})'))
+      .rejects.toMatchObject({ reason: 'worker', message: '翻译产物超出单元包上限' })
+    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+  })
   it('取消尚未完成的来源读取后不回传迟到结果，下一次任务仍能执行', async () => {
     let deliver!: (bytes: Uint8Array) => void
     let notify!: () => void
