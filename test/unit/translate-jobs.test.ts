@@ -1,7 +1,9 @@
 // 翻译作业的失败映射与预算范围（附录 D Q34／Q52，doc-v1.36.1）：用伪造的代理条目，不起隔离环境。
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { runJob, resolveBudget, DEFAULT_BUDGET, MAX_BUDGET, TranslateError, type FailedPayload, type JobDeps } from '../../src/core/translate/jobs'
 import type { CodecFailure, CodecProxy } from '../../src/shared/codec-types'
+import { LISTING_LIMIT, type DirectorySource } from '../../src/shared/pack-source'
+import { DEFAULT_BUDGET as PACK_BUDGET } from '../../src/core/kernel/guard/judge'
 
 /** 与 Kernel 的 IsolationError 同形：Translate 只按字段识别，不 import Kernel。 */
 const isolationError = (reason: CodecFailure['reason'], message: string, exceeded?: CodecFailure['exceeded']) =>
@@ -135,5 +137,21 @@ describe('翻译作业', () => {
     release()
     expect((await first).packs.map((p) => p.id)).toEqual(['a', 'b', 'c'])
     expect(written).toEqual(['assets/demo/x/a.bin', 'assets/demo/x/b.bin', 'assets/demo/x/c.bin'])
+  })
+})
+
+describe('目录输入的文件数上限（附录 D Q77）', () => {
+  it('来源列到 100,001 个文件：作业明确报超限，不按截断后的目录继续', async () => {
+    expect(LISTING_LIMIT).toBe(100_000)
+    expect(PACK_BUDGET.fileCount).toBe(LISTING_LIMIT)
+    const failed: FailedPayload[] = []
+    const run = vi.fn<CodecProxy['run']>(async () => ({ packs: [] }))
+    const crowd: DirectorySource = {
+      list: async () => [{ path: 'story.json', size: 10 }, ...Array.from({ length: LISTING_LIMIT }, (_, i) => ({ path: `f/${i}.bin`, size: 0 }))],
+      read: async () => new Uint8Array(0),
+    }
+    const error = await runJob(deps(run, failed), { input: { source: crowd }, rule: 'demo:basic' }).catch((e: unknown) => e) as TranslateError
+    expect([error.reason, error.message]).toEqual(['invalid', '输入目录的文件数超出上限（100,000）'])
+    expect(run).not.toHaveBeenCalled()
   })
 })

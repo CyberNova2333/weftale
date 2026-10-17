@@ -4,7 +4,7 @@
 // 写出失败时保留尚未写出的包，拒绝值带 retryEmit()／discard()；同一时间只保留一份（Q53）。
 
 import { TRANSLATE_DEFAULT_BUDGET, TRANSLATE_MAX_BUDGET, type CodecBudget, type CodecFailure, type CodecOutput, type CodecProxy } from '../../shared/codec-types'
-import type { DirectorySource, PackFile } from '../../shared/pack-source'
+import { LISTING_LIMIT, type DirectorySource, type PackFile } from '../../shared/pack-source'
 import type { JsonValue } from '../../shared/jcs'
 import { inputPathSafe, type TranslateRule } from './rules'
 
@@ -126,6 +126,8 @@ export async function runJob(deps: JobDeps, job: TranslateJob): Promise<JobResul
     } catch (error) {
       return fail('unavailable', `无法读取输入：${message(error)}`)
     }
+    // 目录输入的文件数上限（附录 D Q77）：来源列到 LISTING_LIMIT + 1 即停，这里明确报超限，不按截断后的目录继续
+    if (files.length > LISTING_LIMIT) return fail('invalid', `输入目录的文件数超出上限（${LISTING_LIMIT.toLocaleString('en-US')}）`)
     if (!files.every((f) => inputPathSafe(f.path) && Number.isSafeInteger(f.size) && f.size >= 0)) return fail('invalid', '输入中含有不合法的路径或大小')
     if (!files.some((f) => f.path === rule.entry)) return fail('invalid', `输入中没有规则指定的入口：${rule.entry}`)
     const total = files.reduce((n, f) => n + f.size, 0)

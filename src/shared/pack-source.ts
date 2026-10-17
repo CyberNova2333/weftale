@@ -2,6 +2,13 @@
 import type { FileSourceInfo, SourceInfo } from './source-info'
 import type { RandomAccess } from './zip'
 
+/**
+ * 目录形态输入的文件数上限（设计文稿附录 D Q77，与 TBD 15 单元包预算的文件数相同）：各处枚举到
+ * LISTING_LIMIT + 1 个文件即停，多列出的那一个让下游明确报超限——单元包以 GUARD_BUDGET_EXCEEDED 拒绝，
+ * 翻译作业报「输入目录的文件数超出上限」——不得悄悄截断后继续。
+ */
+export const LISTING_LIMIT = 100_000
+
 export interface PackFile extends FileSourceInfo {
   path: string
   size: number

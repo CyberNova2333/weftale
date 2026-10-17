@@ -1,7 +1,7 @@
 // 网页产物写出（设计文稿附录 D Q48，doc-v1.35.0）：写入外壳源 OPFS 的 packs/<随机名>/files/，
 // 提交时最后写 complete 标记；没有标记的目录不进入产物列表。保存在站点内部，不自动导出。
 import type { PackWriter } from '../../shared/host-types'
-import type { DirectorySource, PackFile } from '../../shared/pack-source'
+import { LISTING_LIMIT, type DirectorySource, type PackFile } from '../../shared/pack-source'
 import { checkOutputPath, managedPackWriter } from '../shared/pack-writer'
 
 const notFound = (error: unknown) => error instanceof DOMException && error.name === 'NotFoundError'
@@ -24,8 +24,10 @@ function directorySource(root: FileSystemDirectoryHandle): DirectorySource {
   return {
     async list() {
       const files: PackFile[] = []
+      // 文件数到 LISTING_LIMIT + 1 即停（附录 D Q77）
       const walk = async (directory: FileSystemDirectoryHandle, prefix: string) => {
         for await (const [name, handle] of directory.entries()) {
+          if (files.length > LISTING_LIMIT) return
           const path = prefix + name
           if (handle.kind === 'directory') await walk(handle as FileSystemDirectoryHandle, `${path}/`)
           else {

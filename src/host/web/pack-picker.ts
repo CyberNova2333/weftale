@@ -3,6 +3,7 @@
 import type { PackPicker } from '../../shell/index'
 import { directorySource, zipSource } from './pack-source'
 import { listOpfsPacks } from './pack-writer'
+import { LISTING_LIMIT } from '../../shared/pack-source'
 
 function choose(configure: (input: HTMLInputElement) => void): Promise<File[] | null> {
   const input = document.createElement('input')
@@ -32,7 +33,8 @@ export function webPackPicker(): PackPicker {
       if (!files || files.length === 0) return null
       // webkitRelativePath 为「所选目录名/包内路径」；去掉第一段即包内相对路径
       const root = files[0]!.webkitRelativePath.split('/')[0]!
-      const entries = files.map((file) => ({ path: file.webkitRelativePath.slice(root.length + 1), file }))
+      // 文件数到 LISTING_LIMIT + 1 即不再处理（附录 D Q77），交给下游明确报超限
+      const entries = files.slice(0, LISTING_LIMIT + 1).map((file) => ({ path: file.webkitRelativePath.slice(root.length + 1), file }))
       return { label: root, ref: { form: 'directory', source: directorySource(entries) } }
     },
   }

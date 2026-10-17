@@ -7,6 +7,7 @@
 // - 启动（装载根结构）与运行（装载四类可变单元）走同一个 judge（§15.2）。
 
 import type { TaggedHash } from '../../../shared/hash'
+import { LISTING_LIMIT } from '../../../shared/pack-source'
 import { contractCompatible, majorCompatible, parseContract, parseIrRange } from '../../../shared/contract'
 import type { BuildChannel, Rpm, RpmSlot } from '../../../shared/rpm'
 import { checkPublisherName, relateNames } from '../../../shared/names'
@@ -21,7 +22,7 @@ export const IR_CURRENT = 1
 /** 预算默认上限（TBD 15，doc-v1.0.0）；单元可声明更小，不可超出。 */
 export const DEFAULT_BUDGET = {
   archiveBytes: 1024 * 1024 * 1024,
-  fileCount: 100_000,
+  fileCount: LISTING_LIMIT,
   fileBytes: 256 * 1024 * 1024,
   ratio: 100,
 } as const
