@@ -46,6 +46,8 @@ export interface StageCast {
   readonly texture?: unknown
   readonly position: StagePosition
   readonly layer: number
+  /** 剧本给立绘渲染器的参数（Q68），框架不解释；image 渲染器忽略。 */
+  readonly params?: Readonly<Record<string, unknown>>
 }
 
 /** stage:bg-renderer@1 条目。 */
@@ -99,7 +101,7 @@ export interface CompositionItem {
 
 export interface StageSnapshot {
   readonly bg: string | null
-  readonly cast: ReadonlyArray<{ readonly id: string; readonly asset: string; readonly position: StagePosition; readonly layer: number }>
+  readonly cast: ReadonlyArray<{ readonly id: string; readonly asset: string; readonly position: StagePosition; readonly layer: number; readonly params?: Readonly<Record<string, unknown>> }>
   readonly camera: { readonly zoom: number; readonly x: number; readonly y: number }
 }
 
@@ -114,6 +116,7 @@ export interface CastCommand {
   readonly asset?: string
   readonly position?: StagePosition
   readonly layer?: number
+  readonly params?: Readonly<Record<string, unknown>>
   readonly transition?: string
   readonly ms?: number
 }

@@ -1,9 +1,9 @@
 import { copySaveState, type SaveState } from '../../shared/save-state'
 
-/** 舞台快照（Q56／Q61：stage:compose.snapshot() 随存档保存为可选字段 stage）；Save 不 import Stage，按其形状在此声明。 */
+/** 舞台快照（Q56／Q61：stage:compose.snapshot() 随存档保存为可选字段 stage；立绘可带 params，Q68）；Save 不 import Stage，按其形状在此声明。 */
 export interface StageSnapshotData {
   bg: string | null
-  cast: Array<{ id: string; asset: string; position: 'left' | 'center' | 'right' | number; layer: number }>
+  cast: Array<{ id: string; asset: string; position: 'left' | 'center' | 'right' | number; layer: number; params?: Record<string, unknown> }>
   camera: { zoom: number; x: number; y: number }
 }
 
@@ -54,11 +54,16 @@ export function copyStageSnapshot(input: unknown): StageSnapshotData {
   if (!s || typeof s !== 'object') throw new Error('存档里的舞台快照须为对象')
   if (s.bg !== null && typeof s.bg !== 'string') throw new Error('舞台快照的背景不合法')
   if (!Array.isArray(s.cast) || !s.cast.every((c) => c && typeof c.id === 'string' && c.id !== '' && typeof c.asset === 'string'
-    && (c.position === 'left' || c.position === 'center' || c.position === 'right' || unit01(c.position)) && Number.isInteger(c.layer))) throw new Error('舞台快照的立绘列表不合法')
+    && (c.position === 'left' || c.position === 'center' || c.position === 'right' || unit01(c.position)) && Number.isInteger(c.layer)
+    && (c.params === undefined || (typeof c.params === 'object' && c.params !== null && !Array.isArray(c.params))))) throw new Error('舞台快照的立绘列表不合法')
   if (new Set(s.cast.map((c) => c.id)).size !== s.cast.length) throw new Error('舞台快照的立绘 id 重复')
   const cam = s.camera
   if (!cam || typeof cam.zoom !== 'number' || !Number.isFinite(cam.zoom) || cam.zoom <= 0 || !unit01(cam.x) || !unit01(cam.y)) throw new Error('舞台快照的镜头不合法')
-  return { bg: s.bg, cast: s.cast.map((c) => ({ id: c.id, asset: c.asset, position: c.position, layer: c.layer })), camera: { zoom: cam.zoom, x: cam.x, y: cam.y } }
+  return {
+    bg: s.bg,
+    cast: s.cast.map((c) => ({ id: c.id, asset: c.asset, position: c.position, layer: c.layer, ...(c.params !== undefined ? { params: structuredClone(c.params) } : {}) })),
+    camera: { zoom: cam.zoom, x: cam.x, y: cam.y },
+  }
 }
 
 export function copySaveRecord(input: unknown): SaveRecord {

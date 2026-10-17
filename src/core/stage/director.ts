@@ -55,6 +55,7 @@ interface Actor extends Shown {
   position: StagePosition
   layer: number
   seq: number
+  params: Readonly<Record<string, unknown>> | undefined
 }
 
 interface Mounted {
@@ -72,6 +73,16 @@ const isUnit = (v: unknown): v is number => typeof v === 'number' && Number.isFi
 const isPosition = (v: unknown): v is StagePosition => v === 'left' || v === 'center' || v === 'right' || isUnit(v)
 /** 资产类别取 VPath 的「类型」段（Q61）。 */
 const kindOf = (vpath: string) => vpath.split('/')[2]!
+const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+/** 立绘参数（Q68）：复制一份冻结，渲染器与快照拿到的都不与调用方共享。 */
+function deepFreeze<T>(value: T): T {
+  if (typeof value === 'object' && value !== null) {
+    for (const v of Object.values(value)) deepFreeze(v)
+    Object.freeze(value)
+  }
+  return value
+}
+const copyParams = (params: Readonly<Record<string, unknown>> | undefined) => (params === undefined ? undefined : deepFreeze(structuredClone(params) as Record<string, unknown>))
 
 function invalid(message: string): never {
   throw new StageError('invalid', message)
@@ -132,13 +143,17 @@ export class StageDirector {
     if (cmd.asset !== undefined && !isVpath(cmd.asset)) invalid(`立绘须为虚拟路径：${String(cmd.asset)}`)
     if (cmd.position !== undefined && !isPosition(cmd.position)) invalid(`站位须为 left／center／right 或 0–1：${String(cmd.position)}`)
     if (cmd.layer !== undefined && !Number.isInteger(cmd.layer)) invalid('layer 须为整数')
+    if (cmd.params !== undefined && !isPlainObject(cmd.params)) invalid('立绘 params 须为对象')
+    if (cmd.params !== undefined && (cmd.action === 'hide' || cmd.action === 'move')) invalid(`${cmd.action} 不带 params`)
     this.#checkOptions(cmd)
     const existing = this.#cast.get(id)
     // Q61：show 对已在场的视同 change；Q63：change 对不在场的视同 show，move 对不在场的报错
     let action = cmd.action
     if (action === 'show' && existing) action = 'change'
     else if (action === 'change' && !existing) action = 'show'
-    if ((action === 'show' || action === 'change') && cmd.asset === undefined) invalid(`${cmd.action} 须给出 asset`)
+    // Q68：在场立绘的 change 可不写 asset（保留现模型），但 asset 与 params 至少一个
+    if (action === 'show' && cmd.asset === undefined) invalid(`${cmd.action} 须给出 asset`)
+    if (action === 'change' && cmd.asset === undefined && cmd.params === undefined) invalid('change 须给出 asset 或 params')
     if (action === 'move' && !existing) throw new StageError('not-found', `立绘不在场，无法移动：${id}`)
     if (action === 'hide' && !existing) return
     const { scene, compositor } = await this.#scene()
@@ -178,8 +193,20 @@ export class StageDirector {
       return this.deps.onCastChange(Object.freeze({ id, action: 'move' }))
     }
 
-    // show／change：取图、挂新句柄，与旧图（若有）过渡
-    const asset = cmd.asset!
+    // Q68：模型不变的 change 只把新参数交给渲染器 update（不重挂、不过渡），站位与层随指令即时生效
+    const asset = cmd.asset ?? existing!.asset
+    if (existing && asset === existing.asset) {
+      existing.params = copyParams(cmd.params)
+      if (cmd.position !== undefined) existing.position = cmd.position
+      if (cmd.layer !== undefined && cmd.layer !== existing.layer) {
+        existing.layer = cmd.layer
+        this.#arrange(scene)
+      }
+      if (existing.handle) existing.castRenderer!.update(existing.handle, this.#view(existing))
+      return this.deps.onCastChange(Object.freeze({ id, action }))
+    }
+
+    // show／换模型的 change：取图、挂新句柄，与旧图（若有）过渡
     const kind = kindOf(asset)
     const renderer = this.#pick(this.deps.castRenderers(), compositor.backend, kind)
     if (!renderer) throw new StageError('unsupported', `没有 ${compositor.backend} 后端、${kind} 类别的立绘渲染器：${asset}`)
@@ -191,6 +218,7 @@ export class StageDirector {
       position: cmd.position ?? existing?.position ?? 'center',
       layer: cmd.layer ?? existing?.layer ?? 0,
       seq: existing?.seq ?? ++this.#seq,
+      params: copyParams(cmd.params),
     }
     this.#cast.set(id, actor)
     this.#arrange(scene)
@@ -276,7 +304,7 @@ export class StageDirector {
   // —— stage:compose ——
 
   snapshot(): StageSnapshot {
-    const cast = [...this.#cast.values()].sort((a, b) => a.seq - b.seq).map((a) => Object.freeze({ id: a.id, asset: a.asset, position: a.position, layer: a.layer }))
+    const cast = [...this.#cast.values()].sort((a, b) => a.seq - b.seq).map((a) => Object.freeze({ id: a.id, asset: a.asset, position: a.position, layer: a.layer, ...(a.params !== undefined ? { params: a.params } : {}) }))
     return Object.freeze({ bg: this.#bg?.asset ?? null, cast: Object.freeze(cast), camera: Object.freeze({ zoom: this.#camera.zoom, x: this.#camera.x, y: this.#camera.y }) })
   }
 
@@ -331,7 +359,10 @@ export class StageDirector {
   }
 
   #view(actor: Actor, x?: number) {
-    return Object.freeze({ id: actor.id, asset: actor.asset, ...(actor.texture !== undefined ? { texture: actor.texture } : {}), position: x ?? actor.position, layer: actor.layer })
+    return Object.freeze({
+      id: actor.id, asset: actor.asset, ...(actor.texture !== undefined ? { texture: actor.texture } : {}), position: x ?? actor.position, layer: actor.layer,
+      ...(actor.params !== undefined ? { params: actor.params } : {}),
+    })
   }
 
   /** 交给过渡与效果的场景：记下整屏黑幕的不透明度，换合成器重建时照样还原。 */

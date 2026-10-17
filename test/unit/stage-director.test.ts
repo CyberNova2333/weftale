@@ -4,7 +4,7 @@ import { StageDirector, type DirectorDeps } from '../../src/core/stage/director'
 import { BUILTIN_TRANSITIONS } from '../../src/core/stage/transitions'
 import type { CameraState, CompositionItem, StageBackgroundRenderer, StageCastRenderer, StageCompositor, StageHandle, StageScene } from '../../src/core/stage/types'
 
-interface FakeHandle extends StageHandle { layer: string; view: { asset: string; position?: unknown; texture?: unknown }; alive: boolean }
+interface FakeHandle extends StageHandle { layer: string; view: { asset: string; position?: unknown; texture?: unknown; params?: object }; alive: boolean }
 
 class FakeScene implements StageScene {
   readonly layers = new Map<string, FakeHandle[]>()
@@ -199,5 +199,48 @@ describe('切换合成器与资源失效（Q61 E4／E5）', () => {
     expect(t.acquired).toEqual([BG('a'), BG('a')])
     expect((t.scene().shown()[0]!.view.texture as { id: number }).id).toBe(2)
     expect(t.released).toEqual([`${BG('a')}#1`])
+  })
+})
+
+describe('立绘参数 params（Q68，doc-v1.57.0）', () => {
+  it('show 以 params 挂载并进快照；模型不变的 change 只 update、整体取代参数；换模型才重挂', async () => {
+    const t = setup()
+    const first = { motion: 1, face: 'smile' }
+    await t.director.applyCast({ id: 'a', action: 'show', asset: CH('a'), params: first })
+    first.face = '被调用方改掉'
+    const [handle] = t.scene().shown() as FakeHandle[]
+    expect(handle!.view).toMatchObject({ asset: CH('a'), params: { motion: 1, face: 'smile' } })
+    expect(Object.isFrozen(handle!.view.params)).toBe(true)
+    expect(t.director.snapshot().cast).toEqual([{ id: 'a', asset: CH('a'), position: 'center', layer: 0, params: { motion: 1, face: 'smile' } }])
+
+    // 不写 asset：保留现模型，不重新取图、不重挂；参数整体取代（face 不再保留）
+    await t.director.applyCast({ id: 'a', action: 'change', params: { motion: 2 }, position: 'left' })
+    // 同一模型、同样的参数再来一次也要 update（「再播一次同一动作」）
+    let updates = 0
+    const update = t.a.cast.update.bind(t.a.cast)
+    t.a.cast.update = (h: StageHandle, v: never) => { updates++; update(h, v) }
+    await t.director.applyCast({ id: 'a', action: 'change', asset: CH('a'), params: { motion: 2 } })
+    expect(updates).toBe(1)
+    expect(t.scene().shown()).toEqual([handle])
+    expect(handle!.view).toMatchObject({ asset: CH('a'), position: 'left', params: { motion: 2 } })
+    expect(handle!.view.params).not.toHaveProperty('face')
+    expect(t.acquired).toEqual([CH('a')])
+
+    // 换模型：重新取图、挂新句柄，参数取本条
+    await t.director.applyCast({ id: 'a', action: 'change', asset: CH('b'), params: { motion: 3 } })
+    const [next] = t.scene().shown() as FakeHandle[]
+    expect(next).not.toBe(handle)
+    expect(next!.view).toMatchObject({ asset: CH('b'), position: 'left', params: { motion: 3 } })
+    expect(t.changes).toEqual(['show:a', 'change:a', 'change:a', 'change:a'])
+  })
+  it('不在场的 change 须给 asset；change 不给 asset 也不给 params、hide／move 带 params、params 不是对象：报错', async () => {
+    const t = setup()
+    await expect(t.director.applyCast({ id: 'a', action: 'change', params: { motion: 1 } })).rejects.toMatchObject({ reason: 'invalid' })
+    await t.director.applyCast({ id: 'a', action: 'show', asset: CH('a') })
+    await expect(t.director.applyCast({ id: 'a', action: 'change' })).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(t.director.applyCast({ id: 'a', action: 'hide', params: {} })).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(t.director.applyCast({ id: 'a', action: 'move', position: 'right', params: {} })).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(t.director.applyCast({ id: 'a', action: 'change', params: [1] as never })).rejects.toMatchObject({ reason: 'invalid' })
+    expect(t.director.snapshot().cast).toEqual([{ id: 'a', asset: CH('a'), position: 'center', layer: 0 }])
   })
 })

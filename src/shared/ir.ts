@@ -1,4 +1,4 @@
-// 内部剧本 IR v1（设计文稿 §12、TBD 11，doc-v1.21.0）。
+// 内部剧本 IR v1（设计文稿 §12、TBD 11，doc-v1.21.0；v1.1 为 core:cast 增加可选 params，附录 D Q68，doc-v1.57.0）。
 // IR_V1_SCHEMA 是唯一来源：发布的 ir-1.schema.json 由它序列化而来，校验器直接解释它（A13「同源」）；
 // schema 表达不了的跨字段约束（引用、标签、预算）在 validateIr 里补查。
 import { validateSchema, type Schema } from './json-schema'
@@ -34,8 +34,8 @@ export interface ScriptGraph {
   edges: Edge[]
 }
 
-/** 预算默认值（TBD 11）。 */
-export const IR_BUDGET = { nodes: 10_000, instructionsPerNode: 10_000, edges: 50_000, textBytes: 16 * 1024, conditionDepth: 16 } as const
+/** 预算默认值（TBD 11；castParamsBytes 为 core:cast 的 params 序列化上限，Q68）。 */
+export const IR_BUDGET = { nodes: 10_000, instructionsPerNode: 10_000, edges: 50_000, textBytes: 16 * 1024, conditionDepth: 16, castParamsBytes: 4 * 1024 } as const
 
 const ID = '^[^\\s#]{1,128}$'
 const NS_NAME = '^[a-z0-9][a-z0-9_.-]{0,63}:[^\\s#]{1,256}$'
@@ -122,11 +122,18 @@ export const IR_V1_SCHEMA = {
     'args-wait': obj({ ms }, ['ms']),
     'args-end': obj({}),
     'args-bg': obj({ asset: { oneOf: [ref('vpath'), { type: 'null' }] }, transition: ref('nsName'), ms }, ['asset']),
+    // Q68：params 交给立绘渲染器解释；change 对在场立绘可只给 params（不在场时由 Stage 按 show 要求 asset）；move／hide 不带 params
     'args-cast': obj({
       id: ref('id'), action: { enum: ['show', 'hide', 'change', 'move'] }, asset: ref('vpath'),
       position: { oneOf: [{ enum: ['left', 'center', 'right'] }, { type: 'number', minimum: 0, maximum: 1 }] },
-      layer: { type: 'integer' }, transition: ref('nsName'), ms,
-    }, ['id', 'action'], { if: { properties: { action: { enum: ['show', 'change'] } } }, then: { required: ['asset'] } }),
+      layer: { type: 'integer' }, params: { type: 'object' }, transition: ref('nsName'), ms,
+    }, ['id', 'action'], {
+      allOf: [
+        { if: { properties: { action: { const: 'show' } } }, then: { required: ['asset'] } },
+        { if: { properties: { action: { const: 'change' } } }, then: { anyOf: [{ required: ['asset'] }, { required: ['params'] }] } },
+        { if: { properties: { action: { enum: ['hide', 'move'] } } }, then: { not: { required: ['params'] } } },
+      ],
+    }),
     'args-bgm': obj({ action: { enum: ['play', 'stop'] }, asset: ref('vpath'), loop: { type: 'boolean' }, volume, fadeMs: ms }, ['action'], {
       if: { properties: { action: { const: 'play' } } }, then: { required: ['asset'] },
     }),
@@ -209,6 +216,11 @@ export function validateIr(doc: unknown): IrResult {
     }
     for (const ins of node.body) {
       const args = ins.args ?? {}
+      if (ins.op === 'core:cast' && args.params !== undefined) {
+        // Q68：用到 params 的图须写 ir 1.1 及以上；params 序列化后不超过 4 KiB
+        if (Number(g.ir.slice(2)) < 1) return bad(`节点 ${nodeId} 的 core:cast 带 params，剧本图须写 ir: "1.1"`)
+        if (utf8Length(JSON.stringify(args.params)) > IR_BUDGET.castParamsBytes) return bad(`节点 ${nodeId} 的 core:cast params 超过 4 KiB`)
+      }
       if ((ins.op === 'core:jump' || ins.op === 'core:jump-if') && !labels.has(args.to as string)) {
         return bad(`节点 ${nodeId} 内跳转到不存在的标签：${String(args.to)}`)
       }

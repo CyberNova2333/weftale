@@ -1,15 +1,15 @@
 # Stage（演出舞台）
 
-依据设计文稿 §18 Stage 与附录 D Q55／Q56／Q58／Q61／Q62／Q63（doc-v1.53.0）。契约见 [contract.ts](contract.ts)，契约版本 `stage@1`。
+依据设计文稿 §18 Stage 与附录 D Q55／Q56／Q58／Q61／Q62／Q63／Q68（doc-v1.57.0）。契约见 [contract.ts](contract.ts)，契约版本 `stage@1`。
 
 ## 对外接口
 
 | 名字 | 类型 | policy | 说明 |
 | --- | --- | --- | --- |
 | `stage:bg` | 服务 | `trusted` | `set(vpath｜null, { transition?, ms? })` |
-| `stage:cast` | 服务 | `trusted` | `apply({ id, action, asset?, position?, layer?, transition?, ms? })`，与 `core:cast` 同形 |
+| `stage:cast` | 服务 | `trusted` | `apply({ id, action, asset?, position?, layer?, params?, transition?, ms? })`，与 `core:cast` 同形 |
 | `stage:camera` | 服务 | `trusted` | `apply({ action, params?, ms? })` |
-| `stage:compose` | 服务 | `trusted` | `snapshot()` → `{ bg, cast: [{ id, asset, position, layer }], camera: { zoom, x, y } }`（只读） |
+| `stage:compose` | 服务 | `trusted` | `snapshot()` → `{ bg, cast: [{ id, asset, position, layer, params? }], camera: { zoom, x, y } }`（只读） |
 | `stage:resolve-effect` | 机制插槽 | `trusted` | 输入 `{ name, target, params }`，输出效果执行者 `{ run(scene, { target, params, ms, signal }) }`；输出空即降级。本期无内置效果 |
 | `stage:resolve-composition` | 机制插槽 | `trusted` | 输入图层列表 `[{ kind, id?, layer, seq }]`，输出排好序的列表 |
 | `stage:on-transition` | 通知 | — | `{ kind: 'bg'｜'cast'｜'screen', name, state: 'start'｜'end' }` |
@@ -29,6 +29,7 @@
 - **层次**：背景 → 立绘（`layer` 从小到大、同层按登场先后）→ 特效；Mod 可经 `stage:resolve-composition` 改次序。
 - **资产类别**：取 VPath 的「类型」段；image 类由 Stage 以 `as: 'texture'` 取纹理并在替换、退场时释放，其他类别（如私有 l2d）由渲染器自取。同一后端、同一类别有多个渲染器时，插件条目按登记先后在前，内置在后。
 - **立绘动作**：`show` 对已在场的视同 `change`；`change` 对不在场的视同 `show`；`hide` 对不在场的不报错；`move` 对不在场的报 `not-found`。
+- **立绘参数（Q68）**：`params` 为交给立绘渲染器的对象，Stage 复制一份冻结后作为 `cast.params` 交出、不解释其内容；每条指令的 `params` 整体取代上一条。在场立绘的 `change` 可不写 `asset`（保留现模型），模型不变时只调用渲染器 `update`（不重挂、不过渡），换模型才重新取图挂载；`hide`／`move` 不带 `params`。快照与读档带上 `params`。
 - **过渡**：不写 `transition` 即直接切换；`ms` 缺省 500。`core:fade` 交叉淡化；`core:fade-out`／`core:fade-in` 用于整屏黑场（`core:transition`）。同一目标的新指令到来时，正在进行的过渡直接跳到终态。
 - **镜头**：`shake { amplitude?=12 }`、`zoom { scale, x?=0.5, y?=0.5 }`、`pan { x, y }`、`reset`；`ms` 缺省 0。抖动不进状态。
 - **切换合成器**：按当前舞台状态整台重建，沿用已取的纹理，还原镜头与黑幕。
@@ -39,4 +40,4 @@
 
 - 已实现：四个服务、两个机制插槽、两个通知、四个实现位与内置条目。调度器单元测试用假后端覆盖语义；契约用例在 Node 与系统 Edge 中通过（Edge 中含 canvas 实际绘制、插件渲染器优先、切换到 pixi 整台重建）；pixi 后端另在带开发 CSP 的页面里实测载入、渲染、镜头与卸载，未触发 CSP 违规。
 - 演出派发：向 `script:presentation@1` 登记 `core:bg`／`core:cast`／`core:camera`／`core:transition`／`core:effect` 的执行者，快进中一律以 `ms: 0` 立即完成。
-- 未实现：读档时依快照还原（随 Save 接线）。
+- 读档时由 Save 依快照依次调用 `stage:bg.set`、`stage:cast.apply`（带 `params`）、`stage:camera.apply`。

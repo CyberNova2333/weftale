@@ -891,6 +891,9 @@
         "layer": {
           "type": "integer"
         },
+        "params": {
+          "type": "object"
+        },
         "transition": {
           "$ref": "#/$defs/nsName"
         },
@@ -904,21 +907,64 @@
         "action"
       ],
       "additionalProperties": false,
-      "if": {
-        "properties": {
-          "action": {
-            "enum": [
-              "show",
-              "change"
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "show"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "asset"
             ]
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "change"
+              }
+            }
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "asset"
+                ]
+              },
+              {
+                "required": [
+                  "params"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "hide",
+                  "move"
+                ]
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "params"
+              ]
+            }
+          }
         }
-      },
-      "then": {
-        "required": [
-          "asset"
-        ]
-      }
+      ]
     },
     "args-bgm": {
       "type": "object",

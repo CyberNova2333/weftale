@@ -91,6 +91,16 @@ describe('舞台快照（Q56／Q61）', () => {
     expect(() => copySaveRecord({ ...base, stage: { ...S1, cast: [S1.cast[0], S1.cast[0]] } })).toThrow()
     expect(copySaveRecord({ ...base, stage: S1 }).stage).toEqual(S1)
   })
+  it('立绘可带 params 随快照保存并原样复制；params 不是对象即视为损坏（Q68）', () => {
+    const base = { format: 1, slot: 'x', savedAt: 1, position: { graph: 'demo:story', node: 'start', pc: 0 }, flags: {}, rng: 1, visited: [], units: [] }
+    const params = { motion: 2, face: 'smile' }
+    const withParams = { ...S1, cast: [{ ...S1.cast[0]!, params }] }
+    const copied = copySaveRecord({ ...base, stage: withParams }).stage!
+    expect(copied).toEqual(withParams)
+    expect(copied.cast[0]!.params).not.toBe(params)
+    expect(() => copySaveRecord({ ...base, stage: { ...S1, cast: [{ ...S1.cast[0]!, params: [1] }] } })).toThrow()
+    expect(() => copySaveRecord({ ...base, stage: { ...S1, cast: [{ ...S1.cast[0]!, params: 'x' }] } })).toThrow()
+  })
 })
 
 describe('存档与归属登记', () => {

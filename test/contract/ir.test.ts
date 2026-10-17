@@ -76,3 +76,30 @@ describe('IR v1 校验', () => {
     }))).toBe('GUARD_BUDGET_EXCEEDED')
   })
 })
+
+describe('IR v1.1：core:cast 的 params（Q68，doc-v1.57.0）', () => {
+  const cast = (args: Record<string, unknown>, ir = '1.1') => mutate((g) => {
+    g.ir = ir
+    g.nodes.lock!.body.push({ op: 'core:cast', args: { id: 'guard', ...args } })
+  })
+  it('带 params 的图须写 ir 1.1 及以上；1.0 的图不带 params 照旧有效', () => {
+    expect(code(cast({ action: 'change', params: { motion: 1 } }))).toBe('ok')
+    expect(code(cast({ action: 'show', asset: 'assets/demo/l2d/a/model.model3.json', params: { motion: 1, face: 'smile' } }, '1.2'))).toBe('ok')
+    expect(code(cast({ action: 'change', params: { motion: 1 } }, '1.0'))).toBe('LOADER_MANIFEST_INVALID')
+    expect(code(graph())).toBe('ok')
+  })
+  it('change 须给 asset 或 params；show 须给 asset；hide／move 不带 params；params 须为对象', () => {
+    expect(code(cast({ action: 'change' }))).toBe('LOADER_MANIFEST_INVALID')
+    expect(code(cast({ action: 'change', asset: 'assets/demo/image/guard2.png' }))).toBe('ok')
+    expect(code(cast({ action: 'show', params: { motion: 1 } }))).toBe('LOADER_MANIFEST_INVALID')
+    expect(code(cast({ action: 'hide', params: {} }))).toBe('LOADER_MANIFEST_INVALID')
+    expect(code(cast({ action: 'move', position: 'right', params: {} }))).toBe('LOADER_MANIFEST_INVALID')
+    expect(code(cast({ action: 'change', params: [1] }))).toBe('LOADER_MANIFEST_INVALID')
+  })
+  it('params 序列化后超过 4 KiB 即不通过', () => {
+    // {"s":"…"} 的外壳 8 字节：刚好 4096 字节通过，多 1 字节即不通过
+    const fit = 'x'.repeat(IR_BUDGET.castParamsBytes - 8)
+    expect(code(cast({ action: 'change', params: { s: fit } }))).toBe('ok')
+    expect(code(cast({ action: 'change', params: { s: fit + 'x' } }))).toBe('LOADER_MANIFEST_INVALID')
+  })
+})
