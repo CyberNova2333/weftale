@@ -186,7 +186,7 @@ export class Loader implements WriteAuthorizer {
   }
 
   #changed(): void {
-    for (const l of this.#listeners) {
+    for (const l of [...this.#listeners]) {
       try {
         l()
       } catch {

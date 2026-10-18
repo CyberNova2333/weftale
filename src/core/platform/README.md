@@ -53,7 +53,7 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 | `createCap(name, unit)` | 为获准单元创建能力对象；具体对象的契约由能力自身定义 |
 | `importModule(code, label)` | 执行已经通过装载管线核验的 ESM，返回模块导出 |
 
-网页与 Tauri 的差异实现分别位于 [host/web](../../host/web) 和 [host/tauri](../../host/tauri)。当前内置能力表为空，`createCap` 对请求明确报错；模块执行分别使用 blob URL 和原生自定义协议。
+网页与 Tauri 的差异实现分别位于 [host/web](../../host/web) 和 [host/tauri](../../host/tauri)。`info().capabilities` 报告 [capabilities.ts](../../host/shared/capabilities.ts) 声明的三项：`caps:raw-bytes`（可用）、`caps:fs-read`（可用，仅隔离环境）与 `caps:net-fetch`（不可用）；当前不向普通单元交出能力对象，`createCap` 一律报错。模块执行分别使用 blob URL 和原生自定义协议。
 
 输入路由、性能档、无障碍与离线状态等功能尚未交付，未在当前根契约中预留空服务。
 

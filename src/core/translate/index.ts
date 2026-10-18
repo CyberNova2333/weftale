@@ -9,7 +9,7 @@ import { Registry } from '../../shared/registry'
 import { callableService } from '../../shared/callable'
 import type { CodecProxy } from '../../shared/codec-types'
 import type { HostBackend, HostTier } from '../../shared/host-types'
-import type { DirectorySource, PackFile } from '../../shared/pack-source'
+import { LISTING_LIMIT, ListingLimitError, type DirectorySource, type PackFile } from '../../shared/pack-source'
 import type { RandomAccess } from '../../shared/zip'
 import type { JsonValue } from '../../shared/jcs'
 import { detectRules, validateRule, type DetectResult, type TranslateRule } from './rules'
@@ -92,7 +92,9 @@ export function apply(ctx: Context): void {
   ctx.provide('translate:rules', rules)
 
   const detect: DetectService = async (input) => {
-    const paths = new Set((await input.source.list()).map((f) => f.path))
+    const listed = await input.source.list()
+    if (listed.length > LISTING_LIMIT) throw new ListingLimitError(`输入目录的文件数超出上限（${LISTING_LIMIT.toLocaleString('en-US')}）`)
+    const paths = new Set(listed.map((f) => f.path))
     return detectRules(paths, rules.ids().map((id) => [id, rules.get(id)!]))
   }
   const held: { current?: object } = {}

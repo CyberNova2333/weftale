@@ -198,6 +198,7 @@ export class StageDirector {
       } finally {
         if (this.#cast.get(id) !== existing) this.#retire(existing!)
       }
+      if (this.#castToken.get(id) === token) this.#castToken.delete(id)
       return this.deps.onCastChange(Object.freeze({ id, action: 'hide' }))
     }
 
@@ -443,6 +444,7 @@ export class StageDirector {
     for (const s of [...(this.#bg ? [this.#bg] : []), ...this.#cast.values()]) this.#retire(s)
     this.#bg = undefined
     this.#cast.clear()
+    this.#castToken.clear()
     this.#mounted = undefined
     this.#mounting = undefined
     if (mounted) this.#disposeScene(mounted.scene, '舞台销毁')

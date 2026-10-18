@@ -2,6 +2,20 @@
 import { describe, expect, it } from 'vitest'
 import { combine, RegistryError } from '../../src/shared/registry'
 
+describe('字段级覆盖：不可信 JSON 的键', () => {
+  it('merge 时 __proto__ 键作为普通数据字段写入，不改动结果对象的原型', () => {
+    const next = JSON.parse('{"__proto__":{"polluted":true},"a":1}') as Record<string, unknown>
+    const out = combine({ a: 0 }, next, { '': 'merge' }) as Record<string, unknown>
+    expect(Object.getPrototypeOf(out)).toBe(Object.prototype)
+    expect(Object.hasOwn(out, '__proto__')).toBe(true)
+    expect((out as { polluted?: unknown }).polluted).toBeUndefined()
+    expect(({} as { polluted?: unknown }).polluted).toBeUndefined()
+  })
+  it('strategy 的 JSON Pointer 只认 ~0 与 ~1 两种转义', () => {
+    expect(() => combine({ a: 1 }, { a: 2 }, { '/a~2': 'replace' })).toThrow(RegistryError)
+  })
+})
+
 describe('字段级覆盖', () => {
   it('未写 strategy 等于根路径 replace', () => {
     expect(combine({ a: 1, b: 2 }, { a: 9 })).toEqual({ a: 9 })

@@ -48,12 +48,20 @@ interface Layer {
 }
 
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
+const setOwn = (target: Record<string, unknown>, key: string, value: unknown): void => {
+  // Assignment to "__proto__" changes the prototype instead of creating a data
+  // property on ordinary objects. Registry values come from untrusted package JSON.
+  Object.defineProperty(target, key, { value, enumerable: true, configurable: true, writable: true })
+}
 
 /** RFC 6901：把 JSON Pointer 拆成段。 */
 function pointerSegments(pointer: string): string[] {
   if (pointer === '') return []
   if (!pointer.startsWith('/')) throw new RegistryError('LOADER_MANIFEST_INVALID', `strategy 的 JSON Pointer 须以 / 开头：${pointer}`)
-  return pointer.slice(1).split('/').map((s) => s.replace(/~1/g, '/').replace(/~0/g, '~'))
+  return pointer.slice(1).split('/').map((s) => {
+    if (/~(?![01])/.test(s)) throw new RegistryError('LOADER_MANIFEST_INVALID', `strategy 的 JSON Pointer 转义不合法：${pointer}`)
+    return s.replace(/~1/g, '/').replace(/~0/g, '~')
+  })
 }
 
 const join = (ptr: string, key: string) => `${ptr}/${key.replace(/~/g, '~0').replace(/\//g, '~1')}`
@@ -88,7 +96,7 @@ export function combine(prev: unknown, next: unknown, strategy: Readonly<Record<
     const out: Record<string, unknown> = structuredClone(a)
     for (const [k, v] of Object.entries(b)) {
       if (v === null) throw new RegistryError('LOADER_MANIFEST_INVALID', `merge 不允许以 null 删除字段：${join(ptr, k)}`)
-      out[k] = Object.hasOwn(a, k) ? walk(a[k], v, join(ptr, k), true) : structuredClone(v)
+      setOwn(out, k, Object.hasOwn(a, k) ? walk(a[k], v, join(ptr, k), true) : structuredClone(v))
     }
     return out
   }
@@ -207,11 +215,20 @@ export class Registry<T = unknown> {
     for (const id of new Set([...this.#effective.keys(), ...next.keys()])) {
       const a = this.#effective.get(id)
       const b = next.get(id)
-      if (JSON.stringify(a) !== JSON.stringify(b)) changed.push(id)
+      let equal = false
+      try {
+        equal = JSON.stringify(a) === JSON.stringify(b)
+      } catch {
+        // A generic registry value may contain a cycle or a non-JSON primitive.
+        // It is still a valid state transition; comparison must not throw after
+        // mountLayer has accepted the new layer.
+        equal = a === b
+      }
+      if (!equal) changed.push(id)
     }
     this.#effective = next
     if (changed.length === 0) return
-    for (const l of this.#listeners) {
+    for (const l of [...this.#listeners]) {
       try {
         l(changed)
       } catch {

@@ -208,8 +208,8 @@ export class ScriptVm {
       }
       const graph = deps.graph(at.graph)
       if (!graph) return { status: 'error', detail: `剧本图不存在或已卸载：${at.graph}`, at: { ...at } }
-      const node = graph.nodes[at.node]
-      if (!node) return { status: 'error', detail: `节点不存在：${at.node}`, at: { ...at } }
+      const node = Object.hasOwn(graph.nodes, at.node) ? graph.nodes[at.node] : undefined
+      if (!node || !Array.isArray(node.body)) return { status: 'error', detail: `节点不存在：${at.node}`, at: { ...at } }
       if (enteredNode && at.pc === 0) deps.emit('script:on-scene-enter', { graph: at.graph, node: at.node })
       enteredNode = false
       if (signal.aborted) return { status: 'stopped', at: { ...at } }

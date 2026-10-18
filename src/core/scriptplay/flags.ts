@@ -22,7 +22,7 @@ export function createFlags(checkWrite?: (name: string) => void): FlagsService &
   const store = new Map<string, FlagValue>()
   const listeners = new Set<(name: string) => void>()
   const changed = (name: string) => {
-    for (const l of listeners) {
+    for (const l of [...listeners]) {
       try {
         l(name)
       } catch {

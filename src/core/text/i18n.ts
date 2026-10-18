@@ -79,7 +79,7 @@ export class I18nRuntime {
     if (tag === this.#language) return
     this.#language = tag
     this.#dropAll()
-    for (const l of this.#listeners) {
+    for (const l of [...this.#listeners]) {
       try {
         l(tag)
       } catch {
@@ -97,8 +97,8 @@ export class I18nRuntime {
     const k = splitKey(key)
     if (!k) return undefined
     for (const tag of languageChain(this.#language)) {
-      const found = (await this.#table(k.ns, tag))?.table[k.name]
-      if (found !== undefined) return found
+      const table = (await this.#table(k.ns, tag))?.table
+      if (table && Object.hasOwn(table, k.name)) return table[k.name]
     }
     return undefined
   }

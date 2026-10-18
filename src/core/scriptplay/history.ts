@@ -3,6 +3,7 @@
 // 新开一局（script:vm.start 带种子）与读档时清空。台词按 IR 原样保存，显示时再按当前语言取词（Q58）。
 import type { IrText } from '../../shared/ir'
 import type { Position } from './vm'
+import { deepFreeze } from '../../shared/freeze'
 
 export const HISTORY_LIMIT = 500
 
@@ -19,12 +20,12 @@ export class HistoryLog {
 
   push(payload: { at: Position; line: { speaker?: IrText | null; text: IrText; voice?: string } }): void {
     const { at, line } = payload
-    const entry: HistoryEntry = Object.freeze({
+    const entry: HistoryEntry = deepFreeze({
       at: Object.freeze({ ...at }),
-      ...(line.speaker !== undefined ? { speaker: structuredClone(line.speaker) } : {}),
-      text: structuredClone(line.text),
+      ...(line.speaker !== undefined ? { speaker: deepFreeze(structuredClone(line.speaker)) } : {}),
+      text: deepFreeze(structuredClone(line.text)),
       ...(line.voice !== undefined ? { voice: line.voice } : {}),
-    })
+    }) as HistoryEntry
     this.#entries.push(entry)
     if (this.#entries.length > HISTORY_LIMIT) this.#entries.splice(0, this.#entries.length - HISTORY_LIMIT)
     this.#notify()
@@ -46,6 +47,8 @@ export class HistoryLog {
   }
 
   #notify(): void {
-    for (const listener of [...this.#listeners]) listener()
+    for (const listener of [...this.#listeners]) {
+      try { listener() } catch { /* 订阅者错误不得改变剧本推进结果 */ }
+    }
   }
 }
