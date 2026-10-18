@@ -72,6 +72,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
       const document = surface.ownerDocument
       const region = document.createElement('section')
       region.className = 'mr-play-view'
+      region.dataset.skin = 'playback.view'
       const cleanup: Array<() => void> = []
       const texts: Array<{ value: IrText; target: HTMLElement; cps?: number }> = []
       const readyListeners: Array<() => void> = []
@@ -161,11 +162,14 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
           region.setAttribute('aria-label', '剧本对话，空格或回车继续')
           const panel = document.createElement('div')
           panel.className = 'mr-dialog-panel'
+          panel.dataset.skin = 'dialog.panel'
           const header = document.createElement('div')
           header.className = 'mr-dialog-head'
+          header.dataset.skin = 'dialog.head'
           if (line.speaker !== undefined && line.speaker !== null && line.speaker !== '' && (!Array.isArray(line.speaker) || line.speaker.some((run) => run.text))) {
             const speaker = document.createElement('span')
             speaker.className = 'mr-speaker'
+            speaker.dataset.skin = 'dialog.speaker'
             view.text(line.speaker, speaker)
             header.append(speaker)
           }
@@ -175,10 +179,12 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
             unreadStop = false
             const badge = document.createElement('span')
             badge.className = 'mr-unread-badge'
+            badge.dataset.skin = 'dialog.unread.badge'
             badge.textContent = '★ 未读新台词'
             header.append(badge)
             const notice = document.createElement('div')
             notice.className = 'mr-unread-notice'
+            notice.dataset.skin = 'dialog.unread.notice'
             notice.setAttribute('role', 'status')
             notice.textContent = 'ℹ 遭遇未读新剧本 · 快进已自动停止'
             region.append(notice)
@@ -216,6 +222,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
             const badge = (text: string) => {
               const voice = document.createElement('span')
               voice.className = 'mr-voice'
+              voice.dataset.skin = 'dialog.voice'
               voice.textContent = text
               header.insertBefore(voice, header.querySelector('.mr-dialog-tools'))
             }
@@ -244,6 +251,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
           }
           const toolbar = document.createElement('div')
           toolbar.className = 'mr-dialog-tools'
+          toolbar.dataset.skin = 'dialog.toolbar'
           toolbar.setAttribute('aria-label', '对话工具')
           let hidden = false
           let restoreAt = 0
@@ -274,6 +282,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
             const button = document.createElement('button')
             button.type = 'button'
             button.className = `mr-tool mr-tool-${name}`
+            button.dataset.skin = `dialog.tool.${name}`
             button.textContent = label
             view.listen(button, 'click', () => { if (view.available()) act() })
             tools[name] = button
@@ -282,11 +291,13 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
           header.append(toolbar)
           const body = document.createElement('div')
           body.className = 'mr-dialog-text'
+          body.dataset.skin = 'dialog.text'
           body.setAttribute('aria-live', 'polite')
           // 逐字显示（Q56、Q67）：快进中直接显示全文
           view.reveal(line.text, body, fastNow ? 0 : (ctx.get('text:view') as TextView | undefined)?.speed?.() ?? 40)
           const advance = document.createElement('span')
           advance.className = 'mr-dialog-advance'
+          advance.dataset.skin = 'dialog.advance'
           function refreshTools() {
             const current = options.autoplay()
             const mode = current?.get().mode ?? 'off'
@@ -350,28 +361,34 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
           region.setAttribute('aria-label', '选择分支')
           const panel = document.createElement('div')
           panel.className = 'mr-choice-panel'
+          panel.dataset.skin = 'choice.panel'
           if (request.prompt !== undefined) {
             const prompt = document.createElement('h2')
             prompt.className = 'mr-choice-prompt'
+            prompt.dataset.skin = 'choice.prompt'
             view.text(request.prompt, prompt)
             panel.append(prompt)
           }
           const buttons = request.options.map((option, index) => {
             const button = document.createElement('button')
             button.className = 'mr-choice-option'
+            button.dataset.skin = 'choice.option'
             button.type = 'button'
             button.disabled = !option.enabled
             button.setAttribute('aria-disabled', String(!option.enabled))
             const number = document.createElement('span')
             number.className = 'mr-choice-number'
+            number.dataset.skin = 'choice.option.number'
             number.textContent = String(index + 1).padStart(2, '0')
             const label = document.createElement('span')
             label.className = 'mr-choice-label'
+            label.dataset.skin = 'choice.option.text'
             view.text(option.text, label)
             button.append(number, label)
             if (!option.enabled) {
               const hint = document.createElement('span')
               hint.className = 'mr-choice-hint'
+              hint.dataset.skin = 'choice.option.hint'
               view.text(option.hint ?? '条件未达成', hint)
               button.append(hint)
             }

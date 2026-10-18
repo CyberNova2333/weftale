@@ -212,11 +212,11 @@ export function mountSettingsDrawer(ctx: Context, stage: HTMLElement, settings: 
 
   function render(): HTMLElement {
     const rows = settingsRows(ctx, settings, DRAWER_TEXTS, 'settings')
-    const volumes = h('section', { class: 'settings-group settings-volumes', 'aria-label': '音频通道音量' },
+    const volumes = h('section', { class: 'settings-group settings-volumes', 'aria-label': '音频通道音量', 'data-skin': 'settings.group.audio' },
       h('h3', { class: 'settings-group-title' }, '音频通道音量（0–100%，默认 100%）'),
       rows.mixerMissing && h('p', { class: 'note' }, '音频暂不可用'),
       ...rows.volumes)
-    const reading = h('section', { class: 'settings-group settings-reading', 'aria-label': '逐字速度与自动、快进' },
+    const reading = h('section', { class: 'settings-group settings-reading', 'aria-label': '逐字速度与自动、快进', 'data-skin': 'settings.group.text' },
       h('h3', { class: 'settings-group-title' }, '文本逐字速率与自动／快进策略'),
       ...rows.reading)
 

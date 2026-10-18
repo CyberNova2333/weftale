@@ -134,18 +134,18 @@ export function mountShell(host: HTMLElement): Shell {
   }
 
   // —— 骨架 ——
-  const topbar = h('div', { class: 'topbar', role: 'toolbar', 'aria-label': '外壳操作' })
+  const topbar = h('div', { class: 'topbar', role: 'toolbar', 'aria-label': '外壳操作', 'data-skin': 'shell.topbar' })
   const meta = h('dl', { class: 'meta-list' })
   const left = h('aside', { class: 'pane-left' })
   const phase = h('div', { class: 'phase', 'aria-live': 'polite' })
   const slots = h('ul', { class: 'slots' })
   const dock = h('div', { class: 'dock' })
-  const footer = h('div', { class: 'footer' })
+  const footer = h('div', { class: 'footer', 'data-skin': 'shell.footer' })
   // 界面容器（Q74）：core:home、core:settings 等挂在这里；栈底之上的界面左上角有返回胶囊（Phase 3 设计稿 03 §3.1）
   const screenBar = h('div', { class: 'screen-bar', hidden: true })
   const screenArea = h('section', { class: 'screen-area', 'aria-label': '界面' })
   const main = h('main', { class: 'main' }, h('div', { class: 'card' }, left, h('section', { class: 'pane-right' }, phase, screenBar, screenArea, slots, dock)))
-  const surface = h('section', { class: 'playback-stage', hidden: true, 'aria-label': '剧本播放区' })
+  const surface = h('section', { class: 'playback-stage', hidden: true, 'aria-label': '剧本播放区', 'data-skin': 'playback.stage' })
   // core:story 的容器（播放区即其容器，Q74）：演出与对话框照旧画在播放区里，这个空容器只供界面容器撤换
   const storyArea = h('div', { class: 'story-area', hidden: true })
   surface.append(storyArea)
@@ -169,7 +169,7 @@ export function mountShell(host: HTMLElement): Shell {
   // —— 常规模态层（Layer 2） ——
   const modals: HTMLElement[] = []
   // bare：不画标题栏与按钮行，容器整个交给调用方画（history:view@1，Q65）；遮罩、焦点与 Esc 仍归外壳
-  const openModal = (title: string, body: Node, actions: (close: () => void) => Node[] = (close) => [h('button', { class: 'btn', type: 'button', onclick: close }, '关闭')], options: { className?: string; onClose?: () => void; bare?: boolean } = {}) => {
+  const openModal = (title: string, body: Node, actions: (close: () => void) => Node[] = (close) => [h('button', { class: 'btn', type: 'button', 'data-skin': 'modal.button.close', onclick: close }, '关闭')], options: { className?: string; onClose?: () => void; bare?: boolean } = {}) => {
     const opener = document.activeElement as HTMLElement | null
     const close = () => {
       const index = modals.indexOf(mask)
@@ -211,7 +211,7 @@ export function mountShell(host: HTMLElement): Shell {
 
   const showLog = () => {
     const a = attached
-    const items = log.slice().reverse().map((e) => h('li', {}, h('time', {}, formatTime(e.at) ?? ''), h('span', { class: e.error ? 'err' : '' }, e.text)))
+    const items = log.slice().reverse().map((e) => h('li', { 'data-skin': 'shell.log.entry' }, h('time', {}, formatTime(e.at) ?? ''), h('span', { class: e.error ? 'err' : '' }, e.text)))
     openModal(`运行日志（最近 ${LOG_LIMIT} 条）`, h('div', {},
       a && h('p', { class: 'note' }, `准入拒绝 ${a.control.report().length} 条 · 观测记录 ${a.control.observations().length} 条（观测只是留痕，不代表已阻止）`),
       items.length ? h('ul', { class: 'log-list' }, ...items) : h('p', { class: 'note' }, '暂无日志')))
@@ -254,9 +254,9 @@ export function mountShell(host: HTMLElement): Shell {
     const close = openModal('离线导入扩展单元', h('div', {},
       h('p', { class: 'note' }, '选择一个包目录或 ZIP 文件。每个单元都会先经准入判定；需要你确认时会弹出独立的信任页。'),
       list), (closeModal) => [
-      h('button', { class: 'btn', type: 'button', onclick: closeModal }, '取消'),
-      h('button', { class: 'btn', type: 'button', onclick: () => pick('zip', closeModal) }, '选择 ZIP 文件…'),
-      h('button', { class: 'btn primary', type: 'button', onclick: () => pick('directory', closeModal) }, '选择目录…'),
+      h('button', { class: 'btn', type: 'button', 'data-skin': 'modal.button.cancel', onclick: closeModal }, '取消'),
+      h('button', { class: 'btn', type: 'button', 'data-skin': 'modal.button.pick-zip', onclick: () => pick('zip', closeModal) }, '选择 ZIP 文件…'),
+      h('button', { class: 'btn primary', type: 'button', 'data-skin': 'modal.button.pick-directory', onclick: () => pick('directory', closeModal) }, '选择目录…'),
     ])
     function pick(form: 'directory' | 'zip', closeModal: () => void) {
       a!.picker.pick(form).then((picked) => {
@@ -275,7 +275,7 @@ export function mountShell(host: HTMLElement): Shell {
           : h('ul', { class: 'pack-list' }, ...choices.map((c) => h('li', {},
             h('span', {}, c.label),
             h('button', {
-              class: 'btn', type: 'button',
+              class: 'btn', type: 'button', 'data-skin': 'import.pack.button',
               onclick: () => {
                 close()
                 c.open().then((ref) => startImport(c.label, ref), () => addLog(`无法打开：${c.label}`, true))
@@ -452,19 +452,19 @@ export function mountShell(host: HTMLElement): Shell {
   // —— 渲染 ——
   function renderTopbar() {
     const a = attached
-    const capsule = (label: string, onclick: (() => void) | undefined, extra: Record<string, string | boolean | undefined> = {}, ...children: Node[]) =>
-      h('button', { class: `capsule ${extra.class ?? ''}`, type: 'button', disabled: !onclick, onclick, title: extra.title }, label, ...children)
+    const capsule = (skin: string, label: string, onclick: (() => void) | undefined, extra: Record<string, string | boolean | undefined> = {}, ...children: Node[]) =>
+      h('button', { class: `capsule ${extra.class ?? ''}`, type: 'button', disabled: !onclick, onclick, title: extra.title, 'data-skin': `shell.capsule.${skin}` }, label, ...children)
     replace(topbar,
-      capsule('日志', showLog, {}, h('span', { class: 'count' }, String(log.length))),
-      capsule('离线导入', a ? showImport : undefined),
-      capsule('离线翻译', translateBoard ? () => translateBoard!.open() : undefined, { title: '把游戏资源翻译成框架的数据包与资源包' }),
-      capsule('信任管理', a ? () => { void a.trust.ui.manage().catch(() => addLog('信任页未能打开撤销入口', true)) } : undefined),
+      capsule('log', '日志', showLog, {}, h('span', { class: 'count', 'data-skin': 'shell.capsule.count' }, String(log.length))),
+      capsule('import', '离线导入', a ? showImport : undefined),
+      capsule('translate', '离线翻译', translateBoard ? () => translateBoard!.open() : undefined, { title: '把游戏资源翻译成框架的数据包与资源包' }),
+      capsule('trust', '信任管理', a ? () => { void a.trust.ui.manage().catch(() => addLog('信任页未能打开撤销入口', true)) } : undefined),
       // 所属功能尚未交付的入口：置灰并标「暂未提供」（附录 D Q40）；音量等设置在播放时从对话框的「设置」打开（Q69）
-      capsule('线路（暂未提供）', undefined, { title: '下载线路随 Phase 5 提供' }),
-      expired && capsule('⚠ 签名清单已过期 · 沿用本地清单', showExpired, { class: 'warning' }),
+      capsule('route', '线路（暂未提供）', undefined, { title: '下载线路随 Phase 5 提供' }),
+      expired && capsule('trust-warning', '⚠ 签名清单已过期 · 沿用本地清单', showExpired, { class: 'warning' }),
       h('span', { class: 'spacer' }),
-      capsule(`Aa ${scale}%`, () => setScale(SCALES[(SCALES.indexOf(scale) + 1) % SCALES.length]!), { title: '显示比例' }),
-      capsule(theme === 'dark' ? '深色' : '浅色', () => setTheme(theme === 'dark' ? 'light' : 'dark'), { title: '切换浅色／深色' }))
+      capsule('scale', `Aa ${scale}%`, () => setScale(SCALES[(SCALES.indexOf(scale) + 1) % SCALES.length]!), { title: '显示比例' }),
+      capsule('theme', theme === 'dark' ? '深色' : '浅色', () => setTheme(theme === 'dark' ? 'light' : 'dark'), { title: '切换浅色／深色' }))
   }
   // 顶栏胶囊与独立设置界面共用（Q86：同一份外壳本地设置）
   function setScale(value: number) {

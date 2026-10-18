@@ -15,6 +15,13 @@ interface TextView { render(text: IrText, container: Element): Promise<void> }
 interface Language { subscribe(listener: () => void): () => void }
 interface AudioChannel { playVoice(vpath: string): Promise<void>; stop(channel: 'voice'): void }
 
+/** 内置历史面板各元素的皮肤名（设计文稿附录 D Q85；名字登记在 src/shared/skin-names.ts）。 */
+const SKIN: Readonly<Record<string, string>> = {
+  'mr-history': 'history.frame', 'mr-history-head': 'history.head', 'mr-history-title': 'history.title', 'mr-history-cap': 'history.capacity',
+  'mr-history-close': 'history.close', 'mr-history-list': 'history.list', 'mr-history-latest': 'history.latest', 'mr-history-empty': 'history.empty',
+  'mr-history-entry': 'history.entry', 'mr-history-speaker': 'history.speaker', 'mr-history-text': 'history.text', 'mr-history-voice': 'history.voice',
+}
+
 const hasSpeaker = (speaker: IrText | null | undefined): speaker is IrText =>
   speaker !== undefined && speaker !== null && speaker !== '' && (!Array.isArray(speaker) || speaker.some((run) => run.text))
 
@@ -26,6 +33,7 @@ export function builtinHistoryView(ctx: Context, log: HistoryLog): HistoryView {
       const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string) => {
         const node = doc.createElement(tag)
         node.className = className
+        if (Object.hasOwn(SKIN, className)) node.dataset.skin = SKIN[className]!
         if (text !== undefined) node.textContent = text
         return node
       }
@@ -119,7 +127,10 @@ export function builtinHistoryView(ctx: Context, log: HistoryLog): HistoryView {
             const speaker = el('div', 'mr-history-speaker')
             draw(entry.speaker, speaker)
             card.append(speaker)
-          } else card.classList.add('narration')
+          } else {
+            card.classList.add('narration')
+            card.dataset.skin = 'history.entry.narration'
+          }
           const body = el('div', 'mr-history-text')
           draw(entry.text, body)
           card.append(body)

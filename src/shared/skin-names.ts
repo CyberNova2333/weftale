@@ -25,6 +25,60 @@ const SUPPLEMENT: ReadonlyArray<readonly [string, SkinNameEntry]> = [
   ['home.button.trust', { kind: 'control', states: ['hover', 'pressed'], group: '主页 (`core:home`)' }], // 空状态「查看扩展单元信任状态」
   ['settings.lang.opt', { kind: 'list', states: ['checked'], group: '独立设置界面' }], // 界面语言下拉里按 lang 表列出的语言项（Q88）
   ['settings.label.skin', { kind: 'element', states: [], group: '独立设置界面' }], // 界面皮肤设置项标签文字
+  ['settings.group.head', { kind: 'container', states: [], group: '独立设置界面' }], // 分组标题栏（标题、说明与「恢复本组默认」）
+  ['settings.impl.screen', { kind: 'list', states: [], group: '独立设置界面' }], // 「界面实现」里按界面分的一组候选
+  ['settings.impl.radio', { kind: 'list', states: ['checked'], group: '独立设置界面' }], // 候选前的单选钮
+  ['settings.tag.declared', { kind: 'element', states: [], group: '独立设置界面' }], // 「由数据包指定」
+  ['settings.tag.unloaded', { kind: 'element', states: [], group: '独立设置界面' }], // 「已卸载」
+  ['settings.tag.active', { kind: 'element', states: [], group: '独立设置界面' }], // 「当前已生效」
+  ['settings.tag.unavailable', { kind: 'element', states: [], group: '独立设置界面' }], // 「暂未提供」
+  ['shell.capsule.count', { kind: 'element', states: [], group: '外壳顶栏' }], // 日志胶囊里的条数
+  ['history.capacity', { kind: 'element', states: [], group: '历史面板 (`history`)' }], // 「最近 500 条」容量说明
+  ['history.list', { kind: 'container', states: [], group: '历史面板 (`history`)' }], // 台词列表滚动区
+  // 模态层里的动作按钮：同类名 modal.button，按用途给实例名（与表里的 modal.button.cancel／confirm 同一写法）
+  ['modal.button.close', { kind: 'control', states: ['hover', 'pressed'], group: '二次确认模态窗' }], // 通用「关闭」
+  ['modal.button.home', { kind: 'control', states: ['hover', 'pressed'], group: '二次确认模态窗' }], // 播放菜单与结束提示的「返回主页」
+  ['modal.button.continue', { kind: 'control', states: ['hover', 'pressed'], group: '二次确认模态窗' }], // 播放菜单「继续」
+  ['modal.button.save', { kind: 'control', states: ['hover', 'pressed'], group: '二次确认模态窗' }], // 播放菜单「存读档」
+  ['modal.button.settings', { kind: 'control', states: ['hover', 'pressed'], group: '二次确认模态窗' }], // 播放菜单「设置」
+  ['modal.button.copy', { kind: 'control', states: ['hover', 'pressed'], group: '二次确认模态窗' }], // 剧本停止提示「复制错误日志」
+  ['modal.button.load', { kind: 'control', states: ['hover', 'pressed'], group: '二次确认模态窗' }], // 「加载存档」「仍然读取」
+  ['modal.button.pick-zip', { kind: 'control', states: ['hover', 'pressed'], group: '二次确认模态窗' }], // 离线导入「选择 ZIP 文件…」
+  ['modal.button.pick-directory', { kind: 'control', states: ['hover', 'pressed'], group: '二次确认模态窗' }], // 离线导入「选择目录…」
+  ['import.pack.button', { kind: 'list', states: ['hover', 'pressed'], group: '离线导入' }], // 已保存的包逐项「装载」
+  ['save.tab.auto', { kind: 'control', states: ['disabled'], group: '存读档模态 (`save`)' }], // 「自动 · 暂未提供」
+  ['save.tab.quick', { kind: 'control', states: ['disabled'], group: '存读档模态 (`save`)' }], // 「快速 · 暂未提供」
+  ['degrade.button.export', { kind: 'control', states: ['hover', 'pressed'], group: '降级记录看板' }], // 降级记录「导出清单」
+  // 离线翻译看板（设计稿只列了框体、拖放区、步骤与产物等 8 个名字，其余控件按实现补上）
+  ['translate.pills', { kind: 'container', states: [], group: '离线翻译看板' }], // 顶部胶囊行
+  ['translate.pill.worker', { kind: 'element', states: [], group: '离线翻译看板' }], // 「处理器：隔离 Worker」
+  ['translate.pill.budget', { kind: 'element', states: [], group: '离线翻译看板' }], // 「预算：…」
+  ['translate.button.close', { kind: 'control', states: ['hover', 'pressed'], group: '离线翻译看板' }], // 「关闭看板」
+  ['translate.left', { kind: 'container', states: [], group: '离线翻译看板' }], // 左侧作业信息栏
+  ['translate.meta', { kind: 'container', states: [], group: '离线翻译看板' }], // 作业信息列表
+  ['translate.meta.toggle', { kind: 'control', states: ['hover', 'pressed'], group: '离线翻译看板' }], // 竖屏折叠的「作业信息」
+  ['translate.foot', { kind: 'container', states: [], group: '离线翻译看板' }], // 底部进度栏
+  ['translate.button.pick-zip', { kind: 'control', states: ['hover', 'pressed'], group: '离线翻译看板' }], // 「选择 ZIP 文件…」
+  ['translate.button.pick-directory', { kind: 'control', states: ['hover', 'pressed'], group: '离线翻译看板' }], // 「选择目录…」
+  ['translate.detect', { kind: 'list', states: ['hover', 'pressed', 'active'], group: '离线翻译看板' }], // 探测结果卡片
+  ['translate.detect.format', { kind: 'list', states: [], group: '离线翻译看板' }], // 探测结果的格式名
+  ['translate.button.change', { kind: 'control', states: ['hover', 'pressed'], group: '离线翻译看板' }], // 「换一个输入」
+  ['translate.button.retry-emit', { kind: 'control', states: ['hover', 'pressed'], group: '离线翻译看板' }], // 「只重试写出」
+  ['translate.button.discard', { kind: 'control', states: ['hover', 'pressed'], group: '离线翻译看板' }], // 「放弃」
+  ['translate.warning', { kind: 'element', states: [], group: '离线翻译看板' }], // 置信度、预算与失败的提示
+  ['translate.budget', { kind: 'container', states: [], group: '离线翻译看板' }], // 超出预算卡片
+  ['translate.input.time', { kind: 'control', states: [], group: '离线翻译看板' }], // 时间上限
+  ['translate.input.input-bytes', { kind: 'control', states: [], group: '离线翻译看板' }], // 输入上限
+  ['translate.input.output-bytes', { kind: 'control', states: [], group: '离线翻译看板' }], // 输出上限
+  ['translate.button.back', { kind: 'control', states: ['hover', 'pressed'], group: '离线翻译看板' }], // 预算卡片「返回」
+  ['translate.button.budget', { kind: 'control', states: ['hover', 'pressed'], group: '离线翻译看板' }], // 「应用新预算并重试」
+  ['translate.products', { kind: 'container', states: [], group: '离线翻译看板' }], // 产物区
+  ['translate.product.button', { kind: 'list', states: ['hover', 'pressed', 'disabled'], group: '离线翻译看板' }], // 产物逐个「装载」
+  ['playback.view', { kind: 'container', states: [], group: '播放栏与演出' }], // 对话与选项所在的可聚焦播放区（键盘推进）
+  ['playback.stage', { kind: 'container', states: [], group: '播放栏与演出' }], // 播放区底板（舞台合成器画的剧情画面不在皮肤范围内）
+  ['playback.backdrop', { kind: 'element', states: [], group: '播放栏与演出' }], // 16:9 舞台底板
+  ['shell.log.entry', { kind: 'list', states: [], group: '外壳顶栏' }], // 运行日志的一条
+  ['playback.export', { kind: 'control', states: [], group: '播放栏与演出' }], // 剪贴板不可用时供手动复制的文本框
 ]
 
 export const SKIN_NAMES: ReadonlyMap<string, SkinNameEntry> = new Map<string, SkinNameEntry>([

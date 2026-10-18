@@ -87,18 +87,18 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
     let generation = 0
     const stale = (gen: number) => gen !== generation
 
-    const pills = h('div', { class: 'translate-pills' })
-    const meta = h('dl', { class: 'meta-list translate-meta' })
+    const pills = h('div', { class: 'translate-pills', 'data-skin': 'translate.pills' })
+    const meta = h('dl', { class: 'meta-list translate-meta', 'data-skin': 'translate.meta' })
     const body = h('section', { class: 'translate-main' })
-    const foot = h('div', { class: 'translate-foot' })
+    const foot = h('div', { class: 'translate-foot', 'data-skin': 'translate.foot' })
     // 竖屏时元数据折叠在上方（设计稿 04 §4），点「作业信息」展开
-    const left = h('aside', { class: 'translate-left' })
+    const left = h('aside', { class: 'translate-left', 'data-skin': 'translate.left' })
     const toggle = h('button', {
-      class: 'capsule translate-meta-toggle', type: 'button', 'aria-expanded': 'false',
+      class: 'capsule translate-meta-toggle', type: 'button', 'aria-expanded': 'false', 'data-skin': 'translate.meta.toggle',
       onclick: () => toggle.setAttribute('aria-expanded', String(left.classList.toggle('open'))),
     }, '作业信息')
     left.append(toggle, meta)
-    const board = h('div', { class: 'translate-layout' }, pills, h('div', { class: 'translate-panes' }, left, body), foot)
+    const board = h('div', { class: 'translate-layout', 'data-skin': 'translate.frame' }, pills, h('div', { class: 'translate-panes' }, left, body), foot)
 
     const offProgress = deps.context.on('translate:on-progress', (p: ProgressPayload) => {
       if (phase !== 'running') return
@@ -304,14 +304,14 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
     }
     function renderPills() {
       replace(pills,
-        h('span', { class: 'capsule' }, '处理器：隔离 Worker'),
-        h('span', { class: 'capsule' }, `预算：${budgetText(budget)}`),
+        h('span', { class: 'capsule', 'data-skin': 'translate.pill.worker' }, '处理器：隔离 Worker'),
+        h('span', { class: 'capsule', 'data-skin': 'translate.pill.budget' }, `预算：${budgetText(budget)}`),
         h('span', { class: 'spacer' }),
-        h('button', { class: 'capsule', type: 'button', onclick: close }, '关闭看板'))
+        h('button', { class: 'capsule', type: 'button', 'data-skin': 'translate.button.close', onclick: close }, '关闭看板'))
     }
     function renderIdle(): Node[] {
       const zone = h('div', {
-        class: 'translate-drop', tabindex: '0', role: 'group', 'aria-label': '拖入目录或 ZIP 文件',
+        class: 'translate-drop', tabindex: '0', role: 'group', 'aria-label': '拖入目录或 ZIP 文件', 'data-skin': 'translate.drop',
         ondragover: (ev: Event) => { ev.preventDefault(); zone.classList.add('over') },
         ondragleave: () => zone.classList.remove('over'),
         ondrop: (ev: Event) => {
@@ -326,25 +326,25 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
         },
       }, h('p', {}, '把游戏资源目录或 ZIP 文件拖到这里'), h('p', { class: 'note' }, '或使用下方按钮选择；翻译器只能读取你在这里选择的内容。'),
       h('div', { class: 'translate-actions' },
-        h('button', { class: 'btn', type: 'button', onclick: () => pick('zip') }, '选择 ZIP 文件…'),
-        h('button', { class: 'btn primary', type: 'button', onclick: () => pick('directory') }, '选择目录…')))
+        h('button', { class: 'btn', type: 'button', 'data-skin': 'translate.button.pick-zip', onclick: () => pick('zip') }, '选择 ZIP 文件…'),
+        h('button', { class: 'btn primary', type: 'button', 'data-skin': 'translate.button.pick-directory', onclick: () => pick('directory') }, '选择目录…')))
       return [zone]
     }
     function renderDetected(): Node[] {
       const low = chosen !== undefined && chosen.confidence < 1
       const cards = results.map((r) => h('button', {
-        class: `translate-detect ${chosen === r ? 'selected' : ''}`, type: 'button', 'aria-pressed': chosen === r ? 'true' : 'false',
+        class: `translate-detect ${chosen === r ? 'selected' : ''}`, type: 'button', 'aria-pressed': chosen === r ? 'true' : 'false', 'data-skin': 'translate.detect',
         onclick: () => { chosen = r; confirmLow = false; render() },
-      }, h('span', { class: 'translate-format' }, r.format),
+      }, h('span', { class: 'translate-format', 'data-skin': 'translate.detect.format' }, r.format),
       h('span', {}, `置信度 ${Math.round(r.confidence * 100)}%${r.confidence < 1 ? '（部分特征未命中）' : '（全部特征命中）'}`),
       h('span', { class: 'note' }, `规则：${r.rule}`)))
       const launch = low && !confirmLow
-        ? h('button', { class: 'btn', type: 'button', onclick: () => { confirmLow = true; render() } }, '发起离线翻译转换')
-        : h('button', { class: 'btn primary', type: 'button', onclick: () => void start() }, low ? '仍然发起' : '发起离线翻译转换')
+        ? h('button', { class: 'btn', type: 'button', 'data-skin': 'translate.button.start', onclick: () => { confirmLow = true; render() } }, '发起离线翻译转换')
+        : h('button', { class: 'btn primary', type: 'button', 'data-skin': 'translate.button.start', onclick: () => void start() }, low ? '仍然发起' : '发起离线翻译转换')
       const out: Node[] = [...cards]
-      if (low) out.push(h('p', { class: 'translate-warning', role: 'alert' }, '⚠ 置信度低于 100%：规则列出的识别文件没有全部出现在输入中，产物可能不完整。确认无误后再点「仍然发起」。'))
+      if (low) out.push(h('p', { class: 'translate-warning', role: 'alert', 'data-skin': 'translate.warning' }, '⚠ 置信度低于 100%：规则列出的识别文件没有全部出现在输入中，产物可能不完整。确认无误后再点「仍然发起」。'))
       out.push(h('div', { class: 'translate-actions' },
-        h('button', { class: 'btn', type: 'button', onclick: () => { closeSession(); input = undefined; phase = 'idle'; render() } }, '换一个输入'),
+        h('button', { class: 'btn', type: 'button', 'data-skin': 'translate.button.change', onclick: () => { closeSession(); input = undefined; phase = 'idle'; render() } }, '换一个输入'),
         chosen ? launch : false))
       return out
     }
@@ -364,19 +364,19 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
         return renderSlot(model, {
           label: SLOT_LABEL,
           extra: (slot) => slot.key === 'emit' && slot.state === 'error-retry'
-            ? h('span', {}, h('button', { class: 'slot-btn danger', type: 'button', onclick: () => void retryEmit() }, '只重试写出'),
-              h('button', { class: 'slot-btn', type: 'button', onclick: () => { failure?.discard?.(); phase = 'detected'; render() } }, '放弃'))
+            ? h('span', {}, h('button', { class: 'slot-btn danger', type: 'button', 'data-skin': 'translate.button.retry-emit', onclick: () => void retryEmit() }, '只重试写出'),
+              h('button', { class: 'slot-btn', type: 'button', 'data-skin': 'translate.button.discard', onclick: () => { failure?.discard?.(); phase = 'detected'; render() } }, '放弃'))
             : undefined,
         })
       }))
     }
     function renderBudgetCard(payload: FailedPayload): Node {
       const fields = {
-        milliseconds: h('input', { type: 'number', min: 30, max: 240, step: 1, value: Math.max(60, Math.round(payload.budget.milliseconds / MINUTE)), 'aria-label': '时间上限（分钟）' }),
-        inputBytes: h('input', { type: 'number', min: 1, max: 8, step: 1, value: Math.max(2, Math.round(payload.budget.inputBytes / GIB)), 'aria-label': '输入上限（GiB）' }),
-        outputBytes: h('input', { type: 'number', min: 1, max: 8, step: 1, value: Math.max(2, Math.round(payload.budget.outputBytes / GIB)), 'aria-label': '输出上限（GiB）' }),
+        milliseconds: h('input', { type: 'number', min: 30, max: 240, step: 1, value: Math.max(60, Math.round(payload.budget.milliseconds / MINUTE)), 'aria-label': '时间上限（分钟）', 'data-skin': 'translate.input.time' }),
+        inputBytes: h('input', { type: 'number', min: 1, max: 8, step: 1, value: Math.max(2, Math.round(payload.budget.inputBytes / GIB)), 'aria-label': '输入上限（GiB）', 'data-skin': 'translate.input.input-bytes' }),
+        outputBytes: h('input', { type: 'number', min: 1, max: 8, step: 1, value: Math.max(2, Math.round(payload.budget.outputBytes / GIB)), 'aria-label': '输出上限（GiB）', 'data-skin': 'translate.input.output-bytes' }),
       }
-      const error = h('p', { class: 'translate-warning', hidden: true, role: 'alert' })
+      const error = h('p', { class: 'translate-warning', hidden: true, role: 'alert', 'data-skin': 'translate.warning' })
       const apply = () => {
         const next: CodecBudget = {
           milliseconds: Number(fields.milliseconds.value) * MINUTE,
@@ -392,7 +392,7 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
         budget = next
         void start()
       }
-      return h('div', { class: 'translate-budget', role: 'alert' },
+      return h('div', { class: 'translate-budget', role: 'alert', 'data-skin': 'translate.budget' },
         h('h3', {}, '翻译作业已中止：超出资源预算'),
         h('p', {}, '翻译器必须在预算内运行（§10.4、Q34）。本次作业触发了预算上限，隔离环境已强制终止。'),
         h('table', {},
@@ -408,18 +408,18 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
           h('label', {}, '输出上限（GiB，1～8）', fields.outputBytes)),
         error,
         h('div', { class: 'translate-actions' },
-          h('button', { class: 'btn', type: 'button', onclick: () => { phase = 'detected'; render() } }, '返回'),
-          h('button', { class: 'btn primary', type: 'button', onclick: apply }, '应用新预算并重试')))
+          h('button', { class: 'btn', type: 'button', 'data-skin': 'translate.button.back', onclick: () => { phase = 'detected'; render() } }, '返回'),
+          h('button', { class: 'btn primary', type: 'button', 'data-skin': 'translate.button.budget', onclick: apply }, '应用新预算并重试')))
     }
     function renderOutcome(): Node[] {
       if (phase === 'complete' && outcome) {
-        return [h('div', { class: 'translate-products' },
+        return [h('div', { class: 'translate-products', 'data-skin': 'translate.products' },
           h('h3', {}, `已写出 ${outcome.packs.length} 个产物包 · ${location}`),
           h('p', { class: 'note' }, '产物尚未装载：逐个点击「装载」后，照常经准入判定与信任页确认。'),
-          h('ul', { class: 'pack-list' }, ...outcome.packs.map((p) => h('li', {},
+          h('ul', { class: 'pack-list' }, ...outcome.packs.map((p) => h('li', { 'data-skin': 'translate.product' },
             h('span', {}, `${p.id}（${p.kind === 'datapack' ? '数据包' : '资源包'}）`),
             h('button', {
-              class: 'btn', type: 'button',
+              class: 'btn', type: 'button', 'data-skin': 'translate.product.button',
               onclick: (ev: Event) => {
                 ;(ev.currentTarget as HTMLButtonElement).disabled = true
                 deps.startImport(p.id, { form: 'directory', source: p.source })
@@ -430,8 +430,8 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
         if (failure.reason === 'budget' && failure.payload) return [renderBudgetCard(failure.payload)]
         if (failure.stage === 'emit' && failure.retryEmit) return [h('p', { class: 'note' }, '写出失败：已解析的结果仍保留，可在「封装清单与写出产物」一栏只重试写出，已写出的包不会重写。')]
         return [h('div', { class: 'translate-actions' },
-          h('p', { class: 'translate-warning' }, `${REASON[failure.reason] ?? failure.reason}：${failure.message}`),
-          h('button', { class: 'btn primary', type: 'button', onclick: () => void start() }, failure.reason === 'cancelled' ? '重新发起' : '重试整次作业'))]
+          h('p', { class: 'translate-warning', 'data-skin': 'translate.warning' }, `${REASON[failure.reason] ?? failure.reason}：${failure.message}`),
+          h('button', { class: 'btn primary', type: 'button', 'data-skin': 'translate.button.retry', onclick: () => void start() }, failure.reason === 'cancelled' ? '重新发起' : '重试整次作业'))]
       }
       return []
     }
@@ -446,7 +446,7 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
         h('span', { class: 'dock-muted' }, started ? `已读入 ${formatBytes(stages.get('decode')?.done ?? 0)} · 已写出 ${formatBytes(stages.get('emit')?.done ?? 0)}` : ''),
         eta ? h('span', { class: 'dock-muted' }, eta) : false,
         h('span', { class: 'spacer' }),
-        running ? h('button', { class: 'btn danger', type: 'button', onclick: () => controller?.abort() }, '中止作业') : false)
+        running ? h('button', { class: 'btn danger', type: 'button', 'data-skin': 'translate.button.abort', onclick: () => controller?.abort() }, '中止作业') : false)
     }
     function render() {
       renderPills()
@@ -456,7 +456,7 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
       else if (phase === 'opening') content.push(h('p', { class: 'note' }, '正在读取输入并识别格式…'))
       else if (phase === 'detected') content.push(...renderDetected())
       else content.push(renderSlots(), ...renderOutcome())
-      if (note) content.push(h('p', { class: 'translate-warning', role: 'alert' }, note))
+      if (note) content.push(h('p', { class: 'translate-warning', role: 'alert', 'data-skin': 'translate.warning' }, note))
       replace(body, ...content)
       renderFoot()
     }

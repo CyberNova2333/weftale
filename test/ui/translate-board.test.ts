@@ -4,7 +4,10 @@ import { startKernel, testHost, type Harness } from '../helpers/kernel-harness'
 import { baseManifest, makeUnit, newKeyPair, type FileMap } from '../helpers/packs'
 import { HOST_CAPABILITIES } from '../../src/host/shared/capabilities'
 import { managedPackWriter } from '../../src/host/shared/pack-writer'
+import '../../src/shell/shell.css'
+import '../../src/shell/translate.css'
 import { mountTranslateBoard } from '../../src/shell/translate'
+import { skinCoverage } from '../helpers/skin-coverage'
 import type { HostBackend } from '../../src/shared/host-types'
 import type { DirectorySource } from '../../src/shared/pack-source'
 import type { PackSourceRef } from '../../src/core/kernel/loader'
@@ -113,6 +116,8 @@ async function mount(opts: { paths?: string[]; failWrites?: number; sources?: Ar
   return { imports }
 }
 
+// 皮肤名覆盖（Q85）：任务槽沿用外壳的槽位渲染，名字随外壳常驻区的设计（agy 修订 06）一并确定，暂不核对
+const covered = () => expect(skinCoverage(root!, '.slots')).toEqual({ missing: [], unknown: [] })
 const button = (text: string) => [...root!.querySelectorAll('button')].find((b) => b.textContent === text)!
 const until = (check: () => boolean) => vi.waitFor(() => { if (!check()) throw new Error('尚未满足') }, { timeout: 15_000, interval: 50 })
 
@@ -120,13 +125,16 @@ describe('离线翻译作业看板', () => {
   it('选目录 → 识别 → 发起 → 四个工序完成 → 产物逐个装载；元数据如实显示来源与位置', async () => {
     const { imports } = await mount()
     expect(root!.textContent).toContain('把游戏资源目录或 ZIP 文件拖到这里')
+    covered()
     button('选择目录…').click()
     await until(() => root!.textContent!.includes('置信度 100%'))
+    covered()
     expect(root!.textContent).toContain('原创规则 @ 1.0.0')
     expect(root!.textContent).toContain('本站点私有存储（OPFS）')
     button('发起离线翻译转换').click()
     await until(() => root!.textContent!.includes('已写出 2 个产物包'))
     expect(root!.querySelectorAll('.slot-complete')).toHaveLength(4)
+    covered()
     const loads = [...root!.querySelectorAll('.pack-list button')] as HTMLButtonElement[]
     loads[0]!.click()
     expect(imports.map((i) => i.label)).toEqual(['demo.out.story'])
@@ -137,6 +145,7 @@ describe('离线翻译作业看板', () => {
     button('选择目录…').click()
     await until(() => root!.textContent!.includes('置信度 50%'))
     expect(root!.querySelector('.translate-warning')).not.toBeNull()
+    covered()
     button('发起离线翻译转换').click()
     expect(root!.querySelectorAll('.slot')).toHaveLength(0)
     button('仍然发起').click()

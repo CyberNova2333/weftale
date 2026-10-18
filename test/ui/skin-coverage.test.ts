@@ -1,0 +1,112 @@
+// 内置界面的皮肤名覆盖（设计文稿附录 D Q85）：逐个挂载内置界面，带交互或带边框背景的元素都须有登记过的皮肤名，
+// 以后新增控件不登记即失败。各界面依赖较重的（对话框、历史、离线翻译看板）在各自的用例里画好后调用同一个检查。只在网页端跑。
+import '../../src/shell/shell.css'
+import '../../src/shell/playback.css'
+import '../../src/shell/screens.css'
+import { Context } from 'cordis'
+import { afterEach, describe, expect, it } from 'vitest'
+import { skinCoverage } from '../helpers/skin-coverage'
+import { homeScreen } from '../../src/shell/home'
+import { settingsScreen } from '../../src/shell/settings-screen'
+import { DEFAULT_SETTINGS, mountSettingsDrawer, type PlaybackSettings } from '../../src/shell/settings'
+import { builtinAutoplay } from '../../src/core/scriptplay/autoplay'
+import { mountShell } from '../../src/shell/index'
+import { builtinRenderers } from '../../src/core/scriptplay/renderers'
+import { builtinHistoryView } from '../../src/core/scriptplay/history-view'
+import { HistoryLog } from '../../src/core/scriptplay/history'
+
+const nodes: Element[] = []
+afterEach(() => { for (const n of nodes.splice(0)) n.remove() })
+const host = () => {
+  const el = document.createElement('div')
+  el.style.cssText = 'width: 1280px; height: 800px; position: relative;'
+  document.body.append(el)
+  nodes.push(el)
+  return el
+}
+const services = () => {
+  const ctx = new Context()
+  const policy = builtinAutoplay()
+  ctx.provide('audio:mixer', { setVolume: () => {}, volumes: () => ({}), unlocked: () => true })
+  ctx.provide('text:view', { setSpeed: () => {}, speed: () => 40, render: async () => {} })
+  ctx.provide('autoplay:policy@1', { current: () => ({ name: 'builtin', impl: policy }) })
+  return ctx
+}
+const settings = (): PlaybackSettings => structuredClone({ ...DEFAULT_SETTINGS, volumes: { ...DEFAULT_SETTINGS.volumes } })
+const expectCovered = (root: Element) => expect(skinCoverage(root)).toEqual({ missing: [], unknown: [] })
+
+describe('内置界面的皮肤名覆盖', () => {
+  it('外壳顶栏与底栏', () => {
+    const el = host()
+    mountShell(el)
+    expectCovered(el.querySelector('.topbar')!)
+    expectCovered(el.querySelector('.footer')!)
+  })
+  it('内置主页：有章节、空状态', () => {
+    const chapter = (id: string, available: boolean) => ({ id, chapter: { title: id, entry: id }, available })
+    for (const chapters of [[chapter('demo:a', true), chapter('demo:b', false)], []]) {
+      const el = host()
+      homeScreen({
+        flow: () => ({ chapters: () => chapters }) as never, text: () => undefined, chapterSources: () => ['示例包'],
+        subscribe: () => () => {}, openSaves() {}, openImport() {}, openTrust() {}, report() {},
+      }).render(el, { params: {}, navigate() {}, back: () => false })
+      expectCovered(el)
+    }
+  })
+  it('独立设置界面：含界面实现（两个实现＋一个已卸载）与皮肤卡', () => {
+    const el = host()
+    const ctx = services()
+    settingsScreen({
+      ctx: () => ctx, settings, theme: () => 'light', setTheme() {}, scale: () => 100, setScale() {}, scales: [90, 100, 110, 125],
+      screens: {
+        screens: () => ['core:home', 'core:story'],
+        candidates: (s) => (s === 'core:home' ? [{ name: 'core:home', builtin: true, declared: false }, { name: 'demo.home-alt', builtin: false, declared: true }] : [{ name: 'core:story', builtin: false, declared: false }]),
+        picked: (s) => (s === 'core:story' ? 'demo.story-gone' : undefined),
+        resolve: (s) => ({ name: s }), choose() {}, source: () => '示例包',
+      },
+      languages: { available: async () => ['en'], chosen: () => undefined, system: () => 'zh-CN', set() {} },
+      skins: { list: () => [{ name: '夜色', source: '示例包 1.0.0' }], chosen: () => '夜色', active: () => '夜色', choose() {} },
+      confirm() {}, subscribe: () => () => {},
+    }).render(el, { params: {}, navigate() {}, back: () => false })
+    expectCovered(el)
+  })
+  it('播放中的设置抽屉', () => {
+    const stage = host()
+    mountSettingsDrawer(services(), stage, settings()).open()
+    expectCovered(stage)
+  })
+  it('内置对话框（带说话人与语音）与选项（含不可选的提示）', async () => {
+    const surface = host()
+    const ctx = new Context()
+    ctx.provide('platform:host', { surface: () => surface })
+    ctx.provide('text:view', { speed: () => 0, render: async (text: unknown, target: Element) => { target.textContent = String(text) } })
+    ctx.provide('i18n:runtime', { subscribe: () => () => {} })
+    const renderers = builtinRenderers(ctx)
+    const stop = new AbortController()
+    void renderers.dialog.say({ speaker: '甲', text: '台词', voice: 'assets/demo/voice/a.ogg' }, stop.signal).catch(() => {})
+    await new Promise((r) => setTimeout(r, 30))
+    expectCovered(surface)
+    stop.abort()
+    const pick = new AbortController()
+    void renderers.choice.choose({ prompt: '去哪', options: [{ text: '左', enabled: true }, { text: '锁', enabled: false, hint: '需要钥匙' }] }, pick.signal).catch(() => {})
+    await new Promise((r) => setTimeout(r, 30))
+    expectCovered(surface)
+    pick.abort()
+  })
+  it('内置历史面板（台词、旁白、语音重播、空状态）', async () => {
+    const el = host()
+    const ctx = new Context()
+    ctx.provide('text:view', { render: async (text: unknown, target: Element) => { target.textContent = String(text) } })
+    ctx.provide('i18n:runtime', { subscribe: () => () => {} })
+    const log = new HistoryLog()
+    log.push({ at: { graph: 'demo:a', node: 'n', pc: 0 }, line: { text: '旁白' } })
+    log.push({ at: { graph: 'demo:a', node: 'n', pc: 1 }, line: { speaker: '甲', text: '台词', voice: 'assets/demo/voice/a.ogg' } })
+    builtinHistoryView(ctx, log).render(el, { close() {} })
+    await new Promise((r) => setTimeout(r, 30))
+    expectCovered(el)
+    const empty = host()
+    builtinHistoryView(ctx, new HistoryLog()).render(empty, { close() {} })
+    await new Promise((r) => setTimeout(r, 30))
+    expectCovered(empty)
+  })
+})

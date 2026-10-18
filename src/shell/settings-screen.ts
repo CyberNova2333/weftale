@@ -101,7 +101,7 @@ export function settingsScreen(deps: SettingsScreenDeps): ScreenEntry {
       let active: Group = 'audio'
       const sections = new Map<Group, HTMLElement>()
 
-      const groupHead = (group: Group, title: string, hint: string, reset?: { title: string; body: string; run: () => void }) => h('div', { class: 'cs-group-head' },
+      const groupHead = (group: Group, title: string, hint: string, reset?: { title: string; body: string; run: () => void }) => h('div', { class: 'cs-group-head', 'data-skin': 'settings.group.head' },
         h('h2', { class: 'cs-group-title' }, title),
         h('span', { class: 'cs-group-hint' }, hint),
         reset && h('button', {
@@ -164,17 +164,17 @@ export function settingsScreen(deps: SettingsScreenDeps): ScreenEntry {
             const unloaded = picked !== undefined && !candidates.some((c) => c.name === picked)
             const name = `cs-impl-${screen}`
             const option = (value: string | undefined, label: Array<Node | false>, skin: string, checked: boolean) => h('label', { class: 'cs-radio', 'data-skin': skin },
-              h('input', { type: 'radio', name, checked, onchange: () => { deps.screens.choose(screen, value); draw() } }), ...label)
+              h('input', { type: 'radio', name, checked, 'data-skin': 'settings.impl.radio', onchange: () => { deps.screens.choose(screen, value); draw() } }), ...label)
             const resolved = deps.screens.resolve(screen)?.name
-            return h('fieldset', { class: 'cs-impl-screen' },
+            return h('fieldset', { class: 'cs-impl-screen', 'data-skin': 'settings.impl.screen' },
               h('legend', {}, `${SCREEN_TITLES[screen] ?? screen}（${screen}）`),
               option(undefined, [h('span', {}, '跟随默认')], 'settings.impl.opt.default', picked === undefined),
               ...candidates.map((c) => option(c.name, [
                 h('span', { class: 'cs-impl-name' }, c.builtin ? '内置' : c.name),
-                c.declared && h('span', { class: 'cs-tag' }, '由数据包指定'),
+                c.declared && h('span', { class: 'cs-tag', 'data-skin': 'settings.tag.declared' }, '由数据包指定'),
                 h('span', { class: 'cs-impl-source' }, `登记单元：${c.builtin ? '框架内置' : deps.screens.source(c.name) ?? '框架内置'}`),
               ], 'settings.impl.opt', picked === c.name)),
-              unloaded && option(picked, [h('span', { class: 'cs-impl-name' }, picked), h('span', { class: 'cs-tag warn' }, '已卸载')], 'settings.impl.opt', true),
+              unloaded && option(picked, [h('span', { class: 'cs-impl-name' }, picked), h('span', { class: 'cs-tag warn', 'data-skin': 'settings.tag.unloaded' }, '已卸载')], 'settings.impl.opt', true),
               h('p', { class: 'settings-hint' }, unloaded
                 ? '所选实现已卸载，暂按默认显示；重新装载后恢复。'
                 : `当前生效：${picked === undefined ? '跟随默认，' : ''}${resolved === undefined ? '无' : candidates.find((c) => c.name === resolved)?.builtin ? '内置' : resolved}`))
@@ -192,7 +192,7 @@ export function settingsScreen(deps: SettingsScreenDeps): ScreenEntry {
             onclick: () => { deps.skins.choose(name); draw() },
           }, h('span', { class: 'cs-skin-name' }, title),
           h('span', { class: 'cs-impl-source' }, source),
-          checked && h('span', { class: `cs-tag${missing ? ' warn' : ''}` }, missing ? '所属单元已卸载 · 暂按内置样式' : '当前已生效'))
+          checked && h('span', { class: `cs-tag${missing ? ' warn' : ''}`, 'data-skin': missing ? 'settings.tag.unloaded' : 'settings.tag.active' }, missing ? '所属单元已卸载 · 暂按内置样式' : '当前已生效'))
         }
         const listed = deps.skins.list()
         return h('div', { class: 'cs-row cs-skin-row' },
@@ -227,7 +227,7 @@ export function settingsScreen(deps: SettingsScreenDeps): ScreenEntry {
         implementations())
 
       const placeholder = (group: 'route' | 'account', title: string) => h('section', { class: 'cs-group disabled', 'data-skin': `settings.group.${group}`, 'aria-label': title, 'aria-disabled': 'true' },
-        h('div', { class: 'cs-group-head' }, h('h2', { class: 'cs-group-title' }, title), h('span', { class: 'cs-tag warn' }, '暂未提供')))
+        h('div', { class: 'cs-group-head', 'data-skin': 'settings.group.head' }, h('h2', { class: 'cs-group-title' }, title), h('span', { class: 'cs-tag warn', 'data-skin': 'settings.tag.unavailable' }, '暂未提供')))
 
       function draw() {
         // 整体重画时保留内容区的滚动位置
@@ -256,7 +256,7 @@ export function settingsScreen(deps: SettingsScreenDeps): ScreenEntry {
                 for (const item of root.querySelectorAll('.cs-nav-item')) item.classList.toggle('active', item.getAttribute('data-skin') === `settings.nav.${group}`)
                 sections.get(group)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
               },
-            }, label, !enabled && h('span', { class: 'cs-tag warn' }, '暂未提供')))),
+            }, label, !enabled && h('span', { class: 'cs-tag warn', 'data-skin': 'settings.tag.unavailable' }, '暂未提供')))),
             h('div', { class: 'cs-content' }, ...body)))
         root.querySelector('.cs-content')!.scrollTop = scrolled
       }

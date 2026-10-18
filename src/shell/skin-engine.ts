@@ -17,7 +17,7 @@ export const STATE_SELECTORS: Readonly<Record<string, readonly string[]>> = Obje
   disabled: [':disabled', '[aria-disabled="true"]'],
   active: ['.active', '[aria-current="true"]', '[aria-pressed="true"]'],
   checked: [':checked', '[aria-checked="true"]', ':has(> input:checked)'],
-  playing: ['[data-state~="playing"]'],
+  playing: ['[data-state~="playing"]', '.playing'],
 })
 
 interface Handle { readonly value: unknown }

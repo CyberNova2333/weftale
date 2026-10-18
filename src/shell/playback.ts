@@ -38,11 +38,11 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
   const settingsDrawer = mountSettingsDrawer(ctx, stage, settings)
   // 转场提示（设计稿 04 §3）：舞台过渡进行中显示，结束即隐去
   let transitions = 0
-  const transitionPill = h('div', { class: 'stage-transition-pill', role: 'status', hidden: true },
+  const transitionPill = h('div', { class: 'stage-transition-pill', role: 'status', hidden: true, 'data-skin': 'playback.transition' },
     h('span', { class: 'stage-spin', 'aria-hidden': 'true' }), '演出转场进行中 · 请稍候…')
   stage.append(transitionPill)
   // 16:9 舞台底板：舞台根节点出现前也标出画面范围；不接收点击（点它与点播放区空白处一样推进）
-  stage.prepend(h('div', { class: 'stage-backdrop', 'aria-hidden': 'true' }))
+  stage.prepend(h('div', { class: 'stage-backdrop', 'aria-hidden': 'true', 'data-skin': 'playback.backdrop' }))
   const mixer = () => ctx.get('audio:mixer') as MixerService | undefined
   /** 解锁胶囊的静音图标（只用一个 SVG，修订说明-03 第 4 条）。 */
   const muteIcon = () => {
@@ -85,7 +85,7 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
     if (!story.active()) return
     if (result.status === 'ended') {
       openModal('本段剧本已结束', h('p', {}, '已播放完当前可用章节。'), (close) => [
-        h('button', { class: 'btn primary', onclick: () => { close(); leave() } }, '返回主页'),
+        h('button', { class: 'btn primary', 'data-skin': 'modal.button.home', onclick: () => { close(); leave() } }, '返回主页'),
       ])
       return
     }
@@ -93,9 +93,9 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
     const report = result.at ? `${detail}\n${positionText(result.at)}` : detail
     const body = h('div', {}, h('p', {}, '剧本已停止，未跳过导致停止的指令。可以加载其他进度，或返回主页装载所需扩展。'), h('pre', { class: 'playback-error' }, report))
     openModal('剧本停止', body, (close) => [
-      h('button', { class: 'btn', onclick: () => { close(); leave() } }, '返回主页'),
-      h('button', { class: 'btn', onclick: () => { void copy(report, body) } }, '复制错误日志'),
-      h('button', { class: 'btn primary', onclick: () => { close(); showSaves() } }, '加载存档'),
+      h('button', { class: 'btn', 'data-skin': 'modal.button.home', onclick: () => { close(); leave() } }, '返回主页'),
+      h('button', { class: 'btn', 'data-skin': 'modal.button.copy', onclick: () => { void copy(report, body) } }, '复制错误日志'),
+      h('button', { class: 'btn primary', 'data-skin': 'modal.button.load', onclick: () => { close(); showSaves() } }, '加载存档'),
     ])
   }
 
@@ -104,7 +104,7 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
       await navigator.clipboard.writeText(value)
       body.append(h('p', { role: 'status' }, '已复制'))
     } catch {
-      const fallback = h('textarea', { readonly: true, class: 'playback-export', 'aria-label': '可手动复制的清单' }, value)
+      const fallback = h('textarea', { readonly: true, class: 'playback-export', 'aria-label': '可手动复制的清单', 'data-skin': 'playback.export' }, value)
       body.append(fallback)
       fallback.focus()
       fallback.select()
@@ -131,12 +131,12 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
     closeDrawer()
     drawerOpener = document.activeElement as HTMLElement
     const items = notices()
-    const body = h('div', { class: 'degrade-list' }, h('p', { class: 'note' }, '以下演出或可选内容已跳过，剧本继续推进。此清单不要求你批准降级。'), ...items.map((item) => h('pre', {}, item)))
-    drawer = h('aside', { class: 'degrade-drawer', 'aria-label': '降级记录', onkeydown: (event) => {
+    const body = h('div', { class: 'degrade-list' }, h('p', { class: 'note' }, '以下演出或可选内容已跳过，剧本继续推进。此清单不要求你批准降级。'), ...items.map((item) => h('pre', { 'data-skin': 'degrade.item' }, item)))
+    drawer = h('aside', { class: 'degrade-drawer', 'aria-label': '降级记录', 'data-skin': 'degrade.frame', onkeydown: (event) => {
       if ((event as KeyboardEvent).key === 'Escape') { event.stopPropagation(); closeDrawer() }
     } }, h('h2', {}, `降级记录 · ${items.length}`), body, h('div', { class: 'degrade-actions' },
-      h('button', { class: 'btn', onclick: closeDrawer }, '关闭'),
-      h('button', { class: 'btn primary', onclick: () => { void copy(items.join('\n\n'), body) } }, '导出清单')))
+      h('button', { class: 'btn', 'data-skin': 'degrade.button.close', onclick: closeDrawer }, '关闭'),
+      h('button', { class: 'btn primary', 'data-skin': 'degrade.button.export', onclick: () => { void copy(items.join('\n\n'), body) } }, '导出清单')))
     stage.append(drawer)
     stage.classList.add('degrade-open')
     drawer.querySelector('button')?.focus()
@@ -146,12 +146,12 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
   function refresh() {
     stage.querySelector('.playback-bar')?.remove()
     // 音频待解锁胶囊（设计稿 04 §4、Q59）：只在尚未解锁时出现，点它（或任何操作）即解锁并隐去
-    if (playing) stage.prepend(h('div', { class: 'playback-bar' },
+    if (playing) stage.prepend(h('div', { class: 'playback-bar', 'data-skin': 'playback.bar' },
       h('div', { class: 'playback-bar-start' },
-        h('button', { class: 'btn', onclick: showMenu }, '菜单'),
-        h('button', { class: 'stage-unlock', type: 'button', hidden: mixer()?.unlocked() !== false, title: '浏览器要求先操作一次才能出声' },
+        h('button', { class: 'btn', 'data-skin': 'playback.button.menu', onclick: showMenu }, '菜单'),
+        h('button', { class: 'stage-unlock', type: 'button', 'data-skin': 'playback.unlock', hidden: mixer()?.unlocked() !== false, title: '浏览器要求先操作一次才能出声' },
           muteIcon(), '点击解锁音频')),
-      h('button', { class: 'btn', onclick: showDrawer }, `降级记录 · ${notices().length}`)))
+      h('button', { class: 'btn', 'data-skin': 'playback.button.degrade', onclick: showDrawer }, `降级记录 · ${notices().length}`)))
   }
 
   /** 外壳在每次用户操作后重新查询 audio:mixer.unlocked()（Q59）；恢复上下文是异步的，故稍后再查几次。 */
@@ -183,19 +183,19 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
 
   function showMenu() {
     openModal('播放菜单', h('p', {}, '存档会保留当前位置、旗标与分支状态。'), (close) => [
-      h('button', { class: 'btn', onclick: () => { close(); leave() } }, '返回主页'),
-      h('button', { class: 'btn', onclick: () => { close(); showSaves() } }, '存读档'),
-      h('button', { class: 'btn', onclick: () => { close(); settingsDrawer.toggle() } }, '设置'),
-      h('button', { class: 'btn primary', onclick: close }, '继续'),
+      h('button', { class: 'btn', 'data-skin': 'modal.button.home', onclick: () => { close(); leave() } }, '返回主页'),
+      h('button', { class: 'btn', 'data-skin': 'modal.button.save', onclick: () => { close(); showSaves() } }, '存读档'),
+      h('button', { class: 'btn', 'data-skin': 'modal.button.settings', onclick: () => { close(); settingsDrawer.toggle() } }, '设置'),
+      h('button', { class: 'btn primary', 'data-skin': 'modal.button.continue', onclick: close }, '继续'),
     ])
   }
 
   function showSaves() {
-    const list = h('div', { class: 'save-grid' }, h('p', { role: 'status' }, '正在读取存档…'))
-    const body = h('div', { class: 'save-screen' }, h('div', { class: 'save-tabs' },
+    const list = h('div', { class: 'save-grid', 'data-skin': 'save.grid' }, h('p', { role: 'status' }, '正在读取存档…'))
+    const body = h('div', { class: 'save-screen', 'data-skin': 'save.frame' }, h('div', { class: 'save-tabs', 'data-skin': 'save.head' },
       h('span', {}, '手动存档 · 01—20'),
-      h('button', { class: 'btn', disabled: true }, '自动 · 暂未提供'),
-      h('button', { class: 'btn', disabled: true }, '快速 · 暂未提供')), list)
+      h('button', { class: 'btn', disabled: true, 'data-skin': 'save.tab.auto' }, '自动 · 暂未提供'),
+      h('button', { class: 'btn', disabled: true, 'data-skin': 'save.tab.quick' }, '快速 · 暂未提供')), list)
     const close = openModal('存读档', body)
     body.closest('.modal')?.classList.add('save-modal')
     let busy = false
@@ -218,8 +218,8 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
       openModal('存档使用的部分单元未装载', h('div', {},
         h('p', {}, '缺失单元只提示，不阻止读档；剧本图若不可用，将明确停止。'),
         h('ul', { class: 'missing-units' }, ...missing.map((unit) => h('li', {}, `名称未保存在此存档中 · ${unit.id} @ ${unit.version}`)))), (dismiss) => [
-        h('button', { class: 'btn primary', onclick: () => { dismiss(); void load(summary) } }, '仍然读取'),
-        h('button', { class: 'btn', onclick: dismiss }, '取消'),
+        h('button', { class: 'btn primary', 'data-skin': 'modal.button.load', onclick: () => { dismiss(); void load(summary) } }, '仍然读取'),
+        h('button', { class: 'btn', 'data-skin': 'modal.button.cancel', onclick: dismiss }, '取消'),
       ])
     }
     const write = async (slot: string) => {
@@ -234,8 +234,8 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
       openModal('确认覆盖存档', h('div', {},
         h('p', {}, `旧进度：${time(previous.savedAt)} · ${positionText(previous.position)}`),
         h('p', {}, `当前进度：${positionText(current.position)}`), h('p', { class: 'note' }, '原槽位内容将被替换，此操作不能撤销。')), (dismiss) => [
-        h('button', { class: 'btn', onclick: dismiss }, '取消'),
-        h('button', { class: 'btn primary', onclick: () => { dismiss(); void write(slot) } }, '覆盖存档'),
+        h('button', { class: 'btn', 'data-skin': 'modal.button.cancel', onclick: dismiss }, '取消'),
+        h('button', { class: 'btn primary', 'data-skin': 'modal.button.confirm', onclick: () => { dismiss(); void write(slot) } }, '覆盖存档'),
       ])
     }
     async function renderList() {
@@ -244,7 +244,7 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
       replace(list, ...Array.from({ length: 20 }, (_, index) => {
         const slot = String(index + 1).padStart(2, '0')
         const summary = summaries.find((item) => item.slot === slot)
-        const preview = h('div', { class: 'save-preview' })
+        const preview = h('div', { class: 'save-preview', 'data-skin': 'save.preview' })
         if (summary) {
           const graph = graphs.get(summary.position.graph)
           const instruction = graph?.nodes[summary.position.node]?.body[summary.position.pc]
@@ -253,14 +253,14 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
           else preview.textContent = instruction?.op === 'core:choice' ? '分支选择位置' : '当前位置没有台词预览'
         }
         const missing = summary?.units.filter((unit) => !loaded.has(unit.id)).length ?? 0
-        return h('article', { class: 'save-card' }, h('h3', {}, `${slot} · ${summary ? '已有存档' : '空槽位'}`),
+        return h('article', { class: 'save-card', 'data-skin': summary ? 'save.card' : 'save.card.empty' }, h('h3', {}, `${slot} · ${summary ? '已有存档' : '空槽位'}`),
           summary && h('p', { class: 'note' }, time(summary.savedAt)),
           summary && h('p', { class: 'save-position' }, positionText(summary.position)), preview,
           summary && h('p', { class: missing ? 'err' : 'note' }, missing ? `缺失 ${missing} 个单元` : `使用的 ${summary.units.length} 个单元均已装载`),
           h('div', { class: 'save-actions' },
             // 只有剧情播放中才有可存的进度（主页上不能存）
-            h('button', { class: 'btn', disabled: !playing || !vm.snapshot(), onclick: () => chooseWrite(slot, summary) }, summary ? '覆盖' : '保存'),
-            summary && h('button', { class: 'btn primary', onclick: () => chooseLoad(summary) }, '读取')))
+            h('button', { class: 'btn', disabled: !playing || !vm.snapshot(), 'data-skin': 'save.button.write', onclick: () => chooseWrite(slot, summary) }, summary ? '覆盖' : '保存'),
+            summary && h('button', { class: 'btn primary', 'data-skin': 'save.button.load', onclick: () => chooseLoad(summary) }, '读取')))
       }))
     }
     void renderList().catch((error) => replace(list, h('p', { class: 'err' }, errorMessage(error))))
