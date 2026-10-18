@@ -71,7 +71,22 @@ data/<域>/<registry 名>/<命名空间>/<局部名>.json
 
 ### 资源包的 assets/ 映射
 
-资源包的文件路径就是 VPath：`assets/<命名空间>/<类型>/<路径>`。资源包只能覆盖既有表现资产，不得声明或改变控件位置、尺寸、层级、命中区域、事件绑定与文本断行规则。地图表现属于资源包，地图逻辑属于数据包。
+资源包的文件路径就是 VPath：`assets/<命名空间>/<类型>/<路径>`。资源包提供表现资产，不声明玩法逻辑或事件绑定。地图表现属于资源包，地图逻辑属于数据包。
+
+界面皮肤有专门的受校验入口：`assets/<命名空间>/skin/` 下的变量、九宫格与 `controls.json` 可以调整已登记控件的外观、位置、尺寸与局部层级；它不是任意 CSS。交互控件的点击区域下限、焦点框与键盘顺序由外壳保留。字段、CSS 像素单位与拒绝规则见 [Platform 皮肤参考](/plugins/platform#皮肤)。
+
+### 界面默认实现与皮肤登记
+
+两种声明都由数据包的 `data/` 映射登记，不是 `pack.json` 的额外顶层字段：
+
+| 文件示例 | registry 与正文 |
+| :--- | :--- |
+| `data/ui/screen-defaults/example/home.json` | `ui:screen-defaults`；`value` 为 `{ "screen": "core:home", "impl": "example:home" }` |
+| `data/ui/skins/example/theme.json` | `ui:skins`；`value` 为 `{ "name": "示例皮肤", "tokens": "assets/example/skin/tokens.json", "slices": "assets/example/skin/slices.json", "controls": "assets/example/skin/controls.json" }` |
+
+界面声明指定的实现须由代码单元另行登记。用户选择优先于数据包声明；声明按装载顺序取最后一条，指定实现未登记时回落内置实现。皮肤的 `tokens`、`slices`、`controls` 至少提供一项，JSON 与贴图放在独立资源包；数据与资源不得混入同一单元。
+
+内置默认皮肤由局部名为 `default` 的 `ui:skins` 条目登记，首次启动尚无用户选择时套用。示例实现可对照内置数据包的 `data/ui/skins/framework/default.json` 与 `builtin/framework.skins/`，但不要把内置示例名称当作第三方包的必需字段。
 
 ## 公共字段
 

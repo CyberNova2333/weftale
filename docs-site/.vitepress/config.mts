@@ -9,7 +9,7 @@ export default defineConfig({
   base: '/',
   cleanUrls: true,
   lastUpdated: true,
-  srcExclude: ['README.md'],
+  srcExclude: ['README.md', 'AGENTS.md'],
 
   sitemap: {
     hostname: 'https://framework.madoka-realms.top',

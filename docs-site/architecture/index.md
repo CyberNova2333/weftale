@@ -102,7 +102,7 @@ RPM、guard、slot 白名单与写边裁剪是**装载流程与声明层面**的
 | `src/shared/` | 跨模块纯函数、契约类型、RPM 形状、IR、JCS、哈希与插槽基类 |
 | `src/host/web/` | 浏览器宿主：Blob URL、文件选择、IndexedDB 信任存储 |
 | `src/host/tauri/` | Tauri 宿主：IPC、原生文件、独立信任库与调试上报 |
-| `src/shell/` | 内置外壳：顶栏、播放区、设置、翻译看板 |
+| `src/shell/` | 导航驱动的内置外壳：主页、独立设置、播放区、皮肤引擎与翻译看板 |
 | `src/trust/` | 信任页界面、裁决弹窗与内置字体 |
 | `src/isolation/` | 隔离运行的启动页与 Worker 引导 |
 | `src-tauri/` | Rust 宿主：路由、外部包、写出器、信任存储与编译期常量 |

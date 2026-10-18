@@ -188,7 +188,7 @@ npm run test:tauri
 这不是一条独立的浏览器测试命令。它通过 `test/host/native.config.ts` 复用已启动的调试版宿主，由 Playwright 连接 WebView 的远程调试端口 9437，把契约测试页载入宿主执行。运行前需要：
 
 1. 构建并启动调试版宿主；
-2. 为宿主开放 WebView2（或其他 WebView）的远程调试端口 9437；
+2. Windows 的 `debug-channel` 构建已自动开放 WebView2 远程调试端口 9437；其他 WebView 仍须按平台准备调试连接，正式渠道不开放该端口；
 3. 保持应用处于可启动状态，再由测试脚本接管页面。
 
 脚本找不到宿主时会报「未找到待测试的 Tauri 外壳」。具体脚本与限制见 `test/host/` 与[故障排查](/guide/troubleshooting)。

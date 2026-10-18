@@ -54,7 +54,7 @@ ADV Framework 是一个面向视觉小说（ADV）类内容的通用框架：剧
 | **Phase 0** | 内核与契约 | Kernel、Platform | 已完成 |
 | **Phase 1** | 翻译层与剧本播放 | Translate、ScriptPlay、Asset、Save、Text、Author | 已完成 |
 | **Phase 2** | 演出与音频 | Stage、Audio、Asset、Text、ScriptPlay | 测试中 |
-| **Phase 3** | 玩法与内容 | Battle、Explore、Growth、Collection、Extra | 实现中 |
+| **Phase 3** | 玩法与内容、界面层 | Battle、Platform、Explore、Growth、Collection、Extra | 实现中 |
 | **Phase 4** | 进度进阶与平台适配 | Save、Platform | 未实现 |
 | **Phase 5** | 在线与运营 | Online | 未实现 |
 | **Phase 6** | 创作与后台 | Author | 未实现 |
@@ -72,6 +72,6 @@ ADV Framework 是一个面向视觉小说（ADV）类内容的通用框架：剧
 
 ## 文档基线
 
-本站内容与当前代码实现同步整理；设计文稿是项目内部的最高设计约定，只在开发者本机保留，不随本站发布。文档中的实现状态以仓库内的契约测试与构建产物为准，不以单项通过代替全部验收。
+本站内容已按 **2026-10-19** 的已提交实现核对，覆盖导航与皮肤、Android 返回键及 Battle 运行载荷与机制校验；详见[更新记录](/project/changelog)。未提交的工作区修改不计入已交付内容。设计文稿是项目内部的最高设计约定，只在开发者本机保留，不随本站发布。文档中的实现状态以仓库内的契约测试与构建产物为准，不以单项通过代替全部验收。
 
 发现文档与代码不一致时，以代码与测试为准，并通过[反馈渠道](/project/feedback)告知维护者。

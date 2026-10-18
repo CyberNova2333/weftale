@@ -89,8 +89,11 @@ input
 | ScriptPlay | `script:resolve-flow` | 决定流程如何推进 |
 | Stage | `stage:resolve-effect` | 解析演出效果 |
 | Stage | `stage:resolve-composition` | 解析画面合成方式 |
+| Battle | `battle:resolve-turn-order` | 返回可行动单位的排列 |
+| Battle | `battle:resolve-targeting` | 返回候选集合中的目标 |
+| Battle | `battle:resolve-formula` | 返回有序的结算事件 |
 
-这些插槽的 policy 与具体签名以各插件页和代码为准，见 [ScriptPlay](/plugins/scriptplay) 与 [Stage](/plugins/stage)。
+这些插槽的 policy 与具体签名以各插件页和代码为准，见 [ScriptPlay](/plugins/scriptplay)、[Stage](/plugins/stage) 与 [Battle](/plugins/battle)。Battle 已提供具体类型与显式输出校验；默认盘策略仍未调用这些插槽，不能仅凭插槽已登记就认为默认玩法已交付。
 
 ## 实现位
 
@@ -111,7 +114,7 @@ input
 | `single` | 可登记多个条目 | 同一时刻只有一个生效 | 按选择指针或默认条目 | 回落 `default`，或变为空缺 |
 | `multi` | 可登记多个条目 | 全部生效 | 实现名即分派键 | 该条目消失，其余条目不受影响 |
 
-`single` 的当前解析顺序：
+通用 `single` 实现位的当前解析顺序：
 
 | 优先级 | 来源 | 说明 |
 | :---: | :--- | :--- |
@@ -119,7 +122,11 @@ input
 | 2 | 宿主能力档匹配 | 条目的 `tiers` 与当前宿主档位相符时参与选择 |
 | 3 | 默认条目 | 契约声明的 `default` |
 
-场景或数据侧的选择声明为后续接入项；在它接入之前，以上三项已经能覆盖「用户选」与「按宿主能力回落」两类需求。`single` 的实现位必须声明默认条目（若它的卸载行为是 `fallback`），否则契约本身不合法。
+通用实现位尚未接入场景或数据侧的选择声明。界面实现位 `ui:screen@1` 使用专门的解析逻辑：同一界面名下按「用户选择 → `ui:screen-defaults` 数据包声明 → 内置条目 → 最早登记条目」取用，不经过宿主能力档匹配；所选实现缺失时继续向后回落。它本身是 `multi`，不能把这套界面选择逻辑理解为所有 `single` 位的行为。详见 [Platform](/plugins/platform)。
+
+用户显式选择只属框架与外壳控制面。插件和 Mod 可以登记实现，不能通过 `select`、界面的 `choose`／`restore`，或 `platform:host.select` 代用户选择；这些单元调用会被拒绝。界面选择可由外壳保存，所选实现卸载后保留选择记录，重新装载后恢复采用。
+
+`single` 的实现位必须声明默认条目（若它的卸载行为是 `fallback`），否则契约本身不合法。
 
 `multi` 没有「生效一个」的概念：所有条目同时可用，调用方按实现名取用。例如包读取按 `form` 分派，形态名就是实现名。
 
@@ -164,7 +171,7 @@ input
 
 | 做法 | 行为 | 档位 |
 | :--- | :--- | :--- |
-| 注册到实现位，切换选择指针 | 多个实现并存，没有任何既有节点行为被改变 | **Plugin** |
+| 注册到实现位，再由用户或控制面选择 | 多个实现并存；单元只负责登记，不能代用户选择 | **Plugin** |
 | 卸载当前 provider，换成自己的 | 既有节点的可观测行为被改变 | **Mod** |
 | 在机制插槽上挂 hook | 改写机制结果 | **Mod** |
 

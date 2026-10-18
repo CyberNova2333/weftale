@@ -111,11 +111,14 @@ load(ref)
 
 boot 经 `KernelConfig.onControl` 接收 `KernelControl`。该对象不注册为扩展服务，单元无法经 Cordis 取得。
 
+代用户选择实现也只属于控制面：实现位的 `select`、界面实现位的 `choose`／`restore` 只允许根上下文与框架本体调用。扩展单元经服务代理调用会被拒绝，不能通过清单声明取得这项权限；同 realm 代码的流程约束仍不等于安全沙箱。
+
 | 方法 | 参数与结果 |
 | :--- | :--- |
 | `load(ref)` | `ref` 为 `{ form, source }`，返回 `LoadOutcome[]` |
 | `unload(id)` | 撤销单元作用域；ID 不存在时直接完成 |
 | `registrySources(registry, entryId)` | 写过该条目的全部包（名称与版本，按叠加顺序）；只给控制面 |
+| `implSource(slot, name)` | 查询实现由哪个已装载单元登记，供设置界面显示来源；框架本体登记返回 `undefined`，只供控制面使用 |
 | `updateSigningList(input)` | 交给信任绑定核验；接受返回 `true`，序号不大于当前清单返回 `false`，格式／签名／存储异常拒绝 Promise |
 | `units()`、`pending()` | 与 `kernel:loader` 相同的查询 |
 | `report()` | `{ unitId, code, at }` 列表，`at` 为 UTC 毫秒 |

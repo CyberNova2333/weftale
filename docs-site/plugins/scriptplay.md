@@ -63,6 +63,7 @@ ScriptPlay 把剧本 IR 变成一次可存档、可回看、可自动推进的�
 | `script:on-command` | 指令 | 指令执行 |
 | `script:on-scene-enter` | 场景信息 | 进入节点 |
 | `script:on-choice` | 选项信息 | 做出选择 |
+| `script:on-flow-end` | `{ status: 'ended', at }`、`{ status: 'halted', code, op, at }` 或 `{ status: 'error', detail, at? }`，可选 `chapter` 表示当时的章节 ID | 由 `core:story` 发起的播放结束、遇到不支持指令或出错；主动停播不广播 |
 | `script:on-advance` | `{ at, line: { speaker?, text, voice? } }` | 台词推进 |
 
 通知只广播事实，返回值不改变 VM 的推进结果。某个监听器同步抛错或异步拒绝时只记录告警，其他监听器仍会收到通知，也不会改变本体流程。
@@ -82,6 +83,12 @@ ScriptPlay 把剧本 IR 变成一次可存档、可回看、可自动推进的�
 
 Stage 向 `script:presentation@1` 登记 `core:bg`／`core:cast`／`core:effect`／`core:transition`／`core:camera`；Audio 登记 `core:bgm`／`core:se`。实现名就是指令名，VM 按完整指令名分派。
 
+### 剧情界面
+
+ScriptPlay 向 Platform 的 `ui:screen@1` 登记内置 `core:story`。导航打开时只接受 `{ chapter: <章节 ID> }` 或 `{ resume: true }`；其余参数报错。界面挂载时按参数播放，撤销时停播。舞台与对话框仍在 `platform:host.surface()` 中绘制，不由导航容器重复渲染。
+
+外壳通过 `script:on-flow-end` 接收播放结果并展示后续操作；通知本身不替外壳决定跳转。主页、设置与返回键的关系见 [Platform](/plugins/platform)。
+
 ## 关键语义
 
 ### 播放与停止
@@ -94,6 +101,7 @@ snapshot()          → 当前节点、旗标视图、随机数状态等
 restore(快照)       → 先整体校验，再替换当前状态
 ```
 
+- `stop()` 同时取消章节衔接；即使在两章之间调用，也不会继续接下一章。
 - `stop()` 返回 `Promise<void>`；命令上下文提供只读 `signal`，`say(line, signal?)` 与 `choose(request, signal?)` 的第二参数供渲染器清理界面。
 - 旧渲染器不处理该参数也不会阻止 VM 停止，但它自己的界面只能由其实现负责清理。
 - 停止后的旧命令上下文不能再写旗标、选择分支或发送推进通知；这不是对扩展自行持有的外部引用或任意代码的沙箱保证。

@@ -7,6 +7,8 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 本页回答三个问题：现在处于什么状态、依据是什么、还有哪些环境没有验证。状态不是主观进度百分比，而是由**契约测试与出口条件**共同判定的结果。
 
+本次内容核对截至 2026-10-19 的已提交代码；下文测试结果引用该基线中的根 `README.md`、对应提交说明与上次本站状态页，**不表示本轮在相同代码基线上重新执行**。未提交的实现不计入交付，历史通过记录也不覆盖其后新增的代码。内容基线的维护方式见[关于本站](/project/about)。
+
 ## 「已完成」的定义
 
 一个阶段标记为「已完成」，必须同时满足：
@@ -24,44 +26,52 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 | :--- | :---: | :--- | :--- |
 | Phase 0 内核与契约 | 已完成 | 拒绝矩阵与装载闭环在两端通过；Rust 与宿主冒烟通过 | [Phase 0](/phases/phase-0) |
 | Phase 1 翻译层与剧本播放 | 已完成 | 剧本 IR、隔离翻译、VM、分支与存档的契约测试在两端通过 | [Phase 1](/phases/phase-1) |
-| Phase 2 演出与音频 | 测试中 | 功能链路与多数契约测试通过；两项功能性出口条件、多平台复跑与两端测试记录未闭合 | [Phase 2](/phases/phase-2) |
-| Phase 3 玩法与内容 | 实现中 | 仅有战斗生命周期外壳与界面层接口；玩法出口条件均未闭合 | [Phase 3](/phases/phase-3) |
+| Phase 2 演出与音频 | 测试中 | Windows WebView2 与 Android 已有共用契约复跑；两种立绘切换、资产整体替换与真实内容出口仍待逐项核验 | [Phase 2](/phases/phase-2) |
+| Phase 3 玩法与内容 | 实现中 | 导航、设置与皮肤已接入；Battle 运行载荷、状态机与插槽载荷校验已落地，具体玩法及阶段出口未完成 | [Phase 3](/phases/phase-3) |
 | Phase 4 进度进阶与平台适配 | 未实现 | 无本阶段实现 | [Phase 4–6](/phases/phase-4-6) |
 | Phase 5 在线与运营 | 未实现 | 无本阶段实现 | [Phase 4–6](/phases/phase-4-6) |
 | Phase 6 创作与后台 | 未实现 | 仅有 Phase 1 的 `editor:doc` 文档模型 | [Phase 4–6](/phases/phase-4-6) |
 
 ## 测试记录
 
-| 日期 | 环境 | 结果 |
-| :--- | :--- | :--- |
-| 2026-10-18 | Windows：Node 与系统 Edge，`npm test -- --run` | 126 个测试文件通过，2 个跳过；881 项通过，74 项跳过 |
-| 2026-10-18 | Windows：`npm run typecheck` | 通过 |
-| 2026-10-18 | Windows：Rust（`src-tauri`，`debug-channel`） | 43 项通过 |
-| 2026-10-18 | Windows：Rust（`acgcore`） | 16 项通过 |
-| 2026-10-18 | 文档站构建、内容卫生与内部链接检查 | 全部通过 |
-| 2026-10-17 | Windows：Node + 系统 Edge，全量契约 | 820 项通过，69 项跳过（浏览器专用用例在 Node 下跳过） |
-| 2026-10-17 | Windows：Rust（`src-tauri` 与 `acgcore`） | 35 项与 16 项通过 |
-| 2026-10-17 | Windows WebView2 调试版：宿主冒烟 | 25 项、10 项全部通过 |
-| 2026-10-17 | Linux（WSL）：`src-tauri` 的 `fsguard` 单独编译 | 3 项全部通过；其余 unix 用例尚未在 Linux 整套运行 |
-| 2026-10-17 | Linux（WSL Ubuntu 24.04）：Node、WebKit、Firefox | 414 项、391 项（跳过 6 项）、395 项通过；该轮为修复前基线，不作为当前结论 |
-| 2026-10-16 | Windows WebView2（Edge 156）：Phase 1 共用契约 | 300 项通过 |
-| 2026-10-16 | Android WebView 109：Phase 1 共用契约 | 144 项通过 |
+以下为既有记录的汇总；相同日期也可能对应不同代码基线。
 
-记录只写环境与结果，不写提交哈希或本机路径。跨日期的记录不能互相替代：较新的修复不会自动让旧环境的结论继续有效。
+| 日期 | 环境与范围 | 既有结果 | 来源 |
+| :--- | :--- | :--- | :--- |
+| 2026-10-19 | Battle 三个机制插槽的载荷与校验落地后，`npm test` | 966 项通过、76 项跳过；新增 8 项载荷校验用例，未记录原生 WebView 复跑 | 机制插槽载荷实现提交说明 |
+| 2026-10-19 | Battle 运行载荷与状态机落地后，`npm test` | 958 项通过、76 项跳过；新增 11 项覆盖种子、封装、回滚、终局、单次结算、隔离与可重放 | 根 README、运行载荷实现提交说明 |
+| 2026-10-19 | 内置默认皮肤：系统 Edge 与 Android 模拟器 | 首启套用、明确不换皮后刷新不回落、选回恢复；两端均显示默认皮肤与两个章节 | 根 README |
+| 2026-10-18 | 共享随机算法：Windows Node + 系统 Edge；类型检查 | 948 项通过、76 项跳过；类型检查通过 | 根 README |
+| 2026-10-18 | 导航、独立设置与皮肤：Windows Node + 系统 Edge | 936 项通过、76 项跳过；既有系统 Edge 冒烟覆盖导航、设置和 12 个内置界面的皮肤名 | 根 README |
+| 2026-10-18 | Windows Rust 宿主／acgcore | 宿主后续回归 46 项通过；acgcore 既有记录 16 项通过 | 根 README（两项非同一轮执行） |
+| 2026-10-18 | Windows WebView2 156：共用契约；调试版宿主与写出冒烟 | 契约 393 项通过、2 项按条件跳过；既有冒烟分别为 25 项、10 项通过 | 根 README、远程调试实现提交说明 |
+| 2026-10-18 | Android：Kotlin 在途配额与销毁处理 | `:app:compileArm64DebugKotlin` 编译通过 | 根 README |
+| 2026-10-18 | Android 模拟器：API 33 x86_64、WebView 109；来源桥按请求体原文限长之后 | 宿主／写出冒烟 25 项／10 项通过；共用契约 387 项通过、2 项按条件跳过 | 根 README |
+| 2026-10-18 | Android 13、WebView 128、Intel 平台：x86_64 原生 | 宿主／写出冒烟 25 项／10 项通过；共用契约 393 项通过、2 项按条件跳过 | 根 README |
+| 2026-10-18 | 同一 Android 环境：强制 armeabi-v7a 32 位转译 | 启动就绪；宿主／写出冒烟 25 项／10 项通过；这不是 ARM 设备原生运行证据 | 根 README |
+| 2026-10-18 | Android 32 位编译：`armv7-linux-androideabi`、`i686-linux-android` | 两个目标离线 `cargo check` 通过；i686 无设备实测 | 根 README |
+| 2026-10-18 | Android 模拟器：API 33 x86_64、WebView 109，物理返回键 | 11 项通过：主页吸收、设置退栈、剧情菜单、隐藏对话框先恢复、模态先关闭；全程未退出 | 根 README |
+| 2026-10-18 | Linux（WSL）：仅 `fsguard` 的 unix 文件路径 | 单独编译并通过 5 项；未覆盖整套 Tauri 宿主 | 根 README |
+| 2026-10-18 | 上次文档基线：Windows Node + 系统 Edge／文档站检查 | 881 项通过、74 项跳过；当时的类型、文档构建、内容与链接检查通过 | 上次本站状态页 |
+| 2026-10-17 | Linux（WSL）：Node、WebKit、Firefox | 414 项、391 项（跳过 6 项）、395 项通过；修复前基线，不作为当前验证结论 | 根 README |
+| 2026-10-16 | Phase 1：Windows WebView2／Android WebView 109 | 共用契约分别 300 项／144 项通过 | 根 README |
+
+上述 Edge、WebView 与原生记录来自框架回归。浏览器页面实测与兼容性测试使用 Playwright，项目已有回归脚本继续保留；工具连接、测试执行与具体结果分别记录。
 
 ## 测试层级
 
 | 层级 | 位置 | 覆盖内容 | 是否算两端证据 |
 | :--- | :--- | :--- | :---: |
 | 单元测试 | `test/unit/` | 纯函数、解析、边界条件 | 否 |
-| 契约测试（Node） | `test/contract/` 的 node 项目 | 无浏览器依赖的契约路径 | 一半 |
-| 契约测试（Web） | `test/contract/` 的 web 项目 | 浏览器环境下的同一契约 | 一半 |
+| 契约测试（Node） | `test/contract/` 的 node 项目 | 无浏览器依赖的契约路径 | 否；是回归补充 |
+| 契约测试（Web） | `test/contract/` 的 web 项目 | 浏览器环境下的同一契约 | 是（网页侧） |
 | 界面测试 | `test/ui/` | 外壳与渲染交互，只在浏览器运行 | 否 |
 | Rust 测试 | `src-tauri/`、`acgcore/` | 宿主路由、文件守卫、解码与子集化 | 否 |
-| 宿主冒烟 | `test/host/` | 真实 Tauri 宿主的装载、播放、写出与信任流程 | 是（宿主侧） |
+| 宿主共用契约 | `npm run test:tauri` 与 `test/host/` | 在真实 WebView 运行共用契约包 | 是（宿主侧） |
+| 宿主冒烟 | `test/host/` | 真实 Tauri 宿主的装载、播放、写出与信任流程 | 仅证明覆盖到的宿主流程 |
 | 产物扫描 | 构建流程 | 发布产物中的 dev 挂载符号、调试通道残留 | 否 |
 
-「两端契约测试」指上表中的契约测试 node 与 web 两个项目，加上真实宿主冒烟所验证的同一批契约路径。Rust 测试和产物扫描是必要补充，但不能单独把阶段推成「已完成」。
+「两端契约测试」指网页与真实 Tauri 宿主中的共用契约。Node 项目、Rust 测试、宿主冒烟与产物扫描分别补充不同证据，不能互相代替，也不能单独把阶段推成「已完成」。
 
 ## 各阶段证据
 
@@ -70,7 +80,7 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 | Phase 0 | `kernel.test.ts`、`guard.test.ts`、`manifest.test.ts`、`signing-list.test.ts`、`host-switch.test.ts`、`dropped-input.test.ts`、`listing-limit.test.ts`、`boot-deadline.test.ts`、`web-origins.test.ts`、`registry-incremental.test.ts` | 装载、拒绝、签名、宿主切换、启动期限、网页源与输入边界 |
 | Phase 1 | `ir.test.ts`、`isolated-codec.test.ts`、`translate.test.ts`、`asset.test.ts`、`scriptplay.test.ts`、`chapters.test.ts`、`i18n.test.ts`、`notify.test.ts`、`save.test.ts`、`author.test.ts` | IR、隔离翻译、播放、章节、语言、通知与存档 |
 | Phase 2 | `asset-media.test.ts`、`isolated-media.test.ts`、`stage.test.ts`、`stage-director.test.ts`、`audio.test.ts`、`text.test.ts`、`text-fonts.test.ts`、`graphemes.test.ts`、`autoplay.test.ts`、`presentation.test.ts` | 表现层、音频、媒体取消、文本分段与字体、演出改写 |
-| Phase 3 | `battle.test.ts`、`platform.test.ts` | 战斗外壳与界面层接口登记 |
+| Phase 3 | `battle.test.ts`、`battle-runtime.test.ts`、`battle-mechanisms.test.ts`、`random.test.ts`、`platform.test.ts`、`story-screen.test.ts`、`screen-host.test.ts`、`skin-pipeline.test.ts`、`skin-engine.test.ts`、`skin-coverage.test.ts`、`skin-hit-area.test.ts` | 战斗载荷与边界、显式随机状态、导航与界面实现、皮肤应用及覆盖 |
 | Phase 4–6 | — | 尚无本阶段测试 |
 
 测试文件存在不代表覆盖完整；具体覆盖范围以测试断言与出口条件核验记录为准。
@@ -79,10 +89,11 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 | 环境 | Phase 0 | Phase 1 | Phase 2 | Phase 3 | 说明 |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| Windows：Node + 系统 Edge | 通过 | 通过 | 契约通过 | 部分 | 当前主验证环境 |
-| Windows WebView2 | 通过 | 通过（Phase 1 基线） | 未复跑 | 未运行 | Phase 2 之后未重新执行共用契约 |
-| Android WebView | 未单独记录 | 通过（Phase 1 基线） | 未复跑 | 未运行 | 需在 Phase 2 后重新执行 |
-| Linux：Node／WebKit／Firefox | 通过 | 通过 | 未完整记录 | 未运行 | 契约可在非 Edge 引擎运行 |
+| Windows：Node + 系统 Edge | 通过 | 通过 | 契约通过 | 部分 | 既有回归覆盖新增 Battle 载荷；不是本轮文档站页面实测结果 |
+| Windows WebView2 | 通过 | 通过 | 共用契约已复跑 | 部分 | 历史 393 项通过、2 项跳过；新增 Battle 载荷与校验未复跑 |
+| Android x86_64 WebView | 通过 | 通过 | 共用契约已复跑 | 部分 | WebView 109／128 分别 387／393 项通过；返回键与默认皮肤有独立记录 |
+| Android armeabi-v7a 转译 | 冒烟 | 冒烟 | 未逐项记录 | 未逐项记录 | 仅启动及两个冒烟结果，不是 ARM 真机或完整契约证据 |
+| Linux：Node／WebKit／Firefox | 历史通过 | 历史通过 | 未完整记录 | 未运行 | 修复前基线，不能覆盖当前实现 |
 | Linux：Tauri 原生 | 未覆盖 | 未覆盖 | 未覆盖 | 未覆盖 | 需要 webkit2gtk 开发库与 WebDriver |
 | macOS／iOS | 未覆盖 | 未覆盖 | 未覆盖 | 未覆盖 | 暂无设备 |
 
@@ -90,7 +101,9 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 以下缺口直接影响「已完成」的判定，必须在对应阶段闭合：
 
-- **Phase 2 之后的 Android 与 Windows WebView2 共用契约复跑**：Phase 1 基线的通过记录不能证明 Phase 2 新增的表现层与音频契约在 WebView 中成立。
+- **真实内容出口**：Android 与 Windows WebView2 已有 Phase 2 实现后的共用契约结果，但真实内容的演出出口仍未逐项核验。
+- **新增 Battle 的原生复跑**：现有原生共用契约记录早于 Battle 运行载荷与机制插槽校验，不能覆盖这些新增边界。
+- **Android 架构范围**：i686 仅编译通过；armeabi-v7a 的已有运行记录使用转译，不能据此宣称所有 ARM 设备已验证。
 - **Linux 版 Tauri 原生程序**：目前只单独编译并测试了 `fsguard` 的 unix 路径；整套 Tauri 宿主尚未在 Linux 上运行。
 - **macOS 与 iOS**：暂无设备，未做任何原生验证。
 - **真实输入设备**：触摸、手柄与多指手势属于 Phase 4，尚无验证记录。
@@ -100,20 +113,21 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 阶段状态只在以下条件满足时更新：
 
-1. 先跑 `npm test`，确认 node 与 web 两个契约项目都通过；
-2. 再按需跑 `npm run typecheck`、Rust 测试与宿主冒烟；
-3. 把日期、环境与结果补进测试记录；
-4. 对照阶段页的出口条件逐项勾选；
-5. 只有两端证据与出口条件都齐备，才把状态改为「已完成」。
+1. 写文档前先读取上次内容基线，固定本次代码提交，只整理两者之间尚未登记的变更；未提交实现单独处理；
+2. 保留既有 `npm test`、类型检查、Rust、原生共用契约及冒烟脚本，按改动范围运行并分项记录；
+3. 浏览器页面实测与兼容性验证使用 Playwright，分别确认连接与具体测试结果；
+4. 把测试日期、代码范围、环境、结果与来源补进记录，避免把历史结果写成本轮重跑；
+5. 对照阶段出口逐项核验；只有两端证据与出口条件都齐备，才把状态改为「已完成」。
 
-Phase 2 当前保持「测试中」，直到「image 与 l2d 可切换且皆为插件」「全部演出资产可被资源包整体替换」、Phase 2 后的多平台复跑与两端契约测试记录闭合。Phase 3 保持「实现中」，直到战斗结算、玩法模块位与第三方小插件范例通过出口条件。
+Phase 2 保持「测试中」，直到「image 与 l2d 可切换且皆为插件」「全部演出资产可被资源包整体替换」与真实内容的原生出口闭合。Phase 3 保持「实现中」，直到具体战斗规则与奖励、玩法模块位、第三方小插件范例及相应两端契约通过出口条件。
 
 ## 已知环境问题
 
 - Linux 版 Chromium 在 WSL 镜像网络下大量并发加载模块时不稳定；同一引擎在 Windows Edge 上全部通过，因此记为环境问题，而不是契约失败。
 - 没有系统 Edge 的环境可改用 Playwright 自带浏览器；WSL 镜像网络下需要调整测试主机地址，并在跑测试前移除代理变量。
 - 宿主冒烟需要以调试版启动宿主并连接调试通道；发布版不注册、不监听调试接口。
-- Android 请求桥的本轮限额与销毁处理尚未在 Android 设备上做构建和运行验证；当前 Windows Rust 与前端测试不能替代该平台证据。
+- Windows 的 WebView2 远程调试参数已由 `debug-channel` 宿主显式设置，保留既有宿主回归脚本的连接方式；发布构建不开放该调试通道。
+- Android 请求桥按 `args` 原文字节数限制 JSON 请求体；对应 Kotlin 编译与 x86_64 模拟器冒烟已有记录。编译通过、模拟器运行与实体设备验证仍须分别记录。
 
 ## 相关页面
 

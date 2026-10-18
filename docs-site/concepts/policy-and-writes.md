@@ -70,7 +70,7 @@ Mod 只能通过三条入口产生写边：
 | `hook: <slot>@before\|@after\|@replace` | 改写机制插槽的结果 | 仅限改写型插槽；policy 为 `public` 或 `trusted`；`replace` 同槽唯一 |
 | isolate 域内 `provide` | 替换正在被使用的 provider | 服务名须在 `writes.isolateProvides` 内；域外 `provide` 一律报错 |
 
-**注册实现位不属于白名单三件套。** 它是 Plugin 的落点：新增一个条目、切换选择指针，不改变任何既有节点的行为，因此不需要写边。只有当扩展卸载当前 provider、换成自己的实现时，才越过了这条线，升为 Mod。
+**注册实现位不属于白名单三件套。** 它是 Plugin 的落点：新增一个条目，与既有实现并存，因此不需要写边。选择由用户通过框架或外壳控制面完成；插件与 Mod 均无权调用 `select` 等入口代用户切换。只有当扩展卸载当前 provider、换成自己的实现时，才越过了这条线，升为 Mod。
 
 以下行为一律禁止：
 

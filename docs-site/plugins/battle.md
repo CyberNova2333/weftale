@@ -1,11 +1,13 @@
 ---
 title: Battle 战斗
-description: Battle 大插件 battle@1 的最小生命周期外壳、只读快照、通用规则管线与空缺的实现位。
+description: Battle 的运行载荷、显式随机状态、终局与结算、规则管线，以及三个机制插槽的输入输出校验。
 ---
 
 # Battle（战斗）
 
-Battle 当前提供的是最小生命周期外壳与通用规则管线，不是完整的战斗系统。页面描述的范围以 `src/core/battle/contract.ts` 与现有实现为准；具体数值、结算规则与机制输入输出尚未登记。
+Battle 已提供运行载荷、生命周期、状态快照、通用规则管线，以及三个机制插槽的类型和输出校验。默认盘策略仍没有具体规则，因此默认实现下合法行动不会推进玩法状态或随机状态，也不会进入终局。
+
+本页按代码基线 `90127c2` 核对。契约声明以 `src/core/battle/contract.ts` 为准，运行载荷见 `runtime.ts`，机制类型与校验见 `mechanisms.ts`。
 
 ## 顶部信息表
 
@@ -14,100 +16,182 @@ Battle 当前提供的是最小生命周期外壳与通用规则管线，不是�
 | 契约版本 | `battle@1` |
 | 当前状态 | 实现中 |
 | 源码目录 | `src/core/battle` |
-| 页面定位 | 说明已可调用的生命周期、状态快照、默认盘策略与尚未实现的玩法部分 |
-
-## 职责
-
-负责：
-
-- 提供战斗的四步生命周期：开始、提交行动、结算、停止；
-- 返回当前战斗状态的冻结快照；
-- 提供盘策略实现位与默认的通用规则管线；
-- 声明战斗公式、行动顺序与目标选择三个机制插槽；
-- 广播回合、行动与结算通知。
-
-不负责：
-
-- 具体战斗规则、数值、属性克制、状态效果与连携；
-- 敌方 AI 与伤害管线；两者当前没有默认条目；
-- 确定性随机状态、战斗存档归属与 UI；
-- 舞台、音频或外壳的演出；Battle 不直接依赖这些大插件。
+| 页面定位 | 说明框架已支持的运行边界、规则与机制交接，以及尚未交付的具体玩法 |
 
 ## 对外接口
-
-名称与 policy 以 `src/core/battle/contract.ts` 为准。
 
 | 名称 | 类别 | policy | 说明 |
 | --- | --- | --- | --- |
 | `battle:host` | 服务 | `trusted` | `start`、`dispatch`、`settle`、`stop` |
-| `battle:state` | 服务 | `trusted` | `snapshot()` 返回冻结副本 |
-| `battle:resolve-formula` | 机制插槽 | `trusted` | 只声明；精确输入输出尚未登记 |
-| `battle:resolve-turn-order` | 机制插槽 | `trusted` | 只声明；精确输入输出尚未登记 |
-| `battle:resolve-targeting` | 机制插槽 | `trusted` | 只声明；精确输入输出尚未登记 |
-| `battle:on-turn` | 通知 | — | 载荷为战斗快照 |
-| `battle:on-action` | 通知 | — | 载荷为本次行动 |
-| `battle:on-settle` | 通知 | — | 载荷为结算结果 |
+| `battle:state` | 服务 | `trusted` | `snapshot()` 返回当前状态的独立副本 |
+| `battle:resolve-formula` | 机制插槽 | `trusted` | 输入当前状态、行动、行动者与目标，输出事件列表 |
+| `battle:resolve-turn-order` | 机制插槽 | `trusted` | 输入当前状态与可行动单位，输出单位顺序 |
+| `battle:resolve-targeting` | 机制插槽 | `trusted` | 输入当前状态、行动、行动者与候选目标，输出目标子集 |
+| `battle:on-turn` | 通知 | — | 载荷为成功提交后的 `BattleSnapshot` |
+| `battle:on-action` | 通知 | — | 载荷为本次提交的 `BattleAction` 封装 |
+| `battle:on-settle` | 通知 | — | 载荷为首次结算的 `BattleResult` |
 | `battle:disc-policy@1` | 实现位（single） | `public` | 默认 `builtin`，卸载后回落 |
 | `battle:ai@1` | 实现位（single） | `public` | 当前空缺，无默认条目 |
 | `battle:damage-pipeline@1` | 实现位（single） | `public` | 当前空缺，无默认条目 |
 
-`BattleSpec`、`BattleAction`、`BattleResult` 与 `BattleSnapshot` 当前都是可结构化克隆的不透明对象；字段须待接口登记后确定，本页不推测具体形状。
+## 运行载荷
 
-## 关键语义
+```ts
+type BattleData = Readonly<Record<string, unknown>>
+type BattleResult = BattleData
 
-### 生命周期
+interface BattleSpec {
+  readonly seed: number
+  readonly data: BattleData
+}
 
-```text
-start(spec)
-  └─ dispatch(action) ──> dispatch(action) ──> ...
-       └─ settle() ──> stop()
+type BattleAction =
+  | { readonly kind: 'immediate'; readonly action: BattleData }
+  | { readonly kind: 'turn'; readonly actions: readonly BattleData[] }
+
+interface BattleFrame {
+  readonly data: BattleData
+  readonly random: { readonly algorithm: 'mulberry32'; readonly state: number }
+  readonly result?: BattleResult
+}
+
+type BattleSnapshot =
+  | { readonly status: 'idle' }
+  | { readonly status: 'active' | 'ended' | 'settled'; readonly frame: BattleFrame }
 ```
 
-- `start(spec)`：若已开始则报错，要求先 `stop()`；没有可用的盘策略实现时报错；成功后保存规格的冻结副本。
-- `dispatch(action)`：未开始或已结算时报错；行动必须是可结构化克隆的对象。
-- `settle()`：未开始时报错；标记为已结算，广播 `battle:on-settle` 并返回结果。
-- `stop()`：清空当前运行状态；之后可再次 `start`。
+外层封装已固定；`data`、单条行动与结果中的具体玩法字段仍由规则定义。框架不会根据字段名猜测生命值、技能、胜负或奖励。
 
-### 状态与冻结
+| 字段 | 约束 |
+| :--- | :--- |
+| `seed`、`random.state` | `0`～`4294967295` 的整数；缺失、越界或小数均拒绝，不静默截断 |
+| `random.algorithm` | 只接受 `mulberry32` |
+| `data`、`action`、每个 `actions` 元素、`result` | 可结构化克隆的非 `null`、非数组对象；允许 `{}` |
+| `kind: 'turn'` 的 `actions` | 非空有序数组；一次提交整组行动 |
+| `frame.result` | 由规则返回；`start` 或 `dispatch` 的顶层字段不能直接设置终局 |
 
-- `battle:state.snapshot()` 在战斗未开始时返回空的冻结对象。
-- 运行中返回当前状态的深冻结、结构化克隆副本；调用方不能通过返回值修改内部状态。
-- 规格、行动与状态都必须能结构化克隆；非对象或不可克隆的值会被拒绝。
+即时操作使用 `immediate`。需要联合判定的一组选择使用 `turn`，整组合法后才提交。行动封装不预设盘数或规则数值。
 
-### 规则管线
+开始战斗时必须显式给出种子；随机状态从该种子起步并进入快照。使用随机数的规则从当前状态计算，再把新状态随 `BattleFrame` 交回。框架不从时间或 `Math.random` 隐式取种子，也不为每次行动自动推进随机状态。
 
-- 默认盘策略 `builtin` 创建含 `validate`、`resolve`、`settle` 三个阶段的通用规则管线。
-- 管线当前不注册任何具体规则；`dispatch` 运行管线后更新状态。
-- `battle:disc-policy@1` 是 single 实现位；替换实现必须提供 `create()`，返回兼容的规则管线。
-- 具体玩法规则应以实现位默认条目的形式提供，不硬编码进生命周期。
+## 生命周期与通知
 
-### 通知顺序
+```text
+idle ── start(spec) ──> active
+                         │ dispatch(action)：规则可继续 active
+                         └─ 规则返回 result ──> ended
+                                                  │ settle()
+                                                  v
+                                               settled
 
-一次 `dispatch` 成功后依次广播：
+stop()：清除本场状态，回到 idle
+```
 
-1. `battle:on-action`，载荷为本次行动的冻结副本；
-2. `battle:on-turn`，载荷为更新后的状态快照。
+| 调用 | 行为 |
+| :--- | :--- |
+| `start(spec): Promise<void>` | 校验种子与数据，创建本场规则管线；已开始或没有可用盘策略时拒绝 |
+| `dispatch(action): Promise<void>` | 仅 `active` 可调用；将整个行动封装交给管线，校验返回的完整状态后提交 |
+| `settle(): Promise<BattleResult>` | 仅已进入终局后可结算；首次转为 `settled`，重复调用返回独立的同值结果副本 |
+| `stop(): Promise<void>` | 清除运行状态与本场管线；之后可重新开始 |
+| `snapshot(): BattleSnapshot` | 未开始或停止后返回 `{ status: 'idle' }`；其余状态带 `frame` |
 
-`settle` 成功后广播 `battle:on-settle`。通知监听者拿到的都是副本，不能借此改写内部状态。
+规则返回 `result` 后状态变为 `ended`，立即拒绝新行动。`settle()` 固化规则已经给出的结果，不负责判断胜负、发奖励或写存档。
 
-### 机制插槽
+成功 `dispatch` 后依次广播 `battle:on-action`、`battle:on-turn`。前者保留本次提交的行动封装，后者反映提交后的状态。首次 `settle()` 广播一次 `battle:on-settle`；重复结算不重复通知。
 
-- `battle:resolve-formula`、`battle:resolve-turn-order`、`battle:resolve-targeting` 已提供机制句柄。
-- 三者的精确输入输出尚待接口登记；当前不宣称已执行具体战斗机制。
-- 在接口登记前，不应依据名称推测字段；实现与调用一律以 `contract.ts` 及后续登记为准。
+读取快照、接收开始数据和行动、接收规则返回数据时都会进行结构化克隆，并冻结普通对象层。快照是独立副本；其中的二进制视图不能依靠 `Object.freeze` 变为不可写，应按只读数据使用。
 
-## 当前实现范围
+## 规则管线与提交边界
 
-- 实现中：`battle:host` 四步生命周期、错误分支、`battle:state` 冻结快照、默认盘策略的三阶段管线、三个通知的发出、实现位空缺状态与非法生命周期调用的契约用例。
-- 未实现：具体战斗规则与数值、属性克制、状态效果、连携、大招、结算公式；这些未注册进默认盘策略。
-- 未实现：确定性随机状态、战斗状态的存档归属、与 Save 的进度衔接。
-- 未实现：`battle:ai@1` 与 `battle:damage-pipeline@1` 的默认条目；两个实现位均为 vacant。
-- 未实现：三个机制插槽的实际执行；目前只有声明与句柄，输入输出未登记。
+盘策略提供以下接口：
+
+```ts
+interface DiscPolicy {
+  create(): RulePipeline<BattleFrame, BattleAction, BattleData>
+}
+```
+
+默认 `builtin` 创建 `validate`、`resolve`、`settle` 三个阶段。规则按阶段顺序、整数优先级从小到大、登记先后执行；同名规则拒绝登记，撤销后不再执行。规则可以返回新的 `state`、后续规则使用的 `action`，以及追加到管线的 `events`。
+
+阶段名 `settle` 表示管线中的规则阶段，可以产出终局结果；服务方法 `battle:host.settle()` 在终局之后固化并返回结果。二者发生在不同时间。
+
+一次 `dispatch` 只在管线完成、返回的 `BattleFrame` 整份校验通过后替换内部状态。规则抛错或返回非法随机状态等数据时，不提交新状态，也不发行动与回合通知。规则应返回新状态，不能依靠修改输入对象推进状态；这套提交机制不负责撤回同一 JavaScript 运行环境中扩展代码自行产生的外部副作用。
+
+当前默认管线没有规则条目。只有调用方提供实际规则，玩法状态、随机状态与终局判定才会推进。
+
+## 三个机制插槽
+
+机制插槽由盘策略的规则项在需要决策时调用。根插件提供具名句柄，但 `start`、`dispatch` 和 `settle` 不会自动调用三个机制，也没有替它们安装默认玩法实现。
+
+### 输入与输出
+
+| 插槽 | 输入 | 输出 |
+| :--- | :--- | :--- |
+| `battle:resolve-turn-order` | `{ frame, units }` | `{ order, random? }` |
+| `battle:resolve-targeting` | `{ frame, action, actor, candidates }` | `{ targets, random? }` |
+| `battle:resolve-formula` | `{ frame, action, actor, targets }` | `{ events, random? }` |
+
+共同字段中，`frame` 为只读的 `BattleFrame`，`action` 为 `BattleAction`，`actor` 为字符串标识；单位、候选目标、目标和顺序均使用字符串数组。调用方负责准备有效输入，其中 `units` 应为非空、无重复的可行动单位集合。
+
+三个输出都可交回 `random: { algorithm: 'mulberry32', state: number }`。如果机制消耗随机数，应从输入中的当前状态计算并返回新状态，再由规则项写入后续状态；省略表示这次不消耗随机数。输出校验只验证算法与数值范围，不替调用方推进或消费随机数。
+
+### 输出校验
+
+`mechanisms.ts` 提供三个显式校验函数，调用方应在接收机制结果后调用。它们不会因插槽名或泛型声明而自动执行，也不会直接改写 `BattleFrame`。
+
+| 校验函数 | 拒绝条件与保留语义 |
+| :--- | :--- |
+| `readTurnOrder(input, output)` | `order` 必须是输入单位的完整排列；缺项、重复、外来标识和非空输入对应的空顺序均拒绝 |
+| `readTargets(input, output)` | `targets` 必须是候选集合的无重复子集；候选外目标拒绝，不静默过滤；允许空目标 |
+| `readEvents(input, output)` | 逐项校验事件字段与目标归属，保留事件先后顺序 |
+
+空目标表示这次行动没有合法目标。规则项决定将其记为落空还是拒绝本次提交；单目标、多目标上限等限制同样属于规则。
+
+公式事件的字段如下：
+
+```ts
+interface BattleEvent {
+  readonly type: string
+  readonly target?: string
+  readonly amount?: number
+  readonly tags?: readonly string[]
+}
+```
+
+- `type` 必须是非空字符串，没有内置枚举。
+- 提供 `target` 时，必须属于本次输入的 `targets`。
+- 提供 `amount` 时，必须是有限数；不在通用校验层预设正负或数值上限。
+- 提供 `tags` 时，各项必须为非空字符串且互不重复。
+- `events` 可以为空；多条事件保持原有顺序，由规则项消费后形成新状态。
+
+校验失败会抛错。规则项将错误传回 `dispatch` 时，本次提交被拒绝；框架不会替规则过滤错误事件后继续。当前输入类型与输出校验已具备，完整的默认规则调用、状态更新与审计记录仍未接入。
+
+## 兼容变化与验证范围
+
+旧版接受任意对象的 `start`、`dispatch` 和快照消费代码需要改用本页封装；盘策略需要返回新的管线类型。三个机制插槽也已从不透明数据改为具体输入输出类型。当前契约标识仍为 `battle@1`，不能仅凭版本字符串判断旧调用是否兼容。
+
+已提交用例分别覆盖：
+
+- `test/unit/battle-runtime.test.ts`：种子与行动校验、规则错误和越界返回拒绝、终局限制、重复结算、快照隔离，以及合成规则下的同序列重放。
+- `test/unit/battle-mechanisms.test.ts`：顺序排列、目标子集、事件字段与随机状态的输出校验。
+- `test/contract/battle.test.ts`：根插件登记、空快照、生命周期拒绝，以及默认空管线接受合法行动但不改变状态。
+
+这些用例验证框架边界；合成规则不表示默认玩法已交付。机制校验用例也不能代替完整战斗、两端出口或浏览器页面实测。
+
+## 当前未实现范围
+
+- 具体盘系统、战斗数值、属性克制、状态效果、连携与默认胜负规则。
+- 默认规则对三个机制插槽的调用、事件消费与审计记录。
+- `battle:ai@1` 与 `battle:damage-pipeline@1` 的默认条目；两个实现位仍为空缺。
+- 战斗状态的 Save 归属、读档恢复接口、奖励与进度写入。
+- 战斗界面与完整的 Phase 3 玩法出口。
+
+Battle 不直接依赖 Stage、Audio、Save 或 Shell；演出与界面联动需经各自公开接口实现。
 
 ## 相关链接
 
-- [插槽与实现位](/concepts/slots)：single、vacant 与 fallback 对战斗实现位的影响。
-- [policy 与写边](/concepts/policy-and-writes)：`public` 实现位与 `trusted` 机制插槽的写边约束。
-- [装载管线与 guard](/architecture/loader-guard)：替换盘策略或登记实现位时的准入流程。
-- [Phase 3 玩法与内容](/phases/phase-3)：Battle 及后续玩法插件的阶段边界。
+- [插槽与实现位](/concepts/slots)：机制 hook、single 实现位、vacant 与 fallback。
+- [policy 与写边](/concepts/policy-and-writes)：`public` 实现位与 `trusted` 机制插槽的约束。
+- [装载管线与 guard](/architecture/loader-guard)：盘策略登记与机制改写的准入流程。
+- [Phase 3 玩法与内容](/phases/phase-3)：战斗及后续玩法的阶段边界。
 - [规划中的大插件](/plugins/planned)：Explore、Growth、Collection、Extra 的登记状态。

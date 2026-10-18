@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "reviewedThrough": "90127c273a17d5baaec5c8f5b40f278013fe733e",
+  "previousDocumentationCommit": "81ee7a9b627af6d39a55ca90154557a60d350a27",
+  "reviewedAt": "2026-10-19T00:47:27.801148+08:00",
+  "scope": "committed",
+  "reviewedCommitCount": 38,
+  "validation": {
+    "docsBuild": "passed",
+    "htmlPages": 56,
+    "internalLinks": 5067,
+    "internalLinksAndAnchors": "passed",
+    "privateMaterialExclusion": "passed",
+    "playwright": {
+      "browser": "Microsoft Edge",
+      "checksPassed": 11,
+      "checksFailed": 0,
+      "pageErrors": 0,
+      "consoleErrors": 0,
+      "failedResources": 0,
+      "viewportWidths": [
+        1440,
+        390
+      ]
+    }
+  }
+}
