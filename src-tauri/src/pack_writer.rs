@@ -39,9 +39,14 @@ pub struct PendingPack {
 
 /// 取出空闲超时的暂存产物（不含进行中的）；调用方在锁外清理它们的目录。
 fn take_idle(writes: &mut HashMap<String, PendingPack>) -> Vec<PendingPack> {
+    take_idle_at(writes, Instant::now())
+}
+
+/// 以 now 为当前时刻取出空闲超时的暂存产物（测试用将来的时刻驱动）。
+fn take_idle_at(writes: &mut HashMap<String, PendingPack>, now: Instant) -> Vec<PendingPack> {
     let stale: Vec<String> = writes
         .iter()
-        .filter(|(_, p)| !p.busy && p.touched.elapsed() >= limits::STAGING_IDLE)
+        .filter(|(_, p)| !p.busy && now.saturating_duration_since(p.touched) >= limits::STAGING_IDLE)
         .map(|(h, _)| h.clone())
         .collect();
     stale.iter().filter_map(|h| writes.remove(h)).collect()
@@ -840,9 +845,18 @@ mod tests {
         let handles: Vec<String> = (0..limits::STAGING_PACKS).map(|_| fixture.start()).collect();
         assert!(create(&fixture.state, &InvokeBody::Json(Value::Null)).unwrap_err().contains("过多"));
         // 其中一个空闲超过 1 小时：下次建产物时回收，暂存目录一并删除
+        // 以将来的时刻驱动回收，不从现在往回减（Instant 不能早于开机时刻）：其余 15 个在那之前刚用过
         let old = &handles[0];
-        fixture.state.pack_writes.lock().unwrap().get_mut(old).unwrap().touched =
-            Instant::now().checked_sub(limits::STAGING_IDLE + std::time::Duration::from_secs(1)).unwrap();
+        let later = Instant::now() + limits::STAGING_IDLE + std::time::Duration::from_secs(1);
+        let stale = {
+            let mut writes = fixture.state.pack_writes.lock().unwrap();
+            for h in handles.iter().skip(1) {
+                writes.get_mut(h).unwrap().touched = later;
+            }
+            take_idle_at(&mut writes, later)
+        };
+        assert_eq!(stale.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), [old.as_str()]);
+        discard(stale);
         let fresh = fixture.start();
         assert!(!fixture.state.pack_writes.lock().unwrap().contains_key(old));
         assert!(fs::symlink_metadata(fixture.root.join("packs-staging").join(old)).is_err());

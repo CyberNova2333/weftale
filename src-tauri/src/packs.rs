@@ -54,7 +54,13 @@ pub struct Handles {
 
 impl Handles {
     fn sweep(&mut self) {
-        let stale: Vec<String> = self.used.iter().filter(|(_, at)| at.elapsed() >= limits::HANDLE_IDLE).map(|(h, _)| h.clone()).collect();
+        self.sweep_at(Instant::now())
+    }
+
+    /// 以 now 为当前时刻回收：测试用将来的时刻驱动，不从现在往回减（Instant 不能早于开机时刻）。
+    fn sweep_at(&mut self, now: Instant) {
+        let stale: Vec<String> =
+            self.used.iter().filter(|(_, at)| now.saturating_duration_since(**at) >= limits::HANDLE_IDLE).map(|(h, _)| h.clone()).collect();
         for h in stale {
             self.used.remove(&h);
             if let Some(entry) = self.by_handle.remove(&h) {
@@ -623,8 +629,8 @@ mod tests {
         let listed = list(&s, &InvokeBody::Json(Value::Null)).unwrap();
         let old = listed[1]["handle"].as_str().unwrap().to_string();
         assert!(files(&s, &InvokeBody::Json(json!({ "handle": old }))).is_ok());
-        s.pack_handles.lock().unwrap().used.insert(old.clone(), Instant::now().checked_sub(limits::HANDLE_IDLE).unwrap());
-        // 下次登记时回收：旧句柄失效，同一路径拿到新句柄
+        // 24 小时之后回收：旧句柄失效，同一路径再登记拿到新句柄
+        s.pack_handles.lock().unwrap().sweep_at(Instant::now() + limits::HANDLE_IDLE);
         let again = list(&s, &InvokeBody::Json(Value::Null)).unwrap();
         assert!(files(&s, &InvokeBody::Json(json!({ "handle": old }))).is_err());
         assert_ne!(again[1]["handle"].as_str().unwrap(), old);
