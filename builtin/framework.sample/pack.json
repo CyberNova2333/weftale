@@ -7,11 +7,14 @@
   "kind": "datapack",
   "ir": "^1",
   "persistence": "closed",
-  "flagNamespaces": ["sample"],
+  "flagNamespaces": [
+    "sample"
+  ],
   "files": {
     "data/script/chapters/sample/arrival.json": "sha256:fe7e286781a16b663e07be0b549d04b08039537b288ebb16eeeee241dc80f00a",
     "data/script/chapters/sample/letter.json": "sha256:f31a678ebab58921b0657673b6d26252348fcb863c47bc287ecf4e42f1baeac6",
     "data/script/graphs/sample/arrival.json": "sha256:46d9feacf2aec943c5dcb566b59be84d548954de0ee30d33956e86e354448dad",
-    "data/script/graphs/sample/letter.json": "sha256:8829a3d6d8fac9cf2330e009a061754069928c70b594c06404bc9464a83a30b4"
+    "data/script/graphs/sample/letter.json": "sha256:8829a3d6d8fac9cf2330e009a061754069928c70b594c06404bc9464a83a30b4",
+    "data/ui/skins/framework/default.json": "sha256:a1e877db8bae0996435c29a24261d0fbb8d57b3cfdb1b601a42cccef1bd67011"
   }
 }

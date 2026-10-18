@@ -1,0 +1,147 @@
+{
+  "home.chapter": {
+    "image": "assets/framework/skin/textures/panel-frame.png",
+    "slice": [16, 16, 16, 16],
+    "repeat": "stretch"
+  },
+  "home.chapter.badge": {
+    "image": "assets/framework/skin/textures/capsule.png",
+    "slice": [12, 14, 12, 14],
+    "repeat": "stretch"
+  },
+  "home.button.enter": {
+    "image": "assets/framework/skin/textures/button-primary.png",
+    "slice": [10, 10, 10, 10],
+    "repeat": "stretch"
+  },
+  "home.button.enter:pressed": {
+    "image": "assets/framework/skin/textures/button-pressed.png",
+    "slice": [10, 10, 10, 10],
+    "repeat": "stretch"
+  },
+  "home.button.save": {
+    "image": "assets/framework/skin/textures/button-normal.png",
+    "slice": [10, 10, 10, 10],
+    "repeat": "stretch"
+  },
+  "home.button.save:pressed": {
+    "image": "assets/framework/skin/textures/button-pressed.png",
+    "slice": [10, 10, 10, 10],
+    "repeat": "stretch"
+  },
+  "home.button.settings": {
+    "image": "assets/framework/skin/textures/button-normal.png",
+    "slice": [10, 10, 10, 10],
+    "repeat": "stretch"
+  },
+  "home.button.settings:pressed": {
+    "image": "assets/framework/skin/textures/button-pressed.png",
+    "slice": [10, 10, 10, 10],
+    "repeat": "stretch"
+  },
+  "settings.group": {
+    "image": "assets/framework/skin/textures/panel-frame.png",
+    "slice": [16, 16, 16, 16],
+    "repeat": "stretch"
+  },
+  "settings.button": {
+    "image": "assets/framework/skin/textures/button-normal.png",
+    "slice": [10, 10, 10, 10],
+    "repeat": "stretch"
+  },
+  "settings.button:pressed": {
+    "image": "assets/framework/skin/textures/button-pressed.png",
+    "slice": [10, 10, 10, 10],
+    "repeat": "stretch"
+  },
+  "navigator.back": {
+    "image": "assets/framework/skin/textures/capsule.png",
+    "slice": [12, 14, 12, 14],
+    "repeat": "stretch"
+  },
+  "dialog.panel": {
+    "image": "assets/framework/skin/textures/dialog-panel.png",
+    "slice": [20, 20, 20, 20],
+    "repeat": "stretch"
+  },
+  "dialog.unread.notice": {
+    "image": "assets/framework/skin/textures/capsule.png",
+    "slice": [12, 14, 12, 14],
+    "repeat": "stretch"
+  },
+  "dialog.tool": {
+    "image": "assets/framework/skin/textures/button-normal.png",
+    "slice": [10, 10, 10, 10],
+    "repeat": "stretch"
+  },
+  "dialog.tool:pressed": {
+    "image": "assets/framework/skin/textures/button-pressed.png",
+    "slice": [10, 10, 10, 10],
+    "repeat": "stretch"
+  },
+  "history.frame": {
+    "image": "assets/framework/skin/textures/panel-frame.png",
+    "slice": [16, 16, 16, 16],
+    "repeat": "stretch"
+  },
+  "history.entry": {
+    "image": "assets/framework/skin/textures/history-card.png",
+    "slice": [12, 12, 12, 12],
+    "repeat": "stretch"
+  },
+  "history.entry.narration": {
+    "image": "assets/framework/skin/textures/history-card.png",
+    "slice": [12, 12, 12, 12],
+    "repeat": "stretch"
+  },
+  "save.frame": {
+    "image": "assets/framework/skin/textures/panel-frame.png",
+    "slice": [16, 16, 16, 16],
+    "repeat": "stretch"
+  },
+  "save.card": {
+    "image": "assets/framework/skin/textures/save-slot.png",
+    "slice": [14, 14, 14, 14],
+    "repeat": "stretch"
+  },
+  "save.card.empty": {
+    "image": "assets/framework/skin/textures/save-slot.png",
+    "slice": [14, 14, 14, 14],
+    "repeat": "stretch"
+  },
+  "save.button.write": {
+    "image": "assets/framework/skin/textures/button-primary.png",
+    "slice": [10, 10, 10, 10],
+    "repeat": "stretch"
+  },
+  "save.button.write:pressed": {
+    "image": "assets/framework/skin/textures/button-pressed.png",
+    "slice": [10, 10, 10, 10],
+    "repeat": "stretch"
+  },
+  "save.button.load": {
+    "image": "assets/framework/skin/textures/button-normal.png",
+    "slice": [10, 10, 10, 10],
+    "repeat": "stretch"
+  },
+  "save.button.load:pressed": {
+    "image": "assets/framework/skin/textures/button-pressed.png",
+    "slice": [10, 10, 10, 10],
+    "repeat": "stretch"
+  },
+  "modal.frame": {
+    "image": "assets/framework/skin/textures/panel-frame.png",
+    "slice": [16, 16, 16, 16],
+    "repeat": "stretch"
+  },
+  "modal.button.cancel": {
+    "image": "assets/framework/skin/textures/button-normal.png",
+    "slice": [10, 10, 10, 10],
+    "repeat": "stretch"
+  },
+  "modal.button.confirm": {
+    "image": "assets/framework/skin/textures/button-primary.png",
+    "slice": [10, 10, 10, 10],
+    "repeat": "stretch"
+  }
+}

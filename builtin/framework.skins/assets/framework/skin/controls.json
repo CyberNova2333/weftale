@@ -1,0 +1,32 @@
+{
+  "dialog.panel": {
+    "padding": [24, 28, 24, 28],
+    "radius": 16
+  },
+  "dialog.speaker": {
+    "fontSize": 16,
+    "fontWeight": 700
+  },
+  "dialog.tool": {
+    "radius": 8,
+    "width": 44,
+    "height": 44
+  },
+  "home.button.enter": {
+    "radius": 10,
+    "fontWeight": 700
+  },
+  "settings.nav": {
+    "radius": 10
+  },
+  "settings.button": {
+    "radius": 8
+  },
+  "history.entry": {
+    "radius": 12,
+    "padding": [14, 18, 14, 18]
+  },
+  "save.card": {
+    "radius": 12
+  }
+}

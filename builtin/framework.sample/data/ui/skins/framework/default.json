@@ -1,0 +1,8 @@
+{
+  "value": {
+    "name": "核心内置默认皮肤",
+    "tokens": "assets/framework/skin/tokens.json",
+    "slices": "assets/framework/skin/slices.json",
+    "controls": "assets/framework/skin/controls.json"
+  }
+}

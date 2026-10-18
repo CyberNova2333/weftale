@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "id": "framework.skins",
+  "version": "1.0.0",
+  "name": "框架内置皮肤与贴图",
+  "publisher": "Framework",
+  "kind": "resourcepack",
+  "ir": "^1",
+  "files": {
+    "assets/framework/skin/controls.json": "sha256:79f78ea3d545ab20785008eb0d4ad7f6d0c178fac9af03feeeb744974aacff87",
+    "assets/framework/skin/slices.json": "sha256:bdc336343afdac71b48566e84a737ac725d2d752625cce8f87a862f8eb1811c5",
+    "assets/framework/skin/textures/button-normal.png": "sha256:4fb622158536516435bc29ad71448322eb01bf84fbbb942f4175f16f83cfed1c",
+    "assets/framework/skin/textures/button-pressed.png": "sha256:89ba006b5166c70aa6ec6fad75baf03765329ff26d228e628eadef9f1da04e8f",
+    "assets/framework/skin/textures/button-primary.png": "sha256:b395084a190cc8045723540dbfde333f4664c992160df3ea3ab2c7ea8cbaaa06",
+    "assets/framework/skin/textures/capsule.png": "sha256:c225b1899ce99a0dadeec58da28eb3bff6e28b50fa53a30aad2be0596b62609a",
+    "assets/framework/skin/textures/dialog-panel.png": "sha256:a296e8dd57397dba02feb9bfe55b91f5798f956436d5e61abe76945777985855",
+    "assets/framework/skin/textures/history-card.png": "sha256:842558ad7a63101e55eff6084d4bbeef5bbe7e9a290fa4ae5ff6126aa680c47e",
+    "assets/framework/skin/textures/panel-frame.png": "sha256:75c808df84efcdc220bb517eedf6a5396483f8f38f934357e896d13bfad5d561",
+    "assets/framework/skin/textures/save-slot.png": "sha256:0eee38a2b2ddfdf10e678cedee0330cdee5f754793b8ab0569d800b1c4492a7d",
+    "assets/framework/skin/tokens.json": "sha256:ed640d103189651b50f3a0b359b5f8752ea291d408967bcb900c74e5ab2c2460"
+  }
+}

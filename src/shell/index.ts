@@ -365,8 +365,13 @@ export function mountShell(host: HTMLElement): Shell {
     const registry = skinRegistry()
     return registry ? registry.ids().map((id) => ({ id, entry: registry.get(id)! })).filter((e) => e.entry) : []
   }
+  /** 内置包登记的默认皮肤：ui:skins 条目里局部名为 default 的那一个（Q92）。 */
+  const defaultSkin = () => skinEntries().find((e) => e.id.endsWith(':default'))?.entry.name
+  /** 外壳记下的选择：null 未选过、'' 显式不换皮、其余为皮肤名。 */
+  const skinRecord = () => stored(SKIN_KEY)
   const applySkin = () => {
-    const name = stored(SKIN_KEY) ?? undefined
+    const record = skinRecord()
+    const name = record === null ? defaultSkin() : record === '' ? undefined : record
     const available = name !== undefined && skinEntries().some((e) => e.entry.name === name)
     void skins?.apply(available ? name : undefined).then(() => screensChanged())
   }
@@ -378,10 +383,14 @@ export function mountShell(host: HTMLElement): Shell {
         name: entry.name,
         source: (attached?.control.registrySources('ui:skins', id) ?? []).map((s) => `${s.name} ${s.version}`).join('、'),
       })),
-      chosen: () => stored(SKIN_KEY) ?? undefined,
+      // 未选过时按内置默认皮肤显示为已选中（Q92）；显式选「不换皮」记空串，此后不再回落默认皮肤
+      chosen: () => {
+        const record = skinRecord()
+        return record === '' ? undefined : record ?? defaultSkin()
+      },
       active: () => skins?.current(),
       choose(name) {
-        if (name === undefined) unstore(SKIN_KEY)
+        if (name === undefined) store(SKIN_KEY, '')
         else store(SKIN_KEY, name)
         applySkin()
       },
