@@ -7,7 +7,7 @@
   "kind": "resourcepack",
   "ir": "^1",
   "files": {
-    "assets/framework/skin/controls.json": "sha256:79f78ea3d545ab20785008eb0d4ad7f6d0c178fac9af03feeeb744974aacff87",
+    "assets/framework/skin/controls.json": "sha256:cd2091f3337d76410a5311bd95d82ad1bf38c3fa11df302b058e366e4d6ca478",
     "assets/framework/skin/slices.json": "sha256:bdc336343afdac71b48566e84a737ac725d2d752625cce8f87a862f8eb1811c5",
     "assets/framework/skin/textures/button-normal.png": "sha256:4fb622158536516435bc29ad71448322eb01bf84fbbb942f4175f16f83cfed1c",
     "assets/framework/skin/textures/button-pressed.png": "sha256:89ba006b5166c70aa6ec6fad75baf03765329ff26d228e628eadef9f1da04e8f",

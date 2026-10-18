@@ -1,13 +1,14 @@
 // 皮肤引擎（设计文稿附录 D Q73、Q74、Q85、Q87、Q88）：把用户选的 ui:skins 条目套到内置界面上。
 // - tokens.json：白名单内的设计变量，写成根元素上的 CSS 变量；
 // - slices.json：逐控件九宫格，图片经 Asset 以 texture 取用、转 blob: 地址作 border-image；按 Q87 取最具体的一项；
+//   贴图叠在控件原有的底色上（半透明贴图因而随深浅主题变化，内置默认皮肤即按此设计）；要去掉底色由 controls.json 的 background 显式写；
 // - controls.json：逐控件的位置、大小、材质、外观、层级，按 Q87 逐级叠加；交互控件补 Q88 的透明可点区域、不透明度不低于 0.6；
 //   位置按锚点＋偏移算出、夹回所在容器（列表项不接受位置，Q87）。
 // 规则一律经 CSSOM 的 setProperty 写进本引擎自己的样式表：值只来自已校验的数值、颜色与本引擎生成的 blob: 地址，
 // 选择器只由合法皮肤名拼成，不拼接任何皮肤文件原文。不合格的项逐项拒绝并记降级，其余照常生效；切换或撤下即全部撤回。
 // 焦点框、交互与键盘顺序不随皮肤改变（焦点框样式不在可写属性之内）。信任页等安全关键界面不读皮肤（SUI1–SUI3）。
 import { parseControls, parseSlices, parseThemedTokens, resolveControl, skinFallbacks, type SkinControl, type SkinEntry, type SkinSlice, type ThemedTokens } from '../shared/skin'
-import { controlDeclarations, HIT_AREA, placeControl, placementFor } from '../shared/skin-style'
+import { controlDeclarations, HIT_AREA, HIT_HOST, placeControl, placementFor } from '../shared/skin-style'
 import { SKIN_NAMES, type SkinNameEntry } from '../shared/skin-names'
 
 /** 状态 → 选择器后缀（内置界面按这里标出状态，Q74 的六种）。 */
@@ -179,8 +180,8 @@ export function createSkinEngine(deps: SkinEngineDeps): SkinEngine {
     for (const [name, meta] of SKIN_NAMES) {
       const interactive = isInteractive(meta)
       if (interactive) {
-        // Q88：交互控件的透明补足区；零优先级的定位，不覆盖已有定位
-        rule(sheet, `:where([data-skin="${name}"])`, { position: 'relative' })
+        // Q88：交互控件的透明补足区；宿主样式零优先级，不覆盖已有定位
+        rule(sheet, `:where([data-skin="${name}"])`, HIT_HOST)
         rule(sheet, `[data-skin="${name}"]::after`, HIT_AREA)
       }
       for (const state of [undefined, ...meta.states]) {
@@ -192,7 +193,7 @@ export function createSkinEngine(deps: SkinEngineDeps): SkinEngine {
           Object.assign(declarations, {
             'border-style': 'solid', 'border-width': `${t}px ${r}px ${b}px ${l}px`,
             'border-image-source': `url("${url(slice.image)}")`, 'border-image-slice': `${t} ${r} ${b} ${l} fill`,
-            'border-image-repeat': slice.repeat, 'background-color': 'transparent',
+            'border-image-repeat': slice.repeat,
           })
         }
         const control = resolveControl(controlValues, full)

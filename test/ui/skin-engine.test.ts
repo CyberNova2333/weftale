@@ -56,12 +56,18 @@ function setup(entries: SkinEntry[] = [{ name: '测试皮肤', tokens: 'assets/d
 describe('皮肤引擎', () => {
   it('设计变量、九宫格、控件属性按 Q87 叠加套上；不合格的项逐项记降级、其余照常', async () => {
     const t = setup()
+    const builtin = document.createElement('style')
+    builtin.textContent = '[data-skin="home.frame"] { background-color: rgb(1, 2, 3); }'
+    document.head.append(builtin)
+    nodes.push(builtin)
     await t.engine.apply('测试皮肤')
     expect(t.engine.current()).toBe('测试皮肤')
     expect(getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()).toBe('#123456')
     const save = getComputedStyle(t.q('home.button.save'))
     expect([save.backgroundColor, save.color]).toEqual(['rgb(0, 255, 0)', 'rgb(255, 255, 255)'])
     expect(getComputedStyle(t.q('home.frame')).borderImageSource).toMatch(/^url\("blob:/)
+    // 九宫格叠在内置底色上，不把底色清成透明（半透明贴图随深浅主题变化）
+    expect(getComputedStyle(t.q('home.frame')).backgroundColor).toBe('rgb(1, 2, 3)')
     const selectors = [...document.querySelector<HTMLStyleElement>('style[data-mr-skin]')!.sheet!.cssRules].map((r) => (r as CSSStyleRule).selectorText)
     expect(selectors).toContain('[data-skin="home.button.save"]:hover')
     expect(t.notes.some((n) => n.includes('not-a-token'))).toBe(true)

@@ -67,17 +67,17 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 皮肤文件的校验见 [skin.ts](../../shared/skin.ts)，均为纯函数：
 
 - `tokens.json` 是设计变量的扁平表，只收白名单内的变量名（外壳与内置界面已有的颜色变量，不含字体族），值只收 `#rgb`、`#rrggbb`、`#rrggbbaa`、`rgb()`、`rgba()`。含 `url(`、`var(`、`;`、`}` 等写法的值一律拒绝。可写平表（两种主题都用），也可写 `{ light: {…}, dark: {…} }` 分主题给出（`parseThemedTokens`，附录 D Q90）：只写了一种主题的，另一种保持内置配色。
-- `slices.json` 是「皮肤名 → `{ image, slice, repeat? }`」：`image` 须在 `assets/<ns>/skin/` 下，`slice` 为上、右、下、左 4 个 0–1024 的整数，`repeat` 只取 `stretch`（默认）或 `round`。
+- `slices.json` 是「皮肤名 → `{ image, slice, repeat? }`」：`image` 须在 `assets/<ns>/skin/` 下，`slice` 为上、右、下、左 4 个 0–1024 的整数，`repeat` 只取 `stretch`（默认）或 `round`。贴图叠在控件原有的底色上，半透明贴图因而随深浅主题变化；要去掉底色由 `controls.json` 的 `background` 显式写。
 - 皮肤名按控件逐个拆分，写作 `<界面>.<控件>[:<状态>]`，状态取 `hover`、`pressed`、`disabled`、`active`、`checked`、`playing`。同类的固定控件各有实例名，实例段放在最后一段（附录 D Q87）。
 - 查找时由具体到一般：带状态的各级先于不带状态的，同为带或不带状态时实例名先于同类名。例如 `settings.range.track.bgm:disabled` → `settings.range.track:disabled` → `settings.range:disabled` → `settings.range.track.bgm` → `settings.range.track` → `settings.range`。`slices.json` 取其中最具体的一项。
 - `controls.json` 由 `resolveControl` 按同一顺序逐级叠加：越具体的覆盖它写到的属性，没写的沿用上一级，横屏与竖屏的位置各算一项（Q87）。
 - 三份文件逐项校验，不合格的项列入 `rejected`，合格的部分照常可用。
-- 套用时的换算见 [skin-style.ts](../../shared/skin-style.ts)：交互控件不透明度不低于 0.6；外观照皮肤写的尺寸，可点区域由伪元素上的透明补足区 `HIT_AREA` 补到 44×44 CSS px，不改排版尺寸（附录 D Q88）；位置按锚点加偏移算出后夹回所在容器。
+- 套用时的换算见 [skin-style.ts](../../shared/skin-style.ts)：交互控件不透明度不低于 0.6；外观照皮肤写的尺寸，可点区域由伪元素上的透明补足区 `HIT_AREA` 补到 44×44 CSS px，不改排版尺寸（附录 D Q88）；控件自成层叠上下文（`HIT_HOST`），补足区垫在控件自身内容之下，不挡控件里的按钮（如章节卡片里的「进入本章」）；位置按锚点加偏移算出后夹回所在容器。
 
-外壳已通过 Cordis 接入导航栈与 `ui:skins`：内置 `core:home`、`core:settings` 与 ScriptPlay 提供的 `core:story` 在界面容器内切换，返回操作在栈底被吸收。独立设置接入声音、文字与画面设置，包含界面实现与皮肤选择；下载线路与账号仍置灰等待 Phase 5。界面实现选择与皮肤选择由外壳持久化。皮肤引擎应用设计变量、九宫格和控件样式，随主题、选择与单元卸载更新；信任页不参与皮肤管线。
+外壳已通过 Cordis 接入导航栈与 `ui:skins`：内置 `core:home`、`core:settings` 与 ScriptPlay 提供的 `core:story` 在界面容器内切换，返回操作在栈底被吸收。独立设置接入声音、文字与画面设置，包含界面实现与皮肤选择；下载线路与账号仍置灰等待 Phase 5。界面实现选择与皮肤选择由外壳持久化。皮肤引擎应用设计变量、九宫格和控件样式，随主题、选择与单元卸载更新；信任页不参与皮肤管线。内置资源包 `framework.skins` 提供默认皮肤（数据包 `framework.sample` 登记的 `framework:default`），首次启动即套用；用户显式选「内置样式（不换皮）」后不再回落（附录 D Q92）；画面组的「恢复本组默认」清掉皮肤选择、回到首次启动时的状态（Q95）。Esc 与 Android 物理返回键按 Q84 路由；准入裁决或信任管理页显示期间，落到外壳的那次 Esc 转给信任页，效果同在信任页里按 Esc（裁决页即拒绝、管理页即关闭），外壳本身不响应（Q95）。
 
 ## 验证
 
 [Platform 契约用例](../../../test/contract/platform.test.ts)验证信息快照、选择、撤销与回落通知；[宿主切换联动用例](../../../test/contract/host-switch.test.ts)在真实 Kernel 与 Platform 上装载签名夹具，验证能力准入、模块执行、等待裁决期间切换或卸载、旧单元保留能力，以及后续装载回落。[界面层用例](../../../test/unit/ui-screens.test.ts)验证注册＋选择、卸载回落与导航栈；[皮肤用例](../../../test/unit/skin.test.ts)验证变量白名单、注入写法拒绝、九宫格逐项校验与皮肤名回退。
 
-[界面容器用例](../../../test/ui/screen-host.test.ts)验证渲染与撤销生命周期；[皮肤引擎用例](../../../test/ui/skin-engine.test.ts)、[触控区域用例](../../../test/ui/skin-hit-area.test.ts)与[皮肤名覆盖用例](../../../test/ui/skin-coverage.test.ts)验证外壳接线、样式应用、可点区域与内置控件登记。具体运行环境和结果见[工程测试记录](../../../README.md#测试记录)，不以浏览器通过代替原生宿主实测。
+[界面容器用例](../../../test/ui/screen-host.test.ts)验证渲染与撤销生命周期；[皮肤引擎用例](../../../test/ui/skin-engine.test.ts)、[触控区域用例](../../../test/ui/skin-hit-area.test.ts)与[皮肤名覆盖用例](../../../test/ui/skin-coverage.test.ts)验证外壳接线、样式应用、可点区域与内置控件登记。[内置默认皮肤用例](../../../test/unit/builtin-skin.test.ts)核对默认皮肤的三份文件逐项合格、用到的皮肤名都已登记、贴图都在包里；[独立设置界面用例](../../../test/ui/settings-screen.test.ts)核对画面组恢复默认清掉皮肤选择而不是记成「不换皮」。具体运行环境和结果见[工程测试记录](../../../README.md#测试记录)，不以浏览器通过代替原生宿主实测。

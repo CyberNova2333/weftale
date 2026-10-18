@@ -1,16 +1,18 @@
 {
   "dialog.panel": {
     "padding": [24, 28, 24, 28],
-    "radius": 16
+    "radius": 16,
+    "color": "#f1f5f9"
   },
   "dialog.speaker": {
     "fontSize": 16,
-    "fontWeight": 700
+    "fontWeight": 700,
+    "color": "#60a5fa"
   },
   "dialog.tool": {
     "radius": 8,
-    "width": 44,
-    "height": 44
+    "height": 44,
+    "color": "#e2e8f0"
   },
   "home.button.enter": {
     "radius": 10,

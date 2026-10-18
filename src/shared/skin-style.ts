@@ -38,13 +38,20 @@ const ANCHOR_POSITION: Readonly<Record<SkinAnchor, string>> = {
 
 /**
  * 交互控件的透明补足区（Q88）：挂在控件的一个伪元素上，以控件中心为准取 max(控件尺寸, 44px)，
- * 控件本身已够大时与控件重合。控件须是定位容器——皮肤引擎以零优先级（`:where()`）给它补 `position: relative`，
- * 内置样式或皮肤位置已把它定位的照旧。补足区不画任何东西，点在上面即点在控件上；相邻小控件的补足区重叠时上层优先。
+ * 控件本身已够大时与控件重合。控件须是定位容器并自成层叠上下文（HIT_HOST）。补足区不画任何东西，点在上面即点在控件上；
+ * 它垫在控件自身内容之下（`z-index: -1`），不挡控件里的按钮等子元素（如章节卡片里的「进入本章」）；
+ * 向外补出的部分仍随控件处在定位层，盖得住旁边未定位的内容。相邻小控件的补足区重叠时上层优先。
  */
 export const HIT_AREA: Readonly<Record<string, string>> = Object.freeze({
-  content: '""', position: 'absolute', left: '50%', top: '50%',
+  content: '""', position: 'absolute', left: '50%', top: '50%', 'z-index': '-1',
   width: `max(100%, ${MIN_HIT_PX}px)`, height: `max(100%, ${MIN_HIT_PX}px)`, transform: 'translate(-50%, -50%)',
 })
+
+/**
+ * 补足区的宿主：皮肤引擎以零优先级（`:where()`）套用——`position: relative` 让伪元素以控件为准定位，
+ * 内置样式或皮肤位置已把它定位的照旧；`isolation: isolate` 让控件自成层叠上下文，补足区的负层级只落在控件内部。
+ */
+export const HIT_HOST: Readonly<Record<string, string>> = Object.freeze({ position: 'relative', isolation: 'isolate' })
 
 /**
  * 一个控件除位置之外的样式声明（CSS 属性名 → 值）。不写的属性不出现，保持内置样式；
