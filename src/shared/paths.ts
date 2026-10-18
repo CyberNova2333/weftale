@@ -1,9 +1,20 @@
 // 包内相对路径规则（设计文稿 TBD 7：拒绝路径穿越与绝对路径）。
 
-/** POSIX 相对路径：无 `..`／`.`、无空段、无反斜杠、无 NUL、不以 / 开头。 */
+import { PACK_PATH_SEGMENTS } from './pack-source'
+
+/** POSIX 相对路径：无 `..`／`.`、无空段、无反斜杠、无 NUL、不以 / 开头，且深度受限。 */
 export function isSafeRelativePath(path: string): boolean {
   if (!path || path.startsWith('/') || path.includes('\\') || path.includes('\0')) return false
+  let segmentCount = 1
+  for (const char of path) {
+    if (char === '/' && ++segmentCount > PACK_PATH_SEGMENTS) return false
+  }
   return path.split('/').every((seg) => seg !== '' && seg !== '.' && seg !== '..')
+}
+
+/** 虚拟路径（VPath，§19）：`assets/<ns>/<type>/<路径>`，且是安全的包内相对路径。Asset 与 Text 共用这一份。 */
+export function isVpath(vpath: unknown): vpath is string {
+  return typeof vpath === 'string' && vpath.startsWith('assets/') && vpath.split('/').length >= 4 && isSafeRelativePath(vpath)
 }
 
 const RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i

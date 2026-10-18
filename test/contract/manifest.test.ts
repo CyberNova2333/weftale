@@ -60,4 +60,9 @@ describe('清单解析', () => {
     for (const p of ['a/b', 'code/x.js']) expect(isSafeRelativePath(p)).toBe(true)
     for (const p of ['', '/a', 'a/../b', 'a//b', 'a\\b', './a']) expect(isSafeRelativePath(p)).toBe(false)
   })
+  it('包内路径至多 256 段（TBD 7 修订，附录 D Q80）', () => {
+    const deep = (n: number) => Array.from({ length: n }, (_, i) => `d${i}`).join('/')
+    expect(isSafeRelativePath(deep(256))).toBe(true)
+    expect(isSafeRelativePath(deep(257))).toBe(false)
+  })
 })

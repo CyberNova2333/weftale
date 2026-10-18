@@ -5,20 +5,21 @@
 // 取用失败只告警，台词照常用原有字体显示。
 
 import type { IrText, ScriptGraph, TextRun } from '../../shared/ir'
+import { isVpath } from '../../shared/paths'
 
 export interface FontEntry {
   readonly asset: string
   readonly languages?: readonly string[]
 }
 
-const VPATH = /^assets\/[a-z0-9][a-z0-9_.-]{0,63}\/[a-z0-9][a-z0-9_.-]{0,63}\/\S{1,512}$/
 
 /** registry text:fonts 的条目校验。 */
 export function validateFontEntry(value: unknown): string | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return '字体条目须为对象'
   const v = value as Record<string, unknown>
   for (const k of Object.keys(v)) if (k !== 'asset' && k !== 'languages') return `字体条目含未知字段：${k}`
-  if (typeof v.asset !== 'string' || !VPATH.test(v.asset)) return '字体条目的 asset 须为虚拟路径'
+  // 与 Asset 同一份 VPath 判定：旧正则末段为 \S，放过了 .. 段
+  if (!isVpath(v.asset)) return '字体条目的 asset 须为虚拟路径'
   if (v.languages !== undefined && (!Array.isArray(v.languages) || v.languages.some((l) => typeof l !== 'string' || !/^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/.test(l)))) {
     return '字体条目的 languages 须为语言标签数组'
   }

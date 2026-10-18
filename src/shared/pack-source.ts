@@ -8,12 +8,19 @@ import type { RandomAccess } from './zip'
  * 翻译作业报「输入目录的文件数超出上限」——不得悄悄截断后继续。
  */
 export const LISTING_LIMIT = 100_000
+/** 单元包的单文件与总量上限（TBD 15），与 Tauri limits.rs 的 FILE_BYTES／PACK_BYTES 相同；产物写出按此累计。 */
+export const PACK_FILE_BYTES = 256 * 1024 * 1024
+export const PACK_BYTES = 1024 * 1024 * 1024
+/** 包内路径至多 256 段（TBD 7 修订，附录 D Q80），与 Tauri limits.rs 的 PATH_SEGMENTS 相同。 */
+export const PACK_PATH_SEGMENTS = 256
+/** 目录形态列举时目录另行计数的上限（附录 D Q79）。 */
+export const DIRECTORY_LIMIT = 100_000
 
 /**
  * Tauri 宿主列举目录形态的包时，目录另行计数，同样到第 100,001 个即停并以这句报错（附录 D Q79；
  * 与 src-tauri/src/limits.rs 的 DIRECTORY_LIMIT 逐字相同）。宿主来源据此改抛 {@link ListingLimitError}。
  */
-export const DIRECTORY_LIMIT_MESSAGE = '目录数超出上限（100,000）'
+export const DIRECTORY_LIMIT_MESSAGE = `目录数超出上限（${DIRECTORY_LIMIT.toLocaleString('en-US')}）`
 
 /** 来源在列举阶段就判定超限（附录 D Q79）：单元包按 GUARD_BUDGET_EXCEEDED 拒绝，翻译作业明确报超限。 */
 export class ListingLimitError extends Error {

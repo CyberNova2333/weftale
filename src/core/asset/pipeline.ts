@@ -4,7 +4,7 @@
 // ① 段末尾对每个 pack 候选经 platform:host.resolveAssetUrl 重定向，目标按本次快照核对（契约 ①②③）。
 // ④ 段走解码器还是旁路的变体生成器，由 asset:resolve-decoding 一并决定（Q57）。
 
-import { isSafeRelativePath } from '../../shared/paths'
+import { isVpath } from '../../shared/paths'
 import { deepFreeze } from '../../shared/freeze'
 import type { CallerCtx } from '../../shared/slots'
 
@@ -170,9 +170,7 @@ export class AssetError extends Error {
 }
 
 /** VPath：assets/<命名空间>/<类型>/<路径>（§19.2），且为安全相对路径。 */
-export function isVpath(vpath: unknown): vpath is string {
-  return typeof vpath === 'string' && vpath.startsWith('assets/') && vpath.split('/').length >= 4 && isSafeRelativePath(vpath)
-}
+export { isVpath }
 
 /** 字符串变体对应的文件（Q57）：在最后一段的扩展名前插入 @v（a.png → a@2x.png）；结果不是合法 VPath 时为 undefined。 */
 export function variantPath(vpath: string, variant: string): string | undefined {
@@ -433,7 +431,9 @@ export class AssetPipeline {
   async fingerprint(vpath: string): Promise<string> {
     if (!isVpath(vpath)) throw new AssetError('invalid-vpath', `不是合法的虚拟路径：${String(vpath)}`)
     const { source, fetcher } = this.#pick(vpath, 'bytes', undefined)
-    return this.deps.hash(await fetcher.fetch(source))
+    const bytes = await fetcher.fetch(source)
+    this.#check(vpath, 'file', bytes.byteLength)
+    return this.deps.hash(bytes)
   }
 
   /** 显式失效：target 为一个 VPath，或以 / 结尾的前缀；通知命中的已缓存路径（Q50）。 */
@@ -735,7 +735,10 @@ function settle(vpath: string, as: AssetAs, value: unknown, file: Uint8Array, fo
       return { value: deepFreeze(value), size: file.byteLength }
     case 'texture': {
       const t = value as { width?: unknown; height?: unknown } | null
-      if (typeof t !== 'object' || t === null || !Number.isInteger(t.width) || !Number.isInteger(t.height)) {
+      const width = t?.width
+      const height = t?.height
+      if (typeof t !== 'object' || t === null || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
+        || (width as number) <= 0 || (height as number) <= 0 || !Number.isSafeInteger((width as number) * (height as number) * 4)) {
         closeValue(as, value)
         throw new AssetError('unsupported', `解码结果不是纹理：${vpath}`)
       }

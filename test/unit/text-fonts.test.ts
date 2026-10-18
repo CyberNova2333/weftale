@@ -29,6 +29,8 @@ describe('text:fonts 条目与语言匹配（Q67 C）', () => {
   it('校验字段；没写 languages 即通用，否则按标签或其前缀匹配', () => {
     expect(validateFontEntry({ asset: 'assets/demo/font/a.otf' })).toBeUndefined()
     expect(validateFontEntry({ asset: 'assets/demo/font/a.otf', languages: ['zh-Hans', 'ja'] })).toBeUndefined()
+    // 旧正则末段为 \S，放过了 .. 段；改用与 Asset 同一份 VPath 判定
+    for (const asset of ['assets/demo/font/../../code/x.otf', 'assets/demo/font', 'code/demo/font/a.otf']) expect(validateFontEntry({ asset })).toBeDefined()
     expect(validateFontEntry({ asset: 'data/a.otf' })).toBeDefined()
     expect(validateFontEntry({ asset: 'assets/demo/font/a.otf', extra: 1 })).toBeDefined()
     expect(validateFontEntry({ asset: 'assets/demo/font/a.otf', languages: ['中文'] })).toBeDefined()
