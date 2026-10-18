@@ -92,7 +92,8 @@ button { font: inherit; color: inherit; }
   /* 视觉 32px，点击热区补足 44px（设计稿 04 §2.1） */
   position: relative;
 }
-.capsule::before { content: ''; position: absolute; inset: -6px 0; }
+/* 可点区域补到 44px 高：伪元素以内边距盒为准（32 − 2 × 1 边框 + 2 × 7，Q73） */
+.capsule::before { content: ''; position: absolute; inset: -7px 0; }
 .capsule:hover:not(:disabled) { background: var(--line); }
 .capsule:disabled { opacity: 0.5; cursor: not-allowed; }
 .capsule .count { padding: 1px 6px; border-radius: 9999px; background: var(--line-strong); font-size: 11px; }
@@ -297,8 +298,11 @@ iframe[data-mr-trust-frame][data-mr-trust-active] { visibility: visible; pointer
 
 /* 紧凑档 < 600px：单列堆叠，信息区折叠 */
 @media (max-width: 599px) {
-  .topbar { height: 40px; padding: 0 8px; }
+  /* 竖屏顶栏折行排列，不出横向滚动、不截断按钮（Phase 3 设计稿修订 03 第 2 条） */
+  .topbar { height: auto; min-height: 40px; flex-wrap: wrap; row-gap: 8px; padding: 6px 8px; overflow-x: visible; }
   .capsule { height: 28px; padding: 0 8px; }
+  /* 可点区域补到 44px 高（28 − 2 × 1 边框 + 2 × 9，Q73） */
+  .capsule::before { inset: -9px 0; }
   .main { padding: 8px; }
   .card { flex-direction: column; border-radius: 14px; }
   .pane-left { width: 100%; max-width: none; min-width: 0; padding: 10px 12px; border-right: none; border-bottom: 1px solid var(--line); overflow: visible; }
@@ -316,6 +320,7 @@ iframe[data-mr-trust-frame][data-mr-trust-active] { visibility: visible; pointer
 @media (max-height: 480px) {
   .topbar { height: 40px; }
   .capsule { height: 28px; padding: 0 8px; }
+  .capsule::before { inset: -9px 0; }
   .main { padding: 8px 12px; }
   .pane-left { width: 28%; padding: 12px; }
   .meta-list .optional { display: none; }
