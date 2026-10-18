@@ -45,6 +45,20 @@ export interface RegistryOptions {
 interface Layer {
   unitId: string
   entries: readonly LayerEntry[]
+  /** 按条目 ID 索引同一层里的条目（同 ID 多条按出现顺序），重算只看受影响的 ID（附录 D Q83）。 */
+  byId: ReadonlyMap<string, readonly LayerEntry[]>
+}
+
+type Effective = { value: unknown; policy: EntryPolicy }
+
+function indexLayer(unitId: string, entries: LayerEntry[]): Layer {
+  const byId = new Map<string, LayerEntry[]>()
+  for (const e of entries) {
+    const list = byId.get(e.id)
+    if (list) list.push(e)
+    else byId.set(e.id, [e])
+  }
+  return { unitId, entries, byId }
 }
 
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
@@ -153,10 +167,13 @@ export class Registry<T = unknown> {
     const self = own(this)
     self.#authorize(this.ctx)
     if (self.#layers.some((l) => l.unitId === unitId)) throw new RegistryError('LOADER_MANIFEST_INVALID', `单元 ${unitId} 已在 ${self.#decl.name} 挂过层`)
-    const layers = [...self.#layers, { unitId, entries: structuredClone(entries) as LayerEntry[] }]
-    const next = self.#compute(layers, true)
-    self.#layers.push(layers[layers.length - 1]!)
-    self.#commit(next)
+    const layer = indexLayer(unitId, structuredClone(entries) as LayerEntry[])
+    const layers = [...self.#layers, layer]
+    // 只重算新层涉及的条目（附录 D Q83）：每个条目的生效值只取决于各层里同一 ID 的条目
+    const ids = new Set(layer.byId.keys())
+    const next = self.#assemble(layers, self.#computeIds(layers, ids, true), true)
+    self.#layers.push(layer)
+    self.#commit(next, ids)
   }
 
   /** 移除某数据包的层并重算；后挂层依赖被移除条目而失效的，暂不出现（§7 条目级级联）。 */
@@ -167,9 +184,10 @@ export class Registry<T = unknown> {
     if (i < 0) return
     // 先按快照重算：自定义校验或跨条目检查在非严格重建时也可能抛错，先改 #layers 会让层列表与生效表对不上
     const layers = self.#layers.filter((_, index) => index !== i)
-    const next = self.#compute(layers, false)
+    const ids = new Set(self.#layers[i]!.byId.keys())
+    const next = self.#assemble(layers, self.#computeIds(layers, ids, false), false)
     self.#layers.splice(i, 1)
-    self.#commit(next)
+    self.#commit(next, ids)
   }
 
   #authorize(caller: CallerCtx | undefined): void {
@@ -177,42 +195,68 @@ export class Registry<T = unknown> {
     this.#authorizer()?.authorize(caller, { kind: 'registry', registry: this.#decl.name })
   }
 
-  /** strict：挂新层时任何不合格都抛错；重算时（卸载后）不合格的条目暂不出现。 */
-  #compute(layers: readonly Layer[], strict: boolean): Map<string, { value: unknown; policy: EntryPolicy }> {
-    const out = new Map<string, { value: unknown; policy: EntryPolicy }>()
-    const broken = new Set<string>()
+  /**
+   * 重算给定条目 ID 的生效值（附录 D Q83）。strict：挂新层时新层里任何不合格都抛错；重算时（卸载后）
+   * 不合格的条目暂不出现。某条目在某层失效后，之后各层的同 ID 条目都不再计入。
+   */
+  #computeIds(layers: readonly Layer[], ids: Iterable<string>, strict: boolean): Map<string, Effective | undefined> {
+    const result = new Map<string, Effective | undefined>()
+    const last = layers[layers.length - 1]
+    for (const id of ids) {
+      let current: Effective | undefined
+      let broken = false
+      for (const layer of layers) {
+        if (broken) break
+        for (const e of layer.byId.get(id) ?? []) {
+          const prev = current
+          try {
+            if (prev) {
+              if (prev.policy === 'closed') throw new RegistryError('GUARD_POLICY_CLOSED', `条目 ${e.id} 不开放覆盖`)
+              if (e.policy !== undefined && e.policy !== prev.policy) throw new RegistryError('LOADER_MANIFEST_INVALID', `覆盖既有条目时不得改 policy：${e.id}`)
+            }
+            const value = prev ? combine(prev.value, e.value, e.strategy) : structuredClone(e.value)
+            const problem = this.#options.validate?.(value)
+            if (typeof problem === 'string') throw new RegistryError('LOADER_MANIFEST_INVALID', `${e.id}：${problem}`)
+            if (problem) throw new RegistryError(problem.code, `${e.id}：${problem.detail}`)
+            current = { value, policy: prev?.policy ?? e.policy ?? this.#decl.policy }
+          } catch (error) {
+            if (strict && layer === last) throw error
+            // 重算或旧层：该条目在本层之后失效，暂不出现
+            current = undefined
+            broken = true
+            break
+          }
+        }
+      }
+      result.set(id, current)
+    }
+    return result
+  }
+
+  /**
+   * 拼出新的生效表：顺序与逐层全量重算相同（各层按装载顺序、条目首次出现的位置）；受影响的条目取重算结果，
+   * 其余沿用当前生效值，不再复制、合并或校验。最后做跨条目检查（strict 时不通过即抛错）。
+   */
+  #assemble(layers: readonly Layer[], updates: ReadonlyMap<string, Effective | undefined>, strict: boolean): Map<string, Effective> {
+    const out = new Map<string, Effective>()
+    const seen = new Set<string>()
     for (const layer of layers) {
       for (const e of layer.entries) {
-        if (broken.has(e.id)) continue
-        const prev = out.get(e.id)
-        try {
-          if (prev) {
-            if (prev.policy === 'closed') throw new RegistryError('GUARD_POLICY_CLOSED', `条目 ${e.id} 不开放覆盖`)
-            if (e.policy !== undefined && e.policy !== prev.policy) throw new RegistryError('LOADER_MANIFEST_INVALID', `覆盖既有条目时不得改 policy：${e.id}`)
-          }
-          const value = prev ? combine(prev.value, e.value, e.strategy) : structuredClone(e.value)
-          const problem = this.#options.validate?.(value)
-          if (typeof problem === 'string') throw new RegistryError('LOADER_MANIFEST_INVALID', `${e.id}：${problem}`)
-          if (problem) throw new RegistryError(problem.code, `${e.id}：${problem.detail}`)
-          out.set(e.id, { value, policy: prev?.policy ?? e.policy ?? this.#decl.policy })
-        } catch (error) {
-          if (strict && layer === layers[layers.length - 1]) throw error
-          // 重算或旧层：该条目在本层之后失效，暂不出现
-          out.delete(e.id)
-          broken.add(e.id)
-        }
+        if (seen.has(e.id)) continue
+        seen.add(e.id)
+        const value = updates.has(e.id) ? updates.get(e.id) : this.#effective.get(e.id)
+        if (value) out.set(e.id, value)
       }
     }
     const code = this.#options.crossCheck?.(new Map([...out].map(([k, v]) => [k, v.value])))
-    if (code) {
-      if (strict) throw new RegistryError(code, `${this.#decl.name} 的条目关系不合法`)
-    }
+    if (code && strict) throw new RegistryError(code, `${this.#decl.name} 的条目关系不合法`)
     return out
   }
 
-  #commit(next: Map<string, { value: unknown; policy: EntryPolicy }>): void {
+  /** 提交新的生效表；只比较受影响的条目，其余条目沿用同一份生效值、不会变化。 */
+  #commit(next: Map<string, Effective>, affected: ReadonlySet<string>): void {
     const changed: string[] = []
-    for (const id of new Set([...this.#effective.keys(), ...next.keys()])) {
+    for (const id of affected) {
       const a = this.#effective.get(id)
       const b = next.get(id)
       let equal = false
