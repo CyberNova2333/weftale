@@ -92,7 +92,12 @@ async function baseFixtureRpm(channel: BuildChannel, builtinPacks: RpmBuiltinPac
       { owner: 'platform', id: 'host:backend@1', policy: 'public', kind: 'registry' },
       { owner: 'platform', id: 'platform:resolve-asset-url', policy: 'trusted', kind: 'mechanism' },
     ],
-    registries: [{ owner: 'sample', id: 'sample:entries', policy: 'public' }],
+    registries: [
+      { owner: 'sample', id: 'sample:entries', policy: 'public' },
+      // Platform 的界面层 registry（附录 D Q74、Q84）：数据包可写
+      { owner: 'platform', id: 'ui:skins', policy: 'public' },
+      { owner: 'platform', id: 'ui:screen-defaults', policy: 'public' },
+    ],
     builtinPacks,
     manifestHash: H('f'),
   }

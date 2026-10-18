@@ -103,3 +103,11 @@
   .cs-reset { width: 100%; }
   .cs-choices, .cs-select { grid-column: 1 / -1; grid-row: auto; justify-content: flex-start; }
 }
+.cs-skins { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.cs-skin {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-height: 72px; padding: 12px 14px;
+  border: 1px solid var(--line-strong); border-radius: 10px; background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer;
+}
+.cs-skin.active { border-color: var(--accent); background: var(--accent-bg); }
+.cs-skin-name { font-weight: 600; overflow-wrap: anywhere; }
+.cs-skin-row { display: flex; flex-direction: column; gap: 10px; }

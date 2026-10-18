@@ -1,0 +1,103 @@
+// 皮肤引擎（设计文稿附录 D Q74、Q85、Q87、Q88）：设计变量、九宫格、控件属性与位置的套用与撤回。只在网页端跑。
+import { afterEach, describe, expect, it } from 'vitest'
+import { createSkinEngine, type SkinEngine } from '../../src/shell/skin-engine'
+import type { SkinEntry } from '../../src/shared/skin'
+
+const nodes: Element[] = []
+let engine: SkinEngine | undefined
+afterEach(() => {
+  engine?.dispose()
+  engine = undefined
+  for (const n of nodes.splice(0)) n.remove()
+})
+
+function bitmap(): Promise<ImageBitmap> {
+  const canvas = new OffscreenCanvas(12, 12)
+  const g = canvas.getContext('2d')!
+  g.fillStyle = '#336699'
+  g.fillRect(0, 0, 12, 12)
+  return createImageBitmap(canvas)
+}
+
+const FILES: Record<string, unknown> = {
+  'assets/demo/skin/tokens.json': { accent: '#123456', 'not-a-token': '#000' },
+  'assets/demo/skin/slices.json': { 'home.frame': { image: 'assets/demo/skin/frame.png', slice: [4, 4, 4, 4] } },
+  'assets/demo/skin/controls.json': {
+    'home.button': { color: '#ffffff' },
+    'home.button.save': { background: '#00ff00', position: { landscape: { anchor: 'top-left', x: 10, y: 20 }, portrait: { anchor: 'top-left', x: 10, y: 20 } } },
+    'home.button.save:hover': { background: '#0000ff' },
+    'home.chapter': { position: { landscape: { anchor: 'top-left', x: 5, y: 5 } }, radius: 6 },
+    'home.title': { opacity: 2 },
+  },
+}
+
+function setup(entries: SkinEntry[] = [{ name: '测试皮肤', tokens: 'assets/demo/skin/tokens.json', slices: 'assets/demo/skin/slices.json', controls: 'assets/demo/skin/controls.json' }]) {
+  const host = document.createElement('div')
+  host.style.cssText = 'width: 400px; height: 300px;'
+  host.innerHTML = '<div data-skin="home.frame" style="width: 300px; height: 200px"><button data-skin="home.button.save" style="width: 80px; height: 30px">存</button><article data-skin="home.chapter" style="height: 40px">章</article><h1 data-skin="home.title">标题</h1></div>'
+  document.body.append(host)
+  nodes.push(host)
+  const notes: string[] = []
+  const released: unknown[] = []
+  engine = createSkinEngine({
+    entries: () => entries,
+    async acquire(vpath, as) {
+      if (as === 'texture') return { value: await bitmap() }
+      if (!(vpath in FILES)) throw new Error(`没有：${vpath}`)
+      return { value: FILES[vpath] }
+    },
+    release: (h) => void released.push(h),
+    degrade: (note) => void notes.push(note),
+  })
+  const q = (name: string) => host.querySelector<HTMLElement>(`[data-skin="${name}"]`)!
+  return { engine, notes, released, q }
+}
+
+describe('皮肤引擎', () => {
+  it('设计变量、九宫格、控件属性按 Q87 叠加套上；不合格的项逐项记降级、其余照常', async () => {
+    const t = setup()
+    await t.engine.apply('测试皮肤')
+    expect(t.engine.current()).toBe('测试皮肤')
+    expect(document.documentElement.style.getPropertyValue('--accent')).toBe('#123456')
+    const save = getComputedStyle(t.q('home.button.save'))
+    expect([save.backgroundColor, save.color]).toEqual(['rgb(0, 255, 0)', 'rgb(255, 255, 255)'])
+    expect(getComputedStyle(t.q('home.frame')).borderImageSource).toMatch(/^url\("blob:/)
+    const selectors = [...document.querySelector<HTMLStyleElement>('style[data-mr-skin]')!.sheet!.cssRules].map((r) => (r as CSSStyleRule).selectorText)
+    expect(selectors).toContain('[data-skin="home.button.save"]:hover')
+    expect(t.notes.some((n) => n.includes('not-a-token'))).toBe(true)
+    expect(t.notes.some((n) => n.includes('home.title.opacity'))).toBe(true)
+    expect(t.released.length).toBeGreaterThan(0)
+  })
+  it('位置：锚点＋偏移相对所在容器；列表项不接受位置（Q87）', async () => {
+    const t = setup()
+    await t.engine.apply('测试皮肤')
+    const save = t.q('home.button.save')
+    expect([save.style.position, save.style.left, save.style.top]).toEqual(['absolute', '10px', '20px'])
+    expect(t.q('home.chapter').style.position).toBe('')
+    expect(getComputedStyle(t.q('home.chapter')).borderTopLeftRadius).toBe('6px')
+  })
+  it('交互控件带透明补足区（Q88）', async () => {
+    const t = setup()
+    await t.engine.apply('测试皮肤')
+    const save = t.q('home.button.save')
+    const after = getComputedStyle(save, '::after')
+    // 宽按内边距盒取 max(100%, 44px)：76px（80 减两侧边框），按钮自身的边框区本来就可点；高 30 补到 44
+    expect([after.position, after.width, after.height]).toEqual(['absolute', `${save.clientWidth}px`, '44px'])
+  })
+  it('撤下即全部撤回；找不到的名字记降级并回到内置样式', async () => {
+    const t = setup()
+    await t.engine.apply('测试皮肤')
+    await t.engine.apply(undefined)
+    expect(document.documentElement.style.getPropertyValue('--accent')).toBe('')
+    expect(document.querySelector('style[data-mr-skin]')).toBeNull()
+    expect(t.q('home.button.save').style.position).toBe('')
+    await t.engine.apply('不存在')
+    expect([t.engine.current(), t.notes.at(-1)]).toEqual([undefined, '没有名为「不存在」的皮肤，回到内置样式'])
+  })
+  it('皮肤文件读不到：记降级、回到内置样式', async () => {
+    const t = setup([{ name: '坏皮肤', controls: 'assets/demo/skin/missing.json' }])
+    await t.engine.apply('坏皮肤')
+    expect(t.engine.current()).toBeUndefined()
+    expect(t.notes.at(-1)).toContain('未能读取')
+  })
+})

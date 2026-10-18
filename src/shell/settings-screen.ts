@@ -33,7 +33,19 @@ export interface LanguageChoices {
   set(tag: string | undefined): void
 }
 
+/** 已登记的皮肤（ui:skins，Q74）。 */
+export interface SkinChoices {
+  /** 条目名与来源（来源取自控制面的 registrySources）。 */
+  list(): Array<{ name: string; source: string }>
+  /** 用户选用的皮肤名；undefined 即内置样式。 */
+  chosen(): string | undefined
+  /** 实际套上的皮肤名（所选皮肤的单元已卸载时为 undefined）。 */
+  active(): string | undefined
+  choose(name: string | undefined): void
+}
+
 export interface SettingsScreenDeps {
+  skins: SkinChoices
   ctx(): Context | undefined
   settings(): PlaybackSettings | undefined
   theme(): Theme
@@ -169,13 +181,38 @@ export function settingsScreen(deps: SettingsScreenDeps): ScreenEntry {
           }))
       }
 
+      // 皮肤选择（Q74、Q85）：内置样式＋已登记的皮肤；所选皮肤的单元卸载时标出并按内置样式显示
+      const skinList = () => {
+        const chosen = deps.skins.chosen()
+        const active = deps.skins.active()
+        const card = (name: string | undefined, title: string, source: string, missing = false) => {
+          const checked = name === chosen
+          return h('button', {
+            class: `cs-skin${checked ? ' active' : ''}`, type: 'button', role: 'radio', 'aria-checked': String(checked), 'data-skin': 'settings.skin.card',
+            onclick: () => { deps.skins.choose(name); draw() },
+          }, h('span', { class: 'cs-skin-name' }, title),
+          h('span', { class: 'cs-impl-source' }, source),
+          checked && h('span', { class: `cs-tag${missing ? ' warn' : ''}` }, missing ? '所属单元已卸载 · 暂按内置样式' : '当前已生效'))
+        }
+        const listed = deps.skins.list()
+        return h('div', { class: 'cs-row cs-skin-row' },
+          h('div', {}, h('span', { class: 'settings-label', 'data-skin': 'settings.label.skin' }, '界面皮肤'),
+            h('p', { class: 'settings-hint' }, '换皮可改设计变量、九宫格与控件属性（controls.json）；焦点框与 44×44 可点区域不变')),
+          h('div', { class: 'cs-skins', role: 'radiogroup', 'aria-label': '界面皮肤' },
+            card(undefined, '内置样式（不换皮）', '来源：框架内置'),
+            ...listed.map((s) => card(s.name, s.name, `来源：${s.source || '（未取到来源）'}`)),
+            chosen !== undefined && !listed.some((s) => s.name === chosen) && card(chosen, chosen, '来源：所属单元已卸载', true)),
+          active === undefined && chosen !== undefined && listed.some((s) => s.name === chosen) && h('p', { class: 'settings-hint' }, '皮肤未能套用，已按内置样式显示；详见日志。'))
+      }
+
       const display = () => h('section', { class: 'cs-group', 'data-skin': 'settings.group.display', 'aria-label': '画面' },
         groupHead('display', '🎨 视觉画面、缩放与皮肤', '默认浅色', {
-          title: '确认恢复「画面与皮肤」默认设置', body: '确定将主题恢复为浅色、缩放恢复为 100%，界面实现全部回到「跟随默认」吗？',
+          title: '确认恢复「画面与皮肤」默认设置', body: '确定将主题恢复为浅色、缩放恢复为 100%，皮肤回到内置样式，界面实现全部回到「跟随默认」吗？',
           run: () => {
             deps.setTheme('light')
             deps.setScale(100)
             for (const screen of deps.screens.screens()) deps.screens.choose(screen, undefined)
+            deps.skins.choose(undefined)
           },
         }),
         h('div', { class: 'settings-row cs-row' },
@@ -186,6 +223,7 @@ export function settingsScreen(deps: SettingsScreenDeps): ScreenEntry {
           h('span', { class: 'settings-label', 'data-skin': 'settings.label.scale' }, '界面缩放比例'),
           h('span', { class: 'settings-hint' }, '沿用外壳的界面缩放档位'),
           choiceButtons<number>(deps.scales.map((s) => [s, s === 100 ? '100%（默认）' : `${s}%`, `settings.scale.opt.p${s}`]), deps.scale(), deps.setScale)),
+        skinList(),
         implementations())
 
       const placeholder = (group: 'route' | 'account', title: string) => h('section', { class: 'cs-group disabled', 'data-skin': `settings.group.${group}`, 'aria-label': title, 'aria-disabled': 'true' },

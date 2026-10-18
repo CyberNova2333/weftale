@@ -8,6 +8,8 @@ import type { Context } from 'cordis'
 import { mountPlayback, type StoryNavigation } from './playback'
 import { homeScreen } from './home'
 import { settingsScreen, type Theme } from './settings-screen'
+import { createSkinEngine, type SkinEngine } from './skin-engine'
+import type { SkinEntry } from '../shared/skin'
 import { mountScreenHost, type ScreenHost } from './screen-host'
 import './screens.css'
 import { mountTranslateBoard } from './translate'
@@ -61,6 +63,8 @@ const SCALES = [90, 100, 110, 125]
 const SCREENS_KEY = 'mr.shell.screens'
 /** 用户选定的界面语言（Q88）；不记即「跟随系统」。 */
 const LANGUAGE_KEY = 'mr.shell.language'
+/** 用户选用的皮肤名（Q74）；不记即内置样式。 */
+const SKIN_KEY = 'mr.shell.skin'
 const LANGUAGE_TAG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/
 const LANG_FILE = /^assets\/[^/]+\/lang\/([^/]+)\.json$/
 const LOG_LIMIT = 300
@@ -118,7 +122,10 @@ export function mountShell(host: HTMLElement): Shell {
   let screenHost: ScreenHost | undefined
   // 内置主页等界面在单元装卸、语言切换后重画
   const screenListeners = new Set<() => void>()
-  const screensChanged = () => { for (const listener of [...screenListeners]) listener() }
+  const screensChanged = () => {
+    for (const listener of [...screenListeners]) listener()
+    skins?.place()
+  }
 
   const addLog = (text: string, error = false) => {
     log.push({ at: Date.now(), text, error })
@@ -351,8 +358,34 @@ export function mountShell(host: HTMLElement): Shell {
     h('button', { class: 'btn', type: 'button', 'data-skin': 'modal.button.cancel', onclick: close }, '取消'),
     h('button', { class: 'btn primary', type: 'button', 'data-skin': 'modal.button.confirm', onclick: () => { close(); onConfirm() } }, '确认恢复'),
   ])
+  // 皮肤（Q74、Q85）：用户选用的皮肤名长期保存；所属单元卸载即回到内置样式，再装载即恢复
+  let skins: SkinEngine | undefined
+  const skinRegistry = () => attached?.context.get('ui:skins') as { ids(): string[]; get(id: string): SkinEntry | undefined } | undefined
+  const skinEntries = () => {
+    const registry = skinRegistry()
+    return registry ? registry.ids().map((id) => ({ id, entry: registry.get(id)! })).filter((e) => e.entry) : []
+  }
+  const applySkin = () => {
+    const name = stored(SKIN_KEY) ?? undefined
+    const available = name !== undefined && skinEntries().some((e) => e.entry.name === name)
+    void skins?.apply(available ? name : undefined).then(() => screensChanged())
+  }
+
   // 独立设置界面（Q86）：由 boot 交给 Platform 以内置条目登记
   const settingsEntry = settingsScreen({
+    skins: {
+      list: () => skinEntries().map(({ id, entry }) => ({
+        name: entry.name,
+        source: (attached?.control.registrySources('ui:skins', id) ?? []).map((s) => `${s.name} ${s.version}`).join('、'),
+      })),
+      chosen: () => stored(SKIN_KEY) ?? undefined,
+      active: () => skins?.current(),
+      choose(name) {
+        if (name === undefined) unstore(SKIN_KEY)
+        else store(SKIN_KEY, name)
+        applySkin()
+      },
+    },
     ctx: () => attached?.context,
     settings: () => playback?.settings,
     theme: () => theme,
@@ -583,12 +616,24 @@ export function mountShell(host: HTMLElement): Shell {
           mounted(state) {
             playback?.setPlaying(state.name === 'core:story')
             renderScreenBar()
+            skins?.place()
           },
           failed: (error) => reportScreenError(error),
         }, { screen: 'core:home' })
         renderScreenBar()
       }
       ;(a.context.get('i18n:runtime') as I18nService | undefined)?.subscribe(screensChanged)
+      // 皮肤引擎：内置包已装载（boot 在 attach 之前装），按记下的名字套用
+      const acquire = a.context.get('asset:acquire') as (vpath: string, opts: { as: 'json' | 'texture' }) => Promise<{ value: unknown }>
+      const release = a.context.get('asset:release') as (handle: unknown) => void
+      skins = createSkinEngine({
+        entries: () => skinEntries().map((e) => e.entry),
+        acquire: (vpath, as) => acquire(vpath, { as }),
+        release: (handle) => release(handle),
+        degrade: (note) => addLog(`皮肤：${note}`, true),
+      })
+      applySkin()
+      window.addEventListener('resize', () => skins?.place())
       applyTheme()
       a.trust.ui.onActive((active) => {
         adjudicating = active
@@ -603,9 +648,9 @@ export function mountShell(host: HTMLElement): Shell {
         seenObservations = obs.length
         render()
         playback?.refresh()
-        // 单元装卸可能改变章节与生效的界面实现（注册＋选择，Q74）
+        // 单元装卸可能改变章节、生效的界面实现（注册＋选择，Q74）与可用的皮肤
         screenHost?.sync()
-        screensChanged()
+        applySkin()
       })
       a.trust.binding.signingList().then((v) => {
         expired = v.expired

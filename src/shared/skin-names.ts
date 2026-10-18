@@ -24,6 +24,7 @@ const SUPPLEMENT: ReadonlyArray<readonly [string, SkinNameEntry]> = [
   ['home.button.import', { kind: 'control', states: ['hover', 'pressed'], group: '主页 (`core:home`)' }], // 空状态「打开离线导入面板」
   ['home.button.trust', { kind: 'control', states: ['hover', 'pressed'], group: '主页 (`core:home`)' }], // 空状态「查看扩展单元信任状态」
   ['settings.lang.opt', { kind: 'list', states: ['checked'], group: '独立设置界面' }], // 界面语言下拉里按 lang 表列出的语言项（Q88）
+  ['settings.label.skin', { kind: 'element', states: [], group: '独立设置界面' }], // 界面皮肤设置项标签文字
 ]
 
 export const SKIN_NAMES: ReadonlyMap<string, SkinNameEntry> = new Map<string, SkinNameEntry>([
