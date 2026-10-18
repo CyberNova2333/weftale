@@ -3,6 +3,7 @@
 // cps 为每秒字数，0 即立即显示；signal 中止即显示全文并兑现。
 
 import type { TextRun } from '../../shared/ir'
+import { graphemes } from './graphemes'
 
 export interface Shaper {
   reveal(container: Element, runs: readonly TextRun[], options: { cps: number; signal?: AbortSignal }): Promise<void>
@@ -28,7 +29,7 @@ function split(container: Element): HTMLElement[] {
   const out: HTMLElement[] = []
   for (const node of nodes) {
     const text = node.data
-    const pieces = segmenter ? Array.from(segmenter.segment(text), (s) => s.segment) : Array.from(text)
+    const pieces = segmenter ? Array.from(segmenter.segment(text), (s) => s.segment) : graphemes(text)
     const frag = doc.createDocumentFragment()
     for (const piece of pieces) {
       const span = doc.createElement('span')
