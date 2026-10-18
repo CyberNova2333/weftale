@@ -73,6 +73,12 @@ describe.skipIf(typeof document === 'undefined')('内置播放渲染器', () => 
     expect(requests).toEqual(['save', 'history', 'settings', 'menu', 'history'])
     buttons.find((button) => button.textContent === '隐藏')!.click()
     expect(harness.surface.querySelector<HTMLElement>('.mr-dialog-panel')!.hidden).toBe(true)
+    // 隐藏时按 Esc 只恢复显示，不发菜单请求（设计稿 03 §3.2 第二级、Q84）
+    key(harness.surface.querySelector<HTMLElement>('.mr-dialog-view')!, 'Escape')
+    expect(harness.surface.querySelector<HTMLElement>('.mr-dialog-panel')!.hidden).toBe(false)
+    expect(requests).toEqual(['save', 'history', 'settings', 'menu', 'history'])
+    buttons.find((button) => button.textContent === '隐藏')!.click()
+    expect(harness.surface.querySelector<HTMLElement>('.mr-dialog-panel')!.hidden).toBe(true)
     await ready()
     harness.surface.querySelector<HTMLElement>('.mr-dialog-view')!.click()
     expect(harness.surface.querySelector<HTMLElement>('.mr-dialog-panel')!.hidden).toBe(false)

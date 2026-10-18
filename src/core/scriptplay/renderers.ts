@@ -253,15 +253,15 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
           toolbar.className = 'mr-dialog-tools'
           toolbar.dataset.skin = 'dialog.toolbar'
           toolbar.setAttribute('aria-label', '对话工具')
-          let hidden = false
           let restoreAt = 0
-          const hide = () => {
-            hidden = !hidden
-            panel.hidden = hidden
-            region.setAttribute('aria-label', hidden ? '点击恢复对话框，不推进剧本' : '剧本对话，空格或回车继续')
+          /** 显式设置显示状态：面板、标签与「隐藏」按钮读同一处，不用取反避免与 DOM 不同步。 */
+          const setHidden = (value: boolean) => {
+            panel.hidden = value
+            region.setAttribute('aria-label', value ? '点击恢复对话框，不推进剧本' : '剧本对话，空格或回车继续')
             region.focus()
             restoreAt = Date.now() + 150
           }
+          const hide = () => setHidden(!panel.hidden)
           // 工具条（设计稿 02 §2；Phase 1 的存读档、隐藏保留）：AUTO／SKIP 改 autoplay:policy@1，LOG 与设置请外壳开面板（Q65、Q69）
           const toggle = (mode: 'auto' | 'fast') => {
             const current = options.autoplay()
@@ -316,7 +316,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
           region.prepend(panel)
           const progress = () => {
             if (!view.available() || Date.now() < restoreAt) return
-            if (hidden) hide()
+            if (panel.hidden) setHidden(false)
             // 逐字过程中：第一下立即显示全文，第二下才推进（Q67）
             else if (view.revealing()) view.skip()
             else view.finish(undefined)
@@ -335,6 +335,11 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
             const current = options.autoplay()
             if (key.key === 'Escape') {
               key.preventDefault()
+              // 对话框隐藏时先恢复显示，不推进、不进菜单（设计稿 03 §3.2 第二级、Q84）；以面板实际状态为准
+              if (panel.hidden) {
+                setHidden(false)
+                return
+              }
               // Esc 先停自动／快进（设计稿 02 §2.1、05 §3），都没开时才打开菜单
               if (current && current.get().mode !== 'off') current.set({ mode: 'off' })
               else notify(ctx, 'platform:on-ui-request', { view: 'menu' })
