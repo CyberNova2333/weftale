@@ -12,6 +12,9 @@
 
 #[cfg(target_os = "android")]
 mod android;
+// Android 桥的消息解析与限长：与平台无关，桌面上也编译以便测试
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+mod bridge_message;
 #[cfg(feature = "debug-channel")]
 mod debug;
 mod fsguard;

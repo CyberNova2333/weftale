@@ -1,17 +1,16 @@
 //! Android 原生来源桥（TBD 3，doc-v1.7.0）。来源参数只能由 WebMessageListener 原生回调传入。
 //!
-//! 消息以 `{"id":<编号>,` 开头（前端桥这样拼），超长或无法解析时也能按编号作答，前端不会永远等着；
-//! 原始字节以 base64 文本传递，不再展开成 JSON 数组；请求体上限与桌面相同（漏洞审计报告 P2-01／P2-17）。
-use crate::{limits, pack_writer, routes, transport, HostState};
+//! 消息的解析与请求体限长在平台无关的 bridge_message.rs（桌面上也能测），这里只负责 JNI 与分派；
+//! 超长或无法解析时也按消息开头的编号作答，前端不会永远等着（漏洞审计报告 P2-01／P2-17）。
+use crate::{bridge_message, routes, transport, HostState};
 use jni::{
     objects::{JObject, JString},
     sys::jstring,
     JNIEnv,
 };
-use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::OnceLock;
-use tauri::{ipc::InvokeBody, Manager};
+use tauri::Manager;
 
 static HOST: OnceLock<tauri::AppHandle> = OnceLock::new();
 
@@ -25,58 +24,14 @@ pub fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .build()
 }
 
-#[derive(Deserialize)]
-struct Request {
-    id: u64,
-    command: String,
-    token: Option<String>,
-    raw: bool,
-    args: Value,
-}
-
-/// JSON 余量：命令名、口令等字段。
-const ENVELOPE: usize = 4096;
-
-/// 从消息开头取请求编号，不解析整条消息。
-fn leading_id(message: &str) -> Option<u64> {
-    let rest = message.strip_prefix("{\"id\":")?;
-    let end = rest.find(|c: char| !c.is_ascii_digit())?;
-    rest[..end].parse().ok()
-}
-
 fn dispatch(source: &str, message: &str) -> Value {
-    let fail = |error: &str| json!({"id": leading_id(message), "ok": false, "error": error});
-    if message.len() > limits::PUT_BODY + ENVELOPE {
-        return fail(limits::BODY_TOO_LARGE);
-    }
-    let Ok(request) = serde_json::from_str::<Request>(message) else {
-        return fail("宿主请求格式不合格");
-    };
-    let limit = if request.raw {
-        limits::raw_body_limit(&request.command)
-    } else {
-        limits::body_limit(&request.command)
-    };
-    let body = if request.raw {
-        let encoded_limit = limit.div_ceil(3).saturating_mul(4);
-        let encoded = match request.args.as_str() {
-            Some(encoded) if encoded.len() <= encoded_limit => encoded,
-            Some(_) => return fail(limits::BODY_TOO_LARGE),
-            None => return fail("宿主请求格式不合格"),
-        };
-        match Some(encoded).map(pack_writer::decode) {
-            Some(Ok(bytes)) if bytes.len() <= limit => Some(InvokeBody::Raw(bytes)),
-            Some(Ok(_)) => return fail(limits::BODY_TOO_LARGE),
-            _ => None,
-        }
-    } else if message.len() > limit + ENVELOPE {
-        return fail(limits::BODY_TOO_LARGE);
-    } else {
-        Some(InvokeBody::Json(request.args))
+    let request = match bridge_message::parse(message) {
+        Ok(request) => request,
+        Err(error) => return json!({"id": bridge_message::leading_id(message), "ok": false, "error": error}),
     };
     let result = match (
         HOST.get().and_then(|app| app.try_state::<HostState>()),
-        body,
+        request.body,
     ) {
         (Some(state), Some(body)) => routes::dispatch(
             &state,
