@@ -1,0 +1,233 @@
+// 独立设置界面 core:settings（设计文稿附录 D Q73、Q74、Q86、Q88；Phase 3 设计稿「独立设置界面与皮肤选择」，2026-10-18 放行）。
+// 由 Platform 以内置条目登记，画法在外壳；从主页经导航打开、返回键退栈。与播放中的设置抽屉共用同一份外壳本地设置，
+// 声音与文字两组的设置项与抽屉共用（settingsRows）。五组：声音、文字（含界面语言）、画面（主题、缩放、界面实现）、
+// 下载线路与账号（随 Phase 5，此前置灰标「暂未提供」，Q40）。声音、文字、画面三组各有「恢复本组默认」，点击先确认。
+import type { Context } from 'cordis'
+import type { ScreenEntry } from '../core/platform/index'
+import { h, replace } from '../shared/dom'
+import { resetSettings, settingsRows, type PlaybackSettings, type RowTexts } from './settings'
+
+export type Theme = 'light' | 'dark'
+
+/** 界面实现的候选（来自 ui:screen@1，Q74、Q86）。 */
+export interface ScreenChoices {
+  /** 有条目的全部界面名。 */
+  screens(): string[]
+  candidates(screen: string): Array<{ name: string; builtin: boolean; declared: boolean }>
+  /** 用户记下的选择（可能已卸载，Q88）。 */
+  picked(screen: string): string | undefined
+  resolve(screen: string): { name: string } | undefined
+  /** 用户改选；undefined 即「跟随默认」。由外壳长期保存。 */
+  choose(screen: string, name: string | undefined): void
+  /** 登记该实现的单元名；框架内置的为 undefined。 */
+  source(name: string): string | undefined
+}
+
+export interface LanguageChoices {
+  /** 已装载资源包的 lang 表实际提供的语言（Q88）。 */
+  available(): Promise<string[]>
+  /** 用户选定的语言；undefined 即「跟随系统」。 */
+  chosen(): string | undefined
+  /** 宿主报告的语言（Q51）。 */
+  system(): string
+  set(tag: string | undefined): void
+}
+
+export interface SettingsScreenDeps {
+  ctx(): Context | undefined
+  settings(): PlaybackSettings | undefined
+  theme(): Theme
+  setTheme(theme: Theme): void
+  scale(): number
+  setScale(scale: number): void
+  scales: readonly number[]
+  screens: ScreenChoices
+  languages: LanguageChoices
+  /** 二次确认（模态层），确认后执行。 */
+  confirm(title: string, body: string, onConfirm: () => void): void
+  /** 单元装卸等变化时重画；返回退订。 */
+  subscribe(listener: () => void): () => void
+}
+
+const SCREEN_TITLES: Readonly<Record<string, string>> = { 'core:home': '主页', 'core:settings': '设置', 'core:story': '剧情' }
+
+const TEXTS: RowTexts = {
+  volumes: {
+    master: { label: '主总音量 (Master)', hint: '全局音量总线控制' },
+    bgm: { label: '背景音乐 (BGM)', hint: '剧情与场景音乐音量' },
+    se: { label: '动作与界面音效 (SE)', hint: '点击、转场与剧情效果音' },
+    voice: { label: '角色台词语音 (Voice)', hint: '台词角色配音通道' },
+    ambient: { label: '环境声效 (Ambient)', hint: '风雨、机械轰鸣与氛围声' },
+  },
+  cps: { label: '逐字排印速率 (CPS)', hint: '0 ~ 120 字/秒，0 为瞬显' },
+  instant: '立即显示',
+  delay: { label: '自动播放等待延迟', hint: '台词结束后的驻留等待时间' },
+  fastUnread: { label: '快进跳过未读剧本', hint: '默认关闭；开启后遇到未读剧本不自动停顿' },
+}
+
+type Group = 'audio' | 'text' | 'display' | 'route' | 'account'
+const NAV: ReadonlyArray<[Group, string, boolean]> = [
+  ['audio', '🔊 声音通道', true], ['text', '⏱ 文字与阅读', true], ['display', '🎨 画面与皮肤', true],
+  ['route', '🌐 下载线路', false], ['account', '👤 账号', false],
+]
+
+const languageName = (tag: string) => {
+  try {
+    const name = new Intl.DisplayNames(['zh-CN'], { type: 'language' }).of(tag)
+    return name && name !== tag ? `${name} (${tag})` : tag
+  } catch {
+    return tag
+  }
+}
+
+export function settingsScreen(deps: SettingsScreenDeps): ScreenEntry {
+  return {
+    screen: 'core:settings',
+    render(container) {
+      const root = h('div', { class: 'cs-screen', 'data-skin': 'settings.frame' })
+      ;(container as HTMLElement).append(root)
+      let active: Group = 'audio'
+      const sections = new Map<Group, HTMLElement>()
+
+      const groupHead = (group: Group, title: string, hint: string, reset?: { title: string; body: string; run: () => void }) => h('div', { class: 'cs-group-head' },
+        h('h2', { class: 'cs-group-title' }, title),
+        h('span', { class: 'cs-group-hint' }, hint),
+        reset && h('button', {
+          class: 'cs-reset', type: 'button', 'data-skin': `settings.button.reset-${group}`,
+          onclick: () => deps.confirm(reset.title, reset.body, () => { reset.run(); draw() }),
+        }, '↺ 恢复本组默认'))
+
+      const audio = (ctx: Context, settings: PlaybackSettings, rows: ReturnType<typeof settingsRows>) => h('section', { class: 'cs-group', 'data-skin': 'settings.group.audio', 'aria-label': '声音' },
+        groupHead('audio', '🔊 音频通道混音平衡', '实时生效 · 默认全量 100%', {
+          title: '确认恢复「声音通道」默认设置', body: '确定将主总音量、BGM、音效、语音和环境音全部重置为默认值（100%）吗？',
+          run: () => resetSettings(ctx, settings, 'audio'),
+        }),
+        rows.mixerMissing && h('p', { class: 'note' }, '音频暂不可用'),
+        ...rows.volumes)
+
+      const language = () => {
+        const select = h('select', {
+          class: 'cs-select', id: 'cs-language', 'data-skin': 'settings.select.lang',
+          onchange: () => deps.languages.set(select.value === '' ? undefined : select.value),
+        }, h('option', { value: '', 'data-skin': 'settings.lang.opt.system' }, `跟随系统（默认）· ${deps.languages.system()}`))
+        const chosen = deps.languages.chosen()
+        void deps.languages.available().then((tags) => {
+          for (const tag of new Set([...tags, ...(chosen ? [chosen] : [])])) select.append(h('option', { value: tag, 'data-skin': 'settings.lang.opt' }, languageName(tag)))
+          select.value = chosen ?? ''
+        })
+        return h('div', { class: 'settings-row cs-row' },
+          h('label', { class: 'settings-label', for: 'cs-language', 'data-skin': 'settings.label.lang' }, '界面语言'),
+          h('span', { class: 'settings-hint' }, '按语言取用剧本与扩展单元提供的文本（lang 表）；外壳自身的界面文字不随之切换'),
+          select)
+      }
+
+      const text = (ctx: Context, settings: PlaybackSettings, rows: ReturnType<typeof settingsRows>) => h('section', { class: 'cs-group', 'data-skin': 'settings.group.text', 'aria-label': '文字' },
+        groupHead('text', '⏱ 文字排印与自动推进', 'CPS 默认 40 · 自动等待 1.5s', {
+          title: '确认恢复「文字与阅读」默认设置', body: '确定将逐字速率恢复为 40 字/秒、自动等待 1.5 秒、快进不跳过未读，界面语言回到跟随系统吗？',
+          run: () => { resetSettings(ctx, settings, 'text'); deps.languages.set(undefined) },
+        }),
+        language(),
+        ...rows.reading)
+
+      const choiceButtons = <T extends string | number>(items: ReadonlyArray<[T, string, string]>, current: T, set: (value: T) => void) =>
+        h('div', { class: 'cs-choices', role: 'group' }, ...items.map(([value, label, skin]) => h('button', {
+          class: `cs-choice${value === current ? ' active' : ''}`, type: 'button', 'aria-pressed': String(value === current), 'data-skin': skin,
+          onclick: () => { set(value); draw() },
+        }, label)))
+
+      const implementations = () => {
+        const shown = deps.screens.screens().filter((screen) => {
+          const candidates = deps.screens.candidates(screen)
+          const picked = deps.screens.picked(screen)
+          // 只列有两个以上实现的界面；所选实现已卸载的照常列出（Q86、Q88）
+          return candidates.length >= 2 || (picked !== undefined && !candidates.some((c) => c.name === picked))
+        })
+        if (shown.length === 0) return undefined
+        return h('div', { class: 'cs-row cs-impl' },
+          h('div', {}, h('span', { class: 'settings-label', 'data-skin': 'settings.label.impl' }, '界面实现'),
+            h('p', { class: 'settings-hint' }, '同一界面有多个实现时选用哪一个；所选长期保存，所选实现卸载即回落')),
+          ...shown.map((screen) => {
+            const candidates = deps.screens.candidates(screen)
+            const picked = deps.screens.picked(screen)
+            const unloaded = picked !== undefined && !candidates.some((c) => c.name === picked)
+            const name = `cs-impl-${screen}`
+            const option = (value: string | undefined, label: Array<Node | false>, skin: string, checked: boolean) => h('label', { class: 'cs-radio', 'data-skin': skin },
+              h('input', { type: 'radio', name, checked, onchange: () => { deps.screens.choose(screen, value); draw() } }), ...label)
+            const resolved = deps.screens.resolve(screen)?.name
+            return h('fieldset', { class: 'cs-impl-screen' },
+              h('legend', {}, `${SCREEN_TITLES[screen] ?? screen}（${screen}）`),
+              option(undefined, [h('span', {}, '跟随默认')], 'settings.impl.opt.default', picked === undefined),
+              ...candidates.map((c) => option(c.name, [
+                h('span', { class: 'cs-impl-name' }, c.builtin ? '内置' : c.name),
+                c.declared && h('span', { class: 'cs-tag' }, '由数据包指定'),
+                h('span', { class: 'cs-impl-source' }, `登记单元：${c.builtin ? '框架内置' : deps.screens.source(c.name) ?? '框架内置'}`),
+              ], 'settings.impl.opt', picked === c.name)),
+              unloaded && option(picked, [h('span', { class: 'cs-impl-name' }, picked), h('span', { class: 'cs-tag warn' }, '已卸载')], 'settings.impl.opt', true),
+              h('p', { class: 'settings-hint' }, unloaded
+                ? '所选实现已卸载，暂按默认显示；重新装载后恢复。'
+                : `当前生效：${picked === undefined ? '跟随默认，' : ''}${resolved === undefined ? '无' : candidates.find((c) => c.name === resolved)?.builtin ? '内置' : resolved}`))
+          }))
+      }
+
+      const display = () => h('section', { class: 'cs-group', 'data-skin': 'settings.group.display', 'aria-label': '画面' },
+        groupHead('display', '🎨 视觉画面、缩放与皮肤', '默认浅色', {
+          title: '确认恢复「画面与皮肤」默认设置', body: '确定将主题恢复为浅色、缩放恢复为 100%，界面实现全部回到「跟随默认」吗？',
+          run: () => {
+            deps.setTheme('light')
+            deps.setScale(100)
+            for (const screen of deps.screens.screens()) deps.screens.choose(screen, undefined)
+          },
+        }),
+        h('div', { class: 'settings-row cs-row' },
+          h('span', { class: 'settings-label', 'data-skin': 'settings.label.theme' }, '应用外观主题'),
+          h('span', { class: 'settings-hint' }, '首次打开默认浅色'),
+          choiceButtons<Theme>([['light', '浅色明朗（默认）', 'settings.theme.opt.light'], ['dark', '深色夜间', 'settings.theme.opt.dark']], deps.theme(), deps.setTheme)),
+        h('div', { class: 'settings-row cs-row' },
+          h('span', { class: 'settings-label', 'data-skin': 'settings.label.scale' }, '界面缩放比例'),
+          h('span', { class: 'settings-hint' }, '沿用外壳的界面缩放档位'),
+          choiceButtons<number>(deps.scales.map((s) => [s, s === 100 ? '100%（默认）' : `${s}%`, `settings.scale.opt.p${s}`]), deps.scale(), deps.setScale)),
+        implementations())
+
+      const placeholder = (group: 'route' | 'account', title: string) => h('section', { class: 'cs-group disabled', 'data-skin': `settings.group.${group}`, 'aria-label': title, 'aria-disabled': 'true' },
+        h('div', { class: 'cs-group-head' }, h('h2', { class: 'cs-group-title' }, title), h('span', { class: 'cs-tag warn' }, '暂未提供')))
+
+      function draw() {
+        // 整体重画时保留内容区的滚动位置
+        const scrolled = root.querySelector('.cs-content')?.scrollTop ?? 0
+        const ctx = deps.ctx()
+        const settings = deps.settings()
+        sections.clear()
+        const body: HTMLElement[] = []
+        if (ctx && settings) {
+          const rows = settingsRows(ctx, settings, TEXTS, 'cs')
+          body.push(audio(ctx, settings, rows), text(ctx, settings, rows))
+        } else body.push(h('p', { class: 'note' }, '设置暂不可用：框架尚未就绪'))
+        body.push(display(), placeholder('route', '🌐 资源下载线路偏好'), placeholder('account', '👤 账号'))
+        for (const el of body) {
+          const group = (el.getAttribute('data-skin') ?? '').replace('settings.group.', '') as Group
+          if (group) sections.set(group, el)
+        }
+        replace(root,
+          h('div', { class: 'cs-head', 'data-skin': 'settings.head' }, h('h1', { class: 'cs-title', 'data-skin': 'settings.title' }, '⚙️ 系统偏好与设置')),
+          h('div', { class: 'cs-body' },
+            h('nav', { class: 'cs-nav', 'aria-label': '设置分组' }, ...NAV.map(([group, label, enabled]) => h('button', {
+              class: `cs-nav-item${group === active ? ' active' : ''}`, type: 'button', 'data-skin': `settings.nav.${group}`,
+              'aria-current': group === active ? 'true' : undefined, disabled: !enabled,
+              onclick: () => {
+                active = group
+                for (const item of root.querySelectorAll('.cs-nav-item')) item.classList.toggle('active', item.getAttribute('data-skin') === `settings.nav.${group}`)
+                sections.get(group)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+              },
+            }, label, !enabled && h('span', { class: 'cs-tag warn' }, '暂未提供')))),
+            h('div', { class: 'cs-content' }, ...body)))
+        root.querySelector('.cs-content')!.scrollTop = scrolled
+      }
+      draw()
+      const unsubscribe = deps.subscribe(draw)
+      return () => {
+        unsubscribe()
+        root.remove()
+      }
+    },
+  }
+}

@@ -281,5 +281,5 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
   ctx.on('script:on-flow-end', ended)
   language.subscribe(refresh)
   refresh()
-  return { refresh, showMenu, showSaves, setPlaying }
+  return { refresh, showMenu, showSaves, setPlaying, settings }
 }

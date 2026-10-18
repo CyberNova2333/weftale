@@ -56,3 +56,50 @@
   .home-chapter { flex-direction: column; align-items: stretch; }
   .home-btn { width: 100%; }
 }
+
+/* —— 独立设置界面 core:settings（Phase 3 设计稿「独立设置界面与皮肤选择」） —— */
+.cs-screen { display: flex; flex-direction: column; gap: 12px; padding: 12px 20px 16px; }
+.cs-title { font-size: 18px; font-weight: 700; }
+.cs-body { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; min-height: 0; }
+.cs-nav { display: flex; flex-direction: column; gap: 6px; }
+.cs-nav-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 48px; padding: 0 12px;
+  border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer;
+}
+.cs-nav-item:hover:not(:disabled) { background: var(--line); }
+.cs-nav-item.active { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+.cs-nav-item:disabled { color: var(--fg-muted); cursor: not-allowed; }
+.cs-content { display: flex; flex-direction: column; gap: 16px; max-height: 62vh; overflow-y: auto; padding-right: 4px; }
+.cs-group { display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-surface); }
+.cs-group.disabled { opacity: 0.6; }
+.cs-group-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.cs-group-title { flex: 1; font-size: 15px; font-weight: 700; }
+.cs-group-hint { font-size: 11px; color: var(--fg-muted); }
+.cs-reset { min-height: 44px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 8px; background: transparent; color: var(--fg); font: inherit; white-space: nowrap; cursor: pointer; }
+.cs-reset:hover { background: var(--line); }
+.cs-choices { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.cs-choice { min-height: 44px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 22px; background: transparent; color: var(--fg); font: inherit; cursor: pointer; }
+.cs-choice.active { background: var(--accent); border-color: var(--accent); color: #ffffff; font-weight: 600; }
+.cs-select { grid-column: 2; grid-row: 1 / span 2; min-height: 44px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg-surface); color: var(--fg); font: inherit; }
+.cs-impl { display: flex; flex-direction: column; gap: 10px; }
+.cs-impl-screen { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.cs-impl-screen legend { padding: 0 4px; font-size: 13px; font-weight: 600; }
+.cs-radio { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 44px; cursor: pointer; }
+.cs-impl-name { font-weight: 600; overflow-wrap: anywhere; }
+.cs-impl-source { font-size: 12px; color: var(--fg-muted); }
+.cs-tag { padding: 1px 6px; border-radius: 4px; font-size: 11px; background: var(--accent-bg); color: var(--accent); }
+.cs-tag.warn { background: var(--warning-bg); color: var(--warning); }
+
+@media (max-width: 960px) {
+  .cs-body { grid-template-columns: 180px minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .cs-screen { padding: 10px 12px; }
+  .cs-body { grid-template-columns: minmax(0, 1fr); }
+  .cs-nav { flex-direction: row; flex-wrap: wrap; }
+  .cs-nav-item { flex: 1 1 auto; }
+  .cs-content { max-height: none; }
+  .cs-group-head { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .cs-reset { width: 100%; }
+  .cs-choices, .cs-select { grid-column: 1 / -1; grid-row: auto; justify-content: flex-start; }
+}

@@ -7,6 +7,7 @@ import './translate.css'
 import type { Context } from 'cordis'
 import { mountPlayback, type StoryNavigation } from './playback'
 import { homeScreen } from './home'
+import { settingsScreen, type Theme } from './settings-screen'
 import { mountScreenHost, type ScreenHost } from './screen-host'
 import './screens.css'
 import { mountTranslateBoard } from './translate'
@@ -53,10 +54,15 @@ export interface Shell {
   attach(a: ShellAttach): void
 }
 
-type Theme = 'light' | 'dark'
 const THEME_KEY = 'mr.shell.theme'
 const SCALE_KEY = 'mr.shell.scale'
 const SCALES = [90, 100, 110, 125]
+/** 用户为各界面选用的实现（Q86、Q88）：界面名 → 实现名；「跟随默认」即不记。 */
+const SCREENS_KEY = 'mr.shell.screens'
+/** 用户选定的界面语言（Q88）；不记即「跟随系统」。 */
+const LANGUAGE_KEY = 'mr.shell.language'
+const LANGUAGE_TAG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/
+const LANG_FILE = /^assets\/[^/]+\/lang\/([^/]+)\.json$/
 const LOG_LIMIT = 300
 const TIER_LABEL: Readonly<Record<HostTier, string>> = { web: '网页', 'tauri-desktop': 'Tauri 桌面', 'tauri-mobile': 'Tauri 移动' }
 const KIND_LABEL: Readonly<Record<string, string>> = { datapack: '数据包', resourcepack: '资源包', plugin: '插件', mod: 'Mod' }
@@ -74,6 +80,23 @@ const store = (key: string, value: string) => {
     localStorage.setItem(key, value)
   } catch {
     // 存不了只影响下次启动的偏好
+  }
+}
+const unstore = (key: string) => {
+  try {
+    localStorage.removeItem(key)
+  } catch {
+    // 同上
+  }
+}
+/** 读记下的界面实现选择：只收「界面名 → 实现名」的字符串表，其余丢弃（写法由 ScreenSlot.restore 再核对）。 */
+const storedPicks = (): Record<string, string> => {
+  try {
+    const raw: unknown = JSON.parse(stored(SCREENS_KEY) ?? '{}')
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {}
+    return Object.fromEntries(Object.entries(raw).filter((e): e is [string, string] => typeof e[1] === 'string'))
+  } catch {
+    return {}
   }
 }
 
@@ -152,7 +175,7 @@ export function mountShell(host: HTMLElement): Shell {
       if (modals.length) modals[modals.length - 1]!.inert = false
       if (opener?.isConnected && !opener.closest('[inert]')) opener.focus()
     }
-    const foot = h('div', { class: 'modal-foot' }, ...(options.bare ? [] : actions(close)))
+    const foot = h('div', { class: 'modal-foot', 'data-skin': 'modal.foot' }, ...(options.bare ? [] : actions(close)))
     const handleKey = (ev: KeyboardEvent) => {
       if (modals[modals.length - 1] !== mask) return
       if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close() }
@@ -165,11 +188,11 @@ export function mountShell(host: HTMLElement): Shell {
       }
     }
     const dialog = options.bare
-      ? h('div', { class: `modal modal-bare ${options.className ?? ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, body)
+      ? h('div', { class: `modal modal-bare ${options.className ?? ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title, 'data-skin': 'modal.frame' }, body)
       : h('div', {
-        class: options.className ? `modal ${options.className}` : 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title,
-      }, h('div', { class: 'modal-head' }, h('h2', { class: 'modal-title' }, title)), h('div', { class: 'modal-body' }, body), foot)
-    const mask = h('div', { class: 'modal-mask', onclick: (ev: Event) => { if (ev.target === mask) close() } }, dialog)
+        class: options.className ? `modal ${options.className}` : 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, 'data-skin': 'modal.frame',
+      }, h('div', { class: 'modal-head', 'data-skin': 'modal.head' }, h('h2', { class: 'modal-title', 'data-skin': 'modal.title' }, title)), h('div', { class: 'modal-body', 'data-skin': 'modal.body' }, body), foot)
+    const mask = h('div', { class: 'modal-mask', 'data-skin': 'modal.mask', onclick: (ev: Event) => { if (ev.target === mask) close() } }, dialog)
     for (const modal of modals) modal.inert = true
     modals.push(mask)
     shell.inert = true
@@ -310,6 +333,85 @@ export function mountShell(host: HTMLElement): Shell {
     report: reportScreenError,
   })
 
+  // 界面实现位（Q74）：外壳持控制面，代用户选择、长期保存选择（Q86、Q88）
+  interface ScreenSlotView {
+    resolve(screen: string): { name: string; impl: ScreenEntry } | undefined
+    candidates(screen: string): Array<{ name: string; builtin: boolean; declared: boolean }>
+    picked(screen: string): string | undefined
+    choose(screen: string, name: string | undefined): void
+    restore(screen: string, name: string): void
+    names(): string[]
+    get(name: string): ScreenEntry | undefined
+  }
+  const screenSlot = () => attached?.context.get('ui:screen@1') as ScreenSlotView | undefined
+  const i18n = () => attached?.context.get('i18n:runtime') as I18nService | undefined
+  const systemLanguage = () => (attached?.context.get('platform:host') as { language(): string } | undefined)?.language() ?? 'und'
+  /** 二次确认（Q86「恢复本组默认」点击后先确认）。 */
+  const confirmAction = (title: string, body: string, onConfirm: () => void) => openModal(title, h('p', {}, body), (close) => [
+    h('button', { class: 'btn', type: 'button', 'data-skin': 'modal.button.cancel', onclick: close }, '取消'),
+    h('button', { class: 'btn primary', type: 'button', 'data-skin': 'modal.button.confirm', onclick: () => { close(); onConfirm() } }, '确认恢复'),
+  ])
+  // 独立设置界面（Q86）：由 boot 交给 Platform 以内置条目登记
+  const settingsEntry = settingsScreen({
+    ctx: () => attached?.context,
+    settings: () => playback?.settings,
+    theme: () => theme,
+    setTheme,
+    scale: () => scale,
+    setScale,
+    scales: SCALES,
+    screens: {
+      screens() {
+        const slot = screenSlot()
+        return slot ? [...new Set(slot.names().map((n) => slot.get(n)?.screen).filter((s): s is string => typeof s === 'string'))] : []
+      },
+      candidates: (screen) => screenSlot()?.candidates(screen) ?? [],
+      picked: (screen) => screenSlot()?.picked(screen),
+      resolve: (screen) => screenSlot()?.resolve(screen),
+      choose(screen, name) {
+        const slot = screenSlot()
+        if (!slot) return
+        const picks = storedPicks()
+        if (name === undefined) {
+          slot.choose(screen, undefined)
+          delete picks[screen]
+        } else {
+          slot.choose(screen, name)
+          picks[screen] = name
+        }
+        store(SCREENS_KEY, JSON.stringify(picks))
+        screenHost?.sync()
+      },
+      source: (name) => attached?.control.implSource('ui:screen@1', name)?.name,
+    },
+    languages: {
+      async available() {
+        const list = attached?.context.get('asset:list') as ((prefix: string) => string[] | Promise<string[]>) | undefined
+        const paths = list ? await list('assets/') : []
+        return [...new Set(paths.map((p) => LANG_FILE.exec(p)?.[1]).filter((t): t is string => !!t && LANGUAGE_TAG.test(t)))].sort()
+      },
+      chosen: () => {
+        const tag = stored(LANGUAGE_KEY)
+        return tag && LANGUAGE_TAG.test(tag) ? tag : undefined
+      },
+      system: systemLanguage,
+      set(tag) {
+        if (tag === undefined) unstore(LANGUAGE_KEY)
+        else store(LANGUAGE_KEY, tag)
+        try {
+          i18n()?.setLanguage(tag ?? systemLanguage())
+        } catch (error) {
+          addLog(`界面语言未能切换：${errorText(error)}`, true)
+        }
+      },
+    },
+    confirm: confirmAction,
+    subscribe(listener) {
+      screenListeners.add(listener)
+      return () => void screenListeners.delete(listener)
+    },
+  })
+
   const showExpired = () => openModal('官方签名清单已过期', h('div', {},
     h('p', {}, '当前未能取得更新的官方签名清单。框架继续沿用本地已核验的清单：清单内的发布者照常装载，清单外的发布者仍需你在信任页确认。'),
     h('p', { class: 'note' }, '请检查网络连接后重启应用以重试更新。')))
@@ -328,18 +430,23 @@ export function mountShell(host: HTMLElement): Shell {
       capsule('线路（暂未提供）', undefined, { title: '下载线路随 Phase 5 提供' }),
       expired && capsule('⚠ 签名清单已过期 · 沿用本地清单', showExpired, { class: 'warning' }),
       h('span', { class: 'spacer' }),
-      capsule(`Aa ${scale}%`, () => {
-        scale = SCALES[(SCALES.indexOf(scale) + 1) % SCALES.length]!
-        store(SCALE_KEY, String(scale))
-        applyScale()
-        renderTopbar()
-      }, { title: '显示比例' }),
-      capsule(theme === 'dark' ? '深色' : '浅色', () => {
-        theme = theme === 'dark' ? 'light' : 'dark'
-        store(THEME_KEY, theme)
-        applyTheme()
-        renderTopbar()
-      }, { title: '切换浅色／深色' }))
+      capsule(`Aa ${scale}%`, () => setScale(SCALES[(SCALES.indexOf(scale) + 1) % SCALES.length]!), { title: '显示比例' }),
+      capsule(theme === 'dark' ? '深色' : '浅色', () => setTheme(theme === 'dark' ? 'light' : 'dark'), { title: '切换浅色／深色' }))
+  }
+  // 顶栏胶囊与独立设置界面共用（Q86：同一份外壳本地设置）
+  function setScale(value: number) {
+    scale = value
+    store(SCALE_KEY, String(scale))
+    applyScale()
+    renderTopbar()
+    screensChanged()
+  }
+  function setTheme(value: Theme) {
+    theme = value
+    store(THEME_KEY, theme)
+    applyTheme()
+    renderTopbar()
+    screensChanged()
   }
 
   function renderLeft() {
@@ -438,7 +545,7 @@ export function mountShell(host: HTMLElement): Shell {
 
   return {
     surface,
-    screens: [{ name: 'core:home', entry: home }],
+    screens: [{ name: 'core:home', entry: home }, { name: 'core:settings', entry: settingsEntry }],
     setBootState(state) {
       if (state === bootState) return
       bootState = state
@@ -450,7 +557,23 @@ export function mountShell(host: HTMLElement): Shell {
       playback = mountPlayback(a.context, surface, main, openModal, a.control, storyNavigation)
       translateBoard = mountTranslateBoard({ context: a.context, control: a.control, tier: a.tier, picker: a.picker, openModal, addLog, startImport })
       // 界面容器：以内置主页为栈底打开（Q74）；切换界面语言后主页按当前语言重画
-      const screens = a.context.get('ui:screen@1') as { resolve(screen: string): { name: string; impl: ScreenEntry } | undefined }
+      const screens = screenSlot()!
+      // 设回长期保存的界面实现选择（Q88：所选实现此时可尚未登记，登记即生效）与界面语言
+      for (const [screen, impl] of Object.entries(storedPicks())) {
+        try {
+          screens.restore(screen, impl)
+        } catch {
+          // 写法不合格的记录丢弃
+        }
+      }
+      const language = stored(LANGUAGE_KEY)
+      if (language && LANGUAGE_TAG.test(language)) {
+        try {
+          i18n()?.setLanguage(language)
+        } catch {
+          // 设不上即按宿主语言
+        }
+      }
       const nav = navigator()
       if (nav) {
         screenHost = mountScreenHost({
