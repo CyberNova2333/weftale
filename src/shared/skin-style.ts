@@ -1,7 +1,7 @@
-// 控件级皮肤的样式换算（设计文稿附录 D Q85）：纯函数，不碰 DOM。
+// 控件级皮肤的样式换算（设计文稿附录 D Q85、Q88）：纯函数，不碰 DOM。
 // 输入已经过 parseControls 校验的属性；这里落实套用时才能保证的约束——交互控件不透明度不低于 0.6、
-// 可点区域不小于 44×44 CSS px、位置按锚点＋偏移算出后夹回所在容器。输出只含数值与已校验的颜色、
-// 由皮肤引擎自己生成的 blob: 地址，不拼接任何来自皮肤文件的原文。
+// 可点区域不小于 44×44 CSS px（外观照皮肤，另补一圈透明可点区域，不改排版尺寸）、位置按锚点＋偏移算出后夹回所在容器。
+// 输出只含数值与已校验的颜色、由皮肤引擎自己生成的 blob: 地址，不拼接任何来自皮肤文件的原文。
 import type { SkinAnchor, SkinControl, SkinPlacement } from './skin'
 
 /** 交互控件可点区域的下限（CSS px，Q73「不小于 44×44 px」）。 */
@@ -36,18 +36,24 @@ const ANCHOR_POSITION: Readonly<Record<SkinAnchor, string>> = {
 }
 
 /**
+ * 交互控件的透明补足区（Q88）：挂在控件的一个伪元素上，以控件中心为准取 max(控件尺寸, 44px)，
+ * 控件本身已够大时与控件重合。控件须是定位容器——皮肤引擎以零优先级（`:where()`）给它补 `position: relative`，
+ * 内置样式或皮肤位置已把它定位的照旧。补足区不画任何东西，点在上面即点在控件上；相邻小控件的补足区重叠时上层优先。
+ */
+export const HIT_AREA: Readonly<Record<string, string>> = Object.freeze({
+  content: '""', position: 'absolute', left: '50%', top: '50%',
+  width: `max(100%, ${MIN_HIT_PX}px)`, height: `max(100%, ${MIN_HIT_PX}px)`, transform: 'translate(-50%, -50%)',
+})
+
+/**
  * 一个控件除位置之外的样式声明（CSS 属性名 → 值）。不写的属性不出现，保持内置样式；
- * 交互控件总带上 44×44 的最小尺寸，不透明度不低于 0.6。
+ * 交互控件不透明度不低于 0.6，可点区域由 HIT_AREA 补足，不在这里撑大控件。
  */
 export function controlDeclarations(control: SkinControl, ctx: StyleContext): Record<string, string> {
   const out: Record<string, string> = {}
   const { scale } = ctx
   if (control.width !== undefined) out.width = px(control.width * scale)
   if (control.height !== undefined) out.height = px(control.height * scale)
-  if (ctx.interactive) {
-    out['min-width'] = px(MIN_HIT_PX)
-    out['min-height'] = px(MIN_HIT_PX)
-  }
   if (control.fill) {
     const url = ctx.url(control.fill.image)
     if (url) {

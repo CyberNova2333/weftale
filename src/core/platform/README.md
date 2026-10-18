@@ -72,6 +72,7 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 - 查找时由具体到一般：带状态的各级先于不带状态的，同为带或不带状态时实例名先于同类名。例如 `settings.range.track.bgm:disabled` → `settings.range.track:disabled` → `settings.range:disabled` → `settings.range.track.bgm` → `settings.range.track` → `settings.range`。`slices.json` 取其中最具体的一项。
 - `controls.json` 由 `resolveControl` 按同一顺序逐级叠加：越具体的覆盖它写到的属性，没写的沿用上一级，横屏与竖屏的位置各算一项（Q87）。
 - 三份文件逐项校验，不合格的项列入 `rejected`，合格的部分照常可用。
+- 套用时的换算见 [skin-style.ts](../../shared/skin-style.ts)：交互控件不透明度不低于 0.6；外观照皮肤写的尺寸，可点区域由伪元素上的透明补足区 `HIT_AREA` 补到 44×44 CSS px，不改排版尺寸（附录 D Q88）；位置按锚点加偏移算出后夹回所在容器。
 
 外壳读取 `ui:skins`、应用变量与九宫格、给控件标皮肤名，以及由导航栈驱动的界面容器，尚未接入。
 

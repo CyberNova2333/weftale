@@ -1,7 +1,7 @@
-// 控件级皮肤的样式换算（设计文稿附录 D Q85）：交互控件的下限、位置夹回、只输出数值与已校验的值。
+// 控件级皮肤的样式换算（设计文稿附录 D Q85、Q88）：交互控件的下限、位置夹回、只输出数值与已校验的值。
 import { describe, expect, it } from 'vitest'
 import { parseControls } from '../../src/shared/skin'
-import { controlDeclarations, MIN_HIT_PX, placeControl, placementFor } from '../../src/shared/skin-style'
+import { controlDeclarations, HIT_AREA, MIN_HIT_PX, placeControl, placementFor } from '../../src/shared/skin-style'
 
 const control = (raw: unknown) => parseControls({ 'dialog.tool.auto': raw }).value['dialog.tool.auto']!
 const url = (vpath: string) => (vpath === 'assets/demo/skin/a.png' ? 'blob:demo/1' : undefined)
@@ -15,12 +15,11 @@ describe('controlDeclarations', () => {
       color: '#fff', 'background-color': '#123456', 'border-color': 'rgb(1, 2, 3)',
     })
   })
-  it('交互控件：总带 44×44 的最小尺寸，不透明度不低于 0.6；装饰元素可以完全透明', () => {
+  it('交互控件：外观照皮肤写的尺寸，不撑大（可点区域另由 HIT_AREA 补足，Q88）；不透明度不低于 0.6，装饰元素可以完全透明', () => {
     const c = control({ width: 20, height: 20, opacity: 0.1 })
-    const interactive = controlDeclarations(c, { interactive: true, scale: 1, url })
-    expect([interactive['min-width'], interactive['min-height'], interactive.opacity]).toEqual([`${MIN_HIT_PX}px`, `${MIN_HIT_PX}px`, '0.6'])
-    const decorative = controlDeclarations(control({ opacity: 0 }), { interactive: false, scale: 1, url })
-    expect(decorative).toEqual({ opacity: '0' })
+    expect(controlDeclarations(c, { interactive: true, scale: 1, url })).toEqual({ width: '20px', height: '20px', opacity: '0.6' })
+    expect(controlDeclarations(control({ opacity: 0 }), { interactive: false, scale: 1, url })).toEqual({ opacity: '0' })
+    expect([HIT_AREA.width, HIT_AREA.height]).toEqual([`max(100%, ${MIN_HIT_PX}px)`, `max(100%, ${MIN_HIT_PX}px)`])
   })
   it('整张底图只用皮肤引擎给的 blob: 地址；取不到即不套用', () => {
     expect(controlDeclarations(control({ fill: { image: 'assets/demo/skin/a.png', fit: 'stretch', anchor: 'bottom' } }), { interactive: false, scale: 1, url })).toEqual({
