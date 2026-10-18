@@ -16,6 +16,8 @@ export interface TrustUi {
   decision(pending: PendingDecision): void
   manage(manager: TrustManager): Promise<void>
   theme(theme: TrustTheme): void
+  /** 外壳转来的返回键：交给当前显示的那一页，效果同 Esc（Q95）；没有显示中的页时返回 false。 */
+  back(): boolean
 }
 
 export function startTrustUi(root: HTMLElement): TrustUi {
@@ -79,6 +81,11 @@ export function startTrustUi(root: HTMLElement): TrustUi {
     },
     theme(theme) {
       document.documentElement.classList.toggle('theme-dark', theme === 'dark')
+    },
+    back() {
+      if (!current) return false
+      current.handle.back()
+      return true
     },
   }
 }

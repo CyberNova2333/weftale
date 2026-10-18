@@ -15,6 +15,8 @@ export interface TrustFrameUi {
   setTheme(theme: 'light' | 'dark'): Promise<void>
   /** 请信任页打开撤销入口（TF5），用户关闭后兑现。 */
   manage(): Promise<void>
+  /** 把一次返回键转给信任页（Android 物理返回键，附录 D Q95）：效果同在信任页里按 Esc，只会拒绝或关闭；兑现为是否有页接手。 */
+  back(): Promise<boolean>
   /** 信任页需要用户操作（裁决或撤销入口）时为 true；外壳据此显示信任页并冻结自身。 */
   onActive(listener: (active: boolean) => void): () => void
 }
@@ -137,6 +139,7 @@ export async function connectTrustFrame(trustPageUrl: string, trustOrigin: strin
     manage: () => whileActive(async () => {
       await call<boolean>('manage', undefined)
     }),
+    back: () => call<boolean>('back', undefined, readyMs),
     onActive(listener) {
       listeners.add(listener)
       return () => void listeners.delete(listener)

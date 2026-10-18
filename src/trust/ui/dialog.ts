@@ -62,6 +62,8 @@ function variantOf(p: PendingDecision): Variant {
 export interface DialogHandle {
   element: HTMLElement
   focus(): void
+  /** 外壳转来的返回键（Android 物理返回键，附录 D Q95）：与在本页按 Esc 相同，裁决页即「拒绝」，永不批准。 */
+  back(): void
   dispose(): void
 }
 
@@ -173,6 +175,7 @@ export function decisionDialog(p: PendingDecision, guard: VisibilityGuard, done:
   return {
     element: h('div', { class: 'sui-mask' }, frame),
     focus: () => reject.focus(),
+    back: () => { if (!finished) reject.click() },
     dispose: finish,
   }
 }

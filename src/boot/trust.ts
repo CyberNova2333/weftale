@@ -23,4 +23,5 @@ serveTrustPage({
   onDecision: (pending) => ui.decision(pending),
   onTheme: (theme) => ui.theme(theme),
   onManage: (manager) => ui.manage(manager),
+  onBack: () => ui.back(),
 })

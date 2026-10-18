@@ -24,9 +24,9 @@ const request = (id: string): DecisionRequest => ({
   publisherSkeleton: 'Exarnple',
 })
 
-async function connect(storage: TrustStorage) {
+async function connect(storage: TrustStorage, onBack?: () => boolean) {
   const pending: PendingDecision[] = []
-  serveTrustPage({ shellOrigin: 'https://shell.example', storage, onDecision: p => pending.push(p), now: () => 123 })
+  serveTrustPage({ shellOrigin: 'https://shell.example', storage, onDecision: p => pending.push(p), now: () => 123, ...(onBack ? { onBack } : {}) })
   const channel = new MessageChannel()
   ports.push(channel.port1, channel.port2)
   const replies: Array<{ id?: number; type?: string; result?: unknown; error?: string }> = []
@@ -38,6 +38,9 @@ async function connect(storage: TrustStorage) {
   await expect.poll(() => replies.some(r => r.type === 'ready')).toBe(true)
   return {
     pending, replies,
+    send(id: number, method: string) {
+      channel.port1.postMessage({ id, method })
+    },
     async decide(id: number) {
       channel.port1.postMessage({ id, method: 'decide', params: request(`demo.${id}`) })
       await expect.poll(() => pending.length).toBe(id)
@@ -135,5 +138,16 @@ describe('信任页批准的持久化与答复', () => {
     await expect(pending.approve()).rejects.toThrow('信任记录已变化')
     await expect.poll(() => client.replies.find(r => r.id === 1)?.error).toBe('信任页处理失败')
     expect(store.approvals['demo.1']?.archiveHash).toBe(`sha256:${'b'.repeat(64)}`)
+  })
+
+  it('外壳转来的返回键交给本页界面，答复是否有页接手；本页没接这一入口时答 false（Q95）', async () => {
+    const back = vi.fn(() => true)
+    const withUi = await connect({ load: async () => emptyStore(), save: async () => true }, back)
+    withUi.send(7, 'back')
+    await expect.poll(() => withUi.replies.find(r => r.id === 7)?.result).toBe(true)
+    expect(back).toHaveBeenCalledTimes(1)
+    const bare = await connect({ load: async () => emptyStore(), save: async () => true })
+    bare.send(8, 'back')
+    await expect.poll(() => bare.replies.find(r => r.id === 8)?.result).toBe(false)
   })
 })

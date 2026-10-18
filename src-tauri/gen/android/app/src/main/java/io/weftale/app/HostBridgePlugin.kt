@@ -39,7 +39,8 @@ class HostBridgePlugin(activity: Activity) : Plugin(activity) {
     private external fun nativeInvoke(sourceOrigin: String, message: String): String?
 
     // 物理返回键（附录 D Q84）：派发一次 Esc 给页面，路由与桌面一致——模态层先关自身、剧情里对话框隐藏时先恢复、
-    // 否则开菜单、其余界面退栈；栈底静默吸收。这里不退出应用，也不走 WebView 的 goBack。
+    // 否则开菜单、其余界面退栈；栈底静默吸收；准入裁决或信任管理页开着时由外壳转给信任页，效果同在信任页里按 Esc（Q95）。
+    // 这里不退出应用，也不走 WebView 的 goBack。
     private var boundWebView: WebView? = null
     private var backBound = false
 

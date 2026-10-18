@@ -37,6 +37,8 @@ export interface TrustPageOptions {
   onTheme?(theme: TrustTheme): void
   /** 外壳请求打开撤销入口；界面关闭后兑现。 */
   onManage?(manager: TrustManager): Promise<void>
+  /** 外壳转来的返回键（Android 物理返回键，Q95）：效果同在本页按 Esc，只会拒绝或关闭、不会批准；返回是否有页接手。 */
+  onBack?(): boolean
   now?: () => number
   rootKey?: Uint8Array
   embeddedSigningList?: unknown
@@ -86,6 +88,8 @@ export function serveTrustPage(options: TrustPageOptions): void {
         if (msg.params !== 'light' && msg.params !== 'dark') return fail('主题只接受 light 或 dark')
         options.onTheme?.(msg.params)
         reply(true)
+      } else if (msg.method === 'back') {
+        reply(options.onBack?.() ?? false)
       } else if (msg.method === 'manage') {
         if (!options.onManage) return fail('本页未提供撤销入口')
         await options.onManage(manager)

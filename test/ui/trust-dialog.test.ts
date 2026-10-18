@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { decisionDialog, type VisibilityGuard } from '../../src/trust/ui/dialog'
 import { manageDialog } from '../../src/trust/ui/manage'
+import { startTrustUi } from '../../src/trust/ui/app'
 import type { PendingDecision, TrustManager } from '../../src/trust/page'
 import type { DecisionRequest } from '../../src/shared/trust-types'
 import type { TaggedHash } from '../../src/shared/hash'
@@ -162,5 +163,34 @@ describe('撤销入口（TF5）', () => {
     expect(revoke).not.toHaveBeenCalled()
     button('确认清除记录').click()
     await vi.waitFor(() => expect(revoke).toHaveBeenCalledWith('Demo'))
+  })
+})
+
+describe('外壳转来的返回键（Android 物理返回键，附录 D Q95）', () => {
+  it('裁决页等于拒绝、永不批准；拒绝之后再转来不再动作', () => {
+    vi.useFakeTimers()
+    const p = pending()
+    const d = mount(p)
+    vi.advanceTimersByTime(1600)
+    expect(d.approve().disabled).toBe(false)
+    d.handle.back()
+    d.handle.back()
+    expect(p.decline).toHaveBeenCalledTimes(1)
+    expect(p.approve).not.toHaveBeenCalled()
+  })
+  it('撤销入口等于关闭', () => {
+    const done = vi.fn()
+    const handle = manageDialog({ publishers: async () => [], revoke: vi.fn(async () => {}) }, okGuard(), done)
+    handle.back()
+    expect(done).toHaveBeenCalledTimes(1)
+  })
+  it('交给当前显示的那一页；没有显示中的页时不接手', () => {
+    const ui = startTrustUi(document.body)
+    expect(ui.back()).toBe(false)
+    const p = pending()
+    ui.decision(p)
+    expect(ui.back()).toBe(true)
+    expect(p.decline).toHaveBeenCalledTimes(1)
+    expect(ui.back()).toBe(false)
   })
 })

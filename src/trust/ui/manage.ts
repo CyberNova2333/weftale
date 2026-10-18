@@ -83,5 +83,5 @@ export function manageDialog(manager: TrustManager, guard: VisibilityGuard, done
     h('p', { class: 'sui-banner warning' }, '这里列出你曾在首次信任确认中记录的发布者密钥。清除某条记录只影响以后的装载，不会卸载正在运行的单元。'),
     list, status),
   h('div', { class: 'sui-foot' }, close))
-  return { element: h('div', { class: 'sui-mask' }, frame), focus: () => close.focus(), dispose: () => {} }
+  return { element: h('div', { class: 'sui-mask' }, frame), focus: () => close.focus(), back: done, dispose: () => {} }
 }

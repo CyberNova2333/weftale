@@ -312,8 +312,16 @@ export function mountShell(host: HTMLElement): Shell {
     screenBar.hidden = !show
     replace(screenBar, show && h('button', { class: 'capsule nav-back', type: 'button', 'data-skin': 'navigator.back', onclick: () => navigator()?.back() }, '← 返回'))
   }
-  // 返回键（Esc；Android 返回键待宿主接入）：模态层先关自身（各自在捕获阶段处理）；剧情里由对话框与菜单处理（Q69）；
+  // 返回键（Esc；Android 物理返回键由宿主合成同一个 Esc）：模态层先关自身（各自在捕获阶段处理）；剧情里由对话框与菜单处理（Q69）；
   // 其余界面在栈底之上即退栈，栈底静默吸收（Q84）
+  // 准入裁决或信任管理页显示期间外壳整体 inert，真实按键落在信任页里；落到外壳文档的 Esc（Android 返回键合成的那次）
+  // 在这里截住、转给信任页，效果同在信任页里按 Esc（裁决页即拒绝、管理页即关闭，Q95），底下的剧情、菜单与导航栈不动
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape' || !adjudicating) return
+    ev.preventDefault()
+    ev.stopImmediatePropagation()
+    attached?.trust.ui.back().catch((error: unknown) => addLog(`返回键未能转给信任页：${error instanceof Error ? error.message : String(error)}`, true))
+  }, true)
   document.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape' || ev.defaultPrevented || modals.length > 0 || !screenHost) return
     if (screenHost.current()?.name === 'core:story') return
