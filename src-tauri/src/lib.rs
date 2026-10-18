@@ -290,7 +290,9 @@ pub fn run() {
                 .first()
                 .cloned()
                 .expect("配置里缺主窗口");
-            tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+            // 调试渠道在 Windows 上另开 WebView2 远程调试端口：test/host 下的冒烟与共用契约脚本经 CDP 连接（TBD 3 C3）
+            #[cfg_attr(not(all(feature = "debug-channel", target_os = "windows")), allow(unused_mut))]
+            let mut window = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
                 .on_web_resource_request(|request, response| {
                     if request.uri().path() == "/codec-sandbox.html" {
                         *response.body_mut() =
@@ -304,8 +306,15 @@ pub fn run() {
                 })
                 .initialization_script(&shell_script)
                 .initialization_script_for_all_frames(&trust_script)
-                .initialization_script_for_all_frames(bridge_script())
-                .build()?;
+                .initialization_script_for_all_frames(bridge_script());
+            // 自定义参数会取代 wry 的默认值，故保留它默认关掉的三个组件
+            #[cfg(all(feature = "debug-channel", target_os = "windows"))]
+            {
+                window = window.additional_browser_args(
+                    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9437",
+                );
+            }
+            window.build()?;
             Ok(())
         })
         // 框架路由不在 Tauri 默认 IPC 中注册，不能绕到来源信息不完整的备用通道。
