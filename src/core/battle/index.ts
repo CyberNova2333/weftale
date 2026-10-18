@@ -1,21 +1,28 @@
-// Battle 根插件的最小生命周期外壳（设计文稿 §18 Battle、§27，附录 D Q71／Q72，doc-v1.61.0）。
-// battle:host 分步提供 start／dispatch／settle／stop，battle:state 返回只读快照；四类数据暂为可结构化克隆的不透明对象，复制后冻结。
-// 确定性随机状态（Q71）与三个机制插槽的输入输出待接口登记后接入；默认盘策略只建通用规则管线的阶段骨架，不含具体玩法规则（Q72）。
+// Battle 根插件（设计文稿 §18 Battle、§27 Phase 3，附录 D Q71、Q72、Q93，doc-v1.83.0）。
+// battle:host 分步提供 start／dispatch／settle／stop，battle:state 返回只读快照；运行载荷与状态机在 runtime.ts，
+// 这里只持有本场实例并按 Q93 广播通知。默认盘策略仍只建通用规则管线的阶段骨架，不含具体玩法规则。
 import type { Context } from 'cordis'
 import contract from './contract'
 import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slots'
 import type { ImplSlotDecl, MechanismSlotDecl } from '../../shared/contract-decl'
 import { RulePipeline } from '../../shared/rule-pipeline'
-import { deepFreeze } from '../../shared/freeze'
 import { notify } from '../../shared/notify'
+import {
+  dispatch as dispatchRuntime,
+  readSpec,
+  settle as settleRuntime,
+  snapshot as snapshotRuntime,
+  type BattleAction,
+  type BattleData,
+  type BattleFrame,
+  type BattleResult,
+  type BattleRuntime,
+  type BattleSnapshot,
+  type BattleSpec,
+} from './runtime'
 
 export { contract }
-
-export type BattleOpaque = Readonly<Record<string, unknown>>
-export type BattleSpec = BattleOpaque
-export type BattleAction = BattleOpaque
-export type BattleResult = BattleOpaque
-export type BattleSnapshot = BattleOpaque
+export type { BattleAction, BattleData, BattleFrame, BattleResult, BattleSnapshot, BattleSpec }
 
 export interface BattleHost {
   start(spec: BattleSpec): Promise<void>
@@ -29,7 +36,7 @@ export interface BattleState {
 }
 
 export interface DiscPolicy {
-  create(): RulePipeline<BattleOpaque, BattleOpaque, BattleOpaque>
+  create(): RulePipeline<BattleFrame, BattleAction, BattleData>
 }
 
 declare module 'cordis' {
@@ -52,76 +59,58 @@ const mechDecl = (name: string): MechanismSlotDecl => {
   return d
 }
 
-
-const cloneOpaque = (value: BattleOpaque, label: string): BattleOpaque => {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error(`${label} 必须是对象`)
-  }
-  try {
-    return deepFreeze(structuredClone(value)) as BattleOpaque
-  } catch (error) {
-    throw new Error(`${label} 必须是可结构化克隆的不透明对象：${String(error)}`)
-  }
-}
-
-const EMPTY_SNAPSHOT = Object.freeze({}) as BattleSnapshot
 const PIPELINE_PHASES = ['validate', 'resolve', 'settle'] as const
 
 const builtinDiscPolicy: DiscPolicy = Object.freeze({
-  create: () => new RulePipeline<BattleOpaque, BattleOpaque, BattleOpaque>(PIPELINE_PHASES),
+  create: () => new RulePipeline<BattleFrame, BattleAction, BattleData>(PIPELINE_PHASES),
 })
 
 export const name = 'battle'
 export const inject = ['kernel:loader']
 
-interface Runtime {
-  pipeline: RulePipeline<BattleOpaque, BattleOpaque, BattleOpaque>
-  state: BattleOpaque
-  settled: boolean
-}
-
 export function apply(ctx: Context): void {
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
   const policies = new ImplSlot<DiscPolicy>(implDecl('battle:disc-policy@1'), auth)
   policies.registerBuiltin('builtin', builtinDiscPolicy)
-  const ai = new ImplSlot<BattleOpaque>(implDecl('battle:ai@1'), auth)
-  const damage = new ImplSlot<BattleOpaque>(implDecl('battle:damage-pipeline@1'), auth)
-  const resolveFormula = new MechanismSlot<BattleOpaque, BattleOpaque>(mechDecl('battle:resolve-formula'), auth)
-  const resolveTurnOrder = new MechanismSlot<BattleOpaque, BattleOpaque>(mechDecl('battle:resolve-turn-order'), auth)
-  const resolveTargeting = new MechanismSlot<BattleOpaque, BattleOpaque>(mechDecl('battle:resolve-targeting'), auth)
-  let runtime: Runtime | undefined
+  const ai = new ImplSlot<BattleData>(implDecl('battle:ai@1'), auth)
+  const damage = new ImplSlot<BattleData>(implDecl('battle:damage-pipeline@1'), auth)
+  const resolveFormula = new MechanismSlot<BattleData, BattleData>(mechDecl('battle:resolve-formula'), auth)
+  const resolveTurnOrder = new MechanismSlot<BattleData, BattleData>(mechDecl('battle:resolve-turn-order'), auth)
+  const resolveTargeting = new MechanismSlot<BattleData, BattleData>(mechDecl('battle:resolve-targeting'), auth)
+  let runtime: BattleRuntime | undefined
+  let pipeline: RulePipeline<BattleFrame, BattleAction, BattleData> | undefined
+
+  const snapshot = (): BattleSnapshot => snapshotRuntime(runtime)
 
   const host: BattleHost = Object.freeze({
     async start(spec: BattleSpec) {
       if (runtime) throw new Error('Battle 已经开始，须先 stop')
       const policy = policies.current()?.impl
       if (!policy) throw new Error('Battle 没有可用的盘策略实现')
-      runtime = { pipeline: policy.create(), state: cloneOpaque(spec, 'BattleSpec'), settled: false }
+      runtime = readSpec(spec)
+      pipeline = policy.create()
     },
     async dispatch(action: BattleAction) {
       if (!runtime) throw new Error('Battle 尚未开始')
-      if (runtime.settled) throw new Error('Battle 已结算，不可提交行动')
-      const input = cloneOpaque(action, 'BattleAction')
-      const output = runtime.pipeline.run({ state: runtime.state, action: input })
-      runtime.state = cloneOpaque(output.state, 'Battle 状态')
-      const actionSnapshot = cloneOpaque(output.action, 'BattleAction')
-      notify(ctx, 'battle:on-action', actionSnapshot)
-      notify(ctx, 'battle:on-turn', cloneOpaque(runtime.state, 'Battle 快照'))
+      if (!pipeline) throw new Error('Battle 没有可用的盘策略实现')
+      const next = dispatchRuntime(runtime, action, pipeline)
+      runtime = next.runtime
+      notify(ctx, 'battle:on-action', next.action)
+      notify(ctx, 'battle:on-turn', snapshot())
     },
     async settle() {
       if (!runtime) throw new Error('Battle 尚未开始')
-      runtime.settled = true
-      const result = cloneOpaque(runtime.state, 'BattleResult')
-      notify(ctx, 'battle:on-settle', result)
-      return result
+      const next = settleRuntime(runtime)
+      runtime = next.runtime
+      if (next.first) notify(ctx, 'battle:on-settle', next.result)
+      return next.result
     },
     async stop() {
       runtime = undefined
+      pipeline = undefined
     },
   })
-  const state: BattleState = Object.freeze({
-    snapshot: () => runtime ? cloneOpaque(runtime.state, 'BattleSnapshot') : EMPTY_SNAPSHOT,
-  })
+  const state: BattleState = Object.freeze({ snapshot })
 
   ctx.provide('battle:host', host)
   ctx.provide('battle:state', state)
