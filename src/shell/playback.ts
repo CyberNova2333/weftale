@@ -1,5 +1,5 @@
 import type { Context } from 'cordis'
-import type { FlowService, VmService, VmResult } from '../core/scriptplay/index'
+import type { FlowEnd, VmService } from '../core/scriptplay/index'
 import type { SaveSlotsService, SlotSummary } from '../core/save/index'
 import type { I18nService, TextViewService } from '../core/text/index'
 import type { Registry } from '../shared/registry'
@@ -13,14 +13,22 @@ import { applySettings, loadSettings, mountSettingsDrawer } from './settings'
 
 export type OpenModal = (title: string, body: Node, actions?: (close: () => void) => Node[], options?: { className?: string; onClose?: () => void; bare?: boolean }) => () => void
 
-export function mountPlayback(ctx: Context, controls: HTMLElement, stage: HTMLElement, home: HTMLElement, openModal: OpenModal, control: KernelControl) {
+/** 剧情的进出都经导航（附录 D Q74、Q89）：外壳只管播放区的外框、提示与模态层。 */
+export interface StoryNavigation {
+  /** 以 { chapter } 或 { resume: true } 打开 core:story。 */
+  open(params: { chapter: string } | { resume: true }): void
+  /** 当前栈顶是否为 core:story。 */
+  active(): boolean
+  /** 从 core:story 退回上一界面（撤销即停播）。 */
+  leave(): void
+}
+
+export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElement, openModal: OpenModal, control: KernelControl, story: StoryNavigation) {
   const vm = ctx.get('script:vm') as VmService
-  const flow = ctx.get('script:flow') as FlowService
   const saves = ctx.get('save:slots') as SaveSlotsService
   const graphs = ctx.get('script:graphs') as Registry<ScriptGraph>
   const text = ctx.get('text:view') as TextViewService
   const language = ctx.get('i18n:runtime') as I18nService
-  let generation = 0
   let playing = false
   let drawer: HTMLElement | undefined
   let drawerOpener: HTMLElement | undefined
@@ -52,7 +60,14 @@ export function mountPlayback(ctx: Context, controls: HTMLElement, stage: HTMLEl
   const time = (stamp: number) => new Date(stamp).toLocaleString('zh-CN', { hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
   const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error)
   const showError = (error: unknown) => openModal('操作未完成', h('p', {}, errorMessage(error)))
+  /** 界面容器挂上 core:story（true）或其他界面（false）之后调用。 */
   const setPlaying = (active: boolean) => {
+    if (!active && playing) {
+      closeDrawer()
+      settingsDrawer.close()
+      transitions = 0
+      transitionPill.hidden = true
+    }
     playing = active
     stage.hidden = !active
     home.hidden = active
@@ -60,39 +75,28 @@ export function mountPlayback(ctx: Context, controls: HTMLElement, stage: HTMLEl
     stage.closest('.app-shell')?.classList.toggle('playing', active)
     refresh()
   }
-  const leave = async () => {
-    generation++
-    await vm.stop()
-    closeDrawer()
-    settingsDrawer.close()
-    transitions = 0
-    transitionPill.hidden = true
-    setPlaying(false)
+  /** 返回主页：从 core:story 退栈，撤销即停播（Q74、Q89）。 */
+  const leave = () => {
+    if (story.active()) story.leave()
   }
 
-  async function run(operation: () => Promise<{ result: VmResult }>) {
-    const current = ++generation
-    setPlaying(true)
-    try {
-      const { result } = await operation()
-      if (current !== generation || result.status === 'stopped') return
-      if (result.status === 'ended') {
-        openModal('本段剧本已结束', h('p', {}, '已播放完当前可用章节。'), (close) => [
-          h('button', { class: 'btn primary', onclick: () => { close(); void leave() } }, '返回外壳'),
-        ])
-      } else {
-        const detail = result.status === 'halted' ? `${result.code}\n未知指令：${result.op}` : result.detail
-        const report = `${detail}\n${positionText(result.at)}`
-        const body = h('div', {}, h('p', {}, '剧本已停止，未跳过导致停止的指令。可以加载其他进度，或返回外壳装载所需扩展。'), h('pre', { class: 'playback-error' }, report))
-        openModal('剧本停止', body, (close) => [
-          h('button', { class: 'btn', onclick: () => { close(); void leave() } }, '返回外壳'),
-          h('button', { class: 'btn', onclick: () => { void copy(report, body) } }, '复制错误日志'),
-          h('button', { class: 'btn primary', onclick: () => { close(); showSaves() } }, '加载存档'),
-        ])
-      }
-    } catch (error) {
-      if (current === generation) showError(error)
+  /** 一次播放的结果（script:on-flow-end，Q89；主动停播不发）：播完与停止各弹现有提示。 */
+  function ended(result: FlowEnd) {
+    if (!story.active()) return
+    if (result.status === 'ended') {
+      openModal('本段剧本已结束', h('p', {}, '已播放完当前可用章节。'), (close) => [
+        h('button', { class: 'btn primary', onclick: () => { close(); leave() } }, '返回主页'),
+      ])
+      return
     }
+    const detail = result.status === 'halted' ? `${result.code}\n未知指令：${result.op}` : result.detail
+    const report = result.at ? `${detail}\n${positionText(result.at)}` : detail
+    const body = h('div', {}, h('p', {}, '剧本已停止，未跳过导致停止的指令。可以加载其他进度，或返回主页装载所需扩展。'), h('pre', { class: 'playback-error' }, report))
+    openModal('剧本停止', body, (close) => [
+      h('button', { class: 'btn', onclick: () => { close(); leave() } }, '返回主页'),
+      h('button', { class: 'btn', onclick: () => { void copy(report, body) } }, '复制错误日志'),
+      h('button', { class: 'btn primary', onclick: () => { close(); showSaves() } }, '加载存档'),
+    ])
   }
 
   async function copy(value: string, body: HTMLElement) {
@@ -138,19 +142,8 @@ export function mountPlayback(ctx: Context, controls: HTMLElement, stage: HTMLEl
     drawer.querySelector('button')?.focus()
   }
 
+  /** 播放栏（章节列表已移到 core:home，Q74）。 */
   function refresh() {
-    const chapters = flow.chapters()
-    const buttons = chapters.map(({ id, chapter, available }) => {
-      const title = h('span', {}, id)
-      void text.render(chapter.title, title).catch(() => { title.textContent = id })
-      return h('button', {
-        type: 'button', class: 'btn', disabled: !available,
-        onclick: () => { void run(async () => { await vm.stop(); return flow.play(id, crypto.getRandomValues(new Uint32Array(1))[0]!) }) },
-      }, title, !available ? ' · 条件未达成' : '')
-    })
-    replace(controls, h('h2', { class: 'playback-heading' }, '章节'),
-      chapters.length ? h('div', { class: 'chapter-buttons' }, ...buttons) : h('p', { class: 'note' }, '尚无可播放章节，请导入剧本数据包。'),
-      h('button', { class: 'btn', onclick: showSaves }, '存读档'))
     stage.querySelector('.playback-bar')?.remove()
     // 音频待解锁胶囊（设计稿 04 §4、Q59）：只在尚未解锁时出现，点它（或任何操作）即解锁并隐去
     if (playing) stage.prepend(h('div', { class: 'playback-bar' },
@@ -190,9 +183,10 @@ export function mountPlayback(ctx: Context, controls: HTMLElement, stage: HTMLEl
 
   function showMenu() {
     openModal('播放菜单', h('p', {}, '存档会保留当前位置、旗标与分支状态。'), (close) => [
-      h('button', { class: 'btn', onclick: () => { close(); void leave() } }, '返回外壳'),
+      h('button', { class: 'btn', onclick: () => { close(); leave() } }, '返回主页'),
       h('button', { class: 'btn', onclick: () => { close(); showSaves() } }, '存读档'),
-      h('button', { class: 'btn primary', onclick: close }, '继续播放'),
+      h('button', { class: 'btn', onclick: () => { close(); settingsDrawer.toggle() } }, '设置'),
+      h('button', { class: 'btn primary', onclick: close }, '继续'),
     ])
   }
 
@@ -205,14 +199,16 @@ export function mountPlayback(ctx: Context, controls: HTMLElement, stage: HTMLEl
     const close = openModal('存读档', body)
     body.closest('.modal')?.classList.add('save-modal')
     let busy = false
+    // 读档（Q89）：在剧情里先退栈停播并等它停稳，读入存档后以 { resume: true } 重新打开 core:story
     const load = async (summary: SlotSummary) => {
       if (busy) return
       busy = true
-      generation++
       try {
+        leave()
+        await vm.stop()
         await saves.load(summary.slot)
         close()
-        void run(() => flow.resume())
+        story.open({ resume: true })
       } catch (error) { showError(error) } finally { busy = false }
     }
     const chooseLoad = (summary: SlotSummary) => {
@@ -262,7 +258,8 @@ export function mountPlayback(ctx: Context, controls: HTMLElement, stage: HTMLEl
           summary && h('p', { class: 'save-position' }, positionText(summary.position)), preview,
           summary && h('p', { class: missing ? 'err' : 'note' }, missing ? `缺失 ${missing} 个单元` : `使用的 ${summary.units.length} 个单元均已装载`),
           h('div', { class: 'save-actions' },
-            h('button', { class: 'btn', disabled: !vm.snapshot(), onclick: () => chooseWrite(slot, summary) }, summary ? '覆盖' : '保存'),
+            // 只有剧情播放中才有可存的进度（主页上不能存）
+            h('button', { class: 'btn', disabled: !playing || !vm.snapshot(), onclick: () => chooseWrite(slot, summary) }, summary ? '覆盖' : '保存'),
             summary && h('button', { class: 'btn primary', onclick: () => chooseLoad(summary) }, '读取')))
       }))
     }
@@ -281,7 +278,8 @@ export function mountPlayback(ctx: Context, controls: HTMLElement, stage: HTMLEl
   })
   ctx.on('script:on-command', () => { queueMicrotask(refresh) })
   ctx.on('script:on-choice', () => { queueMicrotask(refresh) })
+  ctx.on('script:on-flow-end', ended)
   language.subscribe(refresh)
   refresh()
-  return { refresh, showMenu, showSaves }
+  return { refresh, showMenu, showSaves, setPlaying }
 }

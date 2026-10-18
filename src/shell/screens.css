@@ -1,0 +1,58 @@
+/* 界面容器与内置主页（Phase 3 设计稿「主页与章节列表及入口形态」「界面导航栈与返回键流程」，2026-10-18 放行）。
+   交互控件的可点区域不小于 44×44 CSS px；不可用章节置灰、只显示中性的「尚未开放」。 */
+
+.screen-bar { flex-shrink: 0; display: flex; align-items: center; padding: 8px 20px 0; }
+.screen-bar[hidden] { display: none; }
+.nav-back { height: 44px; padding: 0 16px; }
+.screen-area { flex-shrink: 0; min-height: 0; }
+.story-area[hidden] { display: none; }
+
+/* —— 主页 —— */
+.home-screen { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; padding: 16px 20px; }
+.home-main { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.home-title { font-size: 18px; font-weight: 700; display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
+.home-source { font-size: 12px; font-weight: 400; color: var(--fg-muted); }
+.home-subtitle { font-size: 12px; color: var(--fg-muted); }
+.home-chapters { display: flex; flex-direction: column; gap: 12px; }
+.home-chapter {
+  display: flex; align-items: center; gap: 16px; padding: 14px 16px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--bg-surface);
+}
+.home-chapter:hover:not(.locked) { border-color: var(--line-strong); }
+.home-chapter.locked { border-style: dashed; background: transparent; color: var(--fg-sub); }
+.home-chapter-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.home-chapter-title { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.home-badge { padding: 2px 8px; border-radius: 6px; font-size: 11px; background: var(--line); color: var(--fg-muted); }
+.home-badge.open { background: rgba(30, 126, 52, 0.12); color: var(--success); }
+.home-btn {
+  flex-shrink: 0; min-height: 44px; min-width: 44px; padding: 0 18px; border: 0; border-radius: 8px;
+  background: var(--accent); color: #ffffff; font: inherit; font-weight: 600; cursor: pointer;
+}
+.home-btn:disabled { background: var(--line-strong); color: var(--fg-muted); cursor: not-allowed; }
+
+.home-side { display: flex; flex-direction: column; gap: 16px; }
+.home-card { padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-surface); display: flex; flex-direction: column; gap: 10px; }
+.home-card-title { font-size: 14px; font-weight: 700; }
+.home-card-desc { font-size: 12px; line-height: 1.5; color: var(--fg-sub); }
+.home-card-btn {
+  display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 0 14px;
+  border: 1px solid var(--line-strong); border-radius: 8px; background: transparent; color: var(--fg); font: inherit; font-weight: 600; cursor: pointer;
+}
+.home-card-btn:hover { background: var(--line); }
+
+.home-empty { align-items: center; text-align: center; padding: 32px 16px; border: 1px dashed var(--line-strong); border-radius: 10px; }
+.home-empty-icon { font-size: 40px; }
+.home-empty-title { font-size: 16px; font-weight: 700; }
+.home-empty-desc { font-size: 12px; color: var(--fg-muted); max-width: 420px; }
+.home-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.home-empty-actions .btn { min-height: 44px; }
+
+/* 横屏手机：左右并排收紧；竖屏手机：单列，章节按钮通栏 */
+@media (max-width: 960px) {
+  .home-screen { grid-template-columns: minmax(0, 1fr) 260px; gap: 12px; padding: 12px; }
+}
+@media (max-width: 600px) {
+  .home-screen { grid-template-columns: minmax(0, 1fr); }
+  .home-chapter { flex-direction: column; align-items: stretch; }
+  .home-btn { width: 100%; }
+}

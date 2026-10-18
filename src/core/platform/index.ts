@@ -7,7 +7,7 @@ import { ImplSlot, MechanismSlot, SlotError, type WriteAuthorizer } from '../../
 import { Registry } from '../../shared/registry'
 import { validateSkinEntry, type SkinEntry } from '../../shared/skin'
 import contract from './contract'
-import { Navigator, ScreenDefaults, ScreenSlot, validateScreenDefault, type ScreenDefault } from './screens'
+import { Navigator, ScreenDefaults, ScreenSlot, validateScreenDefault, type ScreenDefault, type ScreenEntry } from './screens'
 import { notify as broadcast } from '../../shared/notify'
 
 export { contract }
@@ -29,6 +29,11 @@ export interface PlatformConfig {
   host: HostBackend
   /** 内置外壳提供的播放区（附录 D Q46）；核心层不依赖 DOM 类型，只当不透明句柄转交给渲染器。 */
   surface?: unknown
+  /**
+   * 内置界面（附录 D Q74、Q86）：core:home、core:settings 由 Platform 以内置条目登记，画法由内置外壳提供（画界面归外壳）；
+   * 实现名即界面名。
+   */
+  screens?: ReadonlyArray<{ readonly name: string; readonly entry: ScreenEntry }>
 }
 
 export interface PlatformHostInfo {
@@ -190,6 +195,7 @@ export function apply(ctx: Context, config: PlatformConfig): void {
   const declarations = new ScreenDefaults((id) => screenDefaults?.get(id))
   screenDefaults = new Registry<ScreenDefault>(contract.registries.find((r) => r.name === 'ui:screen-defaults')!, auth, { validate: validateScreenDefault, layers: declarations.layers })
   const screens = new ScreenSlot(contract.implSlots.find((s) => s.name === 'ui:screen@1')!, auth, (screen) => declarations.declared(screen))
+  for (const { name, entry } of config.screens ?? []) screens.registerBuiltin(name, entry)
   ctx.provide('ui:screen@1', screens)
   ctx.provide('ui:navigator', new Navigator(screens, (payload) => broadcast(ctx, 'ui:on-navigate', payload)))
   ctx.provide('ui:skins', new Registry<SkinEntry>(contract.registries.find((r) => r.name === 'ui:skins')!, auth, { validate: validateSkinEntry }))

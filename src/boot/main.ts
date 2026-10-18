@@ -127,7 +127,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
       contract: p.contract,
       bytes: () => fetchBytes(coreUrl(p.id)),
       load: () => import(/* @vite-ignore */ coreUrl(p.id)) as Promise<Record<string, unknown>>,
-      ...(p.id === 'platform' ? { config: { host, surface: shell.surface } } : {}),
+      ...(p.id === 'platform' ? { config: { host, surface: shell.surface, screens: shell.screens } } : {}),
     }))
 
   setState('loading')

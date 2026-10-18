@@ -5,7 +5,10 @@ import './shell.css'
 import './playback.css'
 import './translate.css'
 import type { Context } from 'cordis'
-import { mountPlayback } from './playback'
+import { mountPlayback, type StoryNavigation } from './playback'
+import { homeScreen } from './home'
+import { mountScreenHost, type ScreenHost } from './screen-host'
+import './screens.css'
 import { mountTranslateBoard } from './translate'
 import { h, replace } from '../shared/dom'
 import { formatTime } from '../shared/format'
@@ -16,6 +19,9 @@ import type { KernelControl } from '../core/kernel/index'
 import type { LoadOutcome, PackSourceRef } from '../core/kernel/loader'
 import type { TrustFrame } from '../host/shared/trust-frame'
 import { renderDock, renderSlot, type SlotModel } from './overlay'
+import type { NavigatorService, ScreenEntry } from '../core/platform/index'
+import type { FlowService } from '../core/scriptplay/index'
+import type { I18nService, TextViewService } from '../core/text/index'
 
 export interface PackChoice {
   label: string
@@ -41,6 +47,8 @@ export interface ShellAttach {
 
 export interface Shell {
   surface: HTMLElement
+  /** 内置界面（core:home 等，Q74、Q86）：由 boot 交给 Platform 以内置条目登记，画法在外壳。 */
+  screens: ReadonlyArray<{ readonly name: string; readonly entry: ScreenEntry }>
   setBootState(state: string): void
   attach(a: ShellAttach): void
 }
@@ -84,6 +92,10 @@ export function mountShell(host: HTMLElement): Shell {
   let expired = false
   let playback: ReturnType<typeof mountPlayback> | undefined
   let translateBoard: ReturnType<typeof mountTranslateBoard> | undefined
+  let screenHost: ScreenHost | undefined
+  // 内置主页等界面在单元装卸、语言切换后重画
+  const screenListeners = new Set<() => void>()
+  const screensChanged = () => { for (const listener of [...screenListeners]) listener() }
 
   const addLog = (text: string, error = false) => {
     log.push({ at: Date.now(), text, error })
@@ -99,9 +111,14 @@ export function mountShell(host: HTMLElement): Shell {
   const slots = h('ul', { class: 'slots' })
   const dock = h('div', { class: 'dock' })
   const footer = h('div', { class: 'footer' })
-  const playbackControls = h('section', { class: 'playback-controls' })
-  const main = h('main', { class: 'main' }, h('div', { class: 'card' }, left, h('section', { class: 'pane-right' }, phase, playbackControls, slots, dock)))
+  // 界面容器（Q74）：core:home、core:settings 等挂在这里；栈底之上的界面左上角有返回胶囊（Phase 3 设计稿 03 §3.1）
+  const screenBar = h('div', { class: 'screen-bar', hidden: true })
+  const screenArea = h('section', { class: 'screen-area', 'aria-label': '界面' })
+  const main = h('main', { class: 'main' }, h('div', { class: 'card' }, left, h('section', { class: 'pane-right' }, phase, screenBar, screenArea, slots, dock)))
   const surface = h('section', { class: 'playback-stage', hidden: true, 'aria-label': '剧本播放区' })
+  // core:story 的容器（播放区即其容器，Q74）：演出与对话框照旧画在播放区里，这个空容器只供界面容器撤换
+  const storyArea = h('div', { class: 'story-area', hidden: true })
+  surface.append(storyArea)
   const shell = h('div', { class: 'app-shell' },
     topbar,
     main, surface,
@@ -238,6 +255,61 @@ export function mountShell(host: HTMLElement): Shell {
     }
   }
 
+  // —— 导航（Q73、Q74、Q84、Q89） ——
+  const navigator = () => attached?.context.get('ui:navigator') as NavigatorService | undefined
+  const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
+  const reportScreenError = (error: unknown) => {
+    addLog(`界面未能打开：${errorText(error)}`, true)
+    openModal('界面未能打开', h('p', {}, errorText(error)))
+  }
+  const storyNavigation: StoryNavigation = {
+    open(params) {
+      try {
+        navigator()?.open('core:story', params)
+      } catch (error) {
+        reportScreenError(error)
+      }
+    },
+    active: () => screenHost?.current()?.name === 'core:story',
+    leave() {
+      if (screenHost?.current()?.name === 'core:story') navigator()?.back()
+    },
+  }
+  /** 栈底之上、剧情之外的界面显示返回胶囊（栈底与剧情里没有：剧情经菜单「返回主页」退出）。 */
+  const renderScreenBar = () => {
+    const current = screenHost?.current()
+    const show = !!screenHost && !screenHost.atBottom() && current?.name !== 'core:story'
+    screenBar.hidden = !show
+    replace(screenBar, show && h('button', { class: 'capsule nav-back', type: 'button', 'data-skin': 'navigator.back', onclick: () => navigator()?.back() }, '← 返回'))
+  }
+  // 返回键（Esc；Android 返回键待宿主接入）：模态层先关自身（各自在捕获阶段处理）；剧情里由对话框与菜单处理（Q69）；
+  // 其余界面在栈底之上即退栈，栈底静默吸收（Q84）
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape' || ev.defaultPrevented || modals.length > 0 || !screenHost) return
+    if (screenHost.current()?.name === 'core:story') return
+    ev.preventDefault()
+    if (!screenHost.atBottom()) navigator()?.back()
+  })
+
+  // 内置主页（Q74、Q84）：由 boot 交给 Platform 以内置条目登记
+  const home = homeScreen({
+    flow: () => attached?.context.get('script:flow') as FlowService | undefined,
+    text: () => attached?.context.get('text:view') as TextViewService | undefined,
+    chapterSources(ids) {
+      const a = attached
+      if (!a) return []
+      return [...new Set(ids.flatMap((id) => a.control.registrySources('script:chapters', id).map((s) => s.name)))]
+    },
+    subscribe(listener) {
+      screenListeners.add(listener)
+      return () => void screenListeners.delete(listener)
+    },
+    openSaves: () => playback?.showSaves(),
+    openImport: () => showImport(),
+    openTrust: () => { void attached?.trust.ui.manage().catch(() => addLog('信任页未能打开撤销入口', true)) },
+    report: reportScreenError,
+  })
+
   const showExpired = () => openModal('官方签名清单已过期', h('div', {},
     h('p', {}, '当前未能取得更新的官方签名清单。框架继续沿用本地已核验的清单：清单内的发布者照常装载，清单外的发布者仍需你在信任页确认。'),
     h('p', { class: 'note' }, '请检查网络连接后重启应用以重试更新。')))
@@ -366,6 +438,7 @@ export function mountShell(host: HTMLElement): Shell {
 
   return {
     surface,
+    screens: [{ name: 'core:home', entry: home }],
     setBootState(state) {
       if (state === bootState) return
       bootState = state
@@ -374,8 +447,25 @@ export function mountShell(host: HTMLElement): Shell {
     },
     attach(a) {
       attached = a
-      playback = mountPlayback(a.context, playbackControls, surface, main, openModal, a.control)
+      playback = mountPlayback(a.context, surface, main, openModal, a.control, storyNavigation)
       translateBoard = mountTranslateBoard({ context: a.context, control: a.control, tier: a.tier, picker: a.picker, openModal, addLog, startImport })
+      // 界面容器：以内置主页为栈底打开（Q74）；切换界面语言后主页按当前语言重画
+      const screens = a.context.get('ui:screen@1') as { resolve(screen: string): { name: string; impl: ScreenEntry } | undefined }
+      const nav = navigator()
+      if (nav) {
+        screenHost = mountScreenHost({
+          navigator: nav,
+          resolve: (screen) => screens.resolve(screen),
+          container: (screen) => (screen === 'core:story' ? storyArea : screenArea),
+          mounted(state) {
+            playback?.setPlaying(state.name === 'core:story')
+            renderScreenBar()
+          },
+          failed: (error) => reportScreenError(error),
+        }, { screen: 'core:home' })
+        renderScreenBar()
+      }
+      ;(a.context.get('i18n:runtime') as I18nService | undefined)?.subscribe(screensChanged)
       applyTheme()
       a.trust.ui.onActive((active) => {
         adjudicating = active
@@ -390,6 +480,9 @@ export function mountShell(host: HTMLElement): Shell {
         seenObservations = obs.length
         render()
         playback?.refresh()
+        // 单元装卸可能改变章节与生效的界面实现（注册＋选择，Q74）
+        screenHost?.sync()
+        screensChanged()
       })
       a.trust.binding.signingList().then((v) => {
         expired = v.expired
