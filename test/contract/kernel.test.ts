@@ -148,7 +148,11 @@ describe('Phase 0 出口：拒绝 closed 写入、验证 L5', () => {
     expect(engine(h).render('hi')).toBe('hi')
     ;(h.root.get('sample:renderer@1') as { select(n?: string): void }).select('shout')
     expect(engine(h).render('hi')).toBe('HI')
+    // 控制面能查到实现由哪个单元登记（附录 D Q86「登记单元」）；内置条目没有单元
+    expect(h.control.implSource('sample:renderer@1', 'shout')).toMatchObject({ id: 'demo.renderer' })
+    expect(h.control.implSource('sample:renderer@1', 'plain')).toBeUndefined()
     await h.control.unload('demo.renderer')
+    expect(h.control.implSource('sample:renderer@1', 'shout')).toBeUndefined()
     expect(engine(h).rendererName()).toBe('plain') // onUnload: fallback
   })
 })

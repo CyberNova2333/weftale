@@ -28,6 +28,8 @@ export interface KernelControl {
   observations(): readonly Observation[]
   /** 写过某 registry 条目的全部包（名称与版本，按叠加顺序）；只给控制面，单元经 registry 服务看不到（附录 D Q53）。 */
   registrySources(registry: string, entryId: string): Array<{ id: string; name: string; version: string }>
+  /** 某实现位上某个实现由哪个已装载单元登记；框架本体登记的为 undefined。只给控制面（设置界面「登记单元」，附录 D Q86）。 */
+  implSource(slot: string, name: string): { id: string; name: string; version: string } | undefined
   /** 装载状态变化通知（内置外壳刷新展示用）；返回取消订阅。 */
   subscribe(listener: () => void): () => void
 }
@@ -141,5 +143,6 @@ export async function apply(ctx: Context, config: KernelConfig): Promise<void> {
     observations: () => l.observations(),
     subscribe: (listener) => l.subscribe(listener),
     registrySources: (registry, entryId) => l.registrySources(registry, entryId),
+    implSource: (slot, name) => l.implSource(slot, name),
   })
 }

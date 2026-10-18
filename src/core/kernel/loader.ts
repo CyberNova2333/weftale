@@ -297,6 +297,13 @@ export class Loader implements WriteAuthorizer {
     return out
   }
 
+  /** 某实现位上某个实现由哪个已装载单元登记（按实际发生的写边）；框架本体登记的没有单元，为 undefined（附录 D Q86「登记它的单元」）。 */
+  implSource(slot: string, name: string): { id: string; name: string; version: string } | undefined {
+    const k = key({ kind: 'register', slot, name })
+    for (const r of this.#units.values()) if (r.performed.has(k)) return { id: r.info.id, name: r.info.name, version: r.info.version }
+    return undefined
+  }
+
   /** kernel:unit-files：只对已装载的数据包与资源包开放；代码单元的文件不经此暴露（附录 D Q44）。 */
   async readUnitFile(unitId: string, path: string): Promise<Uint8Array> {
     const record = this.#units.get(unitId)
