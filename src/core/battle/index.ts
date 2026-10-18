@@ -1,4 +1,4 @@
-// Battle 根插件（设计文稿 §18 Battle、§27 Phase 3，附录 D Q71、Q72、Q93，doc-v1.83.0）。
+// Battle 根插件（设计文稿 §18 Battle、§27 Phase 3，附录 D Q71、Q72、Q93、Q94，doc-v1.84.0）。
 // battle:host 分步提供 start／dispatch／settle／stop，battle:state 返回只读快照；运行载荷与状态机在 runtime.ts，
 // 这里只持有本场实例并按 Q93 广播通知。默认盘策略仍只建通用规则管线的阶段骨架，不含具体玩法规则。
 import type { Context } from 'cordis'

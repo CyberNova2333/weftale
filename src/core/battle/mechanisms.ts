@@ -83,6 +83,8 @@ function readRandom(output: Record<string, unknown>, label: string): { algorithm
 
 /** 回合顺序：输出必须是输入的排列，不确定顺序时不能靠空列表蒙混。 */
 export function readTurnOrder(input: TurnOrderInput, output: unknown): TurnOrderOutput {
+  // 输入的可行动单位非空、无重复（Q94）：否则空列表也会被当成合法排列
+  if (labels(input.units, 'TurnOrderInput.units').length === 0) throw new Error('TurnOrderInput.units 须非空')
   if (!isObject(output)) throw new Error('TurnOrderOutput 须为对象')
   const order = labels(output.order, 'TurnOrderOutput.order')
   if (order.length !== input.units.length) {
