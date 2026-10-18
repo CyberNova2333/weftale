@@ -297,10 +297,11 @@ cargo test --manifest-path acgcore/Cargo.toml --offline
 
 | 日期 | 环境 | 结果 |
 | :--- | :--- | :--- |
-| 2026-10-17 | Windows：Node + 系统 Edge（`npm test`，复核审计报告 P1 修完后） | 820 项通过，69 项跳过（浏览器专用用例在 Node 下跳过） |
-| 2026-10-17 | Windows：Rust（src-tauri／acgcore，同上） | 35 项／16 项通过 |
-| 2026-10-17 | Windows WebView2 调试版：`tauri-smoke`、`pack-writer-smoke`（同上） | 25 项、10 项全部通过 |
-| 2026-10-17 | Linux（WSL）：src-tauri 的 `fsguard` 单独编译（unix 的 `unlinkat`／`renameat2` 路径） | 3 项全部通过；src-tauri 其余 unix 用例需整套 Tauri 依赖，尚未在 Linux 上跑 |
+| 2026-10-18 | Windows：Node + 系统 Edge（`npm test`，复核审计报告第二轮修复与 Q80／Q81 之后） | 867 项通过，72 项跳过（浏览器专用用例在 Node 下跳过） |
+| 2026-10-18 | Windows：Rust（src-tauri／acgcore，同上） | 43 项／16 项通过 |
+| 2026-10-18 | Windows WebView2 调试版：`tauri-smoke`、`pack-writer-smoke`（同上） | 25 项、10 项全部通过 |
+| 2026-10-18 | Linux（WSL）：src-tauri 的 `fsguard` 单独编译（unix 的 `unlinkat`／`renameat2`／`mkdirat`／`openat` 路径） | 5 项全部通过；src-tauri 其余 unix 用例需整套 Tauri 依赖，尚未在 Linux 上跑 |
+| 2026-10-18 | Android：请求池的 1 GiB 在途配额与 `shutdownNow`（Kotlin） | 尚未编译验证 |
 | 2026-10-17 | Linux（WSL Ubuntu 24.04）：Node、WebKit 27.2、Firefox 157（P1 修复之前） | 414 项、391 项（跳过 6 项）、395 项全部通过 |
 | 2026-10-16 | Windows WebView2（Edge 156）共用契约 | 300 项通过（Phase 1 时） |
 | 2026-10-16 | Android WebView 109 共用契约 | 144 项通过（Phase 1 时） |
