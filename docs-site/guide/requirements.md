@@ -114,7 +114,7 @@ cargo run --manifest-path src-tauri/Cargo.toml --features debug-channel
 | `acgcore/target/` | WASM 构建产物与 Rust 依赖缓存 |
 | Playwright 浏览器缓存 | 仅在改用 `MR_TEST_BROWSER` 时需要 |
 
-外部包不要放进仓库。网页端的翻译产物写入站点私有存储（OPFS）；Tauri 端写入应用数据目录的 `packs/`，暂存目录为 `packs-staging/`。仓库本身不含任何第三方内容，测试夹具只用自己编的最小数据。
+外部包不要放进仓库。网页端只有在 OPFS 与 Web Locks 都可用时才把翻译产物写入站点私有存储（OPFS）；Tauri 端写入应用数据目录的 `packs/`，暂存目录为 `packs-staging/`。仓库本身不含任何第三方内容，测试夹具只用自己编的最小数据。
 
 ### 网络
 

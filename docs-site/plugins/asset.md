@@ -135,7 +135,7 @@ acquire(vpath, options)
 - Platform 的地址重定向钩子变化，或生效宿主后端切换（Asset 保守清空缓存）；
 - 实现位与机制插槽变化。
 
-读取期间发生相关失效，本次结果以 `invalidated` 拒绝交付，由调用方重新取用；已交付句柄按通知约定处理。收到 `platform:on-asset-url-change` 时，Asset 清空缓存并对已缓存路径发失效通知。
+读取期间发生相关失效，本次结果以 `invalidated` 拒绝交付，由调用方重新取用；已交付句柄按通知约定处理。显式 `asset:invalidate` 即使当前还没有缓存条目也会推进失效代次，因此等待中的字体子集与指纹摘要会按当前来源重算。收到 `platform:on-asset-url-change` 时，Asset 清空缓存并对已缓存路径发失效通知。
 
 ### 包内逻辑地址重定向
 
@@ -153,6 +153,8 @@ acquire(vpath, options)
 - 契约用例在 Node 与系统 Edge 中通过；`texture`／`font`／`stream` 的浏览器解码用例只在网页端跑。
 - `hca-pcm`：在隔离环境的常驻会话（沙箱 iframe + Worker）里用 acgcore 整段解码 HCA v1.3–v3.0（`ciph` 0／1／56），去掉编码器前置静音与末尾填充，按循环点换算样本位置；先只交文件头读出声道数与样本数，按预算判定解码后大小，超出即报 `budget`、不解码。
 - `font-subset`：在同一常驻会话里生成子集字体，再交 `font` 解码器做成 `FontFace`；只接受 sfnt 封装的 TrueType（`glyf`）与 OpenType（`CFF `）单字体，WOFF／WOFF2／TTC／`CFF2` 报不支持。
+
+媒体 Worker 会话中同时在途的请求最多 16 个，主页面另最多排队 64 个；超过队列上限只拒绝该次请求。取消会通知 Worker，移除尚未开始的请求并丢弃迟到结果；来源适配器已经发出的外部读取不能撤回。
 
 **未完成／限制**：
 

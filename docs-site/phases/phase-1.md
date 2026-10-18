@@ -69,7 +69,7 @@ Phase 1 把「外部的输入源」变成「框架自己看得懂的通用内容
 | 证据类型 | 位置或内容 | 结论 |
 | :--- | :--- | :--- |
 | IR 与 Schema | `test/contract/ir.test.ts`、`schema/ir-1.schema.json` | 通过 |
-| 隔离翻译 | `test/contract/isolated-codec.test.ts`、`codec-output.test.ts`、`isolation.test.ts` | 通过 |
+| 隔离翻译 | `test/contract/isolated-codec.test.ts`、`codec-output.test.ts`、`isolation.test.ts`、`translate.test.ts` | 通过 |
 | Asset 最小版 | `test/contract/asset.test.ts`、`asset-redirect.test.ts` | 通过 |
 | 剧本播放 | `test/contract/scriptplay.test.ts`、`scriptplay-stop.test.ts`、`playback-renderers.test.ts` | 通过 |
 | 存档与旗标 | `test/contract/save.test.ts`、`save-indexeddb.test.ts`、`flag-namespaces.test.ts`、`slot-integrity.test.ts` | 通过 |

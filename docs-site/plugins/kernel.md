@@ -58,7 +58,7 @@ Kernel 是不承载玩法功能的根插件：它决定「什么可以进入框�
 | `kernel:on-unit-rejected` | `{ id, code }` | 单元被拒绝，或装载后核验失败；无法识别 ID 时为 `"(未识别)"` |
 | `kernel:on-unit-unloaded` | 同 `kernel:on-unit-loaded` | 单元已卸载，含装载后核验失败后的卸载 |
 
-通知经 Cordis 广播，回调返回值不参与装载判定。`flagNamespaces` 随单元卸载释放声明，但**不删除**已保存的旗标或归属登记；`core`／`sui` 保留给框架。
+通知经 Cordis 广播，回调返回值不参与装载判定；广播会先复制订阅者列表，单个监听器同步抛错或异步拒绝只记录告警，不阻断其他监听器。`flagNamespaces` 随单元卸载释放声明，但**不删除**已保存的旗标或归属登记；`core`／`sui` 保留给框架。
 
 ### 实现位
 
@@ -130,6 +130,10 @@ boot 经 `KernelConfig.onControl` 接收 `KernelControl`。该对象不注册为
 | `zip` | `{ size, read(offset, length) }` 随机读取；只接受 store／deflate，拒绝分卷、ZIP64、加密、路径穿越、重名项与越界内容 |
 
 三种形态都返回 `PackReader`，提供 `form`、`files()`、`read(path)` 与可选的 `sourceInfo()`。目录文件的所有者与修改时间逐文件记录；外部归档的来源信息单独传递，不冒充内部条目信息。修改时间用 UTC 毫秒，宿主查不到的信息缺省。
+
+Tauri 宿主的目录读取在宿主侧按 `offset`／`length` 分块，每块最多 64 MiB；前端拼接前核对读取期间文件大小未改变，变化即拒绝。Tauri 包列表最多 10,000 个；包句柄连续 24 小时未使用，会在下一次登记时失效。
+
+registry 挂载或卸载时只增量重算受影响的条目，未受影响的生效值复用；条目顺序、合并与校验、交叉检查和通知语义与全量重算一致。
 
 代码单元只许一个打包后的单文件 ESM 入口：`code/` 下只能有清单 `entry` 指向的文件，多出文件或入口不在文件表内即 `LOADER_MANIFEST_INVALID`；包内模块之间的相对 `import` 不提供。归档 hash 取全部文件（含清单与签名文件）的相对路径与 SHA-256 表，经 JCS 后再计算 SHA-256，文件时间与重打包方式不参与。
 

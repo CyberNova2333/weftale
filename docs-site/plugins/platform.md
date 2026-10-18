@@ -36,7 +36,7 @@ Platform 把「网页」与「Tauri 宿主」的差异收在一个抽象后面�
 
 | 名称 | policy | 说明 |
 | :--- | :---: | :--- |
-| `platform:host` | `closed` | `info()` 查询宿主快照；`select(name)` 选择后续装载使用的后端；`surface()` 只读返回外壳播放区；`resolveAssetUrl({ vpath, as, source })` 执行包内地址重定向，默认原样返回 |
+| `platform:host` | `closed` | `info()` 查询宿主快照；`select(name)` 选择后续装载使用的后端；`surface()` 只读返回外壳播放区；`language()` 返回界面语言；`fonts()`（可选）安装章节字体；`resolveAssetUrl({ vpath, as, source })` 执行包内地址重定向，默认原样返回 |
 | `ui:navigator` | `trusted` | `open(name, params?)` 压栈；`back()` 弹栈，栈底返回 `false`；`current()`；`subscribe(listener)` |
 
 ### 机制插槽
@@ -102,8 +102,12 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 | `capabilities()` | 返回 `{ name, sensitivity, available }[]` |
 | `createCap(name, unit)` | 为获准单元创建能力对象；具体契约由能力自身定义 |
 | `importModule(code, label)` | 执行已通过装载管线核验的 ESM，返回模块导出 |
+| `language()` | 返回界面语言标签；读取失败或为空时返回 `und` |
+| `fonts()`（可选） | 提供章节字体安装能力；缺失时 Text 跳过子集字体并继续使用原字体 |
 
 网页与 Tauri 的差异实现分别在 `src/host/web/` 与 `src/host/tauri/`。`info().capabilities` 报告 `src/host/shared/capabilities.ts` 声明的三项：`caps:raw-bytes`（可用）、`caps:fs-read`（可用，仅隔离环境）与 `caps:net-fetch`（不可用）。当前不向普通单元交出能力对象，`createCap` 一律报错；模块执行分别使用 blob URL 与原生自定义协议。
+
+界面语言与字体安装是宿主适配层提供的普通查询和可选能力；核心层不直接读取 `navigator` 或 `document.fonts`。宿主无法报告语言时统一使用 `und`，没有字体安装能力时由 Text 发出提示并保留原字体。
 
 ### 包内地址重定向
 

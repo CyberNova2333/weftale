@@ -66,7 +66,7 @@ src/core/<id>/contract.ts          src/core/<id>/index.ts
 
 ## 启动核验
 
-启动时 `src/boot/main.ts` 按以下顺序执行，任一步不符即拒绝启动，不加载任何根插件：
+启动时 `src/boot/main.ts` 按以下顺序执行，整个过程共享 60 秒期限；任一步不符或超时即拒绝启动，不加载任何根插件：
 
 1. 以 `no-store` 读取 `rpm.json`，做严格形状校验。字段集合必须完全匹配，出现不认识的字段同样按不合格处理。
 2. 核对 `buildChannel` 与编译期常量一致。
@@ -74,7 +74,7 @@ src/core/<id>/contract.ts          src/core/<id>/index.ts
 4. 在 `rootPlugins` 中找到 `kernel`，读取 Kernel 入口字节并计算 SHA-256，与 `entryHash` 比对。
 5. 导入 Kernel，把其余根插件的入口字节读取器与加载器交给它；Kernel 用与普通单元相同的 `judge` 判定根插件，核对契约与入口哈希。
 6. 根插件就绪后，按 `builtinPacks` 装载内置包。内置包必须是 RPM 登记的 id、归档哈希一致，且只能是数据包或资源包；否则拒绝启动。
-7. 任一步失败都会撤回已建立的信任页通道、已挂载的根插件与 Kernel fiber，停在拒绝态。
+7. 任一步失败都会撤回已建立的信任页通道、已挂载的根插件与 Kernel fiber；超时以 `GUARD_INDETERMINATE` 拒绝，并按建立顺序逆序清理，停在拒绝态。
 
 Kernel 入口不符对应 `GUARD_ROOT_ENTRY_MISMATCH`；清单或构建渠道不符对应 `GUARD_RPM_HASH_MISMATCH`；形状或参照缺失按 `GUARD_INDETERMINATE` 处理。完整列表见[装载原因码](/reference/error-codes)。
 

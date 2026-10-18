@@ -34,6 +34,11 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 | 日期 | 环境 | 结果 |
 | :--- | :--- | :--- |
+| 2026-10-18 | Windows：Node 与系统 Edge，`npm test -- --run` | 126 个测试文件通过，2 个跳过；881 项通过，74 项跳过 |
+| 2026-10-18 | Windows：`npm run typecheck` | 通过 |
+| 2026-10-18 | Windows：Rust（`src-tauri`，`debug-channel`） | 43 项通过 |
+| 2026-10-18 | Windows：Rust（`acgcore`） | 16 项通过 |
+| 2026-10-18 | 文档站构建、内容卫生与内部链接检查 | 全部通过 |
 | 2026-10-17 | Windows：Node + 系统 Edge，全量契约 | 820 项通过，69 项跳过（浏览器专用用例在 Node 下跳过） |
 | 2026-10-17 | Windows：Rust（`src-tauri` 与 `acgcore`） | 35 项与 16 项通过 |
 | 2026-10-17 | Windows WebView2 调试版：宿主冒烟 | 25 项、10 项全部通过 |
@@ -62,9 +67,9 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 | 阶段 | 主要测试文件 | 说明 |
 | :--- | :--- | :--- |
-| Phase 0 | `kernel.test.ts`、`guard.test.ts`、`manifest.test.ts`、`signing-list.test.ts`、`host-switch.test.ts` | 装载、拒绝、签名、宿主切换 |
-| Phase 1 | `ir.test.ts`、`isolated-codec.test.ts`、`asset.test.ts`、`scriptplay.test.ts`、`save.test.ts`、`author.test.ts` | IR、隔离翻译、播放、存档 |
-| Phase 2 | `asset-media.test.ts`、`stage.test.ts`、`audio.test.ts`、`text.test.ts`、`autoplay.test.ts`、`presentation.test.ts` | 表现层、音频、文本、演出改写 |
+| Phase 0 | `kernel.test.ts`、`guard.test.ts`、`manifest.test.ts`、`signing-list.test.ts`、`host-switch.test.ts`、`dropped-input.test.ts`、`listing-limit.test.ts`、`boot-deadline.test.ts`、`web-origins.test.ts`、`registry-incremental.test.ts` | 装载、拒绝、签名、宿主切换、启动期限、网页源与输入边界 |
+| Phase 1 | `ir.test.ts`、`isolated-codec.test.ts`、`translate.test.ts`、`asset.test.ts`、`scriptplay.test.ts`、`chapters.test.ts`、`i18n.test.ts`、`notify.test.ts`、`save.test.ts`、`author.test.ts` | IR、隔离翻译、播放、章节、语言、通知与存档 |
+| Phase 2 | `asset-media.test.ts`、`isolated-media.test.ts`、`stage.test.ts`、`stage-director.test.ts`、`audio.test.ts`、`text.test.ts`、`text-fonts.test.ts`、`graphemes.test.ts`、`autoplay.test.ts`、`presentation.test.ts` | 表现层、音频、媒体取消、文本分段与字体、演出改写 |
 | Phase 3 | `battle.test.ts`、`platform.test.ts` | 战斗外壳与界面层接口登记 |
 | Phase 4–6 | — | 尚无本阶段测试 |
 
@@ -108,6 +113,7 @@ Phase 2 当前保持「测试中」，直到「image 与 l2d 可切换且皆为�
 - Linux 版 Chromium 在 WSL 镜像网络下大量并发加载模块时不稳定；同一引擎在 Windows Edge 上全部通过，因此记为环境问题，而不是契约失败。
 - 没有系统 Edge 的环境可改用 Playwright 自带浏览器；WSL 镜像网络下需要调整测试主机地址，并在跑测试前移除代理变量。
 - 宿主冒烟需要以调试版启动宿主并连接调试通道；发布版不注册、不监听调试接口。
+- Android 请求桥的本轮限额与销毁处理尚未在 Android 设备上做构建和运行验证；当前 Windows Rust 与前端测试不能替代该平台证据。
 
 ## 相关页面
 

@@ -16,6 +16,7 @@ description: 与 package.json 一致的安装、开发、构建、编辑器目�
 | `npm run dev:editor` | 以编辑器目标启动开发服务器 | 打开 `/editor.html`，RPM 含 Author |
 | `npm run build:debug` | 构建调试版前端 | 产物在 `dist/`，渠道为 debug |
 | `npm run build:release` | 构建发布版前端 | 产物在 `dist/`，剔除调试通道 |
+| `npm run build:web -- --shell-origin=… --trust-origin=…` | 构建网页发布版 | 需要两个不同的 HTTPS 纯源，输出相对基址与两份 CSP 文件 |
 | `npm run build:editor` | 构建编辑器产物 | 产物在 `dist-editor/`，默认 debug 渠道 |
 | `npm run build:editor -- --release` | 构建发布渠道的编辑器产物 | 产物在 `dist-editor/`，渠道为 release |
 | `npm test` | 跑 Node 与浏览器两个测试项目 | 全部通过；浏览器专用用例在 Node 下跳过 |
@@ -96,6 +97,16 @@ npm run build:release
 | `build:release` | release | 剔除调试通道与调试标记；用于发布 |
 
 渠道由 Vite 的 mode 决定，并经编译期常量注入。宿主和前端会互相核对渠道；把 debug 产物配给 release 宿主（或反过来）会握手失败或被拒绝启动。
+
+### 网页发布
+
+网页发布不使用 `build:release` 代替专用配置，必须给出外壳与信任页的部署源：
+
+```bash
+npm run build:web -- --shell-origin=https://game.example --trust-origin=https://trust.example
+```
+
+两个源必须不同、使用 HTTPS 且不带路径；也可用 `MR_WEB_SHELL_ORIGIN` 与 `MR_WEB_TRUST_ORIGIN` 环境变量提供。构建会把资源基址设为相对路径以支持子路径部署，并在 `dist/` 生成 `web-shell.csp` 与 `web-trust.csp`；部署方须把它们作为响应头策略下发。`build:release` 只面向 Tauri，未包含网页源，误用于网页部署会拒绝启动。
 
 ### 编辑器
 
