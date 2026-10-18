@@ -14,7 +14,7 @@
 | `ui:screen@1` | 实现位 | `public` | `multi`，`onUnload: vacant`；条目 `{ screen, render(container, { params, navigate, back }) }`，以自己的实现名登记、声明所充当的界面名 |
 | `ui:navigator` | 服务 | `trusted` | `open(name, params?)` 压栈、`back()` 弹栈（栈底返回 `false`）、`current()`、`subscribe(listener)` |
 | `ui:on-navigate` | 通知 | — | `{ from?, to }`：导航栈每次变化发出，只广播事实 |
-| `ui:skins` | registry | `public` | 条目 `{ name, tokens?, slices? }`，两份文件须为 `assets/<ns>/skin/` 下的 `.json`，至少一项 |
+| `ui:skins` | registry | `public` | 条目 `{ name, tokens?, slices?, controls? }`，三份文件须为 `assets/<ns>/skin/` 下的 `.json`，至少一项；`controls.json` 写「皮肤名 → 位置、大小、材质、外观、层级」（附录 D Q85），由 [src/shared/skin.ts](../../shared/skin.ts) 的 `parseControls` 逐项校验 |
 | `ui:screen-defaults` | registry | `public` | 条目 `{ screen, impl }`：数据包声明某界面默认用哪个实现（附录 D Q84），最后装载的为准，卸载即还原 |
 
 boot 只判断一次运行环境，把对应宿主实现以 `PlatformConfig.host` 传入。Platform 自身不判断 Tauri、操作系统或浏览器类型。根插件通过 Cordis 使用服务与实现位，不直接导入另一个根插件。

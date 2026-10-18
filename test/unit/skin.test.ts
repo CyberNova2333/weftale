@@ -1,6 +1,6 @@
 // 皮肤文件的校验（设计文稿附录 D Q74，doc-v1.64.0）。
 import { describe, expect, it } from 'vitest'
-import { isSkinName, parseSlices, parseTokens, skinFallbacks, validateSkinEntry } from '../../src/shared/skin'
+import { isSkinName, parseControls, parseSlices, parseTokens, skinFallbacks, validateSkinEntry } from '../../src/shared/skin'
 
 describe('tokens.json', () => {
   it('只收白名单内的变量与颜色写法；可能注入样式的值一律拒绝', () => {
@@ -51,5 +51,50 @@ describe('ui:skins 条目', () => {
     expect(validateSkinEntry({ name: '夜色', tokens: 'assets/demo/image/tokens.json' })).toBeDefined()
     expect(validateSkinEntry({ name: '夜色', tokens: 'assets/demo/skin/tokens.png' })).toBeDefined()
     expect(validateSkinEntry({ name: '夜色', tokens: 'assets/demo/skin/tokens.json', css: 'x' })).toBeDefined()
+    // Q85：controls 也可单独成立
+    expect(validateSkinEntry({ name: '夜色', controls: 'assets/demo/skin/controls.json' })).toBeUndefined()
+    expect(validateSkinEntry({ name: '夜色', controls: 'assets/demo/image/controls.json' })).toBeDefined()
+  })
+})
+
+describe('controls.json（Q85）', () => {
+  it('五组属性按取值范围收下；数或四个数的圆角、内边距都展开成四个数', () => {
+    const r = parseControls({
+      'dialog.tool.auto': {
+        position: { landscape: { anchor: 'bottom-right', x: -24, y: -8 }, portrait: { anchor: 'top', x: 0, y: 12 } },
+        width: 96, height: 48,
+        fill: { image: 'assets/demo/skin/auto.png', fit: 'contain', anchor: 'center' },
+        icon: 'assets/demo/skin/auto-icon.png',
+        background: '#102030', borderColor: 'rgba(1, 2, 3, 0.5)', color: '#fff',
+        borderWidth: 2, radius: [8, 8, 0, 0], padding: 6,
+        fontSize: 16, fontWeight: 700, textAlign: 'center',
+        shadow: { x: 0, y: 2, blur: 8, color: '#00000080' },
+        opacity: 0.9, layer: 3,
+      },
+      'dialog.tool.auto:active': { background: '#204060' },
+    })
+    expect(r.rejected).toEqual([])
+    expect(r.value['dialog.tool.auto']!.radius).toEqual([8, 8, 0, 0])
+    expect(r.value['dialog.tool.auto']!.padding).toEqual([6, 6, 6, 6])
+    expect(r.value['dialog.tool.auto']!.position).toEqual({ landscape: { anchor: 'bottom-right', x: -24, y: -8 }, portrait: { anchor: 'top', x: 0, y: 12 } })
+    expect(r.value['dialog.tool.auto:active']).toEqual({ background: '#204060' })
+  })
+  it('表外属性与不合格的取值逐项拒绝，同一皮肤名的其余属性照常生效', () => {
+    const r = parseControls({
+      'dialog.panel': {
+        background: 'url(x)', color: '#123', width: 0, fontSize: 60, layer: 1.5, cursor: 'pointer',
+        position: { landscape: { anchor: 'middle', x: 0, y: 0 } }, shadow: { x: 40, y: 0, blur: 1, color: '#000' },
+        fill: { image: 'https://example.invalid/a.png', fit: 'cover' }, opacity: 2, radius: [1, 2, 3],
+      },
+      '主页': { color: '#000' },
+      'dialog.text': 'red',
+    })
+    expect(r.value['dialog.panel']).toEqual({ color: '#123' })
+    expect(r.rejected).toHaveLength(12)
+    expect(r.rejected.some((x) => x.startsWith('dialog.panel.cursor：'))).toBe(true)
+    expect(parseControls([]).rejected).toEqual(['controls.json 须为对象'])
+  })
+  it('原型链上的属性名不算可调属性', () => {
+    expect(parseControls(JSON.parse('{ "dialog.panel": { "constructor": 1, "toString": 2 } }')).rejected).toHaveLength(2)
   })
 })
