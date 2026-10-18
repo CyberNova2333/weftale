@@ -7,6 +7,7 @@ import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slot
 import type { ImplSlotDecl, MechanismSlotDecl } from '../../shared/contract-decl'
 import { RulePipeline } from '../../shared/rule-pipeline'
 import { notify } from '../../shared/notify'
+import type { FormulaInput, FormulaOutput, TargetingInput, TargetingOutput, TurnOrderInput, TurnOrderOutput } from './mechanisms'
 import {
   dispatch as dispatchRuntime,
   readSpec,
@@ -74,9 +75,10 @@ export function apply(ctx: Context): void {
   policies.registerBuiltin('builtin', builtinDiscPolicy)
   const ai = new ImplSlot<BattleData>(implDecl('battle:ai@1'), auth)
   const damage = new ImplSlot<BattleData>(implDecl('battle:damage-pipeline@1'), auth)
-  const resolveFormula = new MechanismSlot<BattleData, BattleData>(mechDecl('battle:resolve-formula'), auth)
-  const resolveTurnOrder = new MechanismSlot<BattleData, BattleData>(mechDecl('battle:resolve-turn-order'), auth)
-  const resolveTargeting = new MechanismSlot<BattleData, BattleData>(mechDecl('battle:resolve-targeting'), auth)
+  // 三个机制插槽的输入输出见 mechanisms.ts：输入给只读的 BattleFrame，输出只报顺序／目标／结算事件（Q94）
+  const resolveFormula = new MechanismSlot<FormulaInput, FormulaOutput>(mechDecl('battle:resolve-formula'), auth)
+  const resolveTurnOrder = new MechanismSlot<TurnOrderInput, TurnOrderOutput>(mechDecl('battle:resolve-turn-order'), auth)
+  const resolveTargeting = new MechanismSlot<TargetingInput, TargetingOutput>(mechDecl('battle:resolve-targeting'), auth)
   let runtime: BattleRuntime | undefined
   let pipeline: RulePipeline<BattleFrame, BattleAction, BattleData> | undefined
 
