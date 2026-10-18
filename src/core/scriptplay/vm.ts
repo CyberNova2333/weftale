@@ -218,13 +218,20 @@ export class ScriptVm {
         // 节点体执行完：按出边求值（TBD 11）
         const candidates = graph.edges.map((e, i) => ({ e, i })).filter(({ e, i }) =>
           e.from === at.node && (e.when === undefined || this.#evaluate(e.when)) && !(e.once && this.#visited.has(edgeKey(at.graph, e, i))))
-        const chosen = deps.resolveFlow.run(
-          { graph, node: at.node, candidates: candidates.map((c) => c.e), rng: () => { assertActive(signal); return this.#random() } },
-          (input) => defaultFlow(input.candidates, input.rng),
-        )
+        const rng = () => { assertActive(signal); return this.#random() }
+        const edges = candidates.map((c) => c.e)
+        const chosen = deps.resolveFlow.run({ graph, node: at.node, candidates: edges, rng }, (input) => defaultFlow(input.candidates, input.rng))
         if (signal.aborted) return { status: 'stopped', at: { ...at } }
         if (!chosen) return { status: 'ended', at: { ...at } }
-        this.#take(graph, chosen)
+        // 机制插槽的结果须是本次候选之一（复核审计报告 P2-43）：候选已按 when／once 过滤，
+        // 不在其中的（伪造的去处、已走过的 once 边）告警后按默认规则重选
+        let edge = edges.find((e) => e === chosen) ?? edges.find((e) => sameEdge(e, chosen))
+        if (!edge) {
+          console.warn('[scriptplay] script:resolve-flow 的结果不在本次候选出边之内，按默认规则选择', at.node)
+          edge = defaultFlow(edges, rng)
+          if (!edge) return { status: 'ended', at: { ...at } }
+        }
+        this.#take(graph, edge)
         enteredNode = true
         continue
       }
@@ -404,6 +411,15 @@ export class ScriptVm {
 }
 
 /** 出边选择的默认实现（TBD 11，doc-v1.22.0）：有带 weight 的候选即按权重抽取（未写 weight 的按 1 计），否则取第一条。 */
+/** 机制插槽可能交回候选边的副本：按内容比较（结果含环等无法比较即视为不同）。 */
+function sameEdge(edge: Edge, other: unknown): boolean {
+  try {
+    return JSON.stringify(edge) === JSON.stringify(other)
+  } catch {
+    return false
+  }
+}
+
 export function defaultFlow(candidates: readonly Edge[], rng: () => number): Edge | undefined {
   if (candidates.length === 0) return undefined
   if (!candidates.some((e) => e.weight !== undefined)) return candidates[0]

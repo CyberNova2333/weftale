@@ -31,6 +31,28 @@ function setup(body: ScriptGraph['nodes'][string]['body'], options: { dialog?: D
   return { vm, flags, events, deps }
 }
 
+describe('出边选择（复核审计报告 P2-43）', () => {
+  const graph: ScriptGraph = {
+    ir: '1.0', id: 'demo:test', entry: 'start',
+    nodes: { start: { body: [] }, end: { body: [{ op: 'core:end' }] }, secret: { body: [{ op: 'core:end' }] } },
+    edges: [{ id: 'next', from: 'start', to: 'end' }, { id: 'hidden', from: 'secret', to: 'end' }],
+  }
+  it('resolve-flow 交回不在候选内的边：告警并按默认规则选择，不跳到伪造的去处', async () => {
+    const { vm, deps } = setup([], { graph })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    deps.resolveFlow = { run: () => ({ from: 'start', to: 'secret' }) } as unknown as VmDeps['resolveFlow']
+    const result = await vm.play()
+    expect(result).toMatchObject({ status: 'ended', at: { node: 'end' } })
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+  })
+  it('交回候选边的副本照样采用', async () => {
+    const { vm, deps } = setup([], { graph })
+    deps.resolveFlow = { run: (input: { candidates: readonly object[] }) => ({ ...input.candidates[0]! }) } as unknown as VmDeps['resolveFlow']
+    expect(await vm.play()).toMatchObject({ status: 'ended', at: { node: 'end' } })
+  })
+})
+
 describe('可中断的剧本运行', () => {
   it('未处理 signal 的旧对话渲染器也不会阻止停止；迟到兑现不再推进', async () => {
     const waiting = deferred<void>()
