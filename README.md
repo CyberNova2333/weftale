@@ -302,7 +302,7 @@ cargo test --manifest-path acgcore/Cargo.toml --offline
 | :--- | :--- | :--- |
 | 2026-10-18 | 共享 mulberry32 随机算法后：Windows Node + 系统 Edge；TypeScript 类型检查 | 948 项通过、76 项跳过；类型检查通过。新增随机用例尚未在原生 WebView 中复跑 |
 | 2026-10-18 | 同步界面层交付后的回归：Windows Node + 系统 Edge；Windows Rust 宿主 | 936 项通过、76 项跳过；Rust 46 项通过 |
-| 2026-10-18 | Android 32 位目录类型兼容修正：`cargo check --offline`，`armv7-linux-androideabi` 与 `i686-linux-android` | 两个目标均通过；仅编译检查，不代表这两个架构的设备实测 |
+| 2026-10-18 | Android 32 位目录类型兼容修正：`cargo check --offline`，`armv7-linux-androideabi` 与 `i686-linux-android` | 两个目标均通过；其中 armeabi-v7a 已在应用宝上实跑（见下表），i686 尚无设备实测 |
 | 2026-10-18 | Windows：Node + 系统 Edge（`npm test`，Q81–Q85 落地之后） | 893 项通过，75 项跳过（浏览器专用用例在 Node 下跳过） |
 | 2026-10-18 | Windows：Rust（src-tauri／acgcore，同上） | 43 项／16 项通过 |
 | 2026-10-18 | Windows WebView2 调试版：`tauri-smoke`、`pack-writer-smoke`（同上，含分块读取与暂存配额） | 25 项、10 项全部通过 |
@@ -310,6 +310,8 @@ cargo test --manifest-path acgcore/Cargo.toml --offline
 | 2026-10-18 | Android：请求池的 1 GiB 在途配额与 `shutdownNow`（Kotlin，`:app:compileArm64DebugKotlin`） | 编译通过 |
 | 2026-10-18 | Android 模拟器（API 33 x86_64，WebView 109）调试版：`tauri-smoke`、`pack-writer-smoke`（原生来源桥按 args 原文限长之后） | 25 项、10 项全部通过 |
 | 2026-10-18 | Android WebView 109 共用契约（Phase 3 之后，`npm run test:tauri`） | 387 项通过，2 项按条件跳过 |
+| 2026-10-18 | 电脑版应用宝（Android 13，WebView 128，Intel 平台，`x86_64` 原生）调试版：`tauri-smoke`、`pack-writer-smoke`、共用契约 | 25 项、10 项全部通过；393 项通过、2 项按条件跳过 |
+| 2026-10-18 | 电脑版应用宝（同上，强制 `armeabi-v7a` 走 32 位转译）：启动、`tauri-smoke`、`pack-writer-smoke` | 启动就绪；25 项、10 项全部通过（32 位目录类型修正的实际运行验证） |
 | 2026-10-18 | Windows：Node + 系统 Edge（`npm test`，Phase 3 界面层：导航外壳、core:home／core:settings／core:story、皮肤引擎与皮肤名全覆盖，Q84–Q90） | 936 项通过，76 项跳过（浏览器专用用例在 Node 下跳过） |
 | 2026-10-18 | 系统 Edge 冒烟（开发服务）：主页→进入本章→Esc 菜单→返回主页、栈底 Esc 吸收；设置界面五组、恢复确认、主题联动、Esc 退栈；真实应用里逐个打开 12 个内置界面核对皮肤名覆盖 | 全部通过 |
 | 2026-10-17 | Linux（WSL Ubuntu 24.04）：Node、WebKit 27.2、Firefox 157（P1 修复之前） | 414 项、391 项（跳过 6 项）、395 项全部通过 |
