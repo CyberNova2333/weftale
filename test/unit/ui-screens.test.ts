@@ -40,6 +40,37 @@ describe('ui:screen@1：注册＋选择（L5）', () => {
   })
 })
 
+describe('选择的长期保存与控制面（Q88、TBD 6 ①）', () => {
+  it('启动时设回的选择可指向尚未登记的实现：登记即生效，卸载即回落、选择仍在，再装载即恢复', () => {
+    const slot = new ScreenSlot(decl, () => undefined)
+    slot.registerBuiltin('core:home', entry('core:home'))
+    slot.restore('core:home', 'demo:home')
+    expect(slot.resolve('core:home')!.name).toBe('core:home')
+    const first = asPlugin(slot)
+    slot.register('demo:home', entry('core:home'))
+    expect(slot.resolve('core:home')!.name).toBe('demo:home')
+    first.unload()
+    expect([slot.resolve('core:home')!.name, slot.picked('core:home')]).toEqual(['core:home', 'demo:home'])
+    expect(slot.candidates('core:home').some((c) => c.name === slot.picked('core:home'))).toBe(false)
+    asPlugin(slot)
+    slot.register('demo:home', entry('core:home'))
+    expect(slot.resolve('core:home')!.name).toBe('demo:home')
+    expect(() => slot.restore('主页', 'demo:home')).toThrow()
+    expect(() => slot.restore('core:home', 'Demo Home')).toThrow()
+  })
+  it('经服务代理调用 choose／restore 交给装载器核对（单元一律拒绝）；外壳持直接引用不经核对', () => {
+    const requests: unknown[] = []
+    const slot = new ScreenSlot(decl, () => ({ authorize: (_caller, request) => { requests.push(request); throw new Error('单元不得代用户选择') } }))
+    slot.registerBuiltin('core:home', entry('core:home'))
+    slot.choose('core:home', 'core:home')
+    asPlugin(slot)
+    expect(() => slot.choose('core:home', undefined)).toThrow('单元不得代用户选择')
+    expect(() => slot.restore('core:home', 'demo:home')).toThrow('单元不得代用户选择')
+    expect(requests).toEqual([{ kind: 'select', slot: 'ui:screen@1' }, { kind: 'select', slot: 'ui:screen@1' }])
+    expect(slot.picked('core:home')).toBe('core:home')
+  })
+})
+
 describe('ui:screen-defaults：数据包声明（Q84）', () => {
   /** 与 Platform 相同的接法：registry 的层次只交给 ScreenDefaults。 */
   function setup() {

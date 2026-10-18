@@ -87,12 +87,19 @@ export class ScreenSlot extends ImplSlot<ScreenEntry> {
   readonly #builtin = new Set<string>()
   readonly #picks = new Map<string, string>()
   readonly #declared: (screen: string) => string | undefined
+  readonly #authorizer: ConstructorParameters<typeof ImplSlot<ScreenEntry>>[1]
 
   /** declared：数据包声明（Q84）；只由 Platform 在构造时交入，不经服务对外。 */
   constructor(decl: ConstructorParameters<typeof ImplSlot<ScreenEntry>>[0], authorizer: ConstructorParameters<typeof ImplSlot<ScreenEntry>>[1],
     declared: (screen: string) => string | undefined = () => undefined, changed?: () => void) {
     super(decl, authorizer, changed)
     this.#declared = declared
+    this.#authorizer = authorizer
+  }
+
+  /** 代用户选择只属控制面：经服务代理调用的（单元）交给装载器核对，单元一律拒绝；外壳持有直接引用。 */
+  #controlOnly(caller: unknown): void {
+    if (caller) original(this).#authorizer()?.authorize(caller as never, { kind: 'select', slot: this.name })
   }
 
   override registerBuiltin(name: string, entry: ScreenEntry, tiers?: readonly string[]): void {
@@ -113,13 +120,30 @@ export class ScreenSlot extends ImplSlot<ScreenEntry> {
     return this.names().filter((n) => this.get(n)?.screen === screen).map((n) => ({ name: n, builtin: self.#builtin.has(n), declared: n === declared }))
   }
 
-  /** 用户为某界面选用的条目（TBD 6 ①）；undefined 清除选择。选择由外壳长期保存，启动时再设回。 */
+  /** 用户为某界面选用的条目（TBD 6 ①）；undefined 清除选择。只属控制面。选择由外壳长期保存，启动时经 restore 设回。 */
   choose(screen: string, name: string | undefined): void {
+    original(this).#controlOnly(this.ctx)
     const self = original(this)
     if (!isScreenName(screen)) throw new SlotError(`界面名须写作 <ns>:<名>：${String(screen)}`)
     if (name === undefined) return void self.#picks.delete(screen)
     if (this.get(name)?.screen !== screen) throw new SlotError(`条目 ${name} 不充当界面 ${screen}`)
     self.#picks.set(screen, name)
+  }
+
+  /**
+   * 外壳启动时设回长期保存的选择（Q88）：所选实现此时可能尚未登记或已卸载，只核对写法、照样记下；
+   * resolve 只在它登记且充当该界面时采用，单元再装载即恢复。只属控制面。
+   */
+  restore(screen: string, name: string): void {
+    original(this).#controlOnly(this.ctx)
+    if (!isScreenName(screen)) throw new SlotError(`界面名须写作 <ns>:<名>：${String(screen)}`)
+    if (typeof name !== 'string' || !IMPL_NAME.test(name)) throw new SlotError(`实现名不合法：${String(name)}`)
+    original(this).#picks.set(screen, name)
+  }
+
+  /** 用户为某界面记下的选择（可能已卸载：不在 candidates 里即是，设置界面据此标「已卸载」，Q88）。 */
+  picked(screen: string): string | undefined {
+    return original(this).#picks.get(screen)
   }
 
   /** 当前充当某界面的条目；没有即 undefined。① 用户选择 ＞ ② 数据包声明 ＞ ④ 内置条目，所选或所声明的实现未登记即往下回落。 */

@@ -99,7 +99,7 @@ interface UnitRecord {
 }
 
 /** 清单可声明的写边：插槽上的登记与 hook 经 WriteAuthorizer 核对；intercept 与 isolate 域内 provide 经单元上下文的裁剪包装核对（Q75）。 */
-type DeclaredWrite = Exclude<WriteRequest, { kind: 'registry' }> | { kind: 'intercept' | 'isolate-provide'; service: string }
+type DeclaredWrite = Exclude<WriteRequest, { kind: 'registry' | 'select' }> | { kind: 'intercept' | 'isolate-provide'; service: string }
 
 const key = (r: DeclaredWrite) =>
   r.kind === 'register' ? `register:${r.slot}#${r.name}` : r.kind === 'hook' ? `hook:${r.slot}@${r.phase}` : `${r.kind}:${r.service}`
@@ -199,10 +199,13 @@ export class Loader implements WriteAuthorizer {
   // —— 写边授权（插槽在每次登记时调用） ——
 
   authorize(caller: CallerCtx, request: WriteRequest): void {
+    // 代用户选择属控制面：外壳与 boot 经根上下文调用（L11）
+    if (request.kind === 'select' && (caller as unknown as Context)?.fiber === this.config.ctx.root.fiber) return
     const record = this.#recordOf(caller as unknown as Context)
     if (record === 'framework') return
     if (!record) throw new SlotError('写边调用方不属于框架本体或任何已装载单元')
     if (request.kind === 'registry') throw new SlotError(`单元 ${record.info.id} 不得直接写 registry ${request.registry}；数据只经数据包写入`)
+    if (request.kind === 'select') throw new SlotError(`单元 ${record.info.id} 不得代用户选择实现位 ${request.slot} 的实现；选择只经设置界面`)
     const k = key(request)
     if (!record.declared.has(k)) throw new SlotError(`单元 ${record.info.id} 未在清单中声明该写边：${k}`)
     record.performed.add(k)

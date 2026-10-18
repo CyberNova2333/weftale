@@ -23,6 +23,8 @@ export interface CallerCtx {
 export type WriteRequest =
   | { kind: 'register'; slot: string; name: string }
   | { kind: 'hook'; slot: string; phase: 'before' | 'after' | 'replace' }
+  /** 代用户选择实现（TBD 6 第 ① 优先级）：只属控制面，框架本体与外壳可以，单元一律拒绝。 */
+  | { kind: 'select'; slot: string }
   /** registry 写入只经装载器（附录 D Q43）：单元无从声明这类写边，直接写一律拒绝。 */
   | { kind: 'registry'; registry: string }
 
@@ -122,6 +124,7 @@ export class ImplSlot<T> {
   /** single：用户显式选择（TBD 6 第 ① 优先级）；undefined 清除选择。 */
   select(name: string | undefined): void {
     const self = own(this)
+    if (this.ctx) self.#authorizer()?.authorize(this.ctx, { kind: 'select', slot: self.name })
     if (name !== undefined && !self.#entries.has(name)) throw new SlotError(`实现位 ${self.name} 没有实现 ${name}`)
     self.#userPick = name
     self.#changed()

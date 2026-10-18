@@ -268,6 +268,23 @@ describe('装载后核验与裁决', () => {
     delete (globalThis as Record<string, unknown>).__childError
     expect(engine(h).compute(3)).toBe(6)
   })
+  it('单元不得代用户选择实现（TBD 6 ①）：经服务代理调 select／choose 一律报错，选择不变', async () => {
+    h = await startKernel()
+    const g = globalThis as Record<string, unknown>
+    const files = await signed({ id: 'demo.picker', kind: 'plugin' }, `export function apply(ctx) {
+      const errors = []
+      for (const call of [() => ctx.get('host:backend@1').select(undefined), () => ctx.get('ui:screen@1').choose('core:home', undefined), () => ctx.get('ui:screen@1').restore('core:home', 'demo:home')]) {
+        try { call(); errors.push('ok') } catch (e) { errors.push(String(e)) }
+      }
+      globalThis.__pickErrors = errors
+    }`)
+    expect(status(await h.control.load(builtin(files)))).toEqual(['loaded:plugin'])
+    const errors = g.__pickErrors as string[]
+    expect(errors).toHaveLength(3)
+    for (const e of errors) expect(e).toContain('单元 demo.picker 不得代用户选择实现位')
+    expect((h.root.get('ui:screen@1') as { picked(screen: string): string | undefined }).picked('core:home')).toBeUndefined()
+    delete g.__pickErrors
+  })
   it('Q75：isolate 域之外 provide 一律报错，声明过 isolateProvides 也不行', async () => {
     h = await startKernel()
     const plain = await mod('demo.q75e', {}, `ctx.provide('demo:extra', {})`)

@@ -25,7 +25,7 @@
 | `pending()` | 正在准入或等待裁决的稳定 ID 列表 |
 | `authorize(caller, request)` | 核对调用方归属与清单声明；不通过时抛出 `SlotError` |
 
-`authorize` 由插槽内部使用，不构成用户授权入口。声明登记与写边核对是框架的流程约束；同一 JavaScript realm 内无法全面阻止任意扩展绕过 Cordis 约定访问服务或创建子树。
+`authorize` 由插槽内部使用，不构成用户授权入口。代用户选择实现（实现位的 `select`、界面实现位的 `choose`／`restore`，TBD 6 第 ① 级）只属控制面：根上下文（外壳与 boot）与框架本体可以，单元经服务代理调用一律拒绝，清单也无从声明。声明登记与写边核对是框架的流程约束；同一 JavaScript realm 内无法全面阻止任意扩展绕过 Cordis 约定访问服务或创建子树。
 
 代码单元的 `apply` 拿到的是按清单裁剪过的上下文（设计文稿附录 D Q75）：
 
