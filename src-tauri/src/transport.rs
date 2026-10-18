@@ -86,6 +86,33 @@ fn reply(result: &Value) -> http::Response<Cow<'static, [u8]>> {
     )
 }
 
+/// 在途字节配额：预留不超过上限才放行，处理完归还（设计文稿附录 D Q81）。
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub(crate) struct ByteBudget {
+    used: std::sync::atomic::AtomicUsize,
+    limit: usize,
+}
+
+#[cfg_attr(target_os = "android", allow(dead_code))]
+impl ByteBudget {
+    pub(crate) fn new(limit: usize) -> Self {
+        Self { used: std::sync::atomic::AtomicUsize::new(0), limit }
+    }
+    /// 预留 size 字节；合计会超出上限即不预留、返回 false。
+    pub(crate) fn reserve(&self, size: usize) -> bool {
+        use std::sync::atomic::Ordering;
+        let before = self.used.fetch_add(size, Ordering::SeqCst);
+        if before.saturating_add(size) > self.limit {
+            self.used.fetch_sub(size, Ordering::SeqCst);
+            return false;
+        }
+        true
+    }
+    pub(crate) fn release(&self, size: usize) {
+        self.used.fetch_sub(size, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 #[cfg(not(target_os = "android"))]
 struct Job<R: Runtime> {
     app: tauri::AppHandle<R>,
@@ -93,10 +120,12 @@ struct Job<R: Runtime> {
     responder: UriSchemeResponder,
 }
 
-/// 固定 limits::WORKERS 个工作线程、limits::QUEUE 个排队位的请求池。
+/// 固定 limits::WORKERS 个工作线程、limits::QUEUE 个排队位的请求池；排队与处理中的请求体合计
+/// 不超过 limits::INFLIGHT_BODY_BYTES（设计文稿附录 D Q81），超出即答「宿主繁忙」、立即释放这份请求体。
 #[cfg(not(target_os = "android"))]
 pub struct Pool<R: Runtime> {
     queue: mpsc::SyncSender<Job<R>>,
+    inflight: Arc<ByteBudget>,
 }
 
 #[cfg(not(target_os = "android"))]
@@ -104,9 +133,11 @@ impl<R: Runtime> Pool<R> {
     pub fn new(table: Arc<Vec<routes::Route>>) -> Self {
         let (queue, jobs) = mpsc::sync_channel::<Job<R>>(limits::QUEUE);
         let jobs = Arc::new(Mutex::new(jobs));
+        let inflight = Arc::new(ByteBudget::new(limits::INFLIGHT_BODY_BYTES));
         for _ in 0..limits::WORKERS {
             let jobs = jobs.clone();
             let table = table.clone();
+            let inflight = inflight.clone();
             std::thread::spawn(move || loop {
                 // 只在取下一件时持锁；处理过程中不持锁
                 let job = jobs.lock().unwrap().recv();
@@ -116,10 +147,12 @@ impl<R: Runtime> Pool<R> {
                     request,
                     responder,
                 } = job;
+                let size = request.body().len();
                 responder.respond(handle(&app, &table, request));
+                inflight.release(size);
             });
         }
-        Self { queue }
+        Self { queue, inflight }
     }
 
     pub fn submit(
@@ -128,6 +161,13 @@ impl<R: Runtime> Pool<R> {
         request: http::Request<Vec<u8>>,
         responder: UriSchemeResponder,
     ) {
+        let size = request.body().len();
+        if !self.inflight.reserve(size) {
+            let preflight = request.method() == http::Method::OPTIONS;
+            drop(request);
+            responder.respond(reply(&if preflight { Value::Null } else { envelope(Err(limits::BUSY.into())) }));
+            return;
+        }
         match self.queue.try_send(Job {
             app,
             request,
@@ -135,6 +175,7 @@ impl<R: Runtime> Pool<R> {
         }) {
             Ok(()) => {}
             Err(mpsc::TrySendError::Full(job)) | Err(mpsc::TrySendError::Disconnected(job)) => {
+                self.inflight.release(size);
                 let preflight = job.request.method() == http::Method::OPTIONS;
                 job.responder.respond(reply(&if preflight {
                     Value::Null
@@ -143,5 +184,21 @@ impl<R: Runtime> Pool<R> {
                 }));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ByteBudget;
+
+    #[test]
+    fn byte_budget_refuses_what_would_exceed_the_limit_and_returns_released_bytes() {
+        let budget = ByteBudget::new(10);
+        assert!(budget.reserve(6));
+        assert!(!budget.reserve(5), "6 + 5 超出 10");
+        assert!(budget.reserve(4));
+        budget.release(6);
+        assert!(budget.reserve(6));
+        assert!(!budget.reserve(1));
     }
 }

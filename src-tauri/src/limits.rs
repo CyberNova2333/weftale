@@ -46,6 +46,9 @@ pub const WORKERS: usize = 8;
 /// 排队等待处理的请求个数；再多即直接报「宿主繁忙」。
 #[cfg_attr(target_os = "android", allow(dead_code))]
 pub const QUEUE: usize = 64;
+/// 排队与处理中的请求体合计上限（设计文稿附录 D Q81）：条目数有界不等于内存有界，再多即答「宿主繁忙」。
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub const INFLIGHT_BODY_BYTES: usize = 1024 * 1024 * 1024;
 
 #[cfg_attr(target_os = "android", allow(dead_code))]
 pub const BUSY: &str = "宿主繁忙，请稍后再试";
