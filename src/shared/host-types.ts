@@ -15,10 +15,20 @@ export interface PackWriter {
 /** TBD 10 维度二：宿主能力档。 */
 export type HostTier = 'web' | 'tauri-desktop' | 'tauri-mobile'
 
+/** 宿主的字体安装（设计文稿附录 D Q83）：网页与 Tauri 由 document.fonts 实现；不支持的宿主不提供。 */
+export interface HostFonts {
+  add(face: unknown): void
+  delete(face: unknown): void
+}
+
 export interface HostBackend {
   /** 实现位条目名。 */
   readonly name: string
   readonly tier: HostTier
+  /** 界面语言（BCP 47 标签，附录 D Q51、Q83）：网页与 Tauri 取 navigator.language；取不到即 'und'。 */
+  language(): string
+  /** 字体安装（Q83）；宿主不支持时不提供，Text 即不装章节子集字体。 */
+  readonly fonts?: HostFonts
   /** 本宿主提供的能力（含敏感度档与是否可用）。 */
   capabilities(): readonly CapDescriptor[]
   /** 为某个单元构造能力对象；只会对已批准的能力调用。 */

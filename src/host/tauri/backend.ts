@@ -4,11 +4,14 @@ import type { HostBackend, HostTier } from '../../shared/host-types'
 import { invoke } from './ipc'
 import { createTauriPack } from './pack-writer'
 import { HOST_CAPABILITIES } from '../shared/capabilities'
+import { browserFonts, browserLanguage } from '../shared/browser'
 
 export function createTauriHost(tier: HostTier): HostBackend {
   return {
     name: 'builtin',
     tier,
+    language: browserLanguage,
+    fonts: browserFonts(),
     capabilities: () => HOST_CAPABILITIES,
     createPack: createTauriPack,
     createCap(name) {

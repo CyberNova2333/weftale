@@ -22,6 +22,7 @@ import * as audio from '../../src/core/audio/index'
 import * as stage from '../../src/core/stage/index'
 import * as battle from '../../src/core/battle/index'
 import type { ContractDecl } from '../../src/shared/contract-decl'
+import { browserFonts } from '../../src/host/shared/browser'
 
 const H = (c: string) => `sha256:${c.repeat(64).slice(0, 64)}` as TaggedHash
 
@@ -101,6 +102,9 @@ export function testHost(caps: CapDescriptor[] = [{ name: 'caps:net-fetch', sens
   return {
     name: 'test',
     tier: 'web',
+    language: () => 'und',
+    // 与真实宿主一致：浏览器里提供 document.fonts，Node 里没有（Q83）
+    fonts: browserFonts(),
     capabilities: () => caps,
     createCap: (name, unit) => ({ cap: name, owner: unit.id }),
     // 测试宿主用 data: URL 执行包内 ESM；正式宿主按 §8.9 代价 2 用 blob:／自定义协议

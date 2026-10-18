@@ -19,7 +19,7 @@
 ## lang 表
 
 - 位置：资源包 `assets/<ns>/lang/<语言标签>.json`，扁平「键 → 文本」；经 `asset:acquire` 取用。
-- 初始语言取宿主报告的界面语言（`navigator.language`）；查表按语言标签逐级去掉末尾子标签回退（`zh-Hans-CN` → `zh-Hans` → `zh`）。
+- 初始语言取宿主报告的界面语言：经 `platform:host.language()` 取用（网页与 Tauri 宿主由 `navigator.language` 实现），核心层不直接读浏览器全局（附录 D Q83，R4）；章节子集字体同样经 `platform:host.fonts()` 装卸，宿主不支持即不取子集字体、只告警一次；查表按语言标签逐级去掉末尾子标签回退（`zh-Hans-CN` → `zh-Hans` → `zh`）。
 - 查不到即原样显示 `<ns>:<键>`，记入 `notices()`，剧本照常推进。
 - 收到 `asset:on-invalidate` 即释放命中的表，汉化包遮住原表后下次查表即生效。
 

@@ -11,7 +11,7 @@ const fibers: Fiber[] = []
 afterEach(async () => { for (const fiber of fibers.splice(0).reverse()) await fiber.dispose() })
 
 const backend = (name: string, capabilities: CapDescriptor[] = []): HostBackend => ({
-  name, tier: 'web', capabilities: () => capabilities,
+  name, tier: 'web', language: () => 'und', capabilities: () => capabilities,
   createCap: () => { throw new Error('本用例不创建能力') },
   importModule: async () => { throw new Error('本用例不执行模块') },
 })
@@ -52,6 +52,26 @@ it('报告 boot 交入的默认宿主，契约登记的服务、实现位与机�
   }
   // 包内逻辑地址重定向（§18 Platform 六点契约，doc-v1.41.0）
   expect(platform.contract.mechanismSlots).toEqual([{ name: 'platform:resolve-asset-url', policy: 'trusted' }])
+})
+
+it('界面语言与字体安装经 platform:host 取当前后端的；后端缺失或出错按取不到处理（附录 D Q83）', async () => {
+  const h = await setup()
+  expect([h.service.language(), h.service.fonts()]).toEqual(['und', undefined])
+  const fonts = { add: () => undefined, delete: () => undefined }
+  const fixture = h.root.plugin({
+    name: 'fixture-lang', inject: ['host:backend@1'],
+    apply(ctx: Context) {
+      const slot = ctx.get('host:backend@1') as ImplSlot<HostBackend>
+      slot.register('ja', { ...backend('ja'), language: () => 'ja-JP', fonts })
+      slot.register('broken', { ...backend('broken'), language: () => { throw new Error('故障') } })
+    },
+  })
+  fibers.push(fixture)
+  await fixture
+  h.service.select('ja')
+  expect([h.service.language(), h.service.fonts()]).toEqual(['ja-JP', fonts])
+  h.service.select('broken')
+  expect(h.service.language()).toBe('und')
 })
 
 it('查询结果与通知中的能力描述不共享宿主可变对象', async () => {

@@ -3,11 +3,14 @@
 import type { HostBackend } from '../../shared/host-types'
 import { createOpfsPack } from './pack-writer'
 import { HOST_CAPABILITIES } from '../shared/capabilities'
+import { browserFonts, browserLanguage } from '../shared/browser'
 
 export function createWebHost(): HostBackend {
   return {
     name: 'builtin',
     tier: 'web',
+    language: browserLanguage,
+    fonts: browserFonts(),
     capabilities: () => HOST_CAPABILITIES,
     createPack: () => createOpfsPack(),
     createCap(name) {

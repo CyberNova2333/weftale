@@ -12,6 +12,7 @@ import { I18nRuntime, type LangHandle, type MissingKeyNotice } from './i18n'
 import { claim, paint } from './view'
 import { builtinShaper, type Shaper } from './shaper'
 import { ChapterFonts, validateFontEntry, type FontEntry } from './fonts'
+import type { HostFonts } from '../../shared/host-types'
 
 export { contract }
 export type { MissingKeyNotice } from './i18n'
@@ -70,7 +71,7 @@ function applyFamily(container: Element, family: string | undefined): void {
 }
 
 export const name = 'text'
-export const inject = ['kernel:loader', 'asset:acquire', 'asset:release', 'asset:exists']
+export const inject = ['kernel:loader', 'asset:acquire', 'asset:release', 'asset:exists', 'platform:host']
 
 export function apply(ctx: Context): void {
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
@@ -81,12 +82,14 @@ export function apply(ctx: Context): void {
   const fonts = new Registry<FontEntry>(contract.registries[0]!, auth, { validate: validateFontEntry })
   ctx.provide('text:fonts', fonts)
 
+  const host = () => ctx.get('platform:host') as { language(): string; fonts(): HostFonts | undefined } | undefined
+  let noFontsWarned = false
   const runtime = new I18nRuntime({
     exists: (vpath) => (ctx.get('asset:exists') as Exists)(vpath),
     acquire: (vpath) => (ctx.get('asset:acquire') as Acquire)(vpath, { as: 'json' }),
     release: (handle) => (ctx.get('asset:release') as Release)(handle),
-    // 初始语言取宿主报告的界面语言（Q51）
-    initialLanguage: globalThis.navigator?.language ?? 'und',
+    // 初始语言取宿主报告的界面语言（Q51）；经 platform:host 取用，不直接读浏览器全局（Q83，R4）
+    initialLanguage: host()?.language() ?? 'und',
   })
   ctx.on('asset:on-invalidate', (p) => runtime.invalidate(p.vpaths))
 
@@ -109,7 +112,15 @@ export function apply(ctx: Context): void {
       return found ? { id, entry: found.chapter.entry } : undefined
     },
     graph: (id) => (ctx.get('script:graphs') as GraphsShape | undefined)?.get(id),
-    fonts: () => fonts.ids().map((id) => fonts.get(id)).filter((f): f is FontEntry => f !== undefined),
+    // 宿主不支持字体安装（Q83）：不取章节子集字体，只告警一次
+    fonts: () => {
+      if (!host()?.fonts()) {
+        if (!noFontsWarned) console.warn('[text] 当前宿主不支持安装字体，台词照常用原有字体显示')
+        noFontsWarned = true
+        return []
+      }
+      return fonts.ids().map((id) => fonts.get(id)).filter((f): f is FontEntry => f !== undefined)
+    },
     language: () => runtime.language(),
     resolve: (text) => runtime.resolve(text),
     acquire: async (vpath, chars) => {
@@ -117,8 +128,8 @@ export function apply(ctx: Context): void {
       // 卸载时 Asset 可能已先撤下服务；句柄会随本插件的 effect 由 Asset 自行收回
       return { face: handle.value as FontFace, release: () => (ctx.get('asset:release') as Release | undefined)?.(handle) }
     },
-    install: (face) => void globalThis.document?.fonts.add(face as FontFace),
-    uninstall: (face) => void globalThis.document?.fonts.delete(face as FontFace),
+    install: (face) => host()?.fonts()?.add(face),
+    uninstall: (face) => host()?.fonts()?.delete(face),
     warn: (message) => console.warn(`[text] ${message}`),
   })
   ctx.effect(() => () => chapterFonts.dispose())

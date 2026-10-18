@@ -1,7 +1,7 @@
 // Platform 根插件入口（设计文稿 §18 Platform、§22.3 R1–R6）。
 // 不 import cordis（D5）；不判断运行环境（R1、R4）：宿主后端由 boot 选定后经配置交入。
 import type { Context } from 'cordis'
-import type { HostBackend, HostTier } from '../../shared/host-types'
+import type { HostBackend, HostFonts, HostTier } from '../../shared/host-types'
 import type { CapDescriptor } from '../../shared/guard-types'
 import { ImplSlot, MechanismSlot, SlotError, type WriteAuthorizer } from '../../shared/slots'
 import { Registry } from '../../shared/registry'
@@ -44,6 +44,10 @@ export interface PlatformHostService {
   select(name: string | undefined): void
   /** 播放区（附录 D Q46）：渲染器只在其中绘制；外壳未提供时为 undefined。 */
   surface(): unknown
+  /** 当前宿主后端报告的界面语言（附录 D Q51、Q83）；取不到即 'und'。 */
+  language(): string
+  /** 当前宿主后端的字体安装（Q83）；不支持时为 undefined。 */
+  fonts(): HostFonts | undefined
   /**
    * 包内逻辑地址重定向（§18 Platform 契约 ②）：执行 platform:resolve-asset-url，默认原样返回来源。
    * 只做形状检查；目标是否在本次解析快照内由 Asset 核对（契约 ③）。
@@ -132,6 +136,7 @@ export function apply(ctx: Context, config: PlatformConfig): void {
   backends.registerBuiltin('builtin', config.host)
   ctx.provide('host:backend@1', backends)
 
+  const current = (): Partial<HostBackend> => backends.current(config.host.tier)?.impl ?? config.host
   const info = (): PlatformHostInfo => {
     const cur = backends.current(config.host.tier)
     const host = cur?.impl ?? config.host
@@ -153,6 +158,16 @@ export function apply(ctx: Context, config: PlatformConfig): void {
     info,
     select: name => backends.select(name),
     surface: () => config.surface,
+    language() {
+      // 第三方后端可能没实现或实现得不对：一律按取不到处理
+      try {
+        const tag = current().language?.()
+        return typeof tag === 'string' && tag ? tag : 'und'
+      } catch {
+        return 'und'
+      }
+    },
+    fonts: () => current().fonts,
     resolveAssetUrl(query) {
       const source = Object.freeze({ scheme: 'pack' as const, unit: query.source.unit, version: query.source.version, path: query.source.path })
       const out = assetUrl.run(Object.freeze({ vpath: query.vpath, as: query.as, source }), (q) => q.source)
