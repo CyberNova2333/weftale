@@ -196,6 +196,20 @@ describe.skipIf(!opfs)('网页真实 OPFS 写出', () => {
     await expect(result.read('missing/file')).rejects.toThrow()
     expect(await result.list()).toEqual([])
   })
+  it('完成标记超过 4 KiB 即不算发布，不整个读进来（Q81）', async () => {
+    const storage = await setup()
+    const writer = await createOpfsPack(storage)
+    await writer.put('item', new Uint8Array([1]))
+    await writer.commit()
+    expect(await listOpfsPacks(storage)).toHaveLength(1)
+    const home = await storage.getDirectoryHandle('packs')
+    for await (const [, handle] of home.entries()) {
+      const marker = await (await (handle as FileSystemDirectoryHandle).getFileHandle('complete')).createWritable()
+      await marker.write('1'.padEnd(4 * 1024 + 1, ' '))
+      await marker.close()
+    }
+    expect(await listOpfsPacks(storage)).toEqual([])
+  })
   it('并行建立多个产物不复用目录，未完成标记不算发布', async () => {
     const storage = await setup()
     const writers = await Promise.all([createOpfsPack(storage), createOpfsPack(storage)])

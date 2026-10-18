@@ -112,6 +112,10 @@ export async function createOpfsPack(root?: FileSystemDirectoryHandle): Promise<
   })
 }
 
+/** 完成标记至多 4 KiB（内容只是「1」），产物至多列出 10,000 个，与宿主的包列表上限相同（设计文稿附录 D Q81）。 */
+export const COMPLETE_MARKER_MAX = 4 * 1024
+export const OPFS_PACK_LIST = 10_000
+
 export async function listOpfsPacks(root?: FileSystemDirectoryHandle): Promise<Array<{ name: string; source: DirectorySource }>> {
   let home: FileSystemDirectoryHandle
   try { home = await (root ?? await storage()).getDirectoryHandle('packs') } catch (error) {
@@ -124,7 +128,9 @@ export async function listOpfsPacks(root?: FileSystemDirectoryHandle): Promise<A
     const directory = handle as FileSystemDirectoryHandle
     try {
       const marker = await (await directory.getFileHandle('complete')).getFile()
-      if (await marker.text() !== '1') continue
+      // 先核对大小再读：同源被写坏的超大标记不整个读进来
+      if (marker.size > COMPLETE_MARKER_MAX || await marker.text() !== '1') continue
+      if (packs.length >= OPFS_PACK_LIST) throw new Error(`站点私有存储中的产物超过上限（${OPFS_PACK_LIST.toLocaleString('en-US')}）`)
       packs.push({ name, source: directorySource(await directory.getDirectoryHandle('files')) })
     } catch (error) {
       if (!notFound(error)) throw error
