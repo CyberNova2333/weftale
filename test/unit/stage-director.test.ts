@@ -108,6 +108,27 @@ describe('播放区节点与立绘令牌（复核审计报告 P2-37、P2-45）',
   })
 })
 
+describe('过渡的句柄代理（附录 D Q83，复核审计报告 P2-26）', () => {
+  it('无视中止信号的过渡渲染器在结束后再写句柄：一律无效，告警一次', async () => {
+    let late: (() => void) | undefined
+    const stubborn: StageTransitionRenderer = {
+      backend: 'canvas',
+      run: async (_scene, { from }) => {
+        // 不理会 signal：结束后还想继续改旧背景
+        late = () => { if (from) { from.opacity = 0.25; from.opacity = 0.5 } }
+      },
+    }
+    const t = setup({ transition: stubborn })
+    await t.director.setBg(BG('a'))
+    const old = t.scene().shown().find((h) => h.view.asset === BG('a'))!
+    await t.director.setBg(BG('b'), { transition: 'demo:wait', ms: 0 })
+    const before = old.opacity
+    late!()
+    expect(old.opacity).toBe(before)
+    expect(t.warnings.filter((w) => w.includes('仍在改写句柄'))).toHaveLength(1)
+  })
+})
+
 describe('背景（Q61）', () => {
   it('换背景释放旧纹理；null 清空；过渡结束时旧图退场、新图不透明', async () => {
     const t = setup()

@@ -30,7 +30,7 @@
 - **资产类别**：取 VPath 的「类型」段；image 类由 Stage 以 `as: 'texture'` 取纹理并在替换、退场时释放，其他类别（如私有 l2d）由渲染器自取。同一后端、同一类别有多个渲染器时，插件条目按登记先后在前，内置在后。
 - **立绘动作**：`show` 对已在场的视同 `change`；`change` 对不在场的视同 `show`；`hide` 对不在场的不报错；`move` 对不在场的报 `not-found`。
 - **立绘参数（Q68）**：`params` 为交给立绘渲染器的对象，Stage 复制一份冻结后作为 `cast.params` 交出、不解释其内容；每条指令的 `params` 整体取代上一条。在场立绘的 `change` 可不写 `asset`（保留现模型），模型不变时只调用渲染器 `update`（不重挂、不过渡），换模型才重新取图挂载；`hide`／`move` 不带 `params`。快照与读档带上 `params`。
-- **过渡**：不写 `transition` 即直接切换；`ms` 缺省 500。`core:fade` 交叉淡化；`core:fade-out`／`core:fade-in` 用于整屏黑场（`core:transition`）。同一目标的新指令到来时，正在进行的过渡直接跳到终态。
+- **过渡**：不写 `transition` 即直接切换；`ms` 缺省 500。`core:fade` 交叉淡化；`core:fade-out`／`core:fade-in` 用于整屏黑场（`core:transition`）。同一目标的新指令到来时，正在进行的过渡直接跳到终态。交给过渡渲染器的 `from`／`to` 是句柄代理：过渡结束或中止后再写一律无效、告警一次，旧背景／立绘照常回收（附录 D Q83）。
 - **镜头**：`shake { amplitude?=12 }`、`zoom { scale, x?=0.5, y?=0.5 }`、`pan { x, y }`、`reset`；`ms` 缺省 0。抖动不进状态。
 - **切换合成器**：按当前舞台状态整台重建，沿用已取的纹理，还原镜头与黑幕。
 - **资源失效**：`asset:on-invalidate` 命中在场资源时重新取用并重画。

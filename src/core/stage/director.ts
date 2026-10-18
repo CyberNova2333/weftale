@@ -506,11 +506,26 @@ export class StageDirector {
 
   async #run(t: StageTransitionRenderer, name: string, kind: 'bg' | 'cast' | 'screen', key: string, scene: StageScene, from: StageHandle | undefined, to: StageHandle | undefined, ms: number): Promise<void> {
     const ctl = this.#track(key)
+    // 交给渲染器的是句柄代理（附录 D Q83，复核审计报告 P2-26）：过渡结束或中止后再写一律无效并告警一次，
+    // 无视中止信号的渲染器也碰不到已回收的旧背景／立绘
+    let ended = false
+    let warned = false
+    const live = () => {
+      if (!ended && !ctl.signal.aborted) return true
+      if (!warned) this.deps.warn(`过渡 ${name} 在结束或中止后仍在改写句柄，已忽略`)
+      warned = true
+      return false
+    }
+    const proxy = (handle: StageHandle): StageHandle => ({
+      get opacity() { return handle.opacity },
+      set opacity(value: number) { if (live()) handle.opacity = value },
+    })
     try {
       // 开始通知本身也放进清理范围：观察者抛错时，这个目标的 AbortController 也不能一直留着
       this.deps.onTransition(Object.freeze({ kind, name, state: 'start' }))
-      await t.run(this.#proxy(scene), Object.freeze({ target: kind, ...(from ? { from } : {}), ...(to ? { to } : {}), ms, signal: ctl.signal }))
+      await t.run(this.#proxy(scene), Object.freeze({ target: kind, ...(from ? { from: proxy(from) } : {}), ...(to ? { to: proxy(to) } : {}), ms, signal: ctl.signal }))
     } finally {
+      ended = true
       this.#untrack(key, ctl)
       this.deps.onTransition(Object.freeze({ kind, name, state: 'end' }))
     }
