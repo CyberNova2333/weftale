@@ -74,3 +74,5 @@ cargo test --manifest-path src-tauri/Cargo.toml --features debug-channel
 ```
 
 Windows 上用 junction 模拟「检查之后换成链接」，不需要管理员权限。unix 上的同类用例在 Linux（WSL）里跑。
+
+调试渠道的 Windows 构建经 `additional_browser_args` 把 WebView2 的远程调试端口开在 9437，供 `test/host/*.js` 与共用契约连接。环境变量 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 会顶替这组参数（端口随之变成变量里写的那个）；跑这些用例时只在启动应用的那个进程里清掉它，例如 `env -u WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS ./target/debug/tauri-adv-framework.exe`。
