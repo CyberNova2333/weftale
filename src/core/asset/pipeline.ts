@@ -430,10 +430,15 @@ export class AssetPipeline {
 
   async fingerprint(vpath: string): Promise<string> {
     if (!isVpath(vpath)) throw new AssetError('invalid-vpath', `不是合法的虚拟路径：${String(vpath)}`)
-    const { source, fetcher } = this.#pick(vpath, 'bytes', undefined)
-    const bytes = await fetcher.fetch(source)
-    this.#check(vpath, 'file', bytes.byteLength)
-    return this.deps.hash(bytes)
+    // 取字节与算摘要期间发生失效（来源栈、重定向、显式失效）：旧摘要不交付，按当前状态重算（复核审计报告 P2-44）
+    for (;;) {
+      const epoch = this.#epoch
+      const { source, fetcher } = this.#pick(vpath, 'bytes', undefined)
+      const bytes = await fetcher.fetch(source)
+      this.#check(vpath, 'file', bytes.byteLength)
+      const digest = await this.deps.hash(bytes)
+      if (epoch === this.#epoch) return digest
+    }
   }
 
   /** 显式失效：target 为一个 VPath，或以 / 结尾的前缀；通知命中的已缓存路径（Q50）。 */
@@ -444,6 +449,8 @@ export class AssetPipeline {
     }
     const hit = (p: string) => (prefix ? p.startsWith(target) : p === target)
     const matched = new Set([...this.#cache.values()].filter((e) => hit(e.vpath)).map((e) => e.vpath))
+    // 代次也要递增：还在等摘要、尚未建立缓存条目的取用（字体子集）与 fingerprint 据此重来（复核审计报告 P2-39）
+    this.#epoch++
     this.#invalidate((e) => matched.has(e.vpath), matched)
   }
 

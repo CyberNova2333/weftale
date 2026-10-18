@@ -57,6 +57,41 @@ function direct(files: Record<string, Uint8Array>, over: Partial<PipelineDeps> =
 const bytes = (n: number) => new Uint8Array(n).fill(65)
 const IMG = 'assets/demo/image/bg.png'
 
+describe('失效期间的异步结果（复核审计报告 P2-39、P2-44）', () => {
+  it('fingerprint 算摘要期间显式失效：旧摘要不交付，按当前字节重算', async () => {
+    const files: Record<string, Uint8Array> = { [TXT]: new Uint8Array([1]) }
+    let open!: () => void
+    const gate = new Promise<void>((resolve) => { open = resolve })
+    let calls = 0
+    const { p } = direct(files, { hash: async (b) => { if (calls++ === 0) await gate; return `h:${b[0]}` } })
+    const pending = p.fingerprint(TXT)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    files[TXT] = new Uint8Array([2])
+    p.invalidate(TXT)
+    open()
+    expect(await pending).toBe('h:2')
+    expect(calls).toBe(2)
+  })
+  it('显式失效让还在等摘要的字体子集取用重新取计划', async () => {
+    const files: Record<string, Uint8Array> = { [TXT]: new Uint8Array([65]) }
+    let open!: () => void
+    const gate = new Promise<void>((resolve) => { open = resolve })
+    let first = true
+    let plans = 0
+    const { p } = direct(files, {
+      hash: async () => { if (first) { first = false; await gate } return 'sha256:test' },
+      resolvePath: { run: (input, impl) => { plans++; return impl(input) } },
+      resolveDecoding: { run: () => 'text' },
+    })
+    const pending = p.acquire(undefined, TXT, { as: 'text', variant: { subset: 'A' } })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    p.invalidate(TXT)
+    open()
+    expect((await pending).value).toBe('A')
+    expect(plans).toBe(2)
+  })
+})
+
 describe('预算（Q57：获取后按文件字节、解码后按解码体积各判一次）', () => {
   it('解码后超限即中止并报 budget，已解码的纹理随即 close', async () => {
     const calls: string[] = []
