@@ -80,6 +80,17 @@ const kindOf = (vpath: string) => vpath.split('/')[2]!
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 /** 立绘参数（Q68）：复制一份冻结，渲染器与快照拿到的都不与调用方共享。 */
 const copyParams = (params: Readonly<Record<string, unknown>> | undefined) => (params === undefined ? undefined : deepFreeze(structuredClone(params) as Record<string, unknown>))
+/** 带元素的 typed array 冻结不了：参数里含有时，交给渲染器与快照的都是各自的副本，改动传不回导演与存档（审计 P2-38）。 */
+function handOut(params: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  const stack: unknown[] = [params]
+  while (stack.length > 0) {
+    const v = stack.pop()
+    if (typeof v !== 'object' || v === null) continue
+    if (ArrayBuffer.isView(v)) return copyParams(params)!
+    stack.push(...Object.values(v))
+  }
+  return params
+}
 
 function invalid(message: string): never {
   throw new StageError('invalid', message)
@@ -402,7 +413,7 @@ export class StageDirector {
   // —— stage:compose ——
 
   snapshot(): StageSnapshot {
-    const cast = [...this.#cast.values()].sort((a, b) => a.seq - b.seq).map((a) => Object.freeze({ id: a.id, asset: a.asset, position: a.position, layer: a.layer, ...(a.params !== undefined ? { params: a.params } : {}) }))
+    const cast = [...this.#cast.values()].sort((a, b) => a.seq - b.seq).map((a) => Object.freeze({ id: a.id, asset: a.asset, position: a.position, layer: a.layer, ...(a.params !== undefined ? { params: handOut(a.params) } : {}) }))
     return Object.freeze({ bg: this.#bg?.asset ?? null, cast: Object.freeze(cast), camera: Object.freeze({ zoom: this.#camera.zoom, x: this.#camera.x, y: this.#camera.y }) })
   }
 
@@ -487,7 +498,7 @@ export class StageDirector {
   #view(actor: Actor, x?: number) {
     return Object.freeze({
       id: actor.id, asset: actor.asset, ...(actor.texture !== undefined ? { texture: actor.texture } : {}), position: x ?? actor.position, layer: actor.layer,
-      ...(actor.params !== undefined ? { params: actor.params } : {}),
+      ...(actor.params !== undefined ? { params: handOut(actor.params) } : {}),
     })
   }
 

@@ -344,6 +344,16 @@ describe('立绘参数 params（Q68，doc-v1.57.0）', () => {
     await expect(t.director.applyCast({ id: 'a', action: 'change', params: [1] as never })).rejects.toMatchObject({ reason: 'invalid' })
     expect(t.director.snapshot().cast).toEqual([{ id: 'a', asset: CH('a'), position: 'center', layer: 0 }])
   })
+  it('参数里的 typed array 冻结不了：渲染器改自己那份，快照与后来的挂载都不受影响（漏洞审计报告 P2-38）', async () => {
+    const t = setup()
+    await t.director.applyCast({ id: 'a', action: 'show', asset: CH('a'), params: { weights: new Float32Array([1, 2]) } })
+    const [handle] = t.scene().shown() as FakeHandle[]
+    ;((handle!.view.params as { weights: Float32Array }).weights)[0] = 99
+    const first = t.director.snapshot().cast[0]!.params as { weights: Float32Array }
+    expect([...first.weights]).toEqual([1, 2])
+    first.weights[1] = 77
+    expect([...(t.director.snapshot().cast[0]!.params as { weights: Float32Array }).weights]).toEqual([1, 2])
+  })
 })
 
 describe('异步竞态（漏洞审计报告 P1-06／P2-12／P2-24）', () => {
