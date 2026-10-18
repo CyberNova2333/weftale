@@ -59,6 +59,14 @@ function directorySource(root: FileSystemDirectoryHandle): DirectorySource {
   }
 }
 
+/**
+ * 未完成产物的回收（设计文稿附录 D Q82）：写出期间持有 `mr:opfs-pack:<名称>` 锁直到提交或取消，并在目录里记下创建时刻；
+ * 列举时遇到没有完成标记、创建超过 24 小时、锁也拿得到（没人在写）的目录即删除。没有创建时刻的旧目录按文件修改时间判断。
+ */
+export const OPFS_UNFINISHED_TTL_MS = 24 * 60 * 60 * 1000
+const CREATED = 'created'
+const packLock = (name: string) => `mr:opfs-pack:${name}`
+
 export async function createOpfsPack(root?: FileSystemDirectoryHandle): Promise<PackWriter> {
   const home = await (root ?? await storage()).getDirectoryHandle('packs', { create: true })
   const pending = await navigator.locks.request('mr:opfs-pack-create', async () => {
@@ -72,8 +80,18 @@ export async function createOpfsPack(root?: FileSystemDirectoryHandle): Promise<
     }
     return { name, directory: await home.getDirectoryHandle(name, { create: true }) }
   })
+  // 写出期间一直持有本产物的锁：列举时的回收据此跳过正在写的目录（Q82）
+  let finish!: () => void
+  const writing = new Promise<void>((resolve) => { finish = resolve })
+  void navigator.locks.request(packLock(pending.name), () => writing)
   let files: FileSystemDirectoryHandle
-  try { files = await pending.directory.getDirectoryHandle('files', { create: true }) } catch (error) {
+  try {
+    const created = await (await pending.directory.getFileHandle(CREATED, { create: true })).createWritable()
+    await created.write(String(Date.now()))
+    await created.close()
+    files = await pending.directory.getDirectoryHandle('files', { create: true })
+  } catch (error) {
+    finish()
     await home.removeEntry(pending.name, { recursive: true })
     throw error
   }
@@ -106,9 +124,56 @@ export async function createOpfsPack(root?: FileSystemDirectoryHandle): Promise<
         await marker.abort().catch(() => {})
         throw error
       }
+      finish()
       return directorySource(files)
     },
-    abort: () => home.removeEntry(pending.name, { recursive: true }),
+    abort: async () => {
+      try {
+        await home.removeEntry(pending.name, { recursive: true })
+      } finally {
+        finish()
+      }
+    },
+  })
+}
+
+/** 未完成目录的创建时刻：读 created（至多 64 字节）；没有的旧目录取其中文件的最新修改时间（至多看 LISTING_LIMIT 项）。 */
+async function createdAt(directory: FileSystemDirectoryHandle): Promise<number | undefined> {
+  try {
+    const file = await (await directory.getFileHandle(CREATED)).getFile()
+    if (file.size <= 64) {
+      const at = Number(await file.text())
+      if (Number.isSafeInteger(at)) return at
+    }
+  } catch (error) {
+    if (!notFound(error)) throw error
+  }
+  let newest: number | undefined
+  let seen = 0
+  const stack = [directory]
+  while (stack.length > 0 && seen <= LISTING_LIMIT) {
+    for await (const [, handle] of stack.pop()!.entries()) {
+      if (++seen > LISTING_LIMIT) break
+      if (handle.kind === 'directory') stack.push(handle as FileSystemDirectoryHandle)
+      else newest = Math.max(newest ?? 0, (await (handle as FileSystemFileHandle).getFile()).lastModified)
+    }
+  }
+  return newest
+}
+
+/** 回收一个没有完成标记的目录：超过 24 小时、且拿得到它的锁（没人在写）才删；拿到锁后再核对一次仍未完成。 */
+async function reclaimUnfinished(home: FileSystemDirectoryHandle, name: string, directory: FileSystemDirectoryHandle): Promise<void> {
+  const at = await createdAt(directory)
+  if (at !== undefined && Date.now() - at < OPFS_UNFINISHED_TTL_MS) return
+  await navigator.locks.request(packLock(name), { ifAvailable: true }, async (lock) => {
+    if (!lock) return
+    try {
+      await directory.getFileHandle('complete')
+      return
+    } catch (error) {
+      if (!notFound(error)) throw error
+    }
+    await home.removeEntry(name, { recursive: true })
   })
 }
 
@@ -134,6 +199,8 @@ export async function listOpfsPacks(root?: FileSystemDirectoryHandle): Promise<A
       packs.push({ name, source: directorySource(await directory.getDirectoryHandle('files')) })
     } catch (error) {
       if (!notFound(error)) throw error
+      // 没有完成标记：崩溃或强制关闭留下的未完成目录，超过 24 小时即回收（Q82）
+      await reclaimUnfinished(home, name, directory)
     }
   }
   return packs.sort((left, right) => left.name.localeCompare(right.name))

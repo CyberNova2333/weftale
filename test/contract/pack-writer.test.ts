@@ -1,7 +1,7 @@
 // 产物写出（设计文稿附录 D Q48，doc-v1.35.0）：公共状态机、Tauri 路由适配与网页真实 OPFS。
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { managedPackWriter } from '../../src/host/shared/pack-writer'
-import { createOpfsPack, listOpfsPacks } from '../../src/host/web/pack-writer'
+import { createOpfsPack, listOpfsPacks, OPFS_UNFINISHED_TTL_MS } from '../../src/host/web/pack-writer'
 import { createTauriPack } from '../../src/host/tauri/pack-writer'
 import { createWebHost } from '../../src/host/web/backend'
 import { createTauriHost } from '../../src/host/tauri/backend'
@@ -209,6 +209,37 @@ describe.skipIf(!opfs)('网页真实 OPFS 写出', () => {
       await marker.close()
     }
     expect(await listOpfsPacks(storage)).toEqual([])
+  })
+  it('未完成目录超过 24 小时即在列举时回收；正在写的与新建的不动（Q82）', async () => {
+    const storage = await setup()
+    const home = await storage.getDirectoryHandle('packs', { create: true })
+    const stale = async (name: string, at: number) => {
+      const dir = await home.getDirectoryHandle(name, { create: true })
+      const created = await (await dir.getFileHandle('created', { create: true })).createWritable()
+      await created.write(String(at))
+      await created.close()
+      await dir.getDirectoryHandle('files', { create: true })
+    }
+    const old = Date.now() - OPFS_UNFINISHED_TTL_MS - 1000
+    await stale('crashed', old)
+    await stale('recent', Date.now())
+    // 正在写的产物：把它的创建时刻改旧，仍因持有锁而不被回收
+    const writing = await createOpfsPack(storage)
+    await writing.put('item', new Uint8Array([1]))
+    for await (const [name, handle] of home.entries()) {
+      if (name === 'crashed' || name === 'recent') continue
+      const created = await (await (handle as FileSystemDirectoryHandle).getFileHandle('created')).createWritable()
+      await created.write(String(old))
+      await created.close()
+    }
+    expect(await listOpfsPacks(storage)).toEqual([])
+    const names: string[] = []
+    for await (const [name] of home.entries()) names.push(name)
+    expect(names).not.toContain('crashed')
+    expect(names).toContain('recent')
+    expect(names).toHaveLength(2)
+    await writing.commit()
+    expect(await listOpfsPacks(storage)).toHaveLength(1)
   })
   it('并行建立多个产物不复用目录，未完成标记不算发布', async () => {
     const storage = await setup()
