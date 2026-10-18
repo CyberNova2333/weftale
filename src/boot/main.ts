@@ -14,6 +14,7 @@ import type { KernelConfig, KernelControl, RootModuleRef } from '../core/kernel/
 import type { TrustFrame } from '../host/shared/trust-frame'
 import { watchDynamicCode } from '../host/shared/dynamic-code'
 import { mountShell, type PackPicker } from '../shell/index'
+import { BOOT_DEADLINE_MS, withDeadline, type BootRun } from './deadline'
 
 declare const __MR_BUILD_CHANNEL__: BuildChannel
 declare const __MR_TRUST_ORIGIN__: string
@@ -86,43 +87,37 @@ async function selectHost(rpm: Rpm): Promise<{ host: HostBackend; trust: TrustFr
 }
 
 export async function boot(): Promise<KernelControl> {
-  // 启动失败（漏洞审计报告 P2-15）：撤掉已建立的信任页通道与已挂上的根插件，停在拒绝态，不留半启动的根代码
-  const cleanup: Array<() => unknown> = []
-  try {
-    return await bootSteps(cleanup)
-  } catch (error) {
-    for (const undo of cleanup.reverse()) {
-      try {
-        await undo()
-      } catch (undoError) {
-        console.error(undoError)
-      }
-    }
-    throw error
-  }
+  // 启动失败（漏洞审计报告 P2-15）或超过启动期限（设计文稿附录 D Q81，60 秒）：撤掉已建立的信任页通道与已挂上的根插件，
+  // 停在拒绝态，不留半启动的根代码
+  return withDeadline(bootSteps, BOOT_DEADLINE_MS, () => new BootRefused('GUARD_INDETERMINATE', `启动超过期限（${BOOT_DEADLINE_MS / 1000} 秒）`))
 }
 
-async function bootSteps(cleanup: Array<() => unknown>): Promise<KernelControl> {
+async function bootSteps(run: BootRun): Promise<KernelControl> {
   setState('verifying')
   const raw: unknown = await fetch(new URL('rpm.json', document.baseURI), { cache: 'no-store' }).then((r) => r.json())
+  run.live()
   if (!isRpmShape(raw)) throw new BootRefused('GUARD_INDETERMINATE', 'rpm.json 形状不合格')
   const rpm: Rpm = raw
   if (rpm.buildChannel !== __MR_BUILD_CHANNEL__) throw new BootRefused('GUARD_RPM_HASH_MISMATCH', 'buildChannel 与产物常量不符')
   if (rpm.manifestHash !== MANIFEST_HASH || (await computeManifestHash(rpm)) !== MANIFEST_HASH) {
     throw new BootRefused('GUARD_RPM_HASH_MISMATCH', 'manifestHash 与产物常量不符')
   }
+  run.live()
   const kernelEntry = rpm.rootPlugins.find((p) => p.id === 'kernel')
   if (!kernelEntry) throw new BootRefused('GUARD_INDETERMINATE', 'RPM 缺少 Kernel')
   if ((await sha256(await fetchBytes(coreUrl('kernel')))) !== kernelEntry.entryHash) {
     throw new BootRefused('GUARD_ROOT_ENTRY_MISMATCH', 'Kernel 入口哈希不符')
   }
   const kernel = (await import(/* @vite-ignore */ coreUrl('kernel'))) as Record<string, unknown>
+  run.live()
 
   const { host, trust: frame, picker } = await selectHost(rpm)
-  cleanup.push(() => frame.dispose())
+  run.add(() => frame.dispose())
+  run.live()
   const trust = frame.binding
   // 启动时先核验持久化与内嵌清单；无法核验不能带着空官方名单继续装载。
   await trust.signingList()
+  run.live()
   const roots: RootModuleRef[] = rpm.rootPlugins
     .filter((p) => p.id !== 'kernel')
     .map((p) => ({
@@ -149,16 +144,19 @@ async function bootSteps(cleanup: Array<() => unknown>): Promise<KernelControl> 
     },
   }
   const kernelFiber = root.plugin(kernel as never, config as never)
-  cleanup.push(() => kernelFiber.dispose())
+  run.add(() => kernelFiber.dispose())
   await kernelFiber
+  run.live()
   if (!control) throw new BootRefused('GUARD_INDETERMINATE', 'Kernel 未交出控制面')
   // 内置包（附录 D Q42）：根插件之后经同一装载器装载；与 RPM 登记不符即拒绝启动
   for (const pack of rpm.builtinPacks) {
     const raw = (await fetch(new URL(`builtin/${pack.id}.json`, document.baseURI), { cache: 'no-store' }).then((r) => r.json())) as { files?: Record<string, string> }
     const files = Object.fromEntries(Object.entries(raw.files ?? {}).map(([p, b64]) => [p, fromBase64(b64)]))
     const outcome = await control.loadBuiltin(pack.id, { form: 'builtin', source: { files } })
+    run.live()
     if (outcome.status !== 'loaded') throw new BootRefused(outcome.code, `内置包 ${pack.id} 未通过装载`)
   }
+  run.live()
   // 控制面只交给内置外壳（L11），不进 ctx
   shell.attach({ context: root, control, trust: frame, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker })
   setState('ready')
