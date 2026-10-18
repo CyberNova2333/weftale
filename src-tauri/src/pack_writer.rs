@@ -13,7 +13,7 @@ use crate::{fsguard, limits, packs, HostState};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use tauri::ipc::InvokeBody;
@@ -48,7 +48,8 @@ fn directory(path: &Path, create: bool) -> Result<PathBuf, String> {
         Ok(_) => (),
     }
     let metadata = fs::symlink_metadata(path).map_err(|error| error.to_string())?;
-    if !metadata.is_dir() || metadata.file_type().is_symlink() {
+    // 链接判断与其余各处同一份：Windows 上 junction 等一切重解析点都算链接（Q81）
+    if !metadata.is_dir() || fsguard::is_link(&metadata) {
         return Err("产物目录不存在或为符号链接".into());
     }
     fs::canonicalize(path).map_err(|error| error.to_string())
@@ -241,7 +242,7 @@ pub fn put(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
 
 fn write_one(pending: &PendingPack, body: &InvokeBody) -> Result<u64, String> {
     // 写入期间持有暂存根与本次暂存目录的句柄
-    let _held = check_pending(pending)?;
+    let (_staging, dir) = check_pending(pending)?;
     let path = params(body)
         .get("path")
         .and_then(Value::as_str)
@@ -263,27 +264,9 @@ fn write_one(pending: &PendingPack, body: &InvokeBody) -> Result<u64, String> {
     if pending.bytes + size > limits::PACK_BYTES {
         return Err("产物总量超出上限".into());
     }
-    let mut parent = pending.path.clone();
-    for part in &parts[..parts.len() - 1] {
-        parent = directory(&parent.join(part), true)?;
-        if !parent.starts_with(&pending.path) {
-            return Err("产物路径越出暂存目录".into());
-        }
-    }
-    let target = parent.join(parts.last().unwrap());
-    let mut file = fsguard::no_follow(OpenOptions::new().write(true).create_new(true))
-        .open(&target)
-        .map_err(|error| error.to_string())?;
-    // 检查父目录与建文件之间，某一级可能被换成链接：建好后按句柄核对，落在暂存目录外即删掉、拒绝
-    let real = fsguard::real_path(&file)?;
-    if !real.starts_with(&pending.path) {
-        drop(file);
-        // `real` is deliberately not removed by path here: after the handle
-        // check, another local process could replace that path and turn cleanup
-        // into an arbitrary-file deletion. The attacker-controlled outside file
-        // is rejected and left to its owner; the pending pack is failed below.
-        return Err("产物路径越出暂存目录".into());
-    }
+    // 相对已核对的本次暂存目录逐级建目录、新建文件，不经可变路径（设计文稿附录 D Q81）；
+    // 建好后按句柄核对真实路径，对不上即拒绝（不按路径删除：那可能被换成删除别处的文件）
+    let mut file = fsguard::create_file_in(&dir, &pending.path, &parts)?;
     file.write_all(&bytes).map_err(|error| error.to_string())?;
     file.sync_all().map_err(|error| error.to_string())?;
     Ok(size)

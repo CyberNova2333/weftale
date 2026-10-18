@@ -218,6 +218,42 @@ pub fn remove_child(dir: &File, dir_path: &Path, name: &OsStr) -> std::io::Resul
     }
 }
 
+/// 在已核对的目录（句柄 `dir`，真实路径 `dir_path`）下逐级建子目录、再新建文件（已存在即失败），全程相对目录句柄：
+/// unix 用 mkdirat／openat；Windows 逐级打开并持有各级目录（持有期间它们及其上级不能被改名），再按路径建文件。
+/// 建好后仍按句柄核对真实路径正是「目录/各段」（设计文稿附录 D Q81）。
+pub fn create_file_in(dir: &File, dir_path: &Path, parts: &[&str]) -> Result<File, String> {
+    let (last, parents) = parts.split_last().ok_or("产物路径不合法")?;
+    let mut expected = dir_path.to_path_buf();
+    for part in parents {
+        expected.push(part);
+    }
+    expected.push(last);
+    #[cfg(windows)]
+    let file = {
+        let _ = dir;
+        let mut held = Vec::with_capacity(parents.len());
+        let mut at = dir_path.to_path_buf();
+        for part in parents {
+            at.push(part);
+            match std::fs::create_dir(&at) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error.to_string()),
+            }
+            held.push(open_dir_exact(&at).map_err(|_| "产物路径越出暂存目录".to_string())?);
+        }
+        let file = no_follow(OpenOptions::new().write(true).create_new(true)).open(&expected).map_err(|e| e.to_string())?;
+        drop(held);
+        file
+    };
+    #[cfg(unix)]
+    let file = unix::create_file_at(dir, parents, last).map_err(|e| e.to_string())?;
+    if real_path(&file)? != expected {
+        return Err("产物路径越出暂存目录".into());
+    }
+    Ok(file)
+}
+
 /// 把已核对目录 `from`（句柄、真实路径）下的 `from_name` 改名为已核对目录 `to` 下的 `to_name`；目标已存在即失败。
 pub fn rename_child_new(from: &File, from_path: &Path, from_name: &OsStr, to: &File, to_path: &Path, to_name: &OsStr) -> Result<(), String> {
     #[cfg(windows)]
@@ -330,6 +366,34 @@ mod unix {
         Ok(())
     }
 
+    /// 相对目录描述符逐级建子目录（已存在即沿用，不跟随链接）、再独占新建文件。
+    pub fn create_file_at(root: &File, parents: &[&str], last: &str) -> io::Result<File> {
+        let mut current: Option<File> = None;
+        for part in parents {
+            let fd = current.as_ref().unwrap_or(root).as_raw_fd();
+            let name = self::name(OsStr::new(part))?;
+            // SAFETY：name 为 NUL 结尾串；目录已存在即沿用，随后的 openat 以 O_NOFOLLOW 拒绝链接
+            if unsafe { libc::mkdirat(fd, name.as_ptr(), 0o755) } != 0 {
+                let error = io::Error::last_os_error();
+                if error.kind() != io::ErrorKind::AlreadyExists {
+                    return Err(error);
+                }
+            }
+            let raw = unsafe { libc::openat(fd, name.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
+            if raw < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            current = Some(unsafe { File::from_raw_fd(raw) });
+        }
+        let fd = current.as_ref().unwrap_or(root).as_raw_fd();
+        let name = self::name(OsStr::new(last))?;
+        let raw = unsafe { libc::openat(fd, name.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC, 0o644 as libc::c_uint) };
+        if raw < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(unsafe { File::from_raw_fd(raw) })
+    }
+
     /// 相对目录描述符改名，目标已存在即失败。
     pub fn rename_at_new(from: &File, from_name: &OsStr, to: &File, to_name: &OsStr) -> io::Result<()> {
         let (source, destination) = (name(from_name)?, name(to_name)?);
@@ -394,6 +458,38 @@ mod tests {
         assert!(fs::symlink_metadata(dir.join("a")).is_err());
         remove_child(&held, &dir, OsStr::new("moved")).unwrap();
         assert!(fs::symlink_metadata(dir.join("moved")).is_err());
+        drop(held);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn files_are_created_relative_to_the_checked_directory() {
+        use std::io::Write;
+        let dir = temp();
+        let held = open_dir_exact(&dir).unwrap();
+        let mut file = create_file_in(&held, &dir, &["a", "b", "c.txt"]).unwrap();
+        file.write_all(b"x").unwrap();
+        drop(file);
+        assert_eq!(fs::read(dir.join("a/b/c.txt")).unwrap(), b"x");
+        // 已存在即失败，不覆盖；已有的中间目录照常沿用
+        assert!(create_file_in(&held, &dir, &["a", "b", "c.txt"]).is_err());
+        assert!(create_file_in(&held, &dir, &["a", "d.txt"]).is_ok());
+        drop(held);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 中间一级是指向别处的链接：不跟随，不在别处建文件。
+    #[cfg(unix)]
+    #[test]
+    fn creation_does_not_follow_a_linked_parent() {
+        let dir = temp();
+        fs::create_dir_all(dir.join("root")).unwrap();
+        fs::create_dir_all(dir.join("outside")).unwrap();
+        std::os::unix::fs::symlink(dir.join("outside"), dir.join("root/up")).unwrap();
+        let root = fs::canonicalize(dir.join("root")).unwrap();
+        let held = open_dir_exact(&root).unwrap();
+        assert!(create_file_in(&held, &root, &["up", "x.txt"]).is_err());
+        assert!(fs::read_dir(dir.join("outside")).unwrap().next().is_none());
         drop(held);
         fs::remove_dir_all(&dir).unwrap();
     }
