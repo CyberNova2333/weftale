@@ -1,10 +1,9 @@
 // Tauri 产物写出（设计文稿附录 D Q48，doc-v1.35.0）：经 host.packs.create／put／commit／abort 路由，
 // 前端只持有宿主发出的随机句柄，不传任何本地路径；提交后的产物以普通外部包句柄读取。
 import type { PackWriter } from '../../shared/host-types'
-import { fromBase64 } from '../../shared/bytes'
 import { managedPackWriter } from '../shared/pack-writer'
 import { invoke } from './ipc'
-import { listHostFiles } from './pack-files'
+import { listHostFiles, readHostFile } from './pack-files'
 import type { HostPackRef } from './pack-source'
 
 function encode(bytes: Uint8Array): string {
@@ -23,7 +22,7 @@ export async function createTauriPack(): Promise<PackWriter> {
       const ref = await invoke<HostPackRef>('host.packs.commit', { handle })
       return {
         list: () => listHostFiles(ref.handle),
-        read: async path => fromBase64(await invoke<string>('host.packs.read', { handle: ref.handle, path })),
+        read: path => readHostFile(ref.handle, path),
       }
     },
     async abort() { await invoke('host.packs.abort', { handle }) },

@@ -102,7 +102,7 @@ describe('Tauri 产物写出适配', () => {
       if (command === 'host.packs.commit') return { handle: 'published', name: 'output', form: 'directory' }
       expect(args.handle).toBe('published')
       if (command === 'host.packs.files') return [{ path: 'assets/demo/item.bin', size: 3 }]
-      if (command === 'host.packs.read') return 'AAEC'
+      if (command === 'host.packs.read') return { size: 3, bytes: 'AAEC' }
       throw new Error('不应调用其他路由')
     })
     vi.stubGlobal('__MR_HOST_INVOKE__', invoke)

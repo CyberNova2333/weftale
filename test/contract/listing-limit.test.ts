@@ -2,7 +2,7 @@
 // 装载器按 GUARD_BUDGET_EXCEEDED 拒绝；其他报错原样抛出。两端各跑一遍。
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DIRECTORY_LIMIT_MESSAGE, ListingLimitError, type DirectorySource } from '../../src/shared/pack-source'
-import { listHostFiles } from '../../src/host/tauri/pack-files'
+import { listHostFiles, readHostFile } from '../../src/host/tauri/pack-files'
 import { directoryForm, PackError } from '../../src/core/kernel/packs/reader'
 import { startKernel, type Harness } from '../helpers/kernel-harness'
 
@@ -31,5 +31,26 @@ describe('宿主列举的目录数上限（附录 D Q79）', () => {
     expect(await h.control.load({ form: 'directory', source })).toEqual([{ status: 'rejected', code: 'GUARD_BUDGET_EXCEEDED' }])
     reply = '包目录发生变化'
     await expect(source.list()).rejects.toBe('包目录发生变化')
+  })
+})
+
+describe('分块读取（附录 D Q81）', () => {
+  it('按块读回整个文件；读取期间大小变化即报错', async () => {
+    const data = new Uint8Array([1, 2, 3, 4, 5])
+    let size = data.length
+    const seen: number[] = []
+    vi.stubGlobal('__MR_HOST_INVOKE__', async (command: string, args: { offset: number }) => {
+      if (command !== 'host.packs.read') throw new Error(`不应调用 ${command}`)
+      seen.push(args.offset)
+      // 宿主每块至多交 2 字节（真实宿主为 64 MiB）
+      const part = data.subarray(args.offset, args.offset + 2)
+      return { size, bytes: btoa(String.fromCharCode(...part)) }
+    })
+    expect(await readHostFile('h', 'a.bin')).toEqual(data)
+    expect(seen).toEqual([0, 2, 4])
+    seen.length = 0
+    const changing = readHostFile('h', 'a.bin')
+    size = 6
+    await expect(changing).rejects.toThrow('发生变化')
   })
 })

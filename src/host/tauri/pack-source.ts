@@ -1,7 +1,7 @@
 // Tauri 端外部包来源（设计文稿附录 D Q27、TBD 17）：应用数据目录 packs/ 扫描 + 桌面端原生文件选择器。
 // 宿主只发不透明句柄，这里把句柄包装成装载器的 DirectorySource／ZipSource；前端从不传路径。
 import type { DirectorySource, PackFile, ZipSource } from '../../core/kernel/packs/reader'
-import { listHostFiles } from './pack-files'
+import { listHostFiles, readHostFile } from './pack-files'
 import type { FileSourceInfo } from '../../shared/source-info'
 import { fromBase64 } from '../../shared/bytes'
 import { invoke } from './ipc'
@@ -68,7 +68,7 @@ export async function openHostPack(ref: HostPackRef): Promise<PackSourceRef> {
   if (ref.form === 'directory') {
     const source: DirectorySource = {
       list: () => listHostFiles(handle),
-      read: async (path) => fromBase64(await invoke<string>('host.packs.read', { handle, path })),
+      read: (path) => readHostFile(handle, path),
     }
     return { form: 'directory', source }
   }

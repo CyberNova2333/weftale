@@ -314,28 +314,35 @@ fn check_relative(rel: &str) -> Result<&Path, String> {
     Ok(p)
 }
 
-/// host.packs.read：目录形态按包内相对路径读取一个文件，内容以 base64 返回。
+/// host.packs.read：目录形态按包内相对路径分块读取一个文件，返回 `{ size, bytes }`（bytes 为这一块的 base64）。
 /// 先打开（最后一段不跟随链接），再由句柄核对真实路径仍在包根内，之后只经该句柄读；单文件超过 TBD 15 上限即拒。
+/// 每块至多 MAX_RANGE（64 MiB，与 ZIP 范围读取相同，设计文稿附录 D Q81），整文件、base64 与 JSON 不会同时整份留在宿主里。
 pub fn read(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
-    use std::io::Read;
+    use std::io::{Read, Seek, SeekFrom};
     let e = entry(state, body, Form::Directory)?;
-    let rel = params(body)
-        .get("path")
-        .and_then(Value::as_str)
-        .ok_or("缺少 path")?;
-    let file = fsguard::open_file_within(&e.path, &e.path.join(check_relative(rel)?))?;
+    let p = params(body);
+    let rel = p.get("path").and_then(Value::as_str).ok_or("缺少 path")?;
+    let offset = p.get("offset").and_then(Value::as_u64).unwrap_or(0);
+    let length = p.get("length").and_then(Value::as_u64).unwrap_or(MAX_RANGE);
+    if length > MAX_RANGE {
+        return Err("单次读取过长".into());
+    }
+    let mut file = fsguard::open_file_within(&e.path, &e.path.join(check_relative(rel)?))?;
     let size = file.metadata().map_err(|e| e.to_string())?.len();
     if size > limits::FILE_BYTES {
         return Err("单个文件超出上限".into());
     }
-    let mut bytes = Vec::with_capacity(size as usize);
-    file.take(limits::FILE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > limits::FILE_BYTES {
-        return Err("单个文件超出上限".into());
+    if offset > size {
+        return Err("读取越界".into());
     }
-    Ok(json!(base64(&bytes)))
+    let take = length.min(size - offset);
+    file.seek(SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::with_capacity(take as usize);
+    file.take(take).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if (bytes.len() as u64) != take {
+        return Err("文件在读取期间发生变化".into());
+    }
+    Ok(json!({ "size": size, "bytes": base64(&bytes) }))
 }
 
 /// host.packs.archive：ZIP 形态的外部归档文件信息（大小、修改时间、所有者）。
@@ -462,8 +469,15 @@ mod tests {
         let body = |p: &str| InvokeBody::Json(json!({ "handle": dir_handle, "path": p }));
         assert_eq!(
             read(&s, &body("code/index.js")).unwrap(),
-            json!(base64(b"export{}"))
+            json!({ "size": 8, "bytes": base64(b"export{}") })
         );
+        // 分块：偏移与长度
+        let chunk = |o: u64, l: u64| read(&s, &InvokeBody::Json(json!({ "handle": dir_handle, "path": "code/index.js", "offset": o, "length": l })));
+        assert_eq!(chunk(2, 3).unwrap(), json!({ "size": 8, "bytes": base64(b"por") }));
+        assert_eq!(chunk(6, 100).unwrap(), json!({ "size": 8, "bytes": base64(b"{}") }));
+        assert_eq!(chunk(8, 1).unwrap(), json!({ "size": 8, "bytes": "" }));
+        assert!(chunk(9, 1).is_err(), "越界");
+        assert!(chunk(0, MAX_RANGE + 1).is_err(), "单块过长");
         for bad in [
             "../x",
             "/etc/passwd",
@@ -531,7 +545,7 @@ mod tests {
         fs::remove_dir(d.join("packs/demo/up")).unwrap();
         assert_eq!(
             read(&s, &body("code/index.js")).unwrap(),
-            json!(base64(b"export{}"))
+            json!({ "size": 8, "bytes": base64(b"export{}") })
         );
         // 包根本身换成 junction：读取与列举都拒绝，不跟着走
         fs::rename(d.join("packs/demo"), d.join("packs/demo-moved")).unwrap();

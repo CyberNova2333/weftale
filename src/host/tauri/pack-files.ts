@@ -1,6 +1,26 @@
 // 目录形态外部包的文件表（设计文稿附录 D Q27、Q79）：经 host.packs.files 路由，前端只传宿主发出的句柄。
 import { DIRECTORY_LIMIT_MESSAGE, ListingLimitError, type PackFile } from '../../shared/pack-source'
 import { invoke } from './ipc'
+import { fromBase64 } from '../../shared/bytes'
+
+/** 每块至多 64 MiB，与宿主 host.packs.read／range 的单次上限相同（设计文稿附录 D Q81）。 */
+export const READ_CHUNK = 64 * 1024 * 1024
+
+/** 目录形态外部包里的一个文件：按块读取再拼回；读取期间文件大小变化即报错。 */
+export async function readHostFile(handle: string, path: string): Promise<Uint8Array> {
+  const chunk = (offset: number) => invoke<{ size: number; bytes: string }>('host.packs.read', { handle, path, offset, length: READ_CHUNK })
+  const first = await chunk(0)
+  const out = new Uint8Array(first.size)
+  let offset = 0
+  for (let part = first; ; part = await chunk(offset)) {
+    const bytes = fromBase64(part.bytes)
+    if (part.size !== first.size || offset + bytes.length > out.length) throw new Error('文件在读取期间发生变化')
+    out.set(bytes, offset)
+    offset += bytes.length
+    if (offset === out.length) return out
+    if (bytes.length === 0) throw new Error('文件在读取期间发生变化')
+  }
+}
 
 /** 宿主报目录数超限（Q79）即改抛 ListingLimitError，由装载器与翻译作业按超限处理；其他报错原样抛出。 */
 export async function listHostFiles(handle: string): Promise<PackFile[]> {
