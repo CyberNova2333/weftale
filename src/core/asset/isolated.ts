@@ -7,6 +7,9 @@ import { fromBase64 } from '../../shared/bytes'
 import type { Pcm } from './pipeline'
 
 export const MEDIA_IDLE_MS = 60_000
+/** 一个会话同时在 Worker 里的请求至多 16 个、在主页面排队的至多 64 个，超出即拒绝（设计文稿附录 D Q82）。 */
+export const MEDIA_CONCURRENT = 16
+export const MEDIA_QUEUE = 64
 /** HCA 文件头至多 65535 字节（数据偏移是 16 位）：读头部只交这么多。 */
 const HCA_HEAD_MAX = 0xffff
 
@@ -28,7 +31,8 @@ const SESSION_BUDGET: Readonly<IsolationBudget> = Object.freeze({
 type Channel = { send(value: unknown, transfer?: Transferable[]): void; finish(value: undefined): void }
 
 interface Session {
-  request<T>(message: Record<string, unknown>, transfer: Transferable[]): Promise<T>
+  /** 取消时通知 Worker 丢弃这条请求：未开始的不再做、已完成的不再回传（Q82）。 */
+  request<T>(message: Record<string, unknown>, transfer: Transferable[], signal?: AbortSignal): Promise<T>
   close(): void
 }
 
@@ -97,13 +101,50 @@ export class IsolatedMedia {
     clearTimeout(this.#idle)
     this.#idle = undefined
     this.#pending++
+    let slot = false
     try {
       // 等会话就绪期间中止也立即拒绝，且不再交出这次请求
       const session = await whileActive(this.#session ??= this.#start(), signal)
-      return await whileActive(session.request<T>(message, transfer), signal)
+      await this.#acquire(signal)
+      slot = true
+      return await whileActive(session.request<T>(message, transfer, signal), signal)
     } finally {
+      if (slot) this.#release()
       if (--this.#pending === 0) this.#idle = setTimeout(() => this.dispose(), this.idleMs)
     }
+  }
+
+  /** 在 Worker 里的请求至多 MEDIA_CONCURRENT 个，其余在主页面排队，排队至多 MEDIA_QUEUE 个（Q82）。 */
+  #inflight = 0
+  readonly #waiting: Array<() => void> = []
+
+  #acquire(signal?: AbortSignal): Promise<void> {
+    if (this.#inflight < MEDIA_CONCURRENT) {
+      this.#inflight++
+      return Promise.resolve()
+    }
+    if (this.#waiting.length >= MEDIA_QUEUE) return Promise.reject(new Error(`媒体解码请求过多（同时 ${MEDIA_CONCURRENT} 个、排队 ${MEDIA_QUEUE} 个），请稍后再试`))
+    return new Promise<void>((resolve, reject) => {
+      const turn = () => {
+        signal?.removeEventListener('abort', abort)
+        resolve()
+      }
+      const abort = () => {
+        const i = this.#waiting.indexOf(turn)
+        if (i >= 0) this.#waiting.splice(i, 1)
+        reject(aborted())
+      }
+      if (signal?.aborted) return reject(aborted())
+      signal?.addEventListener('abort', abort, { once: true })
+      this.#waiting.push(turn)
+    })
+  }
+
+  /** 交还名额：有排队的就直接转给下一个，名额数不变。 */
+  #release(): void {
+    const next = this.#waiting.shift()
+    if (next) next()
+    else this.#inflight--
   }
 
   #start(): Promise<Session> {
@@ -130,7 +171,11 @@ export class IsolatedMedia {
         }
         if (packet?.kind === 'broken') throw new Error(`解码模块无法启动：${String(packet.message).slice(0, 256)}`)
         const waiter = typeof packet?.id === 'number' ? pending.get(packet.id) : undefined
-        if (!waiter) throw new Error('解码会话收到无法对应的回复')
+        if (!waiter) {
+          // 已取消的请求：Worker 处理完才看到取消消息时仍会回传，丢弃即可（Q82）
+          if (typeof packet?.id === 'number' && packet.id > 0 && packet.id <= sequence) return
+          throw new Error('解码会话收到无法对应的回复')
+        }
         pending.delete(packet.id!)
         if (packet.kind === 'pcm') waiter.resolve(packet.pcm)
         else if (packet.kind === 'reply') waiter.resolve((packet as { value?: unknown }).value)
@@ -150,11 +195,20 @@ export class IsolatedMedia {
       if (this.#stop === stop) this.#stop = undefined
     })
     const started = ready.then((): Session => ({
-      request<T>(message: Record<string, unknown>, transfer: Transferable[]): Promise<T> {
+      request<T>(message: Record<string, unknown>, transfer: Transferable[], signal?: AbortSignal): Promise<T> {
         if (!channel) return Promise.reject(failure ?? new Error('解码会话已结束'))
         const id = ++sequence
         return new Promise<T>((resolve, reject) => {
-          pending.set(id, { resolve: resolve as (value: unknown) => void, reject })
+          const cancel = () => {
+            if (!pending.delete(id)) return
+            channel?.send({ kind: 'cancel', id })
+            reject(aborted())
+          }
+          pending.set(id, {
+            resolve: (value) => { signal?.removeEventListener('abort', cancel); resolve(value as T) },
+            reject: (error) => { signal?.removeEventListener('abort', cancel); reject(error) },
+          })
+          signal?.addEventListener('abort', cancel, { once: true })
           channel!.send({ ...message, id }, transfer)
         })
       },

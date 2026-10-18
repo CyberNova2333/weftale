@@ -1,6 +1,6 @@
 // 隔离环境里的常驻媒体解码会话（设计文稿附录 D Q56）：按需启动、空闲即销毁、下次取用再起。只在网页端跑。
 import { describe, expect, it } from 'vitest'
-import { IsolatedMedia, type HcaInfo } from '../../src/core/asset/isolated'
+import { IsolatedMedia, MEDIA_CONCURRENT, MEDIA_QUEUE, type HcaInfo } from '../../src/core/asset/isolated'
 import { silentHca } from '../helpers/hca'
 
 const frames = () => document.querySelectorAll('iframe[data-mr-isolation]').length
@@ -40,6 +40,25 @@ describe('IsolatedMedia', () => {
     await expect(media.hca(silentHca({ blocks: 2 }), undefined, undefined, () => { throw new Error('超出预算') })).rejects.toThrow('超出预算')
     const truncated = silentHca({ blocks: 4 }).slice(0, -16)
     await expect(media.hca(truncated, undefined, undefined, () => { throw new Error('不应走到批准') })).rejects.toThrow('数据不完整')
+    media.dispose()
+  })
+
+  it('同时至多 16 个、排队至多 64 个，再多即拒绝；取消的请求不打断会话（附录 D Q82）', async () => {
+    expect([MEDIA_CONCURRENT, MEDIA_QUEUE]).toEqual([16, 64])
+    // 上一例 dispose 后的隔离环境还在关闭等待中，先等它撤完
+    for (let i = 0; i < 40 && frames() > 0; i++) await new Promise((r) => setTimeout(r, 50))
+    const media = new IsolatedMedia(300)
+    const before = frames()
+    const results = await Promise.all(Array.from({ length: MEDIA_CONCURRENT + MEDIA_QUEUE + 1 }, () =>
+      media.fontSubset(new Uint8Array([1, 2, 3]), [65]).then(() => 'done', (e: Error) => e.message)))
+    expect(results.filter((r) => r.includes('请求过多'))).toHaveLength(1)
+    const ctl = new AbortController()
+    const cancelled = media.hca(silentHca({ blocks: 2 }), undefined, ctl.signal)
+    ctl.abort()
+    await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' })
+    const after = await media.hca(silentHca({ blocks: 1 }), undefined)
+    expect(after.channels).toHaveLength(2)
+    expect(frames()).toBe(before + 1)
     media.dispose()
   })
 

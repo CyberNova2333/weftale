@@ -69,6 +69,23 @@
     })
   }
 
+  // 请求先进内部队列、逐个处理，处理之间让出：取消消息能插进来，未开始的请求不再做（设计文稿附录 D Q82）
+  const queue = []
+  let pumping = false
+  const pump = () => {
+    pumping = false
+    const packet = queue.shift()
+    if (!packet) return
+    handle(packet)
+    schedule()
+  }
+  const schedule = () => {
+    if (!pumping && queue.length > 0) {
+      pumping = true
+      setTimeout(pump, 0)
+    }
+  }
+
   self.onmessage = async event => {
     const packet = event.data
     if (!api) {
@@ -81,6 +98,17 @@
       }
       return
     }
+    if (packet.kind === 'cancel') {
+      // 还在队列里的直接拿掉；已经处理完的不必理会（主页面丢弃迟到的结果）
+      const at = queue.findIndex((p) => p.id === packet.id)
+      if (at >= 0) queue.splice(at, 1)
+      return
+    }
+    queue.push(packet)
+    schedule()
+  }
+
+  function handle(packet) {
     const { id } = packet
     try {
       if (packet.kind === 'hca-probe') {
