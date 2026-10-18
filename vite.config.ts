@@ -5,13 +5,14 @@ import { unicodeData } from './build/unicode-plugin'
 import { rpmPlugin } from './build/rpm-plugin'
 import { isolationPlugin } from './build/isolation-plugin'
 import { acgcoreWasm } from './build/acgcore-plugin'
+import { parseWebOrigins, shellCsp, trustCsp, type WebOrigins } from './build/web-origins'
 
 // 开发期的两个源（设计文稿 TBD 16 I1：开发服务器的第二个端口作信任页的独立源）。生产子域仍待定。
 export const DEV_SHELL_ORIGIN = 'http://localhost:5173'
 export const DEV_TRUST_ORIGIN = 'http://localhost:5174'
 
 // 开发与预览服务器的 CSP：与 Tauri 一样不放行 unsafe-eval，使 eval／new Function 可被观测留痕（§15.8）。
-// 网页正式部署须由托管方下发同等响应头（生产子域待 TBD 16）。
+// 网页发布构建（npm run build:web）按给出的两个源另行生成 web-shell.csp／web-trust.csp，由托管方下发（附录 D Q83）。
 const WEB_CSP = [
   "default-src 'self'",
   "script-src 'self' blob:",
@@ -31,18 +32,36 @@ const testHost = process.env.MR_TEST_HOST
 const loopbackHost = (host: string) => host === 'localhost' || host === '::1' || host === '[::1]' || (isIP(host) === 4 && host.split('.')[0] === '127')
 if (testHost !== undefined && !loopbackHost(testHost)) throw new Error('MR_TEST_HOST 只能取 localhost 或回环地址')
 
+/** 网页发布构建输出外壳页与信任页的 CSP，由托管方作为响应头下发（与隔离页的 codec-sandbox.csp 同一做法）。 */
+function webCspFiles(origins: WebOrigins) {
+  return {
+    name: 'mr-web-csp',
+    generateBundle(this: { emitFile(file: { type: 'asset'; fileName: string; source: string }): void }) {
+      this.emitFile({ type: 'asset', fileName: 'web-shell.csp', source: shellCsp(origins) })
+      this.emitFile({ type: 'asset', fileName: 'web-trust.csp', source: trustCsp(origins) })
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => {
   const isTest = mode === 'test'
   // buildChannel 由构建命令的 mode 决定、经 define 编译期注入（TBD 1）；release 以外一律是 debug
   const channel = mode === 'release' ? 'release' : 'debug'
   // 构建目标由 build/editor.mjs、build/dev.mjs --editor 经环境变量交入（附录 D Q54）；缺省为游戏运行时
   const target = process.env.MR_BUILD_TARGET === 'editor' ? 'editor' : 'runtime'
+  // 网页发布构建须显式给出两个源（附录 D Q83），没给即在这里拒绝构建；其余 release 构建（给 Tauri 用）不写任何网页源，
+  // 被当作网页部署时启动即明确拒绝；开发、测试与 debug 构建照旧用 localhost
+  const web: WebOrigins | undefined = channel === 'release' && process.env.MR_BUILD_HOST === 'web'
+    ? parseWebOrigins(process.env.MR_WEB_SHELL_ORIGIN, process.env.MR_WEB_TRUST_ORIGIN) : undefined
+  const origins = web ?? (channel === 'release' ? { shell: '', trust: '' } : { shell: DEV_SHELL_ORIGIN, trust: DEV_TRUST_ORIGIN })
   return {
-    plugins: [unicodeData(), isolationPlugin(), acgcoreWasm(), ...(isTest ? [] : [rpmPlugin(channel, target)])],
+    // 网页发布用相对基址，可部署到子路径（Q83）
+    ...(web ? { base: './' } : {}),
+    plugins: [unicodeData(), isolationPlugin(), acgcoreWasm(), ...(isTest ? [] : [rpmPlugin(channel, target)]), ...(web ? [webCspFiles(web)] : [])],
     define: isTest ? {} : {
-      __MR_SHELL_ORIGIN__: JSON.stringify(DEV_SHELL_ORIGIN),
-      __MR_TRUST_ORIGIN__: JSON.stringify(DEV_TRUST_ORIGIN),
-      __MR_TRUST_PAGE__: JSON.stringify(`${DEV_TRUST_ORIGIN}/trust.html`),
+      __MR_SHELL_ORIGIN__: JSON.stringify(origins.shell),
+      __MR_TRUST_ORIGIN__: JSON.stringify(origins.trust),
+      __MR_TRUST_PAGE__: JSON.stringify(origins.trust ? `${origins.trust}/trust.html` : ''),
     },
     // 测试模式不加 CSP：Vitest 浏览器页自身依赖内联脚本
     server: { port: 5173, strictPort: true, headers: isTest ? {} : { 'Content-Security-Policy': WEB_CSP } },

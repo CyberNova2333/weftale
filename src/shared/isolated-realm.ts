@@ -183,7 +183,8 @@ export function runIsolatedProtocol<Result>(options: {
     frame.onerror = () => finish(new IsolationError('unavailable', '隔离启动页无法加载'))
     window.addEventListener('message', ready)
     options.signal?.addEventListener('abort', abort, { once: true })
-    frame.src = new URL('/codec-sandbox.html', document.baseURI).href
+    // 相对部署基址定位（附录 D Q83）：网页发布可部署到子路径；开发、测试与 Tauri 的基址是根路径
+    frame.src = new URL('codec-sandbox.html', new URL(import.meta.env.BASE_URL, document.baseURI)).href
     document.body.append(frame)
     startup = setTimeout(() => finish(new IsolationError('unavailable', '隔离启动页没有应答')), options.readyMs ?? FRAME_READY_MS)
     timeout()

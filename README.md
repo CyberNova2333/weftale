@@ -256,10 +256,13 @@ npm install
 npm run dev              # 外壳 http://localhost:5173，信任页源 http://localhost:5174
 npm run dev:editor       # 编辑器目标：http://localhost:5173/editor.html（RPM 含 Author）
 npm run build:debug      # 调试版前端产物
-npm run build:release    # 发布版前端产物（剔除调试通道）
+npm run build:release    # 发布版前端产物（剔除调试通道；给 Tauri 用，不含网页源）
+npm run build:web -- --shell-origin=https://… --trust-origin=https://…   # 网页发布版（附录 D Q83）
 npm run build:editor     # 编辑器产物，输出到 dist-editor/
 npm run scan:release -- dist/   # 扫描产物或二进制中的调试标记
 ```
+
+网页发布版须给出外壳源与信任页源（https、互不相同、不带路径），没给即拒绝构建；产物用相对基址，可部署到子路径，另输出 `web-shell.csp`、`web-trust.csp`、`codec-sandbox.csp` 三份 CSP，由托管方作为响应头分别下发给外壳页、信任页与隔离页。`build:release` 的产物不含网页源，被当作网页部署时启动即拒绝。生产子域仍待定（TBD 16）。release 构建要求工作区没有未提交改动。
 
 Tauri 桌面调试版：
 
