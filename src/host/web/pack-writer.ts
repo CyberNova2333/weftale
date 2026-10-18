@@ -69,6 +69,9 @@ const packLock = (name: string) => `mr:opfs-pack:${name}`
 
 export async function createOpfsPack(root?: FileSystemDirectoryHandle): Promise<PackWriter> {
   const home = await (root ?? await storage()).getDirectoryHandle('packs', { create: true })
+  // 写出期间一直持有本产物的锁：列举时的回收据此跳过正在写的目录（Q82）
+  let finish!: () => void
+  const writing = new Promise<void>((resolve) => { finish = resolve })
   const pending = await navigator.locks.request('mr:opfs-pack-create', async () => {
     let name: string
     for (;;) {
@@ -78,12 +81,16 @@ export async function createOpfsPack(root?: FileSystemDirectoryHandle): Promise<
         throw error
       }
     }
-    return { name, directory: await home.getDirectoryHandle(name, { create: true }) }
+    // 先拿到本产物的锁、再建目录：列举时的回收只要看得见这个目录，就一定拿不到它的锁，
+    // 不会把刚建、还没写下创建时刻的目录当成残留删掉
+    await new Promise<void>((held) => { void navigator.locks.request(packLock(name), () => { held(); return writing }) })
+    try {
+      return { name, directory: await home.getDirectoryHandle(name, { create: true }) }
+    } catch (error) {
+      finish()
+      throw error
+    }
   })
-  // 写出期间一直持有本产物的锁：列举时的回收据此跳过正在写的目录（Q82）
-  let finish!: () => void
-  const writing = new Promise<void>((resolve) => { finish = resolve })
-  void navigator.locks.request(packLock(pending.name), () => writing)
   let files: FileSystemDirectoryHandle
   try {
     const created = await (await pending.directory.getFileHandle(CREATED, { create: true })).createWritable()
@@ -91,8 +98,12 @@ export async function createOpfsPack(root?: FileSystemDirectoryHandle): Promise<
     await created.close()
     files = await pending.directory.getDirectoryHandle('files', { create: true })
   } catch (error) {
-    finish()
-    await home.removeEntry(pending.name, { recursive: true })
+    // 先删目录、再放锁：放锁之后的列举不会再看到这个半成品
+    try {
+      await home.removeEntry(pending.name, { recursive: true })
+    } finally {
+      finish()
+    }
     throw error
   }
   return managedPackWriter({
@@ -164,7 +175,8 @@ async function createdAt(directory: FileSystemDirectoryHandle): Promise<number |
 /** 回收一个没有完成标记的目录：超过 24 小时、且拿得到它的锁（没人在写）才删；拿到锁后再核对一次仍未完成。 */
 async function reclaimUnfinished(home: FileSystemDirectoryHandle, name: string, directory: FileSystemDirectoryHandle): Promise<void> {
   const at = await createdAt(directory)
-  if (at !== undefined && Date.now() - at < OPFS_UNFINISHED_TTL_MS) return
+  // 判断不出创建时刻（既没有 created、也没有任何文件）的不回收：宁可留一个空目录，也不误删
+  if (at === undefined || Date.now() - at < OPFS_UNFINISHED_TTL_MS) return
   await navigator.locks.request(packLock(name), { ifAvailable: true }, async (lock) => {
     if (!lock) return
     try {

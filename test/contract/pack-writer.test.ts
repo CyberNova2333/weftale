@@ -242,6 +242,21 @@ describe.skipIf(!opfs)('网页真实 OPFS 写出', () => {
     await writing.commit()
     expect(await listOpfsPacks(storage)).toHaveLength(1)
   })
+  it('新建产物与列举同时进行：刚建的目录不会被当成残留回收；判断不出创建时刻的目录不回收', async () => {
+    const storage = await setup()
+    const home = await storage.getDirectoryHandle('packs', { create: true })
+    await home.getDirectoryHandle('empty-unknown', { create: true })
+    const writers = await Promise.all(Array.from({ length: 8 }, async () => {
+      const [writer] = await Promise.all([createOpfsPack(storage), listOpfsPacks(storage), listOpfsPacks(storage)])
+      return writer
+    }))
+    await Promise.all(writers.map((writer, index) => writer.put('item', new Uint8Array([index]))))
+    await Promise.all(writers.map((writer) => writer.commit()))
+    expect(await listOpfsPacks(storage)).toHaveLength(8)
+    const names: string[] = []
+    for await (const [name] of home.entries()) names.push(name)
+    expect(names).toContain('empty-unknown')
+  })
   it('并行建立多个产物不复用目录，未完成标记不算发布', async () => {
     const storage = await setup()
     const writers = await Promise.all([createOpfsPack(storage), createOpfsPack(storage)])
