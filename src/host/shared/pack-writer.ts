@@ -2,6 +2,7 @@
 // 写入按调用顺序串行；任一步失败即清理本次暂存，提交或取消之后不再接受写入；提交后取消不删除已发布的产物。
 import type { PackWriter } from '../../shared/host-types'
 import { isPortablePath } from '../../shared/paths'
+import { LISTING_LIMIT, PACK_BYTES, PACK_FILE_BYTES } from '../../shared/pack-source'
 
 /** 只接受各平台都能落盘的包内相对路径：不能越出、不能是 URL 或盘符路径（P3-06，两端同一规则）。 */
 export function checkOutputPath(path: string): void {
@@ -11,6 +12,8 @@ export function checkOutputPath(path: string): void {
 export function managedPackWriter(driver: PackWriter): PackWriter {
   let state: 'open' | 'committed' | 'failed' | 'aborted' = 'open'
   let tail: Promise<unknown> = Promise.resolve()
+  let fileCount = 0
+  let totalBytes = 0
   const enqueue = <Result>(action: () => Promise<Result>): Promise<Result> => {
     const result = tail.then(action)
     tail = result.catch(() => {})
@@ -34,12 +37,17 @@ export function managedPackWriter(driver: PackWriter): PackWriter {
       // 调用方可能在提交/取消后仍持有大块输入；先拒绝已结束的写出，避免无意义地
       // 复制整块字节并把它挂在 promise 队列上（队列的正常串行语义不变）。
       if (state !== 'open') return Promise.reject(new Error('产物写出已结束，不能继续写入或提交'))
+      const rejectWrite = (error: unknown) => enqueue(() => write(async () => { throw error }))
+      try { checkOutputPath(path) } catch (error) { return rejectWrite(error) }
+      if (bytes.byteLength > PACK_FILE_BYTES) return rejectWrite(new Error('产物单个文件超出上限'))
+      if (fileCount >= LISTING_LIMIT || totalBytes > PACK_BYTES - bytes.byteLength) return rejectWrite(new Error('产物总量或文件数超出上限'))
+      fileCount++
+      totalBytes += bytes.byteLength
       // 分配由 ArrayBuffer 支持的快照，既隔离调用方后续对输入的修改，
       // 也满足 FileSystemWritableFileStream.write 更严格的 ArrayBufferView 类型。
       const snapshot = new Uint8Array(bytes.byteLength)
       snapshot.set(bytes)
       return enqueue(() => write(async () => {
-        checkOutputPath(path)
         await driver.put(path, snapshot)
       }))
     },

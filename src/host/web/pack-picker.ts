@@ -5,12 +5,21 @@ import { directorySource, zipSource } from './pack-source'
 import { listOpfsPacks } from './pack-writer'
 import { LISTING_LIMIT } from '../../shared/pack-source'
 
-function choose(configure: (input: HTMLInputElement) => void): Promise<File[] | null> {
+function choose(configure: (input: HTMLInputElement) => void, maxFiles = LISTING_LIMIT + 1): Promise<File[] | null> {
   const input = document.createElement('input')
   input.type = 'file'
   configure(input)
   return new Promise((resolve) => {
-    input.addEventListener('change', () => resolve(input.files ? [...input.files] : null), { once: true })
+    input.addEventListener('change', () => {
+      const selected = input.files
+      if (!selected) return resolve(null)
+      const files: File[] = []
+      for (let i = 0; i < selected.length && i < maxFiles; i++) {
+        const file = selected.item(i)
+        if (file) files.push(file)
+      }
+      resolve(files)
+    }, { once: true })
     input.addEventListener('cancel', () => resolve(null), { once: true })
     input.click()
   })
@@ -25,7 +34,7 @@ export function webPackPicker(): PackPicker {
     },
     async pick(form) {
       if (form === 'zip') {
-        const files = await choose((i) => { i.accept = '.zip,application/zip' })
+        const files = await choose((i) => { i.accept = '.zip,application/zip' }, 1)
         const file = files?.[0]
         return file ? { label: file.name, ref: { form: 'zip', source: zipSource(file) } } : null
       }

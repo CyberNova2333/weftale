@@ -61,6 +61,19 @@ describe('产物写出生命周期', () => {
       expect(abort).toHaveBeenCalledOnce()
     }
   })
+  it('打开期按单元包上限累计：超过 256 MiB 的单个文件、超过 100,000 个文件即拒绝并清理（TBD 15）', async () => {
+    const put = vi.fn(async () => {})
+    const abort = vi.fn(async () => {})
+    const big = managedPackWriter({ put, commit: async () => source, abort })
+    await expect(big.put('file', new Uint8Array(256 * 1024 * 1024 + 1))).rejects.toThrow('单个文件超出上限')
+    expect(put).not.toHaveBeenCalled()
+    expect(abort).toHaveBeenCalledOnce()
+    const many = managedPackWriter({ put, commit: async () => source, abort: async () => {} })
+    const empty = new Uint8Array()
+    await Promise.all(Array.from({ length: 100_000 }, (_, i) => many.put(`f/${i}`, empty)))
+    await expect(many.put('one-more', empty)).rejects.toThrow('文件数超出上限')
+    expect(put).toHaveBeenCalledTimes(100_000)
+  })
   it('取消保持幂等，提交失败也会清理', async () => {
     const abort = vi.fn(async () => {})
     const driver = { put: async () => {}, commit: async (): Promise<DirectorySource> => { throw new Error('提交失败') }, abort }

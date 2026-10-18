@@ -1,7 +1,7 @@
 // 网页产物写出（设计文稿附录 D Q48，doc-v1.35.0）：写入外壳源 OPFS 的 packs/<随机名>/files/，
 // 提交时最后写 complete 标记；没有标记的目录不进入产物列表。保存在站点内部，不自动导出。
 import type { PackWriter } from '../../shared/host-types'
-import { LISTING_LIMIT, type DirectorySource, type PackFile } from '../../shared/pack-source'
+import { DIRECTORY_LIMIT, DIRECTORY_LIMIT_MESSAGE, LISTING_LIMIT, PACK_FILE_BYTES, ListingLimitError, type DirectorySource, type PackFile } from '../../shared/pack-source'
 import { checkOutputPath, managedPackWriter } from '../shared/pack-writer'
 
 const notFound = (error: unknown) => error instanceof DOMException && error.name === 'NotFoundError'
@@ -28,25 +28,33 @@ async function parent(root: FileSystemDirectoryHandle, path: string, create: boo
 function directorySource(root: FileSystemDirectoryHandle): DirectorySource {
   return {
     async list() {
+      // 文件数到 LISTING_LIMIT + 1 即停（Q77），目录另行计数（Q79）；不按字节截止，大小照实列出，
+      // 由装载器按 TBD 15 判定（Q80）。显式栈，不递归。
       const files: PackFile[] = []
-      // 文件数到 LISTING_LIMIT + 1 即停（附录 D Q77）
-      const walk = async (directory: FileSystemDirectoryHandle, prefix: string) => {
+      let directoryCount = 0
+      const stack: Array<{ directory: FileSystemDirectoryHandle; prefix: string }> = [{ directory: root, prefix: '' }]
+      while (stack.length > 0) {
+        const { directory, prefix } = stack.pop()!
         for await (const [name, handle] of directory.entries()) {
-          if (files.length > LISTING_LIMIT) return
           const path = prefix + name
-          if (handle.kind === 'directory') await walk(handle as FileSystemDirectoryHandle, `${path}/`)
+          if (handle.kind === 'directory') {
+            if (++directoryCount > DIRECTORY_LIMIT) throw new ListingLimitError(DIRECTORY_LIMIT_MESSAGE)
+            stack.push({ directory: handle as FileSystemDirectoryHandle, prefix: `${path}/` })
+          }
           else {
             const file = await (handle as FileSystemFileHandle).getFile()
             files.push({ path, size: file.size, modifiedAt: file.lastModified })
+            if (files.length > LISTING_LIMIT) return files
           }
         }
       }
-      await walk(root, '')
       return files.sort((left, right) => left.path.localeCompare(right.path))
     },
     async read(path) {
       const { directory, name } = await parent(root, path, false)
-      return new Uint8Array(await (await (await directory.getFileHandle(name)).getFile()).arrayBuffer())
+      const file = await (await directory.getFileHandle(name)).getFile()
+      if (file.size > PACK_FILE_BYTES) throw new Error('单个文件超出上限（256 MiB）')
+      return new Uint8Array(await file.arrayBuffer())
     },
   }
 }
