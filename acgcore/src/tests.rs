@@ -92,6 +92,9 @@ fn refuses_unsupported_or_unsafe_entries() {
         (build(&[item("/a", b"x", 0)]), "路径"),
         (build(&[item("a\\b", b"x", 0)]), "路径"),
         (build(&[item("a/./b", b"x", 0)]), "路径"),
+        // 目录项同样先过安全路径检查（TBD 7）
+        (build(&[item("../dir/", b"", 0)]), "路径"),
+        (build(&[item("/", b"", 0)]), "路径"),
         (build(&[item("a", b"x", 0), item("a", b"y", 0)]), "重名"),
         (build(&[Item { flags: 0, ..item("é", b"x", 0) }]), "UTF-8"),
         (build(&[Item { declared_size: Some(5000), ..item("a", &[0u8; 30], 8) }]), "解压比"),

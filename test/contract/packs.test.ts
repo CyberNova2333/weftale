@@ -26,6 +26,11 @@ const asDir = (files: FileMap) => directoryForm.open({ list: async () => Object.
 const asBuiltin = (files: FileMap) => builtinForm.open({ files })
 
 describe('ZIP 读取', () => {
+  it('目录项同样先过安全路径检查再跳过：../ 与绝对路径的目录项明确拒绝（TBD 7，复核审计报告 P3-01）', async () => {
+    expect(await zipCode([{ path: 'dir/', data: '', method: 0 }, { path: 'a.txt', data: 'x', method: 0 }])).toBe('ok')
+    expect(await zipCode([{ path: '../dir/', data: '', method: 0 }])).toBe('LOADER_MANIFEST_INVALID')
+    expect(await zipCode([{ path: '/', data: '', method: 0 }])).toBe('LOADER_MANIFEST_INVALID')
+  })
   it('store 与 deflate 往返', async () => {
     const src = bytesAccess(await buildZip([{ path: 'a.txt', data: 'hello', method: 0 }, { path: 'b/c.txt', data: 'x'.repeat(500) }]))
     const entries = await readZipDirectory(src, limits)

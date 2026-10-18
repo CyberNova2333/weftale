@@ -113,11 +113,13 @@ pub fn directory(cd: &[u8], total: u32, archive_size: u64) -> Result<Vec<Entry>,
         if flags & 0x800 == 0 && path.bytes().any(|b| !(0x20..=0x7e).contains(&b)) {
             return Err("非 ASCII 条目名须带 UTF-8 标志".into());
         }
-        if path.ends_with('/') {
-            continue;
-        }
-        if !safe_relative_path(path) {
+        // 目录项（以 / 结尾）同样先过安全路径检查再跳过：../、绝对路径的目录项也明确拒绝（TBD 7）
+        let directory = path.ends_with('/');
+        if !safe_relative_path(if directory { &path[..path.len() - 1] } else { path }) {
             return Err(format!("条目路径不合法：{path}"));
+        }
+        if directory {
+            continue;
         }
         if !seen.insert(path.to_owned()) {
             return Err(format!("条目重名：{path}"));

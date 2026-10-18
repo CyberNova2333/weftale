@@ -97,8 +97,10 @@ export async function readZipDirectory(src: RandomAccess, limits: ZipLimits): Pr
       throw bad('条目名不是合法的 UTF-8')
     }
     if (!(flags & 0x800) && /[^\x20-\x7e]/.test(path)) throw bad('非 ASCII 条目名须带 UTF-8 标志')
-    if (path.endsWith('/')) continue
-    if (!isSafeRelativePath(path)) throw bad(`条目路径不合法：${path}`)
+    // 目录项（以 / 结尾）同样先过安全路径检查再跳过：../、绝对路径的目录项也明确拒绝（TBD 7，复核审计报告 P3-01）
+    const directory = path.endsWith('/')
+    if (!isSafeRelativePath(directory ? path.slice(0, -1) : path)) throw bad(`条目路径不合法：${path}`)
+    if (directory) continue
     if (seen.has(path)) throw bad(`条目重名：${path}`)
     seen.add(path)
     if (method !== 0 && method !== 8) throw bad(`不支持的压缩方式：${method}`)
