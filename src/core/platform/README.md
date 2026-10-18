@@ -74,8 +74,10 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 - 三份文件逐项校验，不合格的项列入 `rejected`，合格的部分照常可用。
 - 套用时的换算见 [skin-style.ts](../../shared/skin-style.ts)：交互控件不透明度不低于 0.6；外观照皮肤写的尺寸，可点区域由伪元素上的透明补足区 `HIT_AREA` 补到 44×44 CSS px，不改排版尺寸（附录 D Q88）；位置按锚点加偏移算出后夹回所在容器。
 
-外壳读取 `ui:skins`、应用变量与九宫格、给控件标皮肤名，以及由导航栈驱动的界面容器，尚未接入。
+外壳已通过 Cordis 接入导航栈与 `ui:skins`：内置 `core:home`、`core:settings` 与 ScriptPlay 提供的 `core:story` 在界面容器内切换，返回操作在栈底被吸收。独立设置接入声音、文字与画面设置，包含界面实现与皮肤选择；下载线路与账号仍置灰等待 Phase 5。界面实现选择与皮肤选择由外壳持久化。皮肤引擎应用设计变量、九宫格和控件样式，随主题、选择与单元卸载更新；信任页不参与皮肤管线。
 
 ## 验证
 
 [Platform 契约用例](../../../test/contract/platform.test.ts)验证信息快照、选择、撤销与回落通知；[宿主切换联动用例](../../../test/contract/host-switch.test.ts)在真实 Kernel 与 Platform 上装载签名夹具，验证能力准入、模块执行、等待裁决期间切换或卸载、旧单元保留能力，以及后续装载回落。[界面层用例](../../../test/unit/ui-screens.test.ts)验证注册＋选择、卸载回落与导航栈；[皮肤用例](../../../test/unit/skin.test.ts)验证变量白名单、注入写法拒绝、九宫格逐项校验与皮肤名回退。
+
+[界面容器用例](../../../test/ui/screen-host.test.ts)验证渲染与撤销生命周期；[皮肤引擎用例](../../../test/ui/skin-engine.test.ts)、[触控区域用例](../../../test/ui/skin-hit-area.test.ts)与[皮肤名覆盖用例](../../../test/ui/skin-coverage.test.ts)验证外壳接线、样式应用、可点区域与内置控件登记。具体运行环境和结果见[工程测试记录](../../../README.md#测试记录)，不以浏览器通过代替原生宿主实测。

@@ -43,7 +43,7 @@
 | **Phase 0** 内核与契约 | 已完成 | RPM 生成与启动校验；装载器（目录／ZIP／内置）；guard 准入与原因码；Ed25519 签名清单与信任裁决；能力注入；网页与 Tauri 宿主；内置外壳与信任页 | — |
 | **Phase 1** 翻译层与剧本播放 | 已完成 | 剧本 IR v1；隔离翻译器与 ZIP 输入；Asset 最小版（`bytes`／`text`／`json`）；剧本 VM、旗标与章节推进；对话框与选项实现位；槽位存档与旗标归属登记；`editor:doc` | — |
 | **Phase 2** 演出与音频 | 测试中 | Asset 完整版（`texture`／`stream`／`font`、变体、缓存）；Stage（Canvas 默认、Pixi 按需）、背景、立绘、镜头、过渡；Audio 四通道与语音音量；自动／快进／历史；字素簇逐字显示与台词子集字体；演出派发与 Mod 改写回滚。出口实跑已在本机完成 | 出口条件中的「image 与 l2d 两实现可切换且皆为 Plugin」「全部资产可被资源包整体替换」尚未逐项核验；Windows WebView2 与 Android 的真实内容复跑尚未进行 |
-| **Phase 3** 玩法与内容 | 实现中 | Battle 最小生命周期外壳；通用规则管线；Platform 界面层接口（`ui:screen@1`、`ui:navigator`、`ui:skins`，附录 D Q74） | 外壳尚未改用导航栈与皮肤；战斗数值与结算、Explore、Growth、Collection、Extra（`gameplay:module@1`）均未实现 |
+| **Phase 3** 玩法与内容 | 实现中 | Battle 最小生命周期外壳；通用规则管线；导航栈驱动的外壳与主页／设置／剧情界面；界面实现选择与数据包默认声明；皮肤引擎、控件皮肤名及浅深主题（附录 D Q74、Q84–Q90） | 战斗数值与结算、Explore、Growth、Collection、Extra（`gameplay:module@1`）均未实现；阶段出口尚未通过 |
 | **Phase 4** 进度进阶与平台适配 | 未实现 | — | 云存档、孤儿 GC 完整版、输入路由、性能分级、无障碍 |
 | **Phase 5** 在线与运营 | 未实现 | — | 账号、热更新（不得更新大插件与 RPM）、社交、活动、扭蛋与支付（凭据在宿主侧） |
 | **Phase 6** 创作与后台 | 未实现 | `editor:doc` 已随 Phase 1 实现 | 完整编辑器界面、本地化工作台、运营后台、埋点 |
@@ -57,7 +57,7 @@
 | 大插件 | 契约 | 主要服务／插槽／实现位（以 `contract.ts` 为准） | 状态 | 文档 |
 | :--- | :---: | :--- | :---: | :--- |
 | **Kernel** | `kernel@1` | `kernel:loader`、`kernel:unit-files`、`guard:report`、`caps:*`、`kernel:pack-reader@1` | 已完成 | [README](src/core/kernel/README.md) |
-| **Platform** | `platform@1` | `platform:host`、`platform:resolve-asset-url`、`host:backend@1`、`ui:screen@1`、`ui:navigator`、`ui:skins` | 实现中（界面层接口已登记，外壳未接线） | [README](src/core/platform/README.md) |
+| **Platform** | `platform@1` | `platform:host`、`platform:resolve-asset-url`、`host:backend@1`、`ui:screen@1`、`ui:navigator`、`ui:skins`、`ui:screen-defaults` | 实现中（导航、皮肤与独立设置已接入；Phase 4 平台适配未实现） | [README](src/core/platform/README.md) |
 | **Asset** | `asset@1` | `asset:acquire`、`asset:release`、`asset:resolve-decoding`、`asset:variant-producer@1`、`asset:on-invalidate` | 测试中（随 Phase 2） | [README](src/core/asset/README.md) |
 | **ScriptPlay** | `scriptplay@1` | `script:vm`、`script:flow`、`state:flags`、`script:resolve-presentation`、`dialog:renderer@1`、`history:view@1`、`autoplay:policy@1` | 测试中（随 Phase 2） | [README](src/core/scriptplay/README.md) |
 | **Stage** | `stage@1` | `stage:bg`、`stage:cast`、`stage:camera`、`stage:compose`、`stage:compositor@1`、`stage:cast-renderer@1` | 测试中（随 Phase 2） | [README](src/core/stage/README.md) |
@@ -300,6 +300,8 @@ cargo test --manifest-path acgcore/Cargo.toml --offline
 
 | 日期 | 环境 | 结果 |
 | :--- | :--- | :--- |
+| 2026-10-18 | 同步界面层交付后的回归：Windows Node + 系统 Edge；Windows Rust 宿主 | 936 项通过、76 项跳过；Rust 46 项通过 |
+| 2026-10-18 | Android 32 位目录类型兼容修正：`cargo check --offline`，`armv7-linux-androideabi` 与 `i686-linux-android` | 两个目标均通过；仅编译检查，不代表这两个架构的设备实测 |
 | 2026-10-18 | Windows：Node + 系统 Edge（`npm test`，Q81–Q85 落地之后） | 893 项通过，75 项跳过（浏览器专用用例在 Node 下跳过） |
 | 2026-10-18 | Windows：Rust（src-tauri／acgcore，同上） | 43 项／16 项通过 |
 | 2026-10-18 | Windows WebView2 调试版：`tauri-smoke`、`pack-writer-smoke`（同上，含分块读取与暂存配额） | 25 项、10 项全部通过 |
