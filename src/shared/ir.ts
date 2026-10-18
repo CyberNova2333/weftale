@@ -149,7 +149,14 @@ export type IrResult = { ok: true; graph: ScriptGraph } | { ok: false; code: 'LO
 const utf8Length = (s: string) => new TextEncoder().encode(s).length
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
 
-/** 预算（TBD 11）：先于结构校验，对任意形状都只做计数，不会因形状不合格而误判。 */
+/**
+ * 预算（TBD 11）：先于结构校验，对任意形状都只做计数，不会因形状不合格而误判。
+ * 也供章节条目复用（其中的文本与条件与剧本图同一套预算，复核审计报告 P2-06）。
+ */
+export function irBudgetProblem(doc: unknown): string | undefined {
+  return budgetProblem(doc)
+}
+
 function budgetProblem(doc: unknown): string | undefined {
   if (!isObj(doc)) return undefined
   if (isObj(doc.nodes)) {

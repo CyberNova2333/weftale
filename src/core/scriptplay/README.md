@@ -10,7 +10,7 @@
 | `script:flow` | 服务 | `trusted` | `chapters()` 按插入点排序并标出 `requires` 是否成立；`hidden()` 列出锚点缺失而暂不出现的章节；`play(章节 ID)` 一章播完自动接下一章；`resume()` 从恢复的位置继续 |
 | `state:flags` | 服务 | `trusted` | 旗标读写；新写入须有单元在 `flagNamespaces` 中声明所属命名空间；`core`／`sui` 只由框架写 |
 | `script:graphs` | registry | `public` | 剧本图，按 IR v1 校验（`src/shared/ir.ts`）；正文 `id` 须与条目 ID 一致 |
-| `script:chapters` | registry | `public` | 章节序列；成环即 `LOADER_REGISTRY_CYCLE` |
+| `script:chapters` | registry | `public` | 章节序列；成环即 `LOADER_REGISTRY_CYCLE`。每个章节连同挂在它前后的章节作为一组连续排列，同一锚点上先装载者靠近锚点，一遍排出（TBD 9 修订，附录 D Q80）；条目的文本与条件按 IR 同一套预算核对，超出即 `GUARD_BUDGET_EXCEEDED` |
 | `script:resolve-command` | 机制插槽 | `trusted` | 输入指令，输出处理函数；默认按命名空间查 `script:command-set@1` |
 | `script:resolve-condition` | 机制插槽 | `trusted` | 输入条件，输出布尔；默认只读 `state:flags` |
 | `script:resolve-presentation` | 机制插槽 | `trusted` | 输入演出类指令，输出执行函数 `(args, { signal, fast })`；默认按指令名查 `script:presentation@1`，查不到即留降级记录照常推进 |
