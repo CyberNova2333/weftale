@@ -64,7 +64,7 @@ describe('内置界面的皮肤名覆盖', () => {
         resolve: (s) => ({ name: s }), choose() {}, source: () => '示例包',
       },
       languages: { available: async () => ['en'], chosen: () => undefined, system: () => 'zh-CN', set() {} },
-      skins: { list: () => [{ name: '夜色', source: '示例包 1.0.0' }], chosen: () => '夜色', active: () => '夜色', choose() {} },
+      skins: { list: () => [{ name: '夜色', source: '示例包 1.0.0' }], chosen: () => '夜色', active: () => '夜色', choose() {}, reset() {} },
       confirm() {}, subscribe: () => () => {},
     }).render(el, { params: {}, navigate() {}, back: () => false })
     expectCovered(el)

@@ -37,11 +37,14 @@ export interface LanguageChoices {
 export interface SkinChoices {
   /** 条目名与来源（来源取自控制面的 registrySources）。 */
   list(): Array<{ name: string; source: string }>
-  /** 用户选用的皮肤名；undefined 即内置样式。 */
+  /** 当前选中的皮肤名（没选过时为内置默认皮肤，Q92）；undefined 即内置样式。 */
   chosen(): string | undefined
   /** 实际套上的皮肤名（所选皮肤的单元已卸载时为 undefined）。 */
   active(): string | undefined
+  /** 用户选皮肤；undefined 即显式选「内置样式（不换皮）」，此后不再回落默认皮肤（Q92）。 */
   choose(name: string | undefined): void
+  /** 清掉记下的选择，回到首次启动时的状态：按 Q92 套用内置默认皮肤（Q95）。 */
+  reset(): void
 }
 
 export interface SettingsScreenDeps {
@@ -207,12 +210,12 @@ export function settingsScreen(deps: SettingsScreenDeps): ScreenEntry {
 
       const display = () => h('section', { class: 'cs-group', 'data-skin': 'settings.group.display', 'aria-label': '画面' },
         groupHead('display', '🎨 视觉画面、缩放与皮肤', '默认浅色', {
-          title: '确认恢复「画面与皮肤」默认设置', body: '确定将主题恢复为浅色、缩放恢复为 100%，皮肤回到内置样式，界面实现全部回到「跟随默认」吗？',
+          title: '确认恢复「画面与皮肤」默认设置', body: '确定将主题恢复为浅色、缩放恢复为 100%，皮肤回到默认皮肤，界面实现全部回到「跟随默认」吗？',
           run: () => {
             deps.setTheme('light')
             deps.setScale(100)
             for (const screen of deps.screens.screens()) deps.screens.choose(screen, undefined)
-            deps.skins.choose(undefined)
+            deps.skins.reset()
           },
         }),
         h('div', { class: 'settings-row cs-row' },

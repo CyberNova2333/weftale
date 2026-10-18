@@ -63,7 +63,7 @@ const SCALES = [90, 100, 110, 125]
 const SCREENS_KEY = 'mr.shell.screens'
 /** 用户选定的界面语言（Q88）；不记即「跟随系统」。 */
 const LANGUAGE_KEY = 'mr.shell.language'
-/** 用户选用的皮肤名（Q74）；不记即内置样式。 */
+/** 用户选用的皮肤名（Q74、Q92）：不记即套用内置包的默认皮肤，记空串即显式选「内置样式（不换皮）」。 */
 const SKIN_KEY = 'mr.shell.skin'
 const LANGUAGE_TAG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/
 const LANG_FILE = /^assets\/[^/]+\/lang\/([^/]+)\.json$/
@@ -400,6 +400,10 @@ export function mountShell(host: HTMLElement): Shell {
       choose(name) {
         if (name === undefined) store(SKIN_KEY, '')
         else store(SKIN_KEY, name)
+        applySkin()
+      },
+      reset() {
+        unstore(SKIN_KEY)
         applySkin()
       },
     },
