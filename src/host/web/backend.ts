@@ -5,6 +5,9 @@ import { createOpfsPack } from './pack-writer'
 import { HOST_CAPABILITIES } from '../shared/capabilities'
 import { browserFonts, browserLanguage } from '../shared/browser'
 
+/** 浏览器有没有 OPFS 与 Web Locks（复核审计报告 P3-04）：没有就不声称支持写出，翻译明确报「当前宿主不支持写出产物」。 */
+const canWritePacks = () => typeof navigator !== 'undefined' && !!navigator.storage?.getDirectory && !!navigator.locks
+
 export function createWebHost(): HostBackend {
   return {
     name: 'builtin',
@@ -12,7 +15,7 @@ export function createWebHost(): HostBackend {
     language: browserLanguage,
     fonts: browserFonts(),
     capabilities: () => HOST_CAPABILITIES,
-    createPack: () => createOpfsPack(),
+    ...(canWritePacks() ? { createPack: () => createOpfsPack() } : {}),
     createCap(name) {
       throw new Error(`网页宿主不向单元交出能力对象：${name}`)
     },

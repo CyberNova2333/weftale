@@ -125,8 +125,9 @@ describe('Tauri 产物写出适配', () => {
     await expect(writer.put('file', new Uint8Array())).rejects.toThrow('磁盘写入失败')
     expect(invoke.mock.calls.map(call => call[0])).toEqual(['host.packs.create', 'host.packs.put', 'host.packs.abort'])
   })
-  it('两端均接入可选的写出入口', () => {
-    expect(createWebHost().createPack).toBeTypeOf('function')
+  it('两端均接入可选的写出入口；网页宿主缺 OPFS 或 Web Locks 时不提供（复核审计报告 P3-04）', () => {
+    const opfs = typeof navigator !== 'undefined' && !!navigator.storage?.getDirectory && !!navigator.locks
+    expect(createWebHost().createPack).toBeTypeOf(opfs ? 'function' : 'undefined')
     expect(createTauriHost('tauri-desktop').createPack).toBeTypeOf('function')
   })
 })

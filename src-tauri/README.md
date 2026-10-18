@@ -50,6 +50,10 @@ Windows 上目录句柄不给「共享删除」：持有期间该目录及其各
 - 失败即撤销该产物，清不掉的暂存目录留到下次启动时清除。
 - 宿主启动时清除 `packs-staging/` 下的全部残留，不触及 `packs/`；链接只删链接本身（设计文稿附录 D Q48 修订、Q76）。暂存根先打开并核对真实路径正是应用数据目录下的 `packs-staging`（是链接或 junction 即跳过清理），每一项按句柄核对后再相对暂存根删除。
 
+## Android 生成文件
+
+`gen/android/tauri.settings.gradle` 由 Tauri CLI 在每次 `tauri android dev`／`tauri android build` 时按本机 Cargo 缓存重新生成（里面是本机的绝对路径），已被 `.gitignore` 忽略、由 `settings.gradle` 以 `apply from` 引入。不要手工维护或提交它；换机器或在 CI 上构建时经 Tauri CLI 构建即会重新生成（复核审计报告 P2-11）。
+
 ## 已知限制
 
 以下窗口的前提是攻击者已能写应用数据目录本身（同一用户的其他进程）；「不读到包根之外、不删到包根之外」已由句柄核对保证，这些窗口不宣称为技术边界（设计文稿附录 D Q81）：
