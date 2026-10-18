@@ -56,7 +56,11 @@ Windows 上目录句柄不给「共享删除」：持有期间该目录及其各
 
 Windows 未开开发者模式时，`tauri android build` 编完 Rust 后会因无权建符号链接（把 `.so` 链进 `jniLibs`）而中止。此时把 `target/<abi>/debug/libtauri_adv_framework_lib.so` 复制到 `gen/android/app/src/main/jniLibs/<abi>/`（已被忽略），再在 `gen/android` 下执行 `gradlew :app:assemble<Abi>Debug -x rustBuild<Abi>Debug` 打包即可。`JAVA_HOME` 可用 Android Studio 自带的 `jbr`。
 
+Android 的物理返回键由 `HostBridgePlugin` 合成一次 Esc 交给页面，路由与桌面一致，不结束 Activity（附录 D Q84）；准入裁决或信任管理页显示期间由外壳转给信任页，效果同在信任页里按 Esc（Q95）。插件实例随首个 Activity 创建、只装载一次，原生来源桥、返回键与请求池都跟着这一个 Activity；清单的 `configChanges` 因此覆盖旋转、深浅色、系统字体大小与显示密度等配置变化，避免 Activity 被重建（Q95）。
+
 ## 已知限制
+
+- Android 同一进程内 Activity 仍被重建时（如开发者选项「不保留活动」），新的 WebView 不会重新接上原生来源桥与返回键，请求一律答「宿主繁忙」，须重启应用（Q95 记为已知限制）。
 
 以下窗口的前提是攻击者已能写应用数据目录本身（同一用户的其他进程）；「不读到包根之外、不删到包根之外」已由句柄核对保证，这些窗口不宣称为技术边界（设计文稿附录 D Q81）：
 

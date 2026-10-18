@@ -87,7 +87,12 @@ class HostBridgePlugin(activity: Activity) : Plugin(activity) {
         }
     }
 
-    /** 返回键只注册一次；按返回键时向当前页面派发一次 Esc，target 取播放区（剧情）或当前焦点元素。 */
+    /**
+     * 返回键只注册一次；按返回键时向当前页面派发一次 Esc，target 取播放区（剧情）或当前焦点元素。
+     * 本插件实例随首个 Activity 创建、load 也只调一次（Tauri 的 PluginHandle.loaded），所以返回键、原生来源桥与请求池
+     * 都跟着这一个 Activity 与 WebView。同一进程里 Activity 被重建时三者都不会重新接上：清单的 configChanges 已覆盖旋转、
+     * 深浅色、系统字体大小与显示密度等配置变化（Q95），返回键也不再结束 Activity；其余重建情形（如开发者选项「不保留活动」）尚未处理。
+     */
     private fun bindBackKey() {
         if (backBound) return
         val host = hostActivity as? AppCompatActivity ?: return
