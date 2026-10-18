@@ -300,6 +300,7 @@ cargo test --manifest-path acgcore/Cargo.toml --offline
 
 | 日期 | 环境 | 结果 |
 | :--- | :--- | :--- |
+| 2026-10-18 | 共享 mulberry32 随机算法后：Windows Node + 系统 Edge；TypeScript 类型检查 | 948 项通过、76 项跳过；类型检查通过。新增随机用例尚未在原生 WebView 中复跑 |
 | 2026-10-18 | 同步界面层交付后的回归：Windows Node + 系统 Edge；Windows Rust 宿主 | 936 项通过、76 项跳过；Rust 46 项通过 |
 | 2026-10-18 | Android 32 位目录类型兼容修正：`cargo check --offline`，`armv7-linux-androideabi` 与 `i686-linux-android` | 两个目标均通过；仅编译检查，不代表这两个架构的设备实测 |
 | 2026-10-18 | Windows：Node + 系统 Edge（`npm test`，Q81–Q85 落地之后） | 893 项通过，75 项跳过（浏览器专用用例在 Node 下跳过） |

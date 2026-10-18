@@ -7,6 +7,7 @@ import { pushBounded } from '../../shared/records'
 import type { MechanismSlot } from '../../shared/slots'
 import type { FlagsService } from './flags'
 import { copySaveState } from '../../shared/save-state'
+import { nextRandom } from '../../shared/random'
 import { assertActive, interruptible, timedWaitCount } from './abort'
 
 export interface SayLine { speaker?: IrText | null; text: IrText; voice?: string }
@@ -84,13 +85,7 @@ export interface VmDeps {
 }
 
 /** 可存档的伪随机数（mulberry32）：状态即种子，随存档保存，读档后抽取结果一致（TBD 11）。 */
-export function nextRandom(state: number): { value: number; state: number } {
-  let t = (state + 0x6d2b79f5) >>> 0
-  const next = t
-  t = Math.imul(t ^ (t >>> 15), t | 1)
-  t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-  return { value: ((t ^ (t >>> 14)) >>> 0) / 4294967296, state: next }
-}
+export { nextRandom }
 
 export const edgeKey = (graphId: string, e: Edge, index: number) => `${graphId}#${e.id ?? `${e.from}->${e.to}@${index}`}`
 
