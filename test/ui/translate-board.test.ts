@@ -116,8 +116,8 @@ async function mount(opts: { paths?: string[]; failWrites?: number; sources?: Ar
   return { imports }
 }
 
-// 皮肤名覆盖（Q85）：任务槽沿用外壳的槽位渲染，名字随外壳常驻区的设计（agy 修订 06）一并确定，暂不核对
-const covered = () => expect(skinCoverage(root!, '.slots')).toEqual({ missing: [], unknown: [] })
+// 皮肤名覆盖（Q85）：各阶段画出的控件都须有登记过的皮肤名
+const covered = () => expect(skinCoverage(root!)).toEqual({ missing: [], unknown: [] })
 const button = (text: string) => [...root!.querySelectorAll('button')].find((b) => b.textContent === text)!
 const until = (check: () => boolean) => vi.waitFor(() => { if (!check()) throw new Error('尚未满足') }, { timeout: 15_000, interval: 50 })
 

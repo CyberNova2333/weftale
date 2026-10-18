@@ -80,30 +80,30 @@ export function renderSlot(s: SlotModel, actions: SlotActions = {}): HTMLElement
   const pct = s.total && s.total > 0 && s.done !== undefined ? Math.min(100, (s.done / s.total) * 100) : undefined
   const fill = s.state === 'unchecked' ? 1 : s.state === 'complete' ? 1 : pct === undefined ? 0 : pct / 100
   const buttons: Node[] = []
-  if (s.state === 'error-retry' && actions.retry) buttons.push(h('button', { class: 'slot-btn danger', type: 'button', onclick: () => actions.retry!(s.key) }, '重试'))
+  if (s.state === 'error-retry' && actions.retry) buttons.push(h('button', { class: 'slot-btn danger', type: 'button', 'data-skin': 'slots.item.button', onclick: () => actions.retry!(s.key) }, '重试'))
   if ((s.state === 'complete' || s.state === 'error-retry') && actions.redownload) {
-    const b = h('button', { class: 'slot-btn', type: 'button' })
+    const b = h('button', { class: 'slot-btn', type: 'button', 'data-skin': 'slots.item.button' })
     twoClick(b, '重下', () => actions.redownload!(s.key))
     buttons.push(b)
   }
-  if (s.state === 'unchecked' && actions.verify) buttons.push(h('button', { class: 'slot-btn', type: 'button', onclick: () => actions.verify!(s.key) }, '立即核验'))
+  if (s.state === 'unchecked' && actions.verify) buttons.push(h('button', { class: 'slot-btn', type: 'button', 'data-skin': 'slots.item.button', onclick: () => actions.verify!(s.key) }, '立即核验'))
   const extra = actions.extra?.(s)
   if (extra) buttons.push(extra)
   const eta = s.state === 'running' && s.total !== undefined && s.done !== undefined && s.speed !== undefined
     ? formatEta(s.total - s.done, s.speed, s.sampledSeconds ?? 0) ?? '正在估算剩余时间…' : undefined
-  return h('li', { class: `slot slot-${s.state}`, 'data-slot': s.key },
+  return h('li', { class: `slot slot-${s.state}`, 'data-slot': s.key, 'data-skin': 'slots.item' },
     h('div', { class: 'slot-head' },
-      h('span', { class: 'slot-icon', 'aria-hidden': 'true' }, ICON[s.state]),
-      h('span', { class: 'slot-name', title: s.name }, s.name),
-      h('span', { class: 'slot-meta' }, sizeText(s)),
+      h('span', { class: 'slot-icon', 'aria-hidden': 'true', 'data-skin': 'slots.item.icon' }, ICON[s.state]),
+      h('span', { class: 'slot-name', title: s.name, 'data-skin': 'slots.item.name' }, s.name),
+      h('span', { class: 'slot-meta', 'data-skin': 'slots.item.meta' }, sizeText(s)),
       ...buttons),
     h('div', {
-      class: 'bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100,
+      class: 'bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'data-skin': 'slots.item.bar',
       'aria-valuenow': pct === undefined ? undefined : Math.round(pct), 'aria-valuetext': actions.label?.[s.state] ?? LABEL[s.state],
-    }, h('div', { class: 'bar-fill', style: `transform: scaleX(${fill})` })),
+    }, h('div', { class: 'bar-fill', style: `transform: scaleX(${fill})`, 'data-skin': 'slots.item.bar.fill' })),
     h('div', { class: 'slot-foot' },
       h('span', {}, s.state === 'pending-adjudication' ? '⏸ 挂起等待裁决 · 需在独立信任页授权' : actions.label?.[s.state] ?? LABEL[s.state]),
-      s.detail && h('span', { class: 'slot-detail' }, s.detail),
+      s.detail && h('span', { class: 'slot-detail', 'data-skin': 'slots.item.detail' }, s.detail),
       eta && h('span', {}, eta)))
 }
 
@@ -124,7 +124,7 @@ export function renderDock(target: HTMLElement, m: DockModel, onStatusClick?: ()
   const parts = m.slots.map((s) => ({ done: s.done ?? 0, ...(s.total === undefined ? {} : { total: s.total }), unchecked: s.state === 'unchecked' }))
   const pct = overallPercent(parts, m.previousPercent ?? 0)
   if (pct === undefined) {
-    replace(target, h('div', { class: 'dock-row' }, h('span', { class: 'dock-muted' }, '当前没有下载任务')))
+    replace(target, h('div', { class: 'dock-row', 'data-skin': 'dock.row' }, h('span', { class: 'dock-muted', 'data-skin': 'dock.desc' }, '当前没有下载任务')))
     return undefined
   }
   let done = 0
@@ -134,12 +134,12 @@ export function renderDock(target: HTMLElement, m: DockModel, onStatusClick?: ()
     : m.countdown !== undefined ? `${m.countdown} 秒后自动进入系统（点击取消自动进入）`
       : m.speed !== undefined ? formatEta(total - done, m.speed, m.sampledSeconds ?? 0) ?? '正在估算剩余时间…' : ''
   replace(target,
-    h('div', { class: 'dock-row' },
-      h('span', { class: 'dock-pct' }, `${pct.toFixed(1)}%`),
-      h('span', { class: 'dock-muted' }, `${formatBytes(done)} / ${formatBytes(total)}`),
-      m.speed !== undefined && h('span', { class: 'dock-speed' }, `${formatBytes(m.speed)}/s`)),
-    h('div', { class: 'bar big', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(pct) },
-      h('div', { class: 'bar-fill', style: `transform: scaleX(${pct / 100})` })),
-    status && h('button', { class: 'dock-status', type: 'button', onclick: () => onStatusClick?.() }, status))
+    h('div', { class: 'dock-row', 'data-skin': 'dock.row' },
+      h('span', { class: 'dock-pct', 'data-skin': 'dock.pct' }, `${pct.toFixed(1)}%`),
+      h('span', { class: 'dock-muted', 'data-skin': 'dock.desc' }, `${formatBytes(done)} / ${formatBytes(total)}`),
+      m.speed !== undefined && h('span', { class: 'dock-speed', 'data-skin': 'dock.speed' }, `${formatBytes(m.speed)}/s`)),
+    h('div', { class: 'bar big', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(pct), 'data-skin': 'dock.bar' },
+      h('div', { class: 'bar-fill', style: `transform: scaleX(${pct / 100})`, 'data-skin': 'dock.bar.fill' })),
+    status && h('button', { class: 'dock-status', type: 'button', 'data-skin': 'dock.status', onclick: () => onStatusClick?.() }, status))
   return pct
 }

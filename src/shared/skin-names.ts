@@ -33,6 +33,9 @@ const SUPPLEMENT: ReadonlyArray<readonly [string, SkinNameEntry]> = [
   ['settings.tag.active', { kind: 'element', states: [], group: '独立设置界面' }], // 「当前已生效」
   ['settings.tag.unavailable', { kind: 'element', states: [], group: '独立设置界面' }], // 「暂未提供」
   ['shell.capsule.count', { kind: 'element', states: [], group: '外壳顶栏' }], // 日志胶囊里的条数
+  ['shell.frame', { kind: 'container', states: [], group: '外壳常驻区' }], // 外壳底板（顶栏、主卡片与底栏的容器）
+  ['slots.item.bar.fill', { kind: 'list', states: [], group: '外壳常驻区' }], // 任务槽进度条的填充
+  ['dock.bar.fill', { kind: 'element', states: [], group: '外壳常驻区' }], // 停靠栏总进度条的填充
   ['history.capacity', { kind: 'element', states: [], group: '历史面板 (`history`)' }], // 「最近 500 条」容量说明
   ['history.list', { kind: 'container', states: [], group: '历史面板 (`history`)' }], // 台词列表滚动区
   // 模态层里的动作按钮：同类名 modal.button，按用途给实例名（与表里的 modal.button.cancel／confirm 同一写法）

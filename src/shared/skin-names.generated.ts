@@ -1,4 +1,4 @@
-// 由开发者放行的 Phase 3 设计稿（控件皮肤名对照规范第 3 节）生成，167 个；勿手改，补充的名字写在 skin-names.ts。
+// 由开发者放行的 Phase 3 设计稿（控件皮肤名对照规范第 3 节）生成，200 个；勿手改，补充的名字写在 skin-names.ts。
 // 生成：node gen-skin-names.mjs <设计稿 04> src/shared/skin-names.generated.ts
 import type { SkinNameEntry } from './skin-names'
 
@@ -15,17 +15,55 @@ export const GENERATED_SKIN_NAMES: ReadonlyArray<readonly [string, SkinNameEntry
   ['shell.capsule.trust-warning', { kind: 'control', states: ['hover', 'pressed'], group: '外壳顶栏' }], // 官方签名清单过期警告胶囊（条件展示，点击打开说明框）
   ['shell.capsule.scale', { kind: 'control', states: ['hover', 'pressed'], group: '外壳顶栏' }], // 界面缩放比例胶囊（循环 90/100/110/125%）
   ['shell.capsule.theme', { kind: 'control', states: ['hover', 'pressed'], group: '外壳顶栏' }], // 当前主题指示胶囊（浅色时标「浅色」、深色时标「深色」）
-  ['navigator.back', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '外壳与导航' }], // 全局导航栈返回胶囊按键（栈深 时显示，）
-  ['shell.button.primary', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '外壳与导航' }], // 外壳强调/主要操作按键
-  ['shell.card', { kind: 'container', states: [], group: '外壳与导航' }], // 外壳通用卡片容器底板
-  ['shell.card.save', { kind: 'container', states: [], group: '外壳与导航' }], // 主页侧栏「存读档」卡片底板
-  ['shell.card.settings', { kind: 'container', states: [], group: '外壳与导航' }], // 主页侧栏「设置」卡片底板
-  ['shell.card.title.save', { kind: 'element', states: [], group: '外壳与导航' }], // 主页存读档卡片标题文字（「存读档」）
-  ['shell.card.title.settings', { kind: 'element', states: [], group: '外壳与导航' }], // 主页设置卡片标题文字（「设置」）
-  ['shell.card.desc.save', { kind: 'element', states: [], group: '外壳与导航' }], // 主页存读档卡片入口用途描述文字
-  ['shell.card.desc.settings', { kind: 'element', states: [], group: '外壳与导航' }], // 主页设置卡片入口用途描述文字
-  ['shell.note', { kind: 'element', states: [], group: '外壳与导航' }], // 外壳知情权与注释文本底板
-  ['shell.footer', { kind: 'container', states: [], group: '外壳与导航' }], // 外壳底部常驻状态栏底板
+  ['navigator.back', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 全局导航栈返回胶囊按键（栈深 时显示，）
+  ['shell.button.primary', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 外壳强调/主要操作按键
+  ['shell.card', { kind: 'container', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 外壳主卡片容器底板
+  ['shell.card.save', { kind: 'container', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 主页侧栏「存读档」卡片底板
+  ['shell.card.settings', { kind: 'container', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 主页侧栏「设置」卡片底板
+  ['shell.card.title.save', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 主页存读档卡片标题文字（「存读档」）
+  ['shell.card.title.settings', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 主页设置卡片标题文字（「设置」）
+  ['shell.card.desc.save', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 主页存读档卡片入口用途描述文字
+  ['shell.card.desc.settings', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 主页设置卡片入口用途描述文字
+  ['shell.pane.left', { kind: 'container', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 外壳主卡片左侧品牌与运行信息栏底板
+  ['shell.pane.right', { kind: 'container', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 外壳主卡片右侧业务与控制面主栏底板
+  ['shell.brand.sub', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 品牌副标题文字
+  ['shell.capsule.meta', { kind: 'control', states: ['hover', 'pressed'], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 小屏折叠信息切换胶囊
+  ['shell.meta', { kind: 'container', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 运行信息定义列表 dl 底板
+  ['shell.meta.label.tier', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 运行信息项标题：运行环境
+  ['shell.meta.label.channel', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 运行信息项标题：构建渠道
+  ['shell.meta.label.build', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 运行信息项标题：构建标识
+  ['shell.meta.label.units', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 运行信息项标题：已装载扩展单元
+  ['shell.meta.label.signing', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 运行信息项标题：官方签名清单
+  ['shell.meta.label.trust', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 运行信息项标题：信任存储
+  ['shell.meta.value.tier', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 运行信息项取值：运行环境
+  ['shell.meta.value.channel', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 运行信息项取值：构建渠道
+  ['shell.meta.value.build', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 运行信息项取值：构建标识
+  ['shell.meta.value.units', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 运行信息项取值：已装载扩展单元
+  ['shell.meta.value.signing', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 运行信息项取值：官方签名清单
+  ['shell.meta.value.trust', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 运行信息项取值：信任存储
+  ['shell.phase', { kind: 'container', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 启动状态横幅底板（支持 pending / danger 色调）
+  ['shell.phase.title', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 启动状态横幅标题
+  ['shell.phase.detail', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 启动状态横幅明细描述
+  ['shell.slots', { kind: 'container', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 任务槽与已装载单元列表 ul 容器底板
+  ['slots.empty', { kind: 'list', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 尚未装载扩展单元空状态底板
+  ['slots.item', { kind: 'list', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 任务槽或扩展单元单项槽位卡片底板
+  ['slots.item.icon', { kind: 'list', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 槽位状态图标指示器
+  ['slots.item.name', { kind: 'list', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 槽位单元名称与版本标识
+  ['slots.item.meta', { kind: 'list', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 槽位类别或体积元数据
+  ['slots.item.detail', { kind: 'list', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 槽位状态明细与被拒原因说明
+  ['slots.item.bar', { kind: 'list', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 槽位任务紧凑进度条
+  ['slots.item.button', { kind: 'list', states: ['hover', 'pressed'], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 槽位操作按键（卸载/重试/确认重下，）
+  ['dock.frame', { kind: 'container', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 底部装载停靠栏外框
+  ['dock.row', { kind: 'container', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 下载停靠栏信息行底板
+  ['dock.pct', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 下载停靠栏总百分比文本
+  ['dock.desc', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 下载停靠栏字节量统计文本
+  ['dock.speed', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 下载停靠栏实时速率文本
+  ['dock.bar', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 底部全局装载进度条
+  ['dock.status', { kind: 'control', states: ['hover', 'pressed'], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 下载停靠栏状态可点击操作行
+  ['shell.note', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 外壳知情权与注释文本底板
+  ['shell.footer', { kind: 'container', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 外壳底部常驻状态栏底板
+  ['shell.footer.text.trust', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 底栏左侧信任存储说明文本
+  ['shell.footer.text.build', { kind: 'element', states: [], group: '外壳常驻与导航（L11 控制面，Q89）' }], // 底栏右侧构建渠道与标识文本
   ['home.frame', { kind: 'container', states: [], group: '主页 (`core:home`)' }], // 主页根视区背景画板
   ['home.title', { kind: 'element', states: [], group: '主页 (`core:home`)' }], // 主页剧本章节目录主标题文本
   ['home.subtitle', { kind: 'element', states: [], group: '主页 (`core:home`)' }], // 主页章节序列副标题描述文本
@@ -155,12 +193,7 @@ export const GENERATED_SKIN_NAMES: ReadonlyArray<readonly [string, SkinNameEntry
   ['playback.button.degrade', { kind: 'control', states: ['hover', 'pressed'], group: '播放栏与演出' }], // 演出降级记录按键（带计数条目）
   ['playback.unlock', { kind: 'control', states: ['hover', 'pressed'], group: '播放栏与演出' }], // 浏览器音频手势解锁胶囊
   ['playback.transition', { kind: 'element', states: [], group: '播放栏与演出' }], // 转场黑屏遮罩与遮幅指示条
-  ['slots.item', { kind: 'list', states: [], group: '装载槽位与底栏' }], // 扩展单元装载槽位底板
-  ['slots.item.button', { kind: 'list', states: ['hover', 'pressed'], group: '装载槽位与底栏' }], // 槽位卸载/重试操作按键
-  ['dock.frame', { kind: 'container', states: [], group: '装载槽位与底栏' }], // 底部装载停靠栏外框
-  ['dock.bar', { kind: 'element', states: [], group: '装载槽位与底栏' }], // 底部全局装载进度条
   ['degrade.frame', { kind: 'container', states: [], group: '降级记录看板' }], // 降级记录模态主框体
-  ['degrade.item', { kind: 'list', states: [], group: '降级记录看板' }], // 降级记录明细条目卡片
   ['degrade.button.close', { kind: 'control', states: ['hover', 'pressed'], group: '降级记录看板' }], // 确认/关闭降级看板按键
   ['translate.frame', { kind: 'container', states: [], group: '离线翻译看板' }], // 离线翻译看板主容器框体
   ['translate.drop', { kind: 'control', states: ['hover'], group: '离线翻译看板' }], // 文件拖放解析区域

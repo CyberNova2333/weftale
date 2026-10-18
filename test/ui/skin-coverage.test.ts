@@ -36,11 +36,10 @@ const settings = (): PlaybackSettings => structuredClone({ ...DEFAULT_SETTINGS, 
 const expectCovered = (root: Element) => expect(skinCoverage(root)).toEqual({ missing: [], unknown: [] })
 
 describe('内置界面的皮肤名覆盖', () => {
-  it('外壳顶栏与底栏', () => {
+  it('外壳（启动中：顶栏、左栏运行信息、启动状态、任务槽、停靠栏、底栏）', () => {
     const el = host()
     mountShell(el)
-    expectCovered(el.querySelector('.topbar')!)
-    expectCovered(el.querySelector('.footer')!)
+    expectCovered(el)
   })
   it('内置主页：有章节、空状态', () => {
     const chapter = (id: string, available: boolean) => ({ id, chapter: { title: id, entry: id }, available })

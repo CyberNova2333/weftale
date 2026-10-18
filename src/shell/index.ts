@@ -136,20 +136,20 @@ export function mountShell(host: HTMLElement): Shell {
   // —— 骨架 ——
   const topbar = h('div', { class: 'topbar', role: 'toolbar', 'aria-label': '外壳操作', 'data-skin': 'shell.topbar' })
   const meta = h('dl', { class: 'meta-list' })
-  const left = h('aside', { class: 'pane-left' })
-  const phase = h('div', { class: 'phase', 'aria-live': 'polite' })
-  const slots = h('ul', { class: 'slots' })
-  const dock = h('div', { class: 'dock' })
+  const left = h('aside', { class: 'pane-left', 'data-skin': 'shell.pane.left' })
+  const phase = h('div', { class: 'phase', 'aria-live': 'polite', 'data-skin': 'shell.phase' })
+  const slots = h('ul', { class: 'slots', 'data-skin': 'shell.slots' })
+  const dock = h('div', { class: 'dock', 'data-skin': 'dock.frame' })
   const footer = h('div', { class: 'footer', 'data-skin': 'shell.footer' })
   // 界面容器（Q74）：core:home、core:settings 等挂在这里；栈底之上的界面左上角有返回胶囊（Phase 3 设计稿 03 §3.1）
   const screenBar = h('div', { class: 'screen-bar', hidden: true })
   const screenArea = h('section', { class: 'screen-area', 'aria-label': '界面' })
-  const main = h('main', { class: 'main' }, h('div', { class: 'card' }, left, h('section', { class: 'pane-right' }, phase, screenBar, screenArea, slots, dock)))
+  const main = h('main', { class: 'main' }, h('div', { class: 'card', 'data-skin': 'shell.card' }, left, h('section', { class: 'pane-right', 'data-skin': 'shell.pane.right' }, phase, screenBar, screenArea, slots, dock)))
   const surface = h('section', { class: 'playback-stage', hidden: true, 'aria-label': '剧本播放区', 'data-skin': 'playback.stage' })
   // core:story 的容器（播放区即其容器，Q74）：演出与对话框照旧画在播放区里，这个空容器只供界面容器撤换
   const storyArea = h('div', { class: 'story-area', hidden: true })
   surface.append(storyArea)
-  const shell = h('div', { class: 'app-shell' },
+  const shell = h('div', { class: 'app-shell', 'data-skin': 'shell.frame' },
     topbar,
     main, surface,
     footer)
@@ -485,19 +485,21 @@ export function mountShell(host: HTMLElement): Shell {
   function renderLeft() {
     const a = attached
     const units = a?.control.units() ?? []
-    const item = (k: string, v: string, optional = false) => [h('dt', { class: optional ? 'optional' : '' }, k), h('dd', { class: optional ? 'optional' : '' }, v)]
+    const item = (key: string, k: string, v: string, optional = false) => [
+      h('dt', { class: optional ? 'optional' : '', 'data-skin': `shell.meta.label.${key}` }, k),
+      h('dd', { class: optional ? 'optional' : '', 'data-skin': `shell.meta.value.${key}` }, v)]
     replace(meta,
-      ...item('运行环境', a ? TIER_LABEL[a.tier] : '检测中'),
-      ...item('构建渠道', a ? (a.build.channel === 'debug' ? '调试（debug）' : '发布（release）') : '—', true),
-      ...item('构建标识', a?.build.buildId ?? '—', true),
-      ...item('已装载扩展单元', a ? `${units.length} 个` : '—'),
-      ...item('官方签名清单', a ? (expired ? '已过期，沿用本地清单' : '有效') : '—', true),
-      ...item('信任存储', '独立源隔离（外壳不可读写）', true))
+      ...item('tier', '运行环境', a ? TIER_LABEL[a.tier] : '检测中'),
+      ...item('channel', '构建渠道', a ? (a.build.channel === 'debug' ? '调试（debug）' : '发布（release）') : '—', true),
+      ...item('build', '构建标识', a?.build.buildId ?? '—', true),
+      ...item('units', '已装载扩展单元', a ? `${units.length} 个` : '—'),
+      ...item('signing', '官方签名清单', a ? (expired ? '已过期，沿用本地清单' : '有效') : '—', true),
+      ...item('trust', '信任存储', '独立源隔离（外壳不可读写）', true))
     replace(left,
-      h('div', { class: 'brand' },
-        h('div', { class: 'brand-icon', 'aria-hidden': 'true' }, 'A'),
-        h('div', {}, h('div', { class: 'brand-title' }, 'ADV 框架'), h('div', { class: 'brand-sub' }, 'Phase 1 · 剧本与进度'))),
-      h('button', { class: 'capsule meta-toggle', type: 'button', onclick: () => left.classList.toggle('open') },
+      h('div', { class: 'brand', 'data-skin': 'shell.brand' },
+        h('div', { class: 'brand-icon', 'aria-hidden': 'true', 'data-skin': 'shell.brand.icon' }, 'A'),
+        h('div', {}, h('div', { class: 'brand-title', 'data-skin': 'shell.brand.text' }, 'ADV 框架'), h('div', { class: 'brand-sub', 'data-skin': 'shell.brand.sub' }, 'Phase 1 · 剧本与进度'))),
+      h('button', { class: 'capsule meta-toggle', type: 'button', 'data-skin': 'shell.capsule.meta', onclick: () => left.classList.toggle('open') },
         `运行环境：${a ? TIER_LABEL[a.tier] : '检测中'} · 已装载 ${units.length} 项`),
       meta)
   }
@@ -526,10 +528,10 @@ export function mountShell(host: HTMLElement): Shell {
       detail = `${importing} 项进行中`
     } else {
       title = '框架就绪'
-      detail = '选择章节开始播放，或经「离线导入」装载扩展单元。'
+      detail = '可经「离线导入」装载扩展单元。'
     }
     phase.className = `phase ${tone}`
-    replace(phase, h('h1', { class: 'phase-title' }, title), h('p', { class: 'phase-detail' }, detail))
+    replace(phase, h('h1', { class: 'phase-title', 'data-skin': 'shell.phase.title' }, title), h('p', { class: 'phase-detail', 'data-skin': 'shell.phase.detail' }, detail))
   }
 
   function renderSlots() {
@@ -544,7 +546,7 @@ export function mountShell(host: HTMLElement): Shell {
       ...shown.map((s) => renderSlot(s)),
       ...unitSlots.map((s) => renderSlot(s, {
         extra: (slot) => h('button', {
-          class: 'slot-btn', type: 'button',
+          class: 'slot-btn', type: 'button', 'data-skin': 'slots.item.button',
           onclick: () => {
             const id = slot.key.slice('unit-'.length)
             void a!.control.unload(id).then(() => addLog(`已卸载：${id}`))
@@ -552,7 +554,7 @@ export function mountShell(host: HTMLElement): Shell {
         }, '卸载'),
       })),
     ]
-    if (items.length === 0) replace(slots, h('li', { class: 'slots-empty' }, a ? '尚未装载扩展单元。' : '启动中…'))
+    if (items.length === 0) replace(slots, h('li', { class: 'slots-empty', 'data-skin': 'slots.empty' }, a ? '尚未装载扩展单元。' : '启动中…'))
     else replace(slots, ...items)
     renderDock(dock, { slots: [] })
   }
@@ -560,8 +562,8 @@ export function mountShell(host: HTMLElement): Shell {
   function renderFooter() {
     const a = attached
     replace(footer,
-      h('span', {}, '信任存储：独立源隔离 · 安全确认只在独立信任页内完成'),
-      h('span', {}, a ? `构建 ${a.build.channel} · ${a.build.buildId}` : ''))
+      h('span', { 'data-skin': 'shell.footer.text.trust' }, '信任存储：独立源隔离 · 安全确认只在独立信任页内完成'),
+      h('span', { 'data-skin': 'shell.footer.text.build' }, a ? `构建 ${a.build.channel} · ${a.build.buildId}` : ''))
   }
 
   function render() {
@@ -615,6 +617,8 @@ export function mountShell(host: HTMLElement): Shell {
           container: (screen) => (screen === 'core:story' ? storyArea : screenArea),
           mounted(state) {
             playback?.setPlaying(state.name === 'core:story')
+            // 独立设置界面铺满主卡片，外壳常驻区暂时隐去（Phase 3 设计稿修订 06：避免两层侧栏挤压）
+            shell.classList.toggle('screen-settings', state.name === 'core:settings')
             renderScreenBar()
             skins?.place()
           },
