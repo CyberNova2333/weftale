@@ -10,6 +10,8 @@ pub const FILE_COUNT: usize = 100_000;
 pub const PACK_BYTES: u64 = 1024 * 1024 * 1024;
 /// 列举目录形态的包时，目录另行计数，同样到第 100,001 个即停（设计文稿附录 D Q79）。
 pub const DIR_COUNT: usize = 100_000;
+/// 包内路径最多 256 段，避免 OPFS/宿主逐层建目录和递归枚举被深路径拖垮。
+pub const PATH_SEGMENTS: usize = 256;
 /// 目录数超限时 host.packs.files 的报错；前端按这句原样识别为超出预算（与 src/shared/pack-source.ts 的 DIRECTORY_LIMIT_MESSAGE 相同）。
 pub const DIRECTORY_LIMIT: &str = "目录数超出上限（100,000）";
 
@@ -25,6 +27,14 @@ pub fn body_limit(command: &str) -> usize {
     match command {
         "host.module.stage" => MODULE_BODY,
         "host.packs.put" => PUT_BODY,
+        _ => SMALL_BODY,
+    }
+}
+
+/// 原始二进制入口只用于模块暂存；其余路由是 JSON-only，拒绝让它们借用 PUT 的大上限。
+pub fn raw_body_limit(command: &str) -> usize {
+    match command {
+        "host.module.stage" => MODULE_BODY,
         _ => SMALL_BODY,
     }
 }
@@ -51,5 +61,7 @@ mod tests {
         assert!(body_limit("host.packs.put") > (FILE_BYTES as usize) * 4 / 3);
         assert_eq!(body_limit("host.packs.read"), 1024 * 1024);
         assert_eq!(body_limit("host.boot.handshake"), 1024 * 1024);
+        assert_eq!(raw_body_limit("host.module.stage"), MODULE_BODY);
+        assert_eq!(raw_body_limit("host.packs.put"), SMALL_BODY);
     }
 }

@@ -4,6 +4,7 @@
   if (![__SHELL_ORIGIN__, __TRUST_ORIGIN__].includes(location.origin)) return
   const MAX_PENDING = 64
   const pending = new Map()
+  let converting = 0
   let seq = 0
   let connected = false
   const toBase64 = (bytes) => new Promise((resolve, reject) => {
@@ -31,7 +32,16 @@
     }
     const raw = args instanceof ArrayBuffer || ArrayBuffer.isView(args)
     const bytes = raw ? (args instanceof ArrayBuffer ? new Uint8Array(args) : new Uint8Array(args.buffer, args.byteOffset, args.byteLength)) : undefined
-    const body = raw ? await toBase64(bytes) : args ?? {}
+    // FileReader/Base64 转换期间也占用名额；否则大 Blob 可在 pending.size
+    // 未增长前无限并发，绕过请求上限并制造内存峰值。
+    if (pending.size + converting >= MAX_PENDING) throw new Error('宿主请求过多，请稍后再试')
+    if (raw) converting++
+    let body
+    try {
+      body = raw ? await toBase64(bytes) : args ?? {}
+    } finally {
+      if (raw) converting--
+    }
     return new Promise((resolve, reject) => {
       if (pending.size >= MAX_PENDING) return reject(new Error('宿主请求过多，请稍后再试'))
       const id = ++seq

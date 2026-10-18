@@ -1,11 +1,15 @@
 //! 信任存储（设计文稿 §16.10 TS1–TS5、TBD 16 I2）：由 Rust 持有，放在应用本地数据目录，原子写入。
 //! 只有信任页源的路由可读写（见 routes.rs）；内容格式与网页端相同，由信任页里的同一套逻辑处理。
-use crate::HostState;
+use crate::{fsguard, HostState};
 use serde_json::Value;
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::Path;
 use tauri::ipc::InvokeBody;
+
+/// 信任记录由宿主路由返回给信任页；限制持久化文件大小，避免本地可写文件把 JSON
+/// 解析和 IPC 响应变成无界内存分配。
+const MAX_STORE_BYTES: u64 = 8 * 1024 * 1024;
 
 pub fn load(state: &HostState, _body: &InvokeBody) -> Result<Value, String> {
     let Some(file) = &state.trust_file else {
@@ -19,11 +23,24 @@ pub fn load(state: &HostState, _body: &InvokeBody) -> Result<Value, String> {
 }
 
 fn read(file: &Path) -> Result<Value, String> {
-    match fs::read(file) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "信任存储已损坏".to_string()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Value::Null),
-        Err(e) => Err(e.to_string()),
+    match fs::symlink_metadata(file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Value::Null),
+        Err(e) => return Err(e.to_string()),
+        Ok(_) => {}
     }
+    let mut input = fsguard::no_follow(fs::OpenOptions::new().read(true))
+        .open(file)
+        .map_err(|e| e.to_string())?;
+    fsguard::check_regular(&input)?;
+    let mut bytes = Vec::new();
+    std::io::Read::by_ref(&mut input)
+        .take(MAX_STORE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_STORE_BYTES {
+        return Err("信任存储超过大小上限".into());
+    }
+    serde_json::from_slice(&bytes).map_err(|_| "信任存储已损坏".to_string())
 }
 
 fn empty_store() -> Value {
@@ -50,7 +67,6 @@ pub fn save(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     // 临时文件写完并刷盘后再原子替换，失败时保留旧记录。并发写入不得共享临时文件。
-    let tmp = file.with_extension("json.tmp");
     let _write = state
         .trust_write
         .lock()
@@ -74,8 +90,11 @@ pub fn save(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
         return Ok(Value::Bool(false));
     }
     let bytes = serde_json::to_vec(data).map_err(|e| e.to_string())?;
+    // 每次使用随机的独占临时文件；即使应用数据目录中已有恶意链接，也不会被跟随或覆盖。
+    let tmp = file.with_extension(format!("json.tmp.{}", crate::random_token()));
     let result = (|| -> std::io::Result<()> {
-        let mut out = fs::File::create(&tmp)?;
+        let mut out =
+            fsguard::no_follow(fs::OpenOptions::new().write(true).create_new(true)).open(&tmp)?;
         out.write_all(&bytes)?;
         out.sync_all()?;
         drop(out);
@@ -92,6 +111,19 @@ pub fn save(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn oversized_or_linked_store_files_are_refused() {
+        let dir = std::env::temp_dir().join(format!("adv-trust-size-{}", crate::random_token()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("trust-store.json");
+        // 超过 8 MiB 即拒绝，不整个读入
+        fs::write(&file, vec![b' '; MAX_STORE_BYTES as usize + 1]).unwrap();
+        assert_eq!(read(&file).unwrap_err(), "信任存储超过大小上限");
+        fs::write(&file, b"{}").unwrap();
+        assert_eq!(read(&file).unwrap(), json!({}));
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn independent_host_states_cannot_overwrite_the_same_snapshot() {

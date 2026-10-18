@@ -66,7 +66,12 @@ fn form_of(child: &fsguard::Child) -> Option<Form> {
         None
     } else if child.meta.is_dir() {
         Some(Form::Directory)
-    } else if child.meta.is_file() && child.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
+    } else if child.meta.is_file()
+        && child
+            .path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+    {
         Some(Form::Zip)
     } else {
         None
@@ -80,29 +85,61 @@ pub(crate) fn register(state: &HostState, path: PathBuf, form: Form) -> Result<V
     // 不能复用旧句柄，否则返回给前端的新 form 与 by_handle 中的旧 form 不一致，后续所有
     // 形态限定路由都会把这个刚发现的包拒绝掉。形态变化时撤销旧句柄并建立新句柄。
     let handle = match handles.by_path.get(&path).cloned() {
-        Some(h) if handles.by_handle.get(&h).is_some_and(|entry| entry.form == form) => h,
+        Some(h)
+            if handles
+                .by_handle
+                .get(&h)
+                .is_some_and(|entry| entry.form == form) =>
+        {
+            h
+        }
         Some(h) => {
             handles.by_path.remove(&path);
             handles.by_handle.remove(&h);
             let h = crate::random_token();
-            handles.by_handle.insert(h.clone(), PackEntry { path: path.clone(), form });
+            handles.by_handle.insert(
+                h.clone(),
+                PackEntry {
+                    path: path.clone(),
+                    form,
+                },
+            );
             handles.by_path.insert(path.clone(), h.clone());
             h
         }
         None => {
             let h = crate::random_token();
-            handles.by_handle.insert(h.clone(), PackEntry { path: path.clone(), form });
+            handles.by_handle.insert(
+                h.clone(),
+                PackEntry {
+                    path: path.clone(),
+                    form,
+                },
+            );
             handles.by_path.insert(path.clone(), h.clone());
             h
         }
     };
-    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
     Ok(json!({ "handle": handle, "form": form.as_str(), "name": name }))
 }
 
 fn entry(state: &HostState, body: &InvokeBody, form: Form) -> Result<PackEntry, String> {
-    let handle = params(body).get("handle").and_then(Value::as_str).ok_or("缺少包句柄")?;
-    let e = state.pack_handles.lock().unwrap().by_handle.get(handle).cloned().ok_or("包句柄无效")?;
+    let handle = params(body)
+        .get("handle")
+        .and_then(Value::as_str)
+        .ok_or("缺少包句柄")?;
+    let e = state
+        .pack_handles
+        .lock()
+        .unwrap()
+        .by_handle
+        .get(handle)
+        .cloned()
+        .ok_or("包句柄无效")?;
     if e.form != form {
         return Err("包句柄的形态不符".into());
     }
@@ -110,7 +147,11 @@ fn entry(state: &HostState, body: &InvokeBody, form: Form) -> Result<PackEntry, 
 }
 
 fn modified_ms(meta: &fs::Metadata) -> Option<u64> {
-    meta.modified().ok()?.duration_since(UNIX_EPOCH).ok().map(|d| d.as_millis() as u64)
+    meta.modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_millis() as u64)
 }
 
 /// 来源信息取自已核对的句柄。
@@ -127,10 +168,16 @@ fn source_info(file: &fs::File, meta: &fs::Metadata, owners: &mut Owners) -> Val
 
 /// host.packs.list：扫描应用数据目录下的 packs/（子目录 = 目录形态，*.zip = ZIP 形态）。
 pub fn list(state: &HostState, _body: &InvokeBody) -> Result<Value, String> {
-    let Some(dir) = &state.packs_dir else { return Ok(json!([])) };
+    let Some(dir) = &state.packs_dir else {
+        return Ok(json!([]));
+    };
     // 目录尚未建立即没有包
     if let Err(error) = fs::symlink_metadata(dir) {
-        return if error.kind() == std::io::ErrorKind::NotFound { Ok(json!([])) } else { Err(error.to_string()) };
+        return if error.kind() == std::io::ErrorKind::NotFound {
+            Ok(json!([]))
+        } else {
+            Err(error.to_string())
+        };
     }
     // 根目录先打开（不跟随链接）并取真实路径；Windows 上持有期间它不能被改名。每一项再按句柄核对
     // 真实路径正是「根/名称」，不能把应用数据目录外的内容当作包来扫描（P1-04）
@@ -139,7 +186,9 @@ pub fn list(state: &HostState, _body: &InvokeBody) -> Result<Value, String> {
     let mut out = Vec::new();
     for item in fs::read_dir(&root).map_err(|error| error.to_string())? {
         let item = item.map_err(|error| error.to_string())?;
-        let Some(child) = fsguard::open_child(&root, &item.file_name())? else { continue };
+        let Some(child) = fsguard::open_child(&root, &item.file_name())? else {
+            continue;
+        };
         if let Some(form) = form_of(&child) {
             out.push(register(state, child.path, form)?);
         }
@@ -159,12 +208,20 @@ pub fn pick(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
         Some("zip") => Form::Zip,
         _ => return Err("form 只能是 directory 或 zip".into()),
     };
-    let Some(picker) = state.picker.get() else { return Err("本平台不支持原生文件选择".into()) };
-    let Some(path) = picker(form) else { return Ok(Value::Null) };
+    let Some(picker) = state.picker.get() else {
+        return Err("本平台不支持原生文件选择".into());
+    };
+    let Some(path) = picker(form) else {
+        return Ok(Value::Null);
+    };
     // 所选对象本身按句柄核对（不跟随链接），登记核对后的真实路径
-    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else { return Err("所选对象与要求的形态不符".into()) };
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err("所选对象与要求的形态不符".into());
+    };
     let parent = fs::canonicalize(parent).map_err(|error| error.to_string())?;
-    let Some(child) = fsguard::open_child(&parent, name)? else { return Err("所选对象已不存在".into()) };
+    let Some(child) = fsguard::open_child(&parent, name)? else {
+        return Err("所选对象已不存在".into());
+    };
     if form_of(&child) != Some(form) {
         return Err("所选对象与要求的形态不符".into());
     }
@@ -179,29 +236,37 @@ pub fn files(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
 
 /// 逐层列出包内文件（显式栈，不递归）。每一级目录先打开并核对真实路径（包根即登记时的真实路径，
 /// 被换成链接或移走即按变化处理），每一项再按句柄核对后取元数据（P1-04）。
-/// 文件数超出 TBD 15 上限、列出的总字节超过 1 GiB 即停：多列出的那一个足以让前端按预算拒绝，不必把超大目录走完
-/// （P2-08、Q79）；目录另行计数，超出即以 [`limits::DIRECTORY_LIMIT`] 报错，前端按原样识别为超出预算（Q79）。
+/// 文件数超出 TBD 15 上限即停：多列出的那一个足以让前端按预算拒绝，不必把超大目录走完（P2-08、Q77）；
+/// 目录另行计数，超出即以 [`limits::DIRECTORY_LIMIT`] 报错，前端按原样识别为超出预算（Q79）。
+/// 不按字节截止，大小照实列出（Q80）：同一路由也服务翻译输入目录，其总量按作业输入预算判定（至多 8 GiB）；
+/// 单元包由前端按 TBD 15 拒绝，超过 256 MiB 的单个文件到 host.packs.read 时才拒绝。
 fn walk(root: &Path) -> Result<Vec<Value>, String> {
-    walk_within(root, Limits { files: limits::FILE_COUNT, dirs: limits::DIR_COUNT, bytes: limits::PACK_BYTES })
+    walk_within(
+        root,
+        Limits {
+            files: limits::FILE_COUNT,
+            dirs: limits::DIR_COUNT,
+        },
+    )
 }
 
 struct Limits {
     files: usize,
     dirs: usize,
-    bytes: u64,
 }
 
 fn walk_within(root: &Path, limit: Limits) -> Result<Vec<Value>, String> {
     let mut owners = Owners::default();
     let mut out = Vec::new();
-    let mut total = 0u64;
     let mut seen_dirs = 0usize;
     let mut dirs = vec![root.to_path_buf()];
     while let Some(dir) = dirs.pop() {
         let held = fsguard::open_dir_exact(&dir).map_err(|_| fsguard::CHANGED.to_string())?;
         for item in fs::read_dir(&dir).map_err(|e| e.to_string())? {
             let item = item.map_err(|e| e.to_string())?;
-            let Some(child) = fsguard::open_child(&dir, &item.file_name())? else { continue };
+            let Some(child) = fsguard::open_child(&dir, &item.file_name())? else {
+                continue;
+            };
             if fsguard::is_link(&child.meta) {
                 return Err(format!("包内不得含符号链接：{}", child.path.display()));
             }
@@ -213,14 +278,17 @@ fn walk_within(root: &Path, limit: Limits) -> Result<Vec<Value>, String> {
                 dirs.push(child.path);
             } else if child.meta.is_file() {
                 let rel = child.path.strip_prefix(root).map_err(|e| e.to_string())?;
-                let rel = rel.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect::<Vec<_>>().join("/");
+                let rel = rel
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().to_string())
+                    .collect::<Vec<_>>()
+                    .join("/");
                 let size = child.meta.len();
                 let mut v = source_info(&child.file, &child.meta, &mut owners);
                 v["path"] = json!(rel);
                 v["size"] = json!(size);
                 out.push(v);
-                total = total.saturating_add(size);
-                if out.len() > limit.files || total > limit.bytes {
+                if out.len() > limit.files {
                     return Ok(out);
                 }
             }
@@ -236,7 +304,11 @@ fn walk_within(root: &Path, limit: Limits) -> Result<Vec<Value>, String> {
 /// 包内相对路径只做形状检查；是否真在包内由打开后的句柄核对。
 fn check_relative(rel: &str) -> Result<&Path, String> {
     let p = Path::new(rel);
-    if rel.is_empty() || rel.contains('\\') || p.components().any(|c| !matches!(c, Component::Normal(_))) {
+    if rel.is_empty()
+        || rel.contains('\\')
+        || p.components().count() > limits::PATH_SEGMENTS
+        || p.components().any(|c| !matches!(c, Component::Normal(_)))
+    {
         return Err("包内路径不合法".into());
     }
     Ok(p)
@@ -247,14 +319,19 @@ fn check_relative(rel: &str) -> Result<&Path, String> {
 pub fn read(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     use std::io::Read;
     let e = entry(state, body, Form::Directory)?;
-    let rel = params(body).get("path").and_then(Value::as_str).ok_or("缺少 path")?;
+    let rel = params(body)
+        .get("path")
+        .and_then(Value::as_str)
+        .ok_or("缺少 path")?;
     let file = fsguard::open_file_within(&e.path, &e.path.join(check_relative(rel)?))?;
     let size = file.metadata().map_err(|e| e.to_string())?.len();
     if size > limits::FILE_BYTES {
         return Err("单个文件超出上限".into());
     }
     let mut bytes = Vec::with_capacity(size as usize);
-    file.take(limits::FILE_BYTES + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    file.take(limits::FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
     if bytes.len() as u64 > limits::FILE_BYTES {
         return Err("单个文件超出上限".into());
     }
@@ -276,8 +353,14 @@ pub fn range(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     use std::io::{Read, Seek, SeekFrom};
     let e = entry(state, body, Form::Zip)?;
     let p = params(body);
-    let offset = p.get("offset").and_then(Value::as_u64).ok_or("缺少 offset")?;
-    let length = p.get("length").and_then(Value::as_u64).ok_or("缺少 length")?;
+    let offset = p
+        .get("offset")
+        .and_then(Value::as_u64)
+        .ok_or("缺少 offset")?;
+    let length = p
+        .get("length")
+        .and_then(Value::as_u64)
+        .ok_or("缺少 length")?;
     if length > MAX_RANGE {
         return Err("单次读取过长".into());
     }
@@ -297,11 +380,21 @@ fn base64(bytes: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for c in bytes.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        let n = (c[0] as u32) << 16
+            | (*c.get(1).unwrap_or(&0) as u32) << 8
+            | *c.get(2).unwrap_or(&0) as u32;
         out.push(T[(n >> 18) as usize & 63] as char);
         out.push(T[(n >> 12) as usize & 63] as char);
-        out.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if c.len() > 2 {
+            T[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }
@@ -339,33 +432,65 @@ mod tests {
         let d = temp();
         let s = state_with(&d);
         let listed = list(&s, &InvokeBody::Json(Value::Null)).unwrap();
-        let names: Vec<_> = listed.as_array().unwrap().iter().map(|v| v["name"].as_str().unwrap().to_string()).collect();
+        let names: Vec<_> = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["name"].as_str().unwrap().to_string())
+            .collect();
         assert_eq!(names, ["b.zip", "demo"]);
         let dir_handle = listed[1]["handle"].as_str().unwrap().to_string();
         let zip_handle = listed[0]["handle"].as_str().unwrap().to_string();
         // 同一路径复用句柄
-        assert_eq!(list(&s, &InvokeBody::Json(Value::Null)).unwrap()[1]["handle"], json!(dir_handle));
+        assert_eq!(
+            list(&s, &InvokeBody::Json(Value::Null)).unwrap()[1]["handle"],
+            json!(dir_handle)
+        );
 
         let listed_files = files(&s, &InvokeBody::Json(json!({ "handle": dir_handle }))).unwrap();
-        let mut paths: Vec<_> = listed_files.as_array().unwrap().iter().map(|v| v["path"].as_str().unwrap().to_string()).collect();
+        let mut paths: Vec<_> = listed_files
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["path"].as_str().unwrap().to_string())
+            .collect();
         paths.sort();
         assert_eq!(paths, ["code/index.js", "pack.json"]);
         assert!(listed_files[0]["modifiedAt"].is_u64());
         assert!(listed_files[0]["owner"]["id"].is_string());
 
         let body = |p: &str| InvokeBody::Json(json!({ "handle": dir_handle, "path": p }));
-        assert_eq!(read(&s, &body("code/index.js")).unwrap(), json!(base64(b"export{}")));
-        for bad in ["../x", "/etc/passwd", "code\\index.js", "./pack.json", "", "code/../pack.json"] {
+        assert_eq!(
+            read(&s, &body("code/index.js")).unwrap(),
+            json!(base64(b"export{}"))
+        );
+        for bad in [
+            "../x",
+            "/etc/passwd",
+            "code\\index.js",
+            "./pack.json",
+            "",
+            "code/../pack.json",
+        ] {
             assert!(read(&s, &body(bad)).is_err(), "{bad}");
         }
         // 句柄形态不符、伪造句柄
-        assert!(read(&s, &InvokeBody::Json(json!({ "handle": zip_handle, "path": "pack.json" }))).is_err());
+        assert!(read(
+            &s,
+            &InvokeBody::Json(json!({ "handle": zip_handle, "path": "pack.json" }))
+        )
+        .is_err());
         assert!(files(&s, &InvokeBody::Json(json!({ "handle": "nope" }))).is_err());
 
         let info = archive(&s, &InvokeBody::Json(json!({ "handle": zip_handle }))).unwrap();
         assert_eq!(info["size"], json!(13));
         assert!(info["archive"]["modifiedAt"].is_u64());
-        let r = |o: u64, l: u64| range(&s, &InvokeBody::Json(json!({ "handle": zip_handle, "offset": o, "length": l })));
+        let r = |o: u64, l: u64| {
+            range(
+                &s,
+                &InvokeBody::Json(json!({ "handle": zip_handle, "offset": o, "length": l })),
+            )
+        };
         assert_eq!(r(0, 2).unwrap(), json!(base64(b"PK")));
         assert!(r(10, 5).is_err());
         assert!(r(0, MAX_RANGE + 1).is_err());
@@ -399,9 +524,15 @@ mod tests {
         // 包内某一级换成指向包外的 junction：真实路径在包根外，拒绝
         junction(&d.join("packs/demo/up"), &d.join("outside"));
         assert!(read(&s, &body("up/secret.txt")).is_err());
-        assert!(files(&s, &InvokeBody::Json(json!({ "handle": handle }))).is_err(), "列举遇到链接即拒");
+        assert!(
+            files(&s, &InvokeBody::Json(json!({ "handle": handle }))).is_err(),
+            "列举遇到链接即拒"
+        );
         fs::remove_dir(d.join("packs/demo/up")).unwrap();
-        assert_eq!(read(&s, &body("code/index.js")).unwrap(), json!(base64(b"export{}")));
+        assert_eq!(
+            read(&s, &body("code/index.js")).unwrap(),
+            json!(base64(b"export{}"))
+        );
         // 包根本身换成 junction：读取与列举都拒绝，不跟着走
         fs::rename(d.join("packs/demo"), d.join("packs/demo-moved")).unwrap();
         fs::create_dir_all(d.join("outside/code")).unwrap();
@@ -419,11 +550,18 @@ mod tests {
         let mut s = s;
         let d = std::env::temp_dir().join(format!("adv-packs-{}", crate::random_token()));
         s.packs_dir = Some(d.join("missing"));
-        assert_eq!(list(&s, &InvokeBody::Json(Value::Null)).unwrap(), json!([]), "目录尚未建立即没有包");
+        assert_eq!(
+            list(&s, &InvokeBody::Json(Value::Null)).unwrap(),
+            json!([]),
+            "目录尚未建立即没有包"
+        );
         fs::create_dir_all(&d).unwrap();
         fs::write(d.join("not-a-dir"), b"x").unwrap();
         s.packs_dir = Some(d.join("not-a-dir"));
-        assert!(list(&s, &InvokeBody::Json(Value::Null)).is_err(), "其他错误如实报出");
+        assert!(
+            list(&s, &InvokeBody::Json(Value::Null)).is_err(),
+            "其他错误如实报出"
+        );
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -433,22 +571,32 @@ mod tests {
         let root = fs::canonicalize(d.join("packs/demo")).unwrap();
         fs::create_dir_all(root.join("a/b")).unwrap();
         fs::write(root.join("a/b/x.bin"), [0u8; 10]).unwrap();
-        let limit = |files, dirs, bytes| Limits { files, dirs, bytes };
+        let limit = |files, dirs| Limits { files, dirs };
         // code/、a/、a/b/ 三个目录：上限 2 即报目录数超限，说法与前端识别的一致
-        assert_eq!(walk_within(&root, limit(100, 2, 1 << 30)).unwrap_err(), limits::DIRECTORY_LIMIT);
-        assert_eq!(walk_within(&root, limit(100, 3, 1 << 30)).unwrap().len(), 3);
-        // 文件数、总字节超出即停，多列出的那一项让前端按预算拒绝
-        assert_eq!(walk_within(&root, limit(1, 3, 1 << 30)).unwrap().len(), 2);
-        let listed = walk_within(&root, limit(100, 3, 5)).unwrap();
-        assert!(listed.iter().map(|v| v["size"].as_u64().unwrap()).sum::<u64>() > 5);
+        assert_eq!(walk_within(&root, limit(100, 2)).unwrap_err(), limits::DIRECTORY_LIMIT);
+        let listed = walk_within(&root, limit(100, 3)).unwrap();
+        // 不按字节截止：大小照实列出（Q80）
+        assert_eq!(listed.len(), 3);
+        assert_eq!(listed.iter().map(|v| v["size"].as_u64().unwrap()).sum::<u64>(), 2 + 8 + 10);
+        // 文件数超出即停，多列出的那一项让前端按预算拒绝
+        assert_eq!(walk_within(&root, limit(1, 3)).unwrap().len(), 2);
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn read_paths_have_at_most_256_segments() {
+        let deep = |n: usize| (0..n).map(|i| format!("d{i}")).collect::<Vec<_>>().join("/");
+        assert!(check_relative(&deep(limits::PATH_SEGMENTS)).is_ok());
+        assert!(check_relative(&deep(limits::PATH_SEGMENTS + 1)).is_err());
     }
 
     #[test]
     fn replacing_a_pack_with_another_form_gets_a_new_handle() {
         let d = temp();
         let s = state_with(&d);
-        let path = fs::canonicalize(d.join("packs")).unwrap().join("switch.zip");
+        let path = fs::canonicalize(d.join("packs"))
+            .unwrap()
+            .join("switch.zip");
         fs::create_dir(&path).unwrap();
         let directory = register(&s, path.clone(), Form::Directory).unwrap();
         let old = directory["handle"].as_str().unwrap().to_owned();

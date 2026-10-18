@@ -52,9 +52,19 @@ fn dispatch(source: &str, message: &str) -> Value {
     let Ok(request) = serde_json::from_str::<Request>(message) else {
         return fail("宿主请求格式不合格");
     };
-    let limit = limits::body_limit(&request.command);
+    let limit = if request.raw {
+        limits::raw_body_limit(&request.command)
+    } else {
+        limits::body_limit(&request.command)
+    };
     let body = if request.raw {
-        match request.args.as_str().map(pack_writer::decode) {
+        let encoded_limit = limit.div_ceil(3).saturating_mul(4);
+        let encoded = match request.args.as_str() {
+            Some(encoded) if encoded.len() <= encoded_limit => encoded,
+            Some(_) => return fail(limits::BODY_TOO_LARGE),
+            None => return fail("宿主请求格式不合格"),
+        };
+        match Some(encoded).map(pack_writer::decode) {
             Some(Ok(bytes)) if bytes.len() <= limit => Some(InvokeBody::Raw(bytes)),
             Some(Ok(_)) => return fail(limits::BODY_TOO_LARGE),
             _ => None,

@@ -25,28 +25,42 @@ pub fn handle<R: Runtime>(
     table: &[routes::Route],
     request: http::Request<Vec<u8>>,
 ) -> http::Response<Cow<'static, [u8]>> {
-    let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let header = |name: &str| {
+        request
+            .headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned)
+    };
     // Origin 由 WebView 的 fetch 栈生成；这里没有可自填 Origin 的 Tauri postMessage 入口。
     let source = header("origin").unwrap_or_default();
     let command = header("mr-command").unwrap_or_default();
     let token = header(TOKEN_HEADER);
     let content_type = header("content-type");
+    let media_type = content_type.as_deref().and_then(|value| value.split(';').next()).map(str::trim);
+    let request_limit = match media_type {
+        Some("application/octet-stream") => limits::raw_body_limit(&command),
+        Some("application/json") => limits::body_limit(&command),
+        _ => limits::SMALL_BODY,
+    };
     let result = if request.method() == http::Method::OPTIONS {
         Value::Null
     } else if request.method() != http::Method::POST {
         envelope(Err(routes::unknown(&command)))
-    } else if request.body().len() > limits::body_limit(&command) {
+    } else if request.body().len() > request_limit {
         envelope(Err(limits::BODY_TOO_LARGE.into()))
     } else {
         let body = request.into_body();
-        let body = match content_type.as_deref() {
+        let body = match media_type {
             Some("application/octet-stream") => Some(InvokeBody::Raw(body)),
             Some("application/json") => serde_json::from_slice(&body).map(InvokeBody::Json).ok(),
             _ => None,
         };
         let state = app.state::<HostState>();
         envelope(match body {
-            Some(body) => routes::dispatch(&state, table, &command, &source, token.as_deref(), &body),
+            Some(body) => {
+                routes::dispatch(&state, table, &command, &source, token.as_deref(), &body)
+            }
             None => Err(routes::unknown(&command)),
         })
     };
@@ -97,19 +111,36 @@ impl<R: Runtime> Pool<R> {
                 // 只在取下一件时持锁；处理过程中不持锁
                 let job = jobs.lock().unwrap().recv();
                 let Ok(job) = job else { break };
-                let Job { app, request, responder } = job;
+                let Job {
+                    app,
+                    request,
+                    responder,
+                } = job;
                 responder.respond(handle(&app, &table, request));
             });
         }
         Self { queue }
     }
 
-    pub fn submit(&self, app: tauri::AppHandle<R>, request: http::Request<Vec<u8>>, responder: UriSchemeResponder) {
-        match self.queue.try_send(Job { app, request, responder }) {
+    pub fn submit(
+        &self,
+        app: tauri::AppHandle<R>,
+        request: http::Request<Vec<u8>>,
+        responder: UriSchemeResponder,
+    ) {
+        match self.queue.try_send(Job {
+            app,
+            request,
+            responder,
+        }) {
             Ok(()) => {}
             Err(mpsc::TrySendError::Full(job)) | Err(mpsc::TrySendError::Disconnected(job)) => {
                 let preflight = job.request.method() == http::Method::OPTIONS;
-                job.responder.respond(reply(&if preflight { Value::Null } else { envelope(Err(limits::BUSY.into())) }));
+                job.responder.respond(reply(&if preflight {
+                    Value::Null
+                } else {
+                    envelope(Err(limits::BUSY.into()))
+                }));
             }
         }
     }

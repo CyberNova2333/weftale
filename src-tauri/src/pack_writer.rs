@@ -58,7 +58,8 @@ const PENDING_CHANGED: &str = "产物暂存目录发生变化，拒绝操作";
 
 /// 暂存根与本次暂存目录先打开并按句柄核对，返回两者的句柄：Windows 上持有期间它们都不能被改名。
 fn check_pending(pending: &PendingPack) -> Result<(File, File), String> {
-    let staging = fsguard::open_dir_exact(&pending.staging_root).map_err(|_| PENDING_CHANGED.to_string())?;
+    let staging =
+        fsguard::open_dir_exact(&pending.staging_root).map_err(|_| PENDING_CHANGED.to_string())?;
     let dir = fsguard::open_dir_exact(&pending.path).map_err(|_| PENDING_CHANGED.to_string())?;
     Ok((staging, dir))
 }
@@ -68,7 +69,8 @@ fn cleanup(pending: &PendingPack) -> Result<(), String> {
     let (staging, dir) = check_pending(pending)?;
     // 删除需要本目录不被自己的句柄挡着
     drop(dir);
-    fsguard::remove_child(&staging, &pending.staging_root, OsStr::new(&pending.name)).map_err(|error| error.to_string())
+    fsguard::remove_child(&staging, &pending.staging_root, OsStr::new(&pending.name))
+        .map_err(|error| error.to_string())
 }
 
 pub fn create(state: &HostState, _body: &InvokeBody) -> Result<Value, String> {
@@ -115,15 +117,22 @@ fn handle(body: &InvokeBody) -> Result<&str, String> {
 
 /// 失败即撤销本次产物：表项一律移除；暂存目录清不掉的，留给下次启动时的残留清理。
 fn fail(writes: &mut HashMap<String, PendingPack>, handle: &str, error: String) -> String {
-    let Some(pending) = writes.remove(handle) else { return error };
+    let Some(pending) = writes.remove(handle) else {
+        return error;
+    };
     match cleanup(&pending) {
         Ok(()) => error,
-        Err(cleanup_error) => format!("{error}；产物暂存清理未成功，将在下次启动时清除：{cleanup_error}"),
+        Err(cleanup_error) => {
+            format!("{error}；产物暂存清理未成功，将在下次启动时清除：{cleanup_error}")
+        }
     }
 }
 
 /// 取出一个可操作的暂存产物：写入进行中即拒绝。
-fn idle<'a>(writes: &'a mut HashMap<String, PendingPack>, handle: &str) -> Result<&'a mut PendingPack, String> {
+fn idle<'a>(
+    writes: &'a mut HashMap<String, PendingPack>,
+    handle: &str,
+) -> Result<&'a mut PendingPack, String> {
     let pending = writes.get_mut(handle).ok_or("产物写出句柄无效")?;
     if pending.busy {
         return Err("该产物正在写入，须等上一次写入完成".into());
@@ -132,11 +141,15 @@ fn idle<'a>(writes: &'a mut HashMap<String, PendingPack>, handle: &str) -> Resul
 }
 
 fn relative_parts(path: &str) -> Result<Vec<&str>, String> {
-    let parts: Vec<_> = path.split('/').collect();
     if path.contains(['\\', '\0', ':'])
-        || parts
-            .iter()
-            .any(|part| part.is_empty() || *part == "." || *part == "..")
+        || path.split('/').take(limits::PATH_SEGMENTS + 1).count() > limits::PATH_SEGMENTS
+    {
+        return Err("产物路径必须是包内相对路径".into());
+    }
+    let parts: Vec<_> = path.split('/').collect();
+    if parts
+        .iter()
+        .any(|part| part.is_empty() || *part == "." || *part == "..")
     {
         return Err("产物路径必须是包内相对路径".into());
     }
@@ -265,7 +278,10 @@ fn write_one(pending: &PendingPack, body: &InvokeBody) -> Result<u64, String> {
     let real = fsguard::real_path(&file)?;
     if !real.starts_with(&pending.path) {
         drop(file);
-        let _ = fs::remove_file(&real);
+        // `real` is deliberately not removed by path here: after the handle
+        // check, another local process could replace that path and turn cleanup
+        // into an arbitrary-file deletion. The attacker-controlled outside file
+        // is rejected and left to its owner; the pending pack is failed below.
         return Err("产物路径越出暂存目录".into());
     }
     file.write_all(&bytes).map_err(|error| error.to_string())?;
@@ -281,11 +297,20 @@ pub fn commit(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
         let (staging, dir) = check_pending(pending)?;
         // 改名需要删除权限，本目录不能被自己的句柄挡着；暂存根与目标目录继续持有
         drop(dir);
-        let destination = fsguard::open_dir_exact(&pending.destination_root).map_err(|_| "产物目标目录发生变化".to_string())?;
+        let destination = fsguard::open_dir_exact(&pending.destination_root)
+            .map_err(|_| "产物目标目录发生变化".to_string())?;
         let name = OsStr::new(&pending.name);
-        fsguard::rename_child_new(&staging, &pending.staging_root, name, &destination, &pending.destination_root, name)?;
+        fsguard::rename_child_new(
+            &staging,
+            &pending.staging_root,
+            name,
+            &destination,
+            &pending.destination_root,
+            name,
+        )?;
         // 发布后再按句柄核对：核对与改名之间暂存目录若被换成链接，挪进来的只是链接本身——删掉它，不登记
-        let published = fsguard::open_child(&pending.destination_root, name)?.ok_or(PENDING_CHANGED)?;
+        let published =
+            fsguard::open_child(&pending.destination_root, name)?.ok_or(PENDING_CHANGED)?;
         if fsguard::is_link(&published.meta) || !published.meta.is_dir() {
             drop(published);
             let _ = fsguard::remove_child(&destination, &pending.destination_root, name);
@@ -329,9 +354,16 @@ impl Orphans {
 /// 崩溃留下的暂存目录（Q48 修订、Q76）：宿主启动时暂存表必然为空，`packs-staging/` 下的一切都是上次未提交的残留。
 /// 启动时同步列出，之后另起线程删除；之后新建的暂存目录不在这份名单里。链接只删链接本身，不跟随。
 pub fn orphans(packs_dir: &Path) -> Orphans {
-    let none = Orphans { root: None, names: Vec::new() };
-    let Some(parent) = packs_dir.parent() else { return none };
-    let Ok(parent) = fs::canonicalize(parent) else { return none };
+    let none = Orphans {
+        root: None,
+        names: Vec::new(),
+    };
+    let Some(parent) = packs_dir.parent() else {
+        return none;
+    };
+    let Ok(parent) = fs::canonicalize(parent) else {
+        return none;
+    };
     let staging = parent.join("packs-staging");
     if fs::symlink_metadata(&staging).is_err() {
         return none;
@@ -341,17 +373,27 @@ pub fn orphans(packs_dir: &Path) -> Orphans {
     let held = match fsguard::open_dir_exact(&staging) {
         Ok(held) => held,
         Err(_) => {
-            eprintln!("[宿主] 暂存根目录不是普通目录，跳过残留清理：{}", staging.display());
+            eprintln!(
+                "[宿主] 暂存根目录不是普通目录，跳过残留清理：{}",
+                staging.display()
+            );
             return none;
         }
     };
-    let Ok(read) = fs::read_dir(&staging) else { return none };
+    let Ok(read) = fs::read_dir(&staging) else {
+        return none;
+    };
     let names = read.flatten().map(|item| item.file_name()).collect();
-    Orphans { root: Some((held, staging)), names }
+    Orphans {
+        root: Some((held, staging)),
+        names,
+    }
 }
 
 pub fn remove_orphans(list: Orphans) {
-    let Some((held, staging)) = list.root else { return };
+    let Some((held, staging)) = list.root else {
+        return;
+    };
     for name in list.names {
         // 逐项按句柄核对（对不上即跳过），再相对暂存根删除
         match fsguard::open_child(&staging, &name) {
@@ -363,7 +405,10 @@ pub fn remove_orphans(list: Orphans) {
             }
         }
         if let Err(error) = fsguard::remove_child(&held, &staging, &name) {
-            eprintln!("[宿主] 暂存残留清理未成功：{}：{error}", staging.join(&name).display());
+            eprintln!(
+                "[宿主] 暂存残留清理未成功：{}：{error}",
+                staging.join(&name).display()
+            );
         }
     }
 }
@@ -514,11 +559,38 @@ mod tests {
 
     /// 与前端 isPortablePath 同一规则，各平台都查（P3-06）。
     #[test]
+    fn output_paths_have_at_most_256_segments() {
+        let deep = |n: usize| (0..n).map(|i| format!("d{i}")).collect::<Vec<_>>().join("/");
+        assert!(relative_parts(&deep(limits::PATH_SEGMENTS)).is_ok());
+        assert!(relative_parts(&deep(limits::PATH_SEGMENTS + 1)).is_err());
+    }
+
+    #[test]
     fn output_names_follow_the_portable_rule_on_every_platform() {
-        for path in ["pack.json", "assets/demo/bg-01.png", "a/b.c.d", "console/x.txt", "COM0.txt"] {
+        for path in [
+            "pack.json",
+            "assets/demo/bg-01.png",
+            "a/b.c.d",
+            "console/x.txt",
+            "COM0.txt",
+        ] {
             assert!(relative_parts(path).is_ok(), "{path}");
         }
-        for path in ["a:b", "a/b?", "a/<b>", "a/b|c", "a/b*", "a/tab	name", "dir./x", "x ", "CON", "con.txt", "a/NUL.json", "COM1", "lpt9.bin"] {
+        for path in [
+            "a:b",
+            "a/b?",
+            "a/<b>",
+            "a/b|c",
+            "a/b*",
+            "a/tab	name",
+            "dir./x",
+            "x ",
+            "CON",
+            "con.txt",
+            "a/NUL.json",
+            "COM1",
+            "lpt9.bin",
+        ] {
             assert!(relative_parts(path).is_err(), "{path}");
         }
     }
@@ -545,16 +617,37 @@ mod tests {
         let fixture = Fixture::new();
         let handle = fixture.start();
         let other = fixture.start();
-        fixture.state.pack_writes.lock().unwrap().get_mut(&handle).unwrap().busy = true;
+        fixture
+            .state
+            .pack_writes
+            .lock()
+            .unwrap()
+            .get_mut(&handle)
+            .unwrap()
+            .busy = true;
         assert!(write(&fixture.state, &handle, "pack.json", "e30=").is_err());
         assert!(commit(&fixture.state, &body(&handle)).is_err());
         assert!(abort(&fixture.state, &body(&handle)).is_err());
         // 别的产物不受影响；写入中被拒的那次不清理暂存
         write(&fixture.state, &other, "pack.json", "e30=").unwrap();
         assert!(fixture.root.join("packs-staging").join(&handle).exists());
-        fixture.state.pack_writes.lock().unwrap().get_mut(&handle).unwrap().busy = false;
+        fixture
+            .state
+            .pack_writes
+            .lock()
+            .unwrap()
+            .get_mut(&handle)
+            .unwrap()
+            .busy = false;
         write(&fixture.state, &handle, "pack.json", "e30=").unwrap();
-        let pending = fixture.state.pack_writes.lock().unwrap().get(&handle).cloned().unwrap();
+        let pending = fixture
+            .state
+            .pack_writes
+            .lock()
+            .unwrap()
+            .get(&handle)
+            .cloned()
+            .unwrap();
         assert_eq!((pending.files, pending.bytes, pending.busy), (1, 2, false));
     }
 
@@ -589,8 +682,17 @@ mod tests {
         assert_eq!(list.names.len(), 3);
         remove_orphans(list);
         assert_eq!(fs::read_dir(&staging).unwrap().count(), 0);
-        assert_eq!(fs::read(outside.join("keep")).unwrap(), b"keep", "链接只删链接本身");
-        assert!(fixture.root.join("packs").join(&published).join("pack.json").exists());
+        assert_eq!(
+            fs::read(outside.join("keep")).unwrap(),
+            b"keep",
+            "链接只删链接本身"
+        );
+        assert!(fixture
+            .root
+            .join("packs")
+            .join(&published)
+            .join("pack.json")
+            .exists());
     }
 
     #[cfg(unix)]
@@ -660,7 +762,11 @@ mod tests {
         link_dir(&pending, &outside);
         assert!(commit(&fixture.state, &body(&handle)).is_err());
         assert_eq!(fixture.listing(), json!([]), "链接没有被发布");
-        assert_eq!(fs::read(outside.join("keep")).unwrap(), b"keep", "清理不跟随链接");
+        assert_eq!(
+            fs::read(outside.join("keep")).unwrap(),
+            b"keep",
+            "清理不跟随链接"
+        );
         // 失败的产物不再接受操作；留下的链接由下次启动的残留清理删掉（只删链接本身）
         assert!(commit(&fixture.state, &body(&handle)).is_err());
         let list = orphans(fixture.state.packs_dir.as_ref().unwrap());
