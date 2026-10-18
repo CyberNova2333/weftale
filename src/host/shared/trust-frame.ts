@@ -88,10 +88,23 @@ export async function connectTrustFrame(trustPageUrl: string, trustOrigin: strin
     clearTimeout(deadline)
   }
 
-  const call = <T>(method: string, params: unknown): Promise<T> => new Promise<T>((resolve, reject) => {
+  /**
+   * 调用信任页。timeoutMs 给出时到期即拒绝这一次调用、丢弃迟到的应答：非交互调用每次 readyMs（10 秒，
+   * 与就绪期限相同）；等用户点选的 decide／manage 不设期限（设计文稿附录 D Q81）。
+   */
+  const call = <T>(method: string, params: unknown, timeoutMs?: number): Promise<T> => new Promise<T>((resolve, reject) => {
     if (closed) return reject(closed)
     const id = ++seq
-    waiting.set(id, { resolve: resolve as (v: unknown) => void, reject })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    waiting.set(id, {
+      resolve: (value: unknown) => { clearTimeout(timer); resolve(value as T) },
+      reject: (error: unknown) => { clearTimeout(timer); reject(error) },
+    })
+    if (timeoutMs !== undefined) {
+      timer = setTimeout(() => {
+        if (waiting.delete(id)) reject(new Error(`信任页调用超时：${method}`))
+      }, timeoutMs)
+    }
     port.postMessage({ id, method, params })
   })
 
@@ -112,14 +125,14 @@ export async function connectTrustFrame(trustPageUrl: string, trustOrigin: strin
     }
   }
   const binding: TrustBinding = {
-    signingList: () => call<SigningListView>('signingList', undefined),
-    updateSigningList: (input: unknown) => call<boolean>('updateSigningList', input),
-    snapshot: (query: TrustQuery) => call<TrustSnapshot>('snapshot', query),
+    signingList: () => call<SigningListView>('signingList', undefined, readyMs),
+    updateSigningList: (input: unknown) => call<boolean>('updateSigningList', input, readyMs),
+    snapshot: (query: TrustQuery) => call<TrustSnapshot>('snapshot', query, readyMs),
     decide: (request: DecisionRequest) => whileActive(() => call<'approved' | 'declined'>('decide', request)),
   }
   const ui: TrustFrameUi = {
     setTheme: async (theme) => {
-      await call<boolean>('theme', theme)
+      await call<boolean>('theme', theme, readyMs)
     },
     manage: () => whileActive(async () => {
       await call<boolean>('manage', undefined)

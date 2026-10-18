@@ -9,4 +9,21 @@ describe('connectTrustFrame', () => {
     await expect(connectTrustFrame('about:blank', 'https://trust.invalid', 300)).rejects.toThrow('信任页没有应答')
     expect(document.querySelector('iframe[data-mr-trust-frame]')).toBeNull()
   })
+  it('非交互调用到期即拒绝这一次调用；等用户点选的 decide 不设期限（附录 D Q81）', async () => {
+    // 假信任页：应答握手，但对任何调用都不回
+    const html = '<script>addEventListener("message", (e) => { if (e.data?.type === "mr-trust-connect") e.ports[0].postMessage({ type: "ready" }) })</script>'
+    const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
+    const frame = await connectTrustFrame(url, location.origin, 300)
+    try {
+      await expect(frame.binding.signingList()).rejects.toThrow('信任页调用超时')
+      await expect(frame.binding.snapshot({} as never)).rejects.toThrow('信任页调用超时')
+      let settled = false
+      void frame.binding.decide({} as never).then(() => { settled = true }, () => { settled = true })
+      await new Promise((resolve) => setTimeout(resolve, 600))
+      expect(settled).toBe(false)
+    } finally {
+      frame.dispose()
+      URL.revokeObjectURL(url)
+    }
+  })
 })
