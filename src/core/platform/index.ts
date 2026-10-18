@@ -154,9 +154,15 @@ export function apply(ctx: Context, config: PlatformConfig): void {
   const assetUrl = new AssetUrlSlot(contract.mechanismSlots[0]!, () => ctx.get('kernel:loader') as WriteAuthorizer | undefined, () => broadcast(ctx, 'platform:on-asset-url-change'))
   ctx.provide('platform:resolve-asset-url', assetUrl)
 
-  const service: PlatformHostService = {
+  const service: PlatformHostService & { ctx?: unknown } = {
+    // 经服务代理取得时 Cordis 把调用方上下文写进 this.ctx（与实现位同一做法）
+    [Symbol.for('cordis.tracker')]: { property: 'ctx' },
     info,
-    select: name => backends.select(name),
+    /** 代用户选择只属控制面（TBD 6 ①）：单元经服务代理调用交装载器核对，一律拒绝。 */
+    select(name) {
+      if (this.ctx) (ctx.get('kernel:loader') as WriteAuthorizer | undefined)?.authorize(this.ctx as never, { kind: 'select', slot: 'host:backend@1' })
+      backends.select(name)
+    },
     surface: () => config.surface,
     language() {
       // 第三方后端可能没实现或实现得不对：一律按取不到处理

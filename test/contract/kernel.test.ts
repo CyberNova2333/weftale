@@ -273,14 +273,14 @@ describe('装载后核验与裁决', () => {
     const g = globalThis as Record<string, unknown>
     const files = await signed({ id: 'demo.picker', kind: 'plugin' }, `export function apply(ctx) {
       const errors = []
-      for (const call of [() => ctx.get('host:backend@1').select(undefined), () => ctx.get('ui:screen@1').choose('core:home', undefined), () => ctx.get('ui:screen@1').restore('core:home', 'demo:home')]) {
+      for (const call of [() => ctx.get('host:backend@1').select(undefined), () => ctx.get('platform:host').select(undefined), () => ctx.get('ui:screen@1').choose('core:home', undefined), () => ctx.get('ui:screen@1').restore('core:home', 'demo:home')]) {
         try { call(); errors.push('ok') } catch (e) { errors.push(String(e)) }
       }
       globalThis.__pickErrors = errors
     }`)
     expect(status(await h.control.load(builtin(files)))).toEqual(['loaded:plugin'])
     const errors = g.__pickErrors as string[]
-    expect(errors).toHaveLength(3)
+    expect(errors).toHaveLength(4)
     for (const e of errors) expect(e).toContain('单元 demo.picker 不得代用户选择实现位')
     expect((h.root.get('ui:screen@1') as { picked(screen: string): string | undefined }).picked('core:home')).toBeUndefined()
     delete g.__pickErrors
