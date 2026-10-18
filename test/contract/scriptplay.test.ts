@@ -237,3 +237,47 @@ describe('ScriptPlay', () => {
     expect(status(await h.control.load(builtin(files)))).toEqual(['LOADER_REGISTRY_CYCLE'])
   })
 })
+
+describe('剧情界面 core:story 与 script:on-flow-end（附录 D Q74、Q89）', () => {
+  interface StoryEntry { render(container: unknown, options: { params: Record<string, unknown>; navigate(): void; back(): boolean }): () => void }
+  const open = (params: Record<string, unknown>) => {
+    const slot = h!.root.get('ui:screen@1') as { resolve(screen: string): { name: string; impl: StoryEntry } | undefined }
+    const resolved = slot.resolve('core:story')!
+    expect(resolved.name).toBe('core:story')
+    return resolved.impl.render({}, { params, navigate: () => {}, back: () => false })
+  }
+  const ends = () => {
+    const seen: unknown[] = []
+    h!.root.on('script:on-flow-end', (payload) => void seen.push(payload))
+    return seen
+  }
+
+  it('ScriptPlay 把 core:story 登记进界面实现位；以 { chapter } 打开即播放，播完广播 ended 并带停下时的章节', async () => {
+    await setup()
+    const seen = ends()
+    probe().pick = () => 1
+    open({ chapter: 'demo:c1' })
+    for (let i = 0; i < 200 && seen.length === 0; i++) await new Promise((r) => setTimeout(r, 5))
+    expect(seen).toEqual([{ status: 'ended', at: expect.objectContaining({ graph: 'demo:ch2' }), chapter: 'demo:c2' }])
+    expect(probe().lines).toEqual(['开场', '右边', '第二章'])
+  })
+  it('撤销即停播，不广播；停下后可以再开一局', async () => {
+    const { flow } = await setup()
+    const seen = ends()
+    let answer!: (n: number) => void
+    probe().pick = () => new Promise<number>((r) => { answer = r }) as unknown as number
+    const dispose = open({ chapter: 'demo:c1' })
+    for (let i = 0; i < 200 && probe().choices.length === 0; i++) await new Promise((r) => setTimeout(r, 5))
+    dispose()
+    answer(1)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(seen).toEqual([])
+    probe().pick = () => 1
+    await expect(flow.play('demo:c2', 1)).resolves.toMatchObject({ result: { status: 'ended' } })
+  })
+  it('参数不对即报错，不启动播放', async () => {
+    await setup()
+    expect(() => open({ chapter: 'demo:c1', resume: true })).toThrow('core:story 的参数')
+    expect(probe().lines).toEqual([])
+  })
+})

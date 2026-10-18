@@ -21,6 +21,8 @@ export default defineContract({
     { name: 'script:on-scene-enter' },
     { name: 'script:on-choice' },
     { name: 'script:on-advance' },
+    // 一次播放的结果（主动停播除外），只广播事实（附录 D Q89）
+    { name: 'script:on-flow-end' },
   ],
   implSlots: [
     // 指令集按命名空间分派；内置条目 core 不随扩展卸载

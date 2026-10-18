@@ -15,11 +15,13 @@ import { HistoryLog } from './history'
 import { builtinHistoryView, type HistoryView } from './history-view'
 import { ScriptVm, type ChoiceRenderer, type CommandSet, type DialogRenderer, type PresentationEntry, type VmDeps, type VmResult, type VmSnapshot } from './vm'
 import { notify } from '../../shared/notify'
+import { storyScreen, type FlowEnd } from './story'
 
 export { contract }
 export type { AutoplayMode, AutoplayPolicy, AutoplayReason, AutoplayState } from './autoplay'
 export type { HistoryEntry } from './history'
 export type { HistoryView } from './history-view'
+export type { FlowEnd, StoryParams } from './story'
 export type { ChoiceRenderer, CommandSet, DialogRenderer, PresentationContext, PresentationEntry, PresentationHandler, VmResult, VmSnapshot } from './vm'
 
 declare module 'cordis' {
@@ -28,6 +30,7 @@ declare module 'cordis' {
     'script:on-scene-enter'(payload: unknown): void
     'script:on-choice'(payload: unknown): void
     'script:on-advance'(payload: unknown): void
+    'script:on-flow-end'(payload: FlowEnd): void
   }
 }
 
@@ -146,10 +149,16 @@ export function apply(ctx: Context): void {
     reset: () => historyLog.clear(),
   })
   ctx.on('script:on-advance', (payload) => historyLog.push(payload as Parameters<HistoryLog['push']>[0]))
+  // 停播连同章节衔接一并停下：两章之间（当前图已播完、下一张尚未开始）调 stop 时，flow 不再接下一章
+  let flowEpoch = 0
+  const stop = () => {
+    flowEpoch++
+    return vm.stop()
+  }
   const vmService: VmService = {
     start: (g, seed) => vm.start(g, seed),
     play: () => vm.play(),
-    stop: () => vm.stop(),
+    stop,
     snapshot: () => vm.snapshot(),
     restore: (s) => vm.restore(s),
     notices: () => vm.notices(),
@@ -169,6 +178,7 @@ export function apply(ctx: Context): void {
     },
     hidden: () => listed().hidden,
     async play(chapterId, seed) {
+      const epoch = flowEpoch
       let current = chapterId
       let first = true
       for (;;) {
@@ -185,10 +195,12 @@ export function apply(ctx: Context): void {
         if (currentIndex < 0) return { result: { status: 'error', detail: `当前章节已卸载：${current}`, at: result.at }, chapter: current }
         const next = order.slice(currentIndex + 1).find((id) => evaluate(all.get(id)!.requires))
         if (!next) return { result, chapter: current }
+        if (epoch !== flowEpoch) return { result: { status: 'stopped', at: result.at }, chapter: current }
         current = next
       }
     },
     async resume() {
+      const epoch = flowEpoch
       const position = vm.position
       if (!position) throw new Error('尚未恢复播放位置')
       const current = position.chapter
@@ -199,8 +211,20 @@ export function apply(ctx: Context): void {
       const { all, order } = listed()
       if (!all.has(current) || !order.includes(current)) return { result: { status: 'error', detail: `当前章节不在可用序列中：${current}`, at: result.at }, chapter: current }
       const next = order.slice(order.indexOf(current) + 1).find((id) => evaluate(all.get(id)!.requires))
+      if (next && epoch !== flowEpoch) return { result: { status: 'stopped', at: result.at }, chapter: current }
       return next ? flow.play(next) : { result, chapter: current }
     },
   }
   ctx.provide('script:flow', flow)
+
+  // 剧情界面（附录 D Q74、Q89）：登记进 Platform 的界面实现位；Platform 排在前面装载，按服务就位再登记
+  ctx.inject(['ui:screen@1'], (sub) => {
+    const slot = sub.get('ui:screen@1') as { register(name: string, entry: ReturnType<typeof storyScreen>): () => void }
+    slot.register('core:story', storyScreen({
+      flow,
+      stop,
+      emit: (payload) => notify(ctx, 'script:on-flow-end', payload),
+      seed: () => crypto.getRandomValues(new Uint32Array(1))[0]!,
+    }))
+  })
 }

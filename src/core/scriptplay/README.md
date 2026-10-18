@@ -21,13 +21,15 @@
 | `dialog:renderer@1`／`choice:renderer@1` | 实现位（single） | `public` | 默认条目 `builtin` |
 | `autoplay:policy@1` | 实现位（single） | `public` | 默认条目 `builtin`：`{ get() → { mode, delayMs, fastUnread }, set(部分字段, 原因?), subscribe(listener) }`（Q65） |
 | `history:view@1` | 实现位（single） | `public` | 默认条目 `builtin`：`{ render(container, { close }) → 撤销 }`，外壳在模态层开容器交给它画（Q65） |
+| `script:on-flow-end` | 通知 | — | 一次播放的结果（主动停播除外），只广播事实：`{ status: 'ended', at }`、`{ status: 'halted', code, op, at }`、`{ status: 'error', detail, at? }`，另带当时的章节 id（附录 D Q89） |
+| `core:story`（登记进 Platform 的 `ui:screen@1`） | 界面条目 | — | 剧情界面（Q74、Q89）：经导航以 `{ chapter: <章节 id> }` 或 `{ resume: true }` 打开，其余参数即报错；render 按参数启动播放，撤销即停播。演出与对话框照旧画在 `platform:host.surface()` 里 |
 
 三个服务均为 `trusted`（Q50）：Mod 对它们 intercept 或在 isolate 内 provide，与经上表机制插槽改写一样须提权并审计。
 
 `restore` 在改变当前状态前检查整个快照，损坏的位置、旗标或随机数状态不会部分覆盖现有进度。
 恢复旧存档不丢弃缺失单元的旗标；对其新写入仍须等待所有者装载。持久化与归属登记由 Save 执行。
 
-`stop()` 返回 `Promise<void>`：可中断等待点击、选项或延时的运行。命令上下文提供只读 `signal`，
+`stop()` 连同章节衔接一并停下：两章之间调用时，`flow` 不再接下一章。`stop()` 返回 `Promise<void>`：可中断等待点击、选项或延时的运行。命令上下文提供只读 `signal`，
 `say(line, signal?)`／`choose(request, signal?)` 的第二参数供渲染器清理界面。
 旧渲染器不处理该参数也不会阻止 VM 停止，但它自己的界面只能由其实现负责清理。
 停止后的旧命令上下文不能再写旗标、选择分支或发送推进通知；这不是对扩展自行持有的外部引用或任意代码的沙箱保证。
