@@ -51,12 +51,14 @@ const isTable = (v: unknown): v is Table =>
   typeof v === 'object' && v !== null && !Array.isArray(v) && Object.values(v).every((x) => typeof x === 'string')
 
 /** 只保留合规的文本段字段：bold 只取 true，color 只取五个语义色名。 */
+/** 文本段只认自身字段（复核审计报告 P2-40）：原型链上继承来的 text／bold／color 不算。 */
 function cleanRun(run: unknown): TextRun | undefined {
-  if (typeof run !== 'object' || run === null || typeof (run as TextRun).text !== 'string') return undefined
+  if (typeof run !== 'object' || run === null || !Object.hasOwn(run, 'text')) return undefined
   const r = run as TextRun
+  if (typeof r.text !== 'string') return undefined
   const out: TextRun = { text: r.text }
-  if (r.bold === true) out.bold = true
-  if (r.color !== undefined && COLORS.includes(r.color)) out.color = r.color
+  if (Object.hasOwn(r, 'bold') && r.bold === true) out.bold = true
+  if (Object.hasOwn(r, 'color') && r.color !== undefined && COLORS.includes(r.color)) out.color = r.color
   return out
 }
 
@@ -96,11 +98,24 @@ export class I18nRuntime {
   async lookup(key: string): Promise<string | undefined> {
     const k = splitKey(key)
     if (!k) return undefined
-    for (const tag of languageChain(this.#language)) {
-      const table = (await this.#table(k.ns, tag))?.table
-      if (table && Object.hasOwn(table, k.name)) return table[k.name]
+    // 等表期间切换了语言：旧语言的结果作废，按新语言重查（复核审计报告 P2-35）
+    for (;;) {
+      const language = this.#language
+      let found: string | undefined
+      let stale = false
+      for (const tag of languageChain(language)) {
+        const table = (await this.#table(k.ns, tag))?.table
+        if (this.#language !== language) {
+          stale = true
+          break
+        }
+        if (table && Object.hasOwn(table, k.name)) {
+          found = table[k.name]
+          break
+        }
+      }
+      if (!stale) return found
     }
-    return undefined
   }
 
   async resolve(text: IrText): Promise<TextRun[]> {
