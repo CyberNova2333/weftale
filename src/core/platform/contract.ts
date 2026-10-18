@@ -27,5 +27,7 @@ export default defineContract({
   registries: [
     // 皮肤：条目 { name, tokens?, slices? }，后两项为 assets/<ns>/skin/ 下的 VPath（Q74）
     { name: 'ui:skins', policy: 'public' },
+    // 数据包声明某界面默认用哪个实现：条目 { screen, impl }，最后装载的为准（Q84）
+    { name: 'ui:screen-defaults', policy: 'public' },
   ],
 })

@@ -18,6 +18,7 @@ describe('RPM 生成', () => {
     const rpm = finishRpm(rpmBody(contracts, 'debug', '2026.10.16-test', hashes))
     expect(rpm.registries).toEqual([
       { owner: 'platform', id: 'ui:skins', policy: 'public' },
+      { owner: 'platform', id: 'ui:screen-defaults', policy: 'public' },
       { owner: 'scriptplay', id: 'script:graphs', policy: 'public' },
       { owner: 'scriptplay', id: 'script:chapters', policy: 'public' },
       { owner: 'text', id: 'text:fonts', policy: 'public' },

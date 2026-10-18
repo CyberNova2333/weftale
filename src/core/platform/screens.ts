@@ -1,6 +1,7 @@
-// 界面层（设计文稿附录 D Q73／Q74，doc-v1.64.0）：ui:screen@1 与 ui:navigator。核心层只记状态，画界面归外壳。
+// 界面层（设计文稿附录 D Q73／Q74／Q84，doc-v1.76.0）：ui:screen@1、ui:navigator 与 ui:screen-defaults。核心层只记状态，画界面归外壳。
 // 条目以自己的实现名登记，声明所充当的界面名；同一界面名下按 TBD 6 选择生效者（L5「注册＋选择」）：
-// ① 用户选择 ＞ ④ 内置条目；没有内置条目的新界面不替换任何东西，取最早登记的条目。② 数据包声明暂无登记方式，未实现。
+// ① 用户选择 ＞ ② 数据包声明（registry ui:screen-defaults，最后装载的为准）＞ ④ 内置条目；
+// 所选或所声明的实现未登记即往下一级回落；没有内置条目的新界面不替换任何东西，取最早登记的条目。
 import { ImplSlot, SlotError } from '../../shared/slots'
 import { deepFreeze } from '../../shared/freeze'
 
@@ -28,6 +29,50 @@ export interface NavigatorService {
 const SCREEN_NAME = /^[a-z0-9][a-z0-9_.-]{0,63}:[a-z][a-z0-9-]{0,63}$/
 export const isScreenName = (v: unknown): v is string => typeof v === 'string' && SCREEN_NAME.test(v)
 
+/** registry ui:screen-defaults 的条目（Q84）：数据包声明某界面默认用哪个实现。 */
+export interface ScreenDefault {
+  readonly screen: string
+  readonly impl: string
+}
+
+const IMPL_NAME = /^[a-z0-9][a-z0-9._:-]{0,127}$/
+
+/** ui:screen-defaults 的条目校验；合格返回 undefined，否则返回原因。 */
+export function validateScreenDefault(value: unknown): string | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return '界面声明须为对象'
+  const v = value as Record<string, unknown>
+  for (const key of Object.keys(v)) if (key !== 'screen' && key !== 'impl') return `界面声明不认识的字段：${key}`
+  if (!isScreenName(v.screen)) return `界面名须写作 <ns>:<名>：${String(v.screen)}`
+  if (typeof v.impl !== 'string' || !IMPL_NAME.test(v.impl)) return `实现名不合法：${String(v.impl)}`
+  return undefined
+}
+
+/**
+ * 数据包声明的取舍（Q84）：按 registry 交来的层次（装载顺序），从最后装载的层往前找第一条充当该界面的生效条目；
+ * 同一层里有多条时取后写的一条。卸层即随层次一起还原。
+ */
+export class ScreenDefaults {
+  #order: ReadonlyArray<readonly string[]> = []
+
+  constructor(private readonly read: (id: string) => ScreenDefault | undefined) {}
+
+  /** 交给 Registry 的 layers 选项。 */
+  readonly layers = (order: ReadonlyArray<readonly string[]>): void => {
+    this.#order = order
+  }
+
+  declared(screen: string): string | undefined {
+    for (let i = this.#order.length - 1; i >= 0; i--) {
+      const ids = this.#order[i]!
+      for (let j = ids.length - 1; j >= 0; j--) {
+        const entry = this.read(ids[j]!)
+        if (entry?.screen === screen) return entry.impl
+      }
+    }
+    return undefined
+  }
+}
+
 function checkEntry(entry: unknown): asserts entry is ScreenEntry {
   const e = entry as Partial<ScreenEntry> | null
   if (typeof e !== 'object' || e === null) throw new SlotError('界面条目须为对象')
@@ -41,6 +86,14 @@ const original = <T extends object>(self: T): T => ((self as unknown as Record<s
 export class ScreenSlot extends ImplSlot<ScreenEntry> {
   readonly #builtin = new Set<string>()
   readonly #picks = new Map<string, string>()
+  readonly #declared: (screen: string) => string | undefined
+
+  /** declared：数据包声明（Q84）；只由 Platform 在构造时交入，不经服务对外。 */
+  constructor(decl: ConstructorParameters<typeof ImplSlot<ScreenEntry>>[0], authorizer: ConstructorParameters<typeof ImplSlot<ScreenEntry>>[1],
+    declared: (screen: string) => string | undefined = () => undefined, changed?: () => void) {
+    super(decl, authorizer, changed)
+    this.#declared = declared
+  }
 
   override registerBuiltin(name: string, entry: ScreenEntry, tiers?: readonly string[]): void {
     checkEntry(entry)
@@ -53,10 +106,11 @@ export class ScreenSlot extends ImplSlot<ScreenEntry> {
     return super.register(name, entry, options)
   }
 
-  /** 某界面名下的全部条目（供设置界面列出可选项），按登记先后。 */
-  candidates(screen: string): Array<{ name: string; builtin: boolean }> {
+  /** 某界面名下的全部条目（供设置界面列出可选项），按登记先后；declared 标出数据包声明的那一条（Q86「由数据包指定」）。 */
+  candidates(screen: string): Array<{ name: string; builtin: boolean; declared: boolean }> {
     const self = original(this)
-    return this.names().filter((n) => this.get(n)?.screen === screen).map((n) => ({ name: n, builtin: self.#builtin.has(n) }))
+    const declared = self.#declared(screen)
+    return this.names().filter((n) => this.get(n)?.screen === screen).map((n) => ({ name: n, builtin: self.#builtin.has(n), declared: n === declared }))
   }
 
   /** 用户为某界面选用的条目（TBD 6 ①）；undefined 清除选择。选择由外壳长期保存，启动时再设回。 */
@@ -68,12 +122,12 @@ export class ScreenSlot extends ImplSlot<ScreenEntry> {
     self.#picks.set(screen, name)
   }
 
-  /** 当前充当某界面的条目；没有即 undefined。所选条目已卸载时回落内置条目。 */
+  /** 当前充当某界面的条目；没有即 undefined。① 用户选择 ＞ ② 数据包声明 ＞ ④ 内置条目，所选或所声明的实现未登记即往下回落。 */
   resolve(screen: string): { name: string; impl: ScreenEntry } | undefined {
     const self = original(this)
     const candidates = this.candidates(screen)
     const picked = self.#picks.get(screen)
-    const chosen = candidates.find((c) => c.name === picked) ?? candidates.find((c) => c.builtin) ?? candidates[0]
+    const chosen = candidates.find((c) => c.name === picked) ?? candidates.find((c) => c.declared) ?? candidates.find((c) => c.builtin) ?? candidates[0]
     return chosen ? { name: chosen.name, impl: this.get(chosen.name)! } : undefined
   }
 }

@@ -7,7 +7,7 @@ import { ImplSlot, MechanismSlot, SlotError, type WriteAuthorizer } from '../../
 import { Registry } from '../../shared/registry'
 import { validateSkinEntry, type SkinEntry } from '../../shared/skin'
 import contract from './contract'
-import { Navigator, ScreenSlot } from './screens'
+import { Navigator, ScreenDefaults, ScreenSlot, validateScreenDefault, type ScreenDefault } from './screens'
 import { notify as broadcast } from '../../shared/notify'
 
 export { contract }
@@ -179,8 +179,13 @@ export function apply(ctx: Context, config: PlatformConfig): void {
 
   // 界面层（Q73／Q74）：界面条目以「注册＋选择」充当界面（L5），导航栈只记状态，画界面归外壳
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
-  const screens = new ScreenSlot(contract.implSlots.find((s) => s.name === 'ui:screen@1')!, auth)
+  // 数据包声明（Q84）：registry 的层次只交给这里，用来按「最后装载者」取舍
+  let screenDefaults: Registry<ScreenDefault> | undefined
+  const declarations = new ScreenDefaults((id) => screenDefaults?.get(id))
+  screenDefaults = new Registry<ScreenDefault>(contract.registries.find((r) => r.name === 'ui:screen-defaults')!, auth, { validate: validateScreenDefault, layers: declarations.layers })
+  const screens = new ScreenSlot(contract.implSlots.find((s) => s.name === 'ui:screen@1')!, auth, (screen) => declarations.declared(screen))
   ctx.provide('ui:screen@1', screens)
   ctx.provide('ui:navigator', new Navigator(screens, (payload) => broadcast(ctx, 'ui:on-navigate', payload)))
-  ctx.provide('ui:skins', new Registry<SkinEntry>(contract.registries[0]!, auth, { validate: validateSkinEntry }))
+  ctx.provide('ui:skins', new Registry<SkinEntry>(contract.registries.find((r) => r.name === 'ui:skins')!, auth, { validate: validateSkinEntry }))
+  ctx.provide('ui:screen-defaults', screenDefaults)
 }

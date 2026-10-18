@@ -40,6 +40,11 @@ export interface RegistryOptions {
   validate?(value: unknown): string | RegistryProblem | undefined
   /** 跨条目约束（如章节插入成环、条目正文与条目 ID 一致）；返回原因码或 undefined。 */
   crossCheck?(entries: ReadonlyMap<string, unknown>): 'LOADER_REGISTRY_CYCLE' | 'LOADER_MANIFEST_INVALID' | undefined
+  /**
+   * 挂层、卸层之后（通知订阅者之前）交出各层写过的条目 ID，按装载顺序；只给创建 registry 的大插件用来按
+   * 「最后装载者」取舍（如 ui:screen-defaults，附录 D Q84）。不含单元身份，也不经服务对外（Q43）。
+   */
+  layers?(order: ReadonlyArray<readonly string[]>): void
 }
 
 interface Layer {
@@ -173,6 +178,7 @@ export class Registry<T = unknown> {
     const ids = new Set(layer.byId.keys())
     const next = self.#assemble(layers, self.#computeIds(layers, ids, true), true)
     self.#layers.push(layer)
+    self.#reportLayers()
     self.#commit(next, ids)
   }
 
@@ -187,6 +193,7 @@ export class Registry<T = unknown> {
     const ids = new Set(self.#layers[i]!.byId.keys())
     const next = self.#assemble(layers, self.#computeIds(layers, ids, false), false)
     self.#layers.splice(i, 1)
+    self.#reportLayers()
     self.#commit(next, ids)
   }
 
@@ -251,6 +258,14 @@ export class Registry<T = unknown> {
     const code = this.#options.crossCheck?.(new Map([...out].map(([k, v]) => [k, v.value])))
     if (code && strict) throw new RegistryError(code, `${this.#decl.name} 的条目关系不合法`)
     return out
+  }
+
+  #reportLayers(): void {
+    try {
+      this.#options.layers?.(Object.freeze(this.#layers.map((l) => Object.freeze([...l.byId.keys()]))))
+    } catch (error) {
+      console.warn(`[registry] ${this.#decl.name} 的层次回调出错`, error)
+    }
   }
 
   /** 提交新的生效表；只比较受影响的条目，其余条目沿用同一份生效值、不会变化。 */

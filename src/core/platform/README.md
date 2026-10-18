@@ -15,6 +15,7 @@
 | `ui:navigator` | 服务 | `trusted` | `open(name, params?)` 压栈、`back()` 弹栈（栈底返回 `false`）、`current()`、`subscribe(listener)` |
 | `ui:on-navigate` | 通知 | — | `{ from?, to }`：导航栈每次变化发出，只广播事实 |
 | `ui:skins` | registry | `public` | 条目 `{ name, tokens?, slices? }`，两份文件须为 `assets/<ns>/skin/` 下的 `.json`，至少一项 |
+| `ui:screen-defaults` | registry | `public` | 条目 `{ screen, impl }`：数据包声明某界面默认用哪个实现（附录 D Q84），最后装载的为准，卸载即还原 |
 
 boot 只判断一次运行环境，把对应宿主实现以 `PlatformConfig.host` 传入。Platform 自身不判断 Tauri、操作系统或浏览器类型。根插件通过 Cordis 使用服务与实现位，不直接导入另一个根插件。
 
@@ -59,7 +60,7 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 
 ## 界面层与皮肤
 
-界面层（[screens.ts](screens.ts)）只记状态，画界面归外壳。同一界面名下可以有多个条目，按「注册＋选择」决定生效者：用户为该界面选过的条目优先，其次是内置条目；没有内置条目的新界面取最早登记的条目。插件登记条目不会自动替换内置界面。所选条目卸载时回落内置条目，再选已卸载的条目报错。`candidates(screen)` 按登记先后列出某界面下的全部条目，供设置界面列出可选项；`choose(screen, name)` 记录用户选择，`choose(screen, undefined)` 清除。选择的长期保存由外壳负责，启动时再设回。数据包声明（选择优先级的第 ② 项）尚无登记方式，未实现。
+界面层（[screens.ts](screens.ts)）只记状态，画界面归外壳。同一界面名下可以有多个条目，按「注册＋选择」决定生效者：用户为该界面选过的条目优先，其次是数据包声明（registry `ui:screen-defaults`，按装载顺序以最后装载的声明为准），再次是内置条目；所选或所声明的实现未登记即往下回落；没有内置条目的新界面取最早登记的条目。插件登记条目不会自动替换内置界面。所选条目卸载时回落内置条目，再选已卸载的条目报错。`candidates(screen)` 按登记先后列出某界面下的全部条目（`declared` 标出数据包声明的那一条，供设置界面标「由数据包指定」）；`choose(screen, name)` 记录用户选择，`choose(screen, undefined)` 清除。选择的长期保存由外壳负责，启动时再设回。数据包声明的取舍只用 registry 在挂层、卸层后交给 Platform 的层次（条目 ID 按装载顺序），不经服务对外、不含单元身份（Q43）。
 
 界面名与指令名写法相同（`<ns>:<名>`）。`open` 只接受已有条目的界面；参数须为对象，按结构化克隆复制后逐层冻结，不能克隆的值报错，栈不变。
 
