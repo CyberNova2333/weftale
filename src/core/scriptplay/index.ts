@@ -14,6 +14,7 @@ import { builtinAutoplay, type AutoplayPolicy } from './autoplay'
 import { HistoryLog } from './history'
 import { builtinHistoryView, type HistoryView } from './history-view'
 import { ScriptVm, type ChoiceRenderer, type CommandSet, type DialogRenderer, type PresentationEntry, type VmDeps, type VmResult, type VmSnapshot } from './vm'
+import { notify } from '../../shared/notify'
 
 export { contract }
 export type { AutoplayMode, AutoplayPolicy, AutoplayReason, AutoplayState } from './autoplay'
@@ -139,7 +140,7 @@ export function apply(ctx: Context): void {
     dialog: () => dialog.current()?.impl,
     choice: () => choice.current()?.impl,
     flags,
-    emit: (event, payload) => ctx.emit(event, payload),
+    emit: (event, payload) => notify(ctx, event, payload),
     autoplay: () => autoplay.current()?.impl,
     progress: () => ctx.get('progress:stats') as ReturnType<NonNullable<VmDeps['progress']>>,
     reset: () => historyLog.clear(),

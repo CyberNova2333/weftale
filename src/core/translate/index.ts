@@ -15,6 +15,7 @@ import type { JsonValue } from '../../shared/jcs'
 import { detectRules, validateRule, type DetectResult, type TranslateRule } from './rules'
 import { runJob, type FailedPayload, type JobResult, type ProgressPayload, type TranslateInput, type TranslateJob } from './jobs'
 import { openZipArchive, type ArchiveSession } from './archive'
+import { notify } from '../../shared/notify'
 
 export { contract }
 export type { DetectResult, TranslateRule } from './rules'
@@ -109,8 +110,8 @@ export function apply(ctx: Context): void {
       const impl = emitters.current()?.impl
       return impl === builtinEmitter ? directoryEmitter(host()) : impl
     },
-    progress: (payload) => ctx.emit('translate:on-progress', Object.freeze(payload)),
-    failed: (payload) => ctx.emit('translate:on-failed', Object.freeze(payload)),
+    progress: (payload) => notify(ctx, 'translate:on-progress', Object.freeze(payload)),
+    failed: (payload) => notify(ctx, 'translate:on-failed', Object.freeze(payload)),
     newId: () => crypto.randomUUID(),
     now: () => performance.now(),
   }, job)

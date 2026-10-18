@@ -13,6 +13,7 @@ import type {
   BgOptions, CameraCommand, CastCommand, CompositionItem, EffectQuery, StageBackgroundRenderer, StageCastRenderer, StageCompositor,
   StageEffect, StageSnapshot, StageTransitionRenderer,
 } from './types'
+import { notify } from '../../shared/notify'
 
 export { contract }
 export { StageError } from './director'
@@ -103,8 +104,8 @@ export function apply(ctx: Context): void {
     },
     resolveEffect,
     resolveComposition,
-    onTransition: (payload) => ctx.emit('stage:on-transition', payload),
-    onCastChange: (payload) => ctx.emit('stage:on-cast-change', payload),
+    onTransition: (payload) => notify(ctx, 'stage:on-transition', payload),
+    onCastChange: (payload) => notify(ctx, 'stage:on-cast-change', payload),
     warn: (message) => console.warn(`[stage] ${message}`),
   })
   ctx.on('asset:on-invalidate', (payload) => director.invalidate(payload.vpaths))

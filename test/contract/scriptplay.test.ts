@@ -1,5 +1,5 @@
 // ScriptPlay（设计文稿 §12、§18、TBD 9／11，附录 D Q36／Q46，doc-v1.22.0）：两端各跑一遍。
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { startKernel, type Harness } from '../helpers/kernel-harness'
 import { baseManifest, makeUnit, newKeyPair, type FileMap } from '../helpers/packs'
 import type { LoadOutcome } from '../../src/core/kernel/loader'
@@ -94,6 +94,18 @@ describe('ScriptPlay', () => {
     expect(probe().lines).toEqual(['开场', '右边', '第二章'])
     expect(probe().choices[0]!.options.map((o) => [o.enabled, o.hint])).toEqual([[true, undefined], [true, undefined], [false, '需要钥匙']])
     expect(flow.chapters().map((c) => c.id)).toEqual(['demo:c1', 'demo:c2'])
+  })
+  it('通知型监听器抛错不改变剧本推进：照样播完（§3，复核审计报告 P2-42）', async () => {
+    const { flow } = await setup()
+    probe().pick = () => 1
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    h!.root.on('script:on-command', () => { throw new Error('监听器故障') })
+    h!.root.on('script:on-advance', () => { throw new Error('监听器故障') })
+    const { result } = await flow.play('demo:c1', 7)
+    expect(result.status).toBe('ended')
+    expect(probe().lines).toEqual(['开场', '右边', '第二章'])
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
   })
   it('在分支点存档，读档后改选另一支', async () => {
     const { vm } = await setup()

@@ -8,6 +8,7 @@ import { Registry } from '../../shared/registry'
 import { validateSkinEntry, type SkinEntry } from '../../shared/skin'
 import contract from './contract'
 import { Navigator, ScreenSlot } from './screens'
+import { notify as broadcast } from '../../shared/notify'
 
 export { contract }
 export type { ScreenEntry, ScreenState, NavigatorService } from './screens'
@@ -141,11 +142,11 @@ export function apply(ctx: Context, config: PlatformConfig): void {
     const current = backends.current(config.host.tier)!
     if (current.name === announced.name && current.impl === announced.impl) return
     announced = current
-    ctx.emit('platform:on-capability-change', info())
+    broadcast(ctx, 'platform:on-capability-change', info())
     // 生效宿主后端切换也可能改变包内地址的解析结果（契约 ⑤）
-    ctx.emit('platform:on-asset-url-change')
+    broadcast(ctx, 'platform:on-asset-url-change')
   }
-  const assetUrl = new AssetUrlSlot(contract.mechanismSlots[0]!, () => ctx.get('kernel:loader') as WriteAuthorizer | undefined, () => ctx.emit('platform:on-asset-url-change'))
+  const assetUrl = new AssetUrlSlot(contract.mechanismSlots[0]!, () => ctx.get('kernel:loader') as WriteAuthorizer | undefined, () => broadcast(ctx, 'platform:on-asset-url-change'))
   ctx.provide('platform:resolve-asset-url', assetUrl)
 
   const service: PlatformHostService = {
@@ -165,6 +166,6 @@ export function apply(ctx: Context, config: PlatformConfig): void {
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
   const screens = new ScreenSlot(contract.implSlots.find((s) => s.name === 'ui:screen@1')!, auth)
   ctx.provide('ui:screen@1', screens)
-  ctx.provide('ui:navigator', new Navigator(screens, (payload) => ctx.emit('ui:on-navigate', payload)))
+  ctx.provide('ui:navigator', new Navigator(screens, (payload) => broadcast(ctx, 'ui:on-navigate', payload)))
   ctx.provide('ui:skins', new Registry<SkinEntry>(contract.registries[0]!, auth, { validate: validateSkinEntry }))
 }

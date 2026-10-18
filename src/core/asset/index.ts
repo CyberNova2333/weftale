@@ -13,6 +13,7 @@ import {
   AssetError, AssetPipeline, type AcquireOptions, type AssetHandle, type AssetSource, type BudgetPolicy, type CachePolicy,
   type Decoder, type DecodingPlan, type DecodingQuery, type Fetcher, type PathQuery, type Resolver, type VariantProducer,
 } from './pipeline'
+import { notify } from '../../shared/notify'
 
 export { contract }
 export type {
@@ -93,7 +94,7 @@ export function apply(ctx: Context): void {
     },
     hash: (bytes) => sha256(bytes),
     copyTexture,
-    emit: (payload) => ctx.emit('asset:on-invalidate', payload),
+    emit: (payload) => notify(ctx, 'asset:on-invalidate', payload),
   })
 
   // 来源栈（Q45）：内置资源包在根插件之后最先装载，自然位于最底（A2）；只有资源包进入来源栈（§19.10）

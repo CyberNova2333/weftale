@@ -7,6 +7,7 @@ import { jsonCodec, type SaveBackend, type SaveCodec, type StageSnapshotData } f
 import { SaveManager, type LoadResult, type OrphanRecord, type SaveDependencies, type SaveUnit, type SlotSummary } from './manager'
 import { indexedDbReadMarks, indexedDbSaveStorage } from './storage'
 import { ProgressStats } from './progress'
+import { notify } from '../../shared/notify'
 
 export { contract }
 export type { SaveRecord, SaveBackend, SaveCodec, Provenance } from './data'
@@ -96,8 +97,8 @@ export function apply(ctx: Context): void {
     stage: () => stageServices(ctx),
     resolveField: (input) => resolveField.run(input, (field) => field.value),
     emit: (event, payload) => {
-      if (event === 'save:on-save') ctx.emit(event, payload as SlotSummary)
-      else ctx.emit(event, payload as LoadResult)
+      if (event === 'save:on-save') notify(ctx, event, payload as SlotSummary)
+      else notify(ctx, event, payload as LoadResult)
     },
   })
   backends.registerBuiltin('indexeddb', Object.freeze({
@@ -120,7 +121,7 @@ export function apply(ctx: Context): void {
   ctx.on('kernel:on-unit-unloaded', (unit) => {
     void manager.orphans().then((records) => {
       const affected = records.filter((record) => record.unitId === unit.id && record.orphan)
-      if (affected.length) ctx.emit('save:on-orphan-detected', { records: affected })
+      if (affected.length) notify(ctx, 'save:on-orphan-detected', { records: affected })
     }).catch((error: unknown) => console.error('归属登记读取失败，保留原数据', error))
   })
 }

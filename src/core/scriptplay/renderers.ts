@@ -2,6 +2,7 @@ import type { Context } from 'cordis'
 import type { IrText } from '../../shared/ir'
 import type { ChoiceRenderer, DialogRenderer } from './vm'
 import type { AutoplayPolicy } from './autoplay'
+import { notify } from '../../shared/notify'
 
 /** Text 的 text:view 形状（只经 Cordis 取得，L2、L3）；reveal 与 speed 见附录 D Q56／Q67。 */
 interface TextView {
@@ -264,10 +265,10 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
           const actions: Array<[Tool, string, () => void]> = [
             ['auto', 'AUTO', () => toggle('auto')],
             ['fast', 'SKIP', () => toggle('fast')],
-            ['log', 'LOG', () => ctx.emit('platform:on-ui-request', { view: 'history' })],
-            ['save', '存读档', () => ctx.emit('platform:on-ui-request', { view: 'save' })],
+            ['log', 'LOG', () => notify(ctx, 'platform:on-ui-request', { view: 'history' })],
+            ['save', '存读档', () => notify(ctx, 'platform:on-ui-request', { view: 'save' })],
             ['hide', '隐藏', () => hide()],
-            ['settings', '设置', () => ctx.emit('platform:on-ui-request', { view: 'settings' })],
+            ['settings', '设置', () => notify(ctx, 'platform:on-ui-request', { view: 'settings' })],
           ]
           for (const [name, label, act] of actions) {
             const button = document.createElement('button')
@@ -325,7 +326,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
               key.preventDefault()
               // Esc 先停自动／快进（设计稿 02 §2.1、05 §3），都没开时才打开菜单
               if (current && current.get().mode !== 'off') current.set({ mode: 'off' })
-              else ctx.emit('platform:on-ui-request', { view: 'menu' })
+              else notify(ctx, 'platform:on-ui-request', { view: 'menu' })
             } else if ((key.key === ' ' || key.key === 'Enter') && !(key.target as Element).closest('button, input, textarea, select')) {
               key.preventDefault()
               progress()
@@ -333,7 +334,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
               // A／S／L：自动、快进、历史（设计稿 05 §3）
               key.preventDefault()
               const letter = key.key.toLowerCase()
-              if (letter === 'l') ctx.emit('platform:on-ui-request', { view: 'history' })
+              if (letter === 'l') notify(ctx, 'platform:on-ui-request', { view: 'history' })
               else toggle(letter === 'a' ? 'auto' : 'fast')
             }
           })
@@ -387,7 +388,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
             if (key.repeat || !view.available()) return
             if (key.key === 'Escape') {
               key.preventDefault()
-              ctx.emit('platform:on-ui-request', { view: 'menu' })
+              notify(ctx, 'platform:on-ui-request', { view: 'menu' })
             } else if (['Tab', 'ArrowDown', 'ArrowUp'].includes(key.key)) {
               key.preventDefault()
               const current = enabled.indexOf(document.activeElement as HTMLButtonElement)

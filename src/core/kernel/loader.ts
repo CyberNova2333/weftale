@@ -25,6 +25,7 @@ import { SlotError, type CallerCtx, type ImplSlot, type MechanismSlot, type Writ
 import { copySourceInfo } from '../../shared/source-info'
 import { RegistryError, type LayerEntry, type Registry } from '../../shared/registry'
 import { pushBounded } from '../../shared/records'
+import { notify } from '../../shared/notify'
 
 const ACTIVE = 2
 const FAILED = 3
@@ -277,7 +278,7 @@ export class Loader implements WriteAuthorizer {
     for (const [f, r] of this.#byFiber) if (r === record) this.#byFiber.delete(f)
     if (record.disposeGuard) await record.disposeGuard()
     for (const name of record.registries ?? []) this.#registry(name)?.removeLayer(id)
-    this.config.ctx.emit('kernel:on-unit-unloaded', this.#copyInfo(record.info))
+    notify(this.config.ctx, 'kernel:on-unit-unloaded', this.#copyInfo(record.info))
     this.#changed()
   }
 
@@ -431,7 +432,7 @@ export class Loader implements WriteAuthorizer {
       performed: new Set(),
     }
     const loaded = (): LoadOutcome => {
-      this.config.ctx.emit('kernel:on-unit-loaded', this.#copyInfo(record.info))
+      notify(this.config.ctx, 'kernel:on-unit-loaded', this.#copyInfo(record.info))
       this.#changed()
       return { status: 'loaded', id: m.id, kind: m.kind, notices: verdict.notices }
     }
@@ -581,7 +582,7 @@ export class Loader implements WriteAuthorizer {
   #reject(id: string | undefined, code: RejectCode): LoadOutcome {
     const unitId = id ?? '(未识别)'
     pushBounded(this.#report, { unitId, code, at: Date.now() })
-    this.config.ctx.emit('kernel:on-unit-rejected', { id: unitId, code })
+    notify(this.config.ctx, 'kernel:on-unit-rejected', { id: unitId, code })
     this.#changed()
     return id === undefined ? { status: 'rejected', code } : { status: 'rejected', id, code }
   }

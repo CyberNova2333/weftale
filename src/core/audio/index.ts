@@ -7,6 +7,7 @@ import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slot
 import type { ImplSlotDecl, MechanismSlotDecl } from '../../shared/contract-decl'
 import { AudioEngine, builtinBus, type AudioBus, type AudioOutput, type Channel, type MixQuery, type Pcm, type PlayOptions, type StopOptions, type VolumeTarget, type Volumes } from './engine'
 import { webAudioOutput } from './webaudio'
+import { notify } from '../../shared/notify'
 
 export { contract }
 export { AudioError, CHANNELS } from './engine'
@@ -74,8 +75,8 @@ export function apply(ctx: Context): void {
       return { value: handle.value as Pcm, release: () => (ctx.get('asset:release') as Release)(handle) }
     },
     mix: resolveMix,
-    onVoice: (payload) => ctx.emit('audio:on-voice', payload),
-    onTrackEnd: (payload) => ctx.emit('audio:on-track-end', payload),
+    onVoice: (payload) => notify(ctx, 'audio:on-voice', payload),
+    onTrackEnd: (payload) => notify(ctx, 'audio:on-track-end', payload),
     warn: (message) => console.warn(`[audio] ${message}`),
   })
   ctx.effect(() => () => {

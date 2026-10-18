@@ -7,6 +7,7 @@ import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slot
 import type { ImplSlotDecl, MechanismSlotDecl } from '../../shared/contract-decl'
 import { RulePipeline } from '../../shared/rule-pipeline'
 import { deepFreeze } from '../../shared/freeze'
+import { notify } from '../../shared/notify'
 
 export { contract }
 
@@ -104,14 +105,14 @@ export function apply(ctx: Context): void {
       const output = runtime.pipeline.run({ state: runtime.state, action: input })
       runtime.state = cloneOpaque(output.state, 'Battle 状态')
       const actionSnapshot = cloneOpaque(output.action, 'BattleAction')
-      ctx.emit('battle:on-action', actionSnapshot)
-      ctx.emit('battle:on-turn', cloneOpaque(runtime.state, 'Battle 快照'))
+      notify(ctx, 'battle:on-action', actionSnapshot)
+      notify(ctx, 'battle:on-turn', cloneOpaque(runtime.state, 'Battle 快照'))
     },
     async settle() {
       if (!runtime) throw new Error('Battle 尚未开始')
       runtime.settled = true
       const result = cloneOpaque(runtime.state, 'BattleResult')
-      ctx.emit('battle:on-settle', result)
+      notify(ctx, 'battle:on-settle', result)
       return result
     },
     async stop() {

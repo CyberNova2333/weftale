@@ -6,6 +6,7 @@ import contract from './contract'
 import { ImplSlot, type WriteAuthorizer } from '../../shared/slots'
 import type { ImplSlotDecl } from '../../shared/contract-decl'
 import { EditorDoc, type Draft, type Validation } from './doc'
+import { notify } from '../../shared/notify'
 
 export { contract }
 export { EditorError } from './doc'
@@ -45,7 +46,7 @@ export function apply(ctx: Context): void {
   ctx.provide('editor:view@1', new ImplSlot<unknown>(implDecl('editor:view@1'), auth))
   ctx.provide('telemetry:sink-impl@1', new ImplSlot<unknown>(implDecl('telemetry:sink-impl@1'), auth))
 
-  const doc = new EditorDoc((graphId) => ctx.emit('editor:on-doc-change', Object.freeze({ graphId })))
+  const doc = new EditorDoc((graphId) => notify(ctx, 'editor:on-doc-change', Object.freeze({ graphId })))
   const service: EditorDocService = {
     load: (d) => doc.load(d),
     snapshot: () => doc.snapshot(),
