@@ -8,6 +8,9 @@ pub const FILE_BYTES: u64 = 256 * 1024 * 1024;
 pub const FILE_COUNT: usize = 100_000;
 /// 单个包的总字节 ≤ 1 GiB（TBD 15 单个归档）；也作为尚未取走的暂存模块总量上限。
 pub const PACK_BYTES: u64 = 1024 * 1024 * 1024;
+/// host.packs.list 至多列出的包数；包句柄 24 小时未用即回收（设计文稿附录 D Q81）。
+pub const PACK_LIST: usize = 10_000;
+pub const HANDLE_IDLE: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 /// 未提交的暂存产物（设计文稿附录 D Q81）：至多 16 个、合计至多 4 GiB，空闲 1 小时即回收。
 pub const STAGING_PACKS: usize = 16;
 pub const STAGING_BYTES: u64 = 4 * 1024 * 1024 * 1024;

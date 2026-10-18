@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Instant, UNIX_EPOCH};
 use tauri::ipc::InvokeBody;
 
 /// 单次范围读取的上限，避免一次请求把大归档整个塞进 JSON。
@@ -44,10 +44,24 @@ pub struct PackEntry {
 }
 
 /// 宿主发出的包句柄（漏洞审计报告 P2-13）：句柄 → 条目，另按路径反查，同一路径复用同一句柄、登记不再线性扫描。
+/// 每个句柄记下最后一次使用的时刻，24 小时未用即在下次登记时回收（设计文稿附录 D Q81）。
 #[derive(Default)]
 pub struct Handles {
     by_handle: HashMap<String, PackEntry>,
     by_path: HashMap<PathBuf, String>,
+    used: HashMap<String, Instant>,
+}
+
+impl Handles {
+    fn sweep(&mut self) {
+        let stale: Vec<String> = self.used.iter().filter(|(_, at)| at.elapsed() >= limits::HANDLE_IDLE).map(|(h, _)| h.clone()).collect();
+        for h in stale {
+            self.used.remove(&h);
+            if let Some(entry) = self.by_handle.remove(&h) {
+                self.by_path.remove(&entry.path);
+            }
+        }
+    }
 }
 
 /// 原生文件选择器；由 setup 在桌面端注入，测试与移动端为空。
@@ -81,6 +95,7 @@ fn form_of(child: &fsguard::Child) -> Option<Form> {
 /// 登记句柄：同一路径复用同一句柄。`path` 须是已按句柄核对过的真实路径，这里不再按路径重新解析（P1-04）。
 pub(crate) fn register(state: &HostState, path: PathBuf, form: Form) -> Result<Value, String> {
     let mut handles = state.pack_handles.lock().unwrap();
+    handles.sweep();
     // 同一路径的形态可能在两次扫描之间发生变化（例如目录被替换成同名 `.zip` 文件）。
     // 不能复用旧句柄，否则返回给前端的新 form 与 by_handle 中的旧 form 不一致，后续所有
     // 形态限定路由都会把这个刚发现的包拒绝掉。形态变化时撤销旧句柄并建立新句柄。
@@ -96,6 +111,7 @@ pub(crate) fn register(state: &HostState, path: PathBuf, form: Form) -> Result<V
         Some(h) => {
             handles.by_path.remove(&path);
             handles.by_handle.remove(&h);
+            handles.used.remove(&h);
             let h = crate::random_token();
             handles.by_handle.insert(
                 h.clone(),
@@ -120,6 +136,7 @@ pub(crate) fn register(state: &HostState, path: PathBuf, form: Form) -> Result<V
             h
         }
     };
+    handles.used.insert(handle.clone(), Instant::now());
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
@@ -132,14 +149,12 @@ fn entry(state: &HostState, body: &InvokeBody, form: Form) -> Result<PackEntry, 
         .get("handle")
         .and_then(Value::as_str)
         .ok_or("缺少包句柄")?;
-    let e = state
-        .pack_handles
-        .lock()
-        .unwrap()
-        .by_handle
-        .get(handle)
-        .cloned()
-        .ok_or("包句柄无效")?;
+    let e = {
+        let mut handles = state.pack_handles.lock().unwrap();
+        let e = handles.by_handle.get(handle).cloned().ok_or("包句柄无效")?;
+        handles.used.insert(handle.to_owned(), Instant::now());
+        e
+    };
     if e.form != form {
         return Err("包句柄的形态不符".into());
     }
@@ -190,6 +205,10 @@ pub fn list(state: &HostState, _body: &InvokeBody) -> Result<Value, String> {
             continue;
         };
         if let Some(form) = form_of(&child) {
+            // 至多 10,000 个包（Q81）：超出即明确报错，不悄悄截断
+            if out.len() >= limits::PACK_LIST {
+                return Err(format!("包目录中的包超过上限（{}）", limits::PACK_LIST));
+            }
             out.push(register(state, child.path, form)?);
         }
     }
@@ -594,6 +613,21 @@ mod tests {
         assert_eq!(listed.iter().map(|v| v["size"].as_u64().unwrap()).sum::<u64>(), 2 + 8 + 10);
         // 文件数超出即停，多列出的那一项让前端按预算拒绝
         assert_eq!(walk_within(&root, limit(1, 3)).unwrap().len(), 2);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn handles_unused_for_24_hours_are_reclaimed_on_the_next_registration() {
+        let d = temp();
+        let s = state_with(&d);
+        let listed = list(&s, &InvokeBody::Json(Value::Null)).unwrap();
+        let old = listed[1]["handle"].as_str().unwrap().to_string();
+        assert!(files(&s, &InvokeBody::Json(json!({ "handle": old }))).is_ok());
+        s.pack_handles.lock().unwrap().used.insert(old.clone(), Instant::now().checked_sub(limits::HANDLE_IDLE).unwrap());
+        // 下次登记时回收：旧句柄失效，同一路径拿到新句柄
+        let again = list(&s, &InvokeBody::Json(Value::Null)).unwrap();
+        assert!(files(&s, &InvokeBody::Json(json!({ "handle": old }))).is_err());
+        assert_ne!(again[1]["handle"].as_str().unwrap(), old);
         fs::remove_dir_all(&d).unwrap();
     }
 
