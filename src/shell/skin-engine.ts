@@ -196,6 +196,7 @@ export function createSkinEngine(deps: SkinEngineDeps): SkinEngine {
           })
         }
         const control = resolveControl(controlValues, full)
+        // 界面层按 1:1 用皮肤数值（Q91）：内置界面随窗口自适应，缩放档位由外壳整体缩放
         if (control) Object.assign(declarations, controlDeclarations(control, { interactive, scale: 1, url }))
         for (const selector of selectors(name, state)) rule(sheet, selector, declarations)
         if (control?.icon && url(control.icon)) {
