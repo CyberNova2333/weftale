@@ -296,7 +296,10 @@ mod unix {
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
         // SAFETY：st 是本函数的局部变量，name 为 NUL 结尾串
         check(unsafe { libc::fstatat(dir, name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) })?;
-        Ok(st.st_mode & libc::S_IFMT == libc::S_IFDIR)
+        // 32 位 Android 上 st_mode 是 u32 而 mode_t 是 u16（文件类型位 0o170000 放得下 16 位）；64 位上两者同为 u32
+        #[allow(clippy::unnecessary_cast)]
+        let mode = st.st_mode as libc::mode_t;
+        Ok(mode & libc::S_IFMT == libc::S_IFDIR)
     }
 
     /// 打开 `dir` 下的子目录（不跟随链接）并列出其中的名称。
