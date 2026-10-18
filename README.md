@@ -304,7 +304,9 @@ cargo test --manifest-path acgcore/Cargo.toml --offline
 | 2026-10-18 | Windows：Rust（src-tauri／acgcore，同上） | 43 项／16 项通过 |
 | 2026-10-18 | Windows WebView2 调试版：`tauri-smoke`、`pack-writer-smoke`（同上，含分块读取与暂存配额） | 25 项、10 项全部通过 |
 | 2026-10-18 | Linux（WSL）：src-tauri 的 `fsguard` 单独编译（unix 的 `unlinkat`／`renameat2`／`mkdirat`／`openat` 路径） | 5 项全部通过；src-tauri 其余 unix 用例需整套 Tauri 依赖，尚未在 Linux 上跑 |
-| 2026-10-18 | Android：请求池的 1 GiB 在途配额与 `shutdownNow`（Kotlin） | 尚未编译验证 |
+| 2026-10-18 | Android：请求池的 1 GiB 在途配额与 `shutdownNow`（Kotlin，`:app:compileArm64DebugKotlin`） | 编译通过 |
+| 2026-10-18 | Android 模拟器（API 33 x86_64，WebView 109）调试版：`tauri-smoke`、`pack-writer-smoke`（原生来源桥按 args 原文限长之后） | 25 项、10 项全部通过 |
+| 2026-10-18 | Android WebView 109 共用契约（Phase 3 之后，`npm run test:tauri`） | 387 项通过，2 项按条件跳过 |
 | 2026-10-18 | Windows：Node + 系统 Edge（`npm test`，Phase 3 界面层：导航外壳、core:home／core:settings／core:story、皮肤引擎与皮肤名全覆盖，Q84–Q90） | 936 项通过，76 项跳过（浏览器专用用例在 Node 下跳过） |
 | 2026-10-18 | 系统 Edge 冒烟（开发服务）：主页→进入本章→Esc 菜单→返回主页、栈底 Esc 吸收；设置界面五组、恢复确认、主题联动、Esc 退栈；真实应用里逐个打开 12 个内置界面核对皮肤名覆盖 | 全部通过 |
 | 2026-10-17 | Linux（WSL Ubuntu 24.04）：Node、WebKit 27.2、Firefox 157（P1 修复之前） | 414 项、391 项（跳过 6 项）、395 项全部通过 |
@@ -313,7 +315,7 @@ cargo test --manifest-path acgcore/Cargo.toml --offline
 
 尚未覆盖：
 
-- Phase 2 之后的 Android 与 Windows WebView2 共用契约复跑；
+- Phase 2 之后的 Windows WebView2 共用契约复跑；
 - Linux 版 Tauri 原生程序（需 webkit2gtk 开发库与 WebDriver 驱动）；
 - macOS 与 iOS（暂无设备）。
 

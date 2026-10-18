@@ -54,6 +54,8 @@ Windows 上目录句柄不给「共享删除」：持有期间该目录及其各
 
 `gen/android/tauri.settings.gradle` 由 Tauri CLI 在每次 `tauri android dev`／`tauri android build` 时按本机 Cargo 缓存重新生成（里面是本机的绝对路径），已被 `.gitignore` 忽略、由 `settings.gradle` 以 `apply from` 引入。不要手工维护或提交它；换机器或在 CI 上构建时经 Tauri CLI 构建即会重新生成（复核审计报告 P2-11）。
 
+Windows 未开开发者模式时，`tauri android build` 编完 Rust 后会因无权建符号链接（把 `.so` 链进 `jniLibs`）而中止。此时把 `target/<abi>/debug/libtauri_adv_framework_lib.so` 复制到 `gen/android/app/src/main/jniLibs/<abi>/`（已被忽略），再在 `gen/android` 下执行 `gradlew :app:assemble<Abi>Debug -x rustBuild<Abi>Debug` 打包即可。`JAVA_HOME` 可用 Android Studio 自带的 `jbr`。
+
 ## 已知限制
 
 以下窗口的前提是攻击者已能写应用数据目录本身（同一用户的其他进程）；「不读到包根之外、不删到包根之外」已由句柄核对保证，这些窗口不宣称为技术边界（设计文稿附录 D Q81）：
