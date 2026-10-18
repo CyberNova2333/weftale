@@ -13,13 +13,16 @@ describe('connectTrustFrame', () => {
     // 假信任页：应答握手，但对任何调用都不回
     const html = '<script>addEventListener("message", (e) => { if (e.data?.type === "mr-trust-connect") e.ports[0].postMessage({ type: "ready" }) })</script>'
     const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
-    const frame = await connectTrustFrame(url, location.origin, 300)
+    // 期限给 2 秒：全量并行负载下假信任页的握手也来得及
+    const frame = await connectTrustFrame(url, location.origin, 2000)
     try {
-      await expect(frame.binding.signingList()).rejects.toThrow('信任页调用超时')
-      await expect(frame.binding.snapshot({} as never)).rejects.toThrow('信任页调用超时')
       let settled = false
       void frame.binding.decide({} as never).then(() => { settled = true }, () => { settled = true })
-      await new Promise((resolve) => setTimeout(resolve, 600))
+      await Promise.all([
+        expect(frame.binding.signingList()).rejects.toThrow('信任页调用超时'),
+        expect(frame.binding.snapshot({} as never)).rejects.toThrow('信任页调用超时'),
+      ])
+      await new Promise((resolve) => setTimeout(resolve, 500))
       expect(settled).toBe(false)
     } finally {
       frame.dispose()

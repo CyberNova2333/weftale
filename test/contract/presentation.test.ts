@@ -7,6 +7,7 @@ import type { LoadOutcome } from '../../src/core/kernel/loader'
 import type { VmService } from '../../src/core/scriptplay/index'
 import type { ComposeService } from '../../src/core/stage/index'
 import type { ScriptGraph } from '../../src/shared/ir'
+import { wav } from '../helpers/wav'
 
 let h: Harness | undefined
 let surface: HTMLElement | undefined
@@ -23,6 +24,10 @@ const status = (o: LoadOutcome[]) => o.map((x) => (x.status === 'loaded' ? `load
 
 const BG = 'assets/demo/image/bg.png'
 const CH = 'assets/demo/image/hero.png'
+// 音频是否已解锁取决于浏览器的用户激活状态：两段音频都真实可解码，解锁与否结果都一样，不会因缺文件记下降级
+const SOUND_BGM = 'assets/demo/sound/theme.wav'
+const SOUND_SE = 'assets/demo/sound/click.wav'
+
 const graph: ScriptGraph = {
   ir: '1.0', id: 'demo:show', entry: 'start',
   nodes: {
@@ -30,8 +35,8 @@ const graph: ScriptGraph = {
       body: [
         { op: 'core:bg', args: { asset: BG } },
         { op: 'core:cast', args: { id: 'hero', action: 'show', asset: CH, position: 'left', transition: 'core:fade', ms: 0 } },
-        { op: 'core:bgm', args: { action: 'play', asset: 'assets/demo/sound/theme.ogg' } },
-        { op: 'core:se', args: { asset: 'assets/demo/sound/click.ogg' } },
+        { op: 'core:bgm', args: { action: 'play', asset: SOUND_BGM } },
+        { op: 'core:se', args: { asset: SOUND_SE } },
         { op: 'core:transition', args: { name: 'core:fade-out', ms: 0 } },
         { op: 'core:transition', args: { name: 'core:fade-in', ms: 0 } },
         { op: 'core:camera', args: { action: 'zoom', params: { scale: 1.5 } } },
@@ -71,7 +76,7 @@ async function setup(options: { save?: boolean } = {}) {
     'data/script/graphs/demo/hold.json': JSON.stringify({ value: hold }),
   })
   expect(status(await h.control.load(builtin(story)))).toEqual(['loaded:datapack'])
-  if (dom) await h.control.load(builtin(await makeUnit({ ...baseManifest, id: 'demo.art', kind: 'resourcepack', ir: '^1' }, { [BG]: await png(64, 36), [CH]: await png(20, 40) })))
+  if (dom) await h.control.load(builtin(await makeUnit({ ...baseManifest, id: 'demo.art', kind: 'resourcepack', ir: '^1' }, { [BG]: await png(64, 36), [CH]: await png(20, 40), [SOUND_BGM]: wav(8000, 800), [SOUND_SE]: wav(8000, 400) })))
   return { vm: h.root.get('script:vm') as VmService, compose: h.root.get('stage:compose') as ComposeService }
 }
 
