@@ -1,8 +1,9 @@
 // translate:archive 的主页面侧（设计文稿 §10.4 ①③、附录 D Q52，doc-v1.36.1）：
 // 把 ZIP 输入展开为目录来源。解析在隔离环境里的 acgcore WASM 中完成，主页面只按偏移读字节、搬运字节；
 // 会话超出墙钟预算或被取消即销毁隔离环境，之后的读取一律失败。
-// 上限（附录 D Q79，doc-v1.69.0）：中央目录 ≤ 64 MiB，超出不先读入；每次读取先按目录声明的解压大小扣作业输入预算、
-// 再读，单个条目解压后 ≤ 256 MiB；超出即以错误结束会话。读取逐个进行，同一时刻只有一个条目的字节在途。
+// 上限（附录 D Q79、Q81，doc-v1.71.0）：中央目录 ≤ 64 MiB，超出不先读入；每次读取先按「读入字节与解出字节取大者」
+// 扣作业输入预算、再读，单个条目解压后与压缩后都 ≤ 256 MiB；超出即以错误结束会话。读取逐个进行，同一时刻只有
+// 一个条目的字节在途；排队等待的读取至多 64 个，超出即拒绝该次读取。
 import workerSource from './archive-worker.js?raw'
 import wasmBase64 from 'virtual:acgcore-wasm'
 import { IsolationError, runIsolatedProtocol, TRANSLATE_BUDGET, WORKER_READY_MS, type IsolationBudget } from '../../shared/isolated-realm'
@@ -12,10 +13,14 @@ import type { DirectorySource, PackFile } from '../../shared/pack-source'
 
 /** 中央目录结尾的最大搜索范围（与 acgcore 的 TAIL_LEN 一致）。 */
 const TAIL_LEN = 22 + 0xffff
+/** 本地文件头的定长部分；每次读取都先读这 30 字节。 */
+const LFH_LEN = 30
 /** 中央目录的长度上限（Q79）。 */
 export const ARCHIVE_DIRECTORY_MAX = 64 * 1024 * 1024
-/** 单个条目解压后的上限（Q79，与 TBD 15 单元包的单文件上限相同）。 */
+/** 单个条目解压后与压缩后的上限（Q79、Q81，与 TBD 15 单元包的单文件上限相同）。 */
 export const ARCHIVE_ENTRY_MAX = 256 * 1024 * 1024
+/** 排队等待的读取个数上限（Q81，与翻译器同时发出的读请求上限相同）。 */
+export const ARCHIVE_QUEUE_MAX = 64
 
 interface Entry {
   path: string
@@ -94,6 +99,7 @@ export async function openZipArchive(input: RandomAccess, options: { budget?: Is
   const inputLimit = (options.budget ?? TRANSLATE_BUDGET).inputBytes
   let charged = 0
   let queue: Promise<unknown> = Promise.resolve()
+  let queued = 0
 
   try {
     await ready
@@ -113,19 +119,25 @@ export async function openZipArchive(input: RandomAccess, options: { budget?: Is
       read(path) {
         const e = entries.get(path)
         if (!e) return Promise.reject(new Error(`归档中没有该文件：${path}`))
+        if (queued >= ARCHIVE_QUEUE_MAX) return Promise.reject(new Error(`同时排队的归档读取过多（${ARCHIVE_QUEUE_MAX}）`))
+        queued++
         const run = queue.then(async () => {
           if (!channel) throw failure ?? new Error('解压会话已结束')
           if (e.size > ARCHIVE_ENTRY_MAX) end(new IsolationError('budget', `归档条目解压后超出上限（256 MiB）：${path}`))
-          if (e.size > inputLimit - charged) {
-            end(new IsolationError('budget', '归档累计解出量超过作业输入预算', { metric: 'inputBytes', used: charged + e.size }))
+          if (e.compressedSize > ARCHIVE_ENTRY_MAX) end(new IsolationError('budget', `归档条目压缩后超出上限（256 MiB）：${path}`))
+          // 读入（本地文件头与压缩数据）与解出取大者计费：压缩数据远大于声明解压量的条目也照读入量扣（Q81）
+          const charge = Math.max(e.size, LFH_LEN + e.compressedSize)
+          if (charge > inputLimit - charged) {
+            end(new IsolationError('budget', '归档累计读入量超过作业输入预算', { metric: 'inputBytes', used: charged + charge }))
           }
-          charged += e.size
-          const lfh = copy(await input.read(e.localHeaderOffset, 30))
+          charged += charge
+          const lfh = copy(await input.read(e.localHeaderOffset, LFH_LEN))
           const offset = await request<number>({ kind: 'offset', size, offset: e.localHeaderOffset, compressed: e.compressedSize, lfh }, [lfh.buffer])
           const data = copy(await input.read(offset, e.compressedSize))
           return request<Uint8Array>({ kind: 'file', method: e.method, expected: e.size, crc32: e.crc32, bytes: data }, [data.buffer])
         })
         queue = run.catch(() => undefined)
+        void run.then(() => { queued-- }, () => { queued-- })
         return run
       },
     }

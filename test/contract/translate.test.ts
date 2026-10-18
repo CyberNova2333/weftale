@@ -334,17 +334,35 @@ describe.skipIf(!inBrowser)('Translate：translate:archive（acgcore WASM，隔�
     expect(source.reads.every(([, length]) => length < compressed)).toBe(true)
     expect(document.querySelector('[data-mr-isolation]')).toBeNull()
   })
-  it('累计解出量先扣作业输入预算再读：超出即按预算结束会话', async () => {
+  it('读入与解出取大者先扣作业输入预算再读：超出即按预算结束会话（Q79、Q81）', async () => {
     const t = await setup()
     const archive = t.h.root.get('translate:archive') as Archive
-    const zip = await makeZip([{ path: 'story.json', data: story, deflate: true }, { path: 'media.bin', data: media }])
-    const session = await archive({ source: access(zip) }, { budget: { milliseconds: 60_000, inputBytes: story.length + media.length - 1, outputBytes: 1 } })
+    // 存储条目：读入 = 30 字节本地文件头 + 条目字节，大于解出量
+    const zip = await makeZip([{ path: 'story.json', data: story }, { path: 'media.bin', data: media }])
+    const charges = (30 + story.length) + (30 + media.length)
+    const session = await archive({ source: access(zip) }, { budget: { milliseconds: 60_000, inputBytes: charges - 1, outputBytes: 1 } })
     expect(await session.source.read('story.json')).toEqual(story)
     const over = session.source.read('media.bin')
     await expect(over).rejects.toThrow('作业输入预算')
-    await expect(over).rejects.toMatchObject({ reason: 'budget', exceeded: { metric: 'inputBytes', used: story.length + media.length } })
+    await expect(over).rejects.toMatchObject({ reason: 'budget', exceeded: { metric: 'inputBytes', used: charges } })
     await expect(session.ended).rejects.toThrow('作业输入预算')
     expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+  })
+  it('排队等待的读取至多 64 个，超出即拒绝该次读取，会话照常（Q81）', async () => {
+    const t = await setup()
+    const archive = t.h.root.get('translate:archive') as Archive
+    const zip = await makeZip([{ path: 'media.bin', data: media }])
+    const session = await archive({ source: access(zip) })
+    try {
+      const reads = Array.from({ length: 65 }, () => session.source.read('media.bin').then(() => 'ok', (e: Error) => e.message))
+      const results = await Promise.all(reads)
+      expect(results.filter((r) => r === 'ok')).toHaveLength(64)
+      expect(results.filter((r) => r.includes('排队'))).toHaveLength(1)
+      expect(await session.source.read('media.bin')).toEqual(media)
+    } finally {
+      session.close()
+    }
+    await session.ended
   })
   it('同时发出的读取逐个进行，结果各自对应', async () => {
     const t = await setup()
