@@ -4,7 +4,9 @@
 //! - 提交以「目标已存在即失败」的原子改名发布到 `packs/<随机句柄>/`，不覆盖任何已有产物。
 //! - 失败或取消只清理本次暂存目录；暂存目录或目标目录被替换（含符号链接）即拒绝操作。
 //! - 写出不授予信任、不自动装载；提交后返回普通外部包句柄，交给装载器照常判定。
-//! - 锁内只取状态、标记写入中，解码与磁盘写入在锁外进行；同一产物的写入须按顺序（漏洞审计报告 P2-02）。
+//! - 锁内只取状态、标记进行中，解码、磁盘写入、提交改名与清理都在锁外进行；同一产物的操作须按顺序
+//!   （漏洞审计报告 P2-02、复核审计报告 P2-23）。
+//! - 未提交的暂存产物至多 16 个、合计至多 4 GiB（写盘前在锁内预留），空闲 1 小时即回收（设计文稿附录 D Q81）。
 //! - 新文件建好后由句柄核对真实路径仍在本次暂存目录内；单文件、文件数、总量按 TBD 15 设限（P2-18）。
 //! - 崩溃留下的暂存目录由宿主在启动时清除，不触及 `packs/`（设计文稿附录 D Q48 修订、Q76）。
 //! - 提交、清理与残留清除都先打开暂存根与目标目录并按句柄核对，改名与删除相对这些句柄进行（复核审计报告 P1-04，
@@ -16,6 +18,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 use tauri::ipc::InvokeBody;
 
 #[derive(Clone)]
@@ -24,10 +27,42 @@ pub struct PendingPack {
     path: PathBuf,
     destination_root: PathBuf,
     name: String,
-    /// 正在写入（锁外进行）：其间不接受同一产物的其他操作。
+    /// 正在写入或提交（锁外进行）：其间不接受同一产物的其他操作。
     busy: bool,
     files: usize,
     bytes: u64,
+    /// 正在写入、已预留但尚未计入 bytes 的字节（全局暂存总量按 bytes + reserved 计，Q81）。
+    reserved: u64,
+    /// 最后一次操作的时刻：空闲超过 limits::STAGING_IDLE 即回收（Q81）。
+    touched: Instant,
+}
+
+/// 取出空闲超时的暂存产物（不含进行中的）；调用方在锁外清理它们的目录。
+fn take_idle(writes: &mut HashMap<String, PendingPack>) -> Vec<PendingPack> {
+    let stale: Vec<String> = writes
+        .iter()
+        .filter(|(_, p)| !p.busy && p.touched.elapsed() >= limits::STAGING_IDLE)
+        .map(|(h, _)| h.clone())
+        .collect();
+    stale.iter().filter_map(|h| writes.remove(h)).collect()
+}
+
+/// 锁外清理回收的暂存产物；清不掉的留给下次启动时的残留清理。
+fn discard(stale: Vec<PendingPack>) {
+    for pending in stale {
+        if let Err(error) = cleanup(&pending) {
+            eprintln!("[宿主] 空闲暂存产物清理未成功，将在下次启动时清除：{error}");
+        }
+    }
+}
+
+/// 全局暂存总量（Q81）：已写入与已预留的合计再加 size 不超过上限。
+fn staging_room(writes: &HashMap<String, PendingPack>, size: u64, limit: u64) -> Result<(), String> {
+    let used = writes.values().fold(0u64, |n, p| n.saturating_add(p.bytes).saturating_add(p.reserved));
+    if used.saturating_add(size) > limit {
+        return Err("未提交的暂存产物合计超出上限（4 GiB）".into());
+    }
+    Ok(())
 }
 
 fn params(body: &InvokeBody) -> &Value {
@@ -81,7 +116,13 @@ pub fn create(state: &HostState, _body: &InvokeBody) -> Result<Value, String> {
     let destination_root = directory(root, true)?;
     let staging_root = directory(&parent.join("packs-staging"), true)?;
     let mut writes = state.pack_writes.lock().unwrap();
-    loop {
+    let stale = take_idle(&mut writes);
+    if writes.len() >= limits::STAGING_PACKS {
+        drop(writes);
+        discard(stale);
+        return Err(format!("未提交的暂存产物过多（{}）", limits::STAGING_PACKS));
+    }
+    let created = loop {
         let name = crate::random_token();
         if writes.contains_key(&name) || fs::symlink_metadata(destination_root.join(&name)).is_ok()
         {
@@ -103,10 +144,15 @@ pub fn create(state: &HostState, _body: &InvokeBody) -> Result<Value, String> {
                 busy: false,
                 files: 0,
                 bytes: 0,
+                reserved: 0,
+                touched: Instant::now(),
             },
         );
-        return Ok(json!(name));
-    }
+        break Ok(json!(name));
+    };
+    drop(writes);
+    discard(stale);
+    created
 }
 
 fn handle(body: &InvokeBody) -> Result<&str, String> {
@@ -116,9 +162,9 @@ fn handle(body: &InvokeBody) -> Result<&str, String> {
         .ok_or_else(|| "缺少产物写出句柄".into())
 }
 
-/// 失败即撤销本次产物：表项一律移除；暂存目录清不掉的，留给下次启动时的残留清理。
-fn fail(writes: &mut HashMap<String, PendingPack>, handle: &str, error: String) -> String {
-    let Some(pending) = writes.remove(handle) else {
+/// 失败即撤销本次产物：表项一律移除（锁内），暂存目录在锁外清理；清不掉的留给下次启动时的残留清理。
+fn fail(state: &HostState, handle: &str, error: String) -> String {
+    let Some(pending) = state.pack_writes.lock().unwrap().remove(handle) else {
         return error;
     };
     match cleanup(&pending) {
@@ -220,13 +266,23 @@ pub(crate) fn decode(text: &str) -> Result<Vec<u8>, String> {
 pub fn put(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     let handle = handle(body)?;
     // 锁内只取快照、标记写入中；解码与磁盘写入在锁外，不挡其他产物的操作
-    let snapshot = {
+    let (snapshot, stale) = {
         let mut writes = state.pack_writes.lock().unwrap();
+        let stale = take_idle(&mut writes);
         let pending = idle(&mut writes, handle)?;
         pending.busy = true;
-        pending.clone()
+        pending.touched = Instant::now();
+        (pending.clone(), stale)
     };
-    let result = write_one(&snapshot, body);
+    discard(stale);
+    // 写盘之前在锁内按全局暂存总量预留（Q81）
+    let reserve = |size: u64| -> Result<(), String> {
+        let mut writes = state.pack_writes.lock().unwrap();
+        staging_room(&writes, size, limits::STAGING_BYTES)?;
+        writes.get_mut(handle).ok_or("产物写出句柄无效")?.reserved = size;
+        Ok(())
+    };
+    let result = write_one(&snapshot, body, reserve);
     let mut writes = state.pack_writes.lock().unwrap();
     match result {
         Ok(size) => {
@@ -234,13 +290,18 @@ pub fn put(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
             pending.busy = false;
             pending.files += 1;
             pending.bytes += size;
+            pending.reserved = 0;
+            pending.touched = Instant::now();
             Ok(Value::Null)
         }
-        Err(error) => Err(fail(&mut writes, handle, error)),
+        Err(error) => {
+            drop(writes);
+            Err(fail(state, handle, error))
+        }
     }
 }
 
-fn write_one(pending: &PendingPack, body: &InvokeBody) -> Result<u64, String> {
+fn write_one(pending: &PendingPack, body: &InvokeBody, reserve: impl FnOnce(u64) -> Result<(), String>) -> Result<u64, String> {
     // 写入期间持有暂存根与本次暂存目录的句柄
     let (_staging, dir) = check_pending(pending)?;
     let path = params(body)
@@ -264,6 +325,7 @@ fn write_one(pending: &PendingPack, body: &InvokeBody) -> Result<u64, String> {
     if pending.bytes + size > limits::PACK_BYTES {
         return Err("产物总量超出上限".into());
     }
+    reserve(size)?;
     // 相对已核对的本次暂存目录逐级建目录、新建文件，不经可变路径（设计文稿附录 D Q81）；
     // 建好后按句柄核对真实路径，对不上即拒绝（不按路径删除：那可能被换成删除别处的文件）
     let mut file = fsguard::create_file_in(&dir, &pending.path, &parts)?;
@@ -274,8 +336,14 @@ fn write_one(pending: &PendingPack, body: &InvokeBody) -> Result<u64, String> {
 
 pub fn commit(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     let handle = handle(body)?;
-    let mut writes = state.pack_writes.lock().unwrap();
-    let pending = &*idle(&mut writes, handle)?;
+    // 锁内只标记提交中并取快照，核对、改名与登记都在锁外（P2-23）
+    let snapshot = {
+        let mut writes = state.pack_writes.lock().unwrap();
+        let pending = idle(&mut writes, handle)?;
+        pending.busy = true;
+        pending.clone()
+    };
+    let pending = &snapshot;
     let result = (|| {
         let (staging, dir) = check_pending(pending)?;
         // 改名需要删除权限，本目录不能被自己的句柄挡着；暂存根与目标目录继续持有
@@ -303,22 +371,30 @@ pub fn commit(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     })();
     match result {
         Ok(value) => {
-            writes.remove(handle);
+            state.pack_writes.lock().unwrap().remove(handle);
             Ok(value)
         }
-        Err(error) => Err(fail(&mut writes, handle, error)),
+        Err(error) => Err(fail(state, handle, error)),
     }
 }
 
 pub fn abort(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     let handle = handle(body)?;
-    let mut writes = state.pack_writes.lock().unwrap();
-    if !writes.contains_key(handle) {
-        return Ok(Value::Null);
+    // 锁内取出表项，清理在锁外（P2-23）；清理失败即放回，可再次取消重试
+    let pending = {
+        let mut writes = state.pack_writes.lock().unwrap();
+        if !writes.contains_key(handle) {
+            return Ok(Value::Null);
+        }
+        idle(&mut writes, handle)?;
+        writes.remove(handle).expect("刚核对过存在")
+    };
+    if let Err(error) = cleanup(&pending) {
+        let mut back = pending;
+        back.touched = Instant::now();
+        state.pack_writes.lock().unwrap().insert(handle.to_owned(), back);
+        return Err(error);
     }
-    let pending = idle(&mut writes, handle)?;
-    cleanup(pending)?;
-    writes.remove(handle);
     Ok(Value::Null)
 }
 
@@ -756,6 +832,41 @@ mod tests {
         remove_orphans(list);
         assert!(fs::symlink_metadata(&pending).is_err());
         assert_eq!(fs::read(outside.join("keep")).unwrap(), b"keep");
+    }
+
+    #[test]
+    fn at_most_16_pending_packs_and_idle_ones_are_reclaimed() {
+        let fixture = Fixture::new();
+        let handles: Vec<String> = (0..limits::STAGING_PACKS).map(|_| fixture.start()).collect();
+        assert!(create(&fixture.state, &InvokeBody::Json(Value::Null)).unwrap_err().contains("过多"));
+        // 其中一个空闲超过 1 小时：下次建产物时回收，暂存目录一并删除
+        let old = &handles[0];
+        fixture.state.pack_writes.lock().unwrap().get_mut(old).unwrap().touched =
+            Instant::now().checked_sub(limits::STAGING_IDLE + std::time::Duration::from_secs(1)).unwrap();
+        let fresh = fixture.start();
+        assert!(!fixture.state.pack_writes.lock().unwrap().contains_key(old));
+        assert!(fs::symlink_metadata(fixture.root.join("packs-staging").join(old)).is_err());
+        assert!(write(&fixture.state, old, "pack.json", "e30=").is_err(), "已回收的句柄失效");
+        assert!(write(&fixture.state, &fresh, "pack.json", "e30=").is_ok());
+        for h in handles.iter().skip(1).chain([&fresh]) {
+            abort(&fixture.state, &body(h)).unwrap();
+        }
+    }
+
+    #[test]
+    fn staging_room_counts_written_and_reserved_bytes() {
+        let fixture = Fixture::new();
+        let a = fixture.start();
+        let b = fixture.start();
+        {
+            let mut writes = fixture.state.pack_writes.lock().unwrap();
+            writes.get_mut(&a).unwrap().bytes = 6;
+            writes.get_mut(&b).unwrap().reserved = 3;
+            assert!(staging_room(&writes, 1, 10).is_ok());
+            assert!(staging_room(&writes, 2, 10).is_err());
+        }
+        abort(&fixture.state, &body(&a)).unwrap();
+        abort(&fixture.state, &body(&b)).unwrap();
     }
 
     #[test]
