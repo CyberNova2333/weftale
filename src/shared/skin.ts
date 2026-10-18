@@ -1,6 +1,6 @@
-// 皮肤文件的校验（设计文稿附录 D Q74、Q85，doc-v1.76.0）：纯函数，不碰 DOM。
+// 皮肤文件的校验（设计文稿附录 D Q74、Q85、Q87，doc-v1.77.0）：纯函数，不碰 DOM。
 // tokens.json：白名单内设计变量的扁平表，值只收颜色写法；slices.json：「皮肤名 → 九宫格」，皮肤名逐个控件拆分；
-// controls.json：「皮肤名 → 位置、大小、材质、外观、层级」，逐项校验、不合格的项逐项拒绝（Q85）。
+// controls.json：「皮肤名 → 位置、大小、材质、外观、层级」，逐项校验、不合格的项逐项拒绝（Q85），多级逐级叠加（Q87）。
 // 含 url(、var(、;、} 等可能借变量注入样式的值，一律因不匹配允许的写法而被拒。
 import { isSafeRelativePath } from './paths'
 
@@ -34,17 +34,18 @@ export function isSkinPath(vpath: unknown): vpath is string {
 
 export const isSkinName = (name: unknown): name is string => typeof name === 'string' && SKIN_NAME.test(name)
 
-/** 皮肤名的回退顺序：dialog.tool.auto:active → dialog.tool.auto → dialog.tool（最上一级至少两段）。 */
+/**
+ * 皮肤名由具体到一般的顺序（Q74、Q87）：带状态的各级先于不带状态的，同为带或不带状态时实例名先于同类名；
+ * settings.range.track.bgm:disabled → settings.range.track:disabled → settings.range:disabled
+ * → settings.range.track.bgm → settings.range.track → settings.range（最上一级至少两段）。
+ */
 export function skinFallbacks(name: string): string[] {
   if (!isSkinName(name)) return []
-  const out = [name]
-  let base = name.includes(':') ? name.slice(0, name.indexOf(':')) : name
-  if (base !== name) out.push(base)
-  while (base.split('.').length > 2) {
-    base = base.slice(0, base.lastIndexOf('.'))
-    out.push(base)
-  }
-  return out
+  const colon = name.indexOf(':')
+  const state = colon < 0 ? '' : name.slice(colon)
+  const levels = [colon < 0 ? name : name.slice(0, colon)]
+  while (levels.at(-1)!.split('.').length > 2) levels.push(levels.at(-1)!.slice(0, levels.at(-1)!.lastIndexOf('.')))
+  return state ? [...levels.map((l) => l + state), ...levels] : levels
 }
 
 export interface SkinEntry {
@@ -240,4 +241,20 @@ export function parseControls(input: unknown): Parsed<Record<string, SkinControl
     if (Object.keys(out).length > 0) value[name] = Object.freeze(out) as SkinControl
   }
   return { value: Object.freeze(value), rejected: Object.freeze(rejected) }
+}
+
+/**
+ * 一个控件（可带 :<状态>）在 controls.json 里逐级叠加后的属性（Q87）：从同类名到实例名、再到带状态的各级，
+ * 越具体的覆盖它写到的属性，没写的沿用上一级；横屏与竖屏的位置各算一项。一级都没写即 undefined。
+ */
+export function resolveControl(controls: Readonly<Record<string, SkinControl>>, name: string): SkinControl | undefined {
+  let out: Record<string, unknown> | undefined
+  for (const level of skinFallbacks(name).reverse()) {
+    if (!Object.hasOwn(controls, level)) continue
+    const c = controls[level]!
+    const position = out?.position as SkinControl['position']
+    out = { ...out, ...c }
+    if (c.position && position) out.position = { ...position, ...c.position }
+  }
+  return out && Object.freeze(out) as SkinControl
 }

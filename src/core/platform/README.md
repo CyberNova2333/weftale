@@ -68,8 +68,10 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 
 - `tokens.json` 是设计变量的扁平表，只收白名单内的变量名（外壳与内置界面已有的颜色变量，不含字体族），值只收 `#rgb`、`#rrggbb`、`#rrggbbaa`、`rgb()`、`rgba()`。含 `url(`、`var(`、`;`、`}` 等写法的值一律拒绝。
 - `slices.json` 是「皮肤名 → `{ image, slice, repeat? }`」：`image` 须在 `assets/<ns>/skin/` 下，`slice` 为上、右、下、左 4 个 0–1024 的整数，`repeat` 只取 `stretch`（默认）或 `round`。
-- 皮肤名按控件逐个拆分，写作 `<界面>.<控件>[:<状态>]`，状态取 `hover`、`pressed`、`disabled`、`active`、`checked`、`playing`。查找时逐级回退，例如 `dialog.tool.auto:active` → `dialog.tool.auto` → `dialog.tool`。
-- 两份文件逐项校验，不合格的项列入 `rejected`，合格的部分照常可用。
+- 皮肤名按控件逐个拆分，写作 `<界面>.<控件>[:<状态>]`，状态取 `hover`、`pressed`、`disabled`、`active`、`checked`、`playing`。同类的固定控件各有实例名，实例段放在最后一段（附录 D Q87）。
+- 查找时由具体到一般：带状态的各级先于不带状态的，同为带或不带状态时实例名先于同类名。例如 `settings.range.track.bgm:disabled` → `settings.range.track:disabled` → `settings.range:disabled` → `settings.range.track.bgm` → `settings.range.track` → `settings.range`。`slices.json` 取其中最具体的一项。
+- `controls.json` 由 `resolveControl` 按同一顺序逐级叠加：越具体的覆盖它写到的属性，没写的沿用上一级，横屏与竖屏的位置各算一项（Q87）。
+- 三份文件逐项校验，不合格的项列入 `rejected`，合格的部分照常可用。
 
 外壳读取 `ui:skins`、应用变量与九宫格、给控件标皮肤名，以及由导航栈驱动的界面容器，尚未接入。
 
