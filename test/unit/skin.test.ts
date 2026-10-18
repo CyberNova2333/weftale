@@ -1,6 +1,6 @@
 // 皮肤文件的校验（设计文稿附录 D Q74，doc-v1.64.0）。
 import { describe, expect, it } from 'vitest'
-import { isSkinName, parseControls, parseSlices, parseTokens, resolveControl, skinFallbacks, validateSkinEntry } from '../../src/shared/skin'
+import { isSkinName, parseControls, parseSlices, parseThemedTokens, parseTokens, resolveControl, skinFallbacks, validateSkinEntry } from '../../src/shared/skin'
 
 describe('tokens.json', () => {
   it('只收白名单内的变量与颜色写法；可能注入样式的值一律拒绝', () => {
@@ -13,6 +13,13 @@ describe('tokens.json', () => {
     expect(r.value).toEqual({ accent: '#6c5ce7', 'bg-surface': 'rgba(20, 26, 38, 0.97)', fg: '#fff' })
     expect(r.rejected.map((x) => x.slice(0, x.indexOf('：')))).toEqual(['font-shell', 'mystery', 'danger', 'warning', 'line', 'success'])
     expect(parseTokens([]).rejected).toEqual(['tokens.json 须为对象'])
+  })
+  it('分主题写法（Q90）：平表两种主题都用；{ light, dark } 分别给出，顶层其余键逐项拒绝', () => {
+    expect(parseThemedTokens({ accent: '#111' }).value).toEqual({ light: { accent: '#111' }, dark: { accent: '#111' } })
+    const r = parseThemedTokens({ dark: { accent: '#222', mystery: '#000' }, accent: '#333' })
+    expect(r.value).toEqual({ light: {}, dark: { accent: '#222' } })
+    expect(r.rejected).toEqual(['dark.mystery：不在可换皮的变量清单内', 'accent：分主题写法的顶层只收 light、dark'])
+    expect(parseThemedTokens({ light: 'x' }).rejected).toEqual(['light.tokens.json 须为对象'])
   })
 })
 

@@ -58,7 +58,7 @@ describe('皮肤引擎', () => {
     const t = setup()
     await t.engine.apply('测试皮肤')
     expect(t.engine.current()).toBe('测试皮肤')
-    expect(document.documentElement.style.getPropertyValue('--accent')).toBe('#123456')
+    expect(getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()).toBe('#123456')
     const save = getComputedStyle(t.q('home.button.save'))
     expect([save.backgroundColor, save.color]).toEqual(['rgb(0, 255, 0)', 'rgb(255, 255, 255)'])
     expect(getComputedStyle(t.q('home.frame')).borderImageSource).toMatch(/^url\("blob:/)
@@ -88,11 +88,26 @@ describe('皮肤引擎', () => {
     const t = setup()
     await t.engine.apply('测试皮肤')
     await t.engine.apply(undefined)
-    expect(document.documentElement.style.getPropertyValue('--accent')).toBe('')
+    expect(getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()).toBe('')
     expect(document.querySelector('style[data-mr-skin]')).toBeNull()
     expect(t.q('home.button.save').style.position).toBe('')
     await t.engine.apply('不存在')
     expect([t.engine.current(), t.notes.at(-1)]).toEqual([undefined, '没有名为「不存在」的皮肤，回到内置样式'])
+  })
+  it('设计变量可分浅深主题（Q90）：随外壳的深浅切换取对应的一套，只写了一种的另一种保持内置', async () => {
+    FILES['assets/demo/skin/themed.json'] = { light: { accent: '#111111' }, dark: { accent: '#222222', fg: '#eeeeee' }, extra: {} }
+    const t = setup([{ name: '分主题', tokens: 'assets/demo/skin/themed.json' }])
+    await t.engine.apply('分主题')
+    const accent = () => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
+    const fg = () => getComputedStyle(document.documentElement).getPropertyValue('--fg').trim()
+    expect([accent(), fg()]).toEqual(['#111111', ''])
+    document.documentElement.classList.add('theme-dark')
+    try {
+      expect([accent(), fg()]).toEqual(['#222222', '#eeeeee'])
+    } finally {
+      document.documentElement.classList.remove('theme-dark')
+    }
+    expect(t.notes).toEqual(['皮肤「分主题」tokens.json：extra：分主题写法的顶层只收 light、dark'])
   })
   it('皮肤文件读不到：记降级、回到内置样式', async () => {
     const t = setup([{ name: '坏皮肤', controls: 'assets/demo/skin/missing.json' }])

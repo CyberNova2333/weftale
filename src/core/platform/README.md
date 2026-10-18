@@ -66,7 +66,7 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 
 皮肤文件的校验见 [skin.ts](../../shared/skin.ts)，均为纯函数：
 
-- `tokens.json` 是设计变量的扁平表，只收白名单内的变量名（外壳与内置界面已有的颜色变量，不含字体族），值只收 `#rgb`、`#rrggbb`、`#rrggbbaa`、`rgb()`、`rgba()`。含 `url(`、`var(`、`;`、`}` 等写法的值一律拒绝。
+- `tokens.json` 是设计变量的扁平表，只收白名单内的变量名（外壳与内置界面已有的颜色变量，不含字体族），值只收 `#rgb`、`#rrggbb`、`#rrggbbaa`、`rgb()`、`rgba()`。含 `url(`、`var(`、`;`、`}` 等写法的值一律拒绝。可写平表（两种主题都用），也可写 `{ light: {…}, dark: {…} }` 分主题给出（`parseThemedTokens`，附录 D Q90）：只写了一种主题的，另一种保持内置配色。
 - `slices.json` 是「皮肤名 → `{ image, slice, repeat? }`」：`image` 须在 `assets/<ns>/skin/` 下，`slice` 为上、右、下、左 4 个 0–1024 的整数，`repeat` 只取 `stretch`（默认）或 `round`。
 - 皮肤名按控件逐个拆分，写作 `<界面>.<控件>[:<状态>]`，状态取 `hover`、`pressed`、`disabled`、`active`、`checked`、`playing`。同类的固定控件各有实例名，实例段放在最后一段（附录 D Q87）。
 - 查找时由具体到一般：带状态的各级先于不带状态的，同为带或不带状态时实例名先于同类名。例如 `settings.range.track.bgm:disabled` → `settings.range.track:disabled` → `settings.range:disabled` → `settings.range.track.bgm` → `settings.range.track` → `settings.range`。`slices.json` 取其中最具体的一项。

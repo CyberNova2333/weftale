@@ -6,7 +6,7 @@
 // 规则一律经 CSSOM 的 setProperty 写进本引擎自己的样式表：值只来自已校验的数值、颜色与本引擎生成的 blob: 地址，
 // 选择器只由合法皮肤名拼成，不拼接任何皮肤文件原文。不合格的项逐项拒绝并记降级，其余照常生效；切换或撤下即全部撤回。
 // 焦点框、交互与键盘顺序不随皮肤改变（焦点框样式不在可写属性之内）。信任页等安全关键界面不读皮肤（SUI1–SUI3）。
-import { parseControls, parseSlices, parseTokens, resolveControl, skinFallbacks, type SkinControl, type SkinEntry, type SkinSlice } from '../shared/skin'
+import { parseControls, parseSlices, parseThemedTokens, resolveControl, skinFallbacks, type SkinControl, type SkinEntry, type SkinSlice, type ThemedTokens } from '../shared/skin'
 import { controlDeclarations, HIT_AREA, placeControl, placementFor } from '../shared/skin-style'
 import { SKIN_NAMES, type SkinNameEntry } from '../shared/skin-names'
 
@@ -56,7 +56,6 @@ export function createSkinEngine(deps: SkinEngineDeps): SkinEngine {
   let current: string | undefined
   let generation = 0
   let style: HTMLStyleElement | undefined
-  let tokens: string[] = []
   let urls: string[] = []
   let controls: Readonly<Record<string, SkinControl>> = {}
   let placed: HTMLElement[] = []
@@ -72,8 +71,6 @@ export function createSkinEngine(deps: SkinEngineDeps): SkinEngine {
   function clear() {
     style?.remove()
     style = undefined
-    for (const name of tokens) root.style.removeProperty(`--${name}`)
-    tokens = []
     for (const url of urls) URL.revokeObjectURL(url)
     urls = []
     controls = {}
@@ -140,12 +137,12 @@ export function createSkinEngine(deps: SkinEngineDeps): SkinEngine {
     }
     // 先把三份文件取齐、校验好，再一次性换上，换皮中途不出现半套样式
     const report = (file: string, rejected: readonly string[]) => { for (const r of rejected) deps.degrade(`皮肤「${entry.name}」${file}：${r}`) }
-    let tokenValues: Record<string, string> = {}
+    let tokenValues: ThemedTokens = { light: {}, dark: {} }
     let sliceValues: Record<string, SkinSlice> = {}
     let controlValues: Record<string, SkinControl> = {}
     try {
       const [t, s, c] = await Promise.all([loadJson(entry.tokens), loadJson(entry.slices), loadJson(entry.controls)])
-      if (t !== undefined) { const p = parseTokens(t); report('tokens.json', p.rejected); tokenValues = p.value }
+      if (t !== undefined) { const p = parseThemedTokens(t); report('tokens.json', p.rejected); tokenValues = p.value }
       if (s !== undefined) { const p = parseSlices(s); report('slices.json', p.rejected); sliceValues = p.value }
       if (c !== undefined) { const p = parseControls(c); report('controls.json', p.rejected); controlValues = p.value }
     } catch (error) {
@@ -170,14 +167,14 @@ export function createSkinEngine(deps: SkinEngineDeps): SkinEngine {
     current = entry.name
     controls = controlValues
 
-    for (const [key, value] of Object.entries(tokenValues)) {
-      root.style.setProperty(`--${key}`, value)
-      tokens.push(key)
-    }
     style = doc.createElement('style')
     style.dataset.mrSkin = entry.name
     doc.head.append(style)
     const sheet = style.sheet!
+    // 设计变量按主题各写一套（Q90）：外壳以 html.theme-dark 切深色，没写的主题保持内置配色
+    const variables = (values: Readonly<Record<string, string>>) => Object.fromEntries(Object.entries(values).map(([k, v]) => [`--${k}`, v]))
+    rule(sheet, 'html:not(.theme-dark)', variables(tokenValues.light))
+    rule(sheet, 'html.theme-dark', variables(tokenValues.dark))
     const url = (vpath: string) => cache.get(vpath)
     for (const [name, meta] of SKIN_NAMES) {
       const interactive = isInteractive(meta)

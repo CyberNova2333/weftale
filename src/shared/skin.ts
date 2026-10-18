@@ -88,6 +88,34 @@ export function parseTokens(input: unknown): Parsed<Record<string, string>> {
   return { value: Object.freeze(value), rejected: Object.freeze(rejected) }
 }
 
+/** 按主题分开的设计变量（Q90）：平表即两种主题都用；只给了一种的，另一种为空（保持内置配色）。 */
+export interface ThemedTokens {
+  readonly light: Readonly<Record<string, string>>
+  readonly dark: Readonly<Record<string, string>>
+}
+
+/**
+ * tokens.json 的两种写法（Q74、Q90）：平表，或 { light: {…}, dark: {…} } 分主题给出。
+ * 顶层出现 light 或 dark 即按分主题读，此时顶层只收这两键，其余逐项拒绝。
+ */
+export function parseThemedTokens(input: unknown): Parsed<ThemedTokens> {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) return { value: Object.freeze({ light: {}, dark: {} }), rejected: ['tokens.json 须为对象'] }
+  const themed = Object.hasOwn(input, 'light') || Object.hasOwn(input, 'dark')
+  if (!themed) {
+    const flat = parseTokens(input)
+    return { value: Object.freeze({ light: flat.value, dark: flat.value }), rejected: flat.rejected }
+  }
+  const rejected: string[] = []
+  const out: Record<'light' | 'dark', Readonly<Record<string, string>>> = { light: {}, dark: {} }
+  for (const [key, raw] of Object.entries(input)) {
+    if (key !== 'light' && key !== 'dark') { rejected.push(`${key}：分主题写法的顶层只收 light、dark`); continue }
+    const parsed = parseTokens(raw)
+    out[key] = parsed.value
+    rejected.push(...parsed.rejected.map((r) => `${key}.${r}`))
+  }
+  return { value: Object.freeze(out), rejected: Object.freeze(rejected) }
+}
+
 export interface SkinSlice {
   readonly image: string
   /** 上、右、下、左的切片边距（图片像素）。 */

@@ -60,7 +60,7 @@ describe.runIf(browser)('皮肤：数据包登记、资源包供文件、引擎�
     try {
       await engine.apply('夜色')
       expect(notes).toEqual([])
-      expect(document.documentElement.style.getPropertyValue('--accent')).toBe('#0a0b0c')
+      expect(getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()).toBe('#0a0b0c')
       const style = getComputedStyle(button)
       expect(style.backgroundColor).toBe('rgb(0, 255, 0)')
       expect(style.backgroundImage).toMatch(/^url\("blob:/)
@@ -69,7 +69,7 @@ describe.runIf(browser)('皮肤：数据包登记、资源包供文件、引擎�
       await engine.apply('夜色')
       expect(engine.current()).toBeUndefined()
       expect(notes.at(-1)).toContain('未能读取')
-      expect(document.documentElement.style.getPropertyValue('--accent')).toBe('')
+      expect(getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()).toBe('')
     } finally {
       engine.dispose()
     }
