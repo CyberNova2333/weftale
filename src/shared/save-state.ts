@@ -9,6 +9,25 @@ export interface SaveState {
 
 const named = /^[a-z0-9][a-z0-9_.-]{0,63}:[^\s#]{1,256}$/
 
+/** 存档里的 visited（走过的 once 边）至多 1,000,000 条、每条至多 1 KiB（设计文稿附录 D Q82）。 */
+export const VISITED_LIMIT = 1_000_000
+export const VISITED_ENTRY_BYTES = 1024
+
+const encoder = new TextEncoder()
+
+/** visited 须为不稀疏的字符串数组且在预算内；逐项按下标取，空位不会被 every 之类跳过。 */
+function visitedOk(visited: unknown): visited is string[] {
+  if (!Array.isArray(visited) || visited.length > VISITED_LIMIT) return false
+  for (let i = 0; i < visited.length; i++) {
+    if (!Object.hasOwn(visited, i)) return false
+    const value: unknown = visited[i]
+    if (typeof value !== 'string') return false
+    // 341 个字符以内不可能超过 1 KiB，免得逐条编码
+    if (value.length > VISITED_ENTRY_BYTES / 3 && encoder.encode(value).length > VISITED_ENTRY_BYTES) return false
+  }
+  return true
+}
+
 export function copySaveState(input: unknown): SaveState {
   if (!input || typeof input !== 'object') throw new Error('存档状态须为对象')
   const state = input as SaveState
@@ -18,7 +37,7 @@ export function copySaveState(input: unknown): SaveState {
     || !Number.isSafeInteger(position.pc) || position.pc < 0) throw new Error('存档播放位置不合法')
   if (position.chapter !== undefined && (typeof position.chapter !== 'string' || !named.test(position.chapter))) throw new Error('存档章节身份不合法')
   if (!Number.isInteger(state.rng) || state.rng < 0 || state.rng > 0xffffffff) throw new Error('存档随机数状态不合法')
-  if (!Array.isArray(state.visited) || !state.visited.every((value) => typeof value === 'string')) throw new Error('存档分支记录不合法')
+  if (!visitedOk(state.visited)) throw new Error('存档分支记录不合法')
   if (!state.flags || typeof state.flags !== 'object' || Array.isArray(state.flags)) throw new Error('存档旗标须为对象')
   const flags = Object.entries(state.flags)
   for (const [name, value] of flags) {

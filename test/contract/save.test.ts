@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { copySaveRecord, copyProvenance, jsonCodec, blockLocation, type Provenance, type SaveRecord } from '../../src/core/save/data'
 import { SaveManager, type SaveDependencies, type SaveUnit } from '../../src/core/save/manager'
 import type { SaveStorage } from '../../src/core/save/storage'
-import { copySaveState, type SaveState } from '../../src/shared/save-state'
+import { copySaveState, VISITED_ENTRY_BYTES, VISITED_LIMIT, type SaveState } from '../../src/shared/save-state'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -215,5 +215,19 @@ describe('存档与归属登记', () => {
     await harness.manager.remove('1')
     expect((await harness.manager.list()).map((slot) => slot.slot)).toEqual(['2'])
     expect(await harness.manager.orphans()).toHaveLength(1)
+  })
+})
+
+describe('存档分支记录的预算（附录 D Q82）', () => {
+  const base = { position: { graph: 'demo:ch1', node: 'start', pc: 0 }, flags: {}, rng: 1 }
+  it('至多 1,000,000 条、每条至多 1 KiB；稀疏数组与非字符串一律拒绝', () => {
+    expect([VISITED_LIMIT, VISITED_ENTRY_BYTES]).toEqual([1_000_000, 1024])
+    expect(copySaveState({ ...base, visited: ['demo:ch1#a', '中'.repeat(341)] }).visited).toHaveLength(2)
+    expect(() => copySaveState({ ...base, visited: ['中'.repeat(342)] })).toThrow('存档分支记录不合法')
+    expect(() => copySaveState({ ...base, visited: new Array(VISITED_LIMIT + 1).fill('x') })).toThrow('存档分支记录不合法')
+    const sparse: string[] = []
+    sparse[2] = 'demo:ch1#a'
+    expect(() => copySaveState({ ...base, visited: sparse })).toThrow('存档分支记录不合法')
+    expect(() => copySaveState({ ...base, visited: [1] })).toThrow('存档分支记录不合法')
   })
 })
