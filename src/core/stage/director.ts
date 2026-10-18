@@ -1,6 +1,6 @@
 // Stage 的调度器（设计文稿附录 D Q56／Q61／Q62／Q63，doc-v1.53.0）：舞台状态、资源句柄、图层次序、过渡与镜头。
 // 只依赖条目形状（types.ts），不碰 DOM；内置 canvas／pixi 后端与单元测试的假后端都走同一套逻辑。
-import { isSafeRelativePath } from '../../shared/paths'
+import { isVpath } from '../../shared/paths'
 import { deepFreeze } from '../../shared/freeze'
 import { animate } from './motion'
 import {
@@ -64,12 +64,13 @@ interface Actor extends Shown {
 interface Mounted {
   compositor: StageCompositor
   scene: StageScene
+  /** 挂载时的播放区节点：节点换了即整台重建，不复用挂在旧节点上的场景（复核审计报告 P2-37）。 */
+  root: unknown
 }
 
 const KIND_RANK: Record<StageLayerKind, number> = { bg: 0, cast: 1, effect: 2 }
 const DEFAULT_TRANSITION_MS = 500
 
-const isVpath = (v: unknown): v is string => typeof v === 'string' && v.startsWith('assets/') && v.split('/').length >= 4 && isSafeRelativePath(v)
 const isMs = (v: unknown) => v === undefined || (typeof v === 'number' && Number.isFinite(v) && v >= 0)
 const isName = (v: unknown): v is string => typeof v === 'string' && /^[^:\s]+:[^:\s]+$/.test(v)
 const isUnit = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1
@@ -86,7 +87,7 @@ function invalid(message: string): never {
 
 export class StageDirector {
   #mounted: Mounted | undefined
-  #mounting: { compositor: StageCompositor; promise: Promise<Mounted>; token: object } | undefined
+  #mounting: { compositor: StageCompositor; root: unknown; promise: Promise<Mounted>; token: object } | undefined
   /** dispose 一次加一：挂载返回时代次已变即作废，不把舞台挂回已卸载的播放区（漏洞审计报告 P1-06）。 */
   #epoch = 0
   #bg: Shown | undefined
@@ -95,6 +96,8 @@ export class StageDirector {
   #screen = 0
   #seq = 0
   #bgToken = 0
+  /** 立绘令牌全局递增，不按 id 重新数起：清掉某个 id 的令牌后，旧指令也不会撞上新发的同号令牌（P2-45）。 */
+  #castSeq = 0
   readonly #castToken = new Map<string, number>()
   /** 每个目标正在进行的过渡：新指令到来即中止，画面停在其终态（Q61 E2）。 */
   readonly #busy = new Map<string, AbortController>()
@@ -174,8 +177,21 @@ export class StageDirector {
     if (this.#cast.get(id) !== existing) return this.applyCast(cmd)
     const transition = this.#transitionFor(cmd.transition, compositor)
     const ms = cmd.ms ?? (transition ? DEFAULT_TRANSITION_MS : 0)
-    const token = (this.#castToken.get(id) ?? 0) + 1
+    const token = ++this.#castSeq
     this.#castToken.set(id, token)
+    try {
+      return await this.#castWith(cmd, id, action, existing, scene, compositor, transition, ms, token)
+    } finally {
+      // 本次结束时这个 id 已不在场、令牌仍是本次的：失败或已撤下，令牌一并清掉，
+      // 大量唯一 id 的失败指令不会让令牌表一直增长（复核审计报告 P2-45）
+      if (!this.#cast.has(id) && this.#castToken.get(id) === token) this.#castToken.delete(id)
+    }
+  }
+
+  async #castWith(
+    cmd: CastCommand, id: string, action: CastCommand['action'], existing: Actor | undefined,
+    scene: StageScene, compositor: StageCompositor, transition: StageTransitionRenderer | undefined, ms: number, token: number,
+  ): Promise<void> {
     this.#interrupt(`cast:${id}`)
 
     if (action === 'hide') {
@@ -198,7 +214,6 @@ export class StageDirector {
       } finally {
         if (this.#cast.get(id) !== existing) this.#retire(existing!)
       }
-      if (this.#castToken.get(id) === token) this.#castToken.delete(id)
       return this.deps.onCastChange(Object.freeze({ id, action: 'hide' }))
     }
 
@@ -632,10 +647,10 @@ export class StageDirector {
   async #scene(): Promise<Mounted> {
     const compositor = this.deps.compositor()
     if (!compositor) throw new StageError('unavailable', '没有可用的合成器')
-    if (this.#mounted?.compositor === compositor) return this.#mounted
-    if (this.#mounting?.compositor === compositor) return this.#mounting.promise
     const root = this.deps.root()
     if (!root) throw new StageError('unavailable', '没有播放区，舞台无法挂载')
+    if (this.#mounted?.compositor === compositor && this.#mounted.root === root) return this.#mounted
+    if (this.#mounting?.compositor === compositor && this.#mounting.root === root) return this.#mounting.promise
     const epoch = this.#epoch
     const token = {}
     const promise = (async (): Promise<Mounted> => {
@@ -655,7 +670,7 @@ export class StageDirector {
         this.#disposeScene(scene, '过期合成器场景清理')
         return this.#scene()
       }
-      const mounted = { compositor, scene }
+      const mounted = { compositor, scene, root }
       try {
         this.#rebuild(mounted)
       } catch (error) {
@@ -667,7 +682,7 @@ export class StageDirector {
       this.#mounted = mounted
       return mounted
     })()
-    this.#mounting = { compositor, promise, token }
+    this.#mounting = { compositor, root, promise, token }
     try {
       return await promise
     } finally {

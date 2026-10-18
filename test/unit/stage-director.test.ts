@@ -56,8 +56,9 @@ function setup(options: { composition?: (items: readonly CompositionItem[], impl
   const changes: string[] = []
   const warnings: string[] = []
   let n = 0
+  let root: unknown = 'root'
   const deps: DirectorDeps = {
-    root: () => 'root',
+    root: () => root,
     compositor: () => current.compositor,
     bgRenderers: () => [current.bg],
     castRenderers: () => [current.cast],
@@ -76,8 +77,36 @@ function setup(options: { composition?: (items: readonly CompositionItem[], impl
   }
   const director = new StageDirector(deps)
   const scene = () => current.scenes.at(-1)!
-  return { director, acquired, released, gates, transitions, changes, warnings, scene, switchTo: (b: ReturnType<typeof backend>) => { current = b }, a }
+  return { director, acquired, released, gates, transitions, changes, warnings, scene, switchTo: (b: ReturnType<typeof backend>) => { current = b }, a, setRoot: (next: unknown) => { root = next } }
 }
+
+describe('播放区节点与立绘令牌（复核审计报告 P2-37、P2-45）', () => {
+  it('播放区节点换了：下一条指令在新节点上整台重建，旧场景销毁，在场的图照样挂上', async () => {
+    const t = setup()
+    await t.director.setBg(BG('a'))
+    await t.director.applyCast({ id: 'x', action: 'show', asset: CH('x') })
+    const first = t.scene()
+    t.setRoot('root-2')
+    await t.director.applyCast({ id: 'y', action: 'show', asset: CH('y') })
+    const second = t.scene()
+    expect(second).not.toBe(first)
+    expect(first.disposed).toBe(true)
+    expect(second.shown().map((h) => h.view.asset).sort()).toEqual([BG('a'), CH('x'), CH('y')].sort())
+  })
+  it('没有播放区即报 unavailable，不复用挂在旧节点上的场景', async () => {
+    const t = setup()
+    await t.director.setBg(BG('a'))
+    t.setRoot(undefined)
+    await expect(t.director.setBg(BG('b'))).rejects.toMatchObject({ reason: 'unavailable' })
+  })
+  it('失败的立绘指令不留下状态：同一 id 之后照常显示', async () => {
+    const t = setup()
+    await expect(t.director.applyCast({ id: 'x', action: 'show', asset: 'assets/demo/l2d/x.model3.json' })).rejects.toMatchObject({ reason: 'unsupported' })
+    await t.director.applyCast({ id: 'x', action: 'show', asset: CH('x') })
+    expect(t.scene().shown().map((h) => h.view.asset)).toEqual([CH('x')])
+    expect(t.changes).toEqual(['show:x'])
+  })
+})
 
 describe('背景（Q61）', () => {
   it('换背景释放旧纹理；null 清空；过渡结束时旧图退场、新图不透明', async () => {
