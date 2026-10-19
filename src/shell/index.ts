@@ -12,6 +12,7 @@ import { createSkinEngine, type SkinEngine } from './skin-engine'
 import type { SkinEntry } from '../shared/skin'
 import { mountScreenHost, type ScreenHost } from './screen-host'
 import './screens.css'
+import './battle.css'
 import { mountTranslateBoard } from './translate'
 import { h, replace } from '../shared/dom'
 import { formatTime } from '../shared/format'
@@ -309,7 +310,8 @@ export function mountShell(host: HTMLElement): Shell {
   /** 栈底之上、剧情之外的界面显示返回胶囊（栈底与剧情里没有：剧情经菜单「返回主页」退出）。 */
   const renderScreenBar = () => {
     const current = screenHost?.current()
-    const show = !!screenHost && !screenHost.atBottom() && current?.name !== 'core:story'
+    // 剧情与战斗里没有返回胶囊：剧情经菜单「返回主页」退出，战斗打完点「继续」退回（Q96）
+    const show = !!screenHost && !screenHost.atBottom() && current?.name !== 'core:story' && current?.name !== 'core:battle'
     screenBar.hidden = !show
     replace(screenBar, show && h('button', { class: 'capsule nav-back', type: 'button', 'data-skin': 'navigator.back', onclick: () => navigator()?.back() }, '← 返回'))
   }
@@ -325,7 +327,8 @@ export function mountShell(host: HTMLElement): Shell {
   }, true)
   document.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape' || ev.defaultPrevented || modals.length > 0 || !screenHost) return
-    if (screenHost.current()?.name === 'core:story') return
+    // 剧情里由对话框与菜单处理；战斗里由战斗界面开关菜单、不退出战斗（Q96）
+    if (screenHost.current()?.name === 'core:story' || screenHost.current()?.name === 'core:battle') return
     ev.preventDefault()
     if (!screenHost.atBottom()) navigator()?.back()
   })
@@ -641,6 +644,8 @@ export function mountShell(host: HTMLElement): Shell {
             playback?.setPlaying(state.name === 'core:story')
             // 独立设置界面铺满主卡片，外壳常驻区暂时隐去（Phase 3 设计稿修订 06：避免两层侧栏挤压）
             shell.classList.toggle('screen-settings', state.name === 'core:settings')
+            // 战斗界面同样铺满主卡片（Q96）
+            shell.classList.toggle('screen-battle', state.name === 'core:battle')
             renderScreenBar()
             skins?.place()
           },

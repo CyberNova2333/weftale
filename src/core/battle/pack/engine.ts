@@ -208,6 +208,24 @@ export function finisherKind(e: { state: PackState }, u: UnitState): 'finisher' 
   return undefined
 }
 
+/** 按顺序选了这些卡之后各单位的接力槽（选中即变，「连携」页）：界面据此判断下一张能否接力。 */
+export function gaugesAfter(state: PackState, picks: readonly Pick[]): Map<string, number> {
+  const gauge = new Map(state.units.map((u) => [u.id, u.gauge]))
+  const cap = state.ruleset.relayGauge
+  for (const p of picks) {
+    if (!('hand' in p)) continue
+    const owner = state.hand[p.hand]?.owner
+    if (owner === undefined) continue
+    if (p.relayTo) {
+      gauge.set(owner, 0)
+      gauge.set(p.relayTo, Math.min(cap, (gauge.get(p.relayTo) ?? 0) + 1))
+    } else {
+      gauge.set(owner, Math.min(cap, (gauge.get(owner) ?? 0) + 1))
+    }
+  }
+  return gauge
+}
+
 /** 整组校验（validate 阶段）：不合格即抛错，整组不推进（Q71）。 */
 export function checkPicks(state: PackState, picks: unknown): asserts picks is readonly Pick[] {
   if (!Array.isArray(picks) || picks.length !== 3) throw new Error('一组须恰好出 3 张')

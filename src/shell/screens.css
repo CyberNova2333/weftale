@@ -114,8 +114,12 @@
 .cs-skin-name { font-weight: 600; overflow-wrap: anywhere; }
 .cs-skin-row { display: flex; flex-direction: column; gap: 10px; }
 
-/* 独立设置界面：外壳常驻区（左栏、启动状态、任务槽、停靠栏）暂时隐去，设置界面铺满主卡片；顶栏与底栏保留（修订 06） */
+/* 独立设置界面与战斗界面：外壳常驻区（左栏、启动状态、任务槽、停靠栏）暂时隐去，界面铺满主卡片；顶栏与底栏保留（修订 06、Q96） */
 .app-shell.screen-settings .pane-left,
 .app-shell.screen-settings .phase,
 .app-shell.screen-settings .slots,
-.app-shell.screen-settings .dock { display: none; }
+.app-shell.screen-settings .dock,
+.app-shell.screen-battle .pane-left,
+.app-shell.screen-battle .phase,
+.app-shell.screen-battle .slots,
+.app-shell.screen-battle .dock { display: none; }

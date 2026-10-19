@@ -19,6 +19,31 @@ const DEMO_ONLY: ReadonlySet<string> = new Set(['settings.lang.opt.zh-cn', 'sett
 
 /** 设计稿画了、但第 3 节的表漏列的元素（实现时补上）。 */
 const SUPPLEMENT: ReadonlyArray<readonly [string, SkinNameEntry]> = [
+  ['battle.frame', { kind: 'container', states: [], group: '战斗界面 (`core:battle`)' }], // 战斗界面整体容器
+  ['battle.field', { kind: 'container', states: [], group: '战斗界面 (`core:battle`)' }], // 战场（舞台独立场景与其上的血条层）
+  ['battle.banner', { kind: 'element', states: [], group: '战斗界面 (`core:battle`)' }], // 独奏、三连、接力等提示横幅
+  ['battle.unit', { kind: 'list', states: ['hover', 'pressed', 'active', 'disabled'], group: '战斗界面 (`core:battle`)' }], // 战场上单位的名牌与血条（敌方可点选作目标）
+  ['battle.unit.hp', { kind: 'list', states: [], group: '战斗界面 (`core:battle`)' }], // 单位血条
+  ['battle.unit.hp.fill', { kind: 'list', states: [], group: '战斗界面 (`core:battle`)' }], // 血条里剩余血量的那一段
+  ['battle.unit.placeholder', { kind: 'list', states: [], group: '战斗界面 (`core:battle`)' }], // 没有立绘时名牌上的字头占位
+  ['battle.popup', { kind: 'list', states: [], group: '战斗界面 (`core:battle`)' }], // 伤害数字
+  ['battle.info', { kind: 'element', states: [], group: '战斗界面 (`core:battle`)' }], // 回合与操作提示
+  ['battle.team', { kind: 'container', states: [], group: '战斗界面 (`core:battle`)' }], // 我方状态栏
+  ['battle.member', { kind: 'list', states: [], group: '战斗界面 (`core:battle`)' }], // 我方一名单位的状态（HP、MP、蓄势、接力槽）
+  ['battle.member.finisher', { kind: 'list', states: ['hover', 'pressed', 'disabled'], group: '战斗界面 (`core:battle`)' }], // 秘技／化身技按钮
+  ['battle.hand', { kind: 'container', states: [], group: '战斗界面 (`core:battle`)' }], // 手牌区
+  ['battle.card', { kind: 'list', states: ['hover', 'pressed', 'active', 'disabled'], group: '战斗界面 (`core:battle`)' }], // 手牌里的一张行动卡
+  ['battle.picked', { kind: 'container', states: [], group: '战斗界面 (`core:battle`)' }], // 已选的三张
+  ['battle.picked.slot', { kind: 'list', states: [], group: '战斗界面 (`core:battle`)' }], // 已选的一格
+  ['battle.picked.card', { kind: 'list', states: ['hover', 'pressed', 'disabled'], group: '战斗界面 (`core:battle`)' }], // 已选的一张（点击撤回）
+  ['battle.relay', { kind: 'list', states: ['hover', 'pressed', 'active', 'disabled'], group: '战斗界面 (`core:battle`)' }], // 接力按钮（点按依次换接力对象）
+  ['battle.button.go', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '战斗界面 (`core:battle`)' }], // 「出击」
+  ['battle.button.menu', { kind: 'control', states: ['hover', 'pressed'], group: '战斗界面 (`core:battle`)' }], // 「菜单」
+  ['battle.menu', { kind: 'container', states: [], group: '战斗界面 (`core:battle`)' }], // 战斗菜单
+  ['battle.menu.button', { kind: 'list', states: ['hover', 'pressed'], group: '战斗界面 (`core:battle`)' }], // 战斗菜单里的按钮
+  ['battle.result', { kind: 'container', states: [], group: '战斗界面 (`core:battle`)' }], // 结算画面
+  ['battle.result.title', { kind: 'element', states: [], group: '战斗界面 (`core:battle`)' }], // 胜利／败北
+  ['battle.button.continue', { kind: 'control', states: ['hover', 'pressed'], group: '战斗界面 (`core:battle`)' }], // 结算后的「继续」
   ['home.empty.title', { kind: 'element', states: [], group: '主页 (`core:home`)' }], // 空状态标题
   ['home.empty.desc', { kind: 'element', states: [], group: '主页 (`core:home`)' }], // 空状态说明
   ['home.button.import', { kind: 'control', states: ['hover', 'pressed'], group: '主页 (`core:home`)' }], // 空状态「打开离线导入面板」

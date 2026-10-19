@@ -28,6 +28,7 @@ import { createPipeline, setupBattle, type PackDeps } from './pack/policy'
 import { searchAi } from './pack/ai'
 import type { Ai, AiInput } from './pack/engine'
 import { encounterCommandSet, validateEncounter, type Encounter } from './command'
+import { battleScreen, waitFor } from './pack/screen'
 
 export { contract }
 export type { BattleAction, BattleData, BattleFrame, BattleResult, BattleSnapshot, BattleSpec, Encounter }
@@ -165,6 +166,18 @@ export function apply(ctx: Context): void {
   ctx.provide('battle:units', units)
   ctx.provide('battle:rulesets', rulesets)
   ctx.provide('battle:formations', formations)
+
+  // 战斗界面 core:battle 跟着内置战斗包走（Q96）：经 ui:screen@1 登记，战场用舞台的独立场景（Q97）
+  ctx.inject(['ui:screen@1'], (sub) => {
+    const slot = sub.get('ui:screen@1') as { register(name: string, entry: unknown): () => void }
+    slot.register('core:battle', battleScreen({
+      host,
+      state,
+      scenes: () => ctx.get('stage:scenes') as never,
+      delay: waitFor,
+      warn: (message) => console.warn(`[battle] ${message}`),
+    }))
+  })
 
   // 剧本指令 battle:encounter（Q96）：经 script:command-set@1 登记 battle 指令集，不 import ScriptPlay
   ctx.inject(['script:command-set@1', 'ui:navigator'], (sub) => {
