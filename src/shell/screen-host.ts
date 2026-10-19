@@ -1,7 +1,8 @@
-// 界面容器（设计文稿附录 D Q73、Q74、Q84、Q89；Phase 3 设计稿「界面导航栈与返回键流程」）。
-// 导航栈只记状态（ui:navigator），这里按栈顶界面取生效条目（ui:screen@1 的注册＋选择）挂进外壳给的容器：
-// core:story 挂播放区，其余挂主内容区。同一时刻只挂一个界面；栈顶或生效条目变了即撤下旧的、挂上新的。
-// 层级、遮罩、焦点、返回键与过场归外壳；界面只在容器里画。
+// 界面容器（设计文稿附录 D Q73、Q74、Q84、Q89、Q96；Phase 3 设计稿「界面导航栈与返回键流程」）。
+// 导航栈只记状态（ui:navigator），这里按栈取生效条目（ui:screen@1 的注册＋选择）挂进外壳给的容器：
+// core:story 挂播放区，其余挂主内容区。压栈时被盖住的界面只隐藏、不撤下，退栈时才撤下（Q96：剧情里打开战斗，
+// 剧本停在指令上等结果）；每个挂上的界面各占容器里的一层，只有栈顶那层显示。栈顶的生效条目变了即撤下重挂。
+// 层级、遮罩、焦点、返回键与过场归外壳；界面只在自己那一层里画。
 import type { NavigatorService, ScreenEntry, ScreenState } from '../core/platform/index'
 
 export interface ScreenHostDeps {
@@ -9,7 +10,7 @@ export interface ScreenHostDeps {
   resolve(screen: string): { name: string; impl: ScreenEntry } | undefined
   /** 界面名 → 挂载它的容器。 */
   container(screen: string): HTMLElement
-  /** 挂上一个界面之后（外壳据此切换播放区与主内容区的显隐、返回胶囊等）。 */
+  /** 栈顶换成这个界面之后（外壳据此切换播放区与主内容区的显隐、返回胶囊等）。 */
   mounted(state: ScreenState): void
   /** 界面画不出来（含参数不对）：外壳记日志并提示；导航栈随即退回，保持不变（Q89）。 */
   failed(error: unknown, state: ScreenState): void
@@ -24,40 +25,78 @@ export interface ScreenHost {
   dispose(): void
 }
 
+interface Layer {
+  readonly state: ScreenState
+  readonly impl: ScreenEntry
+  readonly dispose: () => void
+  readonly element: HTMLElement
+}
+
 export function mountScreenHost(deps: ScreenHostDeps, bottom: { screen: string; params?: Record<string, unknown> }): ScreenHost {
-  let mounted: { state: ScreenState; impl: ScreenEntry; dispose: () => void; container: HTMLElement } | undefined
-  const unmount = () => {
-    const was = mounted
-    mounted = undefined
-    if (!was) return
+  /** 按压栈顺序排列；与导航栈的前缀一一对应。 */
+  const layers: Layer[] = []
+  const drop = (layer: Layer) => {
     try {
-      was.dispose()
+      layer.dispose()
     } catch (error) {
       console.warn('[shell] 撤下界面时出错', error)
     }
-    was.container.replaceChildren()
+    layer.element.remove()
   }
-  const sync = () => {
-    const state = deps.navigator.current()
-    const resolved = state ? deps.resolve(state.name) : undefined
-    if (mounted && state === mounted.state && resolved?.impl === mounted.impl) return
-    unmount()
-    if (!state || !resolved) return
-    const container = deps.container(state.name)
+  /** 撤下栈里已不存在的层：退栈后，当前状态之上的各层自上而下撤下。 */
+  const unwindTo = (state: ScreenState | undefined) => {
+    const keep = state ? layers.findIndex((l) => l.state === state) : -1
+    if (keep < 0) return
+    while (layers.length > keep + 1) drop(layers.pop()!)
+  }
+  let announced: ScreenState | undefined
+  /** 只显示栈顶那一层；栈顶换了（压栈、退栈回到被盖住的界面）即告诉外壳。 */
+  const show = (top: Layer | undefined) => {
+    for (const l of layers) l.element.hidden = l !== top
+    if (top && top.state !== announced) {
+      announced = top.state
+      deps.mounted(top.state)
+    }
+  }
+  const mount = (state: ScreenState, resolved: { impl: ScreenEntry }): Layer | undefined => {
+    const element = document.createElement('div')
+    element.className = 'screen-layer'
+    element.dataset.screen = state.name
+    deps.container(state.name).append(element)
     try {
-      const dispose = resolved.impl.render(container, {
+      const dispose = resolved.impl.render(element, {
         params: state.params,
         navigate: (name, params) => deps.navigator.open(name, params),
         back: () => deps.navigator.back(),
       })
-      mounted = { state, impl: resolved.impl, dispose, container }
+      return { state, impl: resolved.impl, dispose, element }
     } catch (error) {
-      container.replaceChildren()
+      element.remove()
       deps.failed(error, state)
       if (deps.navigator.current() === state) deps.navigator.back()
+      return undefined
+    }
+  }
+  const sync = () => {
+    const state = deps.navigator.current()
+    unwindTo(state)
+    const top = layers.at(-1)
+    const resolved = state ? deps.resolve(state.name) : undefined
+    if (top && top.state === state && resolved?.impl === top.impl) {
+      show(top)
       return
     }
-    deps.mounted(state)
+    // 栈顶就是这一层但生效条目变了，或条目已没有：撤下重挂
+    if (top && top.state === state) drop(layers.pop()!)
+    if (!state || !resolved) {
+      show(layers.at(-1))
+      return
+    }
+    const layer = mount(state, resolved)
+    if (!layer) return
+    layers.push(layer)
+    announced = undefined
+    show(layer)
   }
   const unsubscribe = deps.navigator.subscribe(() => sync())
   deps.navigator.open(bottom.screen, bottom.params)
@@ -69,7 +108,7 @@ export function mountScreenHost(deps: ScreenHostDeps, bottom: { screen: string; 
     current: () => deps.navigator.current(),
     dispose() {
       unsubscribe()
-      unmount()
+      while (layers.length) drop(layers.pop()!)
     },
   }
 }
