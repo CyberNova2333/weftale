@@ -15,7 +15,21 @@ export const RULESET: Ruleset = {
   finisherChain: [1, 1.08, 1.16],
   deal: { hand: 5, owners: 3, priority: 2, leaderChance: 0.35 },
   relayGauge: 3,
-  ai: { kill: 1000, damage: 100, threat: 50, mp: 1 },
+  status: {
+    settle: 'together',
+    cap: [-0.9, 1.1],
+    cardWeak: [0.35, 4.5],
+    elementWeak: [0.35, 2.2],
+    general: [0.35, 2.8],
+    dying: 0.25,
+    poison: { poison: 0.04, burn: 0.08, curse: 0.12 },
+    poisonCap: 0.28,
+    poisonMax: 9000,
+    miss: { fog: 0.2, darkness: 0.3, illusion: 0.45 },
+    exposed: 1.15,
+    damageTakenMax: 400_000,
+  },
+  ai: { kill: 1000, damage: 100, threat: 50, mp: 1, status: { buff: 30, debuff: 30, control: 80, poison: 40, fog: 35, seal: 25, weak: 20, other: 10 } },
 }
 
 const g = { kind: 'gather' } as const

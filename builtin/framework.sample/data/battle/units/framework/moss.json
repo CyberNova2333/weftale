@@ -28,10 +28,35 @@
     "finisher": {
       "value": 2.2,
       "level": 1,
-      "range": "column"
+      "range": "column",
+      "effects": [
+        {
+          "effect": "debuff",
+          "stat": "atk",
+          "value": 0.2,
+          "turns": 2,
+          "to": "targets"
+        },
+        {
+          "effect": "ailment",
+          "kind": "poison",
+          "chance": 0.8,
+          "turns": 3,
+          "to": "targets"
+        }
+      ]
     },
     "relay": {
-      "damage": 0.1
+      "damage": 0.1,
+      "effects": [
+        {
+          "effect": "buff",
+          "stat": "def",
+          "value": 0.15,
+          "turns": 1,
+          "to": "receiver"
+        }
+      ]
     },
     "portrait": "assets/framework/image/battle/units/moss.png"
   }

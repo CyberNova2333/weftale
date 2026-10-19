@@ -1,6 +1,7 @@
 // 内置战斗包的战斗状态（设计文稿附录 D Q93、Q96）：BattleFrame.data 的形状与开局。
 // 状态自成一体：开局时把单位与规则表复制进来，此后数据包装卸不影响这场战斗，同一状态与行动序列可重放。
 import type { Card, CardKind, Element, EncounterData, FormationData, PierceDirection, Range, Ruleset, UnitData } from './data'
+import type { Ailment, Effect, Status } from './effects'
 
 export type Side = 'ally' | 'enemy'
 
@@ -29,9 +30,13 @@ export interface UnitState {
   gauge: number
   readonly cards: readonly Card[]
   readonly cardBonus: Readonly<Partial<Record<CardKind, number>>>
-  readonly finisher?: { readonly coefficient: number; readonly range: Range }
-  readonly avatar?: { readonly coefficient: number; readonly range: Range }
+  readonly finisher?: { readonly coefficient: number; readonly range: Range; readonly effects: readonly Effect[] }
+  readonly avatar?: { readonly coefficient: number; readonly range: Range; readonly effects: readonly Effect[] }
   readonly relayDamage: number
+  /** 接力成立时生效的附带效果（Q99）。 */
+  readonly relayEffects: readonly Effect[]
+  /** 身上的增减益与异常（Q99），按获得的先后排列。 */
+  statuses: Status[]
   readonly portrait?: string
 }
 
@@ -69,7 +74,11 @@ export type LogEntry =
   | { readonly t: 'combo'; readonly solo: boolean; readonly trio?: CardKind }
   | { readonly t: 'relay'; readonly from: string; readonly to: string }
   | { readonly t: 'act'; readonly actor: string; readonly kind: CurrentAttack['kind']; readonly direction?: PierceDirection; readonly targets: readonly string[] }
-  | { readonly t: 'damage'; readonly target: string; readonly amount: number }
+  | { readonly t: 'damage'; readonly target: string; readonly amount: number; readonly source?: 'poison' }
+  | { readonly t: 'miss'; readonly target: string }
+  | { readonly t: 'status'; readonly unit: string; readonly statuses: readonly Status[] }
+  | { readonly t: 'resist'; readonly unit: string; readonly kind: Ailment }
+  | { readonly t: 'skip'; readonly unit: string }
   | { readonly t: 'mp'; readonly unit: string; readonly mp10: number }
   | { readonly t: 'stacks'; readonly unit: string; readonly stacks: number }
   | { readonly t: 'down'; readonly unit: string }
@@ -77,7 +86,10 @@ export type LogEntry =
 
 export interface PackState {
   readonly format: 1
+  /** 我方的回合计数（界面显示的回合数）。 */
   turn: number
+  /** 敌方的回合计数：一起结算时与 turn 相同；按双方分开结算时从 0 起（「技能触发机制」页「回合计数的例子」）。 */
+  enemyTurn: number
   readonly ruleset: Ruleset
   units: UnitState[]
   readonly leader?: string
@@ -129,9 +141,11 @@ export function setupState(encounter: EncounterData, lookup: Lookup): PackState 
       gauge: 0,
       cards: data.cards.map((c) => ({ ...c })),
       cardBonus: { ...(data.cardBonus ?? {}) },
-      ...(data.finisher ? { finisher: { coefficient: coefficient(data.finisher, level), range: data.finisher.range } } : {}),
-      ...(data.avatar ? { avatar: { coefficient: coefficient(data.avatar, 5), range: data.avatar.range } } : {}),
+      ...(data.finisher ? { finisher: { coefficient: coefficient(data.finisher, level), range: data.finisher.range, effects: structuredClone(data.finisher.effects ?? []) } } : {}),
+      ...(data.avatar ? { avatar: { coefficient: coefficient(data.avatar, 5), range: data.avatar.range, effects: structuredClone(data.avatar.effects ?? []) } } : {}),
       relayDamage: data.relay?.damage ?? 0,
+      relayEffects: structuredClone(data.relay?.effects ?? []),
+      statuses: [],
       ...(data.portrait ? { portrait: data.portrait } : {}),
     }
   }
@@ -141,6 +155,7 @@ export function setupState(encounter: EncounterData, lookup: Lookup): PackState 
   return {
     format: 1,
     turn: 0,
+    enemyTurn: 0,
     ruleset: structuredClone(ruleset),
     units: [...allies, ...enemies],
     ...(leader >= 0 ? { leader: `a${leader}` } : {}),

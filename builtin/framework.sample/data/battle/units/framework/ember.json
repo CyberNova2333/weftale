@@ -29,10 +29,28 @@
     "finisher": {
       "value": 3,
       "level": 3,
-      "range": "row"
+      "range": "row",
+      "effects": [
+        {
+          "effect": "ailment",
+          "kind": "burn",
+          "chance": 0.7,
+          "turns": 3,
+          "to": "targets"
+        }
+      ]
     },
     "relay": {
-      "damage": 0.2
+      "damage": 0.2,
+      "effects": [
+        {
+          "effect": "buff",
+          "stat": "pierce-damage",
+          "value": 0.15,
+          "turns": 1,
+          "to": "receiver"
+        }
+      ]
     },
     "portrait": "assets/framework/image/battle/units/ember.png"
   }

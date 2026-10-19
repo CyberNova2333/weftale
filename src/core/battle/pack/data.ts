@@ -1,6 +1,8 @@
 // 内置战斗包的数据（设计文稿附录 D Q96，doc-v1.86.0；草案「Battle 纵切片」§3、§4、§6）：单位、规则表、阵形、遭遇的形状与逐项校验。
 // 机制贴着外部作品做但一律用中性叫法（Q96 改名对照）；所有倍率、档位与上下限都在规则表里，代码只认表里的数。
 // 校验函数是纯函数，合格返回 undefined，否则返回第一条原因；registry 据此逐条拒绝。
+// S2（Q99）：秘技、化身技与接力带附带效果（词表见 effects.ts），规则表增 status 块与 ai.status 权重。
+import { AI_GROUPS, validateEffects, type AiGroup, type Effect } from './effects'
 
 /** 行动卡的三种类型（聚能／贯穿／蓄势）。 */
 export const CARD_KINDS = ['gather', 'pierce', 'build'] as const
@@ -26,6 +28,8 @@ export interface Finisher {
   readonly value: number
   readonly growth?: number
   readonly range: Range
+  /** 附带效果（Q99）。 */
+  readonly effects?: readonly Effect[]
 }
 
 export interface UnitData {
@@ -44,8 +48,8 @@ export interface UnitData {
   readonly finisher?: Finisher & { readonly level: number }
   /** 化身技：存在即视为已解放（须秘技满级）。 */
   readonly avatar?: Finisher
-  /** 接力时给接收方的效果：本切片只有伤害倍率加成（小数），状态类效果随 S2 加入。 */
-  readonly relay?: { readonly damage?: number }
+  /** 接力：给接收方的这一张卡的伤害加成（小数），以及接力成立时生效的附带效果（Q99）。 */
+  readonly relay?: { readonly damage?: number; readonly effects?: readonly Effect[] }
   /** 战场立绘（assets/<ns>/ 下的图片 VPath）。 */
   readonly portrait?: string
 }
@@ -132,12 +136,36 @@ export interface Ruleset {
   }
   /** 接力槽满几格可接力。 */
   readonly relayGauge: number
-  /** 搜索式 AI 的评估权重（Q96）。 */
+  /** 增减益与异常状态的数值（Q99；「伤害公式」「状态异常」「技能触发机制」页）。 */
+  readonly status: {
+    /** 回合结算时机：together 双方出手完毕后一起结算；split 竞技模式式，一方出手完毕后由对方先结算。 */
+    readonly settle: 'together' | 'split'
+    /** 12 类增减益同种叠加后的下限与上限（小数）。 */
+    readonly cap: readonly [number, number]
+    /** 卡型弱体、属性弱体、通用加伤系数各自的区间。 */
+    readonly cardWeak: readonly [number, number]
+    readonly elementWeak: readonly [number, number]
+    readonly general: readonly [number, number]
+    /** HP 低于最大 HP 的这一比例为濒死。 */
+    readonly dying: number
+    /** 毒系各自的掉血比例、合计比例上限与单次掉血上限。 */
+    readonly poison: Readonly<Record<'poison' | 'burn' | 'curse', number>>
+    readonly poisonCap: number
+    readonly poisonMax: number
+    /** 雾系各自的 miss 概率。 */
+    readonly miss: Readonly<Record<'fog' | 'darkness' | 'illusion', number>>
+    /** 中高级异常使来自不利属性的伤害上升的倍率。 */
+    readonly exposed: number
+    /** 受伤害上升合计的上限。 */
+    readonly damageTakenMax: number
+  }
+  /** 搜索式 AI 的评估权重（Q96）；status 为施加的增减益与异常各组的价值（Q99）。 */
   readonly ai: {
     readonly kill: number
     readonly damage: number
     readonly threat: number
     readonly mp: number
+    readonly status: Readonly<Record<AiGroup, number>>
   }
 }
 
@@ -158,13 +186,13 @@ const numbers = (v: unknown, length: number | undefined, label: string, min = 0,
 
 function validateFinisher(v: unknown, label: string, withLevel: boolean): Problem {
   if (!isObject(v)) return `${label} 须为对象`
-  const bad = only(v, withLevel ? ['value', 'growth', 'range', 'level'] : ['value', 'growth', 'range'], label)
+  const bad = only(v, withLevel ? ['value', 'growth', 'range', 'effects', 'level'] : ['value', 'growth', 'range', 'effects'], label)
   if (bad) return bad
   if (!finite(v.value, 0, 1000)) return `${label}.value 须为 0–1000 的数`
   if (v.growth !== undefined && !finite(v.growth, 0, 1000)) return `${label}.growth 须为 0–1000 的数`
   if (!RANGES.includes(v.range as Range)) return `${label}.range 只取 ${RANGES.join('／')}`
   if (withLevel && !int(v.level, 1, 5)) return `${label}.level 须为 1–5 的整数`
-  return undefined
+  return v.effects === undefined ? undefined : validateEffects(v.effects, `${label}.effects`, 'finisher')
 }
 
 /** registry battle:units 的条目校验。 */
@@ -203,9 +231,13 @@ export function validateUnit(value: unknown): Problem {
   }
   if (value.relay !== undefined) {
     if (!isObject(value.relay)) return 'relay 须为对象'
-    const extra = only(value.relay, ['damage'], 'relay')
+    const extra = only(value.relay, ['damage', 'effects'], 'relay')
     if (extra) return extra
     if (value.relay.damage !== undefined && !finite(value.relay.damage, 0, 10)) return 'relay.damage 须为 0–10 的数'
+    if (value.relay.effects !== undefined) {
+      const p = validateEffects(value.relay.effects, 'relay.effects', 'relay')
+      if (p) return p
+    }
   }
   if (value.portrait !== undefined && !(typeof value.portrait === 'string' && VPATH.test(value.portrait))) return 'portrait 须为 assets/<ns>/ 下的图片'
   return undefined
@@ -265,7 +297,7 @@ export function validateEncounterData(value: unknown): Problem {
 /** registry battle:rulesets 的条目校验。 */
 export function validateRuleset(value: unknown): Problem {
   if (!isObject(value)) return '规则表须为对象'
-  const keys = ['damage', 'cardBase', 'piercePosition', 'build', 'mp', 'roles', 'element', 'finisherChain', 'deal', 'relayGauge', 'ai']
+  const keys = ['damage', 'cardBase', 'piercePosition', 'build', 'mp', 'roles', 'element', 'finisherChain', 'deal', 'relayGauge', 'status', 'ai']
   const bad = only(value, keys, '规则表')
   if (bad) return bad
   for (const k of keys) if (value[k] === undefined) return `规则表缺少 ${k}`
@@ -308,7 +340,39 @@ export function validateRuleset(value: unknown): Problem {
   const deal = value.deal
   if (!isObject(deal) || !int(deal.hand, 1, 15) || !int(deal.owners, 1, 9) || !int(deal.priority, 0, 9) || !finite(deal.leaderChance, 0, 1)) return 'deal 的数值不合格'
   if (!int(value.relayGauge, 1, 99)) return 'relayGauge 须为 1–99 的整数'
+  const status = validateStatusRules(value.status)
+  if (status) return status
   const ai = value.ai
   if (!isObject(ai) || !(['kill', 'damage', 'threat', 'mp'] as const).every((k) => finite(ai[k], 0, 1e9))) return 'ai 须给出 kill／damage／threat／mp 四个权重'
+  const extraAi = only(ai, ['kill', 'damage', 'threat', 'mp', 'status'], 'ai')
+  if (extraAi) return extraAi
+  if (!isObject(ai.status) || !AI_GROUPS.every((k) => finite((ai.status as Record<string, unknown>)[k], 0, 1e9))) return `ai.status 须给出 ${AI_GROUPS.join('／')} 各组的权重`
+  const extraGroups = only(ai.status, AI_GROUPS, 'ai.status')
+  return extraGroups
+}
+
+const range = (v: unknown, label: string, min: number, max: number): Problem => {
+  const p = numbers(v, 2, label, min, max)
+  if (p) return p
+  return (v as number[])[0]! > (v as number[])[1]! ? `${label} 须下界不大于上界` : undefined
+}
+
+function validateStatusRules(s: unknown): Problem {
+  if (!isObject(s)) return 'status 须为对象'
+  const bad = only(s, ['settle', 'cap', 'cardWeak', 'elementWeak', 'general', 'dying', 'poison', 'poisonCap', 'poisonMax', 'miss', 'exposed', 'damageTakenMax'], 'status')
+  if (bad) return bad
+  if (s.settle !== 'together' && s.settle !== 'split') return 'status.settle 只取 together／split'
+  const cap = range(s.cap, 'status.cap', -1, 100)
+  if (cap) return cap
+  for (const k of ['cardWeak', 'elementWeak', 'general'] as const) {
+    const p = range(s[k], `status.${k}`, 0, 1000)
+    if (p) return p
+  }
+  if (!finite(s.dying, 0, 1)) return 'status.dying 须为 0–1 的数'
+  if (!isObject(s.poison) || !(['poison', 'burn', 'curse'] as const).every((k) => finite((s.poison as Record<string, unknown>)[k], 0, 1))) return 'status.poison 须给出 poison／burn／curse 的掉血比例'
+  if (!finite(s.poisonCap, 0, 1) || !finite(s.poisonMax, 0, 1e9)) return 'status.poisonCap／poisonMax 不合格'
+  if (!isObject(s.miss) || !(['fog', 'darkness', 'illusion'] as const).every((k) => finite((s.miss as Record<string, unknown>)[k], 0, 1))) return 'status.miss 须给出 fog／darkness／illusion 的 miss 概率'
+  if (!finite(s.exposed, 0, 100)) return 'status.exposed 须为 0–100 的数'
+  if (!finite(s.damageTakenMax, 0, 1e9)) return 'status.damageTakenMax 须为数'
   return undefined
 }

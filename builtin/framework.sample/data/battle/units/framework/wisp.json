@@ -28,7 +28,23 @@
     "finisher": {
       "value": 2,
       "level": 1,
-      "range": "all"
+      "range": "all",
+      "effects": [
+        {
+          "effect": "ailment",
+          "kind": "darkness",
+          "chance": 0.5,
+          "turns": 2,
+          "to": "targets"
+        },
+        {
+          "effect": "debuff",
+          "stat": "resist",
+          "value": 0.15,
+          "turns": 2,
+          "to": "targets"
+        }
+      ]
     },
     "portrait": "assets/framework/image/battle/units/wisp.png"
   }

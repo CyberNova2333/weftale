@@ -1,11 +1,11 @@
 // 内置战斗包作为 battle:disc-policy@1 的默认条目（设计文稿附录 D Q93、Q96）：规则管线的规则项与开局。
-// validate 阶段整组校验；resolve 阶段依次是我方出卡、敌方回合、回合结算；settle 阶段判胜负并写出 result。
+// validate 阶段整组校验；resolve 阶段依次是我方出卡、敌方回合（按双方分开结算时先由敌方结算，Q99）、回合结算；settle 阶段判胜负并写出 result。
 // 每个规则项都在状态副本上结算后交回新状态，框架校验整个返回值后一次提交（Q93 原子提交）。
 import { nextRandom } from '../../../shared/random'
 import { RulePipeline } from '../../../shared/rule-pipeline'
 import type { BattleAction, BattleData, BattleFrame } from '../runtime'
 import { validateEncounterData, type EncounterData } from './data'
-import { checkPicks, deal, enemyPhase, playTurn, roundEnd, type Ai, type AiInput, type Engine, type Slots } from './engine'
+import { checkPicks, deal, enemyPhase, enemySettle, playTurn, roundEnd, type Ai, type AiInput, type Engine, type Slots } from './engine'
 import { setupState, sideOf, type Lookup, type PackState } from './state'
 
 export interface PackDeps {
@@ -63,6 +63,7 @@ export function createPipeline(deps: PackDeps): RulePipeline<BattleFrame, Battle
     priority: 10,
     run: ({ state }) => {
       const e = engineOf(state, deps)
+      enemySettle(e)
       if (!e.state.outcome) enemyPhase(e)
       return { state: frameFrom(e, state) }
     },
@@ -97,6 +98,8 @@ export function setupBattle(data: unknown, seed: number, deps: PackDeps): { data
   const state = setupState(data as EncounterData, deps.lookup)
   const e: Engine = { state, random: nextRandom(seed).state, expected: false, slots: deps.slots, ai: deps.ai, defaultAi: deps.defaultAi }
   e.state.turn = 1
+  // 一起结算时双方计数相同；按双方分开结算时敌方从 0 起，我方出手完毕后由它先结算（「技能触发机制」页「回合计数的例子」）
+  e.state.enemyTurn = state.ruleset.status.settle === 'split' ? 0 : 1
   e.state.log = [{ t: 'turn', turn: 1 }]
   deal(e)
   return { data: e.state as unknown as BattleData, seed: e.random }
