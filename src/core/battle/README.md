@@ -31,8 +31,9 @@ Battle 不直接依赖 Stage、Audio、Save 或 Shell 的模块；战斗界面�
 | [engine.ts](pack/engine.ts) | 发卡（优先级）、出卡、MP（0.1 为单位逐步取整）、三连与独奏、接力槽、秘技与化身技（连位加成）、属性克制、伤害分级公式、敌方回合、回合结算与胜负；三个插槽的默认实现 |
 | [policy.ts](pack/policy.ts) | 规则管线：`pack:check`（validate）→ `pack:player`、`pack:enemy`、`pack:round-end`（resolve）→ `pack:victory`（settle）；开局 `setupBattle` |
 | [ai.ts](pack/ai.ts) | `battle:ai@1` 的默认条目：搜索式「敌方最优解」，对每个合法行动按期望值推演一次、按规则表里的权重打分取最高，同分取首个、不用随机数 |
+| [screen.ts](pack/screen.ts) | 战斗界面 `core:battle`：战场用舞台的独立场景（`stage:scenes`，Q97）摆背景与双方 3×3 站位的立绘，名牌、血条、伤害数字、手牌与按钮是叠在上面的 DOM（`battle.*` 皮肤名，样式在外壳的 battle.css）；结算后「继续」退栈；Esc／返回键开关战斗菜单 |
 
-当前完成纵切片 S1 的规则部分；战斗界面 `core:battle` 与独立舞台场景、内置示例数据与剧情接入、Mod 换公式验收，以及 S2–S5（增减益与异常、强化状态、技能与阵形、首领多格与系数变体）尚未完成。
+纵切片 S1 已完成：规则、搜索式 AI、战斗界面与独立舞台场景、剧本入口，内置示例（`framework.sample` 第 3 章「夜巡」与内置资源包 `framework.battle` 的原创图形）可从剧情打到结算并按结果分支，Mod 换公式验收通过。S2–S5（增减益与异常、强化状态、技能与阵形、首领多格与系数变体）尚未完成。
 
 ## 验证
 
@@ -43,5 +44,9 @@ Battle 不直接依赖 Stage、Audio、Save 或 Shell 的模块；战斗界面�
 [内置战斗包用例](../../../test/unit/battle-pack.test.ts)用原创数值的规则表与合成单位覆盖：数据校验、开局与发卡优先级、MP 逐步取整、三连与独奏、伤害分级公式、贯穿方向、蓄势层数、接力、秘技与化身技、整组校验、搜索式 AI 的取舍与确定性，以及经框架整次提交、打到分出胜负、非法整组回滚与同序列重放。
 
 [剧本指令用例](../../../test/unit/battle-command.test.ts)覆盖开局、打开战斗界面、结算退栈后写旗标、剧本中途停下、未结算就离开与遭遇规则不符。
+
+[战斗界面用例](../../../test/ui/battle-screen.test.ts)用真实状态机驱动：独立场景上台、出卡与撤回、改目标、打到分出胜负后结算一次且回合数与画面一致、「继续」退栈、Esc 菜单与设置导航、接力按钮、撤下即关场景，以及 `battle.*` 皮肤名覆盖。
+
+[Mod 验收用例](../../../test/contract/battle-mod.test.ts)：合成 Mod 以 replace 换掉 `battle:resolve-formula`，裁决请求逐条列出 trusted 目标，`guard:report` 记生效与摘除（Q98），装上与卸下各自可重放，交回不合格事件整次回滚。
 
 [根插件用例](../../../test/contract/battle.test.ts)覆盖插槽与 registry 登记、默认条目、空快照、显式种子与数据形状，以及非法整组与即时操作的原子回滚。
