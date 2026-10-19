@@ -1,8 +1,9 @@
-// 生成内置战斗包的状态图标（附录 D Q99：不带字，只用形状与颜色区分——增益暖色、减益蓝色、异常紫色，各配一个几何图形）。
-// 用法：node tools/gen-battle-status-icons.mjs builtin/framework.battle/assets/framework/image/battle/status
-// 文件名为 <effect>-<key>.png（effect 取 buff／debuff／ailment），共 19＋16＋14＝49 张；资源包可按同名替换。
+// 生成内置战斗包的状态图标（附录 D Q99、Q100：不带字，只用形状与颜色区分——增益暖色、减益蓝色、异常紫色、强化状态黄色、生存绿色，
+// 各配一个几何图形）。用法：node tools/gen-battle-status-icons.mjs builtin/framework.battle/assets/framework/image/battle/status
+// 文件名为 <effect>-<key>.png（effect 取 buff／debuff／ailment／enhance；附加异常与某异常无效再接异常种类，如 enhance-immune-poison），
+// 共 19＋16＋14＋40＋10＋12＝111 张；资源包可按同名替换。
 // 全由代码画出（圆、多边形、线段的组合，4 倍超采样抗锯齿），不取用外部素材；右下角留给界面的剩余回合角标。
-// 增益与减益、异常的清单须与 src/core/battle/pack/effects.ts 一致（test/unit/battle-status-icons.test.ts 核对）。
+// 增益与减益、异常、强化状态的清单须与 src/core/battle/pack/effects.ts 一致（test/unit/battle-status-icons.test.ts 核对）。
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PNG } from 'pngjs'
@@ -14,6 +15,15 @@ mkdirSync(out, { recursive: true })
 const BUFFS = ['atk', 'def', 'damage', 'finisher-damage', 'avatar-damage', 'resist', 'gather-mp', 'mp-gain', 'mp-gain-high', 'built-damage', 'pierce-damage', 'build-card-damage', 'atk-fire', 'atk-water', 'atk-wood', 'atk-light', 'atk-dark', 'dying-atk', 'dying-def']
 const DEBUFFS = ['atk', 'def', 'damage', 'finisher-damage', 'resist', 'gather-mp', 'mp-gain', 'built-damage', 'pierce-damage', 'pierce-taken', 'built-taken', 'resist-water', 'resist-light', 'resist-dark', 'resist-wood', 'damage-taken']
 const AILMENTS = ['poison', 'burn', 'curse', 'charm', 'stun', 'bind', 'fog', 'darkness', 'illusion', 'skill-seal', 'finisher-seal', 'weak', 'no-hp-recovery', 'no-mp-recovery']
+const ENHANCES = [
+  'damage-up', 'damage-cut', 'damage-up-ailing', 'damage-up-tag', 'cut-gather', 'cut-pierce', 'cut-finisher',
+  'cut-fire', 'cut-water', 'cut-wood', 'cut-light', 'cut-dark', 'regen-hp', 'regen-mp', 'weak-hit-mp', 'hit-mp', 'pierce-mp',
+  'ignore-def', 'counter', 'chase', 'provoke', 'protect', 'protect-dying', 'protect-ward', 'endure', 'sure-hit', 'counter-block',
+  'provoke-ignore', 'ailment-guard', 'crit-guard', 'debuff-guard', 'trio-build-plus', 'variable', 'crit', 'evade', 'ignore-cut',
+  'build-keep', 'barrier', 'debuff-reflect', 'survive',
+]
+const INFLICTABLE = ['charm', 'stun', 'bind', 'poison', 'burn', 'curse', 'fog', 'darkness', 'illusion', 'skill-seal']
+const IMMUNIZABLE = ['charm', 'stun', 'bind', 'poison', 'burn', 'curse', 'fog', 'darkness', 'illusion', 'skill-seal', 'finisher-seal', 'no-hp-recovery']
 
 const SIZE = 48
 const SS = 4
@@ -105,10 +115,72 @@ const GLYPHS = {
   'no-mp-recovery': prohibited(drop),
 }
 
+// —— 强化状态（Q100）：主图形放大居中，附带的小图形放在右上角（右下角留给回合角标） ——
+const small = (shape, dx = 0.34, dy = -0.36, k = 0.42) => shift(shape, dx, dy, k)
+const plusMark = (cx, cy, r = 0.16, w = 0.07) => union(rect(cx - w, cy - r, cx + w, cy + r), rect(cx - r, cy - w, cx + r, cy + w))
+const upArrow = polygon([[0.2, -0.2], [0.42, -0.56], [0.64, -0.2]])
+const chevron = (cx, dir = 1, k = 0.3) => polygon([[cx - k * dir, -k], [cx, -k], [cx + k * dir, 0], [cx, k], [cx - k * dir, k], [cx, 0]])
+const ringOf = (r, w) => ring(0, 0, r, w)
+const sparkle = star(4, 0, 0, 0.58, 0.16)
+const hexagon = (r) => polygon(Array.from({ length: 6 }, (_, i) => [Math.cos((Math.PI / 3) * i + Math.PI / 6) * r, Math.sin((Math.PI / 3) * i + Math.PI / 6) * r]))
+const shieldHollow = minus(shield, shift(shield, 0, -0.02, 0.62))
+const tag = polygon([[-0.24, -0.2], [0.14, -0.2], [0.3, 0], [0.14, 0.2], [-0.24, 0.2]])
+const lock = union(rect(-0.3, -0.02, 0.3, 0.42), minus(ring(0, -0.1, 0.2, 0.1), rect(-0.4, -0.06, 0.4, 0.4)))
+const swapArrows = union(rect(-0.46, -0.3, 0.2, -0.14), polygon([[0.14, -0.46], [0.5, -0.22], [0.14, 0.02]]), rect(-0.2, 0.14, 0.46, 0.3), polygon([[-0.14, -0.02], [-0.5, 0.22], [-0.14, 0.46]]))
+const provokeMark = union(ringOf(0.24, 0.1), ...[0, 1, 2, 3].map((i) => {
+  const a = (Math.PI / 2) * i
+  const p = (r, t) => [Math.cos(a + t) * r, Math.sin(a + t) * r]
+  return polygon([p(0.36, 0), p(0.6, 0.22), p(0.6, -0.22)])
+}))
+const pillar = union(rect(-0.14, -0.5, 0.14, 0.3), polygon([[-0.42, 0.52], [0.42, 0.52], [0.24, 0.28], [-0.24, 0.28]]), rect(-0.3, -0.58, 0.3, -0.44))
+const ENHANCE_GLYPHS = {
+  'damage-up': union(shift(burst, -0.1, 0.1, 0.8), upArrow),
+  'damage-cut': minus(shield, rect(-0.3, -0.06, 0.3, 0.08)),
+  'damage-up-ailing': union(shift(burst, -0.1, 0.1, 0.78), small(GLYPHS.poison, 0.38, -0.38, 0.4)),
+  'damage-up-tag': union(shift(burst, -0.1, 0.1, 0.78), small(tag, 0.4, -0.42, 0.9)),
+  'cut-gather': minus(shield, circle(0, -0.08, 0.2)),
+  'cut-pierce': minus(shield, shift(arrow, 0, -0.06, 0.48)),
+  'cut-finisher': minus(shield, shift(star5, 0, -0.06, 0.46)),
+  'cut-element': minus(shift(shield, 0.08, -0.06, 0.86), rect(-0.2, -0.12, 0.36, 0.0)),
+  'regen-hp': union(shift(heart, -0.08, 0.08, 0.84), plusMark(0.46, -0.44)),
+  'regen-mp': union(shift(drop, -0.08, 0.06, 0.84), ring(0.4, -0.42, 0.14, 0.08)),
+  'weak-hit-mp': union(shift(drop, -0.12, 0.08, 0.8), small(bullseye, 0.4, -0.42, 0.42)),
+  'hit-mp': union(shift(drop, -0.12, 0.08, 0.8), small(burst, 0.4, -0.42, 0.46)),
+  'pierce-mp': union(shift(drop, -0.12, 0.08, 0.8), small(arrow, 0.4, -0.42, 0.46)),
+  'ignore-def': union(shieldHollow, segment(-0.62, 0.1, 0.62, 0.1, 0.12), polygon([[0.46, -0.06], [0.7, 0.1], [0.46, 0.26]])),
+  counter: swapArrows,
+  chase: union(chevron(-0.18), chevron(0.26)),
+  provoke: provokeMark,
+  protect: union(shift(shield, -0.12, 0.06, 0.8), shift(shieldHollow, 0.2, -0.12, 0.62)),
+  'protect-dying': union(shift(shield, -0.08, 0.06, 0.84), small(heart, 0.4, -0.42, 0.42)),
+  'protect-ward': union(shift(shield, -0.08, 0.06, 0.84), small(diamond, 0.42, -0.42, 0.4)),
+  endure: pillar,
+  'sure-hit': union(bullseye, segment(-0.62, 0, -0.34, 0, 0.08), segment(0.34, 0, 0.62, 0, 0.08), segment(0, -0.62, 0, -0.34, 0.08), segment(0, 0.34, 0, 0.62, 0.08)),
+  'counter-block': prohibited(swapArrows),
+  'provoke-ignore': prohibited(provokeMark),
+  'ailment-guard': union(hexagon(0.56), small(circle(0, 0, 0.5), 0, 0, 0.3)),
+  'crit-guard': union(shift(shield, -0.08, 0.06, 0.84), small(sparkle, 0.42, -0.42, 0.48)),
+  'debuff-guard': union(shift(shield, -0.08, 0.06, 0.84), small(polygon([[-0.4, -0.3], [0.4, -0.3], [0, 0.36]]), 0.42, -0.42, 0.46)),
+  'trio-build-plus': union(shift(bars, -0.1, 0.06, 0.8), plusMark(0.46, -0.44)),
+  variable: union(circle(0, -0.3, 0.2), circle(-0.28, 0.2, 0.2), circle(0.28, 0.2, 0.2), ringOf(0.56, 0.08)),
+  crit: sparkle,
+  evade: union(rect(-0.56, -0.34, 0.1, -0.2), rect(-0.4, -0.07, 0.26, 0.07), rect(-0.56, 0.2, 0.1, 0.34), chevron(0.36, 1, 0.24)),
+  'ignore-cut': prohibited(shield),
+  'build-keep': union(shift(bars, -0.1, 0.08, 0.8), small(lock, 0.42, -0.42, 0.5)),
+  barrier: minus(hexagon(0.6), hexagon(0.44)),
+  'debuff-reflect': union(rect(-0.08, -0.58, 0.08, 0.58), chevron(-0.36, -1, 0.26), polygon([[0.2, -0.3], [0.56, 0], [0.2, 0.3]])),
+  survive: union(ringOf(0.56, 0.08), shift(heart, 0, 0.02, 0.7)),
+}
+for (const a of INFLICTABLE) ENHANCE_GLYPHS[`inflict-${a}`] = union(shift(blade, -0.26, 0.24, 0.6), small(GLYPHS[a], 0.3, -0.3, 0.56))
+for (const a of IMMUNIZABLE) ENHANCE_GLYPHS[`immune-${a}`] = union(minus(shift(GLYPHS[a], 0, 0, 0.62), segment(-0.5, 0.5, 0.5, -0.5, 0.22)), ringOf(0.58, 0.1), segment(-0.42, 0.42, 0.42, -0.42, 0.1))
+Object.assign(GLYPHS, ENHANCE_GLYPHS)
+
 const CATEGORY = {
   buff: { top: hex('#ff9a4a'), bottom: hex('#d23f2a'), edge: hex('#7a1d12') },
   debuff: { top: hex('#5aa0f5'), bottom: hex('#2350b5'), edge: hex('#10265e') },
   ailment: { top: hex('#b276ea'), bottom: hex('#6a2fb0'), edge: hex('#33145a') },
+  enhance: { top: hex('#ffd84a'), bottom: hex('#d99a0b'), edge: hex('#6e4a05') },
+  survive: { top: hex('#6fdc8c'), bottom: hex('#239a4f'), edge: hex('#0f4a25') },
 }
 const ELEMENT = { fire: '#ff5a3c', water: '#3cb4ff', wood: '#4ccc5a', light: '#ffe066', dark: '#3a2a6e' }
 
@@ -125,7 +197,7 @@ function icon(effect, key) {
   const element = /-(fire|water|wood|light|dark)$/.exec(key)?.[1]
   const glyph = GLYPHS[element ? key.replace(element, 'element') : key]
   if (!glyph) throw new Error(`没有图形：${effect}-${key}`)
-  const c = CATEGORY[effect]
+  const c = key === 'survive' ? CATEGORY.survive : CATEGORY[effect]
   const corner = effect === 'buff' ? up : effect === 'debuff' ? down : undefined
   const dot = element ? circle(-0.6, 0.6, 0.22) : undefined
   const dotRing = element ? circle(-0.6, 0.6, 0.3) : undefined
@@ -161,7 +233,8 @@ function icon(effect, key) {
 }
 
 let count = 0
-for (const [effect, keys] of [['buff', BUFFS], ['debuff', DEBUFFS], ['ailment', AILMENTS]]) {
+const enhanceKeys = [...ENHANCES, ...INFLICTABLE.map((a) => `inflict-${a}`), ...IMMUNIZABLE.map((a) => `immune-${a}`)]
+for (const [effect, keys] of [['buff', BUFFS], ['debuff', DEBUFFS], ['ailment', AILMENTS], ['enhance', enhanceKeys]]) {
   for (const key of keys) {
     writeFileSync(join(out, `${effect}-${key}.png`), icon(effect, key))
     count++

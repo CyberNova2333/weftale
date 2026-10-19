@@ -1,7 +1,7 @@
 // 内置战斗包的战斗状态（设计文稿附录 D Q93、Q96）：BattleFrame.data 的形状与开局。
 // 状态自成一体：开局时把单位与规则表复制进来，此后数据包装卸不影响这场战斗，同一状态与行动序列可重放。
 import type { Card, CardKind, Element, EncounterData, FormationData, PierceDirection, Range, Ruleset, UnitData } from './data'
-import type { Ailment, Effect, Status } from './effects'
+import type { Effect, Status } from './effects'
 
 export type Side = 'ally' | 'enemy'
 
@@ -38,6 +38,9 @@ export interface UnitState {
   /** 身上的增减益与异常（Q99），按获得的先后排列。 */
   statuses: Status[]
   readonly portrait?: string
+  /** 标签与等级（Q100）。 */
+  readonly tags: readonly string[]
+  readonly level: number
 }
 
 /** 手牌里的一张：属于哪个单位的第几张卡。 */
@@ -46,11 +49,22 @@ export interface HandCard {
   readonly card: number
 }
 
+/** 引擎在交给伤害插槽之前判定好的随机项（Q100）：真实结算为 0 或 1，推演为成立的概率。 */
+export interface AttackRolls {
+  /** 每个目标：暴击、无视防御、全属性有利、无视伤害削减。 */
+  readonly targets: Readonly<Record<string, { readonly crit: number; readonly ignoreDef: number; readonly variable: number; readonly ignoreCut: number }>>
+  /** 非必定的线性叠加强化状态逐一判定的结果，键为「单位标识#状态下标」；不在表里的按必定计。 */
+  readonly linear: Readonly<Record<string, number>>
+}
+
 /** 正在结算的这一击：交给机制插槽的只读副本里带着它（Q94 的 frame）。 */
 export interface CurrentAttack {
   readonly actor: string
-  /** 卡型；秘技、化身技为 finisher／avatar。 */
-  readonly kind: CardKind | 'finisher' | 'avatar'
+  /** 卡型；秘技、化身技为 finisher／avatar；反击、追击为 counter／chase（Q100）。 */
+  readonly kind: CardKind | 'finisher' | 'avatar' | 'counter' | 'chase'
+  /** 反击、追击的系数。 */
+  readonly coefficient?: number
+  readonly rolls?: AttackRolls
   readonly direction?: PierceDirection
   readonly range?: Range
   /** 指定的目标（攻击方选的那一个）。 */
@@ -74,11 +88,19 @@ export type LogEntry =
   | { readonly t: 'combo'; readonly solo: boolean; readonly trio?: CardKind }
   | { readonly t: 'relay'; readonly from: string; readonly to: string }
   | { readonly t: 'act'; readonly actor: string; readonly kind: CurrentAttack['kind']; readonly direction?: PierceDirection; readonly targets: readonly string[] }
-  | { readonly t: 'damage'; readonly target: string; readonly amount: number; readonly source?: 'poison' }
+  | { readonly t: 'damage'; readonly target: string; readonly amount: number; readonly source?: 'poison' | 'self'; readonly crit?: boolean; readonly absorbed?: number }
   | { readonly t: 'miss'; readonly target: string }
   | { readonly t: 'status'; readonly unit: string; readonly statuses: readonly Status[] }
-  | { readonly t: 'resist'; readonly unit: string; readonly kind: Ailment }
+  /** 异常或减益没有落上：概率没过、某异常无效、一次性的无效、减益反射。 */
+  | { readonly t: 'resist'; readonly unit: string; readonly kind: string; readonly by?: 'immune' | 'guard' | 'reflect' }
   | { readonly t: 'skip'; readonly unit: string }
+  | { readonly t: 'evade'; readonly target: string }
+  | { readonly t: 'provoke'; readonly unit: string }
+  | { readonly t: 'protect'; readonly protector: string; readonly protected: string }
+  | { readonly t: 'endure'; readonly unit: string }
+  | { readonly t: 'survive'; readonly unit: string }
+  | { readonly t: 'heal'; readonly unit: string; readonly amount: number }
+  | { readonly t: 'revive'; readonly unit: string; readonly hp: number }
   | { readonly t: 'mp'; readonly unit: string; readonly mp10: number }
   | { readonly t: 'stacks'; readonly unit: string; readonly stacks: number }
   | { readonly t: 'down'; readonly unit: string }
@@ -146,6 +168,8 @@ export function setupState(encounter: EncounterData, lookup: Lookup): PackState 
       relayDamage: data.relay?.damage ?? 0,
       relayEffects: structuredClone(data.relay?.effects ?? []),
       statuses: [],
+      tags: [...(data.tags ?? [])],
+      level: data.level ?? 1,
       ...(data.portrait ? { portrait: data.portrait } : {}),
     }
   }

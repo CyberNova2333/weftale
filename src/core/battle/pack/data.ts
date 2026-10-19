@@ -52,6 +52,10 @@ export interface UnitData {
   readonly relay?: { readonly damage?: number; readonly effects?: readonly Effect[] }
   /** 战场立绘（assets/<ns>/ 下的图片 VPath）。 */
   readonly portrait?: string
+  /** 标签（Q100：「对带某标签的敌人伤害上升」按它判断，如外部作品的敌方单位、使魔）。 */
+  readonly tags?: readonly string[]
+  /** 等级（Q100：单人复活先比等级；缺省 1）。 */
+  readonly level?: number
 }
 
 export interface FormationData {
@@ -158,6 +162,8 @@ export interface Ruleset {
     readonly exposed: number
     /** 受伤害上升合计的上限。 */
     readonly damageTakenMax: number
+    /** 暴击（Q100）：通用加伤系数不超过 1 时乘 multiply，超过 1 时加 add。 */
+    readonly crit: { readonly multiply: number; readonly add: number }
   }
   /** 搜索式 AI 的评估权重（Q96）；status 为施加的增减益与异常各组的价值（Q99）。 */
   readonly ai: {
@@ -198,7 +204,7 @@ function validateFinisher(v: unknown, label: string, withLevel: boolean): Proble
 /** registry battle:units 的条目校验。 */
 export function validateUnit(value: unknown): Problem {
   if (!isObject(value)) return '单位须为对象'
-  const bad = only(value, ['name', 'element', 'role', 'hp', 'atk', 'def', 'cards', 'cardBonus', 'finisher', 'avatar', 'relay', 'portrait'], '单位')
+  const bad = only(value, ['name', 'element', 'role', 'hp', 'atk', 'def', 'cards', 'cardBonus', 'finisher', 'avatar', 'relay', 'portrait', 'tags', 'level'], '单位')
   if (bad) return bad
   if (typeof value.name !== 'string' || value.name.trim() === '' || value.name.length > 64) return '单位名须为 1–64 字的文本'
   if (!ELEMENTS.includes(value.element as Element)) return `属性只取 ${ELEMENTS.join('／')}`
@@ -240,6 +246,11 @@ export function validateUnit(value: unknown): Problem {
     }
   }
   if (value.portrait !== undefined && !(typeof value.portrait === 'string' && VPATH.test(value.portrait))) return 'portrait 须为 assets/<ns>/ 下的图片'
+  if (value.tags !== undefined) {
+    if (!Array.isArray(value.tags) || value.tags.length > 16 || !value.tags.every((t) => typeof t === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(t))) return 'tags 须为至多 16 个小写标识'
+    if (new Set(value.tags).size !== value.tags.length) return 'tags 不能重复'
+  }
+  if (value.level !== undefined && !int(value.level, 1, 999)) return 'level 须为 1–999 的整数'
   return undefined
 }
 
@@ -359,7 +370,7 @@ const range = (v: unknown, label: string, min: number, max: number): Problem => 
 
 function validateStatusRules(s: unknown): Problem {
   if (!isObject(s)) return 'status 须为对象'
-  const bad = only(s, ['settle', 'cap', 'cardWeak', 'elementWeak', 'general', 'dying', 'poison', 'poisonCap', 'poisonMax', 'miss', 'exposed', 'damageTakenMax'], 'status')
+  const bad = only(s, ['settle', 'cap', 'cardWeak', 'elementWeak', 'general', 'dying', 'poison', 'poisonCap', 'poisonMax', 'miss', 'exposed', 'damageTakenMax', 'crit'], 'status')
   if (bad) return bad
   if (s.settle !== 'together' && s.settle !== 'split') return 'status.settle 只取 together／split'
   const cap = range(s.cap, 'status.cap', -1, 100)
@@ -374,5 +385,7 @@ function validateStatusRules(s: unknown): Problem {
   if (!isObject(s.miss) || !(['fog', 'darkness', 'illusion'] as const).every((k) => finite((s.miss as Record<string, unknown>)[k], 0, 1))) return 'status.miss 须给出 fog／darkness／illusion 的 miss 概率'
   if (!finite(s.exposed, 0, 100)) return 'status.exposed 须为 0–100 的数'
   if (!finite(s.damageTakenMax, 0, 1e9)) return 'status.damageTakenMax 须为数'
+  const crit = s.crit
+  if (!isObject(crit) || only(crit, ['multiply', 'add'], 'status.crit') || !finite(crit.multiply, 1, 100) || !finite(crit.add, 0, 100)) return 'status.crit 须给出 multiply（不小于 1）与 add'
   return undefined
 }

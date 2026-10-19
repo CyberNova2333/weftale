@@ -178,7 +178,11 @@
         "illusion": 0.45
       },
       "exposed": 1.15,
-      "damageTakenMax": 400000
+      "damageTakenMax": 400000,
+      "crit": {
+        "multiply": 1.9,
+        "add": 0.9
+      }
     },
     "ai": {
       "kill": 1000,
@@ -193,7 +197,8 @@
         "fog": 35,
         "seal": 25,
         "weak": 20,
-        "other": 10
+        "other": 10,
+        "enhance": 25
       }
     }
   }

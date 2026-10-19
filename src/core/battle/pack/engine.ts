@@ -1,17 +1,21 @@
-// 内置战斗包的结算（设计文稿附录 D Q93、Q94、Q96、Q99；草案「Battle 纵切片」§4、§10，规则依据外部作品中文 Wiki）：
-// 发卡、出卡（聚能／贯穿／蓄势）、MP、三连与独奏、接力、秘技与化身技、属性、伤害、增减益与异常、敌方回合与回合结算。
-// 全部在一份可变的工作副本上进行；随机数只取自 frame.random.state 这一条 mulberry32（推演模式取期望、不消耗随机数）。
-// 行动顺序、目标与伤害经三个机制插槽（Q94），插槽的输出整份校验，不合格即抛错，由框架整次回滚（Q93）。
-import { nextRandom } from '../../../shared/random'
-import type { BattleData, BattleFrame } from '../runtime'
-import type { BattleEvent, FormulaInput, TargetingInput, TurnOrderInput } from '../mechanisms'
-import { readEvents, readTargets, readTurnOrder } from '../mechanisms'
-import type { CardKind, Element, Ruleset } from './data'
-import { POISONS, type Effect, type Recipient } from './effects'
-import { alive, sideOf, unitOf, type CurrentAttack, type HandCard, type LogEntry, type PackState, type Side, type UnitState } from './state'
-import {
-  atkRate, controlled, counterOf, defRate, elementWeakness, exposedRate, finisherSealed, missChance, missRolls, poisonDamage, stat, weakBonus,
-} from './status'
+// 内置战斗包的回合流程（设计文稿附录 D Q93、Q94、Q96、Q99、Q100；草案「Battle 纵切片」§4、§10、§11，规则依据外部作品中文 Wiki）：
+// 发卡、整组校验与出卡（三连与独奏、接力、必杀）、敌方回合、回合结算与胜负。一击的结算在 strike.ts，附带效果的施加在 apply.ts，
+// 三个机制插槽的默认实现在 defaults.ts。全部在一份可变的工作副本上进行；随机数只取自 frame.random.state 这一条 mulberry32
+// （推演模式取期望、不消耗随机数）。插槽的输出整份校验，不合格即抛错，由框架整次回滚（Q93）。
+import type { BattleFrame } from '../runtime'
+import type { TurnOrderInput, TargetingInput, FormulaInput } from '../mechanisms'
+import { readTurnOrder } from '../mechanisms'
+import type { CardKind } from './data'
+import { NO_HEAL } from './effects'
+import { applyEffects } from './apply'
+import { defaultTurnOrder } from './defaults'
+import { addMp, adopt, chanceOf, hurt, judge, log, mpRate, roll, snapshot } from './kit'
+import { resolveAttack } from './strike'
+import { alive, sideOf, unitOf, type CurrentAttack, type HandCard, type PackState, type Side, type UnitState } from './state'
+import { controlled, counterOf, enhances, finisherSealed, has, poisonDamage, presence } from './status'
+
+export { matchup, defaultTurnOrder, defaultTargeting, defaultFormula } from './defaults'
+export { frameOf } from './kit'
 
 /** 玩家的一张出卡：手牌里的第几张，或某单位的秘技／化身技；可指定目标与接力对象。 */
 export type Pick =
@@ -51,54 +55,6 @@ export interface Engine {
   readonly defaultAi: Ai
 }
 
-const BEATS: Readonly<Record<Element, readonly Element[]>> = {
-  fire: ['wood'], wood: ['water'], water: ['fire'], light: ['dark'], dark: ['light'], none: [],
-}
-
-/** 克制 1、被克 −1、无关 0。 */
-export const matchup = (attacker: Element, defender: Element) => (BEATS[attacker].includes(defender) ? 1 : BEATS[defender].includes(attacker) ? -1 : 0)
-
-const opposite = (side: Side): Side => (side === 'ally' ? 'enemy' : 'ally')
-const clamp = (v: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, v))
-
-const roll = (e: Engine): number => {
-  const r = nextRandom(e.random)
-  e.random = r.state
-  return r.value
-}
-
-/** 交给机制插槽与 AI 的只读快照：带上当前这一击（Q94 的 frame）。 */
-export const frameOf = (state: PackState, random: number): BattleFrame => ({
-  data: state as unknown as BattleData,
-  random: { algorithm: 'mulberry32', state: random },
-})
-const snapshot = (e: Engine): BattleFrame => structuredClone(frameOf(e.state, e.random))
-const log = (e: Engine, entry: LogEntry) => { e.state.log.push(entry) }
-const adopt = (e: Engine, random: { state: number } | undefined) => { if (random) e.random = random.state }
-
-/** MP 获得量的倍率＝1 ＋ MP 获得量 ＋ MP 达到秘技消耗以上时的 MP 获得量（「MP计算公式」页；聚能三连的固定 MP 不吃）。 */
-function mpRate(rules: Ruleset, u: UnitState): number {
-  const high = u.mp10 >= Math.round(rules.mp.finisherCost * 10) ? stat(u, 'mp-gain-high', rules) : 0
-  return Math.max(0, 1 + stat(u, 'mp-gain', rules) + high)
-}
-
-const addMp = (e: Engine, unit: UnitState, mp10: number) => {
-  if (mp10 <= 0 || !alive(unit)) return
-  const before = unit.mp10
-  unit.mp10 = Math.min(unit.mpCap10, unit.mp10 + mp10)
-  if (unit.mp10 !== before) log(e, { t: 'mp', unit: unit.id, mp10: unit.mp10 })
-}
-
-/** 掉血：倒下时身上的状态一并清空。 */
-function hurt(e: Engine, target: UnitState, amount: number, source?: 'poison'): void {
-  target.hp = Math.max(0, target.hp - amount)
-  log(e, { t: 'damage', target: target.id, amount, ...(source ? { source } : {}) })
-  if (!alive(target)) {
-    target.statuses = []
-    log(e, { t: 'down', unit: target.id })
-  }
-}
-
 // —— 发卡（「行动盘」页「盘的分发机制」） ——
 
 function shuffleTake<T>(e: Engine, items: readonly T[], count: number): T[] {
@@ -126,171 +82,6 @@ export function deal(e: Engine): void {
   const pool: HandCard[] = chosen.flatMap((owner) => unitOf(e.state, owner)!.cards.map((_, card) => ({ owner, card })))
   e.state.hand = shuffleTake(e, pool, rule.hand)
   log(e, { t: 'deal', hand: e.state.hand })
-}
-
-// —— 附带效果（Q99） ——
-
-interface EffectContext {
-  /** 指定目标（重定向之后）。 */
-  readonly target?: string
-  /** 这一击打到的全部目标。 */
-  readonly targets?: readonly string[]
-  /** 接力接收方。 */
-  readonly receiver?: string
-}
-
-function recipients(e: Engine, source: UnitState, to: Recipient, ctx: EffectContext): UnitState[] {
-  const pick = (ids: readonly (string | undefined)[]) => ids.map((id) => (id === undefined ? undefined : unitOf(e.state, id))).filter((u): u is UnitState => !!u && alive(u))
-  switch (to) {
-    case 'self': return pick([source.id])
-    case 'target': return pick([ctx.target])
-    case 'targets': return pick(ctx.targets ?? [])
-    case 'allies': return sideOf(e.state, source.side)
-    case 'enemies': return sideOf(e.state, opposite(source.side))
-    case 'receiver': return pick([ctx.receiver])
-  }
-}
-
-/**
- * 按列表顺序施加效果：持续回合按施加方的回合计数（施加时记下到期的计数）。
- * 异常的成功率＝chance − 目标的异常耐性（「伤害公式」页叠加规则）；真实结算掷骰，推演按成功率折算为 weight。
- */
-function applyEffects(e: Engine, source: UnitState, effects: readonly Effect[], ctx: EffectContext, only?: (effect: Effect) => boolean): void {
-  const rules = e.state.ruleset
-  const changed: UnitState[] = []
-  const expires = (turns: number) => counterOf(e.state, source.side) + turns
-  for (const effect of effects) {
-    if (only && !only(effect)) continue
-    for (const u of recipients(e, source, effect.to, ctx)) {
-      if (effect.effect === 'ailment') {
-        const p = Math.min(1, Math.max(0, (effect.chance ?? 1) - stat(u, 'resist', rules)))
-        let weight: number | undefined
-        if (p <= 0 || (!e.expected && p < 1 && !(roll(e) < p))) {
-          if (!e.expected) log(e, { t: 'resist', unit: u.id, kind: effect.kind })
-          continue
-        }
-        if (e.expected && p < 1) weight = p
-        const value = effect.kind === 'weak' ? effect.value! : POISONS.includes(effect.kind) ? effect.value ?? rules.status.poison[effect.kind as 'poison' | 'burn' | 'curse'] : 0
-        u.statuses.push({ effect: 'ailment', key: effect.kind, value, by: source.side, expires: expires(effect.turns), ...(weight !== undefined ? { weight } : {}) })
-      } else {
-        u.statuses.push({ effect: effect.effect, key: effect.stat, value: effect.value, by: source.side, expires: expires(effect.turns) })
-      }
-      if (!changed.includes(u)) changed.push(u)
-    }
-  }
-  for (const u of changed) log(e, { t: 'status', unit: u.id, statuses: structuredClone(u.statuses) })
-}
-
-// —— 一击的结算 ——
-
-interface Attack {
-  readonly actor: UnitState
-  readonly kind: CurrentAttack['kind']
-  readonly direction?: CurrentAttack['direction']
-  readonly target: string
-  readonly position: number
-  readonly combo: number
-  readonly chain: number
-  readonly relayDamage: number
-  /** 首张为聚能时每张都加的 MP（十倍整数）。 */
-  readonly leadGather: boolean
-}
-
-/**
- * 攻击 MP（「MP计算公式」页）：floor(floor(round(单卡原始 MP × 聚能 MP) × 蓄势倍率) × 攻击 MP 率 × MP 获得量)，
- * 以 0.1 为单位逐步取整；只有聚能吃聚能 MP 与蓄势的 MP 倍率。
- */
-function attackMp(e: Engine, a: Attack, stacks: number): number {
-  if (a.kind === 'finisher' || a.kind === 'avatar') return 0
-  const rules = e.state.ruleset
-  const { mp, build, roles } = rules
-  let raw = Math.round((mp.base[a.kind] * mp.position[a.position]! + (a.leadGather ? mp.leadGather : 0)) * 10)
-  if (a.kind === 'gather') {
-    raw = Math.round(raw * Math.max(0, 1 + stat(a.actor, 'gather-mp', rules)))
-    if (stacks > 0) raw = Math.floor(raw * build.gatherMp[stacks - 1]!)
-  }
-  return Math.floor(raw * roles[a.actor.role]!.attack * mpRate(rules, a.actor))
-}
-
-function resolveAttack(e: Engine, a: Attack): void {
-  const rules = e.state.ruleset
-  const stacks = a.actor.stacks
-  const special = a.kind === 'finisher' ? a.actor.finisher! : a.kind === 'avatar' ? a.actor.avatar! : undefined
-  const current: CurrentAttack = {
-    actor: a.actor.id,
-    kind: a.kind,
-    ...(a.direction ? { direction: a.direction } : {}),
-    ...(special ? { range: special.range } : {}),
-    target: a.target,
-    position: a.position,
-    combo: a.combo,
-    chain: a.chain,
-    relayDamage: a.relayDamage,
-    expected: e.expected,
-  }
-  e.state.current = current
-  const opponents = sideOf(e.state, opposite(a.actor.side)).map((u) => u.id)
-  const turnAction = { kind: 'immediate' as const, action: { actor: a.actor.id } }
-  const targetingInput: TargetingInput = { frame: snapshot(e), action: turnAction, actor: a.actor.id, candidates: opponents }
-  const chosen = readTargets(targetingInput, e.slots.targeting(targetingInput, defaultTargeting))
-  adopt(e, chosen.random)
-  log(e, { t: 'act', actor: a.actor.id, kind: a.kind, ...(a.direction ? { direction: a.direction } : {}), targets: chosen.targets })
-  const ctx: EffectContext = { target: chosen.targets.includes(a.target) ? a.target : chosen.targets[0], targets: chosen.targets }
-  if (special) applyEffects(e, a.actor, special.effects, ctx, (x) => x.when === 'before')
-  // 雾系：只对普通攻击；攻击方的每条雾系异常对每个目标独立判定，任一通过即 miss（「技能触发机制」页行动阶段第 4 步）
-  let landed: readonly string[] = chosen.targets
-  let missRate = 0
-  if (!special && chosen.targets.length > 0) {
-    if (e.expected) {
-      missRate = missChance(a.actor, rules)
-    } else {
-      const rolls = missRolls(a.actor, rules)
-      if (rolls.length > 0) {
-        landed = chosen.targets.filter((id) => {
-          const miss = rolls.some((p) => roll(e) < p)
-          if (miss) log(e, { t: 'miss', target: id })
-          return !miss
-        })
-      }
-    }
-  }
-  if (landed.length > 0) {
-    const formulaInput: FormulaInput = { frame: snapshot(e), action: turnAction, actor: a.actor.id, targets: [...landed] }
-    const out = readEvents(formulaInput, e.slots.formula(formulaInput, defaultFormula))
-    adopt(e, out.random)
-    const events = missRate > 0
-      ? out.events.map((ev) => (ev.type === 'damage' && ev.amount !== undefined ? { ...ev, amount: ev.amount * (1 - missRate) } : ev))
-      : out.events
-    applyEvents(e, events)
-  }
-  // 受击 MP：普通攻击的全部目标都结算，miss 的也照样结算（Q99：取「MP计算公式」页）
-  if (!special) {
-    for (const id of chosen.targets) {
-      const target = unitOf(e.state, id)!
-      addMp(e, target, Math.floor(rules.mp.hit * 10 * rules.roles[target.role]!.hit * mpRate(rules, target)))
-    }
-  }
-  if (special) applyEffects(e, a.actor, special.effects, ctx, (x) => x.when !== 'before')
-  // 蓄势：蓄势卡 +1 层；聚能、贯穿用掉层数；秘技、化身技不影响
-  if (a.kind === 'build') {
-    a.actor.stacks = Math.min(rules.build.maxStacks, a.actor.stacks + 1)
-    log(e, { t: 'stacks', unit: a.actor.id, stacks: a.actor.stacks })
-  } else if ((a.kind === 'gather' || a.kind === 'pierce') && stacks > 0) {
-    a.actor.stacks = 0
-    log(e, { t: 'stacks', unit: a.actor.id, stacks: 0 })
-  }
-  addMp(e, a.actor, attackMp(e, a, stacks))
-  delete e.state.current
-}
-
-/** 按事件顺序结算伤害（Q94：顺序即语义）。 */
-function applyEvents(e: Engine, events: readonly BattleEvent[]): void {
-  for (const event of events) {
-    if (event.type !== 'damage' || event.target === undefined || event.amount === undefined) continue
-    const target = unitOf(e.state, event.target)
-    if (!target || !alive(target)) continue
-    hurt(e, target, Math.max(0, Math.floor(event.amount)))
-  }
 }
 
 const decided = (e: Engine): boolean => {
@@ -462,15 +253,21 @@ export function playTurn(e: Engine, picks: readonly Pick[]): void {
       continue
     }
     // 接力效果在接力成立时、打出这张卡之前给接收方（Q99）
-    if (relayFrom) applyEffects(e, relayFrom, relayFrom.relayEffects, { receiver: actor.id })
+    if (relayFrom) applyEffects(e, relayFrom, relayFrom.relayEffects, { receiver: actor.id }, 'relay')
     resolveAttack(e, { actor, kind, ...(direction ? { direction } : {}), target: p.target, position, combo, chain, relayDamage, leadGather })
   }
   if (trio === 'build') {
+    let extra = 0
+    for (const id of new Set(owners)) {
+      const owner = unitOf(state, id)!
+      for (const { s } of enhances(owner, 'trio-build-plus')) extra += s.value * judge(e, chanceOf(s))
+    }
+    extra = Math.round(extra)
     for (const p of picks) {
       if (!('hand' in p)) continue
       const u = unitOf(state, p.relayTo ?? state.hand[p.hand]!.owner)!
       if (!alive(u)) continue
-      u.stacks = Math.min(state.ruleset.build.maxStacks, u.stacks + state.ruleset.build.trioStacks)
+      u.stacks = Math.min(state.ruleset.build.maxStacks, u.stacks + state.ruleset.build.trioStacks + extra)
       log(e, { t: 'stacks', unit: u.id, stacks: u.stacks })
     }
   }
@@ -554,16 +351,47 @@ function readMove(options: readonly EnemyMove[], decision: unknown): EnemyMove {
   return move
 }
 
-// —— 回合结算（「技能触发机制」页「回合结算时的技能触发」8 步；冷却与自动回复随 S3、S4 插入） ——
+// —— 回合结算（「技能触发机制」页「回合结算时的技能触发」8 步；技能冷却随 S4 插入） ——
 
 /** 第 2 步：这些方施加的、计数已到期的增减益与异常消失。 */
 function expire(e: Engine, by: readonly Side[]): void {
   for (const u of e.state.units) {
     if (!alive(u)) continue
-    const kept = u.statuses.filter((s) => !(by.includes(s.by) && counterOf(e.state, s.by) >= s.expires))
+    const kept = u.statuses.filter((s) => {
+      // 生存已经触发后要留到本次回合结算的回血步骤，再按 Q100 消失。
+      const activatedSurvive = s.effect === 'enhance' && s.key === 'survive' && s.activated
+      return activatedSurvive || !(by.includes(s.by) && counterOf(e.state, s.by) >= s.expires)
+    })
     if (kept.length === u.statuses.length) continue
     u.statuses = kept
     log(e, { t: 'status', unit: u.id, statuses: structuredClone(kept) })
+  }
+}
+
+/**
+ * 第 5、6 步：自动回复 HP（含已激活的生存回血，之后生存消失；拘束、诅咒、幻惑与 HP 回复禁止期间不回）与自动回复 MP（MP 回复禁止期间不回）。
+ * 被控制与否不影响；非必定的逐条判定后相加。
+ */
+function regen(e: Engine, sides: readonly Side[]): void {
+  const rules = e.state.ruleset
+  for (const u of e.state.units) {
+    if (!alive(u) || !sides.includes(u.side)) continue
+    // enhances() 同时处理受控单位的来源限制、次数耗尽和推演权重。
+    const sum = (kind: string) => enhances(u, kind).reduce((acc, { s }) => acc + s.value * judge(e, chanceOf(s)), 0)
+    let ratio = sum('regen-hp')
+    const before = u.statuses.length
+    for (const s of u.statuses) if (s.effect === 'enhance' && s.key === 'survive' && s.activated) ratio += s.value
+    u.statuses = u.statuses.filter((s) => !(s.effect === 'enhance' && s.key === 'survive' && s.activated))
+    if (u.statuses.length !== before) log(e, { t: 'status', unit: u.id, statuses: structuredClone(u.statuses) })
+    const hpRecovery = 1 - presence(u, NO_HEAL)
+    if (ratio > 0 && hpRecovery > 0) {
+      const old = u.hp
+      u.hp = Math.min(u.maxHp, u.hp + Math.round(ratio * u.maxHp * hpRecovery))
+      if (u.hp > old) log(e, { t: 'heal', unit: u.id, amount: u.hp - old })
+    }
+    const mp = sum('regen-mp')
+    const mpRecovery = 1 - presence(u, ['no-mp-recovery'])
+    if (mp > 0 && mpRecovery > 0) addMp(e, u, Math.floor(mp * 10 * mpRate(rules, u) * mpRecovery))
   }
 }
 
@@ -581,17 +409,19 @@ export function enemySettle(e: Engine): void {
   if (e.state.ruleset.status.settle !== 'split' || decided(e)) return
   e.state.enemyTurn += 1
   expire(e, ['enemy'])
+  regen(e, ['enemy'])
   poisonTick(e, ['enemy'])
   decided(e)
 }
 
-/** 回合结算：计数 +1 → 到期消失 → 毒系伤害 → 判回合上限 → 发下一手。一起结算时双方同时进行；分开结算时只结算我方。 */
+/** 回合结算：计数 +1 → 到期消失 → 自动回复 → 毒系伤害 → 判回合上限 → 发下一手。一起结算时双方同时进行；分开结算时只结算我方。 */
 export function roundEnd(e: Engine): void {
   if (decided(e)) return
   const sides: Side[] = e.state.ruleset.status.settle === 'split' ? ['ally'] : ['ally', 'enemy']
   e.state.turn += 1
   if (sides.includes('enemy')) e.state.enemyTurn += 1
   expire(e, sides)
+  regen(e, sides)
   poisonTick(e, sides)
   if (decided(e)) return
   if (e.state.turnLimit !== undefined && e.state.turn > e.state.turnLimit) {
@@ -601,94 +431,4 @@ export function roundEnd(e: Engine): void {
   }
   log(e, { t: 'turn', turn: e.state.turn })
   deal(e)
-}
-
-// —— 三个插槽的默认实现（规则项交给插槽的默认值；Mod 可整体替换） ——
-
-/** 敌方按站位从前到后（格号从小到大）行动。 */
-export function defaultTurnOrder(input: TurnOrderInput): { order: string[] } {
-  const state = input.frame.data as unknown as PackState
-  return { order: [...input.units].sort((a, b) => unitOf(state, a)!.cell - unitOf(state, b)!.cell) }
-}
-
-const row = (cell: number) => Math.floor(cell / 3)
-const col = (cell: number) => cell % 3
-
-/** 目标：指定目标已倒下时取同侧格号最小的存活单位；贯穿按方向展开为一行／一列／一斜线，必杀按范围展开。 */
-export function defaultTargeting(input: TargetingInput): { targets: string[] } {
-  const state = input.frame.data as unknown as PackState
-  const current = state.current!
-  const candidates = input.candidates.map((id) => unitOf(state, id)!).sort((a, b) => a.cell - b.cell)
-  if (candidates.length === 0) return { targets: [] }
-  const picked = candidates.find((u) => u.id === current.target) ?? candidates[0]!
-  const shape = current.kind === 'pierce' ? current.direction : current.range
-  const within = (u: UnitState) => {
-    switch (shape) {
-      case 'row': return row(u.cell) === row(picked.cell)
-      case 'column': return col(u.cell) === col(picked.cell)
-      case 'slash': return row(u.cell) + col(u.cell) === row(picked.cell) + col(picked.cell)
-      case 'backslash': return row(u.cell) - col(u.cell) === row(picked.cell) - col(picked.cell)
-      case 'all': return true
-      default: return u === picked
-    }
-  }
-  return { targets: candidates.filter(within).map((u) => u.id) }
-}
-
-/**
- * 伤害（「伤害公式」页分级公式；强化状态项随 S3 加入）：
- * 基础伤害＝有效 ATK − 有效 DEF / defDivisor；普通攻击＝基础伤害（下限）× 卡型系数 × 属性系数 × 通用加伤，
- * 秘技／化身技＝（基础伤害 × 必杀系数）（下限）× 属性系数 × 通用加伤；
- * 最终伤害＝（理论伤害（下限）× 随机浮动）（上限）＋ 受伤害上升（上限），再限定在上限之内。
- */
-export function defaultFormula(input: FormulaInput): { events: BattleEvent[]; random?: { algorithm: 'mulberry32'; state: number } } {
-  const state = input.frame.data as unknown as PackState
-  const r = state.ruleset
-  const current = state.current!
-  const actor = unitOf(state, input.actor)!
-  let random = input.frame.random.state
-  let used = false
-  const events: BattleEvent[] = []
-  for (const id of input.targets) {
-    const target = unitOf(state, id)!
-    const raw = actor.atk * atkRate(actor, r) - (target.def * defRate(target, r)) / r.damage.defDivisor
-    let amount: number
-    if (current.kind === 'finisher' || current.kind === 'avatar') {
-      const own = current.kind === 'avatar' ? actor.avatar!.coefficient : actor.finisher!.coefficient
-      const chain = current.chain >= 0 ? r.finisherChain[Math.min(current.chain, 2)]! : 1
-      amount = Math.max(r.damage.baseMin, raw * own * Math.max(0, 1 + stat(actor, 'finisher-damage', r)) * chain)
-    } else {
-      let coefficient = r.cardBase[current.kind][current.combo]! * (1 + (actor.cardBonus[current.kind] ?? 0))
-      if (current.kind === 'pierce') coefficient *= r.piercePosition[current.position]!
-      const built = actor.stacks > 0 && current.kind !== 'build'
-      if (built) {
-        const table = current.kind === 'gather' ? r.build.gatherDamage : r.build.pierceDamage
-        coefficient *= Math.min(r.build.damageCap, table[actor.stacks - 1]! * Math.max(0, 1 + stat(actor, 'built-damage', r)))
-      }
-      const cardWeak = 1 + (current.kind === 'pierce' ? stat(target, 'pierce-taken', r) : 0) + (built ? stat(target, 'built-taken', r) : 0)
-      coefficient *= clamp(cardWeak, r.status.cardWeak)
-      amount = Math.max(r.damage.baseMin, raw) * coefficient
-    }
-    const m = matchup(actor.element, target.element)
-    const elementRate = (m > 0 ? r.element.advantage * exposedRate(target, r) : m < 0 ? r.element.disadvantage : 1) * elementWeakness(target, actor, r)
-    const kindDamage = current.kind === 'pierce' ? stat(actor, 'pierce-damage', r)
-      : current.kind === 'build' ? stat(actor, 'build-card-damage', r)
-        : current.kind === 'avatar' ? stat(actor, 'avatar-damage', r) : 0
-    const general = clamp(1 + stat(actor, 'damage', r) + kindDamage + current.relayDamage + weakBonus(target), r.status.general)
-    const theoretical = Math.max(r.damage.theoreticalMin, amount * elementRate * general)
-    const [lo, hi] = r.damage.variance
-    let variance: number
-    if (current.expected) {
-      variance = (lo + hi) / 2
-    } else {
-      const next = nextRandom(random)
-      random = next.state
-      used = true
-      variance = lo + (hi - lo) * next.value
-    }
-    const dealt = Math.min(r.damage.max, Math.floor(theoretical * variance))
-    const taken = Math.floor(Math.min(r.status.damageTakenMax, stat(target, 'damage-taken', r)))
-    events.push({ type: 'damage', target: id, amount: Math.min(r.damage.max, dealt + taken) })
-  }
-  return used ? { events, random: { algorithm: 'mulberry32', state: random } } : { events }
 }

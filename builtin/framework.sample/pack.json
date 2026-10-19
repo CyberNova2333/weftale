@@ -13,7 +13,7 @@
   "files": {
     "data/battle/encounters/framework/trial.json": "sha256:76f40406bc47f3232f4af54a2fd20b6f3736c17e62c797a4fc38271662667679",
     "data/battle/formations/framework/wedge.json": "sha256:d7f41e38787ca157ba3468ebf9035a7699b407bca3616723dce46be2ea4c7ed5",
-    "data/battle/rulesets/framework/standard.json": "sha256:2e6abfa8eb9c687e35ee5f558323a2d7854e311e584c559122b17e0e05671227",
+    "data/battle/rulesets/framework/standard.json": "sha256:1929026ea2456d2df6027a4a0fc3a7ef6c1ec62d754f0e7ed5be195c3a569540",
     "data/battle/units/framework/brook.json": "sha256:d31a50d65e317651f3109ec6d2a31f6c01ddf1ffd1404bc74f9d773a3875f06a",
     "data/battle/units/framework/dawn.json": "sha256:3b14bb81b649ed161197d70023588b6a022c56455f1ac9c53ddfe2ce4c4cfaad",
     "data/battle/units/framework/ember.json": "sha256:997206761506237ca41aac2d73b1df1fd66cf9e3f2296b6af73eec5297f0dae1",

@@ -86,7 +86,7 @@ export function poisonDamage(u: UnitState, rules: Ruleset): number {
   let rate = 0
   for (const s of u.statuses) {
     if (s.effect !== 'ailment' || !POISONS.includes(s.key as Ailment)) continue
-    rate += s.value > 0 ? s.value : rules.status.poison[s.key as 'poison' | 'burn' | 'curse']
+    rate += (s.value > 0 ? s.value : rules.status.poison[s.key as 'poison' | 'burn' | 'curse']) * weightOf(s)
   }
   if (rate === 0) return 0
   return Math.min(rules.status.poisonMax, Math.round(Math.min(rules.status.poisonCap, rate) * u.maxHp))
@@ -97,3 +97,42 @@ export const counterOf = (state: PackState, side: Side) => (side === 'ally' ? st
 
 /** 剩余回合（界面角标）：施加方的计数还差几次到期。 */
 export const turnsLeft = (state: PackState, s: Status) => Math.max(0, s.expires - counterOf(state, s.by))
+
+/** 状态图标的 VPath；保持在无 DOM 依赖的状态模块里，供界面和资源契约测试共同使用。 */
+export const statusIcon = (s: Pick<Status, 'effect' | 'key'> & { readonly ailment?: string }) =>
+  `assets/framework/image/battle/status/${s.effect}-${s.key}${(s.key === 'inflict' || s.key === 'immune') && s.ailment ? `-${s.ailment}` : ''}.png`
+
+// —— 强化状态（Q100） ——
+
+/** 此刻能触发的强化状态：次数没用完；被控制时只认接力与被动来源的（「技能触发机制」页「技能参数」末条）。 */
+export const usable = (u: UnitState, s: Status) =>
+  s.effect === 'enhance' && (s.times === undefined || s.times > 1e-9) && !(controlled(u) && (s.origin ?? 'active') === 'active')
+
+/** 某种强化状态里此刻能触发的各条（带下标，按获得先后）。 */
+export function enhances(u: UnitState, kind: string): Array<{ readonly s: Status; readonly i: number }> {
+  const out: Array<{ s: Status; i: number }> = []
+  u.statuses.forEach((s, i) => { if (s.key === kind && usable(u, s)) out.push({ s, i }) })
+  return out
+}
+
+/** 带有任何一种异常的概率（处于异常时不能回避；敌方异常时伤害上升）。 */
+export const anyAilment = (u: UnitState) => presence(u, AILMENTS)
+
+/**
+ * 线性叠加类强化状态的合计：效果值相加；非必定的逐一判定（判定结果由引擎事先写在 linear 里，键为「单位标识#下标」，
+ * 没写的按概率折算）。match 可再筛选（如对带某标签的敌人）。
+ */
+export function linearSum(u: UnitState, kind: string, linear: Readonly<Record<string, number>> | undefined, match?: (s: Status) => boolean): number {
+  let sum = 0
+  for (const { s, i } of enhances(u, kind)) {
+    if (match && !match(s)) continue
+    const factor = linear?.[`${u.id}#${i}`] ?? (s.chance ?? 1)
+    sum += s.value * factor * weightOf(s)
+  }
+  return sum
+}
+
+/** 独立判定类至少一条成立的概率；最大概率类取最大的一条；概率求和类相加（上限 1）。 */
+export const independentChance = (u: UnitState, kind: string) => 1 - enhances(u, kind).reduce((none, { s }) => none * (1 - Math.min(1, (s.chance ?? 1) * weightOf(s))), 1)
+export const maxChance = (u: UnitState, kind: string) => enhances(u, kind).reduce((best, { s }) => Math.max(best, (s.chance ?? 1) * weightOf(s)), 0)
+export const sumChance = (u: UnitState, kind: string) => Math.min(1, enhances(u, kind).reduce((sum, { s }) => sum + (s.chance ?? 1) * weightOf(s), 0))

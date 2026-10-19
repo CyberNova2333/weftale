@@ -1,0 +1,147 @@
+// 三个机制插槽的默认实现（附录 D Q94；规则依据外部作品中文 Wiki「伤害公式」「技能触发机制」页）：行动顺序、目标、伤害。
+// 规则项把它们作为插槽的默认值交出去，Mod 可整体替换（Q96 验收）。伤害公式里要掷骰的几项（暴击、无视防御、全属性有利、
+// 无视伤害削减、非必定的线性叠加强化状态）由引擎事先判定好放在 current.rolls 里（Q100），公式本身只做浮动一次掷骰。
+import { nextRandom } from '../../../shared/random'
+import type { BattleEvent, FormulaInput, TargetingInput, TurnOrderInput } from '../mechanisms'
+import type { Element } from './data'
+import { unitOf, type PackState, type UnitState } from './state'
+import { anyAilment, atkRate, defRate, elementWeakness, exposedRate, linearSum, stat, weakBonus } from './status'
+
+const BEATS: Readonly<Record<Element, readonly Element[]>> = {
+  fire: ['wood'], wood: ['water'], water: ['fire'], light: ['dark'], dark: ['light'], none: [],
+}
+
+/** 克制 1、被克 −1、无关 0。 */
+export const matchup = (attacker: Element, defender: Element) => (BEATS[attacker].includes(defender) ? 1 : BEATS[defender].includes(attacker) ? -1 : 0)
+
+/** 敌方按站位从前到后（格号从小到大）行动。 */
+export function defaultTurnOrder(input: TurnOrderInput): { order: string[] } {
+  const state = input.frame.data as unknown as PackState
+  return { order: [...input.units].sort((a, b) => unitOf(state, a)!.cell - unitOf(state, b)!.cell) }
+}
+
+const row = (cell: number) => Math.floor(cell / 3)
+const col = (cell: number) => cell % 3
+
+/** 目标：指定目标已倒下时取同侧格号最小的存活单位；贯穿按方向展开为一行／一列／一斜线，必杀按范围展开。 */
+export function defaultTargeting(input: TargetingInput): { targets: string[] } {
+  const state = input.frame.data as unknown as PackState
+  const current = state.current!
+  const candidates = input.candidates.map((id) => unitOf(state, id)!).sort((a, b) => a.cell - b.cell)
+  if (candidates.length === 0) return { targets: [] }
+  const picked = candidates.find((u) => u.id === current.target) ?? candidates[0]!
+  const shape = current.kind === 'pierce' ? current.direction : current.range
+  const within = (u: UnitState) => {
+    switch (shape) {
+      case 'row': return row(u.cell) === row(picked.cell)
+      case 'column': return col(u.cell) === col(picked.cell)
+      case 'slash': return row(u.cell) + col(u.cell) === row(picked.cell) + col(picked.cell)
+      case 'backslash': return row(u.cell) - col(u.cell) === row(picked.cell) - col(picked.cell)
+      case 'all': return true
+      default: return u === picked
+    }
+  }
+  return { targets: candidates.filter(within).map((u) => u.id) }
+}
+
+const clamp = (v: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, v))
+
+/** 四个判定（无视防御、全属性有利、无视伤害削减、暴击）成立与否的各种组合及其概率；真实结算里只有一种组合。 */
+function combos(flags: readonly [number, number, number, number]): Array<{ readonly p: number; readonly on: readonly boolean[] }> {
+  const out: Array<{ p: number; on: boolean[] }> = []
+  for (let mask = 0; mask < 16; mask++) {
+    let p = 1
+    const on = flags.map((f, i) => {
+      const bit = (mask >> i) & 1
+      p *= bit ? f : 1 - f
+      return bit === 1
+    })
+    if (p > 0) out.push({ p, on })
+  }
+  return out
+}
+
+/**
+ * 伤害（「伤害公式」页分级公式）：
+ * 基础伤害＝有效 ATK − 有效 DEF / defDivisor（无视防御时有效 DEF 为 0）；
+ * 普通攻击＝基础伤害（下限）× 卡型系数 × 属性系数 × 通用加伤；秘技／化身技、反击／追击＝（基础伤害 × 各自系数）（下限）× 属性系数 × 通用加伤；
+ * 通用加伤＝1 ＋ 各种伤害增益 ＋ 伤害上升类 − 伤害削减类（无视伤害削减时为 0）＋ 虚弱加伤（区间），暴击时 ≤1 乘、>1 加；
+ * 最终伤害＝（理论伤害（下限）× 随机浮动）（上限）＋ 受伤害上升（上限），再限定在上限之内。屏障在引擎里扣。
+ */
+export function defaultFormula(input: FormulaInput): { events: BattleEvent[]; random?: { algorithm: 'mulberry32'; state: number } } {
+  const state = input.frame.data as unknown as PackState
+  const r = state.ruleset
+  const current = state.current!
+  const actor = unitOf(state, input.actor)!
+  const linear = current.rolls?.linear
+  let random = input.frame.random.state
+  let used = false
+  const events: BattleEvent[] = []
+  for (const id of input.targets) {
+    const target = unitOf(state, id)!
+    const roll = current.rolls?.targets[id] ?? { crit: 0, ignoreDef: 0, variable: 0, ignoreCut: 0 }
+    const special = current.kind === 'finisher' || current.kind === 'avatar'
+    const extra = current.kind === 'counter' || current.kind === 'chase'
+    const effAtk = actor.atk * atkRate(actor, r)
+    const effDef = target.def * defRate(target, r)
+    const amountWith = (ignoreDef: boolean) => {
+      const raw = effAtk - (ignoreDef ? 0 : effDef) / r.damage.defDivisor
+      if (special) {
+        const own = current.kind === 'avatar' ? actor.avatar!.coefficient : actor.finisher!.coefficient
+        const chain = current.chain >= 0 ? r.finisherChain[Math.min(current.chain, 2)]! : 1
+        return Math.max(r.damage.baseMin, raw * own * Math.max(0, 1 + stat(actor, 'finisher-damage', r)) * chain)
+      }
+      if (extra) return Math.max(r.damage.baseMin, raw * (current.coefficient ?? 1))
+      const kind = current.kind as 'gather' | 'pierce' | 'build'
+      let coefficient = r.cardBase[kind][current.combo]! * (1 + (actor.cardBonus[kind] ?? 0))
+      if (kind === 'pierce') coefficient *= r.piercePosition[current.position]!
+      const built = actor.stacks > 0 && kind !== 'build'
+      if (built) {
+        const table = kind === 'gather' ? r.build.gatherDamage : r.build.pierceDamage
+        coefficient *= Math.min(r.build.damageCap, table[actor.stacks - 1]! * Math.max(0, 1 + stat(actor, 'built-damage', r)))
+      }
+      const cardWeak = 1 + (kind === 'pierce' ? stat(target, 'pierce-taken', r) : 0) + (built ? stat(target, 'built-taken', r) : 0)
+      coefficient *= clamp(cardWeak, r.status.cardWeak)
+      return Math.max(r.damage.baseMin, raw) * coefficient
+    }
+    const m = matchup(actor.element, target.element)
+    // 全属性有利：基础克制系数按克制计；属性弱体仍按攻击方原本的属性
+    const elementWith = (variable: boolean) => {
+      const mm = variable ? 1 : m
+      return (mm > 0 ? r.element.advantage * exposedRate(target, r) : mm < 0 ? r.element.disadvantage : 1) * elementWeakness(target, actor, r)
+    }
+    const kindDamage = current.kind === 'pierce' ? stat(actor, 'pierce-damage', r)
+      : current.kind === 'build' ? stat(actor, 'build-card-damage', r)
+        : current.kind === 'avatar' ? stat(actor, 'avatar-damage', r) : 0
+    const ups = linearSum(actor, 'damage-up', linear)
+      + linearSum(actor, 'damage-up-ailing', linear) * anyAilment(target)
+      + linearSum(actor, 'damage-up-tag', linear, (s) => s.tag !== undefined && target.tags.includes(s.tag))
+    const kindCut = current.kind === 'gather' ? 'cut-gather' : current.kind === 'pierce' ? 'cut-pierce' : special ? 'cut-finisher' : undefined
+    const cuts = linearSum(target, 'damage-cut', linear)
+      + (kindCut ? linearSum(target, kindCut, linear) : 0)
+      + (actor.element === 'none' ? 0 : linearSum(target, `cut-${actor.element}`, linear))
+    const generalWith = (ignoreCut: boolean, crit: boolean) => {
+      const g = clamp(1 + stat(actor, 'damage', r) + kindDamage + current.relayDamage + ups - (ignoreCut ? 0 : cuts) + weakBonus(target), r.status.general)
+      if (!crit) return g
+      return g <= 1 ? g * r.status.crit.multiply : g + r.status.crit.add
+    }
+    let theoretical = 0
+    for (const { p, on } of combos([roll.ignoreDef, roll.variable, roll.ignoreCut, roll.crit])) {
+      theoretical += p * Math.max(r.damage.theoreticalMin, amountWith(on[0]!) * elementWith(on[1]!) * generalWith(on[2]!, on[3]!))
+    }
+    const [lo, hi] = r.damage.variance
+    let variance: number
+    if (current.expected) {
+      variance = (lo + hi) / 2
+    } else {
+      const next = nextRandom(random)
+      random = next.state
+      used = true
+      variance = lo + (hi - lo) * next.value
+    }
+    const dealt = Math.min(r.damage.max, Math.floor(theoretical * variance))
+    const taken = Math.floor(Math.min(r.status.damageTakenMax, stat(target, 'damage-taken', r)))
+    events.push({ type: 'damage', target: id, amount: Math.min(r.damage.max, dealt + taken), ...(roll.crit === 1 && !current.expected ? { tags: ['crit'] } : {}) })
+  }
+  return used ? { events, random: { algorithm: 'mulberry32', state: random } } : { events }
+}

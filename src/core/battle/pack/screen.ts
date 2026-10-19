@@ -2,13 +2,14 @@
 // 战场画在舞台的独立场景里（stage:scenes，不动剧情舞台）：背景与双方 3×3 站位的立绘；血条、伤害数字、手牌与按钮是叠在上面的 DOM，
 // 走皮肤管线（battle.* 皮肤名）。只读 battle:state、只经 battle:host 提交；结算后显示结果，玩家点「继续」退栈回剧情。
 // Esc／Android 返回键在战斗中开关菜单、不退出战斗（外壳不对 core:battle 退栈）。
-// 增减益与异常（Q99）在名牌上画成不带字的图标（内置资源包的 PNG，资源包可同名替换），角上标剩余回合；点名牌在明细里看全部。
+// 增减益、异常与强化状态（Q99、Q100）在名牌上画成不带字的图标（内置资源包的 PNG，资源包可同名替换），角上标剩余回合；
+// 点名牌在明细里看全部；屏障叠在血条上。演出播回避、挑衅、保护、反击、追击、暴击、忍耐、生存、回复与复活。
 import type { BattleResult, BattleSnapshot } from '../runtime'
 import { finisherKind, gaugesAfter, mustPass, PASS, type Pick as Choice } from './engine'
 import { alive, type LogEntry, type PackState, type UnitState } from './state'
 import type { CardKind, PierceDirection } from './data'
 import { WEAKNESSES, type Stat, type Status } from './effects'
-import { controlled, turnsLeft } from './status'
+import { controlled, statusIcon, turnsLeft } from './status'
 
 interface Scene {
   bg(asset: string | null, options?: { ms?: number }): Promise<void>
@@ -55,9 +56,33 @@ const AILMENT_LABEL: Readonly<Record<string, string>> = {
   poison: '毒', burn: '烧伤', curse: '诅咒', charm: '魅惑', stun: '眩晕', bind: '拘束', fog: '雾', darkness: '黑暗', illusion: '幻惑',
   'skill-seal': '技能封印', 'finisher-seal': '秘技封印', weak: '虚弱', 'no-hp-recovery': 'HP 回复禁止', 'no-mp-recovery': 'MP 回复禁止',
 }
+const ENHANCE_LABEL: Readonly<Record<string, string>> = {
+  'damage-up': '伤害上升', 'damage-cut': '伤害削减', 'damage-up-ailing': '敌方异常时伤害上升', 'cut-gather': '聚能伤害削减', 'cut-pierce': '贯穿伤害削减',
+  'cut-finisher': '必杀伤害削减', 'cut-fire': '火属性伤害削减', 'cut-water': '水属性伤害削减', 'cut-wood': '木属性伤害削减', 'cut-light': '光属性伤害削减',
+  'cut-dark': '暗属性伤害削减', 'regen-hp': '自动回复 HP', 'regen-mp': '自动回复 MP', 'weak-hit-mp': '被弱点攻击时 MP 上升', 'hit-mp': '被攻击时 MP 上升',
+  'pierce-mp': '贯穿攻击时 MP 获得', 'ignore-def': '无视防御', counter: '反击', chase: '追击', provoke: '挑衅', protect: '保护', 'protect-dying': '濒死保护',
+  'protect-ward': '指定保护', endure: '忍耐', 'sure-hit': '回避无效', 'counter-block': '反击无效', 'provoke-ignore': '无视挑衅', 'ailment-guard': '状态异常无效',
+  'crit-guard': '暴击无效', 'debuff-guard': '减益无效', 'trio-build-plus': '蓄势三连加层', variable: '全属性有利', crit: '暴击', evade: '回避',
+  'ignore-cut': '无视伤害削减', 'build-keep': '蓄势不消耗', barrier: '屏障', 'debuff-reflect': '减益反射', survive: '生存',
+}
 const pct = (v: number) => `${Math.round(v * 1000) / 10}%`
+function enhanceLabel(s: Status): string {
+  const ailment = s.ailment ? AILMENT_LABEL[s.ailment] ?? s.ailment : ''
+  const name = s.key === 'inflict' ? `攻击时附加${ailment}` : s.key === 'immune' ? `${ailment}无效` : s.key === 'damage-up-tag' ? `对「${s.tag}」伤害上升` : ENHANCE_LABEL[s.key] ?? s.key
+  const parts: string[] = []
+  if (s.chance !== undefined && s.chance < 1) parts.push(`概率 ${pct(s.chance)}`)
+  if (s.key === 'counter' || s.key === 'chase') parts.push(`系数 ${s.value}`)
+  else if (s.key === 'barrier') parts.push(`剩 ${Math.round(s.value)}`)
+  else if (s.key === 'trio-build-plus') parts.push(`+${s.value} 层`)
+  else if (['regen-mp', 'weak-hit-mp', 'hit-mp', 'pierce-mp'].includes(s.key)) parts.push(`+${s.value} MP`)
+  else if (s.value > 0) parts.push(pct(s.value))
+  if (s.key === 'inflict' && s.lasts) parts.push(`附加 ${s.lasts} 回合`)
+  if (s.times !== undefined) parts.push(`${Math.round(s.times)} 次`)
+  return parts.length ? `${name}（${parts.join('，')}）` : name
+}
 /** 一条状态的文字说明（只用于提示与明细，图标本身不带字）。 */
 export function statusLabel(s: Status): string {
+  if (s.effect === 'enhance') return enhanceLabel(s)
   if (s.effect === 'ailment') {
     const name = AILMENT_LABEL[s.key] ?? s.key
     if (s.key === 'weak') return `${name}（每种异常 +${pct(s.value)}）`
@@ -68,8 +93,6 @@ export function statusLabel(s: Status): string {
   if (WEAKNESSES.includes(s.key as Stat)) return `${name}${s.key.endsWith('-taken') ? '上升' : '下降'} ${pct(s.value)}`
   return `${name}${s.effect === 'buff' ? '上升' : '下降'} ${pct(s.value)}`
 }
-/** 状态图标的 VPath：内置资源包 framework.battle 提供，资源包可按同名替换。 */
-export const statusIcon = (s: Pick<Status, 'effect' | 'key'>) => `assets/framework/image/battle/status/${s.effect}-${s.key}.png`
 /** 名牌上最多摆几个图标（同种合成一个），多出的记作「+N」。 */
 const PLATE_ICONS = 6
 
@@ -165,12 +188,12 @@ export function battleScreen(deps: BattleScreenDeps) {
       // —— 画面 ——
       const enemiesAlive = (s: PackState) => s.units.filter((u) => u.side === 'enemy' && alive(u))
       const unitName = (s: PackState, id: string) => s.units.find((u) => u.id === id)?.name ?? id
-      const statusesOf = (u: UnitState) => shownStatuses.get(u.id) ?? u.statuses
+      const statusesOf = (u: UnitState) => (shownStatuses.get(u.id) ?? u.statuses).filter((x) => !x.activated)
       /** 名牌上的状态图标：同种合成一个，角标取其中最长的剩余回合。 */
       function statusRow(s: PackState, list: readonly Status[]) {
         const groups = new Map<string, Status[]>()
         for (const st of list) {
-          const key = `${st.effect}-${st.key}`
+          const key = statusIcon(st)
           const g = groups.get(key)
           if (g) g.push(st)
           else groups.set(key, [st])
@@ -208,7 +231,10 @@ export function battleScreen(deps: BattleScreenDeps) {
           const p = placement(u)
           const hp = shownHp.get(u.id) ?? u.hp
           const enemy = u.side === 'enemy'
-          const bar = el(doc, 'span', { class: 'mr-battle-hp', 'data-skin': 'battle.unit.hp' }, el(doc, 'span', { class: 'mr-battle-hp-fill', 'data-skin': 'battle.unit.hp.fill', style: `width: ${percent(Math.max(0, hp) / u.maxHp)}` }))
+          const barrier = statusesOf(u).filter((x) => x.effect === 'enhance' && x.key === 'barrier').reduce((sum, x) => sum + x.value, 0)
+          const bar = el(doc, 'span', { class: 'mr-battle-hp', 'data-skin': 'battle.unit.hp' },
+            el(doc, 'span', { class: 'mr-battle-hp-fill', 'data-skin': 'battle.unit.hp.fill', style: `width: ${percent(Math.max(0, hp) / u.maxHp)}` }),
+            barrier > 0 && el(doc, 'span', { class: 'mr-battle-barrier', 'data-skin': 'battle.unit.barrier', title: `屏障 ${Math.round(barrier)}`, style: `width: ${percent(Math.min(1, barrier / u.maxHp))}` }))
           const list = statusesOf(u)
           const body = [
             el(doc, 'span', { class: 'mr-battle-unit-name' }, u.name),
@@ -351,6 +377,7 @@ export function battleScreen(deps: BattleScreenDeps) {
             }
             case 'relay': await say(`接力：${unitName(after, entry.from)} → ${unitName(after, entry.to)}`, 450); break
             case 'act': {
+              if (entry.kind === 'counter' || entry.kind === 'chase') await say(`${unitName(after, entry.actor)} ${entry.kind === 'counter' ? '反击' : '追击'}`, 380)
               const actor = after.units.find((u) => u.id === entry.actor)!
               const p = placement(actor)
               const step = actor.side === 'ally' ? 0.03 : -0.03
@@ -364,12 +391,37 @@ export function battleScreen(deps: BattleScreenDeps) {
             case 'damage': {
               shownHp.set(entry.target, (shownHp.get(entry.target) ?? 0) - entry.amount)
               drawHud(after)
-              popup(entry.target, String(entry.amount), entry.source)
+              popup(entry.target, entry.crit ? `暴击 ${entry.amount}` : String(entry.amount), entry.crit ? 'crit' : entry.source)
+              if (entry.absorbed) popup(entry.target, `屏障 −${entry.absorbed}`, 'barrier')
               await deps.delay(220, ac.signal)
               break
             }
+            case 'evade': popup(entry.target, '回避', 'miss'); await deps.delay(160, ac.signal); break
+            case 'provoke': await say(`${unitName(after, entry.unit)} 挑衅`, 380); break
+            case 'protect': await say(`${unitName(after, entry.protector)} 保护了 ${unitName(after, entry.protected)}`, 450); break
+            case 'endure':
+            case 'survive':
+              shownHp.set(entry.unit, 1)
+              drawHud(after)
+              popup(entry.unit, entry.t === 'endure' ? '忍耐' : '生存', 'resist')
+              await deps.delay(220, ac.signal)
+              break
+            case 'heal':
+              shownHp.set(entry.unit, (shownHp.get(entry.unit) ?? 0) + entry.amount)
+              drawHud(after)
+              popup(entry.unit, `+${entry.amount}`, 'heal')
+              await deps.delay(180, ac.signal)
+              break
+            case 'revive': {
+              shownHp.set(entry.unit, entry.hp)
+              const u = after.units.find((x) => x.id === entry.unit)
+              if (u) castUnit(u)
+              drawHud(after)
+              await say(`${unitName(after, entry.unit)} 复活`, 450)
+              break
+            }
             case 'miss': popup(entry.target, '未命中', 'miss'); await deps.delay(160, ac.signal); break
-            case 'resist': popup(entry.unit, '抵抗', 'resist'); await deps.delay(120, ac.signal); break
+            case 'resist': popup(entry.unit, entry.by === 'immune' || entry.by === 'guard' ? '无效' : entry.by === 'reflect' ? '反射' : '抵抗', 'resist'); await deps.delay(120, ac.signal); break
             case 'status': {
               shownStatuses.set(entry.unit, entry.statuses)
               drawHud(after)

@@ -28,8 +28,9 @@ export const RULESET: Ruleset = {
     miss: { fog: 0.2, darkness: 0.3, illusion: 0.45 },
     exposed: 1.15,
     damageTakenMax: 400_000,
+    crit: { multiply: 1.9, add: 0.9 },
   },
-  ai: { kill: 1000, damage: 100, threat: 50, mp: 1, status: { buff: 30, debuff: 30, control: 80, poison: 40, fog: 35, seal: 25, weak: 20, other: 10 } },
+  ai: { kill: 1000, damage: 100, threat: 50, mp: 1, status: { buff: 30, debuff: 30, control: 80, poison: 40, fog: 35, seal: 25, weak: 20, other: 10, enhance: 25 } },
 }
 
 const g = { kind: 'gather' } as const
