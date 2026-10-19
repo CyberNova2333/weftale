@@ -1,0 +1,39 @@
+{
+  "value": {
+    "name": "焰",
+    "element": "fire",
+    "role": "striker",
+    "hp": 19000,
+    "atk": 6400,
+    "def": 2900,
+    "cards": [
+      {
+        "kind": "gather"
+      },
+      {
+        "kind": "pierce",
+        "direction": "row"
+      },
+      {
+        "kind": "pierce",
+        "direction": "row"
+      },
+      {
+        "kind": "pierce",
+        "direction": "slash"
+      },
+      {
+        "kind": "build"
+      }
+    ],
+    "finisher": {
+      "value": 3,
+      "level": 3,
+      "range": "row"
+    },
+    "relay": {
+      "damage": 0.2
+    },
+    "portrait": "assets/framework/image/battle/units/ember.png"
+  }
+}

@@ -11,10 +11,21 @@
     "sample"
   ],
   "files": {
+    "data/battle/encounters/framework/trial.json": "sha256:76f40406bc47f3232f4af54a2fd20b6f3736c17e62c797a4fc38271662667679",
+    "data/battle/formations/framework/wedge.json": "sha256:d7f41e38787ca157ba3468ebf9035a7699b407bca3616723dce46be2ea4c7ed5",
+    "data/battle/rulesets/framework/standard.json": "sha256:f7f92b2dd417a4f64da11f0dc18df383f6c15dfab845ddc34f1a35e1df247d96",
+    "data/battle/units/framework/brook.json": "sha256:67fe2fd93ab6eb127fc389c96a9ad5fe15500e14d2b1373abcfbde76ecb73e03",
+    "data/battle/units/framework/dawn.json": "sha256:881c3c750354ecf5e9a33086de4d849577e45db53a480f65370ae74021569234",
+    "data/battle/units/framework/ember.json": "sha256:7ea48e3694c8d56db4a4e16ac6f7e70ef15116d1a959ef2493f330484ce40fe1",
+    "data/battle/units/framework/golem.json": "sha256:c648bb730851589768d15476f42e52e2622a3a9ea1936799701a2a56a545128a",
+    "data/battle/units/framework/moss.json": "sha256:7c63da96eb63b812177aee7f5d35bb2b8ce2a0c9588aaa7b7e1a5c6b61a4f852",
+    "data/battle/units/framework/wisp.json": "sha256:0f45999ee68e0b06264a8f18911bd01a784dae3afc3fa04c99bf557b2a2d3abd",
     "data/script/chapters/sample/arrival.json": "sha256:fe7e286781a16b663e07be0b549d04b08039537b288ebb16eeeee241dc80f00a",
     "data/script/chapters/sample/letter.json": "sha256:f31a678ebab58921b0657673b6d26252348fcb863c47bc287ecf4e42f1baeac6",
+    "data/script/chapters/sample/trial.json": "sha256:38de160637b0ecbb18c55a67e0d739c60c2bdacc1c24195ba75dda5241458bfa",
     "data/script/graphs/sample/arrival.json": "sha256:46d9feacf2aec943c5dcb566b59be84d548954de0ee30d33956e86e354448dad",
     "data/script/graphs/sample/letter.json": "sha256:8829a3d6d8fac9cf2330e009a061754069928c70b594c06404bc9464a83a30b4",
+    "data/script/graphs/sample/trial.json": "sha256:5760edea9e1cbfdf2f21f4f12d1f8cfe8de29a72b73d936801f3e25e74e17e38",
     "data/ui/skins/framework/default.json": "sha256:a1e877db8bae0996435c29a24261d0fbb8d57b3cfdb1b601a42cccef1bd67011"
   }
 }

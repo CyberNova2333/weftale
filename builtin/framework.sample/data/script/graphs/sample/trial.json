@@ -1,0 +1,70 @@
+{
+  "value": {
+    "ir": "1.0",
+    "id": "sample:trial",
+    "entry": "start",
+    "nodes": {
+      "start": {
+        "body": [
+          {
+            "op": "core:say",
+            "args": {
+              "speaker": "守钟人",
+              "text": "钟声停了。桥那头有影子在动——得有人去看看。"
+            }
+          },
+          {
+            "op": "battle:encounter",
+            "args": {
+              "encounter": "framework:trial",
+              "result": "sample:trial-result"
+            }
+          }
+        ]
+      },
+      "won": {
+        "body": [
+          {
+            "op": "core:say",
+            "args": {
+              "speaker": "守钟人",
+              "text": "影子散了。今晚的路，总算是安静的。"
+            }
+          },
+          {
+            "op": "core:end"
+          }
+        ]
+      },
+      "lost": {
+        "body": [
+          {
+            "op": "core:say",
+            "args": {
+              "speaker": "守钟人",
+              "text": "先退回来吧。天亮之前，我们还有机会。"
+            }
+          },
+          {
+            "op": "core:end"
+          }
+        ]
+      }
+    },
+    "edges": [
+      {
+        "from": "start",
+        "to": "won",
+        "when": {
+          "flag": "sample:trial-result",
+          "op": "eq",
+          "value": "win"
+        }
+      },
+      {
+        "from": "start",
+        "to": "lost"
+      }
+    ]
+  }
+}

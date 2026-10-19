@@ -1,0 +1,156 @@
+{
+  "value": {
+    "damage": {
+      "defDivisor": 2.5,
+      "baseMin": 400,
+      "theoreticalMin": 200,
+      "max": 9999999,
+      "variance": [
+        0.94,
+        1.06
+      ]
+    },
+    "cardBase": {
+      "gather": [
+        1,
+        1.25,
+        1,
+        1.25
+      ],
+      "pierce": [
+        0.65,
+        0.95,
+        0.95,
+        1.25
+      ],
+      "build": [
+        0.9,
+        1.15,
+        0.9,
+        1.15
+      ]
+    },
+    "piercePosition": [
+      1,
+      1.08,
+      1.16
+    ],
+    "build": {
+      "maxStacks": 15,
+      "damageCap": 4.5,
+      "gatherDamage": [
+        1.08,
+        1.16,
+        1.24,
+        1.32,
+        1.4,
+        1.48,
+        1.56,
+        1.64,
+        1.72,
+        1.8,
+        1.88,
+        1.96,
+        2.04,
+        2.12,
+        2.2
+      ],
+      "pierceDamage": [
+        1.25,
+        1.5,
+        1.75,
+        2,
+        2.25,
+        2.5,
+        2.75,
+        3,
+        3.25,
+        3.5,
+        3.75,
+        4,
+        4.25,
+        4.5,
+        4.75
+      ],
+      "gatherMp": [
+        1.25,
+        1.5,
+        1.75,
+        2,
+        2.25,
+        2.5,
+        2.75,
+        3,
+        3.25,
+        3.5,
+        3.75,
+        4,
+        4.25,
+        4.5,
+        4.75
+      ],
+      "trioStacks": 2
+    },
+    "mp": {
+      "base": {
+        "gather": 6,
+        "pierce": 0,
+        "build": 2
+      },
+      "position": [
+        1,
+        1.5,
+        2
+      ],
+      "leadGather": 2.5,
+      "hit": 3.5,
+      "gatherTrio": 15,
+      "cap": [
+        100,
+        150
+      ],
+      "finisherCost": 100,
+      "avatarCost": 150
+    },
+    "roles": {
+      "balanced": {
+        "attack": 1,
+        "hit": 1
+      },
+      "striker": {
+        "attack": 0.9,
+        "hit": 0.8
+      },
+      "support": {
+        "attack": 1.15,
+        "hit": 1
+      },
+      "guardian": {
+        "attack": 0.85,
+        "hit": 1.1
+      }
+    },
+    "element": {
+      "advantage": 1.4,
+      "disadvantage": 0.6
+    },
+    "finisherChain": [
+      1,
+      1.08,
+      1.16
+    ],
+    "deal": {
+      "hand": 5,
+      "owners": 3,
+      "priority": 2,
+      "leaderChance": 0.35
+    },
+    "relayGauge": 3,
+    "ai": {
+      "kill": 1000,
+      "damage": 100,
+      "threat": 50,
+      "mp": 1
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "value": {
+    "name": "幽火",
+    "element": "dark",
+    "role": "striker",
+    "hp": 24000,
+    "atk": 4300,
+    "def": 2400,
+    "cards": [
+      {
+        "kind": "gather"
+      },
+      {
+        "kind": "pierce",
+        "direction": "row"
+      },
+      {
+        "kind": "pierce",
+        "direction": "column"
+      },
+      {
+        "kind": "build"
+      },
+      {
+        "kind": "gather"
+      }
+    ],
+    "finisher": {
+      "value": 2,
+      "level": 1,
+      "range": "all"
+    },
+    "portrait": "assets/framework/image/battle/units/wisp.png"
+  }
+}

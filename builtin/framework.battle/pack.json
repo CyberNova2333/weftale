@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "id": "framework.battle",
+  "version": "1.0.0",
+  "name": "框架内置战斗示例图形",
+  "publisher": "Framework",
+  "kind": "resourcepack",
+  "ir": "^1",
+  "files": {
+    "assets/framework/image/battle/background.png": "sha256:cb4be186e5b4a1d0d3ee3cfbbef5f8f4e3c870845115cfb7cddaafc4d037431c",
+    "assets/framework/image/battle/units/brook.png": "sha256:0958009a6db0e3af79737f1a5b83d1792de4b57a5095230cfd2ccb4377377e4f",
+    "assets/framework/image/battle/units/dawn.png": "sha256:4b22025df02329ee93a138dbc86315e1428dbc176ed64467dca7da7a247087d0",
+    "assets/framework/image/battle/units/ember.png": "sha256:0f964cf3ae1c67238b1e72b6356bddc589786c4feb96475764011efa1f33689f",
+    "assets/framework/image/battle/units/golem.png": "sha256:6af27004f86b19119c9279915f9989c21a001a0f1f391472a400ae28e0781e65",
+    "assets/framework/image/battle/units/moss.png": "sha256:0ef629ac6325b4f3734eb776d3df41c302009b9d24c58ecf8fcdb822d2ae6d62",
+    "assets/framework/image/battle/units/wisp.png": "sha256:933cff71e2f88923f4aba5cc028b6e4fc483fd1b709fadb5badcc296eb0de15a"
+  }
+}

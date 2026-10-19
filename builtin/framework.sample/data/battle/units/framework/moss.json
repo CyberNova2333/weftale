@@ -1,0 +1,38 @@
+{
+  "value": {
+    "name": "苔",
+    "element": "wood",
+    "role": "guardian",
+    "hp": 24000,
+    "atk": 5200,
+    "def": 3800,
+    "cards": [
+      {
+        "kind": "gather"
+      },
+      {
+        "kind": "build"
+      },
+      {
+        "kind": "build"
+      },
+      {
+        "kind": "pierce",
+        "direction": "row"
+      },
+      {
+        "kind": "pierce",
+        "direction": "column"
+      }
+    ],
+    "finisher": {
+      "value": 2.2,
+      "level": 1,
+      "range": "column"
+    },
+    "relay": {
+      "damage": 0.1
+    },
+    "portrait": "assets/framework/image/battle/units/moss.png"
+  }
+}

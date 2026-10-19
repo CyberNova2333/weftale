@@ -1,0 +1,43 @@
+{
+  "value": {
+    "name": "晨",
+    "element": "light",
+    "role": "balanced",
+    "hp": 21000,
+    "atk": 5800,
+    "def": 3300,
+    "cards": [
+      {
+        "kind": "gather"
+      },
+      {
+        "kind": "gather"
+      },
+      {
+        "kind": "pierce",
+        "direction": "row"
+      },
+      {
+        "kind": "pierce",
+        "direction": "column"
+      },
+      {
+        "kind": "build"
+      }
+    ],
+    "finisher": {
+      "value": 2.6,
+      "growth": 0.2,
+      "level": 5,
+      "range": "all"
+    },
+    "avatar": {
+      "value": 5.5,
+      "range": "all"
+    },
+    "relay": {
+      "damage": 0.15
+    },
+    "portrait": "assets/framework/image/battle/units/dawn.png"
+  }
+}

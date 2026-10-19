@@ -1,0 +1,43 @@
+{
+  "value": {
+    "data": {
+      "ruleset": "framework:standard",
+      "formation": "framework:wedge",
+      "background": "assets/framework/image/battle/background.png",
+      "turnLimit": 20,
+      "allies": [
+        {
+          "unit": "framework:dawn",
+          "cell": 4,
+          "leader": true
+        },
+        {
+          "unit": "framework:ember",
+          "cell": 1
+        },
+        {
+          "unit": "framework:brook",
+          "cell": 7
+        },
+        {
+          "unit": "framework:moss",
+          "cell": 3
+        }
+      ],
+      "enemies": [
+        {
+          "unit": "framework:wisp",
+          "cell": 1
+        },
+        {
+          "unit": "framework:golem",
+          "cell": 4
+        },
+        {
+          "unit": "framework:wisp",
+          "cell": 7
+        }
+      ]
+    }
+  }
+}

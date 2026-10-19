@@ -1,0 +1,30 @@
+{
+  "value": {
+    "name": "石像",
+    "element": "none",
+    "role": "guardian",
+    "hp": 36000,
+    "atk": 3900,
+    "def": 3600,
+    "cards": [
+      {
+        "kind": "gather"
+      },
+      {
+        "kind": "gather"
+      },
+      {
+        "kind": "build"
+      },
+      {
+        "kind": "pierce",
+        "direction": "row"
+      },
+      {
+        "kind": "pierce",
+        "direction": "column"
+      }
+    ],
+    "portrait": "assets/framework/image/battle/units/golem.png"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "value": {
+    "name": "澜",
+    "element": "water",
+    "role": "support",
+    "hp": 18500,
+    "atk": 5000,
+    "def": 3400,
+    "cards": [
+      {
+        "kind": "gather"
+      },
+      {
+        "kind": "gather"
+      },
+      {
+        "kind": "gather"
+      },
+      {
+        "kind": "pierce",
+        "direction": "column"
+      },
+      {
+        "kind": "build"
+      }
+    ],
+    "finisher": {
+      "value": 2.4,
+      "level": 2,
+      "range": "single"
+    },
+    "relay": {
+      "damage": 0.1
+    },
+    "portrait": "assets/framework/image/battle/units/brook.png"
+  }
+}
