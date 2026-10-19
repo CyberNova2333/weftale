@@ -1,0 +1,157 @@
+// 内置战斗包的战斗状态（设计文稿附录 D Q93、Q96）：BattleFrame.data 的形状与开局。
+// 状态自成一体：开局时把单位与规则表复制进来，此后数据包装卸不影响这场战斗，同一状态与行动序列可重放。
+import type { Card, CardKind, Element, EncounterData, FormationData, PierceDirection, Range, Ruleset, UnitData } from './data'
+
+export type Side = 'ally' | 'enemy'
+
+export interface UnitState {
+  /** 本场战斗里的标识：a0…（我方）、e0…（敌方）。 */
+  readonly id: string
+  readonly side: Side
+  /** registry battle:units 的条目名。 */
+  readonly ref: string
+  readonly name: string
+  readonly element: Element
+  readonly role: string
+  /** 0–8，从上到下、从左到右。 */
+  readonly cell: number
+  hp: number
+  readonly maxHp: number
+  /** 战斗初始攻防＝白值 × 阵形加成（阵形是独立系数）。 */
+  readonly atk: number
+  readonly def: number
+  /** MP 以 0.1 为最小单位，存十倍的整数。 */
+  mp10: number
+  readonly mpCap10: number
+  /** 蓄势层数。 */
+  stacks: number
+  /** 接力槽。 */
+  gauge: number
+  readonly cards: readonly Card[]
+  readonly cardBonus: Readonly<Partial<Record<CardKind, number>>>
+  readonly finisher?: { readonly coefficient: number; readonly range: Range }
+  readonly avatar?: { readonly coefficient: number; readonly range: Range }
+  readonly relayDamage: number
+  readonly portrait?: string
+}
+
+/** 手牌里的一张：属于哪个单位的第几张卡。 */
+export interface HandCard {
+  readonly owner: string
+  readonly card: number
+}
+
+/** 正在结算的这一击：交给机制插槽的只读副本里带着它（Q94 的 frame）。 */
+export interface CurrentAttack {
+  readonly actor: string
+  /** 卡型；秘技、化身技为 finisher／avatar。 */
+  readonly kind: CardKind | 'finisher' | 'avatar'
+  readonly direction?: PierceDirection
+  readonly range?: Range
+  /** 指定的目标（攻击方选的那一个）。 */
+  readonly target: string
+  /** 0–2：本组第几张；敌方单次行动为 0。 */
+  readonly position: number
+  /** 0 普通、1 独奏、2 三连、3 独奏且三连。 */
+  readonly combo: number
+  /** 秘技连位：连续的第几张（0 起），不连续时为 −1。 */
+  readonly chain: number
+  /** 接力带来的伤害加成（小数）。 */
+  readonly relayDamage: number
+  /** 推演模式：随机项取期望、不消耗随机数（Q96 搜索式 AI）。 */
+  readonly expected: boolean
+}
+
+/** 给界面播放的事实记录（只留最近一次提交的）。 */
+export type LogEntry =
+  | { readonly t: 'turn'; readonly turn: number }
+  | { readonly t: 'deal'; readonly hand: readonly HandCard[] }
+  | { readonly t: 'combo'; readonly solo: boolean; readonly trio?: CardKind }
+  | { readonly t: 'relay'; readonly from: string; readonly to: string }
+  | { readonly t: 'act'; readonly actor: string; readonly kind: CurrentAttack['kind']; readonly direction?: PierceDirection; readonly targets: readonly string[] }
+  | { readonly t: 'damage'; readonly target: string; readonly amount: number }
+  | { readonly t: 'mp'; readonly unit: string; readonly mp10: number }
+  | { readonly t: 'stacks'; readonly unit: string; readonly stacks: number }
+  | { readonly t: 'down'; readonly unit: string }
+  | { readonly t: 'outcome'; readonly outcome: 'win' | 'lose' }
+
+export interface PackState {
+  readonly format: 1
+  turn: number
+  readonly ruleset: Ruleset
+  units: UnitState[]
+  readonly leader?: string
+  hand: HandCard[]
+  /** 上一回合被选过普通卡的单位（接力算原主）与独奏的单位：下一回合发卡的优先级据此调整。 */
+  previous: { owners: string[]; solo?: string }
+  readonly turnLimit?: number
+  readonly background?: string
+  current?: CurrentAttack
+  log: LogEntry[]
+  outcome?: 'win' | 'lose'
+}
+
+export interface Lookup {
+  unit(ref: string): UnitData | undefined
+  ruleset(ref: string): Ruleset | undefined
+  formation(ref: string): FormationData | undefined
+}
+
+const coefficient = (f: { value: number; growth?: number }, level: number) => f.value + (f.growth ?? 0) * (level - 1)
+
+/** 按遭遇开局（不含发牌：第一手由规则在开局后的首次结算前发）。缺单位、规则表或阵形即报错。 */
+export function setupState(encounter: EncounterData, lookup: Lookup): PackState {
+  const ruleset = lookup.ruleset(encounter.ruleset)
+  if (!ruleset) throw new Error(`规则表不存在：${encounter.ruleset}`)
+  const formation = encounter.formation === undefined ? undefined : lookup.formation(encounter.formation)
+  if (encounter.formation !== undefined && !formation) throw new Error(`阵形不存在：${encounter.formation}`)
+  const build = (side: Side, prefix: string) => (entry: EncounterData['allies'][number], index: number): UnitState => {
+    const data = lookup.unit(entry.unit)
+    if (!data) throw new Error(`单位不存在：${entry.unit}`)
+    if (!ruleset.roles[data.role]) throw new Error(`规则表没有单位类型：${data.role}`)
+    const bonus = side === 'ally' ? formation?.cells[String(entry.cell)] : undefined
+    const level = data.finisher?.level ?? 1
+    return {
+      id: `${prefix}${index}`,
+      side,
+      ref: entry.unit,
+      name: data.name,
+      element: data.element,
+      role: data.role,
+      cell: entry.cell,
+      hp: data.hp,
+      maxHp: data.hp,
+      atk: Math.round(data.atk * (1 + (bonus?.atk ?? 0))),
+      def: Math.round(data.def * (1 + (bonus?.def ?? 0))),
+      mp10: 0,
+      mpCap10: Math.round(ruleset.mp.cap[level >= 5 ? 1 : 0] * 10),
+      stacks: 0,
+      gauge: 0,
+      cards: data.cards.map((c) => ({ ...c })),
+      cardBonus: { ...(data.cardBonus ?? {}) },
+      ...(data.finisher ? { finisher: { coefficient: coefficient(data.finisher, level), range: data.finisher.range } } : {}),
+      ...(data.avatar ? { avatar: { coefficient: coefficient(data.avatar, 5), range: data.avatar.range } } : {}),
+      relayDamage: data.relay?.damage ?? 0,
+      ...(data.portrait ? { portrait: data.portrait } : {}),
+    }
+  }
+  const allies = encounter.allies.map(build('ally', 'a'))
+  const enemies = encounter.enemies.map(build('enemy', 'e'))
+  const leader = encounter.allies.findIndex((a) => a.leader)
+  return {
+    format: 1,
+    turn: 0,
+    ruleset: structuredClone(ruleset),
+    units: [...allies, ...enemies],
+    ...(leader >= 0 ? { leader: `a${leader}` } : {}),
+    hand: [],
+    previous: { owners: [] },
+    ...(encounter.turnLimit !== undefined ? { turnLimit: encounter.turnLimit } : {}),
+    ...(encounter.background !== undefined ? { background: encounter.background } : {}),
+    log: [],
+  }
+}
+
+export const alive = (u: UnitState) => u.hp > 0
+export const unitOf = (state: PackState, id: string) => state.units.find((u) => u.id === id)
+export const sideOf = (state: PackState, side: Side) => state.units.filter((u) => u.side === side && alive(u))

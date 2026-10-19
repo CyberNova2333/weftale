@@ -1,5 +1,7 @@
-// Battle 大插件契约（设计文稿 §18 Battle，附录 D Q71／Q72，doc-v1.61.0）。
-// 机制插槽按 §18 为 trusted（Q95 确认：改写行动顺序、目标选择或结算公式的 Mod 须签名或经用户裁定）；battle:ai@1 与 battle:damage-pipeline@1 为 public／single／vacant，本期没有默认条目（Q72）。
+// Battle 大插件契约（设计文稿 §18 Battle，附录 D Q71／Q72／Q95／Q96，doc-v1.86.0）。
+// 机制插槽按 §18 为 trusted（Q95 确认：改写行动顺序、目标选择或结算公式的 Mod 须签名或经用户裁定）。
+// battle:ai@1 有内置默认条目（搜索式 AI，Q96），卸载回落；battle:damage-pipeline@1 仍为 public／single／vacant（Q72）。
+// registry：battle:encounters 是通用的遭遇（{ policy?, data }，data 由所用规则校验）；units／rulesets／formations 属内置战斗包（Q96）。
 import { defineContract } from '../../shared/contract-decl'
 
 export default defineContract({
@@ -21,7 +23,13 @@ export default defineContract({
   ],
   implSlots: [
     { name: 'battle:disc-policy@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin' },
-    { name: 'battle:ai@1', policy: 'public', cardinality: 'single', onUnload: 'vacant' },
+    { name: 'battle:ai@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin' },
     { name: 'battle:damage-pipeline@1', policy: 'public', cardinality: 'single', onUnload: 'vacant' },
+  ],
+  registries: [
+    { name: 'battle:encounters', policy: 'public' },
+    { name: 'battle:units', policy: 'public' },
+    { name: 'battle:rulesets', policy: 'public' },
+    { name: 'battle:formations', policy: 'public' },
   ],
 })

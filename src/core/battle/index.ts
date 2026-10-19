@@ -1,11 +1,13 @@
-// Battle 根插件（设计文稿 §18 Battle、§27 Phase 3，附录 D Q71、Q72、Q93、Q94，doc-v1.84.0）。
-// battle:host 分步提供 start／dispatch／settle／stop，battle:state 返回只读快照；运行载荷与状态机在 runtime.ts，
-// 这里只持有本场实例并按 Q93 广播通知。默认盘策略仍只建通用规则管线的阶段骨架，不含具体玩法规则。
+// Battle 根插件（设计文稿 §18 Battle、§27 Phase 3，附录 D Q71、Q72、Q93、Q94、Q95、Q96，doc-v1.86.0）。
+// 框架通用层：battle:host 分步提供 start／dispatch／settle／stop，battle:state 返回只读快照；运行载荷与状态机在 runtime.ts；
+// 遭遇 registry、剧本指令 battle:encounter（结果写旗标）与 battle:ai@1。内置战斗包（pack/）作为盘策略与 AI 的默认条目，
+// 机制贴着外部作品、名称中性、数值在数据包（Q96）。
 import type { Context } from 'cordis'
 import contract from './contract'
 import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slots'
-import type { ImplSlotDecl, MechanismSlotDecl } from '../../shared/contract-decl'
-import { RulePipeline } from '../../shared/rule-pipeline'
+import type { ImplSlotDecl, MechanismSlotDecl, RegistryDecl } from '../../shared/contract-decl'
+import { Registry } from '../../shared/registry'
+import type { RulePipeline } from '../../shared/rule-pipeline'
 import { notify } from '../../shared/notify'
 import type { FormulaInput, FormulaOutput, TargetingInput, TargetingOutput, TurnOrderInput, TurnOrderOutput } from './mechanisms'
 import {
@@ -21,9 +23,14 @@ import {
   type BattleSnapshot,
   type BattleSpec,
 } from './runtime'
+import { validateFormation, validateRuleset, validateUnit, type FormationData, type Ruleset, type UnitData } from './pack/data'
+import { createPipeline, setupBattle, type PackDeps } from './pack/policy'
+import { searchAi } from './pack/ai'
+import type { Ai, AiInput } from './pack/engine'
+import { encounterCommandSet, validateEncounter, type Encounter } from './command'
 
 export { contract }
-export type { BattleAction, BattleData, BattleFrame, BattleResult, BattleSnapshot, BattleSpec }
+export type { BattleAction, BattleData, BattleFrame, BattleResult, BattleSnapshot, BattleSpec, Encounter }
 
 export interface BattleHost {
   start(spec: BattleSpec): Promise<void>
@@ -36,8 +43,16 @@ export interface BattleState {
   snapshot(): BattleSnapshot
 }
 
+/** battle:disc-policy@1 条目：一个游戏的整套战斗规则（Q96）。 */
 export interface DiscPolicy {
   create(): RulePipeline<BattleFrame, BattleAction, BattleData>
+  /** 开局：由遭遇的 data 与种子得出初始状态，并交回开局用掉随机数之后的状态作 BattleSpec.seed；data 不合格即报错。 */
+  setup?(data: unknown, seed: number): { data: BattleData; seed: number }
+}
+
+/** battle:ai@1 条目（Q96）：从 options 里选一个行动；用了随机数就交回状态。 */
+export interface BattleAi {
+  decide(input: AiInput): unknown
 }
 
 declare module 'cordis' {
@@ -60,11 +75,11 @@ const mechDecl = (name: string): MechanismSlotDecl => {
   return d
 }
 
-const PIPELINE_PHASES = ['validate', 'resolve', 'settle'] as const
-
-const builtinDiscPolicy: DiscPolicy = Object.freeze({
-  create: () => new RulePipeline<BattleFrame, BattleAction, BattleData>(PIPELINE_PHASES),
-})
+const registryDecl = (name: string): RegistryDecl => {
+  const d = contract.registries.find((r) => r.name === name)
+  if (!d) throw new Error(`契约未登记 registry：${name}`)
+  return d
+}
 
 export const name = 'battle'
 export const inject = ['kernel:loader']
@@ -72,13 +87,37 @@ export const inject = ['kernel:loader']
 export function apply(ctx: Context): void {
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
   const policies = new ImplSlot<DiscPolicy>(implDecl('battle:disc-policy@1'), auth)
-  policies.registerBuiltin('builtin', builtinDiscPolicy)
-  const ai = new ImplSlot<BattleData>(implDecl('battle:ai@1'), auth)
+  const ai = new ImplSlot<BattleAi>(implDecl('battle:ai@1'), auth)
   const damage = new ImplSlot<BattleData>(implDecl('battle:damage-pipeline@1'), auth)
   // 三个机制插槽的输入输出见 mechanisms.ts：输入给只读的 BattleFrame，输出只报顺序／目标／结算事件（Q94）
   const resolveFormula = new MechanismSlot<FormulaInput, FormulaOutput>(mechDecl('battle:resolve-formula'), auth)
   const resolveTurnOrder = new MechanismSlot<TurnOrderInput, TurnOrderOutput>(mechDecl('battle:resolve-turn-order'), auth)
   const resolveTargeting = new MechanismSlot<TargetingInput, TargetingOutput>(mechDecl('battle:resolve-targeting'), auth)
+  const encounters = new Registry<Encounter>(registryDecl('battle:encounters'), auth, { validate: validateEncounter })
+  const units = new Registry<UnitData>(registryDecl('battle:units'), auth, { validate: validateUnit })
+  const rulesets = new Registry<Ruleset>(registryDecl('battle:rulesets'), auth, { validate: validateRuleset })
+  const formations = new Registry<FormationData>(registryDecl('battle:formations'), auth, { validate: validateFormation })
+
+  // 内置战斗包：盘策略与 AI 的默认条目（Q96）。插槽的输出由规则项整份校验，这里只把调用接到 MechanismSlot.run
+  const pack: PackDeps = {
+    lookup: { unit: (id) => units.get(id), ruleset: (id) => rulesets.get(id), formation: (id) => formations.get(id) },
+    slots: {
+      turnOrder: (input, impl) => resolveTurnOrder.run(input, impl as (i: TurnOrderInput) => TurnOrderOutput),
+      targeting: (input, impl) => resolveTargeting.run(input, impl as (i: TargetingInput) => TargetingOutput),
+      formula: (input, impl) => resolveFormula.run(input, impl as (i: FormulaInput) => FormulaOutput),
+    },
+    ai: (input: AiInput, impl: Ai) => {
+      const entry = ai.current()?.impl
+      return entry ? entry.decide(input) : impl(input)
+    },
+    defaultAi: searchAi,
+  }
+  policies.registerBuiltin('builtin', Object.freeze({
+    create: () => createPipeline(pack),
+    setup: (data: unknown, seed: number) => setupBattle(data, seed, pack),
+  }))
+  ai.registerBuiltin('builtin', Object.freeze({ decide: searchAi }))
+
   let runtime: BattleRuntime | undefined
   let pipeline: RulePipeline<BattleFrame, BattleAction, BattleData> | undefined
 
@@ -122,4 +161,21 @@ export function apply(ctx: Context): void {
   ctx.provide('battle:resolve-formula', resolveFormula)
   ctx.provide('battle:resolve-turn-order', resolveTurnOrder)
   ctx.provide('battle:resolve-targeting', resolveTargeting)
+  ctx.provide('battle:encounters', encounters)
+  ctx.provide('battle:units', units)
+  ctx.provide('battle:rulesets', rulesets)
+  ctx.provide('battle:formations', formations)
+
+  // 剧本指令 battle:encounter（Q96）：经 script:command-set@1 登记 battle 指令集，不 import ScriptPlay
+  ctx.inject(['script:command-set@1', 'ui:navigator'], (sub) => {
+    const slot = sub.get('script:command-set@1') as { register(name: string, entry: unknown): () => void }
+    slot.register('battle', encounterCommandSet({
+      host,
+      navigator: () => sub.get('ui:navigator') as never,
+      encounter: (id) => encounters.get(id),
+      policy: () => policies.current(),
+      seed: () => crypto.getRandomValues(new Uint32Array(1))[0]!,
+      onSettle: (listener) => ctx.on('battle:on-settle', listener),
+    }))
+  })
 }

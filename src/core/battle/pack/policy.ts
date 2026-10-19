@@ -1,0 +1,103 @@
+// 内置战斗包作为 battle:disc-policy@1 的默认条目（设计文稿附录 D Q93、Q96）：规则管线的规则项与开局。
+// validate 阶段整组校验；resolve 阶段依次是我方出卡、敌方回合、回合结算；settle 阶段判胜负并写出 result。
+// 每个规则项都在状态副本上结算后交回新状态，框架校验整个返回值后一次提交（Q93 原子提交）。
+import { nextRandom } from '../../../shared/random'
+import { RulePipeline } from '../../../shared/rule-pipeline'
+import type { BattleAction, BattleData, BattleFrame } from '../runtime'
+import { validateEncounterData, type EncounterData } from './data'
+import { checkPicks, deal, enemyPhase, playTurn, roundEnd, type Ai, type AiInput, type Engine, type Slots } from './engine'
+import { setupState, sideOf, type Lookup, type PackState } from './state'
+
+export interface PackDeps {
+  readonly lookup: Lookup
+  readonly slots: Slots
+  /** 经 battle:ai@1 的当前条目决定；没有条目时用 impl。 */
+  readonly ai: (input: AiInput, impl: Ai) => unknown
+  readonly defaultAi: Ai
+}
+
+const PHASES = ['validate', 'resolve', 'settle'] as const
+
+/** 状态副本上的引擎。 */
+const engineOf = (frame: BattleFrame, deps: PackDeps): Engine => ({
+  state: structuredClone(frame.data) as unknown as PackState,
+  random: frame.random.state,
+  expected: false,
+  slots: deps.slots,
+  ai: deps.ai,
+  defaultAi: deps.defaultAi,
+})
+const frameFrom = (e: Engine, previous: BattleFrame): BattleFrame => ({
+  ...previous,
+  data: e.state as unknown as BattleData,
+  random: { algorithm: 'mulberry32', state: e.random },
+})
+
+export function createPipeline(deps: PackDeps): RulePipeline<BattleFrame, BattleAction, BattleData> {
+  const p = new RulePipeline<BattleFrame, BattleAction, BattleData>(PHASES)
+  p.register({
+    id: 'pack:check',
+    phase: 'validate',
+    run: ({ state, action }) => {
+      const data = state.data as unknown as PackState
+      if (data.outcome) throw new Error('战斗已分出胜负')
+      if (action.kind !== 'turn') throw new Error('内置战斗包本阶段只接受整组出卡（即时技能随 S4 加入）')
+      checkPicks(data, action.actions)
+      return undefined
+    },
+  })
+  p.register({
+    id: 'pack:player',
+    phase: 'resolve',
+    priority: 0,
+    run: ({ state, action }) => {
+      const e = engineOf(state, deps)
+      e.state.log = []
+      if (action.kind === 'turn') playTurn(e, action.actions as never)
+      return { state: frameFrom(e, state) }
+    },
+  })
+  p.register({
+    id: 'pack:enemy',
+    phase: 'resolve',
+    priority: 10,
+    run: ({ state }) => {
+      const e = engineOf(state, deps)
+      if (!e.state.outcome) enemyPhase(e)
+      return { state: frameFrom(e, state) }
+    },
+  })
+  p.register({
+    id: 'pack:round-end',
+    phase: 'resolve',
+    priority: 20,
+    run: ({ state }) => {
+      const e = engineOf(state, deps)
+      roundEnd(e)
+      return { state: frameFrom(e, state) }
+    },
+  })
+  p.register({
+    id: 'pack:victory',
+    phase: 'settle',
+    run: ({ state }) => {
+      const data = state.data as unknown as PackState
+      if (!data.outcome) return undefined
+      const survivors = (side: 'ally' | 'enemy') => sideOf(data, side).map((u) => u.ref)
+      return { state: { ...state, result: { outcome: data.outcome, turns: data.turn, survivors: { allies: survivors('ally'), enemies: survivors('enemy') } } } }
+    },
+  })
+  return p
+}
+
+/** 开局（Q96）：校验遭遇、按登记的单位、规则表与阵形建状态，发第一手；交回开局后的随机状态作 BattleSpec.seed。 */
+export function setupBattle(data: unknown, seed: number, deps: PackDeps): { data: BattleData; seed: number } {
+  const problem = validateEncounterData(data)
+  if (problem) throw new Error(`遭遇数据不合格：${problem}`)
+  const state = setupState(data as EncounterData, deps.lookup)
+  const e: Engine = { state, random: nextRandom(seed).state, expected: false, slots: deps.slots, ai: deps.ai, defaultAi: deps.defaultAi }
+  e.state.turn = 1
+  e.state.log = [{ t: 'turn', turn: 1 }]
+  deal(e)
+  return { data: e.state as unknown as BattleData, seed: e.random }
+}

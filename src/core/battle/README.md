@@ -1,20 +1,38 @@
 # Battle 接口
 
-依据设计文稿 §18 Battle、§27 与附录 D Q71／Q72／Q93／Q94／Q95（doc-v1.85.0）。当前契约为 `battle@1`，声明见 [contract.ts](contract.ts)，根插件见 [index.ts](index.ts)，运行载荷与状态机见 [runtime.ts](runtime.ts)，三个机制插槽的输入输出与校验见 [mechanisms.ts](mechanisms.ts)。本页描述框架边界，不代表 Phase 3 的具体战斗规则已经交付。
+依据设计文稿 §18 Battle、§27 与附录 D Q71／Q72／Q93／Q94／Q95／Q96（doc-v1.86.0）。当前契约为 `battle@1`，声明见 [contract.ts](contract.ts)，根插件见 [index.ts](index.ts)，运行载荷与状态机见 [runtime.ts](runtime.ts)，三个机制插槽的输入输出与校验见 [mechanisms.ts](mechanisms.ts)，遭遇与剧本指令见 [command.ts](command.ts)，内置战斗包见 [pack/](pack)。
 
-## 当前范围
+战斗是例外（Q96）：各游戏的战斗机制差异太大，框架只提供让任何游戏接入自己战斗的扩展口；内置战斗包作为默认条目，机制贴着外部作品做、名称一律中性、公开数值为原创。其他游戏连规则带界面以自己的 Plugin 接入。
 
-- `battle:host` 提供 `start`、`dispatch`、`settle`、`stop` 四步生命周期。
+## 框架通用层
+
+- `battle:host` 提供 `start`、`dispatch`、`settle`、`stop` 四步生命周期；`battle:state` 返回只读快照。
 - **运行载荷**：`BattleSpec = { seed, data }`，`BattleAction` 为 `{ kind: 'immediate', action }` 或 `{ kind: 'turn', actions }`，`BattleFrame = { data, random: { algorithm: 'mulberry32', state }, result? }`，`BattleSnapshot` 为 `idle` 或 `active`／`ended`／`settled` 加 `frame`。
 - **校验**：`seed` 与随机 `state` 是 0～4294967295 的整数，缺失、越界或小数即拒绝，不静默截断；整回合必须是非空有序数组且逐项为对象；`result` 只能由规则产出。
 - **原子提交**：一次 `dispatch` 把状态副本与整组行动交给规则管线，规则用显式 `frame.random.state` 算出新状态与随机状态；返回值任一项不合格（含随机状态越界）时，战斗状态、随机状态、结果与通知都保持调用前状态。
 - **终局与结算**：规则给出 `result` 后状态为 `ended` 并拒绝新行动；未终局时 `settle()` 拒绝；首次结算改为 `settled`、缓存结果并只发一次 `battle:on-settle`，再调用返回独立的同值副本；`stop()` 清除本场状态并回到 `idle`。
 - **通知**：成功提交后 `battle:on-action` 广播本次提交的行动封装、`battle:on-turn` 广播新的状态快照。
-- 默认 `battle:disc-policy@1` 创建 `validate`、`resolve`、`settle` 三个阶段的通用规则管线，**当前不注册具体规则**，因此默认实现下战斗不会推进随机状态、不会进入终局。
-- `battle:ai@1` 与 `battle:damage-pipeline@1` 为 `public`、`single`、`vacant`，当前没有默认条目。
+- **整套规则**：`battle:disc-policy@1`（`public`、single）的条目 `{ create(), setup?(data, seed) }`：`create()` 返回规则管线；`setup` 按遭遇的 `data` 与种子开局，并交回开局用掉随机数之后的状态作 `BattleSpec.seed`。
+- **敌方 AI**：`battle:ai@1`（`public`、single、`onUnload: 'fallback'`）的条目 `{ decide({ frame, actor, options, preview }) }`，从 `options` 里选一个；用了随机数就交回状态。`battle:damage-pipeline@1` 仍为 `vacant`。
 - **机制插槽**（Q94）：`battle:resolve-turn-order` 输入 `{ frame, units }`、输出 `{ order, random? }`，`order` 必须是 `units` 的排列；`battle:resolve-targeting` 输入 `{ frame, action, actor, candidates }`、输出 `{ targets, random? }`，`targets` 是候选的子集、可以为空（是否拒绝由规则项决定）；`battle:resolve-formula` 输入 `{ frame, action, actor, targets }`、输出 `{ events, random? }`，事件 `{ type, target?, amount?, tags? }` 的顺序即语义。三者都是 `trusted`（Q95）：想改写它们的 Mod 须由官方清单内的发布者签名，或经用户在装载裁决界面同意；规则项正常调用不受影响。三者只由盘策略的规则项调用、框架不直接调；插槽只报顺序、目标与事件，不改写 `BattleFrame`；用了随机数就从 `frame.random.state` 起算并交回新状态。规则项用 `readTurnOrder`、`readTargets`、`readEvents` 整份校验输出，任一项不合格即抛错，整次行动按原子提交回滚。
+- **遭遇**：registry `battle:encounters`（`public`），条目 `{ policy?, data }`；`policy` 写所用规则的实现名（缺省即当前生效的那一个），`data` 由该规则校验。
+- **剧本指令** `battle:encounter { encounter, result }`：Battle 经 `script:command-set@1` 登记 `battle` 指令集（不 import ScriptPlay）。执行时按当前规则开局，经 `ui:navigator` 打开 `core:battle`（剧情界面被盖住、不撤下），等结算并退栈后把 `win`／`lose` 写进 `result` 指定的旗标，再收掉这场战斗；剧本被停下时同样收掉并退回剧情之下。战斗中不能存档，读停在这条指令上的存档即从这场战斗开头重打。
 
-Battle 不直接依赖 Stage、Audio、Save 或 Shell。实际盘系统与默认战斗规则、战斗界面与完整阶段出口、Battle 的 Save 归属、奖励与进度写入，均须另行登记。
+Battle 不直接依赖 Stage、Audio、Save 或 Shell 的模块；战斗界面经 Cordis 取用导航与舞台。
+
+## 内置战斗包（pack/）
+
+机制依据外部作品中文 Wiki「外部作品战斗系统」分类，名称改为中性叫法：行动卡（聚能 `gather`／贯穿 `pierce`／蓄势 `build`）、秘技（`finisher`）、化身技（`avatar`）、独奏（`solo`）、三连、接力（`relay`）。数值全部在数据包的规则表里，代码只认表里的数。
+
+| 文件 | 内容 |
+| --- | --- |
+| [data.ts](pack/data.ts) | registry `battle:units`、`battle:rulesets`、`battle:formations` 的条目与遭遇 `data` 的形状与逐项校验 |
+| [state.ts](pack/state.ts) | 战斗状态（`BattleFrame.data`）：开局时复制单位与规则表，此后数据包装卸不影响这场战斗 |
+| [engine.ts](pack/engine.ts) | 发卡（优先级）、出卡、MP（0.1 为单位逐步取整）、三连与独奏、接力槽、秘技与化身技（连位加成）、属性克制、伤害分级公式、敌方回合、回合结算与胜负；三个插槽的默认实现 |
+| [policy.ts](pack/policy.ts) | 规则管线：`pack:check`（validate）→ `pack:player`、`pack:enemy`、`pack:round-end`（resolve）→ `pack:victory`（settle）；开局 `setupBattle` |
+| [ai.ts](pack/ai.ts) | `battle:ai@1` 的默认条目：搜索式「敌方最优解」，对每个合法行动按期望值推演一次、按规则表里的权重打分取最高，同分取首个、不用随机数 |
+
+当前完成纵切片 S1 的规则部分；战斗界面 `core:battle` 与独立舞台场景、内置示例数据与剧情接入、Mod 换公式验收，以及 S2–S5（增减益与异常、强化状态、技能与阵形、首领多格与系数变体）尚未完成。
 
 ## 验证
 
@@ -22,6 +40,8 @@ Battle 不直接依赖 Stage、Audio、Save 或 Shell。实际盘系统与默认
 
 [机制插槽用例](../../../test/unit/battle-mechanisms.test.ts)覆盖三个插槽的输出校验（排列、候选子集、事件字段与外来目标、随机状态形状），并用合成盘策略的规则项依次调用三个插槽：事件按顺序叠加、交回随机状态即推进一次而不交回不变、顺序含外来标识与空目标被规则拒绝时整次回滚。
 
-[根插件用例](../../../test/contract/battle.test.ts)覆盖插槽登记、空快照、显式种子与数据形状、默认盘策略下合法封装被接受但状态不变，以及未开始／未终局／重复 start 的拒绝。
+[内置战斗包用例](../../../test/unit/battle-pack.test.ts)用原创数值的规则表与合成单位覆盖：数据校验、开局与发卡优先级、MP 逐步取整、三连与独奏、伤害分级公式、贯穿方向、蓄势层数、接力、秘技与化身技、整组校验、搜索式 AI 的取舍与确定性，以及经框架整次提交、打到分出胜负、非法整组回滚与同序列重放。
 
-合成规则只用于验证框架边界，不冒充默认玩法已经交付。
+[剧本指令用例](../../../test/unit/battle-command.test.ts)覆盖开局、打开战斗界面、结算退栈后写旗标、剧本中途停下、未结算就离开与遭遇规则不符。
+
+[根插件用例](../../../test/contract/battle.test.ts)覆盖插槽与 registry 登记、默认条目、空快照、显式种子与数据形状，以及非法整组与即时操作的原子回滚。

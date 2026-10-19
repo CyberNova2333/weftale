@@ -1,0 +1,314 @@
+// 内置战斗包的数据（设计文稿附录 D Q96，doc-v1.86.0；草案「Battle 纵切片」§3、§4、§6）：单位、规则表、阵形、遭遇的形状与逐项校验。
+// 机制贴着外部作品做但一律用中性叫法（Q96 改名对照）；所有倍率、档位与上下限都在规则表里，代码只认表里的数。
+// 校验函数是纯函数，合格返回 undefined，否则返回第一条原因；registry 据此逐条拒绝。
+
+/** 行动卡的三种类型（聚能／贯穿／蓄势）。 */
+export const CARD_KINDS = ['gather', 'pierce', 'build'] as const
+export type CardKind = typeof CARD_KINDS[number]
+/** 贯穿的方向：横、纵、斜、反斜（接力时斜等同横、反斜等同纵）。 */
+export const PIERCE_DIRECTIONS = ['row', 'column', 'slash', 'backslash'] as const
+export type PierceDirection = typeof PIERCE_DIRECTIONS[number]
+/** 六种属性；火克木、木克水、水克火，光暗互克，无属性不克也不被克。 */
+export const ELEMENTS = ['fire', 'water', 'wood', 'light', 'dark', 'none'] as const
+export type Element = typeof ELEMENTS[number]
+/** 秘技与化身技的范围。 */
+export const RANGES = ['single', 'row', 'column', 'all'] as const
+export type Range = typeof RANGES[number]
+
+export interface Card {
+  readonly kind: CardKind
+  /** 只有贯穿卡有方向。 */
+  readonly direction?: PierceDirection
+}
+
+export interface Finisher {
+  /** 基础系数＝效果值＋成长值×（等级−1）。 */
+  readonly value: number
+  readonly growth?: number
+  readonly range: Range
+}
+
+export interface UnitData {
+  readonly name: string
+  readonly element: Element
+  /** 单位类型：决定攻击与受击的 MP 率（规则表 roles）。 */
+  readonly role: string
+  readonly hp: number
+  readonly atk: number
+  readonly def: number
+  /** 五张行动卡。 */
+  readonly cards: readonly Card[]
+  /** 卡型素材加成（小数，缺省 0）。 */
+  readonly cardBonus?: Readonly<Partial<Record<CardKind, number>>>
+  /** 秘技；等级 1–5，满级后 MP 上限提高、可解放化身技。 */
+  readonly finisher?: Finisher & { readonly level: number }
+  /** 化身技：存在即视为已解放（须秘技满级）。 */
+  readonly avatar?: Finisher
+  /** 接力时给接收方的效果：本切片只有伤害倍率加成（小数），状态类效果随 S2 加入。 */
+  readonly relay?: { readonly damage?: number }
+  /** 战场立绘（assets/<ns>/ 下的图片 VPath）。 */
+  readonly portrait?: string
+}
+
+export interface FormationData {
+  /** 3×3 格（0–8，从上到下、从左到右）上的加成；攻防为独立系数（小数）。 */
+  readonly cells: Readonly<Record<string, { readonly atk?: number; readonly def?: number }>>
+}
+
+export interface EncounterSide {
+  readonly unit: string
+  /** 0–8。 */
+  readonly cell: number
+  readonly leader?: boolean
+}
+
+/** registry battle:encounters 条目的 data（由内置包校验）。 */
+export interface EncounterData {
+  readonly ruleset: string
+  readonly allies: readonly EncounterSide[]
+  readonly enemies: readonly EncounterSide[]
+  readonly formation?: string
+  /** 战斗背景（assets/<ns>/ 下的图片 VPath）。 */
+  readonly background?: string
+  /** 到达即判负；缺省不限。 */
+  readonly turnLimit?: number
+}
+
+/** 规则表：§4 涉及的全部数值。 */
+export interface Ruleset {
+  readonly damage: {
+    /** 基础伤害＝有效 ATK − 有效 DEF / defDivisor。 */
+    readonly defDivisor: number
+    /** 基础伤害乘系数前的下限。 */
+    readonly baseMin: number
+    /** 理论伤害（随机浮动前）的下限。 */
+    readonly theoreticalMin: number
+    readonly max: number
+    /** 随机浮动的上下界。 */
+    readonly variance: readonly [number, number]
+  }
+  /** 卡型基础系数：[无三连无独奏, 独奏, 三连, 独奏且三连]。 */
+  readonly cardBase: Readonly<Record<CardKind, readonly [number, number, number, number]>>
+  /** 贯穿在第 1／2／3 张时的位置系数。 */
+  readonly piercePosition: readonly [number, number, number]
+  readonly build: {
+    readonly maxStacks: number
+    /** 蓄势后伤害倍率的上限。 */
+    readonly damageCap: number
+    /** 第 n 层（下标 n−1）时聚能伤害、贯穿伤害与聚能 MP 的倍率。 */
+    readonly gatherDamage: readonly number[]
+    readonly pierceDamage: readonly number[]
+    readonly gatherMp: readonly number[]
+    /** 蓄势三连额外增加的层数。 */
+    readonly trioStacks: number
+  }
+  readonly mp: {
+    /** 单卡基础 MP。 */
+    readonly base: Readonly<Record<CardKind, number>>
+    /** 第 1／2／3 张的格位加成。 */
+    readonly position: readonly [number, number, number]
+    /** 第一张是聚能时每张都加的 MP。 */
+    readonly leadGather: number
+    /** 单次受击的基础 MP。 */
+    readonly hit: number
+    /** 聚能三连给全员的固定 MP。 */
+    readonly gatherTrio: number
+    /** 秘技未满级与满级时的 MP 上限。 */
+    readonly cap: readonly [number, number]
+    readonly finisherCost: number
+    readonly avatarCost: number
+  }
+  /** 单位类型 → 攻击与受击 MP 率。 */
+  readonly roles: Readonly<Record<string, { readonly attack: number; readonly hit: number }>>
+  readonly element: { readonly advantage: number; readonly disadvantage: number }
+  /** 秘技、化身技连续出时第 1／2／3 张的连位加成。 */
+  readonly finisherChain: readonly [number, number, number]
+  readonly deal: {
+    readonly hand: number
+    readonly owners: number
+    readonly priority: number
+    /** 队长的优先级 +1 判定概率。 */
+    readonly leaderChance: number
+  }
+  /** 接力槽满几格可接力。 */
+  readonly relayGauge: number
+  /** 搜索式 AI 的评估权重（Q96）。 */
+  readonly ai: {
+    readonly kill: number
+    readonly damage: number
+    readonly threat: number
+    readonly mp: number
+  }
+}
+
+type Problem = string | undefined
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const finite = (v: unknown, min = -Infinity, max = Infinity): v is number => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max
+const int = (v: unknown, min: number, max: number): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max
+const REF = /^[a-z0-9][a-z0-9_.-]{0,63}:[a-z0-9][a-z0-9_./-]{0,127}$/
+const VPATH = /^assets\/[a-z0-9][a-z0-9_.-]{0,63}\/[^\s\\]+\.(png|webp|jpg|jpeg)$/
+const only = (v: Record<string, unknown>, keys: readonly string[], label: string): Problem => {
+  for (const k of Object.keys(v)) if (!keys.includes(k)) return `${label} 不认识的字段：${k}`
+  return undefined
+}
+const numbers = (v: unknown, length: number | undefined, label: string, min = 0, max = 1e6): Problem => {
+  if (!Array.isArray(v) || (length !== undefined && v.length !== length) || v.length === 0) return `${label} 须为${length ?? '非空'}项的数组`
+  return v.every((n) => finite(n, min, max)) ? undefined : `${label} 的每项须为 ${min}–${max} 的数`
+}
+
+function validateFinisher(v: unknown, label: string, withLevel: boolean): Problem {
+  if (!isObject(v)) return `${label} 须为对象`
+  const bad = only(v, withLevel ? ['value', 'growth', 'range', 'level'] : ['value', 'growth', 'range'], label)
+  if (bad) return bad
+  if (!finite(v.value, 0, 1000)) return `${label}.value 须为 0–1000 的数`
+  if (v.growth !== undefined && !finite(v.growth, 0, 1000)) return `${label}.growth 须为 0–1000 的数`
+  if (!RANGES.includes(v.range as Range)) return `${label}.range 只取 ${RANGES.join('／')}`
+  if (withLevel && !int(v.level, 1, 5)) return `${label}.level 须为 1–5 的整数`
+  return undefined
+}
+
+/** registry battle:units 的条目校验。 */
+export function validateUnit(value: unknown): Problem {
+  if (!isObject(value)) return '单位须为对象'
+  const bad = only(value, ['name', 'element', 'role', 'hp', 'atk', 'def', 'cards', 'cardBonus', 'finisher', 'avatar', 'relay', 'portrait'], '单位')
+  if (bad) return bad
+  if (typeof value.name !== 'string' || value.name.trim() === '' || value.name.length > 64) return '单位名须为 1–64 字的文本'
+  if (!ELEMENTS.includes(value.element as Element)) return `属性只取 ${ELEMENTS.join('／')}`
+  if (typeof value.role !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(value.role)) return '单位类型须为小写标识'
+  for (const k of ['hp', 'atk', 'def'] as const) if (!int(value[k], k === 'hp' ? 1 : 0, 99_999_999)) return `${k} 须为整数`
+  if (!Array.isArray(value.cards) || value.cards.length !== 5) return '行动卡须为 5 张'
+  for (const [i, c] of value.cards.entries()) {
+    if (!isObject(c)) return `cards[${i}] 须为对象`
+    const extra = only(c, ['kind', 'direction'], `cards[${i}]`)
+    if (extra) return extra
+    if (!CARD_KINDS.includes(c.kind as CardKind)) return `cards[${i}].kind 只取 ${CARD_KINDS.join('／')}`
+    if (c.kind === 'pierce' ? !PIERCE_DIRECTIONS.includes(c.direction as PierceDirection) : c.direction !== undefined) {
+      return `cards[${i}].direction 只用于贯穿卡，取 ${PIERCE_DIRECTIONS.join('／')}`
+    }
+  }
+  if (value.cardBonus !== undefined) {
+    if (!isObject(value.cardBonus)) return 'cardBonus 须为对象'
+    for (const [k, n] of Object.entries(value.cardBonus)) {
+      if (!CARD_KINDS.includes(k as CardKind) || !finite(n, 0, 10)) return `cardBonus.${k} 不合格`
+    }
+  }
+  if (value.finisher !== undefined) {
+    const p = validateFinisher(value.finisher, 'finisher', true)
+    if (p) return p
+  }
+  if (value.avatar !== undefined) {
+    const p = validateFinisher(value.avatar, 'avatar', false)
+    if (p) return p
+    if (!isObject(value.finisher) || value.finisher.level !== 5) return '化身技须在秘技满级（5 级）时才可解放'
+  }
+  if (value.relay !== undefined) {
+    if (!isObject(value.relay)) return 'relay 须为对象'
+    const extra = only(value.relay, ['damage'], 'relay')
+    if (extra) return extra
+    if (value.relay.damage !== undefined && !finite(value.relay.damage, 0, 10)) return 'relay.damage 须为 0–10 的数'
+  }
+  if (value.portrait !== undefined && !(typeof value.portrait === 'string' && VPATH.test(value.portrait))) return 'portrait 须为 assets/<ns>/ 下的图片'
+  return undefined
+}
+
+/** registry battle:formations 的条目校验。 */
+export function validateFormation(value: unknown): Problem {
+  if (!isObject(value)) return '阵形须为对象'
+  const bad = only(value, ['cells'], '阵形')
+  if (bad) return bad
+  if (!isObject(value.cells)) return '阵形 cells 须为对象'
+  for (const [k, cell] of Object.entries(value.cells)) {
+    if (!/^[0-8]$/.test(k)) return `阵形格号须为 0–8：${k}`
+    if (!isObject(cell)) return `阵形格 ${k} 须为对象`
+    const extra = only(cell, ['atk', 'def'], `阵形格 ${k}`)
+    if (extra) return extra
+    for (const s of ['atk', 'def'] as const) if (cell[s] !== undefined && !finite(cell[s], -0.95, 10)) return `阵形格 ${k}.${s} 须为 −0.95–10 的数`
+  }
+  return undefined
+}
+
+function validateSide(v: unknown, label: string): Problem {
+  if (!Array.isArray(v) || v.length === 0 || v.length > 9) return `${label} 须为 1–9 个单位`
+  const cells = new Set<number>()
+  let leaders = 0
+  for (const [i, s] of v.entries()) {
+    if (!isObject(s)) return `${label}[${i}] 须为对象`
+    const extra = only(s, ['unit', 'cell', 'leader'], `${label}[${i}]`)
+    if (extra) return extra
+    if (typeof s.unit !== 'string' || !REF.test(s.unit)) return `${label}[${i}].unit 须为 <ns>:<名>`
+    if (!int(s.cell, 0, 8)) return `${label}[${i}].cell 须为 0–8`
+    if (cells.has(s.cell as number)) return `${label} 的站位重复：${s.cell}`
+    cells.add(s.cell as number)
+    if (s.leader !== undefined && s.leader !== true) return `${label}[${i}].leader 只能写 true`
+    if (s.leader) leaders++
+  }
+  return leaders > 1 ? `${label} 至多一位队长` : undefined
+}
+
+/** battle:encounters 条目里内置包的 data 校验。 */
+export function validateEncounterData(value: unknown): Problem {
+  if (!isObject(value)) return '遭遇数据须为对象'
+  const bad = only(value, ['ruleset', 'allies', 'enemies', 'formation', 'background', 'turnLimit'], '遭遇')
+  if (bad) return bad
+  if (typeof value.ruleset !== 'string' || !REF.test(value.ruleset)) return 'ruleset 须为 <ns>:<名>'
+  const allies = validateSide(value.allies, 'allies')
+  if (allies) return allies
+  if ((value.allies as unknown[]).length > 5) return '我方至多 5 人'
+  const enemies = validateSide(value.enemies, 'enemies')
+  if (enemies) return enemies
+  if (value.formation !== undefined && !(typeof value.formation === 'string' && REF.test(value.formation))) return 'formation 须为 <ns>:<名>'
+  if (value.background !== undefined && !(typeof value.background === 'string' && VPATH.test(value.background))) return 'background 须为 assets/<ns>/ 下的图片'
+  if (value.turnLimit !== undefined && !int(value.turnLimit, 1, 999)) return 'turnLimit 须为 1–999 的整数'
+  return undefined
+}
+
+/** registry battle:rulesets 的条目校验。 */
+export function validateRuleset(value: unknown): Problem {
+  if (!isObject(value)) return '规则表须为对象'
+  const keys = ['damage', 'cardBase', 'piercePosition', 'build', 'mp', 'roles', 'element', 'finisherChain', 'deal', 'relayGauge', 'ai']
+  const bad = only(value, keys, '规则表')
+  if (bad) return bad
+  for (const k of keys) if (value[k] === undefined) return `规则表缺少 ${k}`
+  const d = value.damage
+  if (!isObject(d)) return 'damage 须为对象'
+  if (!finite(d.defDivisor, 0.01, 1000) || !finite(d.baseMin, 0) || !finite(d.theoreticalMin, 0) || !finite(d.max, 1)) return 'damage 的数值不合格'
+  const variance = numbers(d.variance, 2, 'damage.variance', 0, 10)
+  if (variance) return variance
+  if ((d.variance as number[])[0]! > (d.variance as number[])[1]!) return 'damage.variance 须下界不大于上界'
+  if (!isObject(value.cardBase)) return 'cardBase 须为对象'
+  for (const k of CARD_KINDS) {
+    const p = numbers(value.cardBase[k], 4, `cardBase.${k}`, 0, 100)
+    if (p) return p
+  }
+  const pos = numbers(value.piercePosition, 3, 'piercePosition', 0, 100)
+  if (pos) return pos
+  const b = value.build
+  if (!isObject(b)) return 'build 须为对象'
+  if (!int(b.maxStacks, 1, 99) || !finite(b.damageCap, 1, 1000) || !int(b.trioStacks, 0, 99)) return 'build 的数值不合格'
+  for (const t of ['gatherDamage', 'pierceDamage', 'gatherMp'] as const) {
+    const p = numbers(b[t], b.maxStacks as number, `build.${t}`, 0, 1000)
+    if (p) return p
+  }
+  const mp = value.mp
+  if (!isObject(mp)) return 'mp 须为对象'
+  if (!isObject(mp.base) || !CARD_KINDS.every((k) => finite((mp.base as Record<string, unknown>)[k], 0, 1000))) return 'mp.base 须给出三种卡的数'
+  for (const [k, len] of [['position', 3], ['cap', 2]] as const) {
+    const p = numbers(mp[k], len, `mp.${k}`, 0, 10000)
+    if (p) return p
+  }
+  for (const k of ['leadGather', 'hit', 'gatherTrio', 'finisherCost', 'avatarCost'] as const) if (!finite(mp[k], 0, 10000)) return `mp.${k} 须为数`
+  if (!isObject(value.roles) || Object.keys(value.roles).length === 0) return 'roles 须至少一种单位类型'
+  for (const [k, r] of Object.entries(value.roles)) {
+    if (!/^[a-z][a-z0-9-]{0,31}$/.test(k) || !isObject(r) || !finite(r.attack, 0, 10) || !finite(r.hit, 0, 10)) return `roles.${k} 不合格`
+  }
+  const el = value.element
+  if (!isObject(el) || !finite(el.advantage, 0, 100) || !finite(el.disadvantage, 0, 100)) return 'element 须给出克制与被克倍率'
+  const chain = numbers(value.finisherChain, 3, 'finisherChain', 0, 100)
+  if (chain) return chain
+  const deal = value.deal
+  if (!isObject(deal) || !int(deal.hand, 1, 15) || !int(deal.owners, 1, 9) || !int(deal.priority, 0, 9) || !finite(deal.leaderChance, 0, 1)) return 'deal 的数值不合格'
+  if (!int(value.relayGauge, 1, 99)) return 'relayGauge 须为 1–99 的整数'
+  const ai = value.ai
+  if (!isObject(ai) || !(['kill', 'damage', 'threat', 'mp'] as const).every((k) => finite(ai[k], 0, 1e9))) return 'ai 须给出 kill／damage／threat／mp 四个权重'
+  return undefined
+}
