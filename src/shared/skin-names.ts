@@ -26,6 +26,10 @@ const SUPPLEMENT: ReadonlyArray<readonly [string, SkinNameEntry]> = [
   ['battle.unit.hp', { kind: 'list', states: [], group: '战斗界面 (`core:battle`)' }], // 单位血条
   ['battle.unit.hp.fill', { kind: 'list', states: [], group: '战斗界面 (`core:battle`)' }], // 血条里剩余血量的那一段
   ['battle.unit.placeholder', { kind: 'list', states: [], group: '战斗界面 (`core:battle`)' }], // 没有立绘时名牌上的字头占位
+  ['battle.unit.status', { kind: 'list', states: [], group: '战斗界面 (`core:battle`)' }], // 名牌上的一个状态图标（增减益与异常，Q99）
+  ['battle.unit.status.turns', { kind: 'list', states: [], group: '战斗界面 (`core:battle`)' }], // 状态图标角上的剩余回合数
+  ['battle.detail', { kind: 'container', states: [], group: '战斗界面 (`core:battle`)' }], // 状态明细（点名牌查看该单位的全部状态）
+  ['battle.detail.item', { kind: 'list', states: [], group: '战斗界面 (`core:battle`)' }], // 状态明细里的一条
   ['battle.popup', { kind: 'list', states: [], group: '战斗界面 (`core:battle`)' }], // 伤害数字
   ['battle.info', { kind: 'element', states: [], group: '战斗界面 (`core:battle`)' }], // 回合与操作提示
   ['battle.team', { kind: 'container', states: [], group: '战斗界面 (`core:battle`)' }], // 我方状态栏

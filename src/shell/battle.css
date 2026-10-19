@@ -31,6 +31,32 @@ button.mr-battle-unit { cursor: pointer; }
   text-shadow: 0 1px 3px #000; pointer-events: none; animation: mr-battle-pop 0.7s ease-out forwards;
 }
 @keyframes mr-battle-pop { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, -22px); } }
+.mr-battle-popup.poison { color: #d8b4fe; }
+.mr-battle-popup.miss, .mr-battle-popup.resist { color: #e2e8f0; font-size: 14px; }
+.mr-battle-unit.inspected { border-color: #93c5fd; }
+/* 状态图标（Q99）：图标不带字，角上是剩余回合；图标取不到时按类别画纯色占位 */
+.mr-battle-statuses { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; max-width: 128px; }
+.mr-battle-status {
+  position: relative; display: inline-block; width: 20px; height: 20px; border-radius: 5px; flex: none;
+}
+.mr-battle-status.buff { background: #e8663a; }
+.mr-battle-status.debuff { background: #3a74d6; }
+.mr-battle-status.ailment { background: #8a4ccc; }
+.mr-battle-status:has(.mr-battle-status-icon) { background: none; }
+.mr-battle-status-icon { display: block; width: 20px; height: 20px; }
+.mr-battle-status-turns {
+  position: absolute; right: -3px; bottom: -3px; min-width: 11px; height: 11px; padding: 0 1px; border-radius: 6px;
+  background: rgba(10, 14, 28, 0.9); color: #fff; font-size: 9px; font-weight: 700; line-height: 11px; text-align: center;
+}
+.mr-battle-status-more { font-size: 10px; color: #cbd5e1; align-self: center; }
+.mr-battle-detail {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 10px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--bg-surface, var(--panel)); font-size: 12px;
+}
+.mr-battle-detail[hidden] { display: none; }
+.mr-battle-detail-title { font-weight: 700; }
+.mr-battle-detail-item { display: inline-flex; align-items: center; gap: 4px; }
+.mr-battle-detail-item .mr-battle-status-icon, .mr-battle-detail-item .mr-battle-status { width: 18px; height: 18px; }
 .mr-battle-banner {
   position: absolute; left: 50%; top: 10%; transform: translateX(-50%); padding: 8px 18px; border-radius: 999px;
   background: rgba(15, 23, 42, 0.82); color: #fef3c7; font-weight: 700; letter-spacing: 1px;

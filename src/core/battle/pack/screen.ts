@@ -2,10 +2,13 @@
 // 战场画在舞台的独立场景里（stage:scenes，不动剧情舞台）：背景与双方 3×3 站位的立绘；血条、伤害数字、手牌与按钮是叠在上面的 DOM，
 // 走皮肤管线（battle.* 皮肤名）。只读 battle:state、只经 battle:host 提交；结算后显示结果，玩家点「继续」退栈回剧情。
 // Esc／Android 返回键在战斗中开关菜单、不退出战斗（外壳不对 core:battle 退栈）。
+// 增减益与异常（Q99）在名牌上画成不带字的图标（内置资源包的 PNG，资源包可同名替换），角上标剩余回合；点名牌在明细里看全部。
 import type { BattleResult, BattleSnapshot } from '../runtime'
-import { finisherKind, gaugesAfter, type Pick as Choice } from './engine'
+import { finisherKind, gaugesAfter, mustPass, PASS, type Pick as Choice } from './engine'
 import { alive, type LogEntry, type PackState, type UnitState } from './state'
 import type { CardKind, PierceDirection } from './data'
+import { WEAKNESSES, type Stat, type Status } from './effects'
+import { controlled, turnsLeft } from './status'
 
 interface Scene {
   bg(asset: string | null, options?: { ms?: number }): Promise<void>
@@ -13,13 +16,15 @@ interface Scene {
   dispose(): void
 }
 export interface BattleScreenDeps {
-  host: { dispatch(action: { kind: 'turn'; actions: readonly Choice[] }): Promise<void>; settle(): Promise<BattleResult> }
+  host: { dispatch(action: { kind: 'turn'; actions: readonly (Choice | typeof PASS)[] }): Promise<void>; settle(): Promise<BattleResult> }
   state: { snapshot(): BattleSnapshot }
   /** stage:scenes；取不到时只画 DOM。 */
   scenes(): { create(container: unknown): Scene } | undefined
   /** 演出等待（测试里给 0）；随界面撤下中止。 */
   delay(ms: number, signal: AbortSignal): Promise<void>
   warn(message: string): void
+  /** 取一张状态图标的显示地址（取不到返回 undefined，改画纯色占位）；dispose 在界面撤下时调用。 */
+  icon?(vpath: string): Promise<{ readonly url: string; dispose(): void } | undefined>
 }
 
 type Attrs = Record<string, string | boolean | undefined | ((event: Event) => void)>
@@ -38,6 +43,35 @@ function el<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, attrs:
 const KIND_LABEL: Readonly<Record<CardKind, string>> = { gather: '聚能', pierce: '贯穿', build: '蓄势' }
 const DIRECTION_LABEL: Readonly<Record<PierceDirection, string>> = { row: '横', column: '纵', slash: '斜', backslash: '反斜' }
 const cardLabel = (kind: CardKind, direction?: PierceDirection) => `${KIND_LABEL[kind]}${direction ? `·${DIRECTION_LABEL[direction]}` : ''}`
+
+const STAT_LABEL: Readonly<Record<string, string>> = {
+  atk: '攻击', def: '防御', damage: '造成伤害', 'finisher-damage': '秘技伤害', 'avatar-damage': '化身技伤害', resist: '异常耐性',
+  'gather-mp': '聚能 MP', 'mp-gain': 'MP 获得量', 'mp-gain-high': '高 MP 时 MP 获得量', 'built-damage': '蓄势后伤害', 'pierce-damage': '贯穿伤害',
+  'build-card-damage': '蓄势卡伤害', 'atk-fire': '火属性攻击', 'atk-water': '水属性攻击', 'atk-wood': '木属性攻击', 'atk-light': '光属性攻击',
+  'atk-dark': '暗属性攻击', 'dying-atk': '濒死时攻击', 'dying-def': '濒死时防御', 'pierce-taken': '受贯穿伤害', 'built-taken': '受蓄势后伤害',
+  'resist-water': '水属性耐性', 'resist-light': '光属性耐性', 'resist-dark': '暗属性耐性', 'resist-wood': '木属性耐性', 'damage-taken': '受伤害',
+}
+const AILMENT_LABEL: Readonly<Record<string, string>> = {
+  poison: '毒', burn: '烧伤', curse: '诅咒', charm: '魅惑', stun: '眩晕', bind: '拘束', fog: '雾', darkness: '黑暗', illusion: '幻惑',
+  'skill-seal': '技能封印', 'finisher-seal': '秘技封印', weak: '虚弱', 'no-hp-recovery': 'HP 回复禁止', 'no-mp-recovery': 'MP 回复禁止',
+}
+const pct = (v: number) => `${Math.round(v * 1000) / 10}%`
+/** 一条状态的文字说明（只用于提示与明细，图标本身不带字）。 */
+export function statusLabel(s: Status): string {
+  if (s.effect === 'ailment') {
+    const name = AILMENT_LABEL[s.key] ?? s.key
+    if (s.key === 'weak') return `${name}（每种异常 +${pct(s.value)}）`
+    return s.value > 0 ? `${name}（每回合 ${pct(s.value)}）` : name
+  }
+  const name = STAT_LABEL[s.key] ?? s.key
+  if (s.key === 'damage-taken') return `${name}上升 +${s.value}`
+  if (WEAKNESSES.includes(s.key as Stat)) return `${name}${s.key.endsWith('-taken') ? '上升' : '下降'} ${pct(s.value)}`
+  return `${name}${s.effect === 'buff' ? '上升' : '下降'} ${pct(s.value)}`
+}
+/** 状态图标的 VPath：内置资源包 framework.battle 提供，资源包可按同名替换。 */
+export const statusIcon = (s: Pick<Status, 'effect' | 'key'>) => `assets/framework/image/battle/status/${s.effect}-${s.key}.png`
+/** 名牌上最多摆几个图标（同种合成一个），多出的记作「+N」。 */
+const PLATE_ICONS = 6
 
 /** 站位 → 舞台上的位置（Q97 的 y 与 scale）：我方在左、敌方在右，上方的行更远、更小，每往下一行向中间错开一些成斜向纵深。 */
 export function placement(u: Pick<UnitState, 'side' | 'cell'>): { x: number; y: number; scale: number } {
@@ -71,22 +105,45 @@ export function battleScreen(deps: BattleScreenDeps) {
       const banner = el(doc, 'div', { class: 'mr-battle-banner', 'data-skin': 'battle.banner', 'aria-live': 'polite', hidden: true })
       const field = el(doc, 'div', { class: 'mr-battle-field', 'data-skin': 'battle.field' }, stageBox, hud, banner)
       const info = el(doc, 'div', { class: 'mr-battle-info', 'data-skin': 'battle.info', 'aria-live': 'polite' })
+      const detail = el(doc, 'div', { class: 'mr-battle-detail', 'data-skin': 'battle.detail', hidden: true })
       const team = el(doc, 'div', { class: 'mr-battle-team', 'data-skin': 'battle.team' })
       const hand = el(doc, 'div', { class: 'mr-battle-hand', 'data-skin': 'battle.hand', role: 'group', 'aria-label': '手牌' })
       const picked = el(doc, 'div', { class: 'mr-battle-picked', 'data-skin': 'battle.picked', role: 'group', 'aria-label': '已选的三张' })
       const go = el(doc, 'button', { class: 'mr-battle-go', type: 'button', 'data-skin': 'battle.button.go', onclick: () => void submit() }, '出击')
       const menuButton = el(doc, 'button', { class: 'mr-battle-menu-btn', type: 'button', 'data-skin': 'battle.button.menu', onclick: () => toggleMenu() }, '菜单')
       const controls = el(doc, 'div', { class: 'mr-battle-controls' }, picked, go, menuButton)
-      const root = el(doc, 'div', { class: 'mr-battle', 'data-skin': 'battle.frame' }, field, info, team, hand, controls)
+      const root = el(doc, 'div', { class: 'mr-battle', 'data-skin': 'battle.frame' }, field, info, detail, team, hand, controls)
       host.append(root)
 
       let picks: Choice[] = []
       let target: string | undefined
       let busy = false
       let menu: HTMLElement | undefined
-      /** 正在播放的这一回合里各单位的血量（逐条伤害扣减）。 */
+      /** 正在播放的这一回合里各单位的血量（逐条伤害扣减）与状态（逐条更新）。 */
       let shownHp = new Map<string, number>()
+      let shownStatuses = new Map<string, readonly Status[]>()
+      /** 明细里看的是哪个单位（缺省为当前目标）。 */
+      let inspect: string | undefined
       let scene: Scene | undefined
+      let lastHud: PackState | undefined
+      /** 剩余回合按哪个时刻的回合计数算：演出中先用出卡前的，播到「回合 +1」再换新的。 */
+      let clock: PackState | undefined
+
+      // —— 状态图标：按 VPath 取一次、界面撤下时一并释放 ——
+      const icons = new Map<string, { readonly url: string; dispose(): void } | null>()
+      const iconUrl = (vpath: string): string | undefined => {
+        const hit = icons.get(vpath)
+        if (hit !== undefined) return hit?.url
+        if (!deps.icon) return undefined
+        icons.set(vpath, null)
+        deps.icon(vpath).then((got) => {
+          if (ac.signal.aborted) return got?.dispose()
+          if (!got) return
+          icons.set(vpath, got)
+          if (lastHud) drawHud(lastHud)
+        }, (error: unknown) => deps.warn(`状态图标未能显示：${vpath}（${String((error as Error)?.message ?? error)}）`))
+        return undefined
+      }
 
       // —— 舞台：独立场景（Q97） ——
       const castUnit = (u: UnitState) => {
@@ -108,28 +165,69 @@ export function battleScreen(deps: BattleScreenDeps) {
       // —— 画面 ——
       const enemiesAlive = (s: PackState) => s.units.filter((u) => u.side === 'enemy' && alive(u))
       const unitName = (s: PackState, id: string) => s.units.find((u) => u.id === id)?.name ?? id
+      const statusesOf = (u: UnitState) => shownStatuses.get(u.id) ?? u.statuses
+      /** 名牌上的状态图标：同种合成一个，角标取其中最长的剩余回合。 */
+      function statusRow(s: PackState, list: readonly Status[]) {
+        const groups = new Map<string, Status[]>()
+        for (const st of list) {
+          const key = `${st.effect}-${st.key}`
+          const g = groups.get(key)
+          if (g) g.push(st)
+          else groups.set(key, [st])
+        }
+        const items: HTMLElement[] = [...groups.values()].slice(0, PLATE_ICONS).map((all) => {
+          const turns = Math.max(...all.map((x) => turnsLeft(clock ?? s, x)))
+          const label = `${all.map(statusLabel).join('；')}（剩 ${turns} 回合）`
+          const url = iconUrl(statusIcon(all[0]!))
+          return el(doc, 'span', { class: `mr-battle-status ${all[0]!.effect}`, 'data-skin': 'battle.unit.status', role: 'img', 'aria-label': label, title: label },
+            url && el(doc, 'img', { class: 'mr-battle-status-icon', src: url, alt: '' }),
+            el(doc, 'span', { class: 'mr-battle-status-turns', 'data-skin': 'battle.unit.status.turns', 'aria-hidden': 'true' }, String(turns)))
+        })
+        if (groups.size > PLATE_ICONS) items.push(el(doc, 'span', { class: 'mr-battle-status-more', 'aria-hidden': 'true' }, `+${groups.size - PLATE_ICONS}`))
+        return el(doc, 'span', { class: 'mr-battle-statuses' }, ...items)
+      }
+      function drawDetail(s: PackState) {
+        const id = inspect && s.units.some((u) => u.id === inspect && alive(u)) ? inspect : target
+        const u = s.units.find((x) => x.id === id)
+        const list = u ? statusesOf(u) : []
+        detail.hidden = !u || list.length === 0
+        if (!u || list.length === 0) return detail.replaceChildren()
+        detail.replaceChildren(
+          el(doc, 'span', { class: 'mr-battle-detail-title' }, `${u.name}的状态`),
+          ...list.map((st) => {
+            const url = iconUrl(statusIcon(st))
+            return el(doc, 'span', { class: `mr-battle-detail-item ${st.effect}`, 'data-skin': 'battle.detail.item' },
+              url ? el(doc, 'img', { class: 'mr-battle-status-icon', src: url, alt: '' }) : el(doc, 'span', { class: `mr-battle-status ${st.effect}`, 'data-skin': 'battle.unit.status', 'aria-hidden': 'true' }),
+              `${statusLabel(st)}　剩 ${turnsLeft(clock ?? s, st)} 回合`)
+          }))
+      }
       function drawHud(s: PackState) {
+        lastHud = s
         if (!target || !enemiesAlive(s).some((u) => u.id === target)) target = enemiesAlive(s)[0]?.id
         const plates = s.units.filter((u) => alive(u) || shownHp.has(u.id)).map((u) => {
           const p = placement(u)
           const hp = shownHp.get(u.id) ?? u.hp
           const enemy = u.side === 'enemy'
           const bar = el(doc, 'span', { class: 'mr-battle-hp', 'data-skin': 'battle.unit.hp' }, el(doc, 'span', { class: 'mr-battle-hp-fill', 'data-skin': 'battle.unit.hp.fill', style: `width: ${percent(Math.max(0, hp) / u.maxHp)}` }))
+          const list = statusesOf(u)
           const body = [
             el(doc, 'span', { class: 'mr-battle-unit-name' }, u.name),
             bar,
+            list.length > 0 && statusRow(s, list),
             !u.portrait && el(doc, 'span', { class: 'mr-battle-unit-placeholder', 'data-skin': 'battle.unit.placeholder', 'aria-hidden': 'true' }, u.name.slice(0, 1)),
           ]
           const attrs: Attrs = {
-            class: `mr-battle-unit ${enemy ? 'enemy' : 'ally'}${enemy && u.id === target ? ' active' : ''}${hp <= 0 ? ' down' : ''}`,
+            class: `mr-battle-unit ${enemy ? 'enemy' : 'ally'}${enemy && u.id === target ? ' active' : ''}${u.id === inspect ? ' inspected' : ''}${hp <= 0 ? ' down' : ''}`,
             'data-skin': 'battle.unit', 'data-unit': u.id, style: `left: ${percent(p.x)}; top: ${percent(p.y)}`,
             title: `${u.name}　HP ${Math.max(0, hp)}／${u.maxHp}`,
           }
+          // 敌方名牌点选作目标；我方名牌点了只在明细里看她的状态
           return enemy
-            ? el(doc, 'button', { ...attrs, type: 'button', 'aria-pressed': String(u.id === target), disabled: busy || !alive(u), onclick: () => { target = u.id; draw() } }, ...body)
-            : el(doc, 'div', attrs, ...body)
+            ? el(doc, 'button', { ...attrs, type: 'button', 'aria-pressed': String(u.id === target), disabled: busy || !alive(u), onclick: () => { target = u.id; inspect = u.id; draw() } }, ...body)
+            : el(doc, 'button', { ...attrs, type: 'button', disabled: !alive(u), onclick: () => { inspect = u.id; draw() } }, ...body)
         })
         hud.replaceChildren(...plates)
+        drawDetail(s)
       }
       function drawTeam(s: PackState) {
         const gauges = gaugesAfter(s, picks)
@@ -177,7 +275,7 @@ export function battleScreen(deps: BattleScreenDeps) {
             // 接力：原主的接力槽在选这张之前已满（选中即变，按顺序推算），可交给另一位存活的我方单位
             const before = gaugesAfter(s, picks.slice(0, i))
             if ((before.get(owner.id) ?? 0) >= s.ruleset.relayGauge) {
-              const others = s.units.filter((u) => u.side === 'ally' && alive(u) && u.id !== owner.id)
+              const others = s.units.filter((u) => u.side === 'ally' && alive(u) && !controlled(u) && u.id !== owner.id)
               const next = () => {
                 const list = [undefined, ...others.map((u) => u.id)]
                 const at = list.indexOf(p.relayTo)
@@ -202,7 +300,10 @@ export function battleScreen(deps: BattleScreenDeps) {
             relay)
         })
         picked.replaceChildren(...slots)
-        go.disabled = busy || picks.length !== 3
+        // 我方全员被控制、没有手牌时只能空过这一回合（Q99）
+        const pass = mustPass(s)
+        go.textContent = pass ? '跳过' : '出击'
+        go.disabled = busy || (pass ? picks.length !== 0 : picks.length !== 3)
       }
       function draw() {
         const s = read()
@@ -210,7 +311,11 @@ export function battleScreen(deps: BattleScreenDeps) {
           info.textContent = '战斗尚未开始'
           return
         }
-        if (!busy) info.textContent = `第 ${s.turn} 回合　选 3 张出击；点敌方单位改目标${target ? `（当前：${unitName(s, target)}）` : ''}`
+        if (!busy) {
+          info.textContent = mustPass(s)
+            ? `第 ${s.turn} 回合　我方全员无法行动，只能跳过这一回合`
+            : `第 ${s.turn} 回合　选 3 张出击；点敌方单位改目标${target ? `（当前：${unitName(s, target)}）` : ''}`
+        }
         drawHud(s)
         drawTeam(s)
         drawHand(s)
@@ -229,8 +334,13 @@ export function battleScreen(deps: BattleScreenDeps) {
         await deps.delay(ms, ac.signal)
         banner.hidden = true
       }
+      const popup = (unit: string, text: string, kind?: string) => {
+        hud.querySelector(`[data-unit="${unit}"]`)?.append(el(doc, 'span', { class: `mr-battle-popup${kind ? ` ${kind}` : ''}`, 'data-skin': 'battle.popup' }, text))
+      }
       async function play(before: PackState, after: PackState) {
         shownHp = new Map(before.units.map((u) => [u.id, u.hp]))
+        shownStatuses = new Map(before.units.map((u) => [u.id, u.statuses]))
+        clock = before
         for (const entry of after.log as LogEntry[]) {
           if (ac.signal.aborted) return
           switch (entry.t) {
@@ -254,30 +364,42 @@ export function battleScreen(deps: BattleScreenDeps) {
             case 'damage': {
               shownHp.set(entry.target, (shownHp.get(entry.target) ?? 0) - entry.amount)
               drawHud(after)
-              const plate = hud.querySelector(`[data-unit="${entry.target}"]`)
-              plate?.append(el(doc, 'span', { class: 'mr-battle-popup', 'data-skin': 'battle.popup' }, String(entry.amount)))
+              popup(entry.target, String(entry.amount), entry.source)
               await deps.delay(220, ac.signal)
               break
             }
+            case 'miss': popup(entry.target, '未命中', 'miss'); await deps.delay(160, ac.signal); break
+            case 'resist': popup(entry.unit, '抵抗', 'resist'); await deps.delay(120, ac.signal); break
+            case 'status': {
+              shownStatuses.set(entry.unit, entry.statuses)
+              drawHud(after)
+              await deps.delay(120, ac.signal)
+              break
+            }
+            case 'skip': await say(`${unitName(after, entry.unit)} 无法行动`, 450); break
             case 'down': {
               const u = after.units.find((x) => x.id === entry.unit)
               if (scene && u?.portrait) scene.cast({ id: entry.unit, action: 'hide', transition: 'core:fade', ms: 300 }).catch(() => {})
               await deps.delay(200, ac.signal)
               break
             }
-            case 'turn': info.textContent = `第 ${entry.turn} 回合`; break
+            case 'turn': clock = after; info.textContent = `第 ${entry.turn} 回合`; break
             default: break
           }
         }
         shownHp = new Map()
+        shownStatuses = new Map()
+        clock = undefined
       }
       async function submit() {
         const before = read()
-        if (busy || picks.length !== 3 || !before) return
+        if (busy || !before) return
+        const pass = mustPass(before)
+        if (picks.length !== (pass ? 0 : 3)) return
         busy = true
         draw()
         try {
-          await deps.host.dispatch({ kind: 'turn', actions: picks })
+          await deps.host.dispatch({ kind: 'turn', actions: pass ? [PASS] : picks })
           picks = []
           const after = read()
           if (after) await play(before, after)
@@ -339,6 +461,8 @@ export function battleScreen(deps: BattleScreenDeps) {
       if (status() === 'ended') void finish()
       return () => {
         ac.abort()
+        for (const got of icons.values()) got?.dispose()
+        icons.clear()
         doc.removeEventListener('keydown', onKey)
         scene?.dispose()
         root.remove()

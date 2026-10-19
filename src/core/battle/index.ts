@@ -176,6 +176,18 @@ export function apply(ctx: Context): void {
       scenes: () => ctx.get('stage:scenes') as never,
       delay: waitFor,
       warn: (message) => console.warn(`[battle] ${message}`),
+      // 状态图标（Q99）：经 Asset 按 bytes 取出 PNG，界面撤下时收回 blob 地址
+      icon: async (vpath) => {
+        const acquire = ctx.get('asset:acquire') as ((vpath: string, opts: { as: 'bytes' }) => Promise<{ value: unknown }>) | undefined
+        if (!acquire) return undefined
+        const handle = await acquire(vpath, { as: 'bytes' })
+        try {
+          const url = URL.createObjectURL(new Blob([handle.value as ArrayBuffer], { type: 'image/png' }))
+          return { url, dispose: () => URL.revokeObjectURL(url) }
+        } finally {
+          (ctx.get('asset:release') as ((handle: unknown) => void) | undefined)?.(handle)
+        }
+      },
     }))
   })
 

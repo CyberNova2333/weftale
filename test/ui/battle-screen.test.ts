@@ -1,5 +1,6 @@
 // 战斗界面 core:battle（附录 D Q96、Q97）：用真实的内置战斗包状态机驱动，舞台用假场景记录调用；只在网页端跑。
-// 覆盖：独立场景上台、手牌与出击、目标切换、打到分出胜负后结算与「继续」、Esc 开关菜单、接力按钮、皮肤名覆盖。
+// 覆盖：独立场景上台、手牌与出击、目标切换、打到分出胜负后结算与「继续」、Esc 开关菜单、接力按钮、皮肤名覆盖；
+// S2（Q99）：名牌上的状态图标与剩余回合角标、点名牌看状态明细、全员被控时「跳过」、撤下时释放图标。
 import '../../src/shell/shell.css'
 import '../../src/shell/battle.css'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -10,6 +11,10 @@ import { searchAi } from '../../src/core/battle/pack/ai'
 import { createPipeline, setupBattle, type PackDeps } from '../../src/core/battle/pack/policy'
 import { dispatch, readSpec, settle, snapshot, type BattleRuntime } from '../../src/core/battle/runtime'
 import type { PackState } from '../../src/core/battle/pack/state'
+import type { Status } from '../../src/core/battle/pack/effects'
+
+/** 1×1 的透明 PNG：给假的图标依赖用，免得发出网络请求。 */
+const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
 
 const nodes: HTMLElement[] = []
 afterEach(() => { for (const n of nodes.splice(0)) n.remove() })
@@ -37,6 +42,7 @@ function setup(seed = 11, prepare?: (state: PackState) => void) {
     scenes: () => ({ create: () => scene }),
     delay: async () => {},
     warn: (m) => void calls.push(`warn ${m}`),
+    icon: async (vpath) => { calls.push(`icon ${vpath}`); return { url: PIXEL, dispose: () => void calls.push(`release ${vpath}`) } },
   })
   const dispose = screen.render(host, { params: { encounter: 'test:fight' }, navigate: (n) => void calls.push(`navigate ${n}`), back: () => { backs++; return true } })
   const state = () => rt.frame.data as unknown as PackState
@@ -113,6 +119,47 @@ describe('战斗界面', () => {
     relay!.click()
     expect(t.host.querySelector('.mr-battle-relay')!.textContent).toMatch(/^接力 → /)
     expect(skinCoverage(t.host)).toEqual({ missing: [], unknown: [] })
+  })
+  it('名牌上画状态图标（同种合成一个），角上是剩余回合；默认在明细里看当前目标，点我方名牌改看她', async () => {
+    const put = (st: PackState, id: string, x: Pick<Status, 'effect' | 'key'> & Partial<Status>) => st.units.find((u) => u.id === id)!.statuses.push({ value: 0, by: 'ally', expires: 3, ...x })
+    const t = setup(11, (st) => {
+      put(st, 'e0', { effect: 'debuff', key: 'def', value: 0.15 })
+      put(st, 'e0', { effect: 'debuff', key: 'def', value: 0.1, expires: 4 })
+      put(st, 'e0', { effect: 'ailment', key: 'poison', value: 0.04, expires: 2 })
+      put(st, 'a0', { effect: 'buff', key: 'atk', value: 0.2, expires: 2 })
+    })
+    await idle()
+    const plate = t.host.querySelector('.mr-battle-unit[data-unit="e0"]')!
+    const icons = [...plate.querySelectorAll('.mr-battle-status')]
+    expect(icons.map((i) => i.className)).toEqual(['mr-battle-status debuff', 'mr-battle-status ailment'])
+    expect(icons.map((i) => i.querySelector('.mr-battle-status-turns')!.textContent)).toEqual(['3', '1'])
+    expect(icons[0]!.getAttribute('aria-label')).toBe('防御下降 15%；防御下降 10%（剩 3 回合）')
+    expect(icons[0]!.querySelector('img')?.getAttribute('src')).toBe(PIXEL)
+    expect(t.calls).toContain('icon assets/framework/image/battle/status/debuff-def.png')
+    expect(t.calls).toContain('icon assets/framework/image/battle/status/ailment-poison.png')
+    const detail = t.host.querySelector<HTMLElement>('.mr-battle-detail')!
+    expect(detail.hidden).toBe(false)
+    expect(detail.textContent).toContain('毒（每回合 4%）　剩 1 回合')
+    t.host.querySelector<HTMLButtonElement>('.mr-battle-unit[data-unit="a0"]')!.click()
+    expect(detail.textContent).toContain('攻击上升 20%　剩 1 回合')
+    expect(skinCoverage(t.host)).toEqual({ missing: [], unknown: [] })
+    t.dispose()
+    expect(t.calls).toContain('release assets/framework/image/battle/status/debuff-def.png')
+  })
+  it('我方全员被控制、没有手牌时，「出击」换成「跳过」，点了直接进入下一回合', async () => {
+    const t = setup(11, (st) => {
+      for (const u of st.units) if (u.side === 'ally') u.statuses.push({ effect: 'ailment', key: 'stun', value: 0, by: 'enemy', expires: 99 })
+      st.hand = []
+    })
+    const go = t.host.querySelector<HTMLButtonElement>('.mr-battle-go')!
+    expect(go.textContent).toBe('跳过')
+    expect(go.disabled).toBe(false)
+    expect(t.host.querySelector('.mr-battle-info')!.textContent).toContain('无法行动')
+    go.click()
+    for (let i = 0; i < 20 && t.state().turn === 1; i++) await idle()
+    await idle()
+    expect(t.state().turn).toBe(2)
+    expect(t.host.querySelector('.mr-battle-go')!.textContent).toBe('跳过')
   })
   it('撤下即关掉舞台场景、移除返回键监听', () => {
     const t = setup()
