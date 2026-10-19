@@ -213,7 +213,8 @@ export function mountShell(host: HTMLElement): Shell {
     const a = attached
     const items = log.slice().reverse().map((e) => h('li', { 'data-skin': 'shell.log.entry' }, h('time', {}, formatTime(e.at) ?? ''), h('span', { class: e.error ? 'err' : '' }, e.text)))
     openModal(`运行日志（最近 ${LOG_LIMIT} 条）`, h('div', {},
-      a && h('p', { class: 'note' }, `准入拒绝 ${a.control.report().length} 条 · 观测记录 ${a.control.observations().length} 条（观测只是留痕，不代表已阻止）`),
+      // 审计记录（Q98：trusted 写边的生效与摘除）不是拒绝，分开计
+      a && h('p', { class: 'note' }, `准入拒绝 ${a.control.report().filter((r) => !r.code.startsWith('AUDIT_')).length} 条 · 审计记录 ${a.control.report().filter((r) => r.code.startsWith('AUDIT_')).length} 条 · 观测记录 ${a.control.observations().length} 条（观测只是留痕，不代表已阻止）`),
       items.length ? h('ul', { class: 'log-list' }, ...items) : h('p', { class: 'note' }, '暂无日志')))
   }
 

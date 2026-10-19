@@ -15,7 +15,7 @@ import type { TrustBinding } from '../../shared/trust-types'
 import { checkPublisherName } from '../../shared/names'
 import type { TaggedHash } from '../../shared/hash'
 import { judge, type Notice, type SigningListView, type TrustSnapshot, type Verdict } from './guard/judge'
-import type { PendingCode, RejectCode } from '../../shared/codes'
+import type { AuditCode, PendingCode, RejectCode } from '../../shared/codes'
 import { inspect, type InspectedUnit, type InspectResult } from './inspect'
 import { CODEC_SLOT, type UnitManifest } from './manifest'
 import { createCodecProxy } from './codec-proxy'
@@ -66,8 +66,10 @@ export interface UnitInfo {
 
 export interface ReportEntry {
   unitId: string
-  code: RejectCode | PendingCode
+  code: RejectCode | PendingCode | AuditCode
   at: number
+  /** 审计记录（Q98）：被写的插槽或服务名。 */
+  target?: string
 }
 
 /**
@@ -96,6 +98,8 @@ interface UnitRecord {
   registries?: string[]
   /** 数据包写入的条目：registry 名 → 条目 ID 集合，供外壳经控制面查询规则来源（附录 D Q53）。 */
   entries?: ReadonlyMap<string, ReadonlySet<string>>
+  /** 已生效、尚未摘除的 trusted 写边（Q98）：卸载时逐条记摘除。 */
+  audited?: Array<{ key: string; target: string }>
 }
 
 /** 清单可声明的写边：插槽上的登记与 hook 经 WriteAuthorizer 核对；intercept 与 isolate 域内 provide 经单元上下文的裁剪包装核对（Q75）。 */
@@ -113,22 +117,23 @@ const isolateOf = (ctx: Context) => (ctx as unknown as Record<symbol, Record<str
  * 覆盖写在派生上下文上：子插件以及 isolate／intercept 派生出的上下文都沿原型链继承。
  * 按 §8.9，这是流程约束的辅助，不是安全边界：经 ctx.root 等途径绕开包装的调用不在此列。
  */
-function trimContext(ctx: Context, base: Context, record: UnitRecord): Context {
-  const write = <T>(caller: Context, k: string, method: string, args: unknown[]): T => {
+function trimContext(ctx: Context, base: Context, record: UnitRecord, audit: (record: UnitRecord, key: string, service: string) => void): Context {
+  const write = <T>(caller: Context, k: string, method: string, args: unknown[], service: string): T => {
     if (!record.declared.has(k)) throw new SlotError(`单元 ${record.info.id} 未在清单中声明该写边：${k}`)
     // 跳过本层覆盖，取 Cordis 原有的实现，以调用方上下文为接收者
     const original = Reflect.get(Object.getPrototypeOf(trimmed) as object, method, caller) as (...a: unknown[]) => T
     const out = original.apply(caller, args)
     record.performed.add(k)
+    audit(record, k, service)
     return out
   }
   const trimmed: Context = ctx.extend({
     intercept(this: Context, name: string, config: unknown) {
-      return write<Context>(this, key({ kind: 'intercept', service: name }), 'intercept', [name, config])
+      return write<Context>(this, key({ kind: 'intercept', service: name }), 'intercept', [name, config], name)
     },
     provide(this: Context, name: string, value: unknown, check?: unknown) {
       if (isolateOf(this)[name] === isolateOf(base)[name]) throw new SlotError(`单元 ${record.info.id} 不得在 isolate 域之外 provide：${name}`)
-      return write<unknown>(this, key({ kind: 'isolate-provide', service: name }), 'provide', [name, value, check])
+      return write<unknown>(this, key({ kind: 'isolate-provide', service: name }), 'provide', [name, value, check], name)
     },
   })
   return trimmed
@@ -209,6 +214,35 @@ export class Loader implements WriteAuthorizer {
     const k = key(request)
     if (!record.declared.has(k)) throw new SlotError(`单元 ${record.info.id} 未在清单中声明该写边：${k}`)
     record.performed.add(k)
+    if (request.kind === 'hook' && this.#trusted('mechanism', request.slot)) this.#auditOn(record, k, request.slot)
+  }
+
+  /** hook 撤销（Q98）：记一条摘除。卸载时调用方已解除登记，由 unload 统一补记。 */
+  released(caller: CallerCtx, request: WriteRequest): void {
+    if (request.kind !== 'hook') return
+    const record = this.#recordOf(caller as unknown as Context)
+    if (!record || record === 'framework') return
+    this.#auditOff(record, key(request))
+  }
+
+  /** 目标是否为 trusted（按 RPM 声明的 policy）。 */
+  #trusted(kind: 'mechanism' | 'service', id: string): boolean {
+    if (kind === 'service') return this.config.rpm.services.find((s) => s.id === id)?.policy === 'trusted'
+    return this.config.rpm.slots.find((s) => s.id === id && s.kind === 'mechanism')?.policy === 'trusted'
+  }
+
+  #auditOn(record: UnitRecord, k: string, target: string): void {
+    ;(record.audited ??= []).push({ key: k, target })
+    pushBounded(this.#report, { unitId: record.info.id, code: 'AUDIT_TRUSTED_WRITE_ON', at: Date.now(), target })
+    this.#changed()
+  }
+
+  #auditOff(record: UnitRecord, k: string): void {
+    const i = record.audited?.findIndex((a) => a.key === k) ?? -1
+    if (i < 0) return
+    const [entry] = record.audited!.splice(i, 1)
+    pushBounded(this.#report, { unitId: record.info.id, code: 'AUDIT_TRUSTED_WRITE_OFF', at: Date.now(), target: entry!.target })
+    this.#changed()
   }
 
   // —— 装载与卸载（只交给 boot 与内置外壳，L11） ——
@@ -280,6 +314,8 @@ export class Loader implements WriteAuthorizer {
     this.#units.delete(id)
     for (const [f, r] of this.#byFiber) if (r === record) this.#byFiber.delete(f)
     if (record.disposeGuard) await record.disposeGuard()
+    // 单元作用域撤下即摘除它的全部写边：仍记着的 trusted 写边逐条记摘除（Q98）
+    while (record.audited?.length) this.#auditOff(record, record.audited[0]!.key)
     for (const name of record.registries ?? []) this.#registry(name)?.removeLayer(id)
     notify(this.config.ctx, 'kernel:on-unit-unloaded', this.#copyInfo(record.info))
     this.#changed()
@@ -524,7 +560,7 @@ export class Loader implements WriteAuthorizer {
         self.#byFiber.set(sctx.fiber, record)
         for (const cap of providedCaps) sctx.provide(cap, host.createCap(cap, { id: m.id }))
         // 单元拿到的是按清单裁剪过的上下文（Q75）
-        unitFiber = sctx.plugin({ name: m.id, inject, apply: (uctx: Context, config: unknown) => unitApply(trimContext(uctx, scopeCtx, record), config) })
+        unitFiber = sctx.plugin({ name: m.id, inject, apply: (uctx: Context, config: unknown) => unitApply(trimContext(uctx, scopeCtx, record, (r, k, service) => { if (self.#trusted('service', service)) self.#auditOn(r, k, service) }), config) })
         record.unit = unitFiber.ctx.fiber
       },
     })

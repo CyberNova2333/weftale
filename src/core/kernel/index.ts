@@ -69,6 +69,8 @@ export interface LoaderService {
   units(): UnitInfo[]
   pending(): string[]
   authorize(caller: CallerCtx, request: WriteRequest): void
+  /** 已生效的写边被摘除：记审计（附录 D Q98）。 */
+  released(caller: CallerCtx, request: WriteRequest): void
 }
 
 /** kernel:unit-files 服务（closed，只读）：已装载数据包与资源包的文件读取，每次读取复核 sha256（附录 D Q44）。 */
@@ -110,6 +112,7 @@ export async function apply(ctx: Context, config: KernelConfig): Promise<void> {
     units: () => l.units(),
     pending: () => l.pending(),
     authorize: (caller, request) => l.authorize(caller, request),
+    released: (caller, request) => l.released(caller, request),
   }
   ctx.provide('kernel:loader', service)
   const unitFiles: UnitFilesService = { read: (unitId, path) => l.readUnitFile(unitId, path), files: (unitId) => l.unitFileList(unitId) }

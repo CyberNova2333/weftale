@@ -405,7 +405,7 @@ describe('可见范围与观测', () => {
       `export function apply(ctx) { globalThis.__report = ctx.get('guard:report') ?? 'absent'; globalThis.__loaderKeys = Object.keys(ctx.get('kernel:loader')) }`)
     expect(status(await h.control.load(builtin(files)))).toEqual(['loaded:plugin'])
     expect((globalThis as Record<string, unknown>).__report).toBe('absent')
-    expect((globalThis as Record<string, unknown>).__loaderKeys).toEqual(['units', 'pending', 'authorize'])
+    expect((globalThis as Record<string, unknown>).__loaderKeys).toEqual(['units', 'pending', 'authorize', 'released'])
   })
   it('单元经 ctx.root.plugin() 在 RPM 之外挂子树：不能阻止，只能观测留痕（§15.8，不宣称已守护）', async () => {
     h = await startKernel()

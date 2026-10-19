@@ -31,6 +31,8 @@ export type WriteRequest =
 /** 由装载器实现：核对调用方是否在清单里声明过该写边；未声明即抛错，并记下已发生的写边供装载后核验。 */
 export interface WriteAuthorizer {
   authorize(caller: CallerCtx, request: WriteRequest): void
+  /** 已生效的写边被摘除（如 hook 撤销）：装载器据此记审计（附录 D Q98）。 */
+  released?(caller: CallerCtx, request: WriteRequest): void
 }
 
 export class SlotError extends Error {
@@ -207,6 +209,7 @@ export class MechanismSlot<I, O> {
         else if (phase === 'after') removeFrom(self.#after, entry)
         else if (self.#replace === entry) self.#replace = undefined
         self.#changed()
+        self.#authorizer()?.released?.(caller, { kind: 'hook', slot: self.name, phase })
       }
     }, `hook:${self.name}@${phase}`)
     return () => void (dispose as () => unknown)()

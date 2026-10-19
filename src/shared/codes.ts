@@ -45,6 +45,17 @@ export const PENDING_CODES = [
 export type RejectCode = (typeof REJECT_CODES)[number]
 export type PendingCode = (typeof PENDING_CODES)[number]
 
+/**
+ * 审计码（附录 D Q98，落实 §5 trusted 的审计）：单元对 trusted 目标的 hook、intercept、isolate 域内 provide 每次生效／摘除各记一条，
+ * 记录另带被写的目标名。不是拒绝原因，外壳统计「准入拒绝」时不计入。
+ */
+export const AUDIT_CODES = ['AUDIT_TRUSTED_WRITE_ON', 'AUDIT_TRUSTED_WRITE_OFF'] as const
+export type AuditCode = (typeof AUDIT_CODES)[number]
+export const AUDIT_MESSAGES: Readonly<Record<AuditCode, string>> = {
+  AUDIT_TRUSTED_WRITE_ON: '单元对需更高信任的目标的改写已生效',
+  AUDIT_TRUSTED_WRITE_OFF: '单元对需更高信任的目标的改写已摘除',
+}
+
 /** 运行期码（TBD 11，doc-v1.17.0）：不属装载判定，不记入 guard:report。 */
 export const RUNTIME_CODES = ['SCRIPT_UNKNOWN_COMMAND', 'TRANSLATE_BUDGET_EXCEEDED'] as const
 export type RuntimeCode = (typeof RUNTIME_CODES)[number]
