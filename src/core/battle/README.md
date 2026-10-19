@@ -27,13 +27,17 @@ Battle 不直接依赖 Stage、Audio、Save 或 Shell 的模块；战斗界面�
 | 文件 | 内容 |
 | --- | --- |
 | [data.ts](pack/data.ts) | registry `battle:units`、`battle:rulesets`、`battle:formations` 的条目与遭遇 `data` 的形状与逐项校验 |
+| [effects.ts](pack/effects.ts) | 附带效果的词表与校验（Q99）：增益 19 种、减益 16 种、异常 14 种，效果对象、`when` 先后，以及 AI 估值分组 |
+| [status.ts](pack/status.ts) | 状态读数（纯函数）：同种叠加与上下限、濒死、属性弱体、不利属性伤害上升、虚弱加伤、雾系 miss 概率、毒系掉血、按施加方计数的剩余回合 |
 | [state.ts](pack/state.ts) | 战斗状态（`BattleFrame.data`）：开局时复制单位与规则表，此后数据包装卸不影响这场战斗 |
-| [engine.ts](pack/engine.ts) | 发卡（优先级）、出卡、MP（0.1 为单位逐步取整）、三连与独奏、接力槽、秘技与化身技（连位加成）、属性克制、伤害分级公式、敌方回合、回合结算与胜负；三个插槽的默认实现 |
+| [engine.ts](pack/engine.ts) | 发卡（优先级，被控制的不发）、出卡、MP（0.1 为单位逐步取整）、三连与独奏、接力槽、秘技与化身技（连位加成）、属性克制、伤害分级公式（含增减益与异常项）、附带效果的施加与异常判定、控制与空过、雾系 miss、敌方回合、回合结算（到期与毒系，默认一起结算、可切按双方分开结算）与胜负；三个插槽的默认实现 |
 | [policy.ts](pack/policy.ts) | 规则管线：`pack:check`（validate）→ `pack:player`、`pack:enemy`、`pack:round-end`（resolve）→ `pack:victory`（settle）；开局 `setupBattle` |
-| [ai.ts](pack/ai.ts) | `battle:ai@1` 的默认条目：搜索式「敌方最优解」，对每个合法行动按期望值推演一次、按规则表里的权重打分取最高，同分取首个、不用随机数 |
-| [screen.ts](pack/screen.ts) | 战斗界面 `core:battle`：战场用舞台的独立场景（`stage:scenes`，Q97）摆背景与双方 3×3 站位的立绘，名牌、血条、伤害数字、手牌与按钮是叠在上面的 DOM（`battle.*` 皮肤名，样式在外壳的 battle.css）；结算后「继续」退栈；Esc／返回键开关战斗菜单 |
+| [ai.ts](pack/ai.ts) | `battle:ai@1` 的默认条目：搜索式「敌方最优解」，对每个合法行动按期望值推演一次（带概率的异常按成功率折算）、按规则表里的权重打分取最高（含施加状态的价值），同分取首个、不用随机数 |
+| [screen.ts](pack/screen.ts) | 战斗界面 `core:battle`：战场用舞台的独立场景（`stage:scenes`，Q97）摆背景与双方 3×3 站位的立绘，名牌、血条、伤害数字、手牌与按钮是叠在上面的 DOM（`battle.*` 皮肤名，样式在外壳的 battle.css）；名牌上的状态图标与剩余回合角标、状态明细；结算后「继续」退栈；Esc／返回键开关战斗菜单 |
 
-纵切片 S1 已完成：规则、搜索式 AI、战斗界面与独立舞台场景、剧本入口，内置示例（`framework.sample` 第 3 章「夜巡」与内置资源包 `framework.battle` 的原创图形）可从剧情打到结算并按结果分支，Mod 换公式验收通过。S2–S5（增减益与异常、强化状态、技能与阵形、首领多格与系数变体）尚未完成。
+纵切片 S1 已完成：规则、搜索式 AI、战斗界面与独立舞台场景、剧本入口，内置示例（`framework.sample` 第 3 章「夜巡」与内置资源包 `framework.battle` 的原创图形）可从剧情打到结算并按结果分支，Mod 换公式验收通过。
+
+纵切片 S2 已完成（Q99）：秘技、化身技与接力的附带效果，增减益进伤害与 MP 公式，异常状态的判定、控制、封印、雾系 miss 与毒系结算，按施加方计数到期，按双方分开结算的开关，AI 的期望折算；状态图标由 [gen-battle-status-icons.mjs](../../../tools/gen-battle-status-icons.mjs) 用代码画成不带字的 PNG，放在内置资源包 `framework.battle` 的 `battle/status/`，资源包可同名替换。S3–S5（强化状态、技能与阵形、首领多格与系数变体）尚未完成；冷却与自动回复随 S3、S4 插进回合结算。
 
 ## 验证
 
@@ -43,9 +47,11 @@ Battle 不直接依赖 Stage、Audio、Save 或 Shell 的模块；战斗界面�
 
 [内置战斗包用例](../../../test/unit/battle-pack.test.ts)用原创数值的规则表与合成单位覆盖：数据校验、开局与发卡优先级、MP 逐步取整、三连与独奏、伤害分级公式、贯穿方向、蓄势层数、接力、秘技与化身技、整组校验、搜索式 AI 的取舍与确定性，以及经框架整次提交、打到分出胜负、非法整组回滚与同序列重放。
 
+[增减益与异常用例](../../../test/unit/battle-status.test.ts)覆盖：效果与规则表的校验、各项增减益进伤害与 MP 公式（含上下限与濒死）、`when` 先后与接力效果、异常成功率与耐性、控制与秘技封印、全员被控时空过、雾系 miss 后照样结算受击 MP、到期与毒系上限、按双方分开结算、推演折算与 AI 打分；[图标用例](../../../test/unit/battle-status-icons.test.ts)核对每种状态各有一张图标、名字与词表一致。
+
 [剧本指令用例](../../../test/unit/battle-command.test.ts)覆盖开局、打开战斗界面、结算退栈后写旗标、剧本中途停下、未结算就离开与遭遇规则不符。
 
-[战斗界面用例](../../../test/ui/battle-screen.test.ts)用真实状态机驱动：独立场景上台、出卡与撤回、改目标、打到分出胜负后结算一次且回合数与画面一致、「继续」退栈、Esc 菜单与设置导航、接力按钮、撤下即关场景，以及 `battle.*` 皮肤名覆盖。
+[战斗界面用例](../../../test/ui/battle-screen.test.ts)用真实状态机驱动：独立场景上台、出卡与撤回、改目标、打到分出胜负后结算一次且回合数与画面一致、「继续」退栈、Esc 菜单与设置导航、接力按钮、撤下即关场景、名牌上的状态图标与角标、状态明细、全员被控时「跳过」、撤下时收回图标，以及 `battle.*` 皮肤名覆盖。
 
 [Mod 验收用例](../../../test/contract/battle-mod.test.ts)：合成 Mod 以 replace 换掉 `battle:resolve-formula`，裁决请求逐条列出 trusted 目标，`guard:report` 记生效与摘除（Q98），装上与卸下各自可重放，交回不合格事件整次回滚。
 
