@@ -39,7 +39,7 @@ declare module 'cordis' {
 /** Stage 的四个服务形状（只经 Cordis 取得，L2、L3）；Stage 排在 Save 之后装载，故调用时再取。 */
 interface StageServices {
   bg: { set(asset: string | null, opts: { ms: number }): Promise<void> }
-  cast: { apply(cmd: { id: string; action: 'show' | 'hide'; asset?: string; position?: StageSnapshotData['cast'][number]['position']; layer?: number; params?: Record<string, unknown>; ms: number }): Promise<void> }
+  cast: { apply(cmd: { id: string; action: 'show' | 'hide'; asset?: string; position?: StageSnapshotData['cast'][number]['position']; y?: number; scale?: number; layer?: number; params?: Record<string, unknown>; ms: number }): Promise<void> }
   camera: { apply(cmd: { action: 'zoom'; params: { scale: number; x: number; y: number }; ms: number }): Promise<void> }
   compose: { snapshot(): StageSnapshotData }
 }
@@ -56,7 +56,7 @@ function stageServices(ctx: Context): ReturnType<NonNullable<SaveDependencies['s
     async restore(snapshot) {
       await bg.set(snapshot.bg, { ms: 0 })
       for (const c of compose.snapshot().cast) await cast.apply({ id: c.id, action: 'hide', ms: 0 })
-      for (const c of snapshot.cast) await cast.apply({ id: c.id, action: 'show', asset: c.asset, position: c.position, layer: c.layer, ...(c.params !== undefined ? { params: c.params } : {}), ms: 0 })
+      for (const c of snapshot.cast) await cast.apply({ id: c.id, action: 'show', asset: c.asset, position: c.position, ...(c.y !== undefined ? { y: c.y } : {}), ...(c.scale !== undefined ? { scale: c.scale } : {}), layer: c.layer, ...(c.params !== undefined ? { params: c.params } : {}), ms: 0 })
       await camera.apply({ action: 'zoom', params: { scale: snapshot.camera.zoom, x: snapshot.camera.x, y: snapshot.camera.y }, ms: 0 })
     },
   }

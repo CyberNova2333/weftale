@@ -888,6 +888,16 @@
             }
           ]
         },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "scale": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 8
+        },
         "layer": {
           "type": "integer"
         },

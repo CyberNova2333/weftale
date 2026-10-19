@@ -1,15 +1,16 @@
 # Stage（演出舞台）
 
-依据设计文稿 §18 Stage 与附录 D Q55／Q56／Q58／Q61／Q62／Q63／Q68（doc-v1.57.0）。契约见 [contract.ts](contract.ts)，契约版本 `stage@1`。
+依据设计文稿 §18 Stage 与附录 D Q55／Q56／Q58／Q61／Q62／Q63／Q68／Q97（doc-v1.88.0）。契约见 [contract.ts](contract.ts)，契约版本 `stage@1`。
 
 ## 对外接口
 
 | 名字 | 类型 | policy | 说明 |
 | --- | --- | --- | --- |
 | `stage:bg` | 服务 | `trusted` | `set(vpath｜null, { transition?, ms? })` |
-| `stage:cast` | 服务 | `trusted` | `apply({ id, action, asset?, position?, layer?, params?, transition?, ms? })`，与 `core:cast` 同形 |
+| `stage:cast` | 服务 | `trusted` | `apply({ id, action, asset?, position?, y?, scale?, layer?, params?, transition?, ms? })`，与 `core:cast` 同形 |
 | `stage:camera` | 服务 | `trusted` | `apply({ action, params?, ms? })` |
-| `stage:compose` | 服务 | `trusted` | `snapshot()` → `{ bg, cast: [{ id, asset, position, layer, params? }], camera: { zoom, x, y } }`（只读） |
+| `stage:compose` | 服务 | `trusted` | `snapshot()` → `{ bg, cast: [{ id, asset, position, y?, scale?, layer, params? }], camera: { zoom, x, y } }`（只读） |
+| `stage:scenes` | 服务 | `trusted` | `create(container)` → 独立场景 `{ bg(asset｜null, options?), cast(command), camera(command), snapshot(), dispose() }`（Q97） |
 | `stage:resolve-effect` | 机制插槽 | `trusted` | 输入 `{ name, target, params }`，输出效果执行者 `{ run(scene, { target, params, ms, signal }) }`；输出空即降级。本期无内置效果 |
 | `stage:resolve-composition` | 机制插槽 | `trusted` | 输入图层列表 `[{ kind, id?, layer, seq }]`，输出排好序的列表 |
 | `stage:on-transition` | 通知 | — | `{ kind: 'bg'｜'cast'｜'screen', name, state: 'start'｜'end' }` |
@@ -25,7 +26,9 @@
 
 - **挂载**：第一条演出指令到来时，在 `platform:host.surface()` 最前面放一个 `div.mr-stage`（在对话框之下）。逻辑画面 1280×720 按它的尺寸等比缩放、居中留黑边；横竖屏排布由外壳样式负责。
 - **坐标**：站位 `left`／`center`／`right` 为横向 0.25／0.5／0.75，数字 0–1 为立绘水平中心的比例；`show` 不写站位即 `center`，`layer` 缺省 0。
-- **尺寸**：立绘按原像素放进逻辑画面、底边对齐画面底边；背景等比铺满、多出部分裁掉。
+- **尺寸**：立绘按原像素乘 `scale`（缺省 1，大于 0、不超过 8）放进逻辑画面，底边落在 `y`（逻辑画面高度的比例 0–1，缺省 1 即贴画面底边，Q97）；背景等比铺满、多出部分裁掉。
+- **纵向位置与缩放（Q97）**：`show`／`change` 设定 `y`、`scale`，`move` 与站位一起平移，`hide` 不带；不写即与原先完全相同，快照与读档带上。剧本的 `core:cast` 同样可写（IR v1 新增的可选字段）。
+- **独立场景（Q97）**：`stage:scenes.create(container)` 在给定容器里开一个与剧情舞台规则相同的场景（同一合成器条目、渲染器选择、贴图取用与释放、过渡与镜头、资源失效与切换合成器时的重建），状态与剧情舞台各自独立，不广播 `stage:on-*`、不进存档；`dispose()` 撤下并释放。战斗界面用它画战场（Q96）。
 - **层次**：背景 → 立绘（`layer` 从小到大、同层按登场先后）→ 特效；Mod 可经 `stage:resolve-composition` 改次序。
 - **资产类别**：取 VPath 的「类型」段；image 类由 Stage 以 `as: 'texture'` 取纹理并在替换、退场时释放，其他类别（如私有 l2d）由渲染器自取。同一后端、同一类别有多个渲染器时，插件条目按登记先后在前，内置在后。
 - **立绘动作**：`show` 对已在场的视同 `change`；`change` 对不在场的视同 `show`；`hide` 对不在场的不报错；`move` 对不在场的报 `not-found`。

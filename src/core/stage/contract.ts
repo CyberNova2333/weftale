@@ -1,5 +1,5 @@
-// Stage 大插件契约（设计文稿 §18 Stage，附录 D Q56／Q61／Q62，doc-v1.53.0）。
-// 四个服务与两个机制插槽为 trusted（Q56）；四个实现位为 public（Q62），合成器默认 canvas（Q61）。
+// Stage 大插件契约（设计文稿 §18 Stage，附录 D Q56／Q61／Q62／Q97，doc-v1.88.0）。
+// 五个服务（含 Q97 的独立场景）与两个机制插槽为 trusted（Q56）；四个实现位为 public（Q62），合成器默认 canvas（Q61）。
 import { defineContract } from '../../shared/contract-decl'
 
 export default defineContract({
@@ -10,6 +10,8 @@ export default defineContract({
     { name: 'stage:cast', policy: 'trusted' },
     { name: 'stage:camera', policy: 'trusted' },
     { name: 'stage:compose', policy: 'trusted' },
+    // 独立场景（Q97）：战斗界面等在自己的容器里开一个与剧情舞台规则相同的场景
+    { name: 'stage:scenes', policy: 'trusted' },
   ],
   mechanismSlots: [
     { name: 'stage:resolve-effect', policy: 'trusted' },

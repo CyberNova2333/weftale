@@ -56,6 +56,9 @@ interface Shown {
 interface Actor extends Shown {
   id: string
   position: StagePosition
+  /** 底边高度比例与缩放（Q97）；undefined 即缺省（贴底、原大）。 */
+  y: number | undefined
+  scale: number | undefined
   layer: number
   seq: number
   params: Readonly<Record<string, unknown>> | undefined
@@ -75,6 +78,7 @@ const isMs = (v: unknown) => v === undefined || (typeof v === 'number' && Number
 const isName = (v: unknown): v is string => typeof v === 'string' && /^[^:\s]+:[^:\s]+$/.test(v)
 const isUnit = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1
 const isPosition = (v: unknown): v is StagePosition => v === 'left' || v === 'center' || v === 'right' || isUnit(v)
+const isScale = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 8
 /** 资产类别取 VPath 的「类型」段（Q61）。 */
 const kindOf = (vpath: string) => vpath.split('/')[2]!
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -169,6 +173,9 @@ export class StageDirector {
     if (!['show', 'hide', 'change', 'move'].includes(cmd.action)) invalid(`未知的立绘动作：${String(cmd.action)}`)
     if (cmd.asset !== undefined && !isVpath(cmd.asset)) invalid(`立绘须为虚拟路径：${String(cmd.asset)}`)
     if (cmd.position !== undefined && !isPosition(cmd.position)) invalid(`站位须为 left／center／right 或 0–1：${String(cmd.position)}`)
+    if (cmd.y !== undefined && !isUnit(cmd.y)) invalid(`y 须为 0–1：${String(cmd.y)}`)
+    if (cmd.scale !== undefined && !isScale(cmd.scale)) invalid(`scale 须大于 0、不超过 8：${String(cmd.scale)}`)
+    if (cmd.action === 'hide' && (cmd.y !== undefined || cmd.scale !== undefined)) invalid('hide 不带 y／scale')
     if (cmd.layer !== undefined && !Number.isInteger(cmd.layer)) invalid('layer 须为整数')
     if (cmd.params !== undefined && !isPlainObject(cmd.params)) invalid('立绘 params 须为对象')
     if (cmd.params !== undefined && (cmd.action === 'hide' || cmd.action === 'move')) invalid(`${cmd.action} 不带 params`)
@@ -249,10 +256,14 @@ export class StageDirector {
         }
       }
       const target = positionX(to)
+      const fromY = actor.y ?? 1
+      const toY = cmd.y ?? fromY
+      const fromScale = actor.scale ?? 1
+      const toScale = cmd.scale ?? fromScale
       const ctl = this.#track(`cast:${id}`)
       try {
         await animate(ms, ctl.signal, (p) => {
-          if (actor.handle) actor.castRenderer!.update(actor.handle, this.#view(actor, from + (target - from) * p))
+          if (actor.handle) actor.castRenderer!.update(actor.handle, this.#view(actor, from + (target - from) * p, fromY + (toY - fromY) * p, fromScale + (toScale - fromScale) * p))
         })
       } finally {
         this.#untrack(`cast:${id}`, ctl)
@@ -260,6 +271,8 @@ export class StageDirector {
       // 移动期间有更新的指令接手了这个立绘：终态归它，这里不再落位、不再通知（P2-12）
       if (this.#castToken.get(id) !== token || this.#cast.get(id) !== actor) return
       actor.position = to
+      if (cmd.y !== undefined) actor.y = cmd.y
+      if (cmd.scale !== undefined) actor.scale = cmd.scale
       if (actor.handle) actor.castRenderer!.update(actor.handle, this.#view(actor))
       return this.deps.onCastChange(Object.freeze({ id, action: 'move' }))
     }
@@ -267,10 +280,12 @@ export class StageDirector {
     // Q68：模型不变的 change 只把新参数交给渲染器 update（不重挂、不过渡），站位与层随指令即时生效
     const asset = cmd.asset ?? existing!.asset
     if (existing && asset === existing.asset) {
-      const previous = { params: existing.params, position: existing.position, layer: existing.layer }
+      const previous = { params: existing.params, position: existing.position, y: existing.y, scale: existing.scale, layer: existing.layer }
       try {
         existing.params = copyParams(cmd.params)
         if (cmd.position !== undefined) existing.position = cmd.position
+        if (cmd.y !== undefined) existing.y = cmd.y
+        if (cmd.scale !== undefined) existing.scale = cmd.scale
         if (cmd.layer !== undefined && cmd.layer !== existing.layer) {
           existing.layer = cmd.layer
           this.#arrange(scene)
@@ -279,6 +294,8 @@ export class StageDirector {
       } catch (error) {
         existing.params = previous.params
         existing.position = previous.position
+        existing.y = previous.y
+        existing.scale = previous.scale
         existing.layer = previous.layer
         try {
           this.#arrange(scene)
@@ -313,6 +330,8 @@ export class StageDirector {
     const actor: Actor = {
       id, asset, kind, texture: texture?.value, release: texture ? () => texture.release() : undefined, castRenderer: renderer, handle: undefined, order: 0,
       position: cmd.position ?? existing?.position ?? 'center',
+      y: cmd.y ?? existing?.y,
+      scale: cmd.scale ?? existing?.scale,
       layer: cmd.layer ?? existing?.layer ?? 0,
       seq: existing?.seq ?? ++this.#seq,
       params,
@@ -413,7 +432,7 @@ export class StageDirector {
   // —— stage:compose ——
 
   snapshot(): StageSnapshot {
-    const cast = [...this.#cast.values()].sort((a, b) => a.seq - b.seq).map((a) => Object.freeze({ id: a.id, asset: a.asset, position: a.position, layer: a.layer, ...(a.params !== undefined ? { params: handOut(a.params) } : {}) }))
+    const cast = [...this.#cast.values()].sort((a, b) => a.seq - b.seq).map((a) => Object.freeze({ id: a.id, asset: a.asset, position: a.position, ...(a.y !== undefined ? { y: a.y } : {}), ...(a.scale !== undefined ? { scale: a.scale } : {}), layer: a.layer, ...(a.params !== undefined ? { params: handOut(a.params) } : {}) }))
     return Object.freeze({ bg: this.#bg?.asset ?? null, cast: Object.freeze(cast), camera: Object.freeze({ zoom: this.#camera.zoom, x: this.#camera.x, y: this.#camera.y }) })
   }
 
@@ -495,9 +514,12 @@ export class StageDirector {
     return list.find((r) => r.backend === backend && r.kinds.includes(kind))
   }
 
-  #view(actor: Actor, x?: number) {
+  #view(actor: Actor, x?: number, y?: number, scale?: number) {
+    const yy = y ?? actor.y
+    const ss = scale ?? actor.scale
     return Object.freeze({
       id: actor.id, asset: actor.asset, ...(actor.texture !== undefined ? { texture: actor.texture } : {}), position: x ?? actor.position, layer: actor.layer,
+      ...(yy !== undefined ? { y: yy } : {}), ...(ss !== undefined ? { scale: ss } : {}),
       ...(actor.params !== undefined ? { params: handOut(actor.params) } : {}),
     })
   }

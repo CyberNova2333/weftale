@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { startKernel, type Harness } from '../helpers/kernel-harness'
 import { baseManifest, makeUnit, newKeyPair, type FileMap } from '../helpers/packs'
 import type { LoadOutcome } from '../../src/core/kernel/loader'
-import type { BgService, CameraService, CastService, ComposeService } from '../../src/core/stage/index'
+import type { BgService, CameraService, CastService, ComposeService, StageScenes } from '../../src/core/stage/index'
 
 let h: Harness | undefined
 let surface: HTMLElement | undefined
@@ -43,6 +43,7 @@ async function setup() {
     cast: h.root.get('stage:cast') as CastService,
     camera: h.root.get('stage:camera') as CameraService,
     compose: h.root.get('stage:compose') as ComposeService,
+    scenes: h.root.get('stage:scenes') as StageScenes,
   }
 }
 
@@ -51,8 +52,9 @@ const BG2 = 'assets/demo/image/bg2.png'
 const CH = 'assets/demo/image/ch.png'
 
 describe('Stage', () => {
-  it('四个服务就位；四个实现位为 public、合成器默认 canvas；初始快照为空', async () => {
+  it('五个服务就位；四个实现位为 public、合成器默认 canvas；初始快照为空', async () => {
     const s = await setup()
+    expect(s.scenes).toBeDefined()
     expect(s.compose.snapshot()).toEqual({ bg: null, cast: [], camera: { zoom: 1, x: 0.5, y: 0.5 } })
     const compositor = s.h.root.get('stage:compositor@1') as { current(): { name: string } | undefined; names(): string[] }
     expect(compositor.current()?.name).toBe('canvas')
@@ -111,5 +113,44 @@ export function apply(ctx) {
     const root = surface!.firstElementChild as HTMLElement
     expect(root.querySelectorAll('canvas')).toHaveLength(1)
     expect(s.compose.snapshot()).toEqual({ bg: BG2, cast: [{ id: 'hero', asset: CH, position: 'center', layer: 0 }], camera: { zoom: 1.2, x: 0.5, y: 0.5 } })
+  })
+
+  it.skipIf(!dom)('立绘的纵向位置与缩放（Q97）：底边落在 y、尺寸乘 scale，move 一起平移，快照带上', async () => {
+    const s = await setup()
+    await s.h.control.load(builtin(await makeUnit({ ...baseManifest, id: 'demo.art', kind: 'resourcepack', ir: '^1' }, { [CH]: await png(20, 40, '#c33') })))
+    await s.cast.apply({ id: 'hero', action: 'show', asset: CH, position: 0.5, y: 0.5, scale: 2 })
+    const node = surface!.querySelector('.mr-stage canvas') as HTMLCanvasElement
+    expect([node.style.left, node.style.top, node.style.width, node.style.height]).toEqual([`${640 - 20}px`, `${360 - 80}px`, '40px', '80px'])
+    await s.cast.apply({ id: 'hero', action: 'move', position: 0.25, y: 1, scale: 1, ms: 0 })
+    expect([node.style.left, node.style.top, node.style.width]).toEqual([`${320 - 10}px`, `${720 - 40}px`, '20px'])
+    expect(s.compose.snapshot().cast).toEqual([{ id: 'hero', asset: CH, position: 0.25, y: 1, scale: 1, layer: 0 }])
+    await expect(s.cast.apply({ id: 'hero', action: 'change', params: {}, y: 2 })).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(s.cast.apply({ id: 'hero', action: 'change', params: {}, scale: 0 })).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(s.cast.apply({ id: 'hero', action: 'hide', y: 0.5 })).rejects.toMatchObject({ reason: 'invalid' })
+  })
+
+  it.skipIf(!dom)('独立场景（Q97）：在给定容器里开场景，与剧情舞台状态互不影响；撤下即释放', async () => {
+    const s = await setup()
+    await s.h.control.load(builtin(await makeUnit({ ...baseManifest, id: 'demo.art', kind: 'resourcepack', ir: '^1' }, {
+      [BG]: await png(64, 36, '#246'), [CH]: await png(20, 40, '#c33'),
+    })))
+    const box = document.createElement('div')
+    Object.assign(box.style, { width: '320px', height: '180px', position: 'relative' })
+    document.body.append(box)
+    try {
+      const scene = s.scenes.create(box)
+      await scene.bg(BG)
+      await scene.cast({ id: 'u1', action: 'show', asset: CH, position: 0.2, y: 0.8, scale: 1.5 })
+      expect(box.querySelectorAll('canvas')).toHaveLength(2)
+      expect(scene.snapshot()).toEqual({ bg: BG, cast: [{ id: 'u1', asset: CH, position: 0.2, y: 0.8, scale: 1.5, layer: 0 }], camera: { zoom: 1, x: 0.5, y: 0.5 } })
+      // 剧情舞台不受影响，也没有被挂上
+      expect(s.compose.snapshot()).toEqual({ bg: null, cast: [], camera: { zoom: 1, x: 0.5, y: 0.5 } })
+      expect(surface!.querySelector('.mr-stage')).toBeNull()
+      scene.dispose()
+      expect(box.querySelectorAll('canvas')).toHaveLength(0)
+      expect(() => s.scenes.create({})).toThrow('容器')
+    } finally {
+      box.remove()
+    }
   })
 })

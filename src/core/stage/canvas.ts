@@ -120,7 +120,7 @@ function drawBg(node: HTMLCanvasElement, texture: unknown): void {
 /** 每个画布当前画着的纹理：只换站位时不重画（move 补间逐帧调用 update）。 */
 const drawn = new WeakMap<HTMLCanvasElement, unknown>()
 
-/** 立绘：原像素尺寸，水平中心落在站位，底边对齐画面底边（Q61）。 */
+/** 立绘：原像素尺寸乘缩放，水平中心落在站位，底边落在 y（缺省贴画面底边，Q61、Q97）。 */
 function drawCast(node: HTMLCanvasElement, cast: StageCast): void {
   const { width, height } = size(cast.texture)
   if (drawn.get(node) !== cast.texture) {
@@ -131,7 +131,13 @@ function drawCast(node: HTMLCanvasElement, cast: StageCast): void {
     ctx.drawImage(cast.texture as CanvasImageSource, 0, 0)
     drawn.set(node, cast.texture)
   }
-  Object.assign(node.style, { left: `${positionX(cast.position) * STAGE_WIDTH - width / 2}px`, top: `${STAGE_HEIGHT - height}px` })
+  const scale = cast.scale ?? 1
+  const w = width * scale
+  const h = height * scale
+  Object.assign(node.style, {
+    left: `${positionX(cast.position) * STAGE_WIDTH - w / 2}px`, top: `${(cast.y ?? 1) * STAGE_HEIGHT - h}px`,
+    width: `${w}px`, height: `${h}px`,
+  })
 }
 
 export const canvasBgRenderer: StageBackgroundRenderer = {

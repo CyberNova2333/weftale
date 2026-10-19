@@ -463,3 +463,29 @@ describe('异步竞态（漏洞审计报告 P1-06／P2-12／P2-24）', () => {
     expect(t.released).toEqual([`${BG('a')}#1`, `${BG('b')}#2`, `${CH('a')}#4`, `${CH('b')}#5`])
   })
 })
+
+describe('立绘的纵向位置与缩放（Q97）', () => {
+  it('show 交给渲染器、change 只改给出的项、move 补间到终值；hide 不带；越界报错', async () => {
+    const t = setup()
+    await t.director.applyCast({ id: 'a', action: 'show', asset: CH('a'), y: 0.6, scale: 0.5 })
+    const [handle] = t.scene().shown() as FakeHandle[]
+    expect(handle!.view).toMatchObject({ y: 0.6, scale: 0.5 })
+    await t.director.applyCast({ id: 'a', action: 'change', params: {}, scale: 2 })
+    expect(handle!.view).toMatchObject({ y: 0.6, scale: 2 })
+    await t.director.applyCast({ id: 'a', action: 'move', y: 1, ms: 0 })
+    expect(handle!.view).toMatchObject({ y: 1, scale: 2 })
+    expect(t.director.snapshot().cast).toEqual([{ id: 'a', asset: CH('a'), position: 'center', y: 1, scale: 2, layer: 0, params: {} }])
+    for (const bad of [{ y: -0.1 }, { y: 1.5 }, { scale: 0 }, { scale: 9 }, { scale: Number.NaN }]) {
+      await expect(t.director.applyCast({ id: 'a', action: 'change', params: {}, ...bad })).rejects.toMatchObject({ reason: 'invalid' })
+    }
+    await expect(t.director.applyCast({ id: 'a', action: 'hide', scale: 1 })).rejects.toMatchObject({ reason: 'invalid' })
+  })
+  it('不写即原样：视图与快照里都不出现 y、scale', async () => {
+    const t = setup()
+    await t.director.applyCast({ id: 'a', action: 'show', asset: CH('a') })
+    const [handle] = t.scene().shown() as FakeHandle[]
+    expect(handle!.view).not.toHaveProperty('y')
+    expect(handle!.view).not.toHaveProperty('scale')
+    expect(t.director.snapshot().cast).toEqual([{ id: 'a', asset: CH('a'), position: 'center', layer: 0 }])
+  })
+})

@@ -8,7 +8,7 @@ import type { ImplSlotDecl, MechanismSlotDecl } from '../../shared/contract-decl
 import { canvasBgRenderer, canvasCastRenderer, canvasCompositor } from './canvas'
 import { pixiBgRenderer, pixiCastRenderer, pixiCompositor } from './pixi'
 import { BUILTIN_TRANSITIONS } from './transitions'
-import { StageDirector } from './director'
+import { StageDirector, StageError, type DirectorDeps } from './director'
 import type {
   BgOptions, CameraCommand, CastCommand, CompositionItem, EffectQuery, StageBackgroundRenderer, StageCastRenderer, StageCompositor,
   StageEffect, StageSnapshot, StageTransitionRenderer,
@@ -32,6 +32,15 @@ export interface BgService { set(asset: string | null, opts?: BgOptions): Promis
 export interface CastService { apply(cmd: CastCommand): Promise<void> }
 export interface CameraService { apply(cmd: CameraCommand): Promise<void> }
 export interface ComposeService { snapshot(): StageSnapshot }
+/** 独立场景（附录 D Q97）：命令形状与上面三个服务相同，状态与剧情舞台各自独立，不进存档。 */
+export interface IndependentScene {
+  bg(asset: string | null, options?: BgOptions): Promise<void>
+  cast(cmd: CastCommand): Promise<void>
+  camera(cmd: CameraCommand): Promise<void>
+  snapshot(): StageSnapshot
+  dispose(): void
+}
+export interface StageScenes { create(container: unknown): IndependentScene }
 
 /** 本插件用到的 Asset 与 Platform 服务形状（只经 Cordis 取得，L2、L3）。 */
 interface TextureHandle { readonly value: unknown }
@@ -92,8 +101,7 @@ export function apply(ctx: Context): void {
     return root
   }
 
-  const director = new StageDirector({
-    root: stageRoot,
+  const shared = {
     compositor: () => compositors.current()?.impl,
     bgRenderers: () => ordered(bgs, BUILTIN_BG),
     castRenderers: () => ordered(casts, BUILTIN_CAST),
@@ -104,13 +112,41 @@ export function apply(ctx: Context): void {
     },
     resolveEffect,
     resolveComposition,
+    warn: (message: string) => console.warn(`[stage] ${message}`),
+  } satisfies Omit<DirectorDeps, 'root' | 'onTransition' | 'onCastChange'>
+  const director = new StageDirector({
+    ...shared,
+    root: stageRoot,
     onTransition: (payload) => notify(ctx, 'stage:on-transition', payload),
     onCastChange: (payload) => notify(ctx, 'stage:on-cast-change', payload),
-    warn: (message) => console.warn(`[stage] ${message}`),
   })
-  ctx.on('asset:on-invalidate', (payload) => director.invalidate(payload.vpaths))
+  // 独立场景（附录 D Q97）：与剧情舞台规则相同、状态各自独立；不广播 stage:on-*（那是剧情舞台的事实），不进存档
+  const independent = new Set<StageDirector>()
+  const scenes: StageScenes = Object.freeze({
+    create(container: unknown): IndependentScene {
+      if (typeof container !== 'object' || container === null || typeof (container as { append?: unknown }).append !== 'function') throw new StageError('invalid', '独立场景须给出容器元素')
+      const d = new StageDirector({ ...shared, root: () => ((container as HTMLElement).isConnected ? container : undefined), onTransition: () => {}, onCastChange: () => {} })
+      independent.add(d)
+      return Object.freeze({
+        bg: (asset: string | null, options?: BgOptions) => d.setBg(asset, options ?? {}),
+        cast: (cmd: CastCommand) => d.applyCast(cmd),
+        camera: (cmd: CameraCommand) => d.applyCamera(cmd),
+        snapshot: () => d.snapshot(),
+        dispose() {
+          if (!independent.delete(d)) return
+          d.dispose()
+        },
+      })
+    },
+  })
+  ctx.on('asset:on-invalidate', (payload) => {
+    director.invalidate(payload.vpaths)
+    for (const d of independent) d.invalidate(payload.vpaths)
+  })
   ctx.effect(() => () => {
     director.dispose()
+    for (const d of independent) d.dispose()
+    independent.clear()
     root?.remove()
   })
 
@@ -138,4 +174,5 @@ export function apply(ctx: Context): void {
   ctx.provide('stage:cast', Object.freeze<CastService>({ apply: (cmd) => director.applyCast(cmd) }))
   ctx.provide('stage:camera', Object.freeze<CameraService>({ apply: (cmd) => director.applyCamera(cmd) }))
   ctx.provide('stage:compose', Object.freeze<ComposeService>({ snapshot: () => director.snapshot() }))
+  ctx.provide('stage:scenes', scenes)
 }

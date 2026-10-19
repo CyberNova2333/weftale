@@ -101,6 +101,13 @@ describe('舞台快照（Q56／Q61）', () => {
     expect(() => copySaveRecord({ ...base, stage: { ...S1, cast: [{ ...S1.cast[0]!, params: [1] }] } })).toThrow()
     expect(() => copySaveRecord({ ...base, stage: { ...S1, cast: [{ ...S1.cast[0]!, params: 'x' }] } })).toThrow()
   })
+  it('立绘的纵向位置与缩放随快照保存并原样复制；越界即视为损坏（Q97）', () => {
+    const base = { format: 1, slot: 'x', savedAt: 1, position: { graph: 'demo:story', node: 'start', pc: 0 }, flags: {}, rng: 1, visited: [], units: [] }
+    const placed = { ...S1, cast: [{ ...S1.cast[0]!, y: 0.7, scale: 1.5 }] }
+    expect(copySaveRecord({ ...base, stage: placed }).stage).toEqual(placed)
+    expect(() => copySaveRecord({ ...base, stage: { ...S1, cast: [{ ...S1.cast[0]!, y: 1.2 }] } })).toThrow()
+    expect(() => copySaveRecord({ ...base, stage: { ...S1, cast: [{ ...S1.cast[0]!, scale: 0 }] } })).toThrow()
+  })
 })
 
 describe('存档与归属登记', () => {

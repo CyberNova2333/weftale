@@ -126,6 +126,8 @@ export const IR_V1_SCHEMA = {
     'args-cast': obj({
       id: ref('id'), action: { enum: ['show', 'hide', 'change', 'move'] }, asset: ref('vpath'),
       position: { oneOf: [{ enum: ['left', 'center', 'right'] }, { type: 'number', minimum: 0, maximum: 1 }] },
+      // 立绘底边高度比例与缩放（附录 D Q97）：IR v1 新增的可选字段
+      y: { type: 'number', minimum: 0, maximum: 1 }, scale: { type: 'number', exclusiveMinimum: 0, maximum: 8 },
       layer: { type: 'integer' }, params: { type: 'object' }, transition: ref('nsName'), ms,
     }, ['id', 'action'], {
       allOf: [

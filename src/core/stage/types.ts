@@ -45,6 +45,10 @@ export interface StageCast {
   readonly asset: string
   readonly texture?: unknown
   readonly position: StagePosition
+  /** 立绘底边在逻辑画面上的高度比例 0–1，缺省 1（贴画面底边，Q97）。 */
+  readonly y?: number
+  /** 缩放倍数（大于 0、不超过 8），缺省 1（Q97）。 */
+  readonly scale?: number
   readonly layer: number
   /** 剧本给立绘渲染器的参数（Q68），框架不解释；image 渲染器忽略。 */
   readonly params?: Readonly<Record<string, unknown>>
@@ -101,7 +105,7 @@ export interface CompositionItem {
 
 export interface StageSnapshot {
   readonly bg: string | null
-  readonly cast: ReadonlyArray<{ readonly id: string; readonly asset: string; readonly position: StagePosition; readonly layer: number; readonly params?: Readonly<Record<string, unknown>> }>
+  readonly cast: ReadonlyArray<{ readonly id: string; readonly asset: string; readonly position: StagePosition; readonly y?: number; readonly scale?: number; readonly layer: number; readonly params?: Readonly<Record<string, unknown>> }>
   readonly camera: { readonly zoom: number; readonly x: number; readonly y: number }
 }
 
@@ -115,6 +119,10 @@ export interface CastCommand {
   readonly action: 'show' | 'hide' | 'change' | 'move'
   readonly asset?: string
   readonly position?: StagePosition
+  /** 底边高度比例 0–1（Q97）。 */
+  readonly y?: number
+  /** 缩放倍数（Q97）。 */
+  readonly scale?: number
   readonly layer?: number
   readonly params?: Readonly<Record<string, unknown>>
   readonly transition?: string

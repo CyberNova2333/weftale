@@ -119,10 +119,11 @@ function placeBg(handle: PixiHandle): void {
   handle.sprite.position.set(STAGE_WIDTH / 2, STAGE_HEIGHT / 2)
 }
 
-/** 立绘：原像素尺寸，水平中心落在站位，底边对齐画面底边（Q61）。 */
+/** 立绘：原像素尺寸乘缩放，水平中心落在站位，底边落在 y（缺省贴画面底边，Q61、Q97）。 */
 function placeCast(handle: PixiHandle, cast: StageCast): void {
   handle.sprite.anchor.set(0.5, 1)
-  handle.sprite.position.set(positionX(cast.position) * STAGE_WIDTH, STAGE_HEIGHT)
+  handle.sprite.scale.set(cast.scale ?? 1)
+  handle.sprite.position.set(positionX(cast.position) * STAGE_WIDTH, (cast.y ?? 1) * STAGE_HEIGHT)
 }
 
 export const pixiBgRenderer: StageBackgroundRenderer = {
