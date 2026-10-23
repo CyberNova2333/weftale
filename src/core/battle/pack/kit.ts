@@ -17,6 +17,14 @@ export function roll(e: Engine): number {
   return r.value
 }
 
+/** 从池中无放回抽取；重复候选由调用方显式加入，始终使用战斗的可重放随机状态。 */
+export function shuffleTake<T>(e: Engine, items: readonly T[], count: number): T[] {
+  const pool = [...items]
+  const out: T[] = []
+  while (out.length < count && pool.length) out.push(pool.splice(Math.floor(roll(e) * pool.length), 1)[0]!)
+  return out
+}
+
 /** 判定一次：真实结算掷骰得 0 或 1（必定与不可能不掷骰），推演返回概率。 */
 export function judge(e: Engine, p: number): number {
   const q = Math.min(1, Math.max(0, p))

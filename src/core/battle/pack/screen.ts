@@ -541,6 +541,8 @@ export function battleScreen(deps: BattleScreenDeps) {
         try {
           await deps.host.dispatch({ kind: 'immediate', action: { ...action } })
           const after = read()
+          // 手牌即使碰巧相同，也是新一手，旧的选卡下标与接力选择都必须撤销。
+          if (after?.log.some((entry) => entry.t === 'redraw')) picks = []
           if (after) await play(before, after)
         } catch (error) {
           if (ac.signal.aborted) return

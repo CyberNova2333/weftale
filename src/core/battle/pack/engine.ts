@@ -6,10 +6,10 @@ import type { BattleFrame } from '../runtime'
 import type { TurnOrderInput, TargetingInput, FormulaInput } from '../mechanisms'
 import { readTurnOrder } from '../mechanisms'
 import type { CardKind } from './data'
-import { NO_HEAL } from './effects'
+import { isRedraw, NO_HEAL } from './effects'
 import { applyEffects } from './apply'
 import { defaultTurnOrder } from './defaults'
-import { addMp, adopt, chanceOf, hurt, judge, log, mpRate, roll, snapshot } from './kit'
+import { addMp, adopt, chanceOf, hurt, judge, log, mpRate, roll, shuffleTake, snapshot } from './kit'
 import { resolveAttack } from './strike'
 import { settleSkills, useSkill } from './skills'
 import { alive, sideOf, unitOf, type CurrentAttack, type HandCard, type PackState, type Side, type UnitState } from './state'
@@ -58,13 +58,6 @@ export interface Engine {
 }
 
 // —— 发卡（「行动盘」页「盘的分发机制」） ——
-
-function shuffleTake<T>(e: Engine, items: readonly T[], count: number): T[] {
-  const pool = [...items]
-  const out: T[] = []
-  while (out.length < count && pool.length) out.push(pool.splice(Math.floor(roll(e) * pool.length), 1)[0]!)
-  return out
-}
 
 /** 按优先级选出至多 owners 个可行动的单位（被控制的不发，Q99），再从她们的卡里随机发 hand 张。 */
 export function deal(e: Engine): void {
@@ -290,7 +283,7 @@ export function enemyOptions(state: PackState, actor: UnitState): EnemyMove[] {
   }
   // 被控制或技能封印时没有主动技能可用（Q102、Q105）
   for (const skill of controlled(actor) || has(actor, ['skill-seal']) ? [] : actor.skills) {
-    if (skill.remaining > 0) continue
+    if (skill.remaining > 0 || skill.effects.some(isRedraw)) continue
     if (skill.target === 'target') for (const u of state.units.filter(alive)) out.push({ skill: skill.id, target: u.id })
     else out.push({ skill: skill.id })
   }

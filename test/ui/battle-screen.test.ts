@@ -111,6 +111,38 @@ describe('战斗界面', () => {
     expect(t.host.querySelector('.mr-battle-info')!.textContent).toContain('冷却')
     expect(t.state()).toEqual(before)
   })
+  it('重抽即使得到相同手牌也清空旧选择，可以重新选满三张', async () => {
+    const t = setup(11, (s) => {
+      s.units[1]!.hp = s.units[2]!.hp = 0
+      s.hand = Array.from({ length: 5 }, () => ({ owner: 'a0', card: 0 }))
+      s.units[0]!.skills.push({ id: 'draw', cooldown: 2, remaining: 0, target: 'self', effects: [{ effect: 'support', kind: 'redraw', to: 'self', mode: 'kind', card: 'gather' }] })
+    })
+    const before = structuredClone(t.state().hand)
+    for (let i = 0; i < 3; i++) t.host.querySelector<HTMLButtonElement>('.mr-battle-card:not([disabled])')!.click()
+    expect(t.host.querySelector<HTMLButtonElement>('.mr-battle-go')!.disabled).toBe(false)
+    t.host.querySelector<HTMLButtonElement>('.mr-battle-skill')!.click()
+    await idle()
+    expect(t.state().hand).toEqual(before)
+    expect(t.host.querySelectorAll('.mr-battle-slot.empty')).toHaveLength(3)
+    expect(t.host.querySelector<HTMLButtonElement>('.mr-battle-go')!.disabled).toBe(true)
+    expect(t.state().units[0]!.skills[0]!.remaining).toBe(2)
+    for (let i = 0; i < 3; i++) t.host.querySelector<HTMLButtonElement>('.mr-battle-card:not([disabled])')!.click()
+    expect(t.host.querySelector<HTMLButtonElement>('.mr-battle-go')!.disabled).toBe(false)
+  })
+  it('无候选的重抽保留已选卡与冷却，并显示拒绝原因', async () => {
+    const t = setup(11, (s) => {
+      s.units = s.units.map((u) => ({ ...u, cards: Array.from({ length: 5 }, () => ({ kind: 'build' as const })) }))
+      s.units[0]!.skills.push({ id: 'draw', cooldown: 2, remaining: 0, target: 'self', effects: [{ effect: 'support', kind: 'redraw', to: 'self', mode: 'kind', card: 'gather' }] })
+    })
+    t.host.querySelector<HTMLButtonElement>('.mr-battle-card')!.click()
+    const before = structuredClone(t.state())
+    t.host.querySelector<HTMLButtonElement>('.mr-battle-skill')!.click()
+    await idle()
+    expect(t.state()).toEqual(before)
+    expect(t.host.querySelectorAll('.mr-battle-slot-card')).toHaveLength(1)
+    expect(t.host.querySelector('.mr-battle-info')!.textContent).toContain('没有可用候选卡')
+    expect(t.host.querySelector<HTMLButtonElement>('.mr-battle-skill')!.disabled).toBe(false)
+  })
   it('出击后回合推进；打到分出胜负：结算一次、回合数与画面一致；「继续」退栈', async () => {
     const t = setup()
     await playTurn(t.host)

@@ -2,6 +2,8 @@
 // 「技能触发机制」「MP计算公式」页）：S2 的增减益与异常状态，S3 的强化状态与辅助效果。外部作品专有叫法按 Q96 改名对照换成中性标识，
 // 毒、眩晕、反击、屏障等通用说法照用。这里只有词表与形状校验（纯函数）；数值的叠加与结算在 status.ts 与 engine.ts。
 
+import type { CardKind } from './data'
+
 /** 增益与减益的数值项（增益 19 种、减益 16 种，同种代数叠加）。 */
 export const STATS = [
   'atk', 'def',
@@ -158,6 +160,8 @@ export const SUPPORTS = [
   'extend',
   /** 对自己伤害（当前 HP 的比例，不会因此倒下，不经屏障）。 */
   'self-damage',
+  /** 我方主动技能重抽手牌；不留状态。 */
+  'redraw',
 ] as const
 export type Support = typeof SUPPORTS[number]
 export const CLEANSE_WHAT = ['buff', 'debuff', 'enhance', 'ailment'] as const
@@ -186,7 +190,14 @@ const RELAY_RECIPIENTS: readonly Recipient[] = ['self', 'receiver', 'allies', 'e
 /** 秘技、化身技的效果相对这一击伤害的先后（缺省 after）。 */
 export type When = 'before' | 'after'
 
+/** 重抽只改变施法方的手牌，卡型筛选与施法者筛选不叠加。 */
+export type RedrawEffect = { readonly effect: 'support'; readonly kind: 'redraw'; readonly to: 'self' } & (
+  | { readonly mode: 'random' | 'self' }
+  | { readonly mode: 'kind'; readonly card: CardKind }
+)
+
 export type Effect =
+  | RedrawEffect
   | { readonly effect: 'buff' | 'debuff'; readonly stat: Stat; readonly value: number; readonly turns: number; readonly to: Recipient; readonly when?: When }
   | {
     readonly effect: 'ailment'
@@ -219,13 +230,15 @@ export type Effect =
   }
   | {
     readonly effect: 'support'
-    readonly kind: Support
+    readonly kind: Exclude<Support, 'redraw'>
     readonly value?: number
     readonly what?: typeof CLEANSE_WHAT[number]
     /** 解除强化状态时的附加参数（缺省 0）。 */
     readonly parameter?: number
     readonly to: Recipient
   }
+
+export const isRedraw = (effect: Effect): effect is RedrawEffect => effect.effect === 'support' && effect.kind === 'redraw'
 
 /** 状态的来源：秘技与化身技为主动，接力为接力，S4 的被动能力为被动；被控制时只触发被动与接力来源的强化状态。 */
 export type Origin = 'active' | 'relay' | 'passive'
@@ -299,6 +312,14 @@ function validateEnhance(e: Record<string, unknown>, at: string): string | undef
 
 function validateSupport(e: Record<string, unknown>, at: string): string | undefined {
   if (!SUPPORTS.includes(e.kind as Support)) return `${at}.kind 只取 ${SUPPORTS.join('／')}`
+  if (e.kind === 'redraw') {
+    const extra = only(e, ['effect', 'kind', 'to', 'mode', ...(e.mode === 'kind' ? ['card'] : [])], at)
+    if (extra) return extra
+    if (e.to !== 'self') return `${at}.to：重抽只取 self`
+    if (e.mode !== 'random' && e.mode !== 'kind' && e.mode !== 'self') return `${at}.mode 只取 random／kind／self`
+    if (e.mode === 'kind' && !['gather', 'pierce', 'build'].includes(String(e.card))) return `${at}.card 只取 gather／pierce／build`
+    return undefined
+  }
   const kind = e.kind as Support
   const keys = ['effect', 'kind', 'to']
   if (kind !== 'cleanse') keys.push('value')
@@ -358,6 +379,7 @@ export function validateEffects(value: unknown, label: string, source: 'finisher
       const p = validateEnhance(e, at)
       if (p) return p
     } else if (e.effect === 'support') {
+      if (e.kind === 'redraw' && source !== 'skill') return `${at}：重抽只用于主动技能`
       const p = validateSupport(e, at)
       if (p) return p
     } else {

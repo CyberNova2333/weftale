@@ -14,7 +14,7 @@
     "data/battle/encounters/framework/trial.json": "sha256:76f40406bc47f3232f4af54a2fd20b6f3736c17e62c797a4fc38271662667679",
     "data/battle/formations/framework/wedge.json": "sha256:d7f41e38787ca157ba3468ebf9035a7699b407bca3616723dce46be2ea4c7ed5",
     "data/battle/rulesets/framework/standard.json": "sha256:1929026ea2456d2df6027a4a0fc3a7ef6c1ec62d754f0e7ed5be195c3a569540",
-    "data/battle/units/framework/brook.json": "sha256:5eda3d8d34311051c9a6b5ffaf19e4227e3f363a82ba9c889bc2f5d1cfae6937",
+    "data/battle/units/framework/brook.json": "sha256:50ab552378f33fca5252e3a55dce2cb0ccba8fdc6b64029b5116c592f363bcee",
     "data/battle/units/framework/dawn.json": "sha256:28b2c467621bf01e830b70df4ff691e078d2f1900a9deee39a41d4fbba8d6067",
     "data/battle/units/framework/ember.json": "sha256:eb12c0f312a44a3a3af4d7995f1dea8fef0a753d65db820b89219e200c4e7f11",
     "data/battle/units/framework/golem.json": "sha256:84f5f2aea904b6c4ba1ef867246accf9cf300ba8c59bfbbcebf5e2d834dd6bf8",

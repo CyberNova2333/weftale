@@ -59,6 +59,21 @@
     },
     "skills": [
       {
+        "id": "gather-redraw",
+        "name": "聚能重抽",
+        "cooldown": 3,
+        "target": "self",
+        "effects": [
+          {
+            "effect": "support",
+            "kind": "redraw",
+            "mode": "kind",
+            "card": "gather",
+            "to": "self"
+          }
+        ]
+      },
+      {
         "id": "mend",
         "name": "润泽",
         "cooldown": 3,

@@ -89,6 +89,7 @@ export interface CurrentAttack {
 export type LogEntry =
   | { readonly t: 'turn'; readonly turn: number }
   | { readonly t: 'deal'; readonly hand: readonly HandCard[] }
+  | { readonly t: 'redraw'; readonly hand: readonly HandCard[] }
   | { readonly t: 'combo'; readonly solo: boolean; readonly trio?: CardKind }
   | { readonly t: 'relay'; readonly from: string; readonly to: string }
   | { readonly t: 'act'; readonly actor: string; readonly kind: CurrentAttack['kind']; readonly direction?: PierceDirection; readonly targets: readonly string[] }

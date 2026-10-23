@@ -3,6 +3,7 @@
 import { applyEffects, type EffectContext } from './apply'
 import type { ActiveSkill, PassiveAbility, PassiveTrigger, SkillTarget } from './data'
 import type { Engine } from './engine'
+import { isRedraw } from './effects'
 import { alive, sideOf, unitOf, type Side, type UnitState } from './state'
 import { controlled, has } from './status'
 
@@ -49,6 +50,7 @@ export function readSkillAction(state: { readonly units: readonly UnitState[] },
   if (controlled(actor)) throw new Error('即时技能的 unit 被控制，不能使用')
   const skill = actor.skills.find((s) => s.id === v.skill)
   if (!skill) throw new Error('即时技能不存在')
+  if (actor.side !== 'ally' && skill.effects.some(isRedraw)) throw new Error('重抽只允许我方主动技能使用')
   if (skill.remaining > 0) throw new Error('即时技能仍在冷却')
   if (has(actor, ['skill-seal'])) throw new Error('即时技能被技能封印')
   if (skill.target === 'target') {

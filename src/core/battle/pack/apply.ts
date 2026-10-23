@@ -6,6 +6,7 @@ import type { Engine } from './engine'
 import { addMp, anyPass, byOrigin, chanceOf, consume, judge, log, logStatusChanges, mpRate, opposite, statusMarks, wound } from './kit'
 import { alive, sideOf, unitOf, type Side, type UnitState } from './state'
 import { atkRate, counterOf, defRate, enhances, has, presence, stat } from './status'
+import { redraw } from './redraw'
 
 export interface EffectContext {
   /** 指定目标（重定向之后）。 */
@@ -114,6 +115,7 @@ function applyEnhance(e: Engine, source: UnitState, u: UnitState, effect: Extrac
 const DEFAULT_PARAMETER: Readonly<Record<string, number>> = { barrier: 1, 'debuff-guard': 1, 'debuff-reflect': 1 }
 
 function applySupport(e: Engine, source: UnitState, effect: Extract<Effect, { effect: 'support' }>, ctx: EffectContext): void {
+  if (effect.kind === 'redraw') return redraw(e, source, effect)
   const rules = e.state.ruleset
   if (effect.kind === 'revive') {
     // 单人复活：倒下的己方里先比等级、再比 HP＋ATK＋DEF（含增减益）（「技能触发机制」页「复活」；Q100 加等级）
