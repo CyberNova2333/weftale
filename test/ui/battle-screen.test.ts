@@ -19,7 +19,7 @@ const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAw
 const nodes: HTMLElement[] = []
 afterEach(() => { for (const n of nodes.splice(0)) n.remove() })
 
-function setup(seed = 11, prepare?: (state: PackState) => void) {
+function setup(seed = 11, prepare?: (state: PackState) => void, dispatchError?: Error) {
   const deps: PackDeps = { lookup: lookup(), slots: { turnOrder: (i, impl) => impl(i), targeting: (i, impl) => impl(i), formula: (i, impl) => impl(i) }, ai: (i, impl) => impl(i), defaultAi: searchAi }
   const spec = setupBattle(ENCOUNTER, seed, deps)
   prepare?.(spec.data as unknown as PackState)
@@ -35,7 +35,7 @@ function setup(seed = 11, prepare?: (state: PackState) => void) {
   let backs = 0
   const screen = battleScreen({
     host: {
-      dispatch: async (action) => { rt = dispatch(rt, action as never, pipeline).runtime },
+      dispatch: async (action) => { if (dispatchError) throw dispatchError; rt = dispatch(rt, action as never, pipeline).runtime },
       settle: async () => { const r = settle(rt); rt = r.runtime; settled++; return r.result },
     },
     state: { snapshot: () => snapshot(rt) },
@@ -84,7 +84,7 @@ describe('战斗界面', () => {
   it('主动技能在单位栏显示；单体技能先选任意存活单位，不推进回合', async () => {
     const t = setup(11, (st) => {
       st.units.find((u) => u.id === 'a0')!.skills.push({
-        id: 'mark', cooldown: 2, target: 'target',
+        id: 'mark', cooldown: 2, remaining: 0, target: 'target',
         effects: [{ effect: 'buff', stat: 'atk', value: 0.1, turns: 1, to: 'target' }],
       })
     })
@@ -100,6 +100,16 @@ describe('战斗界面', () => {
     expect(t.state().units.find((u) => u.id === 'a0')!.skills[0]!.remaining).toBe(2)
     expect(t.state().units.find((u) => u.id === 'a1')!.statuses.some((s) => s.key === 'atk')).toBe(true)
     expect(t.host.querySelector('.mr-battle-skill-picker')).toBeNull()
+  })
+  it('即时技能被规则拒绝后保留错误提示，状态与手牌不推进', async () => {
+    const t = setup(11, (st) => {
+      st.units[0]!.skills.push({ id: 'guard', cooldown: 2, remaining: 0, target: 'self', effects: [{ effect: 'buff', stat: 'def', value: 0.1, turns: 1, to: 'self' }] })
+    }, new Error('即时技能仍在冷却'))
+    const before = structuredClone(t.state())
+    t.host.querySelector<HTMLButtonElement>('.mr-battle-skill')!.click()
+    await idle()
+    expect(t.host.querySelector('.mr-battle-info')!.textContent).toContain('冷却')
+    expect(t.state()).toEqual(before)
   })
   it('出击后回合推进；打到分出胜负：结算一次、回合数与画面一致；「继续」退栈', async () => {
     const t = setup()

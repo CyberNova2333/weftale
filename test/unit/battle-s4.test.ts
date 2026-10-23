@@ -6,7 +6,7 @@ import { setupState, unitOf } from '../../src/core/battle/pack/state'
 import { createPipeline, setupBattle, type PackDeps } from '../../src/core/battle/pack/policy'
 import { searchAi } from '../../src/core/battle/pack/ai'
 import { dispatch, readSpec } from '../../src/core/battle/runtime'
-import { enemyAct, enemyOptions, type Engine, type Slots } from '../../src/core/battle/pack/engine'
+import { enemyAct, enemyOptions, enemySettle, roundEnd, type Engine, type Slots } from '../../src/core/battle/pack/engine'
 import { resolveAttack } from '../../src/core/battle/pack/strike'
 
 const skill = {
@@ -37,6 +37,43 @@ const slots: Slots = { turnOrder: (i, impl) => impl(i), targeting: (i, impl) => 
 const deps: PackDeps = { lookup: lookup({ 'test:ember': s4Unit }), slots, ai: (i, impl) => impl(i), defaultAi: searchAi }
 
 describe('S4 数据', () => {
+  it('敌方单体技能可选其他存活队友，倒下的单位不是候选', () => {
+    const state = setupState(ENCOUNTER, lookup({ 'test:slime': { ...UNITS['test:slime']!, skills: [{ ...skill, target: 'target' }] } }))
+    unitOf(state, 'e2')!.hp = 0
+    const options = enemyOptions(state, unitOf(state, 'e0')!).filter((m) => 'skill' in m)
+    expect(options).toContainEqual({ skill: 'ward', target: 'e1' })
+    expect(options).not.toContainEqual({ skill: 'ward', target: 'e2' })
+  })
+
+  it.each(['pierce', 'finisher'] as const)('%s 的行动前被动包含全部目标，且在伤害前生效', (kind) => {
+    const state = setupState(ENCOUNTER, lookup({ 'test:ember': {
+      ...UNITS['test:ember']!,
+      passives: [{ id: 'opening', trigger: 'before-action', effects: [{ effect: 'buff', stat: 'def', value: 0.1, turns: 2, to: 'targets' }] }],
+    }, 'test:slime': { ...UNITS['test:slime']!, hp: 100000 }, 'test:shade': { ...UNITS['test:shade']!, hp: 100000 } }))
+    const e: Engine = { state, random: 7, expected: false, slots, ai: (i, impl) => impl(i), defaultAi: searchAi }
+    resolveAttack(e, { actor: unitOf(state, 'a0')!, kind, direction: 'row', target: 'e0', position: 0, combo: 0, chain: 0, relayDamage: 0, leadGather: false })
+    for (const id of ['a0', 'e0', 'e1', 'e2']) expect(unitOf(state, id)!.statuses).toContainEqual(expect.objectContaining({ effect: 'buff', key: 'def' }))
+    expect(state.log.findIndex((l) => l.t === 'passive')).toBeLessThan(state.log.findIndex((l) => l.t === 'damage'))
+  })
+
+  it.each(['together', 'split'] as const)('%s 结算先清除到期异常，再触发回合被动与递减冷却', (mode) => {
+    const source = lookup({ 'test:slime': {
+      ...UNITS['test:slime']!, skills: [skill],
+      passives: [{ id: 'mend', trigger: 'round-end', effects: [{ effect: 'support', kind: 'heal', value: 0.1, to: 'self' }] }],
+    } })
+    const state = setupState(ENCOUNTER, { ...source, ruleset: () => ({ ...RULESET, status: { ...RULESET.status, settle: mode } }) })
+    state.turn = state.enemyTurn = 1
+    const owner = unitOf(state, 'e0')!
+    owner.hp = 1000
+    owner.skills[0]!.remaining = 2
+    owner.statuses.push({ effect: 'ailment', key: 'curse', value: 0.1, by: 'enemy', expires: 2 })
+    const e: Engine = { state, random: 7, expected: false, slots, ai: (i, impl) => impl(i), defaultAi: searchAi }
+    if (mode === 'split') enemySettle(e)
+    else roundEnd(e)
+    expect(owner.hp).toBe(1000 + owner.maxHp * 0.1)
+    expect(owner.skills[0]!.remaining).toBe(1)
+  })
+
   it('接受单位内联技能、被动能力与开场 MP', () => {
     const unit = { ...UNITS['test:ember']!, initialMp: 12.5, skills: [skill], passives: [passive] }
     expect(validateUnit(unit)).toBeUndefined()

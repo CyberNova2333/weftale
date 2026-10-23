@@ -217,6 +217,11 @@ const targetStep: Step = (e, s) => {
   log(e, { t: 'act', actor: s.actor, kind: s.kind, ...(s.direction ? { direction: s.direction } : {}), targets: s.targets })
 }
 
+// 目标插槽（以及后续保护）可能改变参与单位；被动使用本次分支实际确定的对象。
+const involvedIn = (s: Strike) => [...new Set([s.actor, ...s.targets, ...s.damaged])]
+const beforeAction: Step = (e, s) => triggerPassives(e, unit(e, s.actor), 'before-action', { target: s.actor, targets: involvedIn(s) })
+const afterAction: Step = (e, s) => triggerPassives(e, unit(e, s.actor), 'after-action', { target: s.actor, targets: involvedIn(s) })
+
 /** 第 3–5 步 回避无效、雾系 miss、回避（只对普通攻击）：处于任何异常时不能回避；回避无效对每个目标都有效。 */
 const evadeStep: Step = (e, s) => {
   const attacker = unit(e, s.actor)
@@ -363,7 +368,7 @@ const damageStep: Step = (e, s) => {
   const out = readEvents(input, e.slots.formula(input, defaultFormula))
   adopt(e, out.random)
   applyDamage(e, out.events, s)
-  const involved = [...new Set([attacker.id, ...s.targets])]
+  const involved = involvedIn(s)
   for (const id of ids) {
     const target = unit(e, id)
     if (target.hp < before.get(id)!) triggerPassives(e, target, 'on-damaged', { target: attacker.id, targets: involved })
@@ -427,7 +432,7 @@ function lethal(e: Engine, ids: readonly string[], actorId: string, involved: re
 }
 
 const inflictStep: Step = (e, s) => inflictOnHit(e, unit(e, s.actor), s.damaged, (id) => (e.expected ? s.hit[id] ?? 1 : 1))
-const lethalStep: Step = (e, s) => lethal(e, s.damaged, s.actor, [...new Set([s.actor, ...s.targets])])
+const lethalStep: Step = (e, s) => lethal(e, s.damaged, s.actor, involvedIn(s))
 
 /**
  * 攻击 MP（「MP计算公式」页）：floor(floor(round(单卡原始 MP × 聚能 MP) × 蓄势倍率) × 攻击 MP 率 × MP 获得量)，
@@ -537,7 +542,7 @@ const chaseStep: Step = (e, s) => {
   return [...out.map((o) => ({ p: o.p, apply: extraStrike('chase', o.value.u.id, target.id, o.value.coefficient) })), { p: none, apply: () => {} }]
 }
 
-const CARD_STEPS: readonly Step[] = [provokeStep, targetStep, evadeStep, protectStep, damageStep, inflictStep, lethalStep, mpStep, counterStep, chaseStep]
+const CARD_STEPS: readonly Step[] = [provokeStep, targetStep, beforeAction, evadeStep, protectStep, damageStep, inflictStep, lethalStep, mpStep, counterStep, chaseStep, afterAction]
 
 /** 一击结束后的整理：倒下的清空状态；用完次数的一次性状态与打空的屏障撤下（记 status）。 */
 function cleanup(e: Engine): void {
@@ -562,19 +567,17 @@ export function resolveAttack(e: Engine, a: Attack): void {
   }
   if (special) {
     const ctx = (st: Strike) => ({ target: st.targets.includes(st.target) ? st.target : st.targets[0], targets: st.targets })
-    triggerPassives(e, a.actor, 'before-action', { target: a.actor.id, targets: [a.actor.id] })
     runSteps(e, s, [
       targetStep,
+      beforeAction,
       (en, st) => applyEffects(en, unit(en, st.actor), special.effects, ctx(st), 'active', (x) => 'when' in x && x.when === 'before'),
       damageStep,
       lethalStep,
       (en, st) => applyEffects(en, unit(en, st.actor), special.effects, ctx(st), 'active', (x) => !('when' in x) || x.when !== 'before'),
+      afterAction,
     ])
-    triggerPassives(e, a.actor, 'after-action', { target: a.actor.id, targets: [...new Set([a.actor.id, ...s.targets])] })
   } else {
-    triggerPassives(e, a.actor, 'before-action', { target: a.actor.id, targets: [a.actor.id] })
     runSteps(e, s, CARD_STEPS)
-    triggerPassives(e, a.actor, 'after-action', { target: a.actor.id, targets: [...new Set([a.actor.id, ...s.targets])] })
     // 蓄势：蓄势卡 +1 层；聚能、贯穿用掉层数（蓄势不消耗按概率求和判定）；秘技、化身技不影响
     const actor = a.actor
     const rules = e.state.ruleset

@@ -290,8 +290,8 @@ export function enemyOptions(state: PackState, actor: UnitState): EnemyMove[] {
   }
   // 被控制或技能封印时没有主动技能可用（Q102、Q105）
   for (const skill of controlled(actor) || has(actor, ['skill-seal']) ? [] : actor.skills) {
-    if (skill.remaining > 0 || skill.target === 'target' && targets.length === 0) continue
-    if (skill.target === 'target') for (const target of [...targets, actor.id]) out.push({ skill: skill.id, target })
+    if (skill.remaining > 0) continue
+    if (skill.target === 'target') for (const u of state.units.filter(alive)) out.push({ skill: skill.id, target: u.id })
     else out.push({ skill: skill.id })
   }
   for (const [card] of actor.cards.entries()) for (const target of targets) out.push({ card, target })
@@ -418,8 +418,8 @@ function poisonTick(e: Engine, sides: readonly Side[]): void {
 export function enemySettle(e: Engine): void {
   if (e.state.ruleset.status.settle !== 'split' || decided(e)) return
   e.state.enemyTurn += 1
-  settleSkills(e, ['enemy'])
   expire(e, ['enemy'])
+  settleSkills(e, ['enemy'])
   regen(e, ['enemy'])
   poisonTick(e, ['enemy'])
   decided(e)
@@ -431,8 +431,8 @@ export function roundEnd(e: Engine): void {
   const sides: Side[] = e.state.ruleset.status.settle === 'split' ? ['ally'] : ['ally', 'enemy']
   e.state.turn += 1
   if (sides.includes('enemy')) e.state.enemyTurn += 1
-  settleSkills(e, sides)
   expire(e, sides)
+  settleSkills(e, sides)
   regen(e, sides)
   poisonTick(e, sides)
   if (decided(e)) return

@@ -523,9 +523,9 @@ export function battleScreen(deps: BattleScreenDeps) {
           if (after) await play(before, after)
         } catch (error) {
           if (ac.signal.aborted) return
-          info.textContent = `这一组出不了：${String((error as Error)?.message ?? error)}`
           busy = false
           draw()
+          info.textContent = `这一组出不了：${String((error as Error)?.message ?? error)}`
           return
         }
         if (ac.signal.aborted) return
@@ -544,9 +544,9 @@ export function battleScreen(deps: BattleScreenDeps) {
           if (after) await play(before, after)
         } catch (error) {
           if (ac.signal.aborted) return
-          info.textContent = `技能用不了：${String((error as Error)?.message ?? error)}`
           busy = false
           draw()
+          info.textContent = `技能用不了：${String((error as Error)?.message ?? error)}`
           return
         }
         if (ac.signal.aborted) return
