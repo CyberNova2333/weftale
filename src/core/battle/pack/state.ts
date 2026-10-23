@@ -94,6 +94,7 @@ export type LogEntry =
   | { readonly t: 'relay'; readonly from: string; readonly to: string }
   | { readonly t: 'act'; readonly actor: string; readonly kind: CurrentAttack['kind']; readonly direction?: PierceDirection; readonly targets: readonly string[] }
   | { readonly t: 'skill'; readonly unit: string; readonly skill: string; readonly targets: readonly string[] }
+  | { readonly t: 'haste'; readonly unit: string; readonly amount: number }
   /** 被动能力在某个事件点触发（Q105：演出里提示其名称）。 */
   | { readonly t: 'passive'; readonly unit: string; readonly passive: string }
   | { readonly t: 'damage'; readonly target: string; readonly amount: number; readonly source?: 'poison' | 'self'; readonly crit?: boolean; readonly absorbed?: number }

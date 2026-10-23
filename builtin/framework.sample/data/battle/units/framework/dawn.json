@@ -99,6 +99,22 @@
         ]
       }
     ],
+    "passives": [
+      {
+        "id": "readiness",
+        "name": "整备",
+        "trigger": "battle-start",
+        "effects": [
+          {
+            "effect": "enhance",
+            "kind": "cooldown-haste",
+            "chance": 1,
+            "turns": 3,
+            "to": "self"
+          }
+        ]
+      }
+    ],
     "portrait": "assets/framework/image/battle/units/dawn.png"
   }
 }

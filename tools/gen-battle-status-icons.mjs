@@ -1,7 +1,7 @@
 // 生成内置战斗包的状态图标（附录 D Q99、Q100：不带字，只用形状与颜色区分——增益暖色、减益蓝色、异常紫色、强化状态黄色、生存绿色，
 // 各配一个几何图形）。用法：node tools/gen-battle-status-icons.mjs builtin/framework.battle/assets/framework/image/battle/status
 // 文件名为 <effect>-<key>.png（effect 取 buff／debuff／ailment／enhance；附加异常与某异常无效再接异常种类，如 enhance-immune-poison），
-// 共 19＋16＋14＋40＋10＋12＝111 张；资源包可按同名替换。
+// 共 19＋16＋14＋41＋10＋12＝112 张；资源包可按同名替换。
 // 全由代码画出（圆、多边形、线段的组合，4 倍超采样抗锯齿），不取用外部素材；右下角留给界面的剩余回合角标。
 // 增益与减益、异常、强化状态的清单须与 src/core/battle/pack/effects.ts 一致（test/unit/battle-status-icons.test.ts 核对）。
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -20,7 +20,7 @@ const ENHANCES = [
   'cut-fire', 'cut-water', 'cut-wood', 'cut-light', 'cut-dark', 'regen-hp', 'regen-mp', 'weak-hit-mp', 'hit-mp', 'pierce-mp',
   'ignore-def', 'counter', 'chase', 'provoke', 'protect', 'protect-dying', 'protect-ward', 'endure', 'sure-hit', 'counter-block',
   'provoke-ignore', 'ailment-guard', 'crit-guard', 'debuff-guard', 'trio-build-plus', 'variable', 'crit', 'evade', 'ignore-cut',
-  'build-keep', 'barrier', 'debuff-reflect', 'survive',
+  'build-keep', 'barrier', 'debuff-reflect', 'survive', 'cooldown-haste',
 ]
 const INFLICTABLE = ['charm', 'stun', 'bind', 'poison', 'burn', 'curse', 'fog', 'darkness', 'illusion', 'skill-seal']
 const IMMUNIZABLE = ['charm', 'stun', 'bind', 'poison', 'burn', 'curse', 'fog', 'darkness', 'illusion', 'skill-seal', 'finisher-seal', 'no-hp-recovery']
@@ -170,6 +170,7 @@ const ENHANCE_GLYPHS = {
   barrier: minus(hexagon(0.6), hexagon(0.44)),
   'debuff-reflect': union(rect(-0.08, -0.58, 0.08, 0.58), chevron(-0.36, -1, 0.26), polygon([[0.2, -0.3], [0.56, 0], [0.2, 0.3]])),
   survive: union(ringOf(0.56, 0.08), shift(heart, 0, 0.02, 0.7)),
+  'cooldown-haste': union(ring(-0.13, 0, 0.42, 0.1), segment(-0.13, 0, -0.13, -0.25, 0.1), segment(-0.13, 0, 0.08, 0.12, 0.1), chevron(0.34, 1, 0.25), chevron(0.56, 1, 0.25)),
 }
 for (const a of INFLICTABLE) ENHANCE_GLYPHS[`inflict-${a}`] = union(shift(blade, -0.26, 0.24, 0.6), small(GLYPHS[a], 0.3, -0.3, 0.56))
 for (const a of IMMUNIZABLE) ENHANCE_GLYPHS[`immune-${a}`] = union(minus(shift(GLYPHS[a], 0, 0, 0.62), segment(-0.5, 0.5, 0.5, -0.5, 0.22)), ringOf(0.58, 0.1), segment(-0.42, 0.42, 0.42, -0.42, 0.1))

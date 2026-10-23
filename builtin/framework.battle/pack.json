@@ -61,6 +61,7 @@
     "assets/framework/image/battle/status/enhance-barrier.png": "sha256:8437f0c16b3ec2d7fdcce28f1d13d6df53b23f7c18eccf6119be69daee1ac0f6",
     "assets/framework/image/battle/status/enhance-build-keep.png": "sha256:6fae5e077c6d645baf565bbd72f4e48d817bae6c7467a20afda53cfe1ae50666",
     "assets/framework/image/battle/status/enhance-chase.png": "sha256:3eaad5344489ba662b613c7dfc519b2eb226c62d560590f42208318360c46da4",
+    "assets/framework/image/battle/status/enhance-cooldown-haste.png": "sha256:e6a659353a3a82fd22e1175e212c456c92e1e697ba6fdbe1cb1633437db93554",
     "assets/framework/image/battle/status/enhance-counter-block.png": "sha256:3aacc757c4d975d4589e7795cf3e3b653846f02428310c92de5c7c49018edec9",
     "assets/framework/image/battle/status/enhance-counter.png": "sha256:c0453dfdb942d43fad374cb38e925e9222d55b56e329d833ad2e35f7b0941072",
     "assets/framework/image/battle/status/enhance-crit-guard.png": "sha256:1f27063fc4b74f8b57c1e4ed154de8e024be689edc9790c6688235855ae554eb",

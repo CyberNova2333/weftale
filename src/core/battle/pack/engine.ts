@@ -354,7 +354,7 @@ function readMove(options: readonly EnemyMove[], decision: unknown): EnemyMove {
   return move
 }
 
-// —— 回合结算（「技能触发机制」页「回合结算时的技能触发」8 步；技能冷却随 S4 插入） ——
+// —— 回合结算（「技能触发机制」页「回合结算时的技能触发」8 步） ——
 
 /** 第 2 步：这些方施加的、计数已到期的增减益与异常消失。 */
 function expire(e: Engine, by: readonly Side[]): void {
@@ -418,7 +418,7 @@ export function enemySettle(e: Engine): void {
   decided(e)
 }
 
-/** 回合结算：计数 +1 → 到期消失 → 自动回复 → 毒系伤害 → 判回合上限 → 发下一手。一起结算时双方同时进行；分开结算时只结算我方。 */
+/** 回合结算：计数 +1 → 到期消失 → 回合被动与冷却 → 冷却加速 → 自动回复 → 毒系伤害 → 判回合上限 → 发下一手。一起结算时双方同时进行；分开结算时只结算我方。 */
 export function roundEnd(e: Engine): void {
   if (decided(e)) return
   const sides: Side[] = e.state.ruleset.status.settle === 'split' ? ['ally'] : ['ally', 'enemy']

@@ -143,6 +143,25 @@ describe('战斗界面', () => {
     expect(t.host.querySelector('.mr-battle-info')!.textContent).toContain('没有可用候选卡')
     expect(t.host.querySelector<HTMLButtonElement>('.mr-battle-skill')!.disabled).toBe(false)
   })
+  it('冷却加速展示中文状态和图标，结算后技能按钮按加速结果更新', async () => {
+    const t = setup(11, (s) => {
+      s.units[0]!.skills.push({ id: 'guard', name: '守护', cooldown: 4, remaining: 4, target: 'self', effects: [] })
+      s.units[0]!.statuses.push({ effect: 'enhance', key: 'cooldown-haste', chance: 1, value: 0, by: 'ally', expires: 9, origin: 'passive' })
+    })
+    await idle()
+    expect(t.calls).toContain('icon assets/framework/image/battle/status/enhance-cooldown-haste.png')
+    expect(t.host.querySelector('.mr-battle-status')?.getAttribute('title')).toContain('技能冷却加速')
+    expect(t.host.querySelector('.mr-battle-skill')!.textContent).toBe('守护（冷却 4）')
+    const notices: string[] = []
+    const observer = new MutationObserver((records) => {
+      for (const record of records) for (const node of record.addedNodes) if (node.textContent) notices.push(node.textContent)
+    })
+    observer.observe(t.host, { childList: true, subtree: true })
+    try { await playTurn(t.host) } finally { observer.disconnect() }
+    expect(t.host.querySelector('.mr-battle-skill')!.textContent).toBe('守护（冷却 2）')
+    expect(notices.some((text) => text.includes('冷却加速 ×1'))).toBe(true)
+    expect(skinCoverage(t.host)).toEqual({ missing: [], unknown: [] })
+  })
   it('出击后回合推进；打到分出胜负：结算一次、回合数与画面一致；「继续」退栈', async () => {
     const t = setup()
     await playTurn(t.host)

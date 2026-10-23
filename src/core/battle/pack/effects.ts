@@ -105,6 +105,8 @@ export const ENHANCES = {
   /** 反击、追击：value 为系数（多条同时通过取最大）。 */
   'counter': { rule: 'independent', value: 'ratio' },
   'chase': { rule: 'independent', value: 'ratio' },
+  /** 每次成功都让持有者的全部技能冷却额外减一，不另设效果值。 */
+  'cooldown-haste': { rule: 'independent' },
   'provoke': { rule: 'independent' },
   /** 保护：普通、只保护濒死的、保护指定单位（ward 为单位条目名，不必判定）。 */
   'protect': { rule: 'independent' },

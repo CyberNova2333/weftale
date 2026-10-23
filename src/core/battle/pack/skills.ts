@@ -4,8 +4,9 @@ import { applyEffects, type EffectContext } from './apply'
 import type { ActiveSkill, PassiveAbility, PassiveTrigger, SkillTarget } from './data'
 import type { Engine } from './engine'
 import { isRedraw } from './effects'
+import { chanceOf, judge, log } from './kit'
 import { alive, sideOf, unitOf, type Side, type UnitState } from './state'
-import { controlled, has } from './status'
+import { controlled, enhances, has } from './status'
 
 export interface SkillAction {
   readonly unit: string
@@ -72,13 +73,44 @@ export function triggerPassives(e: Engine, owner: UnitState, trigger: PassiveTri
   }
 }
 
-/** 回合结算时触发指定一方的被动，并递减该方的技能冷却。 */
+/** 冷却加速逐条独立判定，一次结果共用于持有者全部技能；受控时来源限制由 enhances 处理。 */
+function settleHaste(e: Engine, owner: UnitState): void {
+  const entries = enhances(owner, 'cooldown-haste')
+  if (entries.length === 0) return
+  if (e.expected) {
+    // 零下限是非线性的：先计算成功次数分布，再对各结果截断求期望。
+    // 超过最大剩余冷却的成功次数合并，分布最多 100 格，不随状态数平方增长。
+    const cap = Math.ceil(Math.max(0, ...owner.skills.map((s) => s.remaining)))
+    if (cap === 0) return
+    let probabilities = Array<number>(cap + 1).fill(0)
+    probabilities[0] = 1
+    for (const { s } of entries) {
+      const p = chanceOf(s)
+      const next = Array<number>(cap + 1).fill(0)
+      for (let count = 0; count <= cap; count++) {
+        next[count]! += probabilities[count]! * (1 - p)
+        next[Math.min(cap, count + 1)]! += probabilities[count]! * p
+      }
+      probabilities = next
+    }
+    for (const skill of owner.skills) skill.remaining = probabilities.reduce((sum, p, count) => sum + p * Math.max(0, skill.remaining - count), 0)
+    return
+  }
+  const amount = entries.reduce((sum, { s }) => sum + judge(e, chanceOf(s)), 0)
+  const changed = amount > 0 && owner.skills.some((s) => s.remaining > 0)
+  for (const skill of owner.skills) skill.remaining = Math.max(0, skill.remaining - amount)
+  if (changed) log(e, { t: 'haste', unit: owner.id, amount })
+}
+
+/** 回合结算时触发指定一方的被动、正常递减冷却，然后结算加速。 */
 export function settleSkills(e: Engine, sides: readonly Side[]): void {
   for (const owner of e.state.units) {
     if (!alive(owner) || !sides.includes(owner.side)) continue
     triggerPassives(e, owner, 'round-end', { target: owner.id, targets: [owner.id] })
     for (const skill of owner.skills) skill.remaining = Math.max(0, skill.remaining - 1)
   }
+  // 全部回合被动执行后再判定，避免加速效果受单位在列表中的先后位置影响。
+  for (const owner of e.state.units) if (alive(owner) && sides.includes(owner.side)) settleHaste(e, owner)
 }
 
 /** 执行主动技能。调用者已在 validate 阶段限制行动方；这里仍复核状态，供敌方 AI 推演复用。 */

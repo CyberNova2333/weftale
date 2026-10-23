@@ -68,7 +68,7 @@ const ENHANCE_LABEL: Readonly<Record<string, string>> = {
   'pierce-mp': '贯穿攻击时 MP 获得', 'ignore-def': '无视防御', counter: '反击', chase: '追击', provoke: '挑衅', protect: '保护', 'protect-dying': '濒死保护',
   'protect-ward': '指定保护', endure: '忍耐', 'sure-hit': '回避无效', 'counter-block': '反击无效', 'provoke-ignore': '无视挑衅', 'ailment-guard': '状态异常无效',
   'crit-guard': '暴击无效', 'debuff-guard': '减益无效', 'trio-build-plus': '蓄势三连加层', variable: '全属性有利', crit: '暴击', evade: '回避',
-  'ignore-cut': '无视伤害削减', 'build-keep': '蓄势不消耗', barrier: '屏障', 'debuff-reflect': '减益反射', survive: '生存',
+  'ignore-cut': '无视伤害削减', 'build-keep': '蓄势不消耗', barrier: '屏障', 'debuff-reflect': '减益反射', survive: '生存', 'cooldown-haste': '技能冷却加速',
 }
 const pct = (v: number) => `${Math.round(v * 1000) / 10}%`
 function enhanceLabel(s: Status): string {
@@ -436,6 +436,7 @@ export function battleScreen(deps: BattleScreenDeps) {
               await say(`${unitName(after, entry.unit)} 使用「${skill?.name ?? entry.skill}」`, 380)
               break
             }
+            case 'haste': popup(entry.unit, `冷却加速 ×${entry.amount}`, 'haste'); await deps.delay(160, ac.signal); break
             case 'passive': {
               const passive = after.units.find((u) => u.id === entry.unit)?.passives.find((x) => x.id === entry.passive)
               popup(entry.unit, passive?.name ?? entry.passive, 'passive')

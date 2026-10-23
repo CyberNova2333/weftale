@@ -6,7 +6,7 @@ import { AILMENTS, ENHANCE_KINDS, IMMUNIZABLE, INFLICTABLE, STATS, isBuffStat, i
 import { statusIcon } from '../../src/core/battle/pack/status'
 
 describe('状态图标（Q99、Q100：不带字，内置资源包提供）', () => {
-  it('19 种增益、16 种减益、14 种异常、40 种强化状态（附加异常 10 种、某异常无效 12 种另算）各有一张，名字与词表一致', () => {
+  it('19 种增益、16 种减益、14 种异常、41 种强化状态（附加异常 10 种、某异常无效 12 种另算）各有一张，名字与词表一致', () => {
     const files = readdirSync('builtin/framework.battle/assets/framework/image/battle/status').sort()
     const enhance = ENHANCE_KINDS.filter((k) => k !== 'inflict' && k !== 'immune')
     const expected = [
@@ -20,7 +20,7 @@ describe('状态图标（Q99、Q100：不带字，内置资源包提供）', () 
     expect(STATS.filter(isBuffStat)).toHaveLength(19)
     expect(STATS.filter(isDebuffStat)).toHaveLength(16)
     expect(AILMENTS).toHaveLength(14)
-    expect(enhance).toHaveLength(40)
+    expect(enhance).toHaveLength(41)
     expect(files).toEqual(expected)
   })
   it('界面取图标的路径与文件名对得上', () => {
