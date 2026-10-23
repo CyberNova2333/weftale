@@ -81,6 +81,26 @@ describe('战斗界面', () => {
     expect(go.disabled).toBe(false)
     expect(t.host.querySelector('.mr-battle-picked')!.textContent).toContain('→ 暗影')
   })
+  it('主动技能在单位栏显示；单体技能先选任意存活单位，不推进回合', async () => {
+    const t = setup(11, (st) => {
+      st.units.find((u) => u.id === 'a0')!.skills.push({
+        id: 'mark', cooldown: 2, target: 'target',
+        effects: [{ effect: 'buff', stat: 'atk', value: 0.1, turns: 1, to: 'target' }],
+      })
+    })
+    const skill = t.host.querySelector<HTMLButtonElement>('.mr-battle-skill')!
+    expect(skill.textContent).toBe('mark')
+    skill.click()
+    expect(t.host.querySelector('.mr-battle-skill-picker')).not.toBeNull()
+    expect(t.host.querySelectorAll('.mr-battle-skill-target')).toHaveLength(6)
+    expect(skinCoverage(t.host)).toEqual({ missing: [], unknown: [] })
+    t.host.querySelector<HTMLButtonElement>('.mr-battle-skill-target[data-unit="a1"]')!.click()
+    await idle()
+    expect(t.state().turn).toBe(1)
+    expect(t.state().units.find((u) => u.id === 'a0')!.skills[0]!.remaining).toBe(2)
+    expect(t.state().units.find((u) => u.id === 'a1')!.statuses.some((s) => s.key === 'atk')).toBe(true)
+    expect(t.host.querySelector('.mr-battle-skill-picker')).toBeNull()
+  })
   it('出击后回合推进；打到分出胜负：结算一次、回合数与画面一致；「继续」退栈', async () => {
     const t = setup()
     await playTurn(t.host)

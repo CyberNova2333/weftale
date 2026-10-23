@@ -57,6 +57,22 @@
         }
       ]
     },
+    "skills": [
+      {
+        "id": "mend",
+        "name": "润泽",
+        "cooldown": 3,
+        "target": "target",
+        "effects": [
+          {
+            "effect": "support",
+            "kind": "heal",
+            "value": 0.25,
+            "to": "target"
+          }
+        ]
+      }
+    ],
     "portrait": "assets/framework/image/battle/units/brook.png"
   }
 }

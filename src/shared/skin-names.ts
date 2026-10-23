@@ -36,6 +36,11 @@ const SUPPLEMENT: ReadonlyArray<readonly [string, SkinNameEntry]> = [
   ['battle.team', { kind: 'container', states: [], group: '战斗界面 (`core:battle`)' }], // 我方状态栏
   ['battle.member', { kind: 'list', states: [], group: '战斗界面 (`core:battle`)' }], // 我方一名单位的状态（HP、MP、蓄势、接力槽）
   ['battle.member.finisher', { kind: 'list', states: ['hover', 'pressed', 'disabled'], group: '战斗界面 (`core:battle`)' }], // 秘技／化身技按钮
+  ['battle.member.skill', { kind: 'list', states: ['hover', 'pressed', 'disabled'], group: '战斗界面 (`core:battle`)' }], // 单位主动技能按钮
+  ['battle.skill.targets', { kind: 'container', states: [], group: '战斗界面 (`core:battle`)' }], // 单体主动技能的目标选择层
+  ['battle.skill.targets.title', { kind: 'element', states: [], group: '战斗界面 (`core:battle`)' }], // 主动技能目标选择标题
+  ['battle.skill.target', { kind: 'list', states: ['hover', 'pressed'], group: '战斗界面 (`core:battle`)' }], // 单体主动技能的一个目标
+  ['battle.skill.target.cancel', { kind: 'control', states: ['hover', 'pressed'], group: '战斗界面 (`core:battle`)' }], // 取消主动技能目标选择
   ['battle.hand', { kind: 'container', states: [], group: '战斗界面 (`core:battle`)' }], // 手牌区
   ['battle.card', { kind: 'list', states: ['hover', 'pressed', 'active', 'disabled'], group: '战斗界面 (`core:battle`)' }], // 手牌里的一张行动卡
   ['battle.picked', { kind: 'container', states: [], group: '战斗界面 (`core:battle`)' }], // 已选的三张

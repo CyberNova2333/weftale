@@ -12,6 +12,7 @@ import { defaultFormula, defaultTargeting, matchup } from './defaults'
 import type { Engine } from './engine'
 import { addMp, adopt, anyPass, byOrigin, chanceOf, consume, judge, log, mpRate, opposite, roll, snapshot, wound } from './kit'
 import { alive, sideOf, unitOf, type AttackRolls, type CurrentAttack, type PackState, type UnitState } from './state'
+import { triggerPassives } from './skills'
 import { anyAilment, atkRate, controlled, dying, enhances, maxChance, missChance, missRolls, stat, sumChance } from './status'
 
 /** 交给 resolveAttack 的一击。 */
@@ -355,12 +356,18 @@ const damageStep: Step = (e, s) => {
   const attacker = unit(e, s.actor)
   const ids = s.damaged.filter((id) => alive(unit(e, id)))
   if (ids.length === 0) return
+  const before = new Map(ids.map((id) => [id, unit(e, id).hp]))
   const rolls = rollsFor(e, attacker, ids, s.kind)
   e.state.current = currentOf(e, s, rolls)
   const input: FormulaInput = { frame: snapshot(e), action: { kind: 'immediate', action: { actor: s.actor } }, actor: s.actor, targets: ids }
   const out = readEvents(input, e.slots.formula(input, defaultFormula))
   adopt(e, out.random)
   applyDamage(e, out.events, s)
+  const involved = [...new Set([attacker.id, ...s.targets])]
+  for (const id of ids) {
+    const target = unit(e, id)
+    if (target.hp < before.get(id)!) triggerPassives(e, target, 'on-damaged', { target: attacker.id, targets: involved })
+  }
   weakHitMp(e, attacker, ids, s, rolls)
 }
 
@@ -387,7 +394,7 @@ function applyDamage(e: Engine, events: readonly BattleEvent[], s: Strike): void
 }
 
 /** 第 9 步 致命伤：已激活的生存锁 1 HP；否则激活一个生存（取回血量最大的）；否则消耗一个忍耐；都没有即倒下。 */
-function lethal(e: Engine, ids: readonly string[]): void {
+function lethal(e: Engine, ids: readonly string[], actorId: string, involved: readonly string[]): void {
   for (const id of new Set(ids)) {
     const u = unit(e, id)
     if (u.hp > 0) continue
@@ -411,11 +418,16 @@ function lethal(e: Engine, ids: readonly string[]): void {
       if (endure.p >= 1) continue
     }
     if (!e.expected || u.hp <= 0) log(e, { t: 'down', unit: id })
+    if (!alive(u)) {
+      const actor = unit(e, actorId)
+      triggerPassives(e, u, 'on-down', { target: actor.id, targets: involved })
+      if (!alive(u) && alive(actor)) triggerPassives(e, actor, 'on-kill', { target: u.id, targets: involved })
+    }
   }
 }
 
 const inflictStep: Step = (e, s) => inflictOnHit(e, unit(e, s.actor), s.damaged, (id) => (e.expected ? s.hit[id] ?? 1 : 1))
-const lethalStep: Step = (e, s) => lethal(e, s.damaged)
+const lethalStep: Step = (e, s) => lethal(e, s.damaged, s.actor, [...new Set([s.actor, ...s.targets])])
 
 /**
  * 攻击 MP（「MP计算公式」页）：floor(floor(round(单卡原始 MP × 聚能 MP) × 蓄势倍率) × 攻击 MP 率 × MP 获得量)，
@@ -550,6 +562,7 @@ export function resolveAttack(e: Engine, a: Attack): void {
   }
   if (special) {
     const ctx = (st: Strike) => ({ target: st.targets.includes(st.target) ? st.target : st.targets[0], targets: st.targets })
+    triggerPassives(e, a.actor, 'before-action', { target: a.actor.id, targets: [a.actor.id] })
     runSteps(e, s, [
       targetStep,
       (en, st) => applyEffects(en, unit(en, st.actor), special.effects, ctx(st), 'active', (x) => 'when' in x && x.when === 'before'),
@@ -557,8 +570,11 @@ export function resolveAttack(e: Engine, a: Attack): void {
       lethalStep,
       (en, st) => applyEffects(en, unit(en, st.actor), special.effects, ctx(st), 'active', (x) => !('when' in x) || x.when !== 'before'),
     ])
+    triggerPassives(e, a.actor, 'after-action', { target: a.actor.id, targets: [...new Set([a.actor.id, ...s.targets])] })
   } else {
+    triggerPassives(e, a.actor, 'before-action', { target: a.actor.id, targets: [a.actor.id] })
     runSteps(e, s, CARD_STEPS)
+    triggerPassives(e, a.actor, 'after-action', { target: a.actor.id, targets: [...new Set([a.actor.id, ...s.targets])] })
     // 蓄势：蓄势卡 +1 层；聚能、贯穿用掉层数（蓄势不消耗按概率求和判定）；秘技、化身技不影响
     const actor = a.actor
     const rules = e.state.ruleset

@@ -25,6 +25,22 @@
         "direction": "column"
       }
     ],
+    "passives": [
+      {
+        "id": "stoneskin",
+        "name": "石肤",
+        "trigger": "on-damaged",
+        "effects": [
+          {
+            "effect": "buff",
+            "stat": "def",
+            "value": 0.05,
+            "turns": 1,
+            "to": "self"
+          }
+        ]
+      }
+    ],
     "portrait": "assets/framework/image/battle/units/golem.png"
   }
 }

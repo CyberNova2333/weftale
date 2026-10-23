@@ -11,6 +11,7 @@ import { applyEffects } from './apply'
 import { defaultTurnOrder } from './defaults'
 import { addMp, adopt, chanceOf, hurt, judge, log, mpRate, roll, snapshot } from './kit'
 import { resolveAttack } from './strike'
+import { settleSkills, useSkill } from './skills'
 import { alive, sideOf, unitOf, type CurrentAttack, type HandCard, type PackState, type Side, type UnitState } from './state'
 import { controlled, counterOf, enhances, finisherSealed, has, poisonDamage, presence } from './status'
 
@@ -28,6 +29,7 @@ export type EnemyMove =
   | { readonly card: number; readonly target: string }
   | { readonly finisher: true; readonly target: string }
   | { readonly avatar: true; readonly target: string }
+  | { readonly skill: string; readonly target?: string }
 
 /** 三个机制插槽（由规则包的创建方接上 MechanismSlot.run；默认实现见本文件末尾）。 */
 export interface Slots {
@@ -286,13 +288,21 @@ export function enemyOptions(state: PackState, actor: UnitState): EnemyMove[] {
     if (special === 'avatar') out.push({ avatar: true, target })
     if (special === 'finisher') out.push({ finisher: true, target })
   }
+  // 被控制或技能封印时没有主动技能可用（Q102、Q105）
+  for (const skill of controlled(actor) || has(actor, ['skill-seal']) ? [] : actor.skills) {
+    if (skill.remaining > 0 || skill.target === 'target' && targets.length === 0) continue
+    if (skill.target === 'target') for (const target of [...targets, actor.id]) out.push({ skill: skill.id, target })
+    else out.push({ skill: skill.id })
+  }
   for (const [card] of actor.cards.entries()) for (const target of targets) out.push({ card, target })
   return out
 }
 
 /** 敌方单位按这一手出手（真实结算与 AI 推演共用）。 */
 export function enemyAct(e: Engine, actor: UnitState, move: EnemyMove): void {
-  if ('card' in move) {
+  if ('skill' in move) {
+    useSkill(e, { unit: actor.id, skill: move.skill, ...(move.target === undefined ? {} : { target: move.target }) })
+  } else if ('card' in move) {
     const card = actor.cards[move.card]!
     resolveAttack(e, { actor, kind: card.kind, ...(card.direction ? { direction: card.direction } : {}), target: move.target, position: 0, combo: 0, chain: -1, relayDamage: 0, leadGather: false })
   } else {
@@ -408,6 +418,7 @@ function poisonTick(e: Engine, sides: readonly Side[]): void {
 export function enemySettle(e: Engine): void {
   if (e.state.ruleset.status.settle !== 'split' || decided(e)) return
   e.state.enemyTurn += 1
+  settleSkills(e, ['enemy'])
   expire(e, ['enemy'])
   regen(e, ['enemy'])
   poisonTick(e, ['enemy'])
@@ -420,6 +431,7 @@ export function roundEnd(e: Engine): void {
   const sides: Side[] = e.state.ruleset.status.settle === 'split' ? ['ally'] : ['ally', 'enemy']
   e.state.turn += 1
   if (sides.includes('enemy')) e.state.enemyTurn += 1
+  settleSkills(e, sides)
   expire(e, sides)
   regen(e, sides)
   poisonTick(e, sides)

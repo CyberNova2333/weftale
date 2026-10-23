@@ -52,6 +52,22 @@
         }
       ]
     },
+    "passives": [
+      {
+        "id": "kindle",
+        "name": "余火",
+        "trigger": "on-kill",
+        "effects": [
+          {
+            "effect": "buff",
+            "stat": "damage",
+            "value": 0.1,
+            "turns": 2,
+            "to": "self"
+          }
+        ]
+      }
+    ],
     "portrait": "assets/framework/image/battle/units/ember.png"
   }
 }

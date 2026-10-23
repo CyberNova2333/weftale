@@ -72,6 +72,8 @@ button.mr-battle-unit { cursor: pointer; }
 .mr-battle-member-name { font-weight: 700; }
 .mr-battle-member-stat { color: var(--fg-sub, var(--muted)); }
 .mr-battle-finisher { min-height: 44px; padding: 0 12px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-bg, transparent); color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
+.mr-battle-skill { min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--accent-bg, transparent); color: var(--fg, var(--text)); font: inherit; cursor: pointer; }
+.mr-battle-finisher:disabled, .mr-battle-skill:disabled { opacity: 0.45; cursor: default; }
 .mr-battle-hand { display: flex; flex-wrap: wrap; gap: 8px; }
 .mr-battle-card {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 88px; min-height: 56px;
@@ -100,6 +102,17 @@ button.mr-battle-unit { cursor: pointer; }
   min-width: 240px; padding: 18px 20px; border-radius: 14px; background: var(--bg-surface, var(--panel)); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); z-index: 5;
 }
 .mr-battle-menu .btn, .mr-battle-result .btn { min-height: 44px; }
+.mr-battle-skill-picker {
+  position: absolute; left: 50%; top: 30%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: stretch; gap: 10px;
+  min-width: 240px; max-width: min(90%, 420px); padding: 18px 20px; border-radius: 14px; background: var(--bg-surface, var(--panel));
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); z-index: 6;
+}
+.mr-battle-skill-picker-title { font-weight: 700; text-align: center; }
+.mr-battle-skill-picker-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.mr-battle-skill-target, .mr-battle-skill-cancel { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-surface, var(--panel)); color: var(--fg, var(--text)); font: inherit; cursor: pointer; }
+.mr-battle-skill-target.ally { border-color: #60a5fa; }
+.mr-battle-skill-target.enemy { border-color: #f87171; }
+.mr-battle-skill-cancel { align-self: flex-end; }
 .mr-battle-result-title { margin: 0; font-size: 24px; font-weight: 800; text-align: center; }
 .mr-battle-result.win .mr-battle-result-title { color: #16a34a; }
 .mr-battle-result.lose .mr-battle-result-title { color: #dc2626; }

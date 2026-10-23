@@ -4,12 +4,14 @@
 // Esc／Android 返回键在战斗中开关菜单、不退出战斗（外壳不对 core:battle 退栈）。
 // 增减益、异常与强化状态（Q99、Q100）在名牌上画成不带字的图标（内置资源包的 PNG，资源包可同名替换），角上标剩余回合；
 // 点名牌在明细里看全部；屏障叠在血条上。演出播回避、挑衅、保护、反击、追击、暴击、忍耐、生存、回复与复活。
+// Q101–Q103 的主动技能在单位栏使用；单体技能先由界面选择任意存活单位，使用不消耗本回合卡组。
 import type { BattleResult, BattleSnapshot } from '../runtime'
 import { finisherKind, gaugesAfter, mustPass, PASS, type Pick as Choice } from './engine'
 import { alive, type LogEntry, type PackState, type UnitState } from './state'
 import type { CardKind, PierceDirection } from './data'
 import { WEAKNESSES, type Stat, type Status } from './effects'
-import { controlled, statusIcon, turnsLeft } from './status'
+import { controlled, has, statusIcon, turnsLeft } from './status'
+import type { SkillAction } from './skills'
 
 interface Scene {
   bg(asset: string | null, options?: { ms?: number }): Promise<void>
@@ -17,7 +19,10 @@ interface Scene {
   dispose(): void
 }
 export interface BattleScreenDeps {
-  host: { dispatch(action: { kind: 'turn'; actions: readonly (Choice | typeof PASS)[] }): Promise<void>; settle(): Promise<BattleResult> }
+  host: {
+    dispatch(action: { kind: 'turn'; actions: readonly (Choice | typeof PASS)[] } | { kind: 'immediate'; action: Readonly<Record<string, unknown>> }): Promise<void>
+    settle(): Promise<BattleResult>
+  }
   state: { snapshot(): BattleSnapshot }
   /** stage:scenes；取不到时只画 DOM。 */
   scenes(): { create(container: unknown): Scene } | undefined
@@ -140,8 +145,10 @@ export function battleScreen(deps: BattleScreenDeps) {
 
       let picks: Choice[] = []
       let target: string | undefined
+      let skillPick: { unit: string; skill: string } | undefined
       let busy = false
       let menu: HTMLElement | undefined
+      let skillPicker: HTMLElement | undefined
       /** 正在播放的这一回合里各单位的血量（逐条伤害扣减）与状态（逐条更新）。 */
       let shownHp = new Map<string, number>()
       let shownStatuses = new Map<string, readonly Status[]>()
@@ -266,13 +273,20 @@ export function battleScreen(deps: BattleScreenDeps) {
             disabled: busy || picks.length >= 3 || usedFinisher.has(u.id) || !target,
             onclick: () => { addPick(kind === 'avatar' ? { avatar: u.id, target: target! } : { finisher: u.id, target: target! }) },
           }, kind === 'avatar' ? '化身技' : '秘技')
+          const skills = u.skills.map((skill) => el(doc, 'button', {
+            class: 'mr-battle-skill', type: 'button', 'data-skin': 'battle.member.skill',
+            disabled: busy || !alive(u) || skill.remaining > 0 || controlled(u) || has(u, ['skill-seal']),
+            title: skill.remaining > 0 ? `冷却 ${skill.remaining} 回合` : has(u, ['skill-seal']) ? '技能封印中' : controlled(u) ? '被控制，不能使用' : `使用技能「${skill.name ?? skill.id}」`,
+            onclick: () => openSkill(u.id, skill.id),
+          }, skill.remaining > 0 ? `${skill.name ?? skill.id}（冷却 ${skill.remaining}）` : skill.name ?? skill.id))
           return el(doc, 'div', { class: `mr-battle-member${alive(u) ? '' : ' down'}`, 'data-skin': 'battle.member' },
             el(doc, 'span', { class: 'mr-battle-member-name' }, u.name),
             el(doc, 'span', { class: 'mr-battle-member-stat' }, `HP ${u.hp}`),
             el(doc, 'span', { class: 'mr-battle-member-stat' }, `MP ${mp}／${u.mpCap10 / 10}`),
             u.stacks > 0 && el(doc, 'span', { class: 'mr-battle-member-stat' }, `蓄势 ${u.stacks}`),
             el(doc, 'span', { class: 'mr-battle-member-stat', title: '接力槽' }, `接力 ${gauges.get(u.id) ?? 0}／${s.ruleset.relayGauge}`),
-            finisher)
+            finisher,
+            ...skills)
         }))
       }
       function drawHand(s: PackState) {
@@ -331,6 +345,34 @@ export function battleScreen(deps: BattleScreenDeps) {
         go.textContent = pass ? '跳过' : '出击'
         go.disabled = busy || (pass ? picks.length !== 0 : picks.length !== 3)
       }
+      function closeSkillPicker() {
+        skillPick = undefined
+        skillPicker?.remove()
+        skillPicker = undefined
+      }
+      function drawSkillPicker(s: PackState) {
+        if (!skillPick || busy) {
+          closeSkillPicker()
+          return
+        }
+        const actor = s.units.find((u) => u.id === skillPick!.unit && alive(u))
+        const skill = actor?.skills.find((x) => x.id === skillPick!.skill)
+        if (!actor || !skill || skill.target !== 'target') {
+          closeSkillPicker()
+          return
+        }
+        const candidates = s.units.filter(alive)
+        skillPicker?.remove()
+        const skillName = skill.name ?? skill.id
+        skillPicker = el(doc, 'div', { class: 'mr-battle-skill-picker', 'data-skin': 'battle.skill.targets', role: 'dialog', 'aria-label': `选择${skillName}的目标` },
+          el(doc, 'span', { class: 'mr-battle-skill-picker-title', 'data-skin': 'battle.skill.targets.title' }, `选择「${skillName}」的目标`),
+          el(doc, 'div', { class: 'mr-battle-skill-picker-list' }, ...candidates.map((u) => el(doc, 'button', {
+            class: `mr-battle-skill-target ${u.side}`, type: 'button', 'data-skin': 'battle.skill.target', 'data-unit': u.id,
+            onclick: () => { closeSkillPicker(); void submitSkill({ unit: actor.id, skill: skill.id, target: u.id }) },
+          }, u.name))),
+          el(doc, 'button', { class: 'mr-battle-skill-cancel', type: 'button', 'data-skin': 'battle.skill.target.cancel', onclick: closeSkillPicker }, '取消'))
+        root.append(skillPicker)
+      }
       function draw() {
         const s = read()
         if (!s) {
@@ -346,6 +388,19 @@ export function battleScreen(deps: BattleScreenDeps) {
         drawTeam(s)
         drawHand(s)
         drawPicked(s)
+        drawSkillPicker(s)
+      }
+      function openSkill(unit: string, skill: string) {
+        const s = read()
+        const actor = s?.units.find((u) => u.id === unit)
+        const active = actor?.skills.find((x) => x.id === skill)
+        if (!s || !actor || !active || busy || !alive(actor) || active.remaining > 0 || controlled(actor) || has(actor, ['skill-seal'])) return
+        if (active.target === 'target') {
+          skillPick = { unit, skill }
+          draw()
+        } else {
+          void submitSkill({ unit, skill })
+        }
       }
       function addPick(p: Choice) {
         if (busy || picks.length >= 3) return
@@ -376,6 +431,17 @@ export function battleScreen(deps: BattleScreenDeps) {
               break
             }
             case 'relay': await say(`接力：${unitName(after, entry.from)} → ${unitName(after, entry.to)}`, 450); break
+            case 'skill': {
+              const skill = after.units.find((u) => u.id === entry.unit)?.skills.find((x) => x.id === entry.skill)
+              await say(`${unitName(after, entry.unit)} 使用「${skill?.name ?? entry.skill}」`, 380)
+              break
+            }
+            case 'passive': {
+              const passive = after.units.find((u) => u.id === entry.unit)?.passives.find((x) => x.id === entry.passive)
+              popup(entry.unit, passive?.name ?? entry.passive, 'passive')
+              await deps.delay(160, ac.signal)
+              break
+            }
             case 'act': {
               if (entry.kind === 'counter' || entry.kind === 'chase') await say(`${unitName(after, entry.actor)} ${entry.kind === 'counter' ? '反击' : '追击'}`, 380)
               const actor = after.units.find((u) => u.id === entry.actor)!
@@ -467,6 +533,27 @@ export function battleScreen(deps: BattleScreenDeps) {
         draw()
         if (status() === 'ended') await finish()
       }
+      async function submitSkill(action: SkillAction) {
+        const before = read()
+        if (busy || !before) return
+        busy = true
+        draw()
+        try {
+          await deps.host.dispatch({ kind: 'immediate', action: { ...action } })
+          const after = read()
+          if (after) await play(before, after)
+        } catch (error) {
+          if (ac.signal.aborted) return
+          info.textContent = `技能用不了：${String((error as Error)?.message ?? error)}`
+          busy = false
+          draw()
+          return
+        }
+        if (ac.signal.aborted) return
+        busy = false
+        draw()
+        if (status() === 'ended') await finish()
+      }
       async function finish() {
         let result: BattleResult
         try {
@@ -502,6 +589,10 @@ export function battleScreen(deps: BattleScreenDeps) {
       const onKey = (event: KeyboardEvent) => {
         if (event.key !== 'Escape' || event.defaultPrevented || !root.isConnected || root.closest('[hidden]')) return
         event.preventDefault()
+        if (skillPicker) {
+          closeSkillPicker()
+          return
+        }
         // 结算画面上返回键等于「继续」
         if (root.querySelector('.mr-battle-result')) options.back()
         else toggleMenu()

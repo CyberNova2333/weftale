@@ -319,17 +319,20 @@ function validateSupport(e: Record<string, unknown>, at: string): string | undef
   return undefined
 }
 
-/** 一组效果的校验：source 为 relay 时只接受接力能用的对象、不接受 when。 */
-export function validateEffects(value: unknown, label: string, source: 'finisher' | 'relay'): string | undefined {
+/** 一组效果的校验：只有秘技／化身技允许 when，接力、主动技能与被动能力都在独立时机执行。 */
+export function validateEffects(value: unknown, label: string, source: 'finisher' | 'relay' | 'skill' | 'passive'): string | undefined {
   if (!Array.isArray(value) || value.length > 16) return `${label} 须为至多 16 条的数组`
   for (const [i, e] of value.entries()) {
     const at = `${label}[${i}]`
     if (!isObject(e)) return `${at} 须为对象`
     if (!RECIPIENTS.includes(e.to as Recipient)) return `${at}.to 只取 ${RECIPIENTS.join('／')}`
     if (source === 'relay' && !RELAY_RECIPIENTS.includes(e.to as Recipient)) return `${at}.to：接力效果在出卡之前生效，只取 ${RELAY_RECIPIENTS.join('／')}`
-    if (source === 'finisher' && e.to === 'receiver') return `${at}.to 的 receiver 只用于接力效果`
-    if (e.when !== undefined && (source === 'relay' || (e.when !== 'before' && e.when !== 'after'))) {
-      return source === 'relay' ? `${at}.when 只用于秘技与化身技` : `${at}.when 只取 before／after`
+    if (source !== 'relay' && e.to === 'receiver') return `${at}.to 的 receiver 只用于接力效果`
+    if (e.when !== undefined && source !== 'finisher') {
+      return `${at}.when 只用于秘技与化身技`
+    }
+    if (e.when !== undefined && e.when !== 'before' && e.when !== 'after') {
+      return `${at}.when 只取 before／after`
     }
     if (e.effect !== 'support' && !integer(e.turns, 1, 99)) return `${at}.turns 须为 1–99 的整数`
     if (e.effect === 'buff' || e.effect === 'debuff') {

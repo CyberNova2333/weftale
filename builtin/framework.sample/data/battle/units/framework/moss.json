@@ -58,6 +58,23 @@
         }
       ]
     },
+    "initialMp": 20,
+    "passives": [
+      {
+        "id": "bulwark",
+        "name": "坚壁",
+        "trigger": "battle-start",
+        "effects": [
+          {
+            "effect": "enhance",
+            "kind": "barrier",
+            "value": 2500,
+            "turns": 3,
+            "to": "self"
+          }
+        ]
+      }
+    ],
     "portrait": "assets/framework/image/battle/units/moss.png"
   }
 }

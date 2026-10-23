@@ -82,6 +82,23 @@
         }
       ]
     },
+    "skills": [
+      {
+        "id": "rally",
+        "name": "鼓舞",
+        "cooldown": 3,
+        "target": "allies",
+        "effects": [
+          {
+            "effect": "buff",
+            "stat": "atk",
+            "value": 0.15,
+            "turns": 2,
+            "to": "allies"
+          }
+        ]
+      }
+    ],
     "portrait": "assets/framework/image/battle/units/dawn.png"
   }
 }

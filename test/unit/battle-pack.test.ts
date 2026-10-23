@@ -200,11 +200,11 @@ describe('经框架整次提交', () => {
     expect(['win', 'lose']).toContain(result.outcome)
     expect(() => dispatch(rt, { kind: 'turn', actions: [] }, createPipeline(deps))).toThrow('终局')
   })
-  it('非法整组不推进（原子回滚）；即时操作本阶段拒绝', () => {
+  it('非法整组不推进（原子回滚）；无效即时技能动作拒绝', () => {
     const rt = readSpec(setupBattle(ENCOUNTER, 3, deps))
     const p = createPipeline(deps)
     expect(() => dispatch(rt, { kind: 'turn', actions: [{ hand: 0, target: 'e0' }] }, p)).toThrow('恰好出 3 张')
-    expect(() => dispatch(rt, { kind: 'immediate', action: {} }, p)).toThrow('即时')
+    expect(() => dispatch(rt, { kind: 'immediate', action: {} }, p)).toThrow('unit 与 skill')
     expect(snapshot(rt)).toEqual(snapshot(readSpec(setupBattle(ENCOUNTER, 3, deps))))
   })
 })

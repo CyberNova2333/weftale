@@ -54,13 +54,13 @@ describe('Battle 生命周期外壳', () => {
     expect(state.snapshot()).toEqual({ status: 'idle' })
   })
 
-  it('内置战斗包：形状不对的整组与即时操作即拒绝，状态与随机状态都不动（原子提交）', async () => {
+  it('内置战斗包：形状不对的整组与无效即时技能即拒绝，状态与随机状态都不动（原子提交）', async () => {
     h = await startKernel({ battle: true })
     const host = h.root.get('battle:host') as BattleHost
     const state = h.root.get('battle:state') as BattleState
     await host.start({ seed: 5, data: { hp: 2 } })
     const before = state.snapshot()
-    await expect(host.dispatch({ kind: 'immediate', action: { skill: 'a' } })).rejects.toThrow('即时')
+    await expect(host.dispatch({ kind: 'immediate', action: { skill: 'a' } })).rejects.toThrow('unit 与 skill')
     await expect(host.dispatch({ kind: 'turn', actions: [{}, {}] })).rejects.toThrow('恰好出 3 张')
     await expect(host.dispatch({ kind: 'turn', actions: [] } as never)).rejects.toThrow('非空')
     await expect(host.dispatch({ kind: 'other' } as never)).rejects.toThrow('immediate 或 turn')

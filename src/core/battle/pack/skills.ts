@@ -1,0 +1,101 @@
+// S4 技能与被动能力的执行边界（附录 D Q101、Q102）。
+// 主动技能是选卡前的 immediate action；被动能力只在已登记的事件点执行，效果仍复用 Q100 的 effects。
+import { applyEffects, type EffectContext } from './apply'
+import type { ActiveSkill, PassiveAbility, PassiveTrigger, SkillTarget } from './data'
+import type { Engine } from './engine'
+import { alive, sideOf, unitOf, type Side, type UnitState } from './state'
+import { controlled, has } from './status'
+
+export interface SkillAction {
+  readonly unit: string
+  readonly skill: string
+  readonly target?: string
+}
+
+export interface PassiveContext extends EffectContext {
+  readonly targets: readonly string[]
+}
+
+export interface SkillContext extends EffectContext {
+  readonly targets: readonly string[]
+}
+
+const liveIds = (e: Engine, side: Side) => sideOf(e.state, side).map((u) => u.id)
+
+/** 按 Q102 展开主动技能的目标范围；target 为范围中的首个单位，供 effects.to=target 使用。 */
+export function skillContext(e: Engine, actor: UnitState, target: SkillTarget, selected?: string): SkillContext {
+  const ids = (() => {
+    switch (target) {
+      case 'self': return [actor.id]
+      case 'target': return selected ? [selected] : []
+      case 'targets': return liveIds(e, actor.side === 'ally' ? 'enemy' : 'ally')
+      case 'allies': return liveIds(e, actor.side)
+      case 'enemies': return liveIds(e, actor.side === 'ally' ? 'enemy' : 'ally')
+    }
+  })()
+  return { target: ids[0], targets: ids }
+}
+
+/** 读取并校验给玩家提交的主动技能动作；目标校验放在状态副本上，保证管线失败时不改真实状态。 */
+export function readSkillAction(state: { readonly units: readonly UnitState[] }, value: unknown, side: Side = 'ally'): SkillAction {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error('即时技能动作须为对象')
+  const v = value as Record<string, unknown>
+  for (const key of Object.keys(v)) if (!['unit', 'skill', 'target'].includes(key)) throw new Error(`即时技能动作不认识字段：${key}`)
+  if (typeof v.unit !== 'string' || typeof v.skill !== 'string') throw new Error('即时技能动作须给出 unit 与 skill')
+  const actor = state.units.find((u) => u.id === v.unit)
+  if (!actor || actor.side !== side) throw new Error('即时技能的 unit 不属于当前行动方')
+  if (!alive(actor)) throw new Error('即时技能的 unit 已倒下')
+  // 被控制（魅惑、眩晕、拘束）时不能用主动技能（Q105）
+  if (controlled(actor)) throw new Error('即时技能的 unit 被控制，不能使用')
+  const skill = actor.skills.find((s) => s.id === v.skill)
+  if (!skill) throw new Error('即时技能不存在')
+  if (skill.remaining > 0) throw new Error('即时技能仍在冷却')
+  if (has(actor, ['skill-seal'])) throw new Error('即时技能被技能封印')
+  if (skill.target === 'target') {
+    if (typeof v.target !== 'string') throw new Error('单体即时技能须选择 target')
+    const target = state.units.find((u) => u.id === v.target)
+    if (!target || !alive(target)) throw new Error('即时技能的 target 须为存活单位')
+  } else if (v.target !== undefined) {
+    throw new Error('范围即时技能不接受单独 target')
+  }
+  return { unit: v.unit, skill: v.skill, ...(v.target === undefined ? {} : { target: v.target }) }
+}
+
+/** 触发一个单位在指定事件点登记的全部被动能力。 */
+export function triggerPassives(e: Engine, owner: UnitState, trigger: PassiveTrigger, context: PassiveContext): void {
+  for (const passive of owner.passives) {
+    if (passive.trigger !== trigger) continue
+    e.state.log.push({ t: 'passive', unit: owner.id, passive: passive.id })
+    applyEffects(e, owner, passive.effects, context, 'passive')
+  }
+}
+
+/** 回合结算时触发指定一方的被动，并递减该方的技能冷却。 */
+export function settleSkills(e: Engine, sides: readonly Side[]): void {
+  for (const owner of e.state.units) {
+    if (!alive(owner) || !sides.includes(owner.side)) continue
+    triggerPassives(e, owner, 'round-end', { target: owner.id, targets: [owner.id] })
+    for (const skill of owner.skills) skill.remaining = Math.max(0, skill.remaining - 1)
+  }
+}
+
+/** 执行主动技能。调用者已在 validate 阶段限制行动方；这里仍复核状态，供敌方 AI 推演复用。 */
+export function useSkill(e: Engine, action: SkillAction): void {
+  const checked = readSkillAction(e.state, action, unitOf(e.state, action.unit)?.side ?? 'ally')
+  const actor = unitOf(e.state, checked.unit)
+  if (!actor || !alive(actor)) throw new Error('即时技能的 unit 已倒下或不存在')
+  const skill = actor.skills.find((s) => s.id === checked.skill)
+  if (!skill) throw new Error('即时技能不存在')
+  if (skill.remaining > 0) throw new Error('即时技能仍在冷却')
+  if (has(actor, ['skill-seal'])) throw new Error('即时技能被技能封印')
+  const context = skillContext(e, actor, skill.target, checked.target)
+  if (skill.target === 'target' && context.target === undefined) throw new Error('单体即时技能须选择 target')
+  if (context.targets.length === 0) return
+  const involved = [...new Set([actor.id, ...context.targets])]
+  triggerPassives(e, actor, 'before-action', { target: actor.id, targets: involved })
+  skill.remaining = skill.cooldown
+  applyEffects(e, actor, skill.effects, context, 'active')
+  e.state.log.push({ t: 'skill', unit: actor.id, skill: skill.id, targets: context.targets })
+  triggerPassives(e, actor, 'after-action', { target: actor.id, targets: involved })
+}
+

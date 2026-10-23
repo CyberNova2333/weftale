@@ -6,6 +6,7 @@ import { RulePipeline } from '../../../shared/rule-pipeline'
 import type { BattleAction, BattleData, BattleFrame } from '../runtime'
 import { validateEncounterData, type EncounterData } from './data'
 import { checkPicks, deal, enemyPhase, enemySettle, playTurn, roundEnd, type Ai, type AiInput, type Engine, type Slots } from './engine'
+import { readSkillAction, triggerPassives, useSkill } from './skills'
 import { setupState, sideOf, type Lookup, type PackState } from './state'
 
 export interface PackDeps {
@@ -41,8 +42,8 @@ export function createPipeline(deps: PackDeps): RulePipeline<BattleFrame, Battle
     run: ({ state, action }) => {
       const data = state.data as unknown as PackState
       if (data.outcome) throw new Error('战斗已分出胜负')
-      if (action.kind !== 'turn') throw new Error('内置战斗包本阶段只接受整组出卡（即时技能随 S4 加入）')
-      checkPicks(data, action.actions)
+      if (action.kind === 'immediate') readSkillAction(data, action.action, 'ally')
+      else checkPicks(data, action.actions)
       return undefined
     },
   })
@@ -53,7 +54,8 @@ export function createPipeline(deps: PackDeps): RulePipeline<BattleFrame, Battle
     run: ({ state, action }) => {
       const e = engineOf(state, deps)
       e.state.log = []
-      if (action.kind === 'turn') playTurn(e, action.actions as never)
+      if (action.kind === 'immediate') useSkill(e, readSkillAction(e.state, action.action, 'ally'))
+      else playTurn(e, action.actions as never)
       return { state: frameFrom(e, state) }
     },
   })
@@ -61,7 +63,8 @@ export function createPipeline(deps: PackDeps): RulePipeline<BattleFrame, Battle
     id: 'pack:enemy',
     phase: 'resolve',
     priority: 10,
-    run: ({ state }) => {
+    run: ({ state, action }) => {
+      if (action.kind === 'immediate') return undefined
       const e = engineOf(state, deps)
       enemySettle(e)
       if (!e.state.outcome) enemyPhase(e)
@@ -72,7 +75,8 @@ export function createPipeline(deps: PackDeps): RulePipeline<BattleFrame, Battle
     id: 'pack:round-end',
     phase: 'resolve',
     priority: 20,
-    run: ({ state }) => {
+    run: ({ state, action }) => {
+      if (action.kind === 'immediate') return undefined
       const e = engineOf(state, deps)
       roundEnd(e)
       return { state: frameFrom(e, state) }
@@ -101,6 +105,7 @@ export function setupBattle(data: unknown, seed: number, deps: PackDeps): { data
   // 一起结算时双方计数相同；按双方分开结算时敌方从 0 起，我方出手完毕后由它先结算（「技能触发机制」页「回合计数的例子」）
   e.state.enemyTurn = state.ruleset.status.settle === 'split' ? 0 : 1
   e.state.log = [{ t: 'turn', turn: 1 }]
+  for (const owner of e.state.units) triggerPassives(e, owner, 'battle-start', { target: owner.id, targets: [owner.id] })
   deal(e)
   return { data: e.state as unknown as BattleData, seed: e.random }
 }

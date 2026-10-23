@@ -1,6 +1,6 @@
 // 内置战斗包的战斗状态（设计文稿附录 D Q93、Q96）：BattleFrame.data 的形状与开局。
 // 状态自成一体：开局时把单位与规则表复制进来，此后数据包装卸不影响这场战斗，同一状态与行动序列可重放。
-import type { Card, CardKind, Element, EncounterData, FormationData, PierceDirection, Range, Ruleset, UnitData } from './data'
+import type { ActiveSkill, Card, CardKind, Element, EncounterData, FormationData, PassiveAbility, PierceDirection, Range, Ruleset, UnitData } from './data'
 import type { Effect, Status } from './effects'
 
 export type Side = 'ally' | 'enemy'
@@ -35,6 +35,10 @@ export interface UnitState {
   readonly relayDamage: number
   /** 接力成立时生效的附带效果（Q99）。 */
   readonly relayEffects: readonly Effect[]
+  /** 单位内联的主动技能；remaining 在战斗中递减，cooldown 是使用后恢复的回合数。 */
+  skills: Array<ActiveSkill & { remaining: number }>
+  /** 单位内联的被动能力。 */
+  readonly passives: readonly PassiveAbility[]
   /** 身上的增减益与异常（Q99），按获得的先后排列。 */
   statuses: Status[]
   readonly portrait?: string
@@ -88,6 +92,9 @@ export type LogEntry =
   | { readonly t: 'combo'; readonly solo: boolean; readonly trio?: CardKind }
   | { readonly t: 'relay'; readonly from: string; readonly to: string }
   | { readonly t: 'act'; readonly actor: string; readonly kind: CurrentAttack['kind']; readonly direction?: PierceDirection; readonly targets: readonly string[] }
+  | { readonly t: 'skill'; readonly unit: string; readonly skill: string; readonly targets: readonly string[] }
+  /** 被动能力在某个事件点触发（Q105：演出里提示其名称）。 */
+  | { readonly t: 'passive'; readonly unit: string; readonly passive: string }
   | { readonly t: 'damage'; readonly target: string; readonly amount: number; readonly source?: 'poison' | 'self'; readonly crit?: boolean; readonly absorbed?: number }
   | { readonly t: 'miss'; readonly target: string }
   | { readonly t: 'status'; readonly unit: string; readonly statuses: readonly Status[] }
@@ -157,7 +164,7 @@ export function setupState(encounter: EncounterData, lookup: Lookup): PackState 
       maxHp: data.hp,
       atk: Math.round(data.atk * (1 + (bonus?.atk ?? 0))),
       def: Math.round(data.def * (1 + (bonus?.def ?? 0))),
-      mp10: 0,
+      mp10: Math.min(Math.round(ruleset.mp.cap[level >= 5 ? 1 : 0] * 10), Math.max(0, Math.round((entry.initialMp ?? data.initialMp ?? 0) * 10))),
       mpCap10: Math.round(ruleset.mp.cap[level >= 5 ? 1 : 0] * 10),
       stacks: 0,
       gauge: 0,
@@ -167,6 +174,8 @@ export function setupState(encounter: EncounterData, lookup: Lookup): PackState 
       ...(data.avatar ? { avatar: { coefficient: coefficient(data.avatar, 5), range: data.avatar.range, effects: structuredClone(data.avatar.effects ?? []) } } : {}),
       relayDamage: data.relay?.damage ?? 0,
       relayEffects: structuredClone(data.relay?.effects ?? []),
+      skills: (data.skills ?? []).map((skill) => ({ ...structuredClone(skill), remaining: 0 })),
+      passives: structuredClone(data.passives ?? []),
       statuses: [],
       tags: [...(data.tags ?? [])],
       level: data.level ?? 1,

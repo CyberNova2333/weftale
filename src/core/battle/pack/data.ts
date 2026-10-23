@@ -16,6 +16,10 @@ export type Element = typeof ELEMENTS[number]
 /** 秘技与化身技的范围。 */
 export const RANGES = ['single', 'row', 'column', 'all'] as const
 export type Range = typeof RANGES[number]
+export const SKILL_TARGETS = ['self', 'target', 'targets', 'allies', 'enemies'] as const
+export type SkillTarget = typeof SKILL_TARGETS[number]
+export const PASSIVE_TRIGGERS = ['battle-start', 'before-action', 'after-action', 'round-end', 'on-damaged', 'on-down', 'on-kill'] as const
+export type PassiveTrigger = typeof PASSIVE_TRIGGERS[number]
 
 export interface Card {
   readonly kind: CardKind
@@ -32,6 +36,24 @@ export interface Finisher {
   readonly effects?: readonly Effect[]
 }
 
+export interface ActiveSkill {
+  readonly id: string
+  /** 显示名（Q105；不写时界面显示 id）。 */
+  readonly name?: string
+  /** 冷却归零后可在选卡前使用；使用后恢复到此值。 */
+  readonly cooldown: number
+  readonly target: SkillTarget
+  readonly effects: readonly Effect[]
+}
+
+export interface PassiveAbility {
+  readonly id: string
+  /** 显示名（Q105；不写时界面显示 id）。 */
+  readonly name?: string
+  readonly trigger: PassiveTrigger
+  readonly effects: readonly Effect[]
+}
+
 export interface UnitData {
   readonly name: string
   readonly element: Element
@@ -40,6 +62,8 @@ export interface UnitData {
   readonly hp: number
   readonly atk: number
   readonly def: number
+  /** 开场 MP，单位为 MP 点数；遭遇可覆写。 */
+  readonly initialMp?: number
   /** 五张行动卡。 */
   readonly cards: readonly Card[]
   /** 卡型素材加成（小数，缺省 0）。 */
@@ -56,6 +80,9 @@ export interface UnitData {
   readonly tags?: readonly string[]
   /** 等级（Q100：单人复活先比等级；缺省 1）。 */
   readonly level?: number
+  /** 单位内联的主动技能与被动能力（Q101、Q102）。 */
+  readonly skills?: readonly ActiveSkill[]
+  readonly passives?: readonly PassiveAbility[]
 }
 
 export interface FormationData {
@@ -68,6 +95,8 @@ export interface EncounterSide {
   /** 0–8。 */
   readonly cell: number
   readonly leader?: boolean
+  /** 覆写单位的开场 MP（Q101）。 */
+  readonly initialMp?: number
 }
 
 /** registry battle:encounters 条目的 data（由内置包校验）。 */
@@ -180,6 +209,8 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const finite = (v: unknown, min = -Infinity, max = Infinity): v is number => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max
 const int = (v: unknown, min: number, max: number): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max
 const REF = /^[a-z0-9][a-z0-9_.-]{0,63}:[a-z0-9][a-z0-9_./-]{0,127}$/
+const LOCAL_NAME = /^[a-z][a-z0-9-]{0,31}$/
+const displayName = (v: unknown) => typeof v === 'string' && v.trim() !== '' && v.length <= 32
 const VPATH = /^assets\/[a-z0-9][a-z0-9_.-]{0,63}\/[^\s\\]+\.(png|webp|jpg|jpeg)$/
 const only = (v: Record<string, unknown>, keys: readonly string[], label: string): Problem => {
   for (const k of Object.keys(v)) if (!keys.includes(k)) return `${label} 不认识的字段：${k}`
@@ -201,15 +232,38 @@ function validateFinisher(v: unknown, label: string, withLevel: boolean): Proble
   return v.effects === undefined ? undefined : validateEffects(v.effects, `${label}.effects`, 'finisher')
 }
 
+function validateSkill(v: unknown, label: string): Problem {
+  if (!isObject(v)) return `${label} 须为对象`
+  const bad = only(v, ['id', 'name', 'cooldown', 'target', 'effects'], label)
+  if (bad) return bad
+  if (typeof v.id !== 'string' || !LOCAL_NAME.test(v.id)) return `${label}.id 须为小写本地标识`
+  if (v.name !== undefined && !displayName(v.name)) return `${label}.name 须为 1–32 字的文本`
+  if (!int(v.cooldown, 0, 99)) return `${label}.cooldown 须为 0–99 的整数`
+  if (!SKILL_TARGETS.includes(v.target as SkillTarget)) return `${label}.target 只取 ${SKILL_TARGETS.join('／')}`
+  const p = validateEffects(v.effects, `${label}.effects`, 'skill')
+  return p
+}
+
+function validatePassive(v: unknown, label: string): Problem {
+  if (!isObject(v)) return `${label} 须为对象`
+  const bad = only(v, ['id', 'name', 'trigger', 'effects'], label)
+  if (bad) return bad
+  if (typeof v.id !== 'string' || !LOCAL_NAME.test(v.id)) return `${label}.id 须为小写本地标识`
+  if (v.name !== undefined && !displayName(v.name)) return `${label}.name 须为 1–32 字的文本`
+  if (!PASSIVE_TRIGGERS.includes(v.trigger as PassiveTrigger)) return `${label}.trigger 只取 ${PASSIVE_TRIGGERS.join('／')}`
+  return validateEffects(v.effects, `${label}.effects`, 'passive')
+}
+
 /** registry battle:units 的条目校验。 */
 export function validateUnit(value: unknown): Problem {
   if (!isObject(value)) return '单位须为对象'
-  const bad = only(value, ['name', 'element', 'role', 'hp', 'atk', 'def', 'cards', 'cardBonus', 'finisher', 'avatar', 'relay', 'portrait', 'tags', 'level'], '单位')
+  const bad = only(value, ['name', 'element', 'role', 'hp', 'atk', 'def', 'initialMp', 'cards', 'cardBonus', 'finisher', 'avatar', 'relay', 'portrait', 'tags', 'level', 'skills', 'passives'], '单位')
   if (bad) return bad
   if (typeof value.name !== 'string' || value.name.trim() === '' || value.name.length > 64) return '单位名须为 1–64 字的文本'
   if (!ELEMENTS.includes(value.element as Element)) return `属性只取 ${ELEMENTS.join('／')}`
   if (typeof value.role !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(value.role)) return '单位类型须为小写标识'
   for (const k of ['hp', 'atk', 'def'] as const) if (!int(value[k], k === 'hp' ? 1 : 0, 99_999_999)) return `${k} 须为整数`
+  if (value.initialMp !== undefined && !finite(value.initialMp, 0, 1000)) return 'initialMp 须为 0–1000 的 MP'
   if (!Array.isArray(value.cards) || value.cards.length !== 5) return '行动卡须为 5 张'
   for (const [i, c] of value.cards.entries()) {
     if (!isObject(c)) return `cards[${i}] 须为对象`
@@ -251,6 +305,28 @@ export function validateUnit(value: unknown): Problem {
     if (new Set(value.tags).size !== value.tags.length) return 'tags 不能重复'
   }
   if (value.level !== undefined && !int(value.level, 1, 999)) return 'level 须为 1–999 的整数'
+  if (value.skills !== undefined) {
+    if (!Array.isArray(value.skills) || value.skills.length > 16) return 'skills 须为至多 16 项的数组'
+    const ids = new Set<string>()
+    for (const [i, skill] of value.skills.entries()) {
+      const p = validateSkill(skill, `skills[${i}]`)
+      if (p) return p
+      const id = (skill as Record<string, unknown>).id as string
+      if (ids.has(id)) return `skills 不能重复：${id}`
+      ids.add(id)
+    }
+  }
+  if (value.passives !== undefined) {
+    if (!Array.isArray(value.passives) || value.passives.length > 16) return 'passives 须为至多 16 项的数组'
+    const ids = new Set<string>()
+    for (const [i, passive] of value.passives.entries()) {
+      const p = validatePassive(passive, `passives[${i}]`)
+      if (p) return p
+      const id = (passive as Record<string, unknown>).id as string
+      if (ids.has(id)) return `passives 不能重复：${id}`
+      ids.add(id)
+    }
+  }
   return undefined
 }
 
@@ -276,13 +352,14 @@ function validateSide(v: unknown, label: string): Problem {
   let leaders = 0
   for (const [i, s] of v.entries()) {
     if (!isObject(s)) return `${label}[${i}] 须为对象`
-    const extra = only(s, ['unit', 'cell', 'leader'], `${label}[${i}]`)
+    const extra = only(s, ['unit', 'cell', 'leader', 'initialMp'], `${label}[${i}]`)
     if (extra) return extra
     if (typeof s.unit !== 'string' || !REF.test(s.unit)) return `${label}[${i}].unit 须为 <ns>:<名>`
     if (!int(s.cell, 0, 8)) return `${label}[${i}].cell 须为 0–8`
     if (cells.has(s.cell as number)) return `${label} 的站位重复：${s.cell}`
     cells.add(s.cell as number)
     if (s.leader !== undefined && s.leader !== true) return `${label}[${i}].leader 只能写 true`
+    if (s.initialMp !== undefined && !finite(s.initialMp, 0, 1000)) return `${label}[${i}].initialMp 须为 0–1000 的 MP`
     if (s.leader) leaders++
   }
   return leaders > 1 ? `${label} 至多一位队长` : undefined

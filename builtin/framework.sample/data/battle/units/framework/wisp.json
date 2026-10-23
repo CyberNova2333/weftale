@@ -46,6 +46,23 @@
         }
       ]
     },
+    "skills": [
+      {
+        "id": "veil",
+        "name": "遮幕",
+        "cooldown": 4,
+        "target": "allies",
+        "effects": [
+          {
+            "effect": "enhance",
+            "kind": "evade",
+            "chance": 0.25,
+            "turns": 2,
+            "to": "allies"
+          }
+        ]
+      }
+    ],
     "portrait": "assets/framework/image/battle/units/wisp.png"
   }
 }
