@@ -81,3 +81,15 @@ npm run docs:preview    # 本地预览构建产物
 7. 内容基线与部署记录分开：本机台账分别保存文档提交、流水线结果、线上内容核对与浏览器验证。流水线整体显示成功但部署阶段跳过时，不记作已发布。
 
 浏览器页面实测和兼容性测试统一使用 Playwright（用户于 2026-10-19 更新约定）。保留既有回归脚本；页面实测、框架回归、HTTP 内容检查和静态构建分别记录，不能互相代替。
+
+## 源码指南接入
+
+`repo-guide/` 是对根 `repo-docs/` 的 VitePress include 包装，正文只在根指南维护，内部阅读路径保持相同目录层级。导航按阅读路径、启动流程、代码地图、源码证据、质量复核、同步记录排列；不会把本机设计文稿或原始源码复制到站点。
+
+从仓库根验证时，把输出定到独立绝对目录，避免替换正在预览的 .vitepress/dist：
+
+```sh
+npm --prefix docs-site run docs:build -- --outDir D:/Projects/CyberNova2333/temp/repo-maintenance-20261029/sites/tauri-adv-framework
+```
+
+其他克隆替换为自己的临时目录。新指南范围仅为公开启动链；本次不推进既有 content-baseline.json，不表示已逐条完成整站历史或双端实现验收。文档构建和部署分开记录。

@@ -1,5 +1,7 @@
 # Tauri ADV Framework
 
+**简体中文** | [English](README.en.md)
+
 > **以 Cordis 为插件内核、同一套代码运行在纯浏览器与 Tauri 2（桌面／移动）宿主中的通用 ADV 框架。**
 
 [![License: GPL v3](https://img.shields.io/badge/License-AGPLv3-blue.svg)](LICENSE)
@@ -387,3 +389,17 @@ Linux 版 Chromium 在 WSL 镜像网络下大量并发加载模块时不稳定�
 | [miniz_oxide](https://github.com/Frommi/miniz_oxide) | acgcore 中的 deflate 解压 | MIT／Apache-2.0／Zlib |
 | 思源黑体 SC、Source Code Pro | 信任页内置字体（许可原文见 `src/trust/fonts/`） | SIL Open Font License 1.1 |
 | Unicode confusables 18.0.0 | 发布者名称的易混字符检查（许可原文见 `build/unicode/`） | Unicode License |
+
+## 源码阅读与文档站
+
+从[中文源码阅读路径](repo-docs/README.md)进入[启动校验主流程](repo-docs/walkthroughs/one-real-run.md)，再用[代码地图](repo-docs/code-map.md)定位修改。范围限定在启动交接，业务插件和旧测试记录保留原有专题，不声明本轮双端验收。
+
+现有 VitePress 已接入同一份指南，正文以 repo-docs 为单一来源。仓库根执行：
+
+```sh
+npm --prefix docs-site ci
+npm --prefix docs-site run docs:dev
+npm --prefix docs-site run docs:build -- --outDir D:/Projects/CyberNova2333/temp/repo-maintenance-20261029/sites/tauri-adv-framework
+```
+
+其他克隆请把输出参数换成自己的独立绝对目录；本轮不覆盖正在预览的 .vitepress/dist、不推进全站内容基线，也不部署。维护方式见 [文档站说明](docs-site/README.md)。

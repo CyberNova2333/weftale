@@ -1,4 +1,7 @@
 import { defineConfig } from 'vitepress'
+import { posix } from 'node:path'
+
+const repoGuidePages: Record<string, string> = {"change-log.md": "change-log", "code-map.md": "code-map", "README.md": "README", "references/quality-review.md": "references/quality-review", "references/source-evidence.md": "references/source-evidence", "walkthroughs/one-real-run.md": "walkthroughs/one-real-run"}
 
 // 文档站配置。部署目标：framework.madoka-realms.top（站点在域名根下，base 保持 '/'）。
 // 内容分层：指南 → 概念 → 架构 → 插件参考 → 路线图 → 参考 → 项目。
@@ -16,7 +19,6 @@ export default defineConfig({
   },
 
   head: [
-    ['meta', { name: 'theme-color', content: '#b1457b' }],
     [
       'meta',
       {
@@ -47,6 +49,38 @@ export default defineConfig({
     },
   },
 
+  markdown: {
+    config(md) {
+      md.core.ruler.after('inline', 'repo-guide-links', (state) => {
+        const guideSource = state.env.frontmatter?.repoGuideSource
+        if (typeof guideSource !== 'string') return
+        for (const token of state.tokens) {
+          const children = token.children || []
+          for (let i = 0; i < children.length; i++) {
+            const child = children[i]
+            if (child.type !== 'link_open') continue
+            const href = child.attrGet('href')
+            if (!href || /^(?:[a-z]+:|\/|#)/i.test(href)) continue
+            const [path, fragment] = href.split('#', 2)
+            const target = posix.normalize(posix.join(posix.dirname(guideSource), decodeURIComponent(path)))
+            if (target.startsWith('repo-docs/')) {
+              const route = repoGuidePages[target.slice('repo-docs/'.length)]
+              if (route !== undefined) child.attrSet('href', "/repo-guide/" + route + (fragment ? '#' + fragment : ''))
+            } else {
+              // Standalone docs do not publish repository source or local-only assets.
+              // Preserve a precise locator instead of guessing a remote URL or SHA.
+              const close = children.slice(i + 1).find((item) => item.type === 'link_close')
+              if (!close) continue
+              child.type = 'text'; child.tag = ''; child.nesting = 0; child.attrs = null; child.content = ''
+              close.type = 'html_inline'; close.tag = ''; close.nesting = 0; close.attrs = null
+              close.content = '（仓库文件：<code>' + md.utils.escapeHtml(target + (fragment ? '#' + fragment : '')) + '</code>）'
+            }
+          }
+        }
+      })
+    },
+  },
+
   themeConfig: {
     logo: '/brand/icon.png',
     siteTitle: 'ADV Framework',
@@ -57,6 +91,7 @@ export default defineConfig({
         text: '指南',
         items: [
           { text: '快速开始', link: '/guide/' },
+          { text: '源码阅读路径', link: '/repo-guide/README' },
           { text: '环境与依赖', link: '/guide/requirements' },
           { text: '安装、运行与构建', link: '/guide/install' },
           { text: '首次运行', link: '/guide/first-run' },
@@ -145,11 +180,25 @@ export default defineConfig({
     ],
 
     sidebar: {
+      '/repo-guide/': [
+        {
+          text: '源码阅读',
+          items: [
+            { text: '阅读路径', link: '/repo-guide/README' },
+            { text: '启动校验主流程', link: '/repo-guide/walkthroughs/one-real-run' },
+            { text: '代码地图', link: '/repo-guide/code-map' },
+            { text: '源码证据', link: '/repo-guide/references/source-evidence' },
+            { text: '文档质量复核', link: '/repo-guide/references/quality-review' },
+            { text: '同步记录', link: '/repo-guide/change-log' },
+          ],
+        },
+      ],
       '/guide/': [
         {
           text: '指南',
           items: [
             { text: '快速开始', link: '/guide/' },
+          { text: '源码阅读路径', link: '/repo-guide/README' },
             { text: '环境与依赖', link: '/guide/requirements' },
             { text: '安装、运行与构建', link: '/guide/install' },
             { text: '首次运行', link: '/guide/first-run' },

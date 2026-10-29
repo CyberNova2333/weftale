@@ -46,7 +46,7 @@ Phase 3 把框架从「视觉小说播放器」推进到「可玩的 ADV」：�
 | :--- | :--- | :--- | :---: |
 | 战斗运行载荷与状态机 | Battle | `BattleSpec`、即时／整回合 `BattleAction`、带显式随机状态的 `BattleFrame`；`idle`／`active`／`ended`／`settled` | 测试中（已有单元与契约记录，新增部分待原生复跑） |
 | 战斗规则管线 | Battle | `battle:disc-policy@1`（默认 `builtin`）；一次行动提交整组校验，失败保留调用前状态 | 实现中（默认管线无具体规则） |
-| 机制插槽载荷与校验 | Battle | 顺序必须为单位排列、目标必须为候选子集、事件保留返回顺序；插槽不直接改写 `BattleFrame` | 测试中（载荷与校验已落地，执行接线未交付） |
+| 机制插槽载荷与校验 | Battle | 顺序必须为单位排列、目标必须为候选子集、事件保留返回顺序；插槽不直接改写 `BattleFrame` | 测试中（合成规则已验证，默认玩法接线未交付） |
 | 终局与结算边界 | Battle | 规则产出 `result` 后拒绝新行动；首次结算只通知一次，重复结算返回独立同值副本 | 测试中（合成规则验证） |
 | 战斗 AI 与伤害管线 | Battle | `battle:ai@1`、`battle:damage-pipeline@1` | 未实现（vacant，无默认条目） |
 | 具体战斗规则与奖励 | Battle | 默认回合推进、伤害、胜负判定、奖励及进度写入 | 未实现 |
@@ -77,13 +77,13 @@ Phase 3 把框架从「视觉小说播放器」推进到「可玩的 ADV」：�
 | 证据类型 | 位置或内容 | 结论 |
 | :--- | :--- | :--- |
 | 战斗运行载荷 | `test/unit/battle-runtime.test.ts`、`test/contract/battle.test.ts` | 既有记录覆盖种子、封装、原子回滚、终局、单次结算、快照隔离与可重放 |
-| 机制插槽载荷 | `test/unit/battle-mechanisms.test.ts` | 既有提交记录：8 项校验用例；该次全量 966 项通过、76 项跳过 |
+| 机制插槽载荷 | `test/unit/battle-mechanisms.test.ts` | 最初 8 项校验用例对应全量 966 项通过、76 项跳过；后续新增输入校验及合成规则调用、事件与随机交接、失败回滚用例 |
 | 界面实现与导航 | `test/contract/platform.test.ts`、`test/ui/screen-host.test.ts`、`test/unit/story-screen.test.ts` | 覆盖界面选择、默认回落、挂载撤销与剧情结果通知 |
 | 皮肤 | `test/contract/skin-pipeline.test.ts`、`test/ui/skin-engine.test.ts`、`skin-coverage.test.ts`、`skin-hit-area.test.ts` | 覆盖真实装载链路、样式应用／撤回、皮肤名与透明可点区域 |
 | 外壳操作 | 根 README 的系统 Edge 与 Android 记录 | 导航、设置、12 个内置界面覆盖检查、返回键与默认皮肤已有对应实跑记录 |
-| 原生共用契约 | 见[当前状态与测试](/phases/status) | Windows 与 Android 已有界面层落地后的结果；新增 Battle 载荷与校验尚无原生复跑记录 |
+| 原生共用契约 | 见[当前状态与测试](/phases/status) | Android 后续记录为 395 项通过、2 项跳过；Windows 仍为较早记录。既有汇总未逐项确认新增 Battle 的原生覆盖范围 |
 
-Battle 的合成规则用例验证框架边界；默认策略不会推进状态或产出终局，不能据此推断战斗已经可玩。三个机制插槽当前已有明确类型与校验函数，但固定代码基线尚未把它们接入实际规则执行。
+Battle 的合成规则用例验证框架边界；默认策略不会推进状态或产出终局，不能据此推断战斗已经可玩。三个机制插槽已有明确类型与校验函数，合成盘策略已覆盖调用与回滚；默认玩法仍未接入这些插槽。
 
 ## 尚未完成与风险
 

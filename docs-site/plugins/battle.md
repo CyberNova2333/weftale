@@ -7,7 +7,7 @@ description: Battle 的运行载荷、显式随机状态、终局与结算、规
 
 Battle 已提供运行载荷、生命周期、状态快照、通用规则管线，以及三个机制插槽的类型和输出校验。默认盘策略仍没有具体规则，因此默认实现下合法行动不会推进玩法状态或随机状态，也不会进入终局。
 
-本页按代码基线 `90127c2` 核对。契约声明以 `src/core/battle/contract.ts` 为准，运行载荷见 `runtime.ts`，机制类型与校验见 `mechanisms.ts`。
+机制载荷最初按代码基线 `90127c2` 登记；本页已补充后续提交中的输入校验与合成规则验证。契约声明以 `src/core/battle/contract.ts` 为准，运行载荷见 `runtime.ts`，机制类型与校验见 `mechanisms.ts`。
 
 ## 顶部信息表
 
@@ -123,6 +123,8 @@ interface DiscPolicy {
 
 机制插槽由盘策略的规则项在需要决策时调用。根插件提供具名句柄，但 `start`、`dispatch` 和 `settle` 不会自动调用三个机制，也没有替它们安装默认玩法实现。
 
+三个机制插槽的改写受 `trusted` policy 约束：修改它们的 Mod 须由官方清单内发布者签名，或经用户在装载裁决中同意。规则项正常调用插槽不因此改变；替换整个盘策略仍通过 `public` 的 `battle:disc-policy@1`。
+
 ### 输入与输出
 
 | 插槽 | 输入 | 输出 |
@@ -141,7 +143,7 @@ interface DiscPolicy {
 
 | 校验函数 | 拒绝条件与保留语义 |
 | :--- | :--- |
-| `readTurnOrder(input, output)` | `order` 必须是输入单位的完整排列；缺项、重复、外来标识和非空输入对应的空顺序均拒绝 |
+| `readTurnOrder(input, output)` | 先拒绝空、重复或非法单位输入，再要求 `order` 为输入单位的完整排列；缺项、重复、外来标识与空顺序均拒绝 |
 | `readTargets(input, output)` | `targets` 必须是候选集合的无重复子集；候选外目标拒绝，不静默过滤；允许空目标 |
 | `readEvents(input, output)` | 逐项校验事件字段与目标归属，保留事件先后顺序 |
 
@@ -173,7 +175,7 @@ interface BattleEvent {
 已提交用例分别覆盖：
 
 - `test/unit/battle-runtime.test.ts`：种子与行动校验、规则错误和越界返回拒绝、终局限制、重复结算、快照隔离，以及合成规则下的同序列重放。
-- `test/unit/battle-mechanisms.test.ts`：顺序排列、目标子集、事件字段与随机状态的输出校验。
+- `test/unit/battle-mechanisms.test.ts`：非空且无重复的单位输入、顺序排列、目标子集、事件字段与随机状态校验；合成盘策略依次调用三个插槽，核对事件按序消费、随机状态交回与保持，以及外来标识或规则拒绝空目标时整次回滚。
 - `test/contract/battle.test.ts`：根插件登记、空快照、生命周期拒绝，以及默认空管线接受合法行动但不改变状态。
 
 这些用例验证框架边界；合成规则不表示默认玩法已交付。机制校验用例也不能代替完整战斗、两端出口或浏览器页面实测。
