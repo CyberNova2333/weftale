@@ -12,28 +12,28 @@
 /* —— 主页 —— */
 .home-screen { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; padding: 16px 20px; }
 .home-main { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
-.home-title { font-size: 18px; font-weight: 700; display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
+.home-title { font-size: 20px; font-weight: 700; display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
 .home-source { font-size: 12px; font-weight: 400; color: var(--fg-muted); }
 .home-subtitle { font-size: 12px; color: var(--fg-muted); }
 .home-chapters { display: flex; flex-direction: column; gap: 12px; }
 .home-chapter {
   display: flex; align-items: center; gap: 16px; padding: 14px 16px;
-  border: 1px solid var(--line); border-radius: 10px; background: var(--bg-surface);
+  border: 1px solid var(--line); border-radius: 8px; background: var(--bg-surface);
 }
 .home-chapter:hover:not(.locked) { border-color: var(--line-strong); }
 .home-chapter.locked { border-style: dashed; background: transparent; color: var(--fg-sub); }
 .home-chapter-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .home-chapter-title { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
-.home-badge { padding: 2px 8px; border-radius: 6px; font-size: 11px; background: var(--line); color: var(--fg-muted); }
-.home-badge.open { background: rgba(30, 126, 52, 0.12); color: var(--success); }
+.home-badge { padding: 2px 8px; border-radius: 6px; font-size: 12px; background: var(--line); color: var(--fg-muted); }
+.home-badge.open { background: rgba(16, 185, 129, 0.12); color: var(--success); }
 .home-btn {
   flex-shrink: 0; min-height: 44px; min-width: 44px; padding: 0 18px; border: 0; border-radius: 8px;
-  background: var(--accent); color: #ffffff; font: inherit; font-weight: 600; cursor: pointer;
+  background: var(--accent); color: #fafafa; font: inherit; font-weight: 600; cursor: pointer;
 }
 .home-btn:disabled { background: var(--line-strong); color: var(--fg-muted); cursor: not-allowed; }
 
 .home-side { display: flex; flex-direction: column; gap: 16px; }
-.home-card { padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-surface); display: flex; flex-direction: column; gap: 10px; }
+.home-card { padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-surface); display: flex; flex-direction: column; gap: 10px; }
 .home-card-title { font-size: 14px; font-weight: 700; }
 .home-card-desc { font-size: 12px; line-height: 1.5; color: var(--fg-sub); }
 .home-card-btn {
@@ -42,8 +42,8 @@
 }
 .home-card-btn:hover { background: var(--line); }
 
-.home-empty { align-items: center; text-align: center; padding: 32px 16px; border: 1px dashed var(--line-strong); border-radius: 10px; }
-.home-empty-icon { font-size: 40px; }
+.home-empty { align-items: center; text-align: center; padding: 32px 16px; border: 1px dashed var(--line-strong); border-radius: 8px; }
+.home-empty-icon { font-size: 32px; }
 .home-empty-title { font-size: 16px; font-weight: 700; }
 .home-empty-desc { font-size: 12px; color: var(--fg-muted); max-width: 420px; }
 .home-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
@@ -61,7 +61,7 @@
 
 /* —— 独立设置界面 core:settings（Phase 3 设计稿「独立设置界面与皮肤选择」） —— */
 .cs-screen { display: flex; flex-direction: column; gap: 12px; padding: 12px 20px 16px; }
-.cs-title { font-size: 18px; font-weight: 700; }
+.cs-title { font-size: 20px; font-weight: 700; }
 .cs-body { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; min-height: 0; }
 .cs-nav { display: flex; flex-direction: column; gap: 6px; }
 .cs-nav-item {
@@ -72,24 +72,24 @@
 .cs-nav-item.active { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
 .cs-nav-item:disabled { color: var(--fg-muted); cursor: not-allowed; }
 .cs-content { display: flex; flex-direction: column; gap: 16px; max-height: 62vh; overflow-y: auto; padding-right: 4px; }
-.cs-group { display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-surface); }
+.cs-group { display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-surface); }
 .cs-group.disabled { opacity: 0.6; }
 .cs-group-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
-.cs-group-title { flex: 1; font-size: 15px; font-weight: 700; }
-.cs-group-hint { font-size: 11px; color: var(--fg-muted); }
+.cs-group-title { flex: 1; font-size: 16px; font-weight: 700; }
+.cs-group-hint { font-size: 12px; color: var(--fg-muted); }
 .cs-reset { min-height: 44px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 8px; background: transparent; color: var(--fg); font: inherit; white-space: nowrap; cursor: pointer; }
 .cs-reset:hover { background: var(--line); }
 .cs-choices { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-.cs-choice { min-height: 44px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 22px; background: transparent; color: var(--fg); font: inherit; cursor: pointer; }
-.cs-choice.active { background: var(--accent); border-color: var(--accent); color: #ffffff; font-weight: 600; }
+.cs-choice { min-height: 44px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 8px; background: transparent; color: var(--fg); font: inherit; cursor: pointer; }
+.cs-choice.active { background: var(--accent); border-color: var(--accent); color: #fafafa; font-weight: 600; }
 .cs-select { grid-column: 2; grid-row: 1 / span 2; min-height: 44px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg-surface); color: var(--fg); font: inherit; }
 .cs-impl { display: flex; flex-direction: column; gap: 10px; }
 .cs-impl-screen { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }
-.cs-impl-screen legend { padding: 0 4px; font-size: 13px; font-weight: 600; }
+.cs-impl-screen legend { padding: 0 4px; font-size: 14px; font-weight: 600; }
 .cs-radio { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 44px; cursor: pointer; }
 .cs-impl-name { font-weight: 600; overflow-wrap: anywhere; }
 .cs-impl-source { font-size: 12px; color: var(--fg-muted); }
-.cs-tag { padding: 1px 6px; border-radius: 4px; font-size: 11px; background: var(--accent-bg); color: var(--accent); }
+.cs-tag { padding: 1px 6px; border-radius: 4px; font-size: 12px; background: var(--accent-bg); color: var(--accent); }
 .cs-tag.warn { background: var(--warning-bg); color: var(--warning); }
 
 @media (max-width: 960px) {
@@ -108,9 +108,10 @@
 .cs-skins { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
 .cs-skin {
   display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-height: 72px; padding: 12px 14px;
-  border: 1px solid var(--line-strong); border-radius: 10px; background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer;
+  border: 1px solid var(--line-strong); border-radius: 8px; background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer;
 }
 .cs-skin.active { border-color: var(--accent); background: var(--accent-bg); }
+html.theme-dark .cs-nav-item.active, html.theme-dark .cs-tag { color: #97bddf; }
 .cs-skin-name { font-weight: 600; overflow-wrap: anywhere; }
 .cs-skin-row { display: flex; flex-direction: column; gap: 10px; }
 
@@ -123,3 +124,25 @@
 .app-shell.screen-battle .phase,
 .app-shell.screen-battle .slots,
 .app-shell.screen-battle .dock { display: none; }
+
+.home-screen { padding: 24px; gap: 24px; grid-template-columns: minmax(0,1fr) 280px; }
+.home-main { gap: 16px; } .home-title { font-size: 24px; } .cs-title { font-size: 32px; }
+.home-source, .home-subtitle, .home-card-desc, .home-empty-desc { font-size: 14px; }
+.home-chapter, .home-card, .cs-group { border: 0; border-radius: 8px; padding: 24px; }
+.home-chapter-title, .home-card-title, .cs-group-title { font-size: 20px; }
+.home-chapter.locked { background: var(--line); } .home-badge { border-radius: 4px; font-size: 12px; }
+.home-btn, .home-card-btn, .cs-reset, .cs-choice { border: 0; border-radius: 4px; }
+.home-btn { color: #fafafa; } .home-card-btn, .cs-reset, .cs-choice { background: var(--card-bg); }
+.home-empty { border: 0; padding: 40px 24px; text-align: left; align-items: flex-start; background: var(--bg-surface); border-radius: 8px; }
+.home-empty-title { font-size: 24px; } .home-empty-actions { justify-content: flex-start; gap: 8px; }
+.home-empty-icon { display: none; } .cs-screen { padding: 24px; gap: 24px; }
+.cs-group-head { border: 0; } .cs-nav-item { border: 0; border-radius: 4px; }
+.cs-impl-screen { background: var(--card-bg); border-color: transparent; border-radius: 4px; }
+@media(max-width:960px) { .home-screen { padding: 16px; gap: 16px; grid-template-columns: minmax(0,1fr) 240px; } }
+@media(max-width:600px) { .home-screen { grid-template-columns: minmax(0,1fr); } .home-chapter, .home-card, .cs-group { padding: 16px; } .cs-screen { padding: 16px; } }
+
+/* 长章节列表和窄屏设置必须在主卡片内滚动，不能被固定高度的外壳裁切。 */
+.screen-area { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.pane-right > .slots { flex: 0 1 144px; min-height: 48px; }
+.app-shell.screen-settings .screen-area, .app-shell.screen-battle .screen-area { flex: 1; }
+@media(max-width:599px), (max-height:480px) { .pane-right > .slots { flex-basis: 96px; } }

@@ -82,8 +82,8 @@ const TEXTS: RowTexts = {
 
 type Group = 'audio' | 'text' | 'display' | 'route' | 'account'
 const NAV: ReadonlyArray<[Group, string, boolean]> = [
-  ['audio', '🔊 声音通道', true], ['text', '⏱ 文字与阅读', true], ['display', '🎨 画面与皮肤', true],
-  ['route', '🌐 下载线路', false], ['account', '👤 账号', false],
+  ['audio', '声音通道', true], ['text', '文字与阅读', true], ['display', '画面与皮肤', true],
+  ['route', '下载线路', false], ['account', '账号', false],
 ]
 
 const languageName = (tag: string) => {
@@ -113,7 +113,7 @@ export function settingsScreen(deps: SettingsScreenDeps): ScreenEntry {
         }, '↺ 恢复本组默认'))
 
       const audio = (ctx: Context, settings: PlaybackSettings, rows: ReturnType<typeof settingsRows>) => h('section', { class: 'cs-group', 'data-skin': 'settings.group.audio', 'aria-label': '声音' },
-        groupHead('audio', '🔊 音频通道混音平衡', '实时生效 · 默认全量 100%', {
+        groupHead('audio', '音频通道混音平衡', '实时生效 · 默认全量 100%', {
           title: '确认恢复「声音通道」默认设置', body: '确定将主总音量、BGM、音效、语音和环境音全部重置为默认值（100%）吗？',
           run: () => resetSettings(ctx, settings, 'audio'),
         }),
@@ -137,7 +137,7 @@ export function settingsScreen(deps: SettingsScreenDeps): ScreenEntry {
       }
 
       const text = (ctx: Context, settings: PlaybackSettings, rows: ReturnType<typeof settingsRows>) => h('section', { class: 'cs-group', 'data-skin': 'settings.group.text', 'aria-label': '文字' },
-        groupHead('text', '⏱ 文字排印与自动推进', 'CPS 默认 40 · 自动等待 1.5s', {
+        groupHead('text', '文字排印与自动推进', 'CPS 默认 40 · 自动等待 1.5s', {
           title: '确认恢复「文字与阅读」默认设置', body: '确定将逐字速率恢复为 40 字/秒、自动等待 1.5 秒、快进不跳过未读，界面语言回到跟随系统吗？',
           run: () => { resetSettings(ctx, settings, 'text'); deps.languages.set(undefined) },
         }),
@@ -209,7 +209,7 @@ export function settingsScreen(deps: SettingsScreenDeps): ScreenEntry {
       }
 
       const display = () => h('section', { class: 'cs-group', 'data-skin': 'settings.group.display', 'aria-label': '画面' },
-        groupHead('display', '🎨 视觉画面、缩放与皮肤', '默认浅色', {
+        groupHead('display', '视觉画面、缩放与皮肤', '默认浅色', {
           title: '确认恢复「画面与皮肤」默认设置', body: '确定将主题恢复为浅色、缩放恢复为 100%，皮肤回到默认皮肤，界面实现全部回到「跟随默认」吗？',
           run: () => {
             deps.setTheme('light')
@@ -243,13 +243,13 @@ export function settingsScreen(deps: SettingsScreenDeps): ScreenEntry {
           const rows = settingsRows(ctx, settings, TEXTS, 'cs')
           body.push(audio(ctx, settings, rows), text(ctx, settings, rows))
         } else body.push(h('p', { class: 'note' }, '设置暂不可用：框架尚未就绪'))
-        body.push(display(), placeholder('route', '🌐 资源下载线路偏好'), placeholder('account', '👤 账号'))
+        body.push(display(), placeholder('route', '资源下载线路偏好'), placeholder('account', '账号'))
         for (const el of body) {
           const group = (el.getAttribute('data-skin') ?? '').replace('settings.group.', '') as Group
           if (group) sections.set(group, el)
         }
         replace(root,
-          h('div', { class: 'cs-head', 'data-skin': 'settings.head' }, h('h1', { class: 'cs-title', 'data-skin': 'settings.title' }, '⚙️ 系统偏好与设置')),
+          h('div', { class: 'cs-head', 'data-skin': 'settings.head' }, h('h1', { class: 'cs-title', 'data-skin': 'settings.title' }, '系统偏好与设置')),
           h('div', { class: 'cs-body' },
             h('nav', { class: 'cs-nav', 'aria-label': '设置分组' }, ...NAV.map(([group, label, enabled]) => h('button', {
               class: `cs-nav-item${group === active ? ' active' : ''}`, type: 'button', 'data-skin': `settings.nav.${group}`,

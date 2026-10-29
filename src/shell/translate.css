@@ -20,7 +20,7 @@
 .translate-drop {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
   min-height: 220px; padding: 24px; text-align: center;
-  border: 2px dashed var(--line-strong); border-radius: 14px; background: var(--bg-base);
+  border: 2px dashed var(--line-strong); border-radius: 8px; background: var(--bg-base);
 }
 .translate-drop.over { border-color: var(--accent); background: var(--accent-bg); }
 .translate-drop:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -28,16 +28,16 @@
 
 .translate-detect {
   display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; padding: 12px 14px;
-  text-align: left; color: var(--fg); background: var(--bg-surface); border: 1px solid var(--line-strong); border-radius: 12px; cursor: pointer;
+  text-align: left; color: var(--fg); background: var(--bg-surface); border: 1px solid var(--line-strong); border-radius: 8px; cursor: pointer;
 }
 .translate-detect.selected { border-color: var(--accent); background: var(--accent-bg); }
 .translate-format { font-weight: 600; }
 .translate-warning { padding: 10px 12px; color: var(--fg); background: var(--warning-bg); border-left: 3px solid var(--warning); border-radius: 8px; }
 
-.translate-budget { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--danger); border-radius: 12px; background: var(--danger-bg); }
-.translate-budget h3, .translate-products h3 { font-size: 15px; font-weight: 600; }
+.translate-budget { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--danger); border-radius: 8px; background: var(--danger-bg); }
+.translate-budget h3, .translate-products h3 { font-size: 16px; font-weight: 600; }
 .translate-budget table { width: 100%; border-collapse: collapse; background: var(--bg-surface); border-radius: 8px; overflow: hidden; }
-.translate-budget th, .translate-budget td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); font-size: 13px; }
+.translate-budget th, .translate-budget td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); font-size: 14px; }
 .translate-budget tr.over td { color: var(--danger); font-weight: 600; }
 .translate-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .translate-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--fg-sub); }

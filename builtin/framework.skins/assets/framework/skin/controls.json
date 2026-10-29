@@ -1,34 +1,41 @@
 {
   "dialog.panel": {
-    "padding": [24, 28, 24, 28],
-    "radius": 16,
-    "color": "#f1f5f9"
+    "padding": [
+      24,
+      28,
+      24,
+      28
+    ],
+    "radius": 8
   },
   "dialog.speaker": {
     "fontSize": 16,
-    "fontWeight": 700,
-    "color": "#60a5fa"
+    "fontWeight": 700
   },
   "dialog.tool": {
-    "radius": 8,
-    "height": 44,
-    "color": "#e2e8f0"
+    "radius": 4,
+    "height": 44
   },
   "home.button.enter": {
-    "radius": 10,
+    "radius": 4,
     "fontWeight": 700
   },
   "settings.nav": {
-    "radius": 10
+    "radius": 4
   },
   "settings.button": {
-    "radius": 8
+    "radius": 4
   },
   "history.entry": {
-    "radius": 12,
-    "padding": [14, 18, 14, 18]
+    "radius": 8,
+    "padding": [
+      14,
+      18,
+      14,
+      18
+    ]
   },
   "save.card": {
-    "radius": 12
+    "radius": 8
   }
 }

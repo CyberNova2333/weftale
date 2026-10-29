@@ -7,8 +7,8 @@
   "kind": "resourcepack",
   "ir": "^1",
   "files": {
-    "assets/framework/skin/controls.json": "sha256:cd2091f3337d76410a5311bd95d82ad1bf38c3fa11df302b058e366e4d6ca478",
-    "assets/framework/skin/slices.json": "sha256:bdc336343afdac71b48566e84a737ac725d2d752625cce8f87a862f8eb1811c5",
+    "assets/framework/skin/controls.json": "sha256:38f3bceade11f66f8567f2fba2ae5ce09daeb69c9ee56a2136a456467630e35e",
+    "assets/framework/skin/slices.json": "sha256:ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
     "assets/framework/skin/textures/button-normal.png": "sha256:4fb622158536516435bc29ad71448322eb01bf84fbbb942f4175f16f83cfed1c",
     "assets/framework/skin/textures/button-pressed.png": "sha256:89ba006b5166c70aa6ec6fad75baf03765329ff26d228e628eadef9f1da04e8f",
     "assets/framework/skin/textures/button-primary.png": "sha256:b395084a190cc8045723540dbfde333f4664c992160df3ea3ab2c7ea8cbaaa06",
@@ -17,6 +17,6 @@
     "assets/framework/skin/textures/history-card.png": "sha256:842558ad7a63101e55eff6084d4bbeef5bbe7e9a290fa4ae5ff6126aa680c47e",
     "assets/framework/skin/textures/panel-frame.png": "sha256:75c808df84efcdc220bb517eedf6a5396483f8f38f934357e896d13bfad5d561",
     "assets/framework/skin/textures/save-slot.png": "sha256:0eee38a2b2ddfdf10e678cedee0330cdee5f754793b8ab0569d800b1c4492a7d",
-    "assets/framework/skin/tokens.json": "sha256:ed640d103189651b50f3a0b359b5f8752ea291d408967bcb900c74e5ab2c2460"
+    "assets/framework/skin/tokens.json": "sha256:40c4aad9e898cbe89ff5d7c428b08185bcdb2d63cfba11ca2ac3eed0d4a008fa"
   }
 }
