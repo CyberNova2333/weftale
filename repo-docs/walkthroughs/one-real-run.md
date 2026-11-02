@@ -21,7 +21,9 @@
 
 启动层统一决定使用网页还是 Tauri 宿主。Tauri 握手核对构建身份；网页构建必须提供独立信任页的来源配置。建立通道后立即登记撤销操作，再读取签名清单；不能因信任信息读取失败而带着空名单继续。
 
-对应实现（`src/boot/main.ts`），定位 `selectHost、frame.dispose、trust.signingList`。
+信任页的就绪握手有独立的 10 秒期限。内置安全字体在页面完成加载后开始请求，通道可先完成握手；字体全部加载且校验通过后，裁决与信任管理界面才允许批准或撤销。字体仍在等待或加载失败时，写操作保持锁定，拒绝与关闭仍可用。
+
+对应实现（`src/boot/main.ts`），定位 `selectHost、frame.dispose、trust.signingList`；握手期限见 `src/host/shared/trust-frame.ts`，字体与写入锁定见 `src/trust/ui/app.ts`。
 
 ## Step 3: 让内核核验其余根插件
 

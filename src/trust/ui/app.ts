@@ -42,12 +42,18 @@ export function startTrustUi(root: HTMLElement): TrustUi {
   }
   window.addEventListener('resize', notify)
   document.addEventListener('visibilitychange', notify)
-  Promise.all(FONTS.map((f) => document.fonts.load(f)))
-    .then(() => {
-      fontsReady = FONTS.every((f) => document.fonts.check(f))
-      fontsFailed = !fontsReady
-    }, () => { fontsFailed = true })
-    .finally(notify)
+  const loadFonts = () => {
+    Promise.all(FONTS.map((f) => document.fonts.load(f)))
+      .then(() => {
+        fontsReady = FONTS.every((f) => document.fonts.check(f))
+        fontsFailed = !fontsReady
+      }, () => { fontsFailed = true })
+      .finally(notify)
+  }
+  // 字体请求会延迟 iframe 的 load，外壳却要在 load 后才建立信任通道。
+  // 页面完成加载后再取内置字体，让握手不依赖字体下载；字体就绪前仍锁定全部写操作。
+  if (document.readyState === 'complete') loadFonts()
+  else window.addEventListener('load', loadFonts, { once: true })
 
   const show = () => {
     if (current || queue.length === 0) return
