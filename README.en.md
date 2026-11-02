@@ -13,6 +13,8 @@ A general ADV framework with a Cordis plugin kernel and separate browser/Tauri h
 
 The Chinese README and existing documentation site contain detailed plugin contracts and dated test records. A plugin appearing in the source does not mean that all platforms or every feature have been validated in this pass. The new source guide follows startup only.
 
+Phase 3 remains in progress. The built-in battle package implements the core loop, search-based AI, status effects, active/passive skills, formations, redraw and cooldown acceleration; scripts can start a battle and branch on its settled result. Multi-cell bosses and scenario coefficient variants, Explore, Growth, Collection and Extra remain unimplemented. The newer battle features still need real Tauri-host validation, and the damage-pipeline implementation slot remains vacant. See the [Battle reference](src/core/battle/README.md) for the implemented scope; older documentation-site snapshots do not describe all current battle behavior.
+
 ## Development
 
 Install the locked dependencies and use the existing development entrypoint:

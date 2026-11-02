@@ -2,6 +2,8 @@
 
 | Timestamp | Request | Actions | Verification | Result |
 | --- | --- | --- | --- | --- |
+| 2026-11-02 19:06 Asia/Shanghai | 提交前复核 | 历史回看测试同时等待滚动位置和按钮状态，修正事件时序竞态；运行时行为不变 | 两个工作进程的完整回归 1130 项通过、78 项跳过，类型检查与 Lite 指南校验通过；此前字体子集超时单独复跑通过 | Synced through 35dc4eaa106d90003895326a2c929ce722f45011；原生验收继续单独记录 |
+| 2026-11-02 18:57 Asia/Shanghai | 项目研究触发进度摘要核对 | 修正根中文 README 的 Phase 3 与 Battle 摘要，补齐英文摘要；启动指南保持原范围，文档站内容基线不变 | 类型检查通过；Node 与系统 Edge 回归 1130 项通过、78 项跳过；Lite 指南结构校验通过；未重跑真实 Tauri 宿主、原生编译或真机验收 | Synced through 1bf0325d58695a2f62c239383c4b9a9bd0440f3c；本次仅同步实现事实，不提升阶段验收状态 |
 | 2026-10-29 19:08 Asia/Shanghai | widened docs sync：补齐中英文入口、中文源码指南和 Agent 路由 | 以一条主流程建立 Lite + 代码地图，保留既有丰富说明；文档站接入，根规则归一 | 两遍源码调查完成；文档校验及站点构建结果见下文 | Synced through 3b9862e887208f69cf3c6e483b474cd3eaf5a3f3；此锚点只标识当前 Git HEAD，工作树未提交行为不声明已发布 |
 
 ## 验证范围
