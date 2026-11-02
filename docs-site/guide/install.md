@@ -7,6 +7,10 @@ description: 与 package.json 一致的安装、开发、构建、编辑器目�
 
 本页的命令都来自 `package.json` 与仓库 README。先确认环境满足[环境与依赖](/guide/requirements)，再按下面的顺序执行。
 
+## 应用标识与已有数据
+
+Weftale 使用应用标识 `io.weftale.app`，以及新的应用与网页存储命名空间。旧应用目录、存档、信任记录与网页数据保留在原位置，不自动迁移或删除；新构建首次运行不会自动接续旧状态。
+
 ## 命令总表
 
 | 命令 | 用途 | 预期结果 |
@@ -78,7 +82,7 @@ npm run dev:editor
 编辑器：http://localhost:5173/editor.html   信任页源：http://localhost:5174/
 ```
 
-该命令设置 `MR_BUILD_TARGET=editor`，使 RPM 的根插件集合包含 Author。它改变的是构建目标，不是另一个端口。
+该命令设置 `ADV_BUILD_TARGET=editor`，使 RPM 的根插件集合包含 Author。它改变的是构建目标，不是另一个端口。
 
 ## 构建
 
@@ -106,7 +110,7 @@ npm run build:release
 npm run build:web -- --shell-origin=https://game.example --trust-origin=https://trust.example
 ```
 
-两个源必须不同、使用 HTTPS 且不带路径；也可用 `MR_WEB_SHELL_ORIGIN` 与 `MR_WEB_TRUST_ORIGIN` 环境变量提供。构建会把资源基址设为相对路径以支持子路径部署，并在 `dist/` 生成 `web-shell.csp` 与 `web-trust.csp`；部署方须把它们作为响应头策略下发。`build:release` 只面向 Tauri，未包含网页源，误用于网页部署会拒绝启动。
+两个源必须不同、使用 HTTPS 且不带路径；也可用 `ADV_WEB_SHELL_ORIGIN` 与 `ADV_WEB_TRUST_ORIGIN` 环境变量提供。构建会把资源基址设为相对路径以支持子路径部署，并在 `dist/` 生成 `web-shell.csp` 与 `web-trust.csp`；部署方须把它们作为响应头策略下发。`build:release` 只面向 Tauri，未包含网页源，误用于网页部署会拒绝启动。
 
 ### 编辑器
 
@@ -150,13 +154,13 @@ npm run test:web
 默认浏览器是系统 Edge。没有 Edge 或需要换引擎时：
 
 ```bash
-MR_TEST_BROWSER=chromium npm run test:web
+ADV_TEST_BROWSER=chromium npm run test:web
 ```
 
 PowerShell 中改用：
 
 ```powershell
-$env:MR_TEST_BROWSER = 'chromium'
+$env:ADV_TEST_BROWSER = 'chromium'
 npm run test:web
 ```
 
@@ -206,8 +210,8 @@ npm run scan:release -- dist/
 
 | 标记 | 来源 |
 | :--- | :--- |
-| `__MR_DEV_ONLY_MOUNT__` | 前端开发挂载标记 |
-| `MR-DEBUG-ROUTE-MARKER` | Rust 调试路由标记 |
+| `__ADV_DEV_ONLY_MOUNT__` | 前端开发挂载标记 |
+| `ADV-DEBUG-ROUTE-MARKER` | Rust 调试路由标记 |
 
 全部干净时输出「未检出调试标记」并返回 0；命中时把文件与标记打印到标准错误并返回 1。宿主二进制构建完成后，也应把实际二进制路径传给同一命令再扫一遍；不要只扫 `dist/` 就认为发布物干净。
 

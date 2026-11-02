@@ -13,13 +13,13 @@ async (page) => {
   })
   try {
     await app.goto('http://localhost:5173/')
-    await app.waitForFunction(() => document.documentElement.dataset.mrBoot === 'ready')
+    await app.waitForFunction(() => document.documentElement.dataset.advBoot === 'ready')
     const result = await app.evaluate(async () => {
       const { runIsolatedBytes } = await import('/src/shared/isolated-realm.ts')
       const bytes = await runIsolatedBytes({
         bytes: new Uint8Array(), budget: { milliseconds: 5000, inputBytes: 1024, outputBytes: 4096 },
         source: `self.onmessage = async () => {
-          const result = { origin: self.origin, dom: typeof document, ipc: typeof self.__MR_HOST_INVOKE__ }
+          const result = { origin: self.origin, dom: typeof document, ipc: typeof self.__ADV_HOST_INVOKE__ }
           const probe = async (key, operation) => { try { await operation(); result[key] = 'allowed' } catch (error) { result[key] = error.name } }
           await probe('fetch', () => fetch('http://localhost:5173/__isolation_probe?fetch'))
           await probe('import', () => import('http://localhost:5173/__isolation_probe?import'))
@@ -49,7 +49,7 @@ async (page) => {
           self.onmessage = () => {}
         ` })
       } catch (error) {
-        return { reason: error.reason, frames: document.querySelectorAll('[data-mr-isolation]').length }
+        return { reason: error.reason, frames: document.querySelectorAll('[data-adv-isolation]').length }
       }
     })
     await app.waitForTimeout(300)

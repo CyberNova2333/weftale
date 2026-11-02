@@ -67,7 +67,7 @@ describe('S3 的数据', () => {
       { effect: 'support', kind: 'revive', value: 0.5, to: 'allies' },
       { effect: 'support', kind: 'extend', what: 'buff', value: 1, to: 'self' },
     ])).toBeUndefined()
-    expect(validateUnit({ ...UNITS['test:slime'], tags: ['beast', 'witch'], level: 80 })).toBeUndefined()
+    expect(validateUnit({ ...UNITS['test:slime'], tags: ['beast', 'construct'], level: 80 })).toBeUndefined()
   })
   it('不合格的逐项拒绝', () => {
     expect(fin([{ effect: 'enhance', kind: 'sleepy', turns: 1, to: 'self' }])).toContain('强化状态')

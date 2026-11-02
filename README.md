@@ -1,4 +1,4 @@
-# Tauri ADV Framework
+# Weftale · 织叙
 
 **简体中文** | [English](README.en.md)
 
@@ -12,6 +12,8 @@
 ---
 
 ## 项目简介
+
+项目品牌为 **Weftale · 织叙**，应用显示名为 **Weftale**；技术标识统一使用 `ADV`／`adv` 前缀。代码仓库见 [CNB](https://cnb.cool/CyberNova2333/tauri-adv-framework)。
 
 本框架面向视觉小说（ADV）类内容：剧本播放、演出、音频、文本排版、存档，以及后续阶段的玩法与在线功能。
 
@@ -197,7 +199,7 @@ sequenceDiagram
 | 存档与进度 | IndexedDB | 同网页 |
 | 外部包来源 | 文件选择框选目录或 ZIP；拖入目录或 ZIP | 应用数据目录 `packs/` 扫描；桌面端原生文件选择器；拖入 |
 | 翻译产物写出 | 站点私有存储（OPFS） | 应用数据目录（`packs-staging/` → `packs/`） |
-| 包内代码执行 | `blob:` URL 动态 `import()` | 一次性 `mrmod` 自定义协议地址 |
+| 包内代码执行 | `blob:` URL 动态 `import()` | 一次性 `advmod` 自定义协议地址 |
 | 插件与 Mod | 与框架同 realm，没有技术隔离 | 同网页 |
 | 翻译器 | 沙箱 iframe + 专用 Worker | 同网页 |
 | 文件所有者 | 不推测，只有修改时间 | Windows 为 SID 与账户名，unix 为 uid 与用户名 |
@@ -251,6 +253,10 @@ tauri-adv-framework/
   rustup target add wasm32-unknown-unknown
   ```
 
+### 应用标识与已有数据
+
+Weftale 的应用标识为 `io.weftale.app`，新构建使用新的应用与网页存储命名空间。旧应用目录、存档、信任记录与网页数据保留在原位置，不自动迁移或删除；新构建首次运行不会自动接续旧状态。
+
 ### 运行与构建
 
 ```bash
@@ -275,7 +281,7 @@ cargo run --manifest-path src-tauri/Cargo.toml --features debug-channel
 
 ### 根密钥与签名清单
 
-私钥只写到仓库外的路径，工具不打印、不上传私钥；设置 `MR_ROOT_KEY_PASSPHRASE` 时私钥以该口令加密保存。
+私钥只写到仓库外的路径，工具不打印、不上传私钥；设置 `ADV_ROOT_KEY_PASSPHRASE` 时私钥以该口令加密保存。
 
 ```bash
 node tools/root-keys.mjs init --private <仓库外路径> --days <清单有效天数>
@@ -295,7 +301,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --features debug-channel
 cargo test --manifest-path acgcore/Cargo.toml --offline
 ```
 
-- 没有系统 Edge 的环境（如 WSL）：`MR_TEST_BROWSER=webkit|chromium|firefox` 改用 Playwright 自带的浏览器。WSL 镜像网络模式下进程连不上自己的 `127.0.0.1`，另设 `MR_TEST_HOST=127.0.0.2`；若环境里带着代理变量，跑测试前先去掉 `http_proxy`／`https_proxy`。
+- 没有系统 Edge 的环境（如 WSL）：`ADV_TEST_BROWSER=webkit|chromium|firefox` 改用 Playwright 自带的浏览器。WSL 镜像网络模式下进程连不上自己的 `127.0.0.1`，另设 `ADV_TEST_HOST=127.0.0.2`；若环境里带着代理变量，跑测试前先去掉 `http_proxy`／`https_proxy`。
 - 真实宿主的冒烟脚本在 [test/host/](test/host/)：先以调试版启动宿主并开放 WebView2 远程调试端口 9437，再用 Playwright 连接执行，详见各脚本开头的说明。
 
 ### 测试记录
@@ -376,7 +382,7 @@ Linux 版 Chromium 在 WSL 镜像网络下大量并发加载模块时不稳定�
 
 ### 应用图标
 
-应用图标由项目标识生成，标识是本项目的约稿作品，**授权仅限非商业使用**，**不随本仓库代码的 AGPLv3 授权**；任何商业用途（含商业分发构建产物）须先换成可商用的图。详见 [src-tauri/icons/README.md](src-tauri/icons/README.md)。
+Weftale · 织叙的原创标识与各平台应用图标随项目以 **AGPLv3** 授权。图标来源与生成方式见 [src-tauri/icons/README.md](src-tauri/icons/README.md)；第三方组件与字体仍适用各自许可。
 
 ### 第三方组件
 

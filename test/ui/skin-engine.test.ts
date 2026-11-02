@@ -68,7 +68,7 @@ describe('皮肤引擎', () => {
     expect(getComputedStyle(t.q('home.frame')).borderImageSource).toMatch(/^url\("blob:/)
     // 九宫格叠在内置底色上，不把底色清成透明（半透明贴图随深浅主题变化）
     expect(getComputedStyle(t.q('home.frame')).backgroundColor).toBe('rgb(1, 2, 3)')
-    const selectors = [...document.querySelector<HTMLStyleElement>('style[data-mr-skin]')!.sheet!.cssRules].map((r) => (r as CSSStyleRule).selectorText)
+    const selectors = [...document.querySelector<HTMLStyleElement>('style[data-adv-skin]')!.sheet!.cssRules].map((r) => (r as CSSStyleRule).selectorText)
     expect(selectors).toContain('[data-skin="home.button.save"]:hover')
     expect(t.notes.some((n) => n.includes('not-a-token'))).toBe(true)
     expect(t.notes.some((n) => n.includes('home.title.opacity'))).toBe(true)
@@ -95,7 +95,7 @@ describe('皮肤引擎', () => {
     await t.engine.apply('测试皮肤')
     await t.engine.apply(undefined)
     expect(getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()).toBe('')
-    expect(document.querySelector('style[data-mr-skin]')).toBeNull()
+    expect(document.querySelector('style[data-adv-skin]')).toBeNull()
     expect(t.q('home.button.save').style.position).toBe('')
     await t.engine.apply('不存在')
     expect([t.engine.current(), t.notes.at(-1)]).toEqual([undefined, '没有名为「不存在」的皮肤，回到内置样式'])

@@ -1,5 +1,5 @@
 // 内置战斗包的数据（设计文稿附录 D Q96，doc-v1.86.0；草案「Battle 纵切片」§3、§4、§6）：单位、规则表、阵形、遭遇的形状与逐项校验。
-// 机制贴着外部作品做但一律用中性叫法（Q96 改名对照）；所有倍率、档位与上下限都在规则表里，代码只认表里的数。
+// 内置战斗包使用中性机制名称（Q96、§11）；所有倍率、档位与上下限都在规则表里，代码只认表里的数。
 // 校验函数是纯函数，合格返回 undefined，否则返回第一条原因；registry 据此逐条拒绝。
 // S2（Q99）：秘技、化身技与接力带附带效果（词表见 effects.ts），规则表增 status 块与 ai.status 权重。
 import { AI_GROUPS, validateEffects, type AiGroup, type Effect } from './effects'
@@ -76,7 +76,7 @@ export interface UnitData {
   readonly relay?: { readonly damage?: number; readonly effects?: readonly Effect[] }
   /** 战场立绘（assets/<ns>/ 下的图片 VPath）。 */
   readonly portrait?: string
-  /** 标签（Q100：「对带某标签的敌人伤害上升」按它判断，如外部作品的敌方单位、使魔）。 */
+  /** 标签（Q100：「对带某标签的敌人伤害上升」按它判断，具体标签由数据包定义）。 */
   readonly tags?: readonly string[]
   /** 等级（Q100：单人复活先比等级；缺省 1）。 */
   readonly level?: number
@@ -169,9 +169,9 @@ export interface Ruleset {
   }
   /** 接力槽满几格可接力。 */
   readonly relayGauge: number
-  /** 增减益与异常状态的数值（Q99；「伤害公式」「状态异常」「技能触发机制」页）。 */
+  /** 增减益与异常状态的数值（Q99）。 */
   readonly status: {
-    /** 回合结算时机：together 双方出手完毕后一起结算；split 竞技模式式，一方出手完毕后由对方先结算。 */
+    /** 回合结算时机：together 双方出手完毕后一起结算；split 双方分开结算，一方出手完毕后由对方先结算。 */
     readonly settle: 'together' | 'split'
     /** 12 类增减益同种叠加后的下限与上限（小数）。 */
     readonly cap: readonly [number, number]

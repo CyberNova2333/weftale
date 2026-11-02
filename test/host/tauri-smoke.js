@@ -15,16 +15,16 @@ async (page) => {
     const originOf = scheme => (app.url().startsWith('http:') ? `http://${scheme}.localhost` : `${scheme}://localhost`)
     const trustOrigin = originOf('trust')
     const shellOrigin = originOf('tauri')
-    await app.waitForFunction(() => document.documentElement.dataset.mrBoot === 'ready', null, { timeout: 15_000 })
+    await app.waitForFunction(() => document.documentElement.dataset.advBoot === 'ready', null, { timeout: 15_000 })
     check(true, 'RPM 校验、宿主握手与根插件装载成功')
     const frame = app.frames().find(f => f !== app.mainFrame())
     check(!!frame && await frame.evaluate(origin => location.origin === origin, trustOrigin), '信任页独立源')
 
     const call = (target, cmd, args = {}, token = 'own') => target.evaluate(async ({ cmd, args, token }) => {
-      const headers = token === 'missing' ? {} : { 'mr-caller-token': token === 'own' ? window.__MR_CALLER_TOKEN__ : 'wrong' }
+      const headers = token === 'missing' ? {} : { 'adv-caller-token': token === 'own' ? window.__ADV_CALLER_TOKEN__ : 'wrong' }
       try {
         const value = await Promise.race([
-          window.__MR_HOST_INVOKE__(cmd, args, { headers }),
+          window.__ADV_HOST_INVOKE__(cmd, args, { headers }),
           new Promise((_, reject) => setTimeout(() => reject(new Error('IPC 超时')), 5000)),
         ])
         return { ok: true, value }
@@ -39,12 +39,12 @@ async (page) => {
     const unknown = `host.absent.${Date.now()}`
     check(refused(await call(app, unknown), unknown), '随机未知命令保留 Tauri 原生错误格式')
     check((await call(frame, 'host.trust.load')).ok, '信任页可读取 Rust 持有的信任存储')
-    const trustToken = await frame.evaluate(() => window.__MR_CALLER_TOKEN__)
-    const shellToken = await app.evaluate(() => window.__MR_CALLER_TOKEN__)
+    const trustToken = await frame.evaluate(() => window.__ADV_CALLER_TOKEN__)
+    const shellToken = await app.evaluate(() => window.__ADV_CALLER_TOKEN__)
     const otherToken = (target, command, token, origin) => target.evaluate(async ({ command, token, origin }) => {
       try {
-        await window.__MR_HOST_INVOKE__(command, { sourceOrigin: origin },
-          { headers: { 'mr-caller-token': token, Origin: origin } })
+        await window.__ADV_HOST_INVOKE__(command, { sourceOrigin: origin },
+          { headers: { 'adv-caller-token': token, Origin: origin } })
         return { ok: true }
       } catch (error) { return { ok: false, error: String(error) } }
     }, { command, token, origin })
@@ -74,15 +74,15 @@ async (page) => {
     check(missing.every(status => status === 404), '信任源缺失资源不回退到外壳 HTML')
     const moduleValue = await app.evaluate(async () => {
       const code = new TextEncoder().encode('export const result = 42')
-      const url = await window.__MR_HOST_INVOKE__('host.module.stage', code,
-        { headers: { 'mr-caller-token': window.__MR_CALLER_TOKEN__ } })
+      const url = await window.__ADV_HOST_INVOKE__('host.module.stage', code,
+        { headers: { 'adv-caller-token': window.__ADV_CALLER_TOKEN__ } })
       return (await import(url)).result
     })
-    check(moduleValue === 42, '包内 ESM 经真实 mrmod 协议执行')
+    check(moduleValue === 42, '包内 ESM 经真实 advmod 协议执行')
     // 一次性地址（漏洞审计报告 P1-03）：同一份字节每次拿到新地址、新的模块实例；取走后再取不到
     const once = await app.evaluate(async () => {
       const code = new TextEncoder().encode('export const box = {}')
-      const stage = () => window.__MR_HOST_INVOKE__('host.module.stage', code, { headers: { 'mr-caller-token': window.__MR_CALLER_TOKEN__ } })
+      const stage = () => window.__ADV_HOST_INVOKE__('host.module.stage', code, { headers: { 'adv-caller-token': window.__ADV_CALLER_TOKEN__ } })
       const [a, b] = [await stage(), await stage()]
       const [ma, mb] = [await import(a), await import(b)]
       const again = await fetch(a).then(r => r.status, () => 'blocked')
@@ -95,7 +95,7 @@ async (page) => {
     check(!oversize.ok && oversize.error.includes('请求体超出上限'), '小路由的请求体超过 1 MiB 即拒绝')
     const burst = await app.evaluate(async () => {
       const results = await Promise.allSettled(Array.from({ length: 80 }, () =>
-        window.__MR_HOST_INVOKE__('host.packs.list', {}, { headers: { 'mr-caller-token': window.__MR_CALLER_TOKEN__ } })))
+        window.__ADV_HOST_INVOKE__('host.packs.list', {}, { headers: { 'adv-caller-token': window.__ADV_CALLER_TOKEN__ } })))
       return { ok: results.filter(r => r.status === 'fulfilled').length, capped: results.filter(r => r.status === 'rejected' && String(r.reason).includes('宿主请求过多')).length }
     })
     check(burst.ok === 64 && burst.capped === 16, '前端桥同时挂起至多 64 个请求，其余直接拒绝')

@@ -23,7 +23,7 @@ export interface TrustFrameUi {
 
 export interface TrustFrame {
   binding: TrustBinding
-  /** 信任页 iframe；需要用户操作时带 data-mr-trust-active 属性。 */
+  /** 信任页 iframe；需要用户操作时带 data-adv-trust-active 属性。 */
   element: HTMLIFrameElement
   ui: TrustFrameUi
   /** 撤掉通道与 iframe，拒绝全部未完成的调用（启动失败时由 boot 调用）；重复调用无效果。 */
@@ -37,7 +37,7 @@ export async function connectTrustFrame(trustPageUrl: string, trustOrigin: strin
   const frame = document.createElement('iframe')
   frame.src = trustPageUrl
   frame.title = '信任与权限确认'
-  frame.dataset.mrTrustFrame = ''
+  frame.dataset.advTrustFrame = ''
   // 「复制指纹」需要跨源 iframe 的剪贴板写入权限
   frame.allow = 'clipboard-write'
   const channel = new MessageChannel()
@@ -81,7 +81,7 @@ export async function connectTrustFrame(trustPageUrl: string, trustOrigin: strin
       }
     })
     port.onmessageerror = () => close(new Error('信任页消息无法读取'))
-    frame.contentWindow!.postMessage({ type: 'mr-trust-connect' }, trustOrigin, [channel.port2])
+    frame.contentWindow!.postMessage({ type: 'adv-trust-connect' }, trustOrigin, [channel.port2])
     await Promise.race([ready, startup])
   } catch (error) {
     close(error instanceof Error ? error : new Error(String(error)))
@@ -114,14 +114,14 @@ export async function connectTrustFrame(trustPageUrl: string, trustOrigin: strin
   const listeners = new Set<(active: boolean) => void>()
   const whileActive = async <T>(task: () => Promise<T>): Promise<T> => {
     if (active++ === 0) {
-      frame.dataset.mrTrustActive = ''
+      frame.dataset.advTrustActive = ''
       for (const l of listeners) l(true)
     }
     try {
       return await task()
     } finally {
       if (--active === 0) {
-        delete frame.dataset.mrTrustActive
+        delete frame.dataset.advTrustActive
         for (const l of listeners) l(false)
       }
     }

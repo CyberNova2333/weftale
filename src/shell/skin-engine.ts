@@ -169,7 +169,7 @@ export function createSkinEngine(deps: SkinEngineDeps): SkinEngine {
     controls = controlValues
 
     style = doc.createElement('style')
-    style.dataset.mrSkin = entry.name
+    style.dataset.advSkin = entry.name
     doc.head.append(style)
     const sheet = style.sheet!
     // 设计变量按主题各写一套（Q90）：外壳以 html.theme-dark 切深色，没写的主题保持内置配色

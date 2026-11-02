@@ -27,7 +27,7 @@ describe('构建期内置包扫描', () => {
     expect(result.ok && result.kind === 'unit' && result.unit.archiveHash).toBe(pack.archiveHash)
   })
   it('归档 hash 与装载器一致', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'mr-builtin-'))
+    const root = mkdtempSync(join(tmpdir(), 'adv-builtin-'))
     dirs.push(root)
     const files = await makeUnit({ ...baseManifest, id: 'core.skin', kind: 'resourcepack', ir: '^1' }, { 'assets/core/text/title.txt': '标题' })
     writePack(root, 'core.skin', files)
@@ -36,7 +36,7 @@ describe('构建期内置包扫描', () => {
     expect(r.ok && r.kind === 'unit' && r.unit.archiveHash).toBe(pack!.archiveHash)
   })
   it('代码单元、目录名与 ID 不符、files 与实际不符 → 构建失败', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'mr-builtin-'))
+    const root = mkdtempSync(join(tmpdir(), 'adv-builtin-'))
     dirs.push(root)
     writePack(root, 'core.code', await makeUnit({ ...baseManifest, id: 'core.code', kind: 'plugin', entry: 'code/index.js', budget: {} }, { 'code/index.js': 'x' }))
     expect(() => readBuiltinPacks(root)).toThrow('数据包或资源包')

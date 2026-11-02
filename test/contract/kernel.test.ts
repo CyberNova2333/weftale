@@ -419,10 +419,10 @@ describe('可见范围与观测', () => {
     const target = new EventTarget()
     const violation = (blockedURI: string, sourceFile: string) =>
       target.dispatchEvent(Object.assign(new Event('securitypolicyviolation'), { blockedURI, sourceFile }))
-    violation('eval', 'mrmod://localhost/early.js')
+    violation('eval', 'advmod://localhost/early.js')
     const early: string[] = []
     const stop = watchDynamicCode(target, (s) => early.push(s))
-    violation('eval', 'mrmod://localhost/early.js')
+    violation('eval', 'advmod://localhost/early.js')
     h = await startKernel({
       watchDynamicCode: (record) => {
         for (const s of early.splice(0)) record(s)
@@ -434,7 +434,7 @@ describe('可见范围与观测', () => {
     violation('wasm-eval', '')
     violation('inline', 'http://localhost:5173/')
     expect(h.control.observations().filter((o) => o.kind === 'dynamic-code').map((o) => o.name))
-      .toEqual(['mrmod://localhost/early.js', 'blob:http://localhost:5173/unit', '(未知)'])
+      .toEqual(['advmod://localhost/early.js', 'blob:http://localhost:5173/unit', '(未知)'])
   })
   it('契约登记的名字都有实现（TBD 4 防漂移）', async () => {
     h = await startKernel()

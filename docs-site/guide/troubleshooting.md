@@ -14,8 +14,8 @@ description: 按症状、原因与处理组织的排查表：端口、依赖、w
 | `npm run dev` 立即退出，提示端口被占用 | 5173 或 5174 已有进程 | 结束占用进程；不要只改一个端口 |
 | `npm install` 失败、依赖树异常 | Node 版本不符、混用包管理器、registry 或代理 | 切到 Node 24.x，按锁文件重装 |
 | 构建时报 `acgcore` 编译失败 | 缺 `wasm32-unknown-unknown` 或离线缓存 | 安装目标；必要时先联网取依赖 |
-| 测试找不到系统 Edge | 环境没有 Edge | 设 `MR_TEST_BROWSER` 并安装 Playwright 浏览器 |
-| 浏览器测试连不上本地服务 | WSL 镜像网络、代理变量 | 设 `MR_TEST_HOST=127.0.0.2`，移除代理变量 |
+| 测试找不到系统 Edge | 环境没有 Edge | 设 `ADV_TEST_BROWSER` 并安装 Playwright 浏览器 |
+| 浏览器测试连不上本地服务 | WSL 镜像网络、代理变量 | 设 `ADV_TEST_HOST=127.0.0.2`，移除代理变量 |
 | `test:tauri` 报找不到外壳 | 宿主未启动或 9437 未开放 | 先启动调试版宿主，再连 CDP |
 | 启动即显示「已拒绝启动」 | 渠道、RPM 或入口哈希不一致 | 重新构建匹配渠道的产物 |
 | 装载被拒绝 | 清单、签名、policy 或版本不满足 | 按原因码逐项检查 |
@@ -94,13 +94,13 @@ cargo fetch --manifest-path acgcore/Cargo.toml
 
 | 环境变量 | 取值 | 说明 |
 | :--- | :--- | :--- |
-| `MR_TEST_BROWSER` | `webkit`、`chromium`、`firefox` | 改用 Playwright 自带浏览器 |
-| `MR_TEST_HOST` | `localhost` 或回环地址 | 把 web 测试服务绑到该地址 |
+| `ADV_TEST_BROWSER` | `webkit`、`chromium`、`firefox` | 改用 Playwright 自带浏览器 |
+| `ADV_TEST_HOST` | `localhost` 或回环地址 | 把 web 测试服务绑到该地址 |
 
 PowerShell 示例：
 
 ```powershell
-$env:MR_TEST_BROWSER = 'chromium'
+$env:ADV_TEST_BROWSER = 'chromium'
 npm run test:web
 ```
 
@@ -109,14 +109,14 @@ npm run test:web
 WSL 镜像网络下，进程可能连不上自己的 `127.0.0.1`；改用 `127.0.0.2`，并移除代理变量：
 
 ```powershell
-$env:MR_TEST_BROWSER = 'chromium'
-$env:MR_TEST_HOST = '127.0.0.2'
+$env:ADV_TEST_BROWSER = 'chromium'
+$env:ADV_TEST_HOST = '127.0.0.2'
 Remove-Item Env:http_proxy -ErrorAction SilentlyContinue
 Remove-Item Env:https_proxy -ErrorAction SilentlyContinue
 npm run test:web
 ```
 
-`MR_TEST_BROWSER` 只接受上述三个值；`MR_TEST_HOST` 只接受 `localhost` 或回环地址，填公网地址会被拒绝。代理变量会让浏览器连不上本地测试服务。
+`ADV_TEST_BROWSER` 只接受上述三个值；`ADV_TEST_HOST` 只接受 `localhost` 或回环地址，填公网地址会被拒绝。代理变量会让浏览器连不上本地测试服务。
 
 ## WebView2 远程调试
 
@@ -173,7 +173,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --features debug-channel
 
 ## 发布扫描误报
 
-扫描器只查两个标记：前端开发挂载标记 `__MR_DEV_ONLY_MOUNT__` 与 Rust 调试路由标记 `MR-DEBUG-ROUTE-MARKER`。正确用法是只扫描目标产物：
+扫描器只查两个标记：前端开发挂载标记 `__ADV_DEV_ONLY_MOUNT__` 与 Rust 调试路由标记 `ADV-DEBUG-ROUTE-MARKER`。正确用法是只扫描目标产物：
 
 ```bash
 npm run build:release
@@ -208,7 +208,7 @@ npm run docs:build
 npm run docs:preview
 ```
 
-产物在 `.vitepress/dist/`，目标域名为 `https://framework.madoka-realms.top`；域名绑定与部署属于托管侧配置，不在本地排障范围内。
+产物在 `.vitepress/dist/`。仓库流水线只构建文档，尚未绑定发布域名；域名与发布由部署方另行配置。
 
 ## 信任页与音频
 
@@ -237,6 +237,6 @@ Android 清单已处理系统字体大小与显示密度变化，避免这两类
 
 ## 收集信息再报告
 
-报告问题前附上：执行的命令、退出码与完整报错；构建渠道及前端／宿主是否匹配；`node --version`、`npm --version`、`rustc --version`、`cargo --version`；是否设置了 `MR_TEST_BROWSER`、`MR_TEST_HOST` 或代理变量（只写变量名）；顶栏日志中的原因码与相关单元 ID。
+报告问题前附上：执行的命令、退出码与完整报错；构建渠道及前端／宿主是否匹配；`node --version`、`npm --version`、`rustc --version`、`cargo --version`；是否设置了 `ADV_TEST_BROWSER`、`ADV_TEST_HOST` 或代理变量（只写变量名）；顶栏日志中的原因码与相关单元 ID。
 
 不要附上私钥、访问令牌、完整信任存储或含个人信息的本机路径。更多问题分类见[常见问题](/guide/faq)，命令说明见[安装、运行与构建](/guide/install)。

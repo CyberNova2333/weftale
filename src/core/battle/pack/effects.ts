@@ -1,6 +1,5 @@
-// 内置战斗包的效果词表（设计文稿附录 D Q99、Q100；依外部作品中文 Wiki「技能和状态效果列表」「状态异常」「伤害公式」
-// 「技能触发机制」「MP计算公式」页）：S2 的增减益与异常状态，S3 的强化状态与辅助效果。外部作品专有叫法按 Q96 改名对照换成中性标识，
-// 毒、眩晕、反击、屏障等通用说法照用。这里只有词表与形状校验（纯函数）；数值的叠加与结算在 status.ts 与 engine.ts。
+// 内置战斗包的效果词表（设计文稿附录 D Q99、Q100）：S2 的增减益与异常状态，S3 的强化状态与辅助效果。
+// 效果使用中性功能标识。这里只有词表与形状校验（纯函数）；数值的叠加与结算在 status.ts 与 engine.ts。
 
 import type { CardKind } from './data'
 
@@ -21,7 +20,7 @@ export const STATS = [
   'atk-fire', 'atk-water', 'atk-wood', 'atk-light', 'atk-dark',
   /** 濒死时攻击、防御（不设上下限，在同种上下限之后再加）。 */
   'dying-atk', 'dying-def',
-  /** 受击方的弱体：贯穿被伤害上升、蓄势后被伤害上升、水／光／暗／木属性耐性下降（Wiki 只有这四种；不设上下限，计算时另有区间）。 */
+  /** 受击方的弱体：贯穿被伤害上升、蓄势后被伤害上升、水／光／暗／木属性耐性下降（只支持这四种属性；不设上下限，计算时另有区间）。 */
   'pierce-taken', 'built-taken',
   'resist-water', 'resist-light', 'resist-dark', 'resist-wood',
   /** 受伤害上升：每次受到异常以外的伤害时另加的固定值（值为整数）。 */
@@ -29,18 +28,18 @@ export const STATS = [
 ] as const
 export type Stat = typeof STATS[number]
 
-/** 只能作为增益出现的项。蓄势卡伤害的减益在 Wiki 里是未使用项，不收。 */
+/** 只能作为增益出现的项；不提供对应的减益条目。 */
 const BUFF_ONLY: readonly Stat[] = ['build-card-damage', 'mp-gain-high', 'avatar-damage', 'atk-fire', 'atk-water', 'atk-wood', 'atk-light', 'atk-dark', 'dying-atk', 'dying-def']
 /** 只能作为减益出现的项：受击方的弱体与受伤害上升。叠加时取减益值之和（正数＝更容易受伤）。 */
 export const WEAKNESSES: readonly Stat[] = ['pierce-taken', 'built-taken', 'resist-water', 'resist-light', 'resist-dark', 'resist-wood', 'damage-taken']
-/** 同种叠加后限定在规则表 status.cap 区间内的 12 类（「伤害公式」页「Buff 和 Debuff 的叠加规则」）。 */
+/** 同种叠加后限定在规则表 status.cap 区间内的 12 类。 */
 export const CAPPED: readonly Stat[] = ['atk', 'def', 'damage', 'gather-mp', 'pierce-damage', 'built-damage', 'finisher-damage', 'resist', 'mp-gain', 'build-card-damage', 'mp-gain-high', 'avatar-damage']
 
 const isStat = (s: string): s is Stat => (STATS as readonly string[]).includes(s)
 export const isBuffStat = (s: string): s is Stat => isStat(s) && !WEAKNESSES.includes(s)
 export const isDebuffStat = (s: string): s is Stat => isStat(s) && !BUFF_ONLY.includes(s)
 
-/** 异常状态 14 种（「状态异常」页）。 */
+/** 异常状态 14 种。 */
 export const AILMENTS = [
   /** 毒系：回合结算时按最大 HP 比例掉血。 */
   'poison', 'burn', 'curse',
@@ -64,13 +63,13 @@ export const FOGS: readonly Ailment[] = ['fog', 'darkness', 'illusion']
 export const EXPOSING: readonly Ailment[] = ['burn', 'curse', 'stun', 'bind', 'darkness', 'illusion']
 /** 期间不能回复 HP 的异常（拘束、诅咒、幻惑是高级异常，另有 HP 回复禁止）。 */
 export const NO_HEAL: readonly Ailment[] = ['curse', 'bind', 'illusion', 'no-hp-recovery']
-/** 「攻击时按概率附加」能附加的 10 种（「技能和状态效果列表」§状态强化）。 */
+/** 「攻击时按概率附加」能附加的 10 种异常状态。 */
 export const INFLICTABLE: readonly Ailment[] = ['charm', 'stun', 'bind', 'poison', 'burn', 'curse', 'fog', 'darkness', 'illusion', 'skill-seal']
 /** 「某异常无效」的 12 种。 */
 export const IMMUNIZABLE: readonly Ailment[] = ['charm', 'stun', 'bind', 'poison', 'burn', 'curse', 'fog', 'darkness', 'illusion', 'skill-seal', 'finisher-seal', 'no-hp-recovery']
 
 /**
- * 强化状态（Q100；Wiki 黄色图标那一类，未使用项不收）与各自的叠加规则（「技能触发机制」页「技能参数」）：
+ * 强化状态（Q100）与各自的叠加规则：
  * linear 线性叠加（效果值相加；非必定的逐一判定后再相加）、independent 独立判定、max 取最大概率判定一次、sum 概率求和判定一次、other 另有规则。
  * value 的单位：ratio 比例或倍率，mp 为 MP 点数，int 为整数（屏障血量、蓄势层数）；times 为可用次数（一次性）。
  */
@@ -81,13 +80,13 @@ export const ENHANCES = {
   'damage-cut': { rule: 'linear', value: 'ratio' },
   /** 敌方处于异常时伤害上升。 */
   'damage-up-ailing': { rule: 'linear', value: 'ratio' },
-  /** 对带某标签的敌人伤害上升（外部作品的「对敌方单位伤害上升」，Q100 做成按标签）。 */
+  /** 对带某标签的敌人伤害上升（Q100，按数据包标签匹配）。 */
   'damage-up-tag': { rule: 'linear', value: 'ratio', tag: true },
   /** 受到聚能、贯穿、必杀（秘技与化身技）的伤害削减。 */
   'cut-gather': { rule: 'linear', value: 'ratio' },
   'cut-pierce': { rule: 'linear', value: 'ratio' },
   'cut-finisher': { rule: 'linear', value: 'ratio' },
-  /** 受到某属性的伤害削减（按攻击方原本的属性，无属性一项 Wiki 未使用）。 */
+  /** 受到某属性的伤害削减（按攻击方原本的属性，不提供无属性条目）。 */
   'cut-fire': { rule: 'linear', value: 'ratio' },
   'cut-water': { rule: 'linear', value: 'ratio' },
   'cut-wood': { rule: 'linear', value: 'ratio' },
@@ -204,7 +203,7 @@ export type Effect =
   | {
     readonly effect: 'ailment'
     readonly kind: Ailment
-    /** 缺省 1（必定）；判定时减去目标的异常耐性，可超过 1（Wiki 有 130%、200% 的例子）。 */
+    /** 缺省 1（必定）；判定时减去目标的异常耐性，可超过 1。 */
     readonly chance?: number
     /** 虚弱：每种异常的加伤比例（必填）；毒系：掉血比例（可选，缺省取规则表，即「强化毒」一类）。 */
     readonly value?: number
@@ -224,7 +223,7 @@ export type Effect =
     readonly ward?: string
     readonly ailment?: Ailment
     readonly lasts?: number
-    /** 与「解除强化状态」比大小的附加参数（Wiki；缺省：屏障、减益无效、减益反射为 1，其余为 0）。 */
+    /** 与「解除强化状态」比大小的附加参数（缺省：屏障、减益无效、减益反射为 1，其余为 0）。 */
     readonly parameter?: number
     readonly turns: number
     readonly to: Recipient
@@ -252,7 +251,7 @@ export interface Status {
   readonly key: string
   /** 增减益为正数的幅度；虚弱与毒系为比例；强化状态按种类（屏障为剩余血量）；其余为 0。 */
   readonly value: number
-  /** 施加方：按施加方的回合计数到期（「技能触发机制」页「回合结算」）。 */
+  /** 施加方：按施加方的回合计数到期（Q99）。 */
   readonly by: 'ally' | 'enemy'
   /** 施加方的回合计数到达此值时消失。 */
   readonly expires: number

@@ -1,7 +1,7 @@
 // Battle 根插件（设计文稿 §18 Battle、§27 Phase 3，附录 D Q71、Q72、Q93、Q94、Q95、Q96，doc-v1.86.0）。
 // 框架通用层：battle:host 分步提供 start／dispatch／settle／stop，battle:state 返回只读快照；运行载荷与状态机在 runtime.ts；
 // 遭遇 registry、剧本指令 battle:encounter（结果写旗标）与 battle:ai@1。内置战斗包（pack/）作为盘策略与 AI 的默认条目，
-// 机制贴着外部作品、名称中性、数值在数据包（Q96）。
+// 内置战斗包使用通用机制与中性名称，数值在数据包（Q96、§11）。
 import type { Context } from 'cordis'
 import contract from './contract'
 import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slots'

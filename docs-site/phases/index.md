@@ -1,6 +1,6 @@
 ---
 title: 阶段总览
-description: ADV Framework 的 Phase 0–6 路线图：目标、覆盖大插件、实现状态与出口条件。
+description: Weftale 的 Phase 0–6 路线图：目标、覆盖大插件、实现状态与出口条件。
 ---
 
 # 阶段总览

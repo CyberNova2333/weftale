@@ -34,7 +34,7 @@ pub fn handle<R: Runtime>(
     };
     // Origin 由 WebView 的 fetch 栈生成；这里没有可自填 Origin 的 Tauri postMessage 入口。
     let source = header("origin").unwrap_or_default();
-    let command = header("mr-command").unwrap_or_default();
+    let command = header("adv-command").unwrap_or_default();
     let token = header(TOKEN_HEADER);
     let content_type = header("content-type");
     let media_type = content_type.as_deref().and_then(|value| value.split(';').next()).map(str::trim);
@@ -79,7 +79,7 @@ fn reply(result: &Value) -> http::Response<Cow<'static, [u8]>> {
             ("Access-Control-Allow-Methods", "POST, OPTIONS".into()),
             (
                 "Access-Control-Allow-Headers",
-                "content-type, mr-command, mr-caller-token".into(),
+                "content-type, adv-command, adv-caller-token".into(),
             ),
             ("Cache-Control", "no-store".into()),
         ],

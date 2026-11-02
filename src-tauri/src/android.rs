@@ -50,7 +50,7 @@ fn dispatch(source: &str, message: &str) -> Value {
 
 /// JNI 只暴露给应用内的 Kotlin 类，不注册为 JavaScriptInterface 或 Tauri 命令。
 #[no_mangle]
-pub extern "system" fn Java_moe_external_simulator_HostBridgePlugin_nativeInvoke(
+pub extern "system" fn Java_io_weftale_app_HostBridgePlugin_nativeInvoke(
     mut env: JNIEnv,
     _this: JObject,
     source: JString,

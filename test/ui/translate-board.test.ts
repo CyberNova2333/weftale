@@ -153,7 +153,7 @@ describe('离线翻译作业看板', () => {
   })
   it('ZIP 输入：识别结束、作业结束都关掉解压会话，不长期持有隔离环境（复核审计报告 P2-01）', async () => {
     await mount()
-    const isolated = () => document.querySelectorAll('[data-mr-isolation]').length
+    const isolated = () => document.querySelectorAll('[data-adv-isolation]').length
     button('选择 ZIP 文件…').click()
     await until(() => root!.textContent!.includes('置信度 100%'))
     await until(() => isolated() === 0)

@@ -9,7 +9,7 @@ import type { TextViewService } from '../core/text/index'
 import type { AutoplayPolicy } from '../core/scriptplay/index'
 import type { ImplSlot } from '../shared/slots'
 
-export const SETTINGS_KEY = 'mr.shell.playback'
+export const SETTINGS_KEY = 'adv.shell.playback'
 const VOLUME_TARGETS: ReadonlyArray<[VolumeTarget, string]> = [
   ['master', '总音量 Master'], ['bgm', '背景音乐 BGM'], ['se', '动作音效 SE'], ['voice', '角色语音 Voice'], ['ambient', '环境声 Ambient'],
 ]

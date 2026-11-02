@@ -69,7 +69,7 @@ export function serveTrustPage(options: TrustPageOptions): void {
   }
   window.addEventListener('message', (ev: MessageEvent) => {
     if (connected || ev.origin !== options.shellOrigin || ev.source !== window.parent) return
-    if ((ev.data as { type?: string })?.type !== 'mr-trust-connect' || !ev.ports[0]) return
+    if ((ev.data as { type?: string })?.type !== 'adv-trust-connect' || !ev.ports[0]) return
     connected = true
     const port = ev.ports[0]
     port.onmessage = (msg: MessageEvent) => void handle(port, msg.data as { id: number; method: string; params: unknown })

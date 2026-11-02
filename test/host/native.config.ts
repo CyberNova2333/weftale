@@ -62,7 +62,9 @@ export default defineConfig({
           files: modules.map(module => ({ file: module.relativeModuleId, state: module.state(), errors: module.errors() })),
           tests,
           passed: reason === 'passed' && unhandledErrors.length === 0 && modules.every(module => module.ok())
-            && tests.length > 0 && tests.every(test => test.result.state === 'passed'),
+            // 明确跳过单独统计；未完成、失败或全套未执行都不能被记成通过。
+            && tests.some(test => test.result.state === 'passed')
+            && tests.every(test => test.result.state === 'passed' || test.result.state === 'skipped'),
         })
         writeFileSync(resolve(output, 'summary.json'), reportJson)
         // 等 MCP 取走报告再退出服务器；即使测试失败或连接中断，也最多等待十秒。

@@ -141,7 +141,7 @@ fn handshake(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
 
 /// 已暂存、尚未被 import 取走的包内模块（漏洞审计报告 P1-03）。
 ///
-/// 每次暂存发一个一次性地址，mrmod 取走即删；同一份字节再装载时拿到新地址、得到新的模块实例，与网页端
+/// 每次暂存发一个一次性地址，advmod 取走即删；同一份字节再装载时拿到新地址、得到新的模块实例，与网页端
 /// 每次新建 blob URL 一致。暂存后始终没被取走的，总量超过单包上限（TBD 15，1 GiB）时先淘汰最早的。
 pub struct StagedModules {
     entries: HashMap<String, Vec<u8>>,
@@ -182,14 +182,14 @@ impl StagedModules {
     }
 }
 
-/// 暂存包内代码，交回 mrmod 源上的一次性地址供前端 import()（§8.9 代价 2）。
+/// 暂存包内代码，交回 advmod 源上的一次性地址供前端 import()（§8.9 代价 2）。
 fn stage_module(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     let InvokeBody::Raw(bytes) = body else {
         return Err("模块内容须为二进制".into());
     };
     let id = crate::random_token();
     state.modules.lock().unwrap().insert(id.clone(), bytes.clone());
-    Ok(Value::String(format!("{}/{id}.js", crate::origin("mrmod"))))
+    Ok(Value::String(format!("{}/{id}.js", crate::origin("advmod"))))
 }
 
 #[cfg(test)]

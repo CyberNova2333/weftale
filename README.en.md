@@ -1,8 +1,8 @@
-# Tauri ADV Framework
+# Weftale · 织叙
 
 [简体中文](README.md) | **English**
 
-A general ADV framework with a Cordis plugin kernel and separate browser/Tauri host adapters. The shell starts by verifying a build manifest and root-plugin entrypoints, then loads the root structure and built-in packages through the kernel.
+**Weftale · 织叙** is a general ADV framework with a Cordis plugin kernel and separate browser/Tauri host adapters. The shell starts by verifying a build manifest and root-plugin entrypoints, then loads the root structure and built-in packages through the kernel.
 
 ## Main capabilities
 
@@ -16,6 +16,8 @@ The Chinese README and existing documentation site contain detailed plugin contr
 Phase 3 remains in progress. The built-in battle package implements the core loop, search-based AI, status effects, active/passive skills, formations, redraw and cooldown acceleration; scripts can start a battle and branch on its settled result. Multi-cell bosses and scenario coefficient variants, Explore, Growth, Collection and Extra remain unimplemented. The newer battle features still need real Tauri-host validation, and the damage-pipeline implementation slot remains vacant. See the [Battle reference](src/core/battle/README.md) for the implemented scope; older documentation-site snapshots do not describe all current battle behavior.
 
 ## Development
+
+Weftale uses the application ID `io.weftale.app` and new application/browser storage namespaces. Existing application directories, saves, trust records and browser data remain in their original locations. They are not automatically migrated or deleted, and the new build does not automatically resume the old state.
 
 Install the locked dependencies and use the existing development entrypoint:
 
@@ -47,7 +49,7 @@ Start with the [Chinese source-reading path](repo-docs/README.md), follow [verif
 
 ## License
 
-Framework code uses [AGPLv3](LICENSE). The commissioned application icon has a separate **noncommercial-only** grant and is not covered by the code license; replace it before commercial distribution. See the [icon notice](src-tauri/icons/README.md) and preserve third-party notices.
+Framework code and the original Weftale logo and application icons use [AGPLv3](LICENSE). See the [icon notice](src-tauri/icons/README.md) for their source and generation process. Preserve the separate licenses and notices for third-party components and fonts.
 
 ## Documentation site
 

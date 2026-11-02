@@ -6,17 +6,17 @@ import { startTrustUi } from '../trust/ui/app'
 import { indexedDbTrustStorage } from '../host/web/trust-store'
 import { tauriTrustStorage } from '../host/tauri/trust-store'
 import { hasTauri, tauriOrigin } from '../host/tauri/ipc'
-import { EMBEDDED_SIGNING_LIST, SIGNING_ROOT_KEY } from 'virtual:mr-build'
+import { EMBEDDED_SIGNING_LIST, SIGNING_ROOT_KEY } from 'virtual:adv-build'
 import { decodeRootPublicKey } from '../shared/signing-list'
 
-declare const __MR_SHELL_ORIGIN__: string
+declare const __ADV_SHELL_ORIGIN__: string
 
 // 信任页自己的运行环境判断（本文档唯一一处）
 const tauri = hasTauri()
 const ui = startTrustUi(document.body)
 
 serveTrustPage({
-  shellOrigin: tauri ? tauriOrigin('tauri') : __MR_SHELL_ORIGIN__,
+  shellOrigin: tauri ? tauriOrigin('tauri') : __ADV_SHELL_ORIGIN__,
   storage: tauri ? tauriTrustStorage() : indexedDbTrustStorage(),
   rootKey: SIGNING_ROOT_KEY === undefined ? undefined : decodeRootPublicKey(SIGNING_ROOT_KEY),
   embeddedSigningList: EMBEDDED_SIGNING_LIST,

@@ -3,7 +3,7 @@
 import { createServer } from 'vite'
 
 const editor = process.argv.includes('--editor')
-if (editor) process.env.MR_BUILD_TARGET = 'editor'
+if (editor) process.env.ADV_BUILD_TARGET = 'editor'
 
 const shell = await createServer({ mode: 'debug', server: { port: 5173, strictPort: true } })
 const trust = await createServer({ mode: 'debug', server: { port: 5174, strictPort: true } })

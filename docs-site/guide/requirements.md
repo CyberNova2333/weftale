@@ -1,6 +1,6 @@
 ---
 title: 环境与依赖
-description: 运行、构建与测试 ADV Framework 所需的 Node、Rust、wasm32 目标、浏览器与 Tauri 前置，以及磁盘和网络注意事项。
+description: 运行、构建与测试 Weftale 所需的 Node、Rust、wasm32 目标、浏览器与 Tauri 前置，以及磁盘和网络注意事项。
 ---
 
 # 环境与依赖
@@ -74,11 +74,11 @@ rustup target add wasm32-unknown-unknown
 
 | 环境变量 | 允许值 | 作用 |
 | :--- | :--- | :--- |
-| `MR_TEST_BROWSER` | `webkit`、`chromium`、`firefox` | 改用 Playwright 自带的对应浏览器 |
-| `MR_TEST_HOST` | `localhost` 或回环地址（如 `127.0.0.2`） | 把 web 测试服务改绑到指定回环地址 |
+| `ADV_TEST_BROWSER` | `webkit`、`chromium`、`firefox` | 改用 Playwright 自带的对应浏览器 |
+| `ADV_TEST_HOST` | `localhost` 或回环地址（如 `127.0.0.2`） | 把 web 测试服务改绑到指定回环地址 |
 | `http_proxy`／`https_proxy` | 不设置 | 本地测试不应经代理访问回环地址 |
 
-WSL 镜像网络模式下，进程可能连不上自己的 `127.0.0.1`；此时设 `MR_TEST_HOST=127.0.0.2`。若环境自带代理变量，跑测试前先移除，否则浏览器可能连不上本地测试服务。具体命令见[安装、运行与构建](/guide/install)与[故障排查](/guide/troubleshooting)。
+WSL 镜像网络模式下，进程可能连不上自己的 `127.0.0.1`；此时设 `ADV_TEST_HOST=127.0.0.2`。若环境自带代理变量，跑测试前先移除，否则浏览器可能连不上本地测试服务。具体命令见[安装、运行与构建](/guide/install)与[故障排查](/guide/troubleshooting)。
 
 ## Tauri 桌面构建的额外前置
 
@@ -112,7 +112,7 @@ cargo run --manifest-path src-tauri/Cargo.toml --features debug-channel
 | `node_modules/` | 前端依赖与构建工具 |
 | `src-tauri/target/` | Tauri 宿主与 Rust 依赖的编译产物 |
 | `acgcore/target/` | WASM 构建产物与 Rust 依赖缓存 |
-| Playwright 浏览器缓存 | 仅在改用 `MR_TEST_BROWSER` 时需要 |
+| Playwright 浏览器缓存 | 仅在改用 `ADV_TEST_BROWSER` 时需要 |
 
 外部包不要放进仓库。网页端只有在 OPFS 与 Web Locks 都可用时才把翻译产物写入站点私有存储（OPFS）；Tauri 端写入应用数据目录的 `packs/`，暂存目录为 `packs-staging/`。仓库本身不含任何第三方内容，测试夹具只用自己编的最小数据。
 

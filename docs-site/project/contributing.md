@@ -1,6 +1,6 @@
 ---
 title: 参与贡献
-description: ADV Framework 的协作规范：分支与提交、语言、测试门禁、接口变更流程与内容卫生。
+description: Weftale 的协作规范：分支与提交、语言、测试门禁、接口变更流程与内容卫生。
 ---
 
 # 参与贡献
@@ -15,7 +15,7 @@ description: ADV Framework 的协作规范：分支与提交、语言、测试�
 
 | 事项 | 说明 |
 | :--- | :--- |
-| 代码仓库 | <https://cnb.cool/Madoka-Realms/Madoka-Realms/tauri-adv-framework> |
+| 代码仓库 | <https://cnb.cool/CyberNova2333/tauri-adv-framework> |
 | 运行时 | Node.js 24.x；Rust 稳定版 1.82 及以上 |
 | 额外目标 | `rustup target add wasm32-unknown-unknown`（`acgcore` 离线编译需要） |
 | 环境细节 | 见[环境与依赖](/guide/requirements)；安装与构建见[安装、运行与构建](/guide/install) |
@@ -96,7 +96,7 @@ description: ADV Framework 的协作规范：分支与提交、语言、测试�
 
 - 契约测试必须在网页与宿主两端各跑一遍；单端通过不能记为「已完成」。
 - 路径、参数、权限或写出规则改完必须实跑；编译通过、自测通过、契约测试与真机验证分别记录，不互相代替。
-- 没有系统 Edge 的环境可用 `MR_TEST_BROWSER=webkit|chromium|firefox` 选择 Playwright 自带浏览器；网络受限环境按 README 的测试说明处理代理与回环地址。
+- 没有系统 Edge 的环境可用 `ADV_TEST_BROWSER=webkit|chromium|firefox` 选择 Playwright 自带浏览器；网络受限环境按 README 的测试说明处理代理与回环地址。
 
 ## 接口与名词变更
 

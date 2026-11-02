@@ -38,7 +38,7 @@ export function judge(e: Engine, p: number): number {
 export const chanceOf = (s: Status) => Math.min(1, (s.chance ?? 1) * (s.weight ?? 1))
 
 /**
- * 独立判定的几条里有没有一条成立：真实结算依次掷骰，在第一条成立处停下并返回它（「技能触发机制」页「独立判定」）；
+ * 独立判定的几条里有没有一条成立：真实结算依次掷骰，在第一条成立处停下并返回它；
  * 推演返回至少一条成立的概率，并以第一条作为要消耗的那条。
  */
 export function anyPass<T extends { readonly s: Status }>(e: Engine, entries: readonly T[]): { readonly p: number; readonly hit?: T } {
@@ -49,7 +49,7 @@ export function anyPass<T extends { readonly s: Status }>(e: Engine, entries: re
 }
 
 const RANK: Readonly<Record<Origin, number>> = { active: 0, relay: 1, passive: 2 }
-/** 一次性状态的消耗次序：主动 → 接力 → 被动（「技能触发机制」页「生存、忍耐」「暴击无效」）。 */
+/** 一次性状态的消耗次序：主动 → 接力 → 被动。 */
 export const byOrigin = (a: { readonly s: Status }, b: { readonly s: Status }) => RANK[a.s.origin ?? 'active'] - RANK[b.s.origin ?? 'active']
 
 /** 用掉一次性状态的次数（推演里可以是小数；用完的在一击结束后撤下）。 */
@@ -67,7 +67,7 @@ export const snapshot = (e: Engine): BattleFrame => structuredClone(frameOf(e.st
 export const log = (e: Engine, entry: LogEntry) => { e.state.log.push(entry) }
 export const adopt = (e: Engine, random: { state: number } | undefined) => { if (random) e.random = random.state }
 
-/** MP 获得量的倍率＝1 ＋ MP 获得量 ＋ MP 达到秘技消耗以上时的 MP 获得量（「MP计算公式」页；聚能三连的固定 MP 不吃）。 */
+/** MP 获得量的倍率＝1 ＋ MP 获得量 ＋ MP 达到秘技消耗以上时的 MP 获得量（聚能三连的固定 MP 不受影响）。 */
 export function mpRate(rules: Ruleset, u: UnitState): number {
   const high = u.mp10 >= Math.round(rules.mp.finisherCost * 10) ? stat(u, 'mp-gain-high', rules) : 0
   return Math.max(0, 1 + stat(u, 'mp-gain', rules) + high)
@@ -80,7 +80,7 @@ export function addMp(e: Engine, unit: UnitState, mp10: number): void {
   if (unit.mp10 !== before) log(e, { t: 'mp', unit: unit.id, mp10: unit.mp10 })
 }
 
-/** 掉血（不判定倒下：攻击里的致命伤先挂起，经生存与忍耐之后才定，「技能触发机制」页行动阶段第 9 步）。 */
+/** 掉血（不判定倒下：攻击里的致命伤先挂起，经生存与忍耐之后才定，对应行动阶段第 9 步）。 */
 export function wound(e: Engine, target: UnitState, amount: number, extra: { source?: 'poison' | 'self'; crit?: boolean; absorbed?: number } = {}): void {
   target.hp = Math.max(0, target.hp - amount)
   log(e, { t: 'damage', target: target.id, amount, ...extra })

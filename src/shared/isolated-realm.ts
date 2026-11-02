@@ -92,7 +92,7 @@ export function runIsolatedProtocol<Result>(options: {
     const frame = document.createElement('iframe')
     frame.hidden = true
     frame.title = '隔离翻译运行器'
-    frame.dataset.mrIsolation = ''
+    frame.dataset.advIsolation = ''
     frame.setAttribute('sandbox', 'allow-scripts')
     frame.setAttribute('referrerpolicy', 'no-referrer')
     const channel = new MessageChannel()
@@ -136,14 +136,14 @@ export function runIsolatedProtocol<Result>(options: {
     const abort = () => finish(new DOMException('翻译已取消', 'AbortError'))
     const ready = (event: MessageEvent) => {
       if (settled || started || event.source !== frame.contentWindow || event.origin !== 'null'
-        || event.data?.type !== 'mr-isolation-ready') return
+        || event.data?.type !== 'adv-isolation-ready') return
       started = true
       clearTimeout(startup)
       if (options.firstMessageMs !== undefined) {
         startup = setTimeout(() => finish(new IsolationError('unavailable', '隔离环境内的模块启动超时')), options.firstMessageMs)
       }
       try {
-        frame.contentWindow!.postMessage({ type: 'mr-isolation-start', source, payload: options.payload }, '*', [channel.port2, ...options.transfer ?? []])
+        frame.contentWindow!.postMessage({ type: 'adv-isolation-start', source, payload: options.payload }, '*', [channel.port2, ...options.transfer ?? []])
       } catch {
         finish(new IsolationError('unavailable', '无法启动隔离翻译'))
       }

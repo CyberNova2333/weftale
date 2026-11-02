@@ -64,7 +64,7 @@ describe('内置对话框的逐字显示（Q67 B2）', () => {
     let done = false
     void renderers.dialog.say({ text: '很长的一句台词' }).then(() => { done = true })
     await vi.advanceTimersByTimeAsync(200)
-    const view = surface.querySelector<HTMLElement>('.mr-dialog-view')!
+    const view = surface.querySelector<HTMLElement>('.adv-dialog-view')!
     expect(reveals).toHaveLength(1)
     view.click()
     await vi.advanceTimersByTimeAsync(10)

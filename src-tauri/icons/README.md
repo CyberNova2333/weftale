@@ -1,12 +1,17 @@
-# 应用图标
+# Weftale 应用图标
 
-本目录的图标由项目标识经 `npx tauri icon <标识图>` 生成（含桌面、Android、iOS 各尺寸）。
-标识原图不入库，由仓库主保管。
+本目录使用 Weftale（织叙）的原创生成标识。原图在
+[`public/brand/weftale.png`](../../public/brand/weftale.png)，生成说明与色彩记录见
+[`public/brand/README.md`](../../public/brand/README.md)。原图与派生图标均按仓库 AGPLv3 许可提供。
 
-## 授权
+使用项目已安装的 Tauri CLI 生成桌面、Android、iOS 各尺寸：
 
-项目标识是本项目的约稿作品，**授权仅限非商业使用**，**不随本仓库代码的 AGPLv3 授权**。
+```powershell
+npm exec tauri -- icon public/brand/weftale.png --output <临时图标目录> --fit contain
+```
 
-- 构建出的应用会把图标编进程序，非商业分发不受影响；
-- 任何商业用途（包括商业分发构建产物）都必须先把本目录的图标换成可商用的图；
-- 不要把图标用于本应用以外的用途。
+先检查临时产物，再将文件同步至本目录；其中 `android/` 的内容另同步至
+`src-tauri/gen/android/app/src/main/res/`。保留工程中的其他资源和本说明。
+必须显式指定输出目录：省略时，CLI 会同时写入检测到的移动工程。
+
+`ios/` 仅为图标资源；生成这些 PNG 不代表已完成 iOS 工程构建或设备验证。

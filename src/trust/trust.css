@@ -2,25 +2,25 @@
    只用随产物内置的字体，不引用外壳任何样式；浅色为默认，深色只由 html.theme-dark 启用。 */
 
 @font-face {
-  font-family: 'MR SUI Sans';
+  font-family: 'ADV SUI Sans';
   src: url('./fonts/SourceHanSansSC-Regular.otf') format('opentype');
   font-weight: 400;
   font-display: block;
 }
 @font-face {
-  font-family: 'MR SUI Sans';
+  font-family: 'ADV SUI Sans';
   src: url('./fonts/SourceHanSansSC-Bold.otf') format('opentype');
   font-weight: 700;
   font-display: block;
 }
 @font-face {
-  font-family: 'MR SUI Mono';
+  font-family: 'ADV SUI Mono';
   src: url('./fonts/SourceCodePro-Regular.otf') format('opentype');
   font-weight: 400;
   font-display: block;
 }
 @font-face {
-  font-family: 'MR SUI Mono';
+  font-family: 'ADV SUI Mono';
   src: url('./fonts/SourceCodePro-Medium.otf') format('opentype');
   font-weight: 500;
   font-display: block;
@@ -91,14 +91,14 @@ html.theme-dark {
 html, body {
   height: 100%;
   background: transparent;
-  font-family: 'MR SUI Sans';
+  font-family: 'ADV SUI Sans';
   font-size: 12px;
   line-height: 1.6;
   color: var(--sui-body-fg);
   -webkit-font-smoothing: antialiased;
 }
 
-.mono { font-family: 'MR SUI Mono'; font-weight: 500; }
+.mono { font-family: 'ADV SUI Mono'; font-weight: 500; }
 
 /* 遮罩与视窗：信任页 iframe 覆盖整个窗口，遮罩与对话框都由本页自己绘制 */
 .sui-mask {
@@ -233,7 +233,7 @@ html, body {
   display: grid;
   grid-template-columns: repeat(4, max-content);
   gap: 2px 0;
-  font-family: 'MR SUI Mono';
+  font-family: 'ADV SUI Mono';
   font-weight: 500;
   font-size: 12px;
   line-height: 1.6;
@@ -279,7 +279,7 @@ html, body {
 .diff-list { list-style: none; border: 1px solid var(--sui-line); border-radius: 6px; background: var(--sui-card-bg); font-size: 12px; }
 .diff-list li { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--sui-line); }
 .diff-list li:last-child { border-bottom: none; }
-.diff-list .path { flex: 1; min-width: 0; word-break: break-all; font-family: 'MR SUI Mono'; }
+.diff-list .path { flex: 1; min-width: 0; word-break: break-all; font-family: 'ADV SUI Mono'; }
 .diff-list li.exec { background: var(--sui-danger-bg); color: var(--sui-danger); }
 .diff-badge { flex-shrink: 0; padding: 1px 6px; border-radius: 3px; font-size: 12px; font-weight: 700; color: #fafafa; }
 .diff-badge.added { background: #10b981; }

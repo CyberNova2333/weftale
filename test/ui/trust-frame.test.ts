@@ -7,11 +7,11 @@ describe('connectTrustFrame', () => {
     expect(TRUST_READY_MS).toBe(10_000)
     // about:blank 能加载但不会应答握手
     await expect(connectTrustFrame('about:blank', 'https://trust.invalid', 300)).rejects.toThrow('信任页没有应答')
-    expect(document.querySelector('iframe[data-mr-trust-frame]')).toBeNull()
+    expect(document.querySelector('iframe[data-adv-trust-frame]')).toBeNull()
   })
   it('非交互调用到期即拒绝这一次调用；等用户点选的 decide 不设期限（附录 D Q81）', async () => {
     // 假信任页：应答握手，但对任何调用都不回
-    const html = '<script>addEventListener("message", (e) => { if (e.data?.type === "mr-trust-connect") e.ports[0].postMessage({ type: "ready" }) })</script>'
+    const html = '<script>addEventListener("message", (e) => { if (e.data?.type === "adv-trust-connect") e.ports[0].postMessage({ type: "ready" }) })</script>'
     const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
     // 期限给 2 秒：全量并行负载下假信任页的握手也来得及
     const frame = await connectTrustFrame(url, location.origin, 2000)

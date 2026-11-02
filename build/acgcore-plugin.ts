@@ -27,7 +27,7 @@ export function buildAcgcore(): Uint8Array {
 export function acgcoreWasm(): Plugin {
   let cached: string | undefined
   return {
-    name: 'mr-acgcore-wasm',
+    name: 'adv-acgcore-wasm',
     resolveId(id) {
       return id === VIRTUAL_ID ? RESOLVED_ID : undefined
     },

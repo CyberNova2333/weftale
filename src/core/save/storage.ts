@@ -32,7 +32,7 @@ function openDatabase(databaseName: string): Promise<IDBDatabase> {
 }
 
 
-export function indexedDbReadMarks(databaseName = 'mr-save'): ReadMarkStore {
+export function indexedDbReadMarks(databaseName = 'adv-save'): ReadMarkStore {
   // 没有 IndexedDB 的环境（如 Node 单元测试）只记在内存里
   if (typeof indexedDB === 'undefined') return { load: async () => [], add: async () => {} }
   const run = async <T>(mode: IDBTransactionMode, operation: (store: IDBObjectStore, done: (value: T) => void) => void): Promise<T> => {
@@ -59,7 +59,7 @@ export function indexedDbReadMarks(databaseName = 'mr-save'): ReadMarkStore {
   }
 }
 
-export function indexedDbSaveStorage(databaseName = 'mr-save'): SaveStorage {
+export function indexedDbSaveStorage(databaseName = 'adv-save'): SaveStorage {
   const slots = 'slots'
   const provenance = 'provenance'
   const open = () => openDatabase(databaseName)

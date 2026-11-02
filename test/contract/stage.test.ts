@@ -72,7 +72,7 @@ describe('Stage', () => {
     await s.bg.set(BG)
     await s.cast.apply({ id: 'hero', action: 'show', asset: CH, position: 'left', transition: 'core:fade', ms: 0 })
     const root = surface!.firstElementChild as HTMLElement
-    expect(root.className).toBe('mr-stage')
+    expect(root.className).toBe('adv-stage')
     const canvases = [...root.querySelectorAll('canvas')]
     expect(canvases.map((c) => [c.width, c.height])).toEqual([[1280, 720], [20, 40]])
     expect(canvases[1]!.style.left).toBe(`${0.25 * 1280 - 10}px`)
@@ -119,7 +119,7 @@ export function apply(ctx) {
     const s = await setup()
     await s.h.control.load(builtin(await makeUnit({ ...baseManifest, id: 'demo.art', kind: 'resourcepack', ir: '^1' }, { [CH]: await png(20, 40, '#c33') })))
     await s.cast.apply({ id: 'hero', action: 'show', asset: CH, position: 0.5, y: 0.5, scale: 2 })
-    const node = surface!.querySelector('.mr-stage canvas') as HTMLCanvasElement
+    const node = surface!.querySelector('.adv-stage canvas') as HTMLCanvasElement
     expect([node.style.left, node.style.top, node.style.width, node.style.height]).toEqual([`${640 - 20}px`, `${360 - 80}px`, '40px', '80px'])
     await s.cast.apply({ id: 'hero', action: 'move', position: 0.25, y: 1, scale: 1, ms: 0 })
     expect([node.style.left, node.style.top, node.style.width]).toEqual([`${320 - 10}px`, `${720 - 40}px`, '20px'])
@@ -145,7 +145,7 @@ export function apply(ctx) {
       expect(scene.snapshot()).toEqual({ bg: BG, cast: [{ id: 'u1', asset: CH, position: 0.2, y: 0.8, scale: 1.5, layer: 0 }], camera: { zoom: 1, x: 0.5, y: 0.5 } })
       // 剧情舞台不受影响，也没有被挂上
       expect(s.compose.snapshot()).toEqual({ bg: null, cast: [], camera: { zoom: 1, x: 0.5, y: 0.5 } })
-      expect(surface!.querySelector('.mr-stage')).toBeNull()
+      expect(surface!.querySelector('.adv-stage')).toBeNull()
       scene.dispose()
       expect(box.querySelectorAll('canvas')).toHaveLength(0)
       expect(() => s.scenes.create({})).toThrow('容器')

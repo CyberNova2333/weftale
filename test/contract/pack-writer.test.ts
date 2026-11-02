@@ -105,7 +105,7 @@ describe('Tauri 产物写出适配', () => {
       if (command === 'host.packs.read') return { size: 3, bytes: 'AAEC' }
       throw new Error('不应调用其他路由')
     })
-    vi.stubGlobal('__MR_HOST_INVOKE__', invoke)
+    vi.stubGlobal('__ADV_HOST_INVOKE__', invoke)
     const writer = await createTauriHost('tauri-desktop').createPack!()
     await writer.put('assets/demo/item.bin', bytes)
     const result = await writer.commit()
@@ -120,7 +120,7 @@ describe('Tauri 产物写出适配', () => {
       if (command === 'host.packs.put') throw new Error('磁盘写入失败')
       return null
     })
-    vi.stubGlobal('__MR_HOST_INVOKE__', invoke)
+    vi.stubGlobal('__ADV_HOST_INVOKE__', invoke)
     const writer = await createTauriPack()
     await expect(writer.put('file', new Uint8Array())).rejects.toThrow('磁盘写入失败')
     expect(invoke.mock.calls.map(call => call[0])).toEqual(['host.packs.create', 'host.packs.put', 'host.packs.abort'])
@@ -147,6 +147,39 @@ describe.skipIf(!opfs)('网页真实 OPFS 写出', () => {
     if (root && name?.startsWith('writer-test-')) await root.removeEntry(name, { recursive: true })
     root = undefined
     name = undefined
+  })
+  it('新命名空间不读取或回收旧目录，已完成与过期未完成的旧产物均保持原字节（§11）', async () => {
+    const storage = await setup()
+    const previous = await storage.getDirectoryHandle('packs', { create: true })
+    const write = async (directory: FileSystemDirectoryHandle, name: string, value: string) => {
+      const stream = await (await directory.getFileHandle(name, { create: true })).createWritable()
+      await stream.write(value)
+      await stream.close()
+    }
+    const old = String(Date.now() - OPFS_UNFINISHED_TTL_MS - 1000)
+    for (const name of ['finished', 'unfinished']) {
+      const directory = await previous.getDirectoryHandle(name, { create: true })
+      await write(directory, 'created', old)
+      await write(await directory.getDirectoryHandle('files', { create: true }), 'item', `旧产物：${name}`)
+      if (name === 'finished') await write(directory, 'complete', '1')
+    }
+    expect(await listOpfsPacks(storage)).toEqual([])
+    const writer = await createOpfsPack(storage)
+    await writer.put('item', new Uint8Array([42]))
+    await writer.commit()
+    const current = await listOpfsPacks(storage)
+    expect(current).toHaveLength(1)
+    expect(await current[0]!.source.read('item')).toEqual(new Uint8Array([42]))
+    const names: string[] = []
+    for await (const name of previous.keys()) names.push(name)
+    expect(names.sort()).toEqual(['finished', 'unfinished'])
+    for (const name of names) {
+      const directory = await previous.getDirectoryHandle(name)
+      const files = await directory.getDirectoryHandle('files')
+      expect(await (await files.getFileHandle('item')).getFile().then(file => file.text())).toBe(`旧产物：${name}`)
+      expect(await (await directory.getFileHandle('created')).getFile().then(file => file.text())).toBe(old)
+      if (name === 'finished') expect(await (await directory.getFileHandle('complete')).getFile().then(file => file.text())).toBe('1')
+    }
   })
   it('提交前不可列出，提交后重读来源仍能通过普通装载并要求批准', async () => {
     const storage = await setup()
@@ -181,7 +214,7 @@ describe.skipIf(!opfs)('网页真实 OPFS 写出', () => {
     const remaining = await listOpfsPacks(storage)
     expect(remaining).toHaveLength(1)
     expect(await remaining[0]!.source.read('pack.json')).toEqual(new Uint8Array([1]))
-    const home = await storage.getDirectoryHandle('packs')
+    const home = await storage.getDirectoryHandle('adv-packs')
     const entries = []
     for await (const entry of home.keys()) entries.push(entry)
     expect(entries).toHaveLength(1)
@@ -203,7 +236,7 @@ describe.skipIf(!opfs)('网页真实 OPFS 写出', () => {
     await writer.put('item', new Uint8Array([1]))
     await writer.commit()
     expect(await listOpfsPacks(storage)).toHaveLength(1)
-    const home = await storage.getDirectoryHandle('packs')
+    const home = await storage.getDirectoryHandle('adv-packs')
     for await (const [, handle] of home.entries()) {
       const marker = await (await (handle as FileSystemDirectoryHandle).getFileHandle('complete')).createWritable()
       await marker.write('1'.padEnd(4 * 1024 + 1, ' '))
@@ -213,7 +246,7 @@ describe.skipIf(!opfs)('网页真实 OPFS 写出', () => {
   })
   it('未完成目录超过 24 小时即在列举时回收；正在写的与新建的不动（Q82）', async () => {
     const storage = await setup()
-    const home = await storage.getDirectoryHandle('packs', { create: true })
+    const home = await storage.getDirectoryHandle('adv-packs', { create: true })
     const stale = async (name: string, at: number) => {
       const dir = await home.getDirectoryHandle(name, { create: true })
       const created = await (await dir.getFileHandle('created', { create: true })).createWritable()
@@ -244,7 +277,7 @@ describe.skipIf(!opfs)('网页真实 OPFS 写出', () => {
   })
   it('新建产物与列举同时进行：刚建的目录不会被当成残留回收；判断不出创建时刻的目录不回收', async () => {
     const storage = await setup()
-    const home = await storage.getDirectoryHandle('packs', { create: true })
+    const home = await storage.getDirectoryHandle('adv-packs', { create: true })
     await home.getDirectoryHandle('empty-unknown', { create: true })
     const writers = await Promise.all(Array.from({ length: 8 }, async () => {
       const [writer] = await Promise.all([createOpfsPack(storage), listOpfsPacks(storage), listOpfsPacks(storage)])
@@ -261,7 +294,7 @@ describe.skipIf(!opfs)('网页真实 OPFS 写出', () => {
     const storage = await setup()
     const writers = await Promise.all([createOpfsPack(storage), createOpfsPack(storage)])
     await Promise.all(writers.map((writer, index) => writer.put('item', new Uint8Array([index]))))
-    const home = await storage.getDirectoryHandle('packs')
+    const home = await storage.getDirectoryHandle('adv-packs')
     const unfinished = await home.getDirectoryHandle('unfinished', { create: true })
     await unfinished.getFileHandle('complete', { create: true })
     expect(await listOpfsPacks(storage)).toEqual([])

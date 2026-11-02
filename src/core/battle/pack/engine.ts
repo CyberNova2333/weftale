@@ -1,4 +1,4 @@
-// 内置战斗包的回合流程（设计文稿附录 D Q93、Q94、Q96、Q99、Q100；草案「Battle 纵切片」§4、§10、§11，规则依据外部作品中文 Wiki）：
+// 内置战斗包的回合流程（设计文稿附录 D Q93、Q94、Q96、Q99、Q100）：
 // 发卡、整组校验与出卡（三连与独奏、接力、必杀）、敌方回合、回合结算与胜负。一击的结算在 strike.ts，附带效果的施加在 apply.ts，
 // 三个机制插槽的默认实现在 defaults.ts。全部在一份可变的工作副本上进行；随机数只取自 frame.random.state 这一条 mulberry32
 // （推演模式取期望、不消耗随机数）。插槽的输出整份校验，不合格即抛错，由框架整次回滚（Q93）。
@@ -57,7 +57,7 @@ export interface Engine {
   readonly defaultAi: Ai
 }
 
-// —— 发卡（「行动盘」页「盘的分发机制」） ——
+// —— 发卡 ——
 
 /** 按优先级选出至多 owners 个可行动的单位（被控制的不发，Q99），再从她们的卡里随机发 hand 张。 */
 export function deal(e: Engine): void {
@@ -89,7 +89,7 @@ const decided = (e: Engine): boolean => {
 // —— 玩家的一组出卡 ——
 
 const finisherCost = (e: Engine, u: UnitState, kind: 'finisher' | 'avatar') => Math.round((kind === 'avatar' ? e.state.ruleset.mp.avatarCost : e.state.ruleset.mp.finisherCost) * 10)
-/** 该单位此刻能放的必杀：MP 够化身技且已解放即只能放化身技（「finisher」页）；被控制或秘技封印时都不能放（Q99）。 */
+/** 该单位此刻能放的必杀：MP 够化身技且已解放即只能放化身技；被控制或秘技封印时都不能放（Q99）。 */
 export function finisherKind(e: { state: PackState }, u: UnitState): 'finisher' | 'avatar' | undefined {
   if (!alive(u) || controlled(u) || finisherSealed(u)) return undefined
   const { mp } = e.state.ruleset
@@ -98,7 +98,7 @@ export function finisherKind(e: { state: PackState }, u: UnitState): 'finisher' 
   return undefined
 }
 
-/** 按顺序选了这些卡之后各单位的接力槽（选中即变，「连携」页）：界面据此判断下一张能否接力。 */
+/** 按顺序选了这些卡之后各单位的接力槽（选中即变）：界面据此判断下一张能否接力。 */
 export function gaugesAfter(state: PackState, picks: readonly Pick[]): Map<string, number> {
   const gauge = new Map(state.units.map((u) => [u.id, u.gauge]))
   const cap = state.ruleset.relayGauge
@@ -178,7 +178,7 @@ export function playTurn(e: Engine, picks: readonly Pick[]): void {
     state.hand = []
     return
   }
-  // 每张卡的归属：普通卡归原主，接力卡两人共用（「连携」页），必杀不计入独奏
+  // 每张卡的归属：普通卡归原主，接力卡两人共用，必杀不计入独奏
   const kinds: Array<CardKind | 'finisher' | 'avatar'> = []
   const shared: Array<Set<string>> = []
   for (const p of picks) {
@@ -231,7 +231,7 @@ export function playTurn(e: Engine, picks: readonly Pick[]): void {
       const owner = unitOf(state, h.owner)!
       actor = p.relayTo ? unitOf(state, p.relayTo)! : owner
       direction = owner.cards[h.card]!.direction
-      // 接力时斜等同横、反斜等同纵（「行动盘」页）
+      // 接力时斜等同横、反斜等同纵
       if (p.relayTo && direction === 'slash') direction = 'row'
       if (p.relayTo && direction === 'backslash') direction = 'column'
       if (p.relayTo) {
@@ -354,7 +354,7 @@ function readMove(options: readonly EnemyMove[], decision: unknown): EnemyMove {
   return move
 }
 
-// —— 回合结算（「技能触发机制」页「回合结算时的技能触发」8 步） ——
+// —— 回合结算（按 8 步依次触发） ——
 
 /** 第 2 步：这些方施加的、计数已到期的增减益与异常消失。 */
 function expire(e: Engine, by: readonly Side[]): void {
@@ -407,7 +407,7 @@ function poisonTick(e: Engine, sides: readonly Side[]): void {
   }
 }
 
-/** 按双方分开结算时，我方出手完毕后由敌方先结算（Q99）；一起结算时什么也不做。 */
+/** 双方分开结算时，我方出手完毕后由敌方先结算（Q99）；一起结算时什么也不做。 */
 export function enemySettle(e: Engine): void {
   if (e.state.ruleset.status.settle !== 'split' || decided(e)) return
   e.state.enemyTurn += 1

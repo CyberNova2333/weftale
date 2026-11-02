@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 /** 调试标记：前端 dev 挂载标记（src/host/tauri/debug-report.ts）与 Rust 调试路由标记（src-tauri/src/debug.rs）。 */
-export const MARKERS = ['__MR_DEV_ONLY_MOUNT__', 'MR-DEBUG-ROUTE-MARKER']
+export const MARKERS = ['__ADV_DEV_ONLY_MOUNT__', 'ADV-DEBUG-ROUTE-MARKER']
 
 /** 按字节查找（标记均为 ASCII，latin1 解码逐字节保真）。 */
 export function findMarkers(bytes) {

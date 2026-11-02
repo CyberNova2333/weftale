@@ -71,7 +71,7 @@ npm ci
 | 外部包来源 | 文件选择器选目录或 ZIP；具备 OPFS 时列出已保存的包 | 原生选择器；应用数据目录 `packs/` 扫描 |
 | 翻译产物落盘 | 只有 OPFS 与 Web Locks 同时可用时写入站点私有存储 | 应用数据目录 `packs/` |
 | 信任存储 | 信任页独立源的 IndexedDB | Rust 侧持有的应用数据文件 |
-| 代码单元执行 | `blob:` URL 动态 `import()` | 一次性 `mrmod` 自定义协议地址 |
+| 代码单元执行 | `blob:` URL 动态 `import()` | 一次性 `advmod` 自定义协议地址 |
 | 渲染与音频 | Canvas／Pixi 与 Web Audio | 同一套前端，运行在系统 WebView 中 |
 
 插件与 Mod 在两端都与框架同 realm，没有技术隔离。完整对照见[网页与 Tauri](/architecture/platform)。

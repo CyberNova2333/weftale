@@ -1,10 +1,10 @@
 // 构建期把 Unicode 数据转成查表（设计文稿 TBD 19：confusables 固定 18.0.0，构建期转成查表随产物发布）。
-// 以虚拟模块 `virtual:mr-unicode` 交给 src/shared/names.ts；数据文件的 sha256 固定在此，不符即构建失败。
+// 以虚拟模块 `virtual:adv-unicode` 交给 src/shared/names.ts；数据文件的 sha256 固定在此，不符即构建失败。
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import type { Plugin } from 'vite'
 
-const VIRTUAL_ID = 'virtual:mr-unicode'
+const VIRTUAL_ID = 'virtual:adv-unicode'
 const RESOLVED_ID = '\0' + VIRTUAL_ID
 
 const CONFUSABLES_FILE = new URL('./unicode/confusables-18.0.0.txt', import.meta.url)
@@ -26,7 +26,7 @@ export function parseConfusables(text: string): Array<[number, string]> {
 
 export function unicodeData(): Plugin {
   return {
-    name: 'mr-unicode-data',
+    name: 'adv-unicode-data',
     resolveId(id) {
       return id === VIRTUAL_ID ? RESOLVED_ID : undefined
     },

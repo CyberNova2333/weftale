@@ -5,7 +5,7 @@ description: 从启动层到 Kernel、大插件与小插件的分层，横切关
 
 # 架构总览
 
-ADV Framework 的架构可以压缩成一句话：**构建期焊死的根骨架，加上运行期可变的扩展单元**。根骨架由根插件名单（RPM）确定，运行期只装载小插件、数据包、资源包与 Mod。理解这个分界，后面的所有机制都是它的推论。
+Weftale 的架构可以压缩成一句话：**构建期焊死的根骨架，加上运行期可变的扩展单元**。根骨架由根插件名单（RPM）确定，运行期只装载小插件、数据包、资源包与 Mod。理解这个分界，后面的所有机制都是它的推论。
 
 相关页面：[大插件与小插件](/architecture/large-plugins)、[根插件名单（RPM）](/architecture/rpm)、[装载管线与 guard](/architecture/loader-guard)、[大插件总表](/plugins/)。
 

@@ -28,7 +28,7 @@ describe.skipIf(typeof document === 'undefined')('隔离 Worker 字节通道', (
     input.fill(0)
     expect(await running).toEqual(bytes())
     expect(input.byteLength).toBe(3)
-    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+    expect(document.querySelector('[data-adv-isolation]')).toBeNull()
   })
   it('入口只有 Worker 全局，不能读取外壳存储或原生凭据', async () => {
     const result = await runIsolatedBytes({ bytes: bytes(), budget, source: `
@@ -37,7 +37,7 @@ describe.skipIf(typeof document === 'undefined')('隔离 Worker 字节通道', (
         try { indexedDB.open('isolation-probe'); storage = 'allowed' } catch (error) { storage = error.name }
         self.postMessage(new TextEncoder().encode(JSON.stringify({
           origin: self.origin, document: typeof document, window: typeof window,
-          token: typeof self.__MR_CALLER_TOKEN__, invoke: typeof self.__MR_HOST_INVOKE__, storage
+          token: typeof self.__ADV_CALLER_TOKEN__, invoke: typeof self.__ADV_HOST_INVOKE__, storage
         })))
       }
     ` })
@@ -46,7 +46,7 @@ describe.skipIf(typeof document === 'undefined')('隔离 Worker 字节通道', (
     })
   })
   it('隔离 Worker 内可装载字节构造的 ESM，不在主页面求值', async () => {
-    const entry = 'globalThis.__mrCodecProbe = true; export const formats = ["json"]; export function decode(bytes) { return bytes }'
+    const entry = 'globalThis.__advCodecProbe = true; export const formats = ["json"]; export function decode(bytes) { return bytes }'
     const result = await runIsolatedBytes({ bytes: bytes(), budget, source: `
       self.onmessage = async event => {
         const url = URL.createObjectURL(new Blob([${JSON.stringify(entry)}], { type: 'text/javascript' }))
@@ -55,21 +55,21 @@ describe.skipIf(typeof document === 'undefined')('隔离 Worker 字节通道', (
       }
     ` })
     expect(result).toEqual(bytes())
-    expect('__mrCodecProbe' in globalThis).toBe(false)
+    expect('__advCodecProbe' in globalThis).toBe(false)
   })
   it('拒绝执行错误与伪造控制消息，且撤销 iframe', async () => {
     for (const source of ['throw new Error("夹具错误")', 'self.postMessage({ type: "result", bytes: new Uint8Array([1]) })']) {
       await expect(runIsolatedBytes({ source, bytes: bytes(), budget })).rejects.toMatchObject({ reason: 'worker' })
-      expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+      expect(document.querySelector('[data-adv-isolation]')).toBeNull()
     }
   })
   it('按实际输出长度拒绝超预算结果', async () => {
     await expect(runIsolatedBytes({ bytes: bytes(), budget: { ...budget, outputBytes: 2 }, source: echo })).rejects.toMatchObject({ reason: 'budget' })
-    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+    expect(document.querySelector('[data-adv-isolation]')).toBeNull()
   })
   it('主线程超时可中止入口里的同步死循环', async () => {
     await expect(runIsolatedBytes({ source: 'while (true) {}', bytes: bytes(), budget: { ...budget, milliseconds: 400 } })).rejects.toMatchObject({ reason: 'budget' })
-    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+    expect(document.querySelector('[data-adv-isolation]')).toBeNull()
   })
   it('取消可中止等待中的任务，不影响下一次执行', async () => {
     const abort = new AbortController()
@@ -81,9 +81,9 @@ describe.skipIf(typeof document === 'undefined')('隔离 Worker 字节通道', (
   it('启动页逾期不应答、或 Worker 逾期不发第一条消息：按不可用结束并撤掉 iframe（P1-09）', async () => {
     const idle = { source: 'self.onmessage = () => {}', payload: null, budget, receive() {} }
     await expect(runIsolatedProtocol({ ...idle, readyMs: 1 })).rejects.toMatchObject({ reason: 'unavailable', message: '隔离启动页没有应答' })
-    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+    expect(document.querySelector('[data-adv-isolation]')).toBeNull()
     await expect(runIsolatedProtocol({ ...idle, firstMessageMs: 200 })).rejects.toMatchObject({ reason: 'unavailable', message: '隔离环境内的模块启动超时' })
-    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+    expect(document.querySelector('[data-adv-isolation]')).toBeNull()
     // 收到第一条消息即解除该期限：期限 2 秒（全量并行时 Worker 启动也来得及），结束在首条消息之后 2.5 秒
     const late = await runIsolatedProtocol<number>({ ...idle, budget: { ...budget, milliseconds: 10_000 }, firstMessageMs: 2000, source: echo, payload: bytes(),
       receive: (value, channel) => void setTimeout(() => channel.finish((value as Uint8Array).length), 2500) })
@@ -92,7 +92,7 @@ describe.skipIf(typeof document === 'undefined')('隔离 Worker 字节通道', (
   it('并行任务使用不同全局，不接收其他窗口伪造的握手', async () => {
     const source = 'self.counter = (self.counter ?? 0) + 1; self.onmessage = () => self.postMessage(new Uint8Array([self.counter]))'
     const running = Promise.all([1, 2].map(() => runIsolatedBytes({ source, bytes: bytes(), budget })))
-    window.postMessage({ type: 'mr-isolation-ready' }, '*')
+    window.postMessage({ type: 'adv-isolation-ready' }, '*')
     expect(await running).toEqual([new Uint8Array([1]), new Uint8Array([1])])
   })
 })

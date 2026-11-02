@@ -33,7 +33,7 @@ async function connect(storage: TrustStorage, onBack?: () => boolean) {
   channel.port1.onmessage = e => replies.push(e.data)
   window.dispatchEvent(new MessageEvent('message', {
     origin: 'https://shell.example', source: window.parent,
-    data: { type: 'mr-trust-connect' }, ports: [channel.port2],
+    data: { type: 'adv-trust-connect' }, ports: [channel.port2],
   }))
   await expect.poll(() => replies.some(r => r.type === 'ready')).toBe(true)
   return {

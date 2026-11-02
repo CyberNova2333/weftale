@@ -1,5 +1,5 @@
 // 内置战斗包 S2（附录 D Q99）：增减益与异常状态。数据校验、各项进伤害与 MP 公式、附带效果的先后与接力、
-// 异常判定与耐性、控制与封印、全员被控时空过、雾系 miss、按施加方计数到期、毒系结算、按双方分开结算、推演按期望折算。
+// 异常判定与耐性、控制与封印、全员被控时空过、雾系 miss、按施加方计数到期、毒系结算、双方分开结算、推演按期望折算。
 // 数值用原创规则表（test/helpers/battle-pack.ts）。
 import { describe, expect, it } from 'vitest'
 import { RULESET, UNITS, ENCOUNTER, lookup } from '../helpers/battle-pack'
@@ -370,7 +370,7 @@ describe('回合结算：到期与毒系（「技能触发机制」页）', () =
     roundEnd(e4)
     expect(unitOf(e4.state, 'e0')!.hp).toBe(40000 - 9000)
   })
-  it('按双方分开结算：我方出手后敌方先结算（敌方计数 +1、敌方单位掉毒）；我方施加的按我方计数到期', () => {
+  it('双方分开结算：我方出手后敌方先结算（敌方计数 +1、敌方单位掉毒）；我方施加的按我方计数到期', () => {
     const s = fresh()
     rules(s).status.settle = 'split'
     s.enemyTurn = 0

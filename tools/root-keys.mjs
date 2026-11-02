@@ -7,7 +7,7 @@
 //                                 [--add-publisher <名字>=<公钥 Base64>]... [--revoke <sha256:指纹>=<原因>]...
 //     在现有清单基础上序号加一并重新签名（可登记发布者、撤销密钥）。
 //
-// 设置环境变量 MR_ROOT_KEY_PASSPHRASE 时，私钥以该口令加密保存（AES-256-CBC），sign 时同样从该变量读取。
+// 设置环境变量 ADV_ROOT_KEY_PASSPHRASE 时，私钥以该口令加密保存（AES-256-CBC），sign 时同样从该变量读取。
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign as edSign, verify as edVerify } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
@@ -107,7 +107,7 @@ function main([command, ...rest]) {
   const keysDir = join(REPO, 'keys')
   const pubFile = join(keysDir, 'root.pub')
   const listFile = join(keysDir, 'signing-list.json')
-  const passphrase = process.env.MR_ROOT_KEY_PASSPHRASE
+  const passphrase = process.env.ADV_ROOT_KEY_PASSPHRASE
   assertOutsideRepo(args.private)
   if (command === 'init') {
     if (existsSync(pubFile) || existsSync(listFile)) throw new Error('keys/ 下已有根公钥或清单；init 只用于首次生成')

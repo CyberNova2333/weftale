@@ -19,7 +19,7 @@ description: 如何提交有效反馈：先自查、问题分类、复现模板�
 
 | 渠道 | 用途 |
 | :--- | :--- |
-| [代码仓库](https://cnb.cool/Madoka-Realms/Madoka-Realms/tauri-adv-framework) 的 Issue 页面 | 缺陷、扩展兼容问题、文档错误、功能建议 |
+| [代码仓库](https://cnb.cool/CyberNova2333/tauri-adv-framework) 的 Issue 页面 | 缺陷、扩展兼容问题、文档错误、功能建议 |
 | 仓库主页列出的维护者联系方式 | 安全漏洞、涉及凭据或隐私的问题 |
 | 本站页面 | 只读；发现文档错误请走 Issue，不要在本站留言 |
 

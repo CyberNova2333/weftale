@@ -1,5 +1,5 @@
-// 一击的结算（附录 D Q94、Q99、Q100；规则依据外部作品中文 Wiki「技能触发机制」页「行动阶段的技能触发」14 步、
-// 「伤害结算时的技能触发」13 步与「MP计算公式」页）。普通攻击走全部 14 步；秘技、化身技只走目标、伤害、生存与忍耐、
+// 一击的结算（附录 D Q94、Q99、Q100）：行动阶段 14 步、伤害结算 13 步与 MP 计算。
+// 普通攻击走全部 14 步；秘技、化身技只走目标、伤害、生存与忍耐、
 // 被弱点攻击时 MP；反击、追击走伤害、生存与忍耐与两种另得 MP。
 // 结算拆成若干步依次执行。推演（expected）里遇到改变「打谁」的随机项（挑衅、保护、反击、追击）时分头推演各种结果、
 // 再按概率合成（Q100 沿用 Q99 的期望值折算）；其余随机项按概率折算，不掷骰。
@@ -256,7 +256,7 @@ function guardScore(e: Engine, u: UnitState, attacker: UnitState): number {
   return u.hp * (m > 0 ? r.advantage : m < 0 ? r.disadvantage : 1)
 }
 
-/** 第 6 步 保护（只对普通攻击）：先指定保护、再濒死保护、再普通保护；保护者替被保护者受伤（「技能触发机制」页「保护」）。 */
+/** 第 6 步 保护（只对普通攻击）：先指定保护、再濒死保护、再普通保护；保护者替被保护者受伤。 */
 const protectStep: Step = (e, s) => {
   const attacker = unit(e, s.actor)
   const list = s.damaged.map((id) => unit(e, id))
@@ -435,7 +435,7 @@ const inflictStep: Step = (e, s) => inflictOnHit(e, unit(e, s.actor), s.damaged,
 const lethalStep: Step = (e, s) => lethal(e, s.damaged, s.actor, involvedIn(s))
 
 /**
- * 攻击 MP（「MP计算公式」页）：floor(floor(round(单卡原始 MP × 聚能 MP) × 蓄势倍率) × 攻击 MP 率 × MP 获得量)，
+ * 攻击 MP：floor(floor(round(单卡原始 MP × 聚能 MP) × 蓄势倍率) × 攻击 MP 率 × MP 获得量)，
  * 以 0.1 为单位逐步取整；只有聚能吃聚能 MP 与蓄势的 MP 倍率。
  */
 function attackMp(e: Engine, s: Strike, actor: UnitState): number {
@@ -489,7 +489,7 @@ function strikers(e: Engine, us: readonly UnitState[], kind: 'counter' | 'chase'
     .sort((a, b) => b.u.atk * atkRate(b.u, rules) * b.coefficient - a.u.atk * atkRate(a.u, rules) * a.coefficient)
 }
 
-/** 反击或追击的那一下：伤害 → 生存与忍耐 → 被攻击时 MP 上升（「技能触发机制」页第 13、14 步）。 */
+/** 反击或追击的那一下：伤害 → 生存与忍耐 → 被攻击时 MP 上升（行动阶段第 13、14 步）。 */
 function extraStrike(kind: 'counter' | 'chase', actor: string, target: string, coefficient: number) {
   return (st: Strike, en: Engine) => {
     const strike: Strike = {

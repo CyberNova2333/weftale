@@ -57,7 +57,7 @@ class HostBridgePlugin(activity: Activity) : Plugin(activity) {
         bindBackKey()
         WebViewCompat.addWebMessageListener(
             webView,
-            "__MR_ANDROID_HOST__",
+            "__ADV_ANDROID_HOST__",
             setOf("http://tauri.localhost", "http://trust.localhost"),
         ) { _, message, sourceOrigin, _, replyProxy ->
             val payload = message.data ?: return@addWebMessageListener

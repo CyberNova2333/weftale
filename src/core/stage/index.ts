@@ -95,7 +95,7 @@ export function apply(ctx: Context): void {
     const surface = (ctx.get('platform:host') as PlatformHost | undefined)?.surface() as HTMLElement | undefined
     if (!surface?.ownerDocument) return undefined
     root = surface.ownerDocument.createElement('div')
-    root.className = 'mr-stage'
+    root.className = 'adv-stage'
     root.setAttribute('aria-hidden', 'true')
     surface.prepend(root)
     return root

@@ -7,7 +7,7 @@
 //!   原生传输层单独提供真实来源，路由层同时核验来源、口令与握手（doc-v1.7.0）。
 //! - **调试接口**：调试路由与开发者工具只在 `debug-channel` 特性下编译进来，release 里根本不存在。
 //! - **信任页**：自定义协议 `trust` 提供独立源；信任存储由本侧持有，只有信任页源的路由可读写（TS1–TS3）。
-//! - **包内代码**：经自定义协议 `mrmod` 执行（§8.9 代价 2）。
+//! - **包内代码**：经自定义协议 `advmod` 执行（§8.9 代价 2）。
 //! - 能力配置不授予任何 Tauri 核心插件权限。
 
 #[cfg(target_os = "android")]
@@ -40,7 +40,7 @@ pub mod consts {
 }
 
 /// 调用方口令所在的请求头。
-pub const TOKEN_HEADER: &str = "mr-caller-token";
+pub const TOKEN_HEADER: &str = "adv-caller-token";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Handshake {
@@ -100,7 +100,7 @@ fn token_script(origin: &str, token: &str, top_only: bool) -> String {
     } else {
         ""
     };
-    format!("(function(){{{top}if(location.origin!=={o})return;Object.defineProperty(window,'__MR_CALLER_TOKEN__',{{value:'{token}'}});}})();")
+    format!("(function(){{{top}if(location.origin!=={o})return;Object.defineProperty(window,'__ADV_CALLER_TOKEN__',{{value:'{token}'}});}})();")
 }
 
 fn bridge_script() -> String {
@@ -119,7 +119,7 @@ fn bridge_script() -> String {
         )
         .replace(
             "__IPC_URL__",
-            &serde_json::to_string(&format!("{}/invoke", origin("mripc"))).unwrap(),
+            &serde_json::to_string(&format!("{}/invoke", origin("advipc"))).unwrap(),
         )
 }
 
@@ -178,7 +178,7 @@ fn serve_trust<R: tauri::Runtime>(
         return not_found();
     };
     let shell = origin("tauri");
-    let csp = format!("default-src 'self'; connect-src mripc: http://mripc.localhost; style-src 'self' 'unsafe-inline'; frame-ancestors {shell}");
+    let csp = format!("default-src 'self'; connect-src advipc: http://advipc.localhost; style-src 'self' 'unsafe-inline'; frame-ancestors {shell}");
     respond(
         200,
         &a.mime_type,
@@ -220,7 +220,7 @@ pub fn run() {
         // 异步协议：路由在固定大小的工作线程池里分派，原生对话框等阻塞调用不会卡住界面线程；
         // 排队已满即直接答「宿主繁忙」，不为每个请求新开线程（漏洞审计报告 P2-01）
         let pool = transport::Pool::new(Arc::new(routes::table()));
-        builder.register_asynchronous_uri_scheme_protocol("mripc", move |ctx, request, responder| {
+        builder.register_asynchronous_uri_scheme_protocol("advipc", move |ctx, request, responder| {
             pool.submit(ctx.app_handle().clone(), request, responder);
         })
     };
@@ -230,7 +230,7 @@ pub fn run() {
         .register_uri_scheme_protocol("trust", |ctx, request| {
             serve_trust(ctx.app_handle(), &request)
         })
-        .register_uri_scheme_protocol("mrmod", |ctx, request| {
+        .register_uri_scheme_protocol("advmod", |ctx, request| {
             serve_module(ctx.app_handle(), &request)
         })
         .setup(|app| {

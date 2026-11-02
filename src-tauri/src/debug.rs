@@ -6,7 +6,7 @@ use serde_json::Value;
 use tauri::ipc::InvokeBody;
 
 /// 调试路由标记串：release 二进制中不得出现。
-pub const DEBUG_ROUTE_MARKER: &str = "MR-DEBUG-ROUTE-MARKER";
+pub const DEBUG_ROUTE_MARKER: &str = "ADV-DEBUG-ROUTE-MARKER";
 
 pub fn routes() -> Vec<Route> {
     vec![Route {

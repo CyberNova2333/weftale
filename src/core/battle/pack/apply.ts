@@ -1,4 +1,4 @@
-// 附带效果的施加（附录 D Q99、Q100；规则依据外部作品中文 Wiki「技能触发机制」页「行动阶段」第 8 步与「其他技能」）：
+// 附带效果的施加（附录 D Q99、Q100）：行动阶段第 8 步与辅助效果的处理。
 // 增益、减益（减益反射、减益无效）、异常（成功率减异常耐性、某异常无效、状态异常无效）、强化状态（屏障只接受更高的）、
 // 辅助效果（回复、复活、解除、延长、对自己伤害）。持续回合按施加方的回合计数；推演里带概率的结果按概率折算为 weight。
 import { NO_HEAL, POISONS, type Ailment, type Effect, type Origin, type Recipient, type Status } from './effects'
@@ -88,7 +88,7 @@ function applyDebuff(e: Engine, source: UnitState, u: UnitState, effect: Extract
   u.statuses.push(status)
 }
 
-/** 强化状态：记下来源；屏障不叠加，已有的不低于新的就不变，否则换成新的（「技能触发机制」页「屏障」）。 */
+/** 强化状态：记下来源；屏障不叠加，已有的不低于新的就不变，否则换成新的。 */
 function applyEnhance(e: Engine, source: UnitState, u: UnitState, effect: Extract<Effect, { effect: 'enhance' }>, origin: Origin): void {
   const status: Status = {
     effect: 'enhance', key: effect.kind, value: effect.value ?? 0, by: source.side, expires: counterOf(e.state, source.side) + effect.turns, origin,
@@ -118,7 +118,7 @@ function applySupport(e: Engine, source: UnitState, effect: Extract<Effect, { ef
   if (effect.kind === 'redraw') return redraw(e, source, effect)
   const rules = e.state.ruleset
   if (effect.kind === 'revive') {
-    // 单人复活：倒下的己方里先比等级、再比 HP＋ATK＋DEF（含增减益）（「技能触发机制」页「复活」；Q100 加等级）
+    // 单人复活：倒下的己方里先比等级、再比 HP＋ATK＋DEF（含增减益）（Q100）
     const fallen = e.state.units.filter((u) => u.side === source.side && !alive(u))
     if (fallen.length === 0) return
     const strength = (u: UnitState) => u.maxHp + u.atk * atkRate(u, rules) + u.def * defRate(u, rules)
@@ -140,7 +140,7 @@ function applySupport(e: Engine, source: UnitState, effect: Extract<Effect, { ef
         break
       }
       case 'restore-mp': {
-        // MP 回复禁止期间不能回复；即时回复 MP＝floor(效果值 × MP 获得量)（「MP计算公式」页）
+        // MP 回复禁止期间不能回复；即时回复 MP＝floor(效果值 × MP 获得量)
         const open = e.expected ? 1 - presence(u, ['no-mp-recovery']) : has(u, ['no-mp-recovery']) ? 0 : 1
         addMp(e, u, Math.floor(effect.value! * 10 * mpRate(rules, u)) * open)
         break

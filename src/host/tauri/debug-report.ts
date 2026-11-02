@@ -2,7 +2,7 @@
 // 只会在 BUILD_CHANNEL === 'debug' 的分支里被动态引入；release 产物中检出下面的标记即构建失败（TBD 3 C4 ②）。
 import { invoke } from './ipc'
 
-export const DEV_MOUNT = '__MR_DEV_ONLY_MOUNT__'
+export const DEV_MOUNT = '__ADV_DEV_ONLY_MOUNT__'
 
 export function reportToHost(kind: string, data: unknown): Promise<void> {
   return invoke('host.debug.report', { mount: DEV_MOUNT, kind, data })

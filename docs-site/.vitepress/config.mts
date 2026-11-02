@@ -3,20 +3,16 @@ import { posix } from 'node:path'
 
 const repoGuidePages: Record<string, string> = {"change-log.md": "change-log", "code-map.md": "code-map", "README.md": "README", "references/quality-review.md": "references/quality-review", "references/source-evidence.md": "references/source-evidence", "walkthroughs/one-real-run.md": "walkthroughs/one-real-run"}
 
-// 文档站配置。部署目标：framework.madoka-realms.top（站点在域名根下，base 保持 '/'）。
+// Weftale 文档站配置。尚未绑定发布域名，默认在域名根下使用。
 // 内容分层：指南 → 概念 → 架构 → 插件参考 → 路线图 → 参考 → 项目。
 export default defineConfig({
   lang: 'zh-CN',
-  title: 'ADV Framework',
+  title: 'Weftale',
   description: '以 Cordis 为插件内核、在浏览器与 Tauri 宿主间同构运行的通用 ADV 框架文档',
   base: '/',
   cleanUrls: true,
   lastUpdated: true,
   srcExclude: ['README.md', 'AGENTS.md'],
-
-  sitemap: {
-    hostname: 'https://framework.madoka-realms.top',
-  },
 
   head: [
     [
@@ -29,7 +25,7 @@ export default defineConfig({
     ['link', { rel: 'icon', type: 'image/png', sizes: '32x32', href: '/brand/icon-32.png' }],
     ['link', { rel: 'apple-touch-icon', sizes: '180x180', href: '/brand/icon-256.png' }],
     ['meta', { property: 'og:type', content: 'website' }],
-    ['meta', { property: 'og:title', content: 'ADV Framework 文档' }],
+    ['meta', { property: 'og:title', content: 'Weftale 文档' }],
     [
       'meta',
       {
@@ -37,8 +33,6 @@ export default defineConfig({
         content: '以 Cordis 为插件内核、在浏览器与 Tauri 宿主间同构运行的通用 ADV 框架。',
       },
     ],
-    ['meta', { property: 'og:url', content: 'https://framework.madoka-realms.top/' }],
-    ['meta', { property: 'og:image', content: 'https://framework.madoka-realms.top/brand/icon.png' }],
     ['meta', { name: 'twitter:card', content: 'summary' }],
   ],
 
@@ -83,7 +77,7 @@ export default defineConfig({
 
   themeConfig: {
     logo: '/brand/icon.png',
-    siteTitle: 'ADV Framework',
+    siteTitle: 'Weftale',
 
     nav: [
       { text: '首页', link: '/' },
@@ -304,7 +298,7 @@ export default defineConfig({
         icon: {
           svg: '<svg role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><title>代码仓库</title><path d="M8.7 16.6 4.1 12l4.6-4.6L7.3 6 1.3 12l6 6 1.4-1.4Zm6.6 0 4.6-4.6-4.6-4.6L16.7 6l6 6-6 6-1.4-1.4ZM14.6 3.5l-2.9 17h-1.9l2.9-17h1.9Z"/></svg>',
         },
-        link: 'https://cnb.cool/Madoka-Realms/Madoka-Realms/tauri-adv-framework',
+        link: 'https://cnb.cool/CyberNova2333/tauri-adv-framework',
         ariaLabel: '代码仓库',
       },
     ],
@@ -339,7 +333,7 @@ export default defineConfig({
 
     footer: {
       message: '以 Cordis 为插件内核 · 浏览器与 Tauri 同构运行 · AGPLv3',
-      copyright: 'Madoka Realms · 品牌标识仅限非商业使用',
+      copyright: 'Weftale · 织叙 · AGPLv3',
     },
   },
 })

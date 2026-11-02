@@ -1,6 +1,6 @@
-# ADV Framework 文档站
+# Weftale 文档站
 
-以 VitePress 构建的项目文档站，目标域名为 **<https://framework.madoka-realms.top>**。
+以 VitePress 构建的 **Weftale · 织叙** 文档站，尚未绑定发布域名。
 
 ## 本地开发
 
@@ -19,33 +19,17 @@ npm run docs:build      # 产物在 docs-site/.vitepress/dist/
 npm run docs:preview    # 本地预览构建产物
 ```
 
-构建会生成 `sitemap.xml`，其中的站点地址来自 `.vitepress/config.mts` 的 `sitemap.hostname`。
+发布地址确定后再配置站点地图与绝对页面元数据；当前构建不生成站点地图。
 
-## 部署到 EdgeOne Makers
+## 持续构建与发布
 
-站点是纯静态产物，已接入 CNB 流水线，部署到 EdgeOne Makers 项目 `adv-framework-docs`。
+仓库的 `.cnb.yml` 只构建文档站，不读取部署密钥，也不执行上传或域名绑定：
 
-| 项 | 值 |
-| --- | --- |
-| 项目名 | `adv-framework-docs` |
-| Project ID | `makers-5hgcdme5oe03` |
-| 项目类型 | 直接上传（Production 环境） |
-| 预设域名 | `adv-framework-docs-kni7xuzs.edgeone.cool`（global 项目预设域名，不面向公网） |
-| 自定义域名 | `framework.madoka-realms.top` |
-| DNS 目标 | `framework.madoka-realms.top` CNAME `framework.madoka-realms.top.pages.dnsoe6.com.` |
+- 推 `main` 且 `docs-site/**`、`.cnb.yml` 或 `.cnb/web_trigger.yml` 有改动时自动构建；
+- 也可在分支页点「构建文档站」手动触发；
+- 构建使用锁文件安装依赖，生成 `.vitepress/dist/` 并检查首页产物。
 
-流水线在仓库的 `.cnb.yml`：
-
-- 推 `main` 且 `docs-site/**` 有改动时自动构建并部署；
-- 也可在分支页点「部署文档站」手动触发；
-- 「初始化 EdgeOne 项目」用于首次建项或换域名，幂等，不修改 DNS。
-
-密钥仓库路径（保密仓库 `madoka-realms-keygens`）：
-
-- `tauri-adv-framework/deploy.yml`：插件任务读取，声明 `allow_images`，供 `tencentcom/deploy-eopages` 使用；
-- `tauri-adv-framework/domain.yml`：脚本任务读取，不声明 `allow_images`，供 `tools/ci/edgeone-domain.mjs` 使用。
-
-两份文件里的 Token 是同一把 EdgeOne Pages API Token，必须分别保存。DNS 由仓库主在域名服务商处配置；站点自身不需要 `CNAME` 文件。
+发布由部署方另行配置。构建成功只表示静态产物生成成功，不表示站点已经上线。
 
 ## 内容分层
 
@@ -69,6 +53,8 @@ npm run docs:preview    # 本地预览构建产物
 
 
 ## 增量维护基线
+
+2026-11-02 的局部维护只覆盖品牌、技术命名、存储边界与构建部署说明；保留既有 `.vitepress/content-baseline.json`。本轮检查结果记在根指南的 `repo-docs/change-log.md`，不作为整站历史或实现验收完成的证明。
 
 每次写文档前先读取 `.vitepress/content-baseline.json`。`reviewedThrough` 是上次逐项核对完成的代码提交，不是最近一次构建日期，也不是任意一个文档提交。首次建立台账前，已按站点最后内容提交重建范围。
 

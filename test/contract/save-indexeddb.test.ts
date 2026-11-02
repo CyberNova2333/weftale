@@ -22,7 +22,7 @@ afterEach(async () => {
 })
 
 function database() {
-  const name = `mr-save-test-${crypto.randomUUID()}`
+  const name = `adv-save-test-${crypto.randomUUID()}`
   databaseNames.push(name)
   return { name, storage: indexedDbSaveStorage(name) }
 }

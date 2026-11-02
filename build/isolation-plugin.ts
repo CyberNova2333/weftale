@@ -24,7 +24,7 @@ export function isolationPlugin(): Plugin {
     })
   }
   return {
-    name: 'mr-isolation',
+    name: 'adv-isolation',
     configureServer: serve,
     configurePreviewServer: serve,
     generateBundle() {

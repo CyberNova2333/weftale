@@ -4,7 +4,7 @@
 // 核验其余根插件。任一不符即拒绝启动，不加载任何根插件。
 // 这里是全工程唯一判断运行环境的地方（R4、TBD 10 H1），也是唯一 import cordis 的地方（D5）。
 import { Context } from 'cordis'
-import { MANIFEST_HASH } from 'virtual:mr-build'
+import { MANIFEST_HASH } from 'virtual:adv-build'
 import { computeManifestHash, isRpmShape, type BuildChannel, type Rpm } from '../shared/rpm'
 import { sha256 } from '../shared/hash'
 import { fromBase64 } from '../shared/bytes'
@@ -16,9 +16,9 @@ import { watchDynamicCode } from '../host/shared/dynamic-code'
 import { mountShell, type PackPicker } from '../shell/index'
 import { BOOT_DEADLINE_MS, withDeadline, type BootRun } from './deadline'
 
-declare const __MR_BUILD_CHANNEL__: BuildChannel
-declare const __MR_TRUST_ORIGIN__: string
-declare const __MR_TRUST_PAGE__: string
+declare const __ADV_BUILD_CHANNEL__: BuildChannel
+declare const __ADV_TRUST_ORIGIN__: string
+declare const __ADV_TRUST_PAGE__: string
 
 export class BootRefused extends Error {
   constructor(readonly code: RejectCode, detail: string) {
@@ -42,10 +42,10 @@ let recordDynamicCode = (source: string) => {
 watchDynamicCode(document, (source) => recordDynamicCode(source))
 
 const setState = (state: string) => {
-  document.documentElement.dataset.mrBoot = state
+  document.documentElement.dataset.advBoot = state
   shell.setBootState(state)
   // 调试渠道：把启动状态经调试路由报给宿主（release 构建中这段连同 dev 挂载标记一并被剔除）
-  if (__MR_BUILD_CHANNEL__ === 'debug') void reportState?.(state).catch(console.error)
+  if (__ADV_BUILD_CHANNEL__ === 'debug') void reportState?.(state).catch(console.error)
 }
 
 function coreUrl(id: string): string {
@@ -70,7 +70,7 @@ async function selectHost(rpm: Rpm): Promise<{ host: HostBackend; trust: TrustFr
     } catch {
       throw new BootRefused('GUARD_RPM_HASH_MISMATCH', '宿主握手失败')
     }
-    if (__MR_BUILD_CHANNEL__ === 'debug') {
+    if (__ADV_BUILD_CHANNEL__ === 'debug') {
       const { reportToHost } = await import('../host/tauri/debug-report')
       reportState = (state) => reportToHost('boot', { state })
     }
@@ -83,8 +83,8 @@ async function selectHost(rpm: Rpm): Promise<{ host: HostBackend; trust: TrustFr
   const { createWebHost } = await import('../host/web/backend')
   const { webPackPicker } = await import('../host/web/pack-picker')
   // 给 Tauri 用的 release 构建不写网页源（附录 D Q83）：被当作网页部署时明确拒绝，不去连一个空地址
-  if (!__MR_TRUST_PAGE__ || !__MR_TRUST_ORIGIN__) throw new BootRefused('GUARD_INDETERMINATE', '这份构建没有给出网页的外壳源与信任页源：网页发布须用 npm run build:web 构建')
-  const frame = await connectTrustFrame(__MR_TRUST_PAGE__, __MR_TRUST_ORIGIN__)
+  if (!__ADV_TRUST_PAGE__ || !__ADV_TRUST_ORIGIN__) throw new BootRefused('GUARD_INDETERMINATE', '这份构建没有给出网页的外壳源与信任页源：网页发布须用 npm run build:web 构建')
+  const frame = await connectTrustFrame(__ADV_TRUST_PAGE__, __ADV_TRUST_ORIGIN__)
   return { host: createWebHost(), trust: frame, picker: webPackPicker() }
 }
 
@@ -100,7 +100,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   run.live()
   if (!isRpmShape(raw)) throw new BootRefused('GUARD_INDETERMINATE', 'rpm.json 形状不合格')
   const rpm: Rpm = raw
-  if (rpm.buildChannel !== __MR_BUILD_CHANNEL__) throw new BootRefused('GUARD_RPM_HASH_MISMATCH', 'buildChannel 与产物常量不符')
+  if (rpm.buildChannel !== __ADV_BUILD_CHANNEL__) throw new BootRefused('GUARD_RPM_HASH_MISMATCH', 'buildChannel 与产物常量不符')
   if (rpm.manifestHash !== MANIFEST_HASH || (await computeManifestHash(rpm)) !== MANIFEST_HASH) {
     throw new BootRefused('GUARD_RPM_HASH_MISMATCH', 'manifestHash 与产物常量不符')
   }
@@ -134,7 +134,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   const root = new Context()
   let control: KernelControl | undefined
   const config: KernelConfig = {
-    rpm, channel: __MR_BUILD_CHANNEL__, host, trust,
+    rpm, channel: __ADV_BUILD_CHANNEL__, host, trust,
     signingList: () => trust.signingList(),
     roots,
     onControl: (c) => {

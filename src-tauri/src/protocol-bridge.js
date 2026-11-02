@@ -4,7 +4,7 @@
   if (![__SHELL_ORIGIN__, __TRUST_ORIGIN__].includes(location.origin)) return
   const MAX_PENDING = 64
   let inflight = 0
-  Object.defineProperty(window, '__MR_HOST_INVOKE__', { value: async (command, args, options) => {
+  Object.defineProperty(window, '__ADV_HOST_INVOKE__', { value: async (command, args, options) => {
     if (inflight >= MAX_PENDING) throw new Error('宿主请求过多，请稍后再试')
     inflight++
     try {
@@ -13,8 +13,8 @@
         method: 'POST',
         headers: {
           'Content-Type': raw ? 'application/octet-stream' : 'application/json',
-          'mr-command': command,
-          'mr-caller-token': options?.headers?.['mr-caller-token'] ?? '',
+          'adv-command': command,
+          'adv-caller-token': options?.headers?.['adv-caller-token'] ?? '',
         },
         body: raw ? args : JSON.stringify(args ?? {}),
       })

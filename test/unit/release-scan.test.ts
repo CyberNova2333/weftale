@@ -14,7 +14,7 @@ describe('发布产物扫描', () => {
     expect(read('src-tauri/src/debug.rs')).toContain(`"${MARKERS[1]}"`)
   })
   it('按字节检出标记，干净内容不误报', () => {
-    expect(findMarkers(Buffer.from('xx\0__MR_DEV_ONLY_MOUNT__\0yy'))).toEqual(['__MR_DEV_ONLY_MOUNT__'])
+    expect(findMarkers(Buffer.from('xx\0__ADV_DEV_ONLY_MOUNT__\0yy'))).toEqual(['__ADV_DEV_ONLY_MOUNT__'])
     expect(findMarkers(Buffer.from('plain release bytes'))).toEqual([])
   })
   it('真实调试产物里能检出标记（证明扫描对 release 有效）', () => {

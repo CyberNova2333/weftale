@@ -71,7 +71,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
       if (signal?.aborted) return reject(new DOMException('剧本已停止', 'AbortError'))
       const document = surface.ownerDocument
       const region = document.createElement('section')
-      region.className = 'mr-play-view'
+      region.className = 'adv-play-view'
       region.dataset.skin = 'playback.view'
       const cleanup: Array<() => void> = []
       const texts: Array<{ value: IrText; target: HTMLElement; cps?: number }> = []
@@ -120,7 +120,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
           ready = true
           acceptAt = Date.now() + 150
           for (const listener of readyListeners) listener()
-          if (!surface.closest('[inert]')) (region.classList.contains('mr-dialog-view') ? region : region.querySelector<HTMLElement>('button:not(:disabled)') ?? region).focus()
+          if (!surface.closest('[inert]')) (region.classList.contains('adv-dialog-view') ? region : region.querySelector<HTMLElement>('button:not(:disabled)') ?? region).focus()
         } catch (error) {
           if (!settled && current === revision) finish(undefined, error)
         }
@@ -157,18 +157,18 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
       say(line, signal) {
         return render<void>(signal, (view) => {
           const { document, region, surface } = view
-          region.classList.add('mr-dialog-view')
+          region.classList.add('adv-dialog-view')
           region.tabIndex = 0
           region.setAttribute('aria-label', '剧本对话，空格或回车继续')
           const panel = document.createElement('div')
-          panel.className = 'mr-dialog-panel'
+          panel.className = 'adv-dialog-panel'
           panel.dataset.skin = 'dialog.panel'
           const header = document.createElement('div')
-          header.className = 'mr-dialog-head'
+          header.className = 'adv-dialog-head'
           header.dataset.skin = 'dialog.head'
           if (line.speaker !== undefined && line.speaker !== null && line.speaker !== '' && (!Array.isArray(line.speaker) || line.speaker.some((run) => run.text))) {
             const speaker = document.createElement('span')
-            speaker.className = 'mr-speaker'
+            speaker.className = 'adv-speaker'
             speaker.dataset.skin = 'dialog.speaker'
             view.text(line.speaker, speaker)
             header.append(speaker)
@@ -178,12 +178,12 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
           if (unreadStop) {
             unreadStop = false
             const badge = document.createElement('span')
-            badge.className = 'mr-unread-badge'
+            badge.className = 'adv-unread-badge'
             badge.dataset.skin = 'dialog.unread.badge'
             badge.textContent = '★ 未读新台词'
             header.append(badge)
             const notice = document.createElement('div')
-            notice.className = 'mr-unread-notice'
+            notice.className = 'adv-unread-notice'
             notice.dataset.skin = 'dialog.unread.notice'
             notice.setAttribute('role', 'status')
             notice.textContent = 'ℹ 遭遇未读新剧本 · 快进已自动停止'
@@ -221,10 +221,10 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
             const audio = ctx.get('audio:channel') as AudioChannel | undefined
             const badge = (text: string) => {
               const voice = document.createElement('span')
-              voice.className = 'mr-voice'
+              voice.className = 'adv-voice'
               voice.dataset.skin = 'dialog.voice'
               voice.textContent = text
-              header.insertBefore(voice, header.querySelector('.mr-dialog-tools'))
+              header.insertBefore(voice, header.querySelector('.adv-dialog-tools'))
             }
             const mixer = ctx.get('audio:mixer') as AudioMixer | undefined
             if (!audio) badge('已配置语音 · 音频暂未提供')
@@ -250,7 +250,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
             }
           }
           const toolbar = document.createElement('div')
-          toolbar.className = 'mr-dialog-tools'
+          toolbar.className = 'adv-dialog-tools'
           toolbar.dataset.skin = 'dialog.toolbar'
           toolbar.setAttribute('aria-label', '对话工具')
           let restoreAt = 0
@@ -281,7 +281,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
           for (const [name, label, act] of actions) {
             const button = document.createElement('button')
             button.type = 'button'
-            button.className = `mr-tool mr-tool-${name}`
+            button.className = `adv-tool adv-tool-${name}`
             button.dataset.skin = `dialog.tool.${name}`
             button.textContent = label
             view.listen(button, 'click', () => { if (view.available()) act() })
@@ -290,13 +290,13 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
           }
           header.append(toolbar)
           const body = document.createElement('div')
-          body.className = 'mr-dialog-text'
+          body.className = 'adv-dialog-text'
           body.dataset.skin = 'dialog.text'
           body.setAttribute('aria-live', 'polite')
           // 逐字显示（Q56、Q67）：快进中直接显示全文
           view.reveal(line.text, body, fastNow ? 0 : (ctx.get('text:view') as TextView | undefined)?.speed?.() ?? 40)
           const advance = document.createElement('span')
-          advance.className = 'mr-dialog-advance'
+          advance.className = 'adv-dialog-advance'
           advance.dataset.skin = 'dialog.advance'
           function refreshTools() {
             const current = options.autoplay()
@@ -322,9 +322,9 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
             else view.finish(undefined)
           }
           view.listen(surface, 'click', (event) => {
-            // 点在对话框、播放区空白处或舞台上都推进（舞台根节点 .mr-stage 在播放区最前，Q61 A1）
+            // 点在对话框、播放区空白处或舞台上都推进（舞台根节点 .adv-stage 在播放区最前，Q61 A1）
             const target = event.target as Element
-            if (!region.contains(target) && target !== surface && !target.closest?.('.mr-stage')) return
+            if (!region.contains(target) && target !== surface && !target.closest?.('.adv-stage')) return
             if (target.closest('button, a, input, textarea, select')) return
             progress()
           })
@@ -361,38 +361,38 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
       choose(request, signal) {
         return render<number>(signal, (view) => {
           const { document, region, surface } = view
-          region.classList.add('mr-choice-view')
+          region.classList.add('adv-choice-view')
           region.setAttribute('role', 'group')
           region.setAttribute('aria-label', '选择分支')
           const panel = document.createElement('div')
-          panel.className = 'mr-choice-panel'
+          panel.className = 'adv-choice-panel'
           panel.dataset.skin = 'choice.panel'
           if (request.prompt !== undefined) {
             const prompt = document.createElement('h2')
-            prompt.className = 'mr-choice-prompt'
+            prompt.className = 'adv-choice-prompt'
             prompt.dataset.skin = 'choice.prompt'
             view.text(request.prompt, prompt)
             panel.append(prompt)
           }
           const buttons = request.options.map((option, index) => {
             const button = document.createElement('button')
-            button.className = 'mr-choice-option'
+            button.className = 'adv-choice-option'
             button.dataset.skin = 'choice.option'
             button.type = 'button'
             button.disabled = !option.enabled
             button.setAttribute('aria-disabled', String(!option.enabled))
             const number = document.createElement('span')
-            number.className = 'mr-choice-number'
+            number.className = 'adv-choice-number'
             number.dataset.skin = 'choice.option.number'
             number.textContent = String(index + 1).padStart(2, '0')
             const label = document.createElement('span')
-            label.className = 'mr-choice-label'
+            label.className = 'adv-choice-label'
             label.dataset.skin = 'choice.option.text'
             view.text(option.text, label)
             button.append(number, label)
             if (!option.enabled) {
               const hint = document.createElement('span')
-              hint.className = 'mr-choice-hint'
+              hint.className = 'adv-choice-hint'
               hint.dataset.skin = 'choice.option.hint'
               view.text(option.hint ?? '条件未达成', hint)
               button.append(hint)

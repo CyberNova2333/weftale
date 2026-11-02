@@ -18,13 +18,13 @@ writeFileSync(`${outDir}/run-native.js`, `async page => {
   const browser = await page.context().browser().browserType().connectOverCDP('http://127.0.0.1:9437', { noDefaults: true });
   try {
     const app = browser.contexts()[0].pages().find(p => (url => url.startsWith('http://tauri.localhost') || url.startsWith('tauri://localhost'))(p.url()));
-    await app.waitForFunction(() => document.documentElement.dataset.mrBoot === 'ready', null, { timeout: 15000 });
+    await app.waitForFunction(() => document.documentElement.dataset.advBoot === 'ready', null, { timeout: 15000 });
     return await app.evaluate(async ({ code, fixture }) => {
-      const headers = { 'mr-caller-token': window.__MR_CALLER_TOKEN__ };
-      const url = await window.__MR_HOST_INVOKE__('host.module.stage', new TextEncoder().encode(code), { headers });
+      const headers = { 'adv-caller-token': window.__ADV_CALLER_TOKEN__ };
+      const url = await window.__ADV_HOST_INVOKE__('host.module.stage', new TextEncoder().encode(code), { headers });
       const { runSigningProbe } = await import(url);
       const checks = await runSigningProbe(fixture);
-      await window.__MR_HOST_INVOKE__('host.debug.report', { kind: 'contract', data: { checks } }, { headers });
+      await window.__ADV_HOST_INVOKE__('host.debug.report', { kind: 'contract', data: { checks } }, { headers });
       return { checks, agent: navigator.userAgent };
     }, ${JSON.stringify({ code: readFileSync(`${outDir}/probe.js`, 'utf8'), fixture })});
   } finally { await browser.close(); }

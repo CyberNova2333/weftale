@@ -23,9 +23,9 @@ import { builtinPackJson, readBuiltinPacks, type BuiltinPack } from './builtin-p
 import { IR_V1_SCHEMA } from '../src/shared/ir'
 
 export { MARKERS } from './scan-release.mjs'
-export const DEV_MARKER = '__MR_DEV_ONLY_MOUNT__'
-export const HASH_PLACEHOLDER = 'sha256:' + 'MRMANIFESTHASHPLACEHOLDER'.padEnd(64, '0').toLowerCase()
-const VIRTUAL_ID = 'virtual:mr-build'
+export const DEV_MARKER = '__ADV_DEV_ONLY_MOUNT__'
+export const HASH_PLACEHOLDER = 'sha256:' + 'ADVMANIFESTHASHPLACEHOLDER'.padEnd(64, '0').toLowerCase()
+const VIRTUAL_ID = 'virtual:adv-build'
 const RESOLVED_ID = '\0' + VIRTUAL_ID
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -109,7 +109,7 @@ export function rpmPlugin(channel: BuildChannel, target: BuildTarget = 'runtime'
   }
 
   return {
-    name: 'mr-rpm',
+    name: 'adv-rpm',
     async config(_, env) {
       contracts = await loadContracts(target)
       id = buildId(channel)
@@ -121,7 +121,7 @@ export function rpmPlugin(channel: BuildChannel, target: BuildTarget = 'runtime'
         }
         for (const c of contracts) input[`core/${c.id}`] = resolve(CORE_DIR, c.id, 'index.ts')
         return {
-          define: { __MR_BUILD_CHANNEL__: JSON.stringify(channel) },
+          define: { __ADV_BUILD_CHANNEL__: JSON.stringify(channel) },
           build: {
             ...(target === 'editor' ? { outDir: 'dist-editor' } : {}),
             rolldownOptions: {
@@ -135,7 +135,7 @@ export function rpmPlugin(channel: BuildChannel, target: BuildTarget = 'runtime'
           },
         }
       }
-      return { define: { __MR_BUILD_CHANNEL__: JSON.stringify('debug') } }
+      return { define: { __ADV_BUILD_CHANNEL__: JSON.stringify('debug') } }
     },
     resolveId(source) {
       return source === VIRTUAL_ID ? RESOLVED_ID : undefined

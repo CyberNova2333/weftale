@@ -10,7 +10,7 @@ async page => {
   }
   const call = (target, command, args = {}) => target.evaluate(async ({ command, args }) => {
     try {
-      const value = await window.__MR_HOST_INVOKE__(command, args, { headers: { 'mr-caller-token': window.__MR_CALLER_TOKEN__ } })
+      const value = await window.__ADV_HOST_INVOKE__(command, args, { headers: { 'adv-caller-token': window.__ADV_CALLER_TOKEN__ } })
       return { ok: true, value }
     } catch (error) { return { ok: false, error: String(error) } }
   }, { command, args })
@@ -23,7 +23,7 @@ async page => {
   try {
     app = browser.contexts()[0].pages().find(candidate => (url => url.startsWith('http://tauri.localhost') || url.startsWith('tauri://localhost'))(candidate.url()))
     if (!app) throw new Error('未找到 Tauri 测试应用')
-    await app.waitForFunction(() => document.documentElement.dataset.mrBoot === 'ready')
+    await app.waitForFunction(() => document.documentElement.dataset.advBoot === 'ready')
     // WebView2 下经 CDP 看到的信任页 frame 网址为空，按「非主 frame」定位（与 tauri-smoke 相同）
     const trust = app.frames().find(frame => frame !== app.mainFrame())
     const denied = await call(trust, 'host.packs.create')

@@ -57,15 +57,15 @@ export interface Shell {
   attach(a: ShellAttach): void
 }
 
-const THEME_KEY = 'mr.shell.theme'
-const SCALE_KEY = 'mr.shell.scale'
+const THEME_KEY = 'adv.shell.theme'
+const SCALE_KEY = 'adv.shell.scale'
 const SCALES = [90, 100, 110, 125]
 /** 用户为各界面选用的实现（Q86、Q88）：界面名 → 实现名；「跟随默认」即不记。 */
-const SCREENS_KEY = 'mr.shell.screens'
+const SCREENS_KEY = 'adv.shell.screens'
 /** 用户选定的界面语言（Q88）；不记即「跟随系统」。 */
-const LANGUAGE_KEY = 'mr.shell.language'
+const LANGUAGE_KEY = 'adv.shell.language'
 /** 用户选用的皮肤名（Q74、Q92）：不记即套用内置包的默认皮肤，记空串即显式选「内置样式（不换皮）」。 */
-const SKIN_KEY = 'mr.shell.skin'
+const SKIN_KEY = 'adv.shell.skin'
 const LANGUAGE_TAG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/
 const LANG_FILE = /^assets\/[^/]+\/lang\/([^/]+)\.json$/
 const LOG_LIMIT = 300
@@ -155,7 +155,7 @@ export function mountShell(host: HTMLElement): Shell {
     main, surface,
     footer)
   const modalLayer = h('div', {})
-  const root = h('div', { id: 'mr-shell' }, shell, modalLayer)
+  const root = h('div', { id: 'adv-shell' }, shell, modalLayer)
   host.prepend(root)
 
   const applyTheme = () => {
@@ -522,8 +522,8 @@ export function mountShell(host: HTMLElement): Shell {
       ...item('trust', '信任存储', '独立源隔离（外壳不可读写）', true))
     replace(left,
       h('div', { class: 'brand', 'data-skin': 'shell.brand' },
-        h('div', { class: 'brand-icon', 'aria-hidden': 'true', 'data-skin': 'shell.brand.icon' }, 'A'),
-        h('div', {}, h('div', { class: 'brand-title', 'data-skin': 'shell.brand.text' }, 'ADV 框架'), h('div', { class: 'brand-sub', 'data-skin': 'shell.brand.sub' }, 'Phase 1 · 剧本与进度'))),
+        h('div', { class: 'brand-icon', 'aria-hidden': 'true', 'data-skin': 'shell.brand.icon' }, h('img', { src: new URL('brand/weftale.png', document.baseURI).href, alt: '' })),
+        h('div', {}, h('div', { class: 'brand-title', 'data-skin': 'shell.brand.text' }, 'Weftale · 织叙'), h('div', { class: 'brand-sub', 'data-skin': 'shell.brand.sub' }, '通用 ADV 框架'))),
       h('button', { class: 'capsule meta-toggle', type: 'button', 'data-skin': 'shell.capsule.meta', onclick: () => left.classList.toggle('open') },
         `运行环境：${a ? TIER_LABEL[a.tier] : '检测中'} · 已装载 ${units.length} 项`),
       meta)

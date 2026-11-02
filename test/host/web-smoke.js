@@ -7,7 +7,7 @@ async (page) => {
     passed.push(name)
   }
   const waitState = async state => {
-    await page.waitForFunction(expected => document.documentElement.dataset.mrBoot === expected, state, { timeout: 15_000 })
+    await page.waitForFunction(expected => document.documentElement.dataset.advBoot === expected, state, { timeout: 15_000 })
   }
   try {
     await page.goto('http://localhost:5173/')
@@ -43,7 +43,7 @@ async (page) => {
     try {
       const p = await isolated.newPage()
       await p.goto('http://localhost:5173/')
-      await p.waitForFunction(() => document.documentElement.dataset.mrBoot === 'ready', null, { timeout: 15_000 })
+      await p.waitForFunction(() => document.documentElement.dataset.advBoot === 'ready', null, { timeout: 15_000 })
       const probe = await p.evaluate(async () => {
         const seen = []
         document.addEventListener('securitypolicyviolation', e => seen.push(e.blockedURI))

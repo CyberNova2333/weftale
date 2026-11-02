@@ -1,6 +1,6 @@
 // 发布者名规范化与同形检测（§16.7、§15.8「零宽／控制字符」「视觉同形」用例的底层）：两端各跑一遍。
 import { describe, expect, it } from 'vitest'
-import { confusablesVersion } from 'virtual:mr-unicode'
+import { confusablesVersion } from 'virtual:adv-unicode'
 import { checkPublisherName, relateNames, resolvedScriptSet, skeleton } from '../../src/shared/names'
 
 const ok = (raw: string) => {
@@ -36,16 +36,16 @@ describe('规范化与禁用字符（K1、NM3）', () => {
 
 describe('字符集（NM1）', () => {
   it('ASCII 名', () => {
-    expect(code('Madoka-Realms_2.0 Team')).toBe('ok')
+    expect(code('ADV-Framework_2.0 Team')).toBe('ok')
     expect(code('-leading')).toBe('GUARD_NAME_CHARSET')
     expect(code('bad!name')).toBe('GUARD_NAME_CHARSET')
     expect(code('a'.repeat(65))).toBe('GUARD_NAME_CHARSET')
     expect(code('')).toBe('GUARD_NAME_CHARSET')
   })
   it('非 ASCII 名里的 ASCII 只能是字母、数字与分隔符', () => {
-    expect(code('角色 2.0')).toBe('ok')
+    expect(code('框架示例 2.0')).toBe('ok')
     expect(code('Café Team')).toBe('ok') // 拉丁脚本的非 ASCII 名，ASCII 字母同属拉丁
-    expect(code('角色!')).toBe('GUARD_NAME_CHARSET')
+    expect(code('框架示例!')).toBe('GUARD_NAME_CHARSET')
   })
 })
 

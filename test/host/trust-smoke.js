@@ -43,10 +43,10 @@ async (page) => {
     await page.evaluate(() => { void ask('demo.first'); void ask('demo.second') })
     await frame.getByRole('button', { name: 'demo.first', exact: true }).click()
     await page.waitForFunction(() => answers['demo.first'] === 'approved')
-    check(await page.locator('iframe').getAttribute('data-mr-trust-active') !== null, '另一裁决尚未答复时保留信任页激活标记')
+    check(await page.locator('iframe').getAttribute('data-adv-trust-active') !== null, '另一裁决尚未答复时保留信任页激活标记')
     await frame.getByRole('button', { name: 'demo.second', exact: true }).click()
     await page.waitForFunction(() => answers['demo.second'] === 'approved')
-    check(await page.locator('iframe').getAttribute('data-mr-trust-active') === null, '全部裁决答复后清除激活标记')
+    check(await page.locator('iframe').getAttribute('data-adv-trust-active') === null, '全部裁决答复后清除激活标记')
     check(await frame.evaluate(() => Object.keys(store.approvals).length) === 2, '两个批准均保留')
 
     await frame.evaluate(() => { failSave = true })
@@ -54,7 +54,7 @@ async (page) => {
     await frame.getByRole('button', { name: 'demo.failure', exact: true }).click()
     await page.waitForFunction(() => answers['demo.failure'] === '信任页处理失败')
     check(await frame.evaluate(() => !store.approvals['demo.failure']), '保存失败向外壳返回错误且不留下批准')
-    check(await page.locator('iframe').getAttribute('data-mr-trust-active') === null, '失败答复不会遗留挂起标记')
+    check(await page.locator('iframe').getAttribute('data-adv-trust-active') === null, '失败答复不会遗留挂起标记')
 
     await frame.evaluate(() => { failSave = false })
     await page.evaluate(() => { void ask('demo.recovery') })

@@ -49,18 +49,18 @@ describe('history:view@1 内置条目', () => {
     const t = setup()
     t.open()
     await settle()
-    const list = t.host.querySelector<HTMLElement>('.mr-history-list')!
-    const cards = [...t.host.querySelectorAll('.mr-history-entry')]
+    const list = t.host.querySelector<HTMLElement>('.adv-history-list')!
+    const cards = [...t.host.querySelectorAll('.adv-history-entry')]
     expect(cards).toHaveLength(30)
     expect(cards[0]!.classList.contains('narration')).toBe(true)
-    expect(cards[0]!.querySelector('.mr-history-speaker')).toBeNull()
-    expect(cards[1]!.querySelector('.mr-history-speaker')!.textContent).toBe('zh:说话人1')
-    expect(cards[1]!.querySelector('.mr-history-voice')).toBeNull()
-    expect(cards[2]!.querySelector('.mr-history-voice')).not.toBeNull()
+    expect(cards[0]!.querySelector('.adv-history-speaker')).toBeNull()
+    expect(cards[1]!.querySelector('.adv-history-speaker')!.textContent).toBe('zh:说话人1')
+    expect(cards[1]!.querySelector('.adv-history-voice')).toBeNull()
+    expect(cards[2]!.querySelector('.adv-history-voice')).not.toBeNull()
     expect(list.scrollHeight - list.scrollTop - list.clientHeight).toBeLessThanOrEqual(8)
-    expect(t.host.querySelector<HTMLElement>('.mr-history-latest')!.hidden).toBe(true)
-    expect(t.host.querySelector('.mr-history-cap')!.textContent).toBe('最近 500 条')
-    t.host.querySelector<HTMLElement>('.mr-history-close')!.click()
+    expect(t.host.querySelector<HTMLElement>('.adv-history-latest')!.hidden).toBe(true)
+    expect(t.host.querySelector('.adv-history-cap')!.textContent).toBe('最近 500 条')
+    t.host.querySelector<HTMLElement>('.adv-history-close')!.click()
     expect(t.close).toHaveBeenCalledOnce()
   })
 
@@ -68,8 +68,8 @@ describe('history:view@1 内置条目', () => {
     const t = setup()
     t.open()
     await settle()
-    const list = t.host.querySelector<HTMLElement>('.mr-history-list')!
-    const latest = t.host.querySelector<HTMLElement>('.mr-history-latest')!
+    const list = t.host.querySelector<HTMLElement>('.adv-history-list')!
+    const latest = t.host.querySelector<HTMLElement>('.adv-history-latest')!
     list.scrollTop = 0
     list.dispatchEvent(new Event('scroll'))
     expect(latest.hidden).toBe(false)
@@ -85,7 +85,7 @@ describe('history:view@1 内置条目', () => {
     const t = setup()
     const dispose = t.open()
     await settle()
-    const button = [...t.host.querySelectorAll<HTMLButtonElement>('.mr-history-voice')].at(-1)!
+    const button = [...t.host.querySelectorAll<HTMLButtonElement>('.adv-history-voice')].at(-1)!
     button.click()
     expect(t.played).toEqual(['assets/demo/voice/v28.ogg'])
     expect(button.classList.contains('playing')).toBe(true)
@@ -108,16 +108,16 @@ describe('history:view@1 内置条目', () => {
     await settle()
     t.switchLanguage()
     await settle()
-    expect(t.host.querySelector('.mr-history-entry .mr-history-text')!.textContent).toBe('en:第 0 句')
+    expect(t.host.querySelector('.adv-history-entry .adv-history-text')!.textContent).toBe('en:第 0 句')
     t.log.push({ at: at(99), line: { speaker: '乙', text: '新的一句' } })
     await settle()
-    const list = t.host.querySelector<HTMLElement>('.mr-history-list')!
-    expect([...t.host.querySelectorAll('.mr-history-text')].at(-1)!.textContent).toBe('en:新的一句')
+    const list = t.host.querySelector<HTMLElement>('.adv-history-list')!
+    expect([...t.host.querySelectorAll('.adv-history-text')].at(-1)!.textContent).toBe('en:新的一句')
     expect(list.scrollHeight - list.scrollTop - list.clientHeight).toBeLessThanOrEqual(8)
 
     const empty = setup(0)
     empty.open()
     await settle()
-    expect(empty.host.querySelector('.mr-history-empty')!.textContent).toBe('本次游玩还没有台词。')
+    expect(empty.host.querySelector('.adv-history-empty')!.textContent).toBe('本次游玩还没有台词。')
   })
 })

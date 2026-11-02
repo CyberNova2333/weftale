@@ -16,8 +16,8 @@
     reader.onerror = () => reject(reader.error)
     reader.readAsDataURL(new Blob([bytes]))
   })
-  Object.defineProperty(window, '__MR_HOST_INVOKE__', { value: async (command, args, options) => {
-    const bridge = window.__MR_ANDROID_HOST__
+  Object.defineProperty(window, '__ADV_HOST_INVOKE__', { value: async (command, args, options) => {
+    const bridge = window.__ADV_ANDROID_HOST__
     if (!bridge) throw new Error('此 WebView 不支持原生来源校验通道')
     if (!connected) {
       bridge.onmessage = event => {
@@ -47,7 +47,7 @@
       const id = ++seq
       pending.set(id, { resolve, reject })
       try {
-        const rest = JSON.stringify({ command, raw, args: body, token: options?.headers?.['mr-caller-token'] ?? '' })
+        const rest = JSON.stringify({ command, raw, args: body, token: options?.headers?.['adv-caller-token'] ?? '' })
         bridge.postMessage(`{"id":${id},${rest.slice(1)}`)
       } catch (error) {
         pending.delete(id)

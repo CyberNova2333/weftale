@@ -2,5 +2,5 @@
 // 用法：npm run build:editor（debug 渠道）；加 --release 为 release 渠道（要求与运行时产物相同的发布条件）。
 import { build } from 'vite'
 
-process.env.MR_BUILD_TARGET = 'editor'
+process.env.ADV_BUILD_TARGET = 'editor'
 await build({ mode: process.argv.includes('--release') ? 'release' : 'debug', configLoader: 'bundle' })

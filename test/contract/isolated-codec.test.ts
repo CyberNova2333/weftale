@@ -60,7 +60,7 @@ describe.skipIf(typeof document === 'undefined')('隔离翻译读取桥', () => 
     expect(result.packs[0]!.manifest.files).toEqual({ 'assets/demo/inline.bin': await sha256(media), 'assets/demo/copy.bin': await sha256(media) })
     expect(result.packs[0]!.files.at(-1)!.path).toBe('pack.json')
     expect(media.byteLength).toBe(4)
-    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+    expect(document.querySelector('[data-adv-isolation]')).toBeNull()
   })
   it('拒绝缺失或非法 formats 及不支持的格式，不读取输入内容', async () => {
     const adapter = vi.fn(read)
@@ -79,7 +79,7 @@ describe.skipIf(typeof document === 'undefined')('隔离翻译读取桥', () => 
       const adapter = vi.fn(read)
       await expect(run(code, { read: adapter })).rejects.toMatchObject({ reason: 'worker' })
       expect(adapter.mock.calls.map(([path]) => path)).toEqual(['story.json'])
-      expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+      expect(document.querySelector('[data-adv-isolation]')).toBeNull()
     }
   })
   it('并发与重复读取累计计量，超限读取不调用适配器；读取长度必须与目录一致', async () => {
@@ -137,7 +137,7 @@ describe.skipIf(typeof document === 'undefined')('隔离翻译读取桥', () => 
     // 翻译器自己伪造的拦截消息只认固定原因，不显示它给的说明
     await expect(run('self.postMessage({kind:"refused",code:"自定义说明"}); return new Promise(() => {})'))
       .rejects.toMatchObject({ reason: 'worker', message: '翻译产物超出单元包上限' })
-    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+    expect(document.querySelector('[data-adv-isolation]')).toBeNull()
   })
   it('取消尚未完成的来源读取后不回传迟到结果，下一次任务仍能执行', async () => {
     let deliver!: (bytes: Uint8Array) => void
@@ -150,7 +150,7 @@ describe.skipIf(typeof document === 'undefined')('隔离翻译读取桥', () => 
     controller.abort()
     await expect(running).rejects.toMatchObject({ name: 'AbortError' })
     deliver(entry)
-    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+    expect(document.querySelector('[data-adv-isolation]')).toBeNull()
     expect(await run('return {packs:[]}')).toEqual({ packs: [] })
   })
   it('复制产物仍计入输入预算，不把 copyFrom 当成不计量旁路', async () => {
@@ -180,7 +180,7 @@ describe.skipIf(typeof document === 'undefined')('隔离翻译读取桥', () => 
     deliver(media)
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(adapter.mock.calls.map(([path]) => path)).toEqual(['story.json', 'media.bin'])
-    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+    expect(document.querySelector('[data-adv-isolation]')).toBeNull()
   })
   it('异步生成产物期间拒绝第二份结果，不能用空结果抢先结束', async () => {
     let deliver!: (bytes: Uint8Array) => void
@@ -193,6 +193,6 @@ describe.skipIf(typeof document === 'undefined')('隔离翻译读取桥', () => 
       return new Promise(() => {})
     `, { read: path => path === 'story.json' ? Promise.resolve(entry) : pending })).rejects.toMatchObject({ reason: 'worker' })
     deliver(media)
-    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+    expect(document.querySelector('[data-adv-isolation]')).toBeNull()
   })
 })

@@ -18,7 +18,7 @@ export function createTauriHost(tier: HostTier): HostBackend {
       throw new Error(`Tauri 宿主不向单元交出能力对象：${name}`)
     },
     async importModule(code) {
-      // §8.9 代价 2：包内 ESM 交宿主暂存后从 mrmod 自定义协议源 import()
+      // §8.9 代价 2：包内 ESM 交宿主暂存后从 advmod 自定义协议源 import()
       const url = await invoke<string>('host.module.stage', code)
       return (await import(/* @vite-ignore */ url)) as Record<string, unknown>
     },

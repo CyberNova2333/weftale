@@ -60,19 +60,20 @@ function directorySource(root: FileSystemDirectoryHandle): DirectorySource {
 }
 
 /**
- * 未完成产物的回收（设计文稿附录 D Q82）：写出期间持有 `mr:opfs-pack:<名称>` 锁直到提交或取消，并在目录里记下创建时刻；
+ * 未完成产物的回收（设计文稿附录 D Q82）：写出期间持有 `adv:opfs-pack:<名称>` 锁直到提交或取消，并在目录里记下创建时刻；
  * 列举时遇到没有完成标记、创建超过 24 小时、锁也拿得到（没人在写）的目录即删除。没有创建时刻的旧目录按文件修改时间判断。
  */
 export const OPFS_UNFINISHED_TTL_MS = 24 * 60 * 60 * 1000
 const CREATED = 'created'
-const packLock = (name: string) => `mr:opfs-pack:${name}`
+const packLock = (name: string) => `adv:opfs-pack:${name}`
 
+// §11：目录与锁使用同一代命名；旧目录不读取、不回收，避免旧窗口的写入失去互斥保护。
 export async function createOpfsPack(root?: FileSystemDirectoryHandle): Promise<PackWriter> {
-  const home = await (root ?? await storage()).getDirectoryHandle('packs', { create: true })
+  const home = await (root ?? await storage()).getDirectoryHandle('adv-packs', { create: true })
   // 写出期间一直持有本产物的锁：列举时的回收据此跳过正在写的目录（Q82）
   let finish!: () => void
   const writing = new Promise<void>((resolve) => { finish = resolve })
-  const pending = await navigator.locks.request('mr:opfs-pack-create', async () => {
+  const pending = await navigator.locks.request('adv:opfs-pack-create', async () => {
     let name: string
     for (;;) {
       name = crypto.randomUUID()
@@ -195,7 +196,7 @@ export const OPFS_PACK_LIST = 10_000
 
 export async function listOpfsPacks(root?: FileSystemDirectoryHandle): Promise<Array<{ name: string; source: DirectorySource }>> {
   let home: FileSystemDirectoryHandle
-  try { home = await (root ?? await storage()).getDirectoryHandle('packs') } catch (error) {
+  try { home = await (root ?? await storage()).getDirectoryHandle('adv-packs') } catch (error) {
     if (notFound(error)) return []
     throw error
   }

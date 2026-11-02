@@ -34,7 +34,7 @@
   window.addEventListener('message', event => {
     if (started || event.source !== parent || event.ports.length !== 1) return
     const packet = event.data
-    if (packet?.type !== 'mr-isolation-start' || typeof packet.source !== 'string') return
+    if (packet?.type !== 'adv-isolation-start' || typeof packet.source !== 'string') return
     started = true
     port = event.ports[0]
     port.onmessage = event => {
@@ -59,5 +59,5 @@
       fail(error.message)
     }
   })
-  parent.postMessage({ type: 'mr-isolation-ready' }, '*')
+  parent.postMessage({ type: 'adv-isolation-ready' }, '*')
 })()

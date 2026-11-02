@@ -120,6 +120,6 @@ describe('演出派发', () => {
     expect((await vm.play()).status).toBe('ended')
     expect(vm.notices().map((n) => n.op)).toEqual(['core:effect'])
     expect(compose.snapshot()).toEqual({ bg: BG, cast: [{ id: 'hero', asset: CH, position: 'left', layer: 0 }], camera: { zoom: 1.5, x: 0.5, y: 0.5 } })
-    expect(surface!.querySelectorAll('.mr-stage canvas')).toHaveLength(2)
+    expect(surface!.querySelectorAll('.adv-stage canvas')).toHaveLength(2)
   })
 })

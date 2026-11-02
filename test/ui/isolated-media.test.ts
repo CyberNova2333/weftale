@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { IsolatedMedia, MEDIA_CONCURRENT, MEDIA_QUEUE, type HcaInfo } from '../../src/core/asset/isolated'
 import { silentHca } from '../helpers/hca'
 
-const frames = () => document.querySelectorAll('iframe[data-mr-isolation]').length
+const frames = () => document.querySelectorAll('iframe[data-adv-isolation]').length
 
 describe('IsolatedMedia', () => {
   it('同一会话连续解码；空闲期满即销毁隔离环境，之后再取用重新启动', async () => {

@@ -17,7 +17,7 @@ describe('宿主列举的目录数上限（附录 D Q79）', () => {
   it('Tauri 来源把宿主的目录数超限改抛 ListingLimitError，装载器按超出预算拒绝；其他报错原样抛出', async () => {
     // 宿主协议桥把路由报错原样作为字符串抛出
     let reply: unknown = DIRECTORY_LIMIT_MESSAGE
-    vi.stubGlobal('__MR_HOST_INVOKE__', async (command: string) => {
+    vi.stubGlobal('__ADV_HOST_INVOKE__', async (command: string) => {
       if (command === 'host.packs.files') throw reply
       throw new Error(`不应调用 ${command}`)
     })
@@ -39,7 +39,7 @@ describe('分块读取（附录 D Q81）', () => {
     const data = new Uint8Array([1, 2, 3, 4, 5])
     let size = data.length
     const seen: number[] = []
-    vi.stubGlobal('__MR_HOST_INVOKE__', async (command: string, args: { offset: number }) => {
+    vi.stubGlobal('__ADV_HOST_INVOKE__', async (command: string, args: { offset: number }) => {
       if (command !== 'host.packs.read') throw new Error(`不应调用 ${command}`)
       seen.push(args.offset)
       // 宿主每块至多交 2 字节（真实宿主为 64 MiB）

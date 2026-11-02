@@ -119,7 +119,7 @@ export interface PackState {
   readonly format: 1
   /** 我方的回合计数（界面显示的回合数）。 */
   turn: number
-  /** 敌方的回合计数：一起结算时与 turn 相同；按双方分开结算时从 0 起（「技能触发机制」页「回合计数的例子」）。 */
+  /** 敌方的回合计数：一起结算时与 turn 相同；双方分开结算时从 0 起（Q99）。 */
   enemyTurn: number
   readonly ruleset: Ruleset
   units: UnitState[]

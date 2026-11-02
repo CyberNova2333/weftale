@@ -4,7 +4,7 @@ import { emptyStore, type TrustStoreData } from '../../trust/logic'
 import type { TrustStorage } from '../../shared/trust-types'
 import { canonicalize } from '../../shared/jcs'
 
-const DB = 'mr-trust'
+const DB = 'adv-trust'
 const STORE = 'state'
 const KEY = 'v1'
 

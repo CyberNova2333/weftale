@@ -8,9 +8,9 @@ export function hasTauri(): boolean {
 }
 
 export function invoke<T>(cmd: string, args?: unknown): Promise<T> {
-  const g = globalThis as unknown as { __MR_HOST_INVOKE__?: HostInvoke; __MR_CALLER_TOKEN__?: string }
-  if (!g.__MR_HOST_INVOKE__) return Promise.reject(new Error('宿主原生来源校验通道不可用'))
-  return g.__MR_HOST_INVOKE__(cmd, args ?? {}, { headers: { 'mr-caller-token': g.__MR_CALLER_TOKEN__ ?? '' } }) as Promise<T>
+  const g = globalThis as unknown as { __ADV_HOST_INVOKE__?: HostInvoke; __ADV_CALLER_TOKEN__?: string }
+  if (!g.__ADV_HOST_INVOKE__) return Promise.reject(new Error('宿主原生来源校验通道不可用'))
+  return g.__ADV_HOST_INVOKE__(cmd, args ?? {}, { headers: { 'adv-caller-token': g.__ADV_CALLER_TOKEN__ ?? '' } }) as Promise<T>
 }
 
 /** 自定义协议源：Windows 与 Android 为 http://<scheme>.localhost，其余为 <scheme>://localhost（与 Rust 侧 origin() 一致）。 */

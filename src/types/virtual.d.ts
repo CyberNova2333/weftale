@@ -1,5 +1,5 @@
 // 构建期生成的虚拟模块（见 build/unicode-plugin.ts）。
-declare module 'virtual:mr-unicode' {
+declare module 'virtual:adv-unicode' {
   /** confusables.txt 的版本（固定 18.0.0）。 */
   export const confusablesVersion: string
   /** 码位 → 原型序列（UTS #39 confusables 映射）。 */
@@ -11,7 +11,7 @@ declare module 'virtual:mr-unicode' {
 }
 
 // 构建期生成：boot 内嵌的产物常量（见 build/rpm-plugin.ts、设计文稿 TBD 1）。
-declare module 'virtual:mr-build' {
+declare module 'virtual:adv-build' {
   /** 本产物 RPM 的 manifestHash；构建时以占位符编译、生成 RPM 后回填。 */
   export const MANIFEST_HASH: `sha256:${string}`
   export const BUILD_ID: string

@@ -127,20 +127,20 @@ export function battleScreen(deps: BattleScreenDeps) {
       const status = () => deps.state.snapshot().status
 
       // 合成器会改写挂载点的定位：给它一个铺满战场的内层，外层负责铺满
-      const stageMount = el(doc, 'div', { class: 'mr-battle-stage-mount' })
-      const stageBox = el(doc, 'div', { class: 'mr-battle-stage' }, stageMount)
-      const hud = el(doc, 'div', { class: 'mr-battle-hud' })
-      const banner = el(doc, 'div', { class: 'mr-battle-banner', 'data-skin': 'battle.banner', 'aria-live': 'polite', hidden: true })
-      const field = el(doc, 'div', { class: 'mr-battle-field', 'data-skin': 'battle.field' }, stageBox, hud, banner)
-      const info = el(doc, 'div', { class: 'mr-battle-info', 'data-skin': 'battle.info', 'aria-live': 'polite' })
-      const detail = el(doc, 'div', { class: 'mr-battle-detail', 'data-skin': 'battle.detail', hidden: true })
-      const team = el(doc, 'div', { class: 'mr-battle-team', 'data-skin': 'battle.team' })
-      const hand = el(doc, 'div', { class: 'mr-battle-hand', 'data-skin': 'battle.hand', role: 'group', 'aria-label': '手牌' })
-      const picked = el(doc, 'div', { class: 'mr-battle-picked', 'data-skin': 'battle.picked', role: 'group', 'aria-label': '已选的三张' })
-      const go = el(doc, 'button', { class: 'mr-battle-go', type: 'button', 'data-skin': 'battle.button.go', onclick: () => void submit() }, '出击')
-      const menuButton = el(doc, 'button', { class: 'mr-battle-menu-btn', type: 'button', 'data-skin': 'battle.button.menu', onclick: () => toggleMenu() }, '菜单')
-      const controls = el(doc, 'div', { class: 'mr-battle-controls' }, picked, go, menuButton)
-      const root = el(doc, 'div', { class: 'mr-battle', 'data-skin': 'battle.frame' }, field, info, detail, team, hand, controls)
+      const stageMount = el(doc, 'div', { class: 'adv-battle-stage-mount' })
+      const stageBox = el(doc, 'div', { class: 'adv-battle-stage' }, stageMount)
+      const hud = el(doc, 'div', { class: 'adv-battle-hud' })
+      const banner = el(doc, 'div', { class: 'adv-battle-banner', 'data-skin': 'battle.banner', 'aria-live': 'polite', hidden: true })
+      const field = el(doc, 'div', { class: 'adv-battle-field', 'data-skin': 'battle.field' }, stageBox, hud, banner)
+      const info = el(doc, 'div', { class: 'adv-battle-info', 'data-skin': 'battle.info', 'aria-live': 'polite' })
+      const detail = el(doc, 'div', { class: 'adv-battle-detail', 'data-skin': 'battle.detail', hidden: true })
+      const team = el(doc, 'div', { class: 'adv-battle-team', 'data-skin': 'battle.team' })
+      const hand = el(doc, 'div', { class: 'adv-battle-hand', 'data-skin': 'battle.hand', role: 'group', 'aria-label': '手牌' })
+      const picked = el(doc, 'div', { class: 'adv-battle-picked', 'data-skin': 'battle.picked', role: 'group', 'aria-label': '已选的三张' })
+      const go = el(doc, 'button', { class: 'adv-battle-go', type: 'button', 'data-skin': 'battle.button.go', onclick: () => void submit() }, '出击')
+      const menuButton = el(doc, 'button', { class: 'adv-battle-menu-btn', type: 'button', 'data-skin': 'battle.button.menu', onclick: () => toggleMenu() }, '菜单')
+      const controls = el(doc, 'div', { class: 'adv-battle-controls' }, picked, go, menuButton)
+      const root = el(doc, 'div', { class: 'adv-battle', 'data-skin': 'battle.frame' }, field, info, detail, team, hand, controls)
       host.append(root)
 
       let picks: Choice[] = []
@@ -209,12 +209,12 @@ export function battleScreen(deps: BattleScreenDeps) {
           const turns = Math.max(...all.map((x) => turnsLeft(clock ?? s, x)))
           const label = `${all.map(statusLabel).join('；')}（剩 ${turns} 回合）`
           const url = iconUrl(statusIcon(all[0]!))
-          return el(doc, 'span', { class: `mr-battle-status ${all[0]!.effect}`, 'data-skin': 'battle.unit.status', role: 'img', 'aria-label': label, title: label },
-            url && el(doc, 'img', { class: 'mr-battle-status-icon', src: url, alt: '' }),
-            el(doc, 'span', { class: 'mr-battle-status-turns', 'data-skin': 'battle.unit.status.turns', 'aria-hidden': 'true' }, String(turns)))
+          return el(doc, 'span', { class: `adv-battle-status ${all[0]!.effect}`, 'data-skin': 'battle.unit.status', role: 'img', 'aria-label': label, title: label },
+            url && el(doc, 'img', { class: 'adv-battle-status-icon', src: url, alt: '' }),
+            el(doc, 'span', { class: 'adv-battle-status-turns', 'data-skin': 'battle.unit.status.turns', 'aria-hidden': 'true' }, String(turns)))
         })
-        if (groups.size > PLATE_ICONS) items.push(el(doc, 'span', { class: 'mr-battle-status-more', 'aria-hidden': 'true' }, `+${groups.size - PLATE_ICONS}`))
-        return el(doc, 'span', { class: 'mr-battle-statuses' }, ...items)
+        if (groups.size > PLATE_ICONS) items.push(el(doc, 'span', { class: 'adv-battle-status-more', 'aria-hidden': 'true' }, `+${groups.size - PLATE_ICONS}`))
+        return el(doc, 'span', { class: 'adv-battle-statuses' }, ...items)
       }
       function drawDetail(s: PackState) {
         const id = inspect && s.units.some((u) => u.id === inspect && alive(u)) ? inspect : target
@@ -223,11 +223,11 @@ export function battleScreen(deps: BattleScreenDeps) {
         detail.hidden = !u || list.length === 0
         if (!u || list.length === 0) return detail.replaceChildren()
         detail.replaceChildren(
-          el(doc, 'span', { class: 'mr-battle-detail-title' }, `${u.name}的状态`),
+          el(doc, 'span', { class: 'adv-battle-detail-title' }, `${u.name}的状态`),
           ...list.map((st) => {
             const url = iconUrl(statusIcon(st))
-            return el(doc, 'span', { class: `mr-battle-detail-item ${st.effect}`, 'data-skin': 'battle.detail.item' },
-              url ? el(doc, 'img', { class: 'mr-battle-status-icon', src: url, alt: '' }) : el(doc, 'span', { class: `mr-battle-status ${st.effect}`, 'data-skin': 'battle.unit.status', 'aria-hidden': 'true' }),
+            return el(doc, 'span', { class: `adv-battle-detail-item ${st.effect}`, 'data-skin': 'battle.detail.item' },
+              url ? el(doc, 'img', { class: 'adv-battle-status-icon', src: url, alt: '' }) : el(doc, 'span', { class: `adv-battle-status ${st.effect}`, 'data-skin': 'battle.unit.status', 'aria-hidden': 'true' }),
               `${statusLabel(st)}　剩 ${turnsLeft(clock ?? s, st)} 回合`)
           }))
       }
@@ -239,18 +239,18 @@ export function battleScreen(deps: BattleScreenDeps) {
           const hp = shownHp.get(u.id) ?? u.hp
           const enemy = u.side === 'enemy'
           const barrier = statusesOf(u).filter((x) => x.effect === 'enhance' && x.key === 'barrier').reduce((sum, x) => sum + x.value, 0)
-          const bar = el(doc, 'span', { class: 'mr-battle-hp', 'data-skin': 'battle.unit.hp' },
-            el(doc, 'span', { class: 'mr-battle-hp-fill', 'data-skin': 'battle.unit.hp.fill', style: `width: ${percent(Math.max(0, hp) / u.maxHp)}` }),
-            barrier > 0 && el(doc, 'span', { class: 'mr-battle-barrier', 'data-skin': 'battle.unit.barrier', title: `屏障 ${Math.round(barrier)}`, style: `width: ${percent(Math.min(1, barrier / u.maxHp))}` }))
+          const bar = el(doc, 'span', { class: 'adv-battle-hp', 'data-skin': 'battle.unit.hp' },
+            el(doc, 'span', { class: 'adv-battle-hp-fill', 'data-skin': 'battle.unit.hp.fill', style: `width: ${percent(Math.max(0, hp) / u.maxHp)}` }),
+            barrier > 0 && el(doc, 'span', { class: 'adv-battle-barrier', 'data-skin': 'battle.unit.barrier', title: `屏障 ${Math.round(barrier)}`, style: `width: ${percent(Math.min(1, barrier / u.maxHp))}` }))
           const list = statusesOf(u)
           const body = [
-            el(doc, 'span', { class: 'mr-battle-unit-name' }, u.name),
+            el(doc, 'span', { class: 'adv-battle-unit-name' }, u.name),
             bar,
             list.length > 0 && statusRow(s, list),
-            !u.portrait && el(doc, 'span', { class: 'mr-battle-unit-placeholder', 'data-skin': 'battle.unit.placeholder', 'aria-hidden': 'true' }, u.name.slice(0, 1)),
+            !u.portrait && el(doc, 'span', { class: 'adv-battle-unit-placeholder', 'data-skin': 'battle.unit.placeholder', 'aria-hidden': 'true' }, u.name.slice(0, 1)),
           ]
           const attrs: Attrs = {
-            class: `mr-battle-unit ${enemy ? 'enemy' : 'ally'}${enemy && u.id === target ? ' active' : ''}${u.id === inspect ? ' inspected' : ''}${hp <= 0 ? ' down' : ''}`,
+            class: `adv-battle-unit ${enemy ? 'enemy' : 'ally'}${enemy && u.id === target ? ' active' : ''}${u.id === inspect ? ' inspected' : ''}${hp <= 0 ? ' down' : ''}`,
             'data-skin': 'battle.unit', 'data-unit': u.id, style: `left: ${percent(p.x)}; top: ${percent(p.y)}`,
             title: `${u.name}　HP ${Math.max(0, hp)}／${u.maxHp}`,
           }
@@ -269,22 +269,22 @@ export function battleScreen(deps: BattleScreenDeps) {
           const kind = finisherKind({ state: s }, u)
           const mp = Math.floor(u.mp10 / 10)
           const finisher = kind && el(doc, 'button', {
-            class: 'mr-battle-finisher', type: 'button', 'data-skin': 'battle.member.finisher',
+            class: 'adv-battle-finisher', type: 'button', 'data-skin': 'battle.member.finisher',
             disabled: busy || picks.length >= 3 || usedFinisher.has(u.id) || !target,
             onclick: () => { addPick(kind === 'avatar' ? { avatar: u.id, target: target! } : { finisher: u.id, target: target! }) },
           }, kind === 'avatar' ? '化身技' : '秘技')
           const skills = u.skills.map((skill) => el(doc, 'button', {
-            class: 'mr-battle-skill', type: 'button', 'data-skin': 'battle.member.skill',
+            class: 'adv-battle-skill', type: 'button', 'data-skin': 'battle.member.skill',
             disabled: busy || !alive(u) || skill.remaining > 0 || controlled(u) || has(u, ['skill-seal']),
             title: skill.remaining > 0 ? `冷却 ${skill.remaining} 回合` : has(u, ['skill-seal']) ? '技能封印中' : controlled(u) ? '被控制，不能使用' : `使用技能「${skill.name ?? skill.id}」`,
             onclick: () => openSkill(u.id, skill.id),
           }, skill.remaining > 0 ? `${skill.name ?? skill.id}（冷却 ${skill.remaining}）` : skill.name ?? skill.id))
-          return el(doc, 'div', { class: `mr-battle-member${alive(u) ? '' : ' down'}`, 'data-skin': 'battle.member' },
-            el(doc, 'span', { class: 'mr-battle-member-name' }, u.name),
-            el(doc, 'span', { class: 'mr-battle-member-stat' }, `HP ${u.hp}`),
-            el(doc, 'span', { class: 'mr-battle-member-stat' }, `MP ${mp}／${u.mpCap10 / 10}`),
-            u.stacks > 0 && el(doc, 'span', { class: 'mr-battle-member-stat' }, `蓄势 ${u.stacks}`),
-            el(doc, 'span', { class: 'mr-battle-member-stat', title: '接力槽' }, `接力 ${gauges.get(u.id) ?? 0}／${s.ruleset.relayGauge}`),
+          return el(doc, 'div', { class: `adv-battle-member${alive(u) ? '' : ' down'}`, 'data-skin': 'battle.member' },
+            el(doc, 'span', { class: 'adv-battle-member-name' }, u.name),
+            el(doc, 'span', { class: 'adv-battle-member-stat' }, `HP ${u.hp}`),
+            el(doc, 'span', { class: 'adv-battle-member-stat' }, `MP ${mp}／${u.mpCap10 / 10}`),
+            u.stacks > 0 && el(doc, 'span', { class: 'adv-battle-member-stat' }, `蓄势 ${u.stacks}`),
+            el(doc, 'span', { class: 'adv-battle-member-stat', title: '接力槽' }, `接力 ${gauges.get(u.id) ?? 0}／${s.ruleset.relayGauge}`),
             finisher,
             ...skills)
         }))
@@ -295,16 +295,16 @@ export function battleScreen(deps: BattleScreenDeps) {
           const owner = s.units.find((u) => u.id === h.owner)!
           const card = owner.cards[h.card]!
           return el(doc, 'button', {
-            class: `mr-battle-card ${card.kind}${used.has(i) ? ' active' : ''}`, type: 'button', 'data-skin': 'battle.card',
+            class: `adv-battle-card ${card.kind}${used.has(i) ? ' active' : ''}`, type: 'button', 'data-skin': 'battle.card',
             'aria-pressed': String(used.has(i)), disabled: busy || used.has(i) || picks.length >= 3 || !target,
             onclick: () => addPick({ hand: i, target: target! }),
-          }, el(doc, 'span', { class: 'mr-battle-card-kind' }, cardLabel(card.kind, card.direction)), el(doc, 'span', { class: 'mr-battle-card-owner' }, owner.name))
+          }, el(doc, 'span', { class: 'adv-battle-card-kind' }, cardLabel(card.kind, card.direction)), el(doc, 'span', { class: 'adv-battle-card-owner' }, owner.name))
         }))
       }
       function drawPicked(s: PackState) {
         const slots = [0, 1, 2].map((i) => {
           const p = picks[i]
-          if (!p) return el(doc, 'span', { class: 'mr-battle-slot empty', 'data-skin': 'battle.picked.slot' }, `第 ${i + 1} 张`)
+          if (!p) return el(doc, 'span', { class: 'adv-battle-slot empty', 'data-skin': 'battle.picked.slot' }, `第 ${i + 1} 张`)
           let label: string
           let relay: HTMLElement | undefined
           if ('hand' in p) {
@@ -328,15 +328,15 @@ export function battleScreen(deps: BattleScreenDeps) {
                 }
                 draw()
               }
-              relay = el(doc, 'button', { class: `mr-battle-relay${p.relayTo ? ' active' : ''}`, type: 'button', 'data-skin': 'battle.relay', disabled: busy, 'aria-pressed': String(!!p.relayTo), onclick: next },
+              relay = el(doc, 'button', { class: `adv-battle-relay${p.relayTo ? ' active' : ''}`, type: 'button', 'data-skin': 'battle.relay', disabled: busy, 'aria-pressed': String(!!p.relayTo), onclick: next },
                 p.relayTo ? `接力 → ${unitName(s, p.relayTo)}` : '接力')
             }
           } else {
             const id = 'finisher' in p ? p.finisher : p.avatar
             label = `${'finisher' in p ? '秘技' : '化身技'}·${unitName(s, id)}`
           }
-          return el(doc, 'span', { class: 'mr-battle-slot', 'data-skin': 'battle.picked.slot' },
-            el(doc, 'button', { class: 'mr-battle-slot-card', type: 'button', 'data-skin': 'battle.picked.card', disabled: busy, title: '撤回这一张', onclick: () => { picks.splice(i, 1); draw() } }, `${label} → ${unitName(s, p.target)}`),
+          return el(doc, 'span', { class: 'adv-battle-slot', 'data-skin': 'battle.picked.slot' },
+            el(doc, 'button', { class: 'adv-battle-slot-card', type: 'button', 'data-skin': 'battle.picked.card', disabled: busy, title: '撤回这一张', onclick: () => { picks.splice(i, 1); draw() } }, `${label} → ${unitName(s, p.target)}`),
             relay)
         })
         picked.replaceChildren(...slots)
@@ -364,13 +364,13 @@ export function battleScreen(deps: BattleScreenDeps) {
         const candidates = s.units.filter(alive)
         skillPicker?.remove()
         const skillName = skill.name ?? skill.id
-        skillPicker = el(doc, 'div', { class: 'mr-battle-skill-picker', 'data-skin': 'battle.skill.targets', role: 'dialog', 'aria-label': `选择${skillName}的目标` },
-          el(doc, 'span', { class: 'mr-battle-skill-picker-title', 'data-skin': 'battle.skill.targets.title' }, `选择「${skillName}」的目标`),
-          el(doc, 'div', { class: 'mr-battle-skill-picker-list' }, ...candidates.map((u) => el(doc, 'button', {
-            class: `mr-battle-skill-target ${u.side}`, type: 'button', 'data-skin': 'battle.skill.target', 'data-unit': u.id,
+        skillPicker = el(doc, 'div', { class: 'adv-battle-skill-picker', 'data-skin': 'battle.skill.targets', role: 'dialog', 'aria-label': `选择${skillName}的目标` },
+          el(doc, 'span', { class: 'adv-battle-skill-picker-title', 'data-skin': 'battle.skill.targets.title' }, `选择「${skillName}」的目标`),
+          el(doc, 'div', { class: 'adv-battle-skill-picker-list' }, ...candidates.map((u) => el(doc, 'button', {
+            class: `adv-battle-skill-target ${u.side}`, type: 'button', 'data-skin': 'battle.skill.target', 'data-unit': u.id,
             onclick: () => { closeSkillPicker(); void submitSkill({ unit: actor.id, skill: skill.id, target: u.id }) },
           }, u.name))),
-          el(doc, 'button', { class: 'mr-battle-skill-cancel', type: 'button', 'data-skin': 'battle.skill.target.cancel', onclick: closeSkillPicker }, '取消'))
+          el(doc, 'button', { class: 'adv-battle-skill-cancel', type: 'button', 'data-skin': 'battle.skill.target.cancel', onclick: closeSkillPicker }, '取消'))
         root.append(skillPicker)
       }
       function draw() {
@@ -416,7 +416,7 @@ export function battleScreen(deps: BattleScreenDeps) {
         banner.hidden = true
       }
       const popup = (unit: string, text: string, kind?: string) => {
-        hud.querySelector(`[data-unit="${unit}"]`)?.append(el(doc, 'span', { class: `mr-battle-popup${kind ? ` ${kind}` : ''}`, 'data-skin': 'battle.popup' }, text))
+        hud.querySelector(`[data-unit="${unit}"]`)?.append(el(doc, 'span', { class: `adv-battle-popup${kind ? ` ${kind}` : ''}`, 'data-skin': 'battle.popup' }, text))
       }
       async function play(before: PackState, after: PackState) {
         shownHp = new Map(before.units.map((u) => [u.id, u.hp]))
@@ -567,11 +567,11 @@ export function battleScreen(deps: BattleScreenDeps) {
         }
         const win = (result as { outcome?: unknown }).outcome === 'win'
         const cont = el(doc, 'button', { class: 'btn primary', type: 'button', 'data-skin': 'battle.button.continue', onclick: () => options.back() }, '继续')
-        root.append(el(doc, 'div', { class: `mr-battle-result ${win ? 'win' : 'lose'}`, 'data-skin': 'battle.result', role: 'dialog', 'aria-label': '战斗结果' },
-          el(doc, 'p', { class: 'mr-battle-result-title', 'data-skin': 'battle.result.title' }, win ? '胜利' : '败北'),
-          el(doc, 'p', { class: 'mr-battle-result-sub' }, `用了 ${String((result as { turns?: unknown }).turns ?? '?')} 回合`),
+        root.append(el(doc, 'div', { class: `adv-battle-result ${win ? 'win' : 'lose'}`, 'data-skin': 'battle.result', role: 'dialog', 'aria-label': '战斗结果' },
+          el(doc, 'p', { class: 'adv-battle-result-title', 'data-skin': 'battle.result.title' }, win ? '胜利' : '败北'),
+          el(doc, 'p', { class: 'adv-battle-result-sub' }, `用了 ${String((result as { turns?: unknown }).turns ?? '?')} 回合`),
           cont))
-        for (const b of root.querySelectorAll<HTMLButtonElement>('.mr-battle-controls button, .mr-battle-hand button, .mr-battle-team button, .mr-battle-hud button')) b.disabled = true
+        for (const b of root.querySelectorAll<HTMLButtonElement>('.adv-battle-controls button, .adv-battle-hand button, .adv-battle-team button, .adv-battle-hud button')) b.disabled = true
         cont.focus()
       }
 
@@ -583,7 +583,7 @@ export function battleScreen(deps: BattleScreenDeps) {
           return
         }
         const resume = el(doc, 'button', { class: 'btn primary', type: 'button', 'data-skin': 'battle.menu.button', onclick: () => toggleMenu() }, '继续战斗')
-        menu = el(doc, 'div', { class: 'mr-battle-menu', 'data-skin': 'battle.menu', role: 'dialog', 'aria-label': '战斗菜单' },
+        menu = el(doc, 'div', { class: 'adv-battle-menu', 'data-skin': 'battle.menu', role: 'dialog', 'aria-label': '战斗菜单' },
           resume,
           el(doc, 'button', { class: 'btn', type: 'button', 'data-skin': 'battle.menu.button', onclick: () => { toggleMenu(); options.navigate('core:settings') } }, '设置'))
         root.append(menu)
@@ -597,7 +597,7 @@ export function battleScreen(deps: BattleScreenDeps) {
           return
         }
         // 结算画面上返回键等于「继续」
-        if (root.querySelector('.mr-battle-result')) options.back()
+        if (root.querySelector('.adv-battle-result')) options.back()
         else toggleMenu()
       }
       doc.addEventListener('keydown', onKey)

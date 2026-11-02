@@ -10,7 +10,7 @@ type Job =
 
 const MIN_WIDTH = 300
 const MIN_HEIGHT = 200
-const FONTS = ['400 16px "MR SUI Sans"', '700 16px "MR SUI Sans"', '400 12px "MR SUI Mono"', '500 12px "MR SUI Mono"']
+const FONTS = ['400 16px "ADV SUI Sans"', '700 16px "ADV SUI Sans"', '400 12px "ADV SUI Mono"', '500 12px "ADV SUI Mono"']
 
 export interface TrustUi {
   decision(pending: PendingDecision): void
@@ -58,7 +58,7 @@ export function startTrustUi(root: HTMLElement): TrustUi {
       current.handle.element.remove()
       current = undefined
       if (job.kind === 'manage') job.closed()
-      document.documentElement.dataset.mrTrustPending = String(queue.length)
+      document.documentElement.dataset.advTrustPending = String(queue.length)
       show()
     }
     const handle = job.kind === 'decision' ? decisionDialog(job.pending, guard, finish) : manageDialog(job.manager, guard, finish)
@@ -70,7 +70,7 @@ export function startTrustUi(root: HTMLElement): TrustUi {
   return {
     decision(pending) {
       queue.push({ kind: 'decision', pending })
-      document.documentElement.dataset.mrTrustPending = String(queue.length + (current ? 1 : 0))
+      document.documentElement.dataset.advTrustPending = String(queue.length + (current ? 1 : 0))
       show()
     },
     manage(manager) {

@@ -2,7 +2,7 @@
   "name": "adv-framework-docs",
   "version": "1.0.0",
   "private": true,
-  "description": "ADV Framework 官方文档站 · VitePress",
+  "description": "Weftale 官方文档站 · VitePress",
   "type": "module",
   "scripts": {
     "docs:dev": "vitepress dev",

@@ -264,7 +264,7 @@ describe.skipIf(!inBrowser)('Translate：translate:archive（acgcore WASM，隔�
     }
     await session.ended
     await expect(session.source.read('media.bin')).rejects.toThrow()
-    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+    expect(document.querySelector('[data-adv-isolation]')).toBeNull()
   })
   it('CRC32 不符、路径越界与不是 ZIP 的输入由 WASM 拒绝', async () => {
     const t = await setup()
@@ -306,7 +306,7 @@ describe.skipIf(!inBrowser)('Translate：translate:archive（acgcore WASM，隔�
     const source = sparse(cdSize + 22, [[cdSize, eocd(400, cdSize, 0)]])
     await expect(archive({ source })).rejects.toThrow('中央目录超出上限')
     expect(source.reads.every(([, length]) => length < 1024 * 1024)).toBe(true)
-    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+    expect(document.querySelector('[data-adv-isolation]')).toBeNull()
   })
   it('单个条目解压后超过 256 MiB：照常列出，读到时拒绝并结束会话，压缩数据不读入', async () => {
     const t = await setup()
@@ -332,7 +332,7 @@ describe.skipIf(!inBrowser)('Translate：translate:archive（acgcore WASM，隔�
     await expect(session.ended).rejects.toThrow('256 MiB')
     await expect(session.source.read('big.bin')).rejects.toThrow()
     expect(source.reads.every(([, length]) => length < compressed)).toBe(true)
-    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+    expect(document.querySelector('[data-adv-isolation]')).toBeNull()
   })
   it('读入与解出取大者先扣作业输入预算再读：超出即按预算结束会话（Q79、Q81）', async () => {
     const t = await setup()
@@ -346,7 +346,7 @@ describe.skipIf(!inBrowser)('Translate：translate:archive（acgcore WASM，隔�
     await expect(over).rejects.toThrow('作业输入预算')
     await expect(over).rejects.toMatchObject({ reason: 'budget', exceeded: { metric: 'inputBytes', used: charges } })
     await expect(session.ended).rejects.toThrow('作业输入预算')
-    expect(document.querySelector('[data-mr-isolation]')).toBeNull()
+    expect(document.querySelector('[data-adv-isolation]')).toBeNull()
   })
   it('排队等待的读取至多 64 个，超出即拒绝该次读取，会话照常（Q81）', async () => {
     const t = await setup()

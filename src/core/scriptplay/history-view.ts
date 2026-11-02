@@ -17,9 +17,9 @@ interface AudioChannel { playVoice(vpath: string): Promise<void>; stop(channel: 
 
 /** 内置历史面板各元素的皮肤名（设计文稿附录 D Q85；名字登记在 src/shared/skin-names.ts）。 */
 const SKIN: Readonly<Record<string, string>> = {
-  'mr-history': 'history.frame', 'mr-history-head': 'history.head', 'mr-history-title': 'history.title', 'mr-history-cap': 'history.capacity',
-  'mr-history-close': 'history.close', 'mr-history-list': 'history.list', 'mr-history-latest': 'history.latest', 'mr-history-empty': 'history.empty',
-  'mr-history-entry': 'history.entry', 'mr-history-speaker': 'history.speaker', 'mr-history-text': 'history.text', 'mr-history-voice': 'history.voice',
+  'adv-history': 'history.frame', 'adv-history-head': 'history.head', 'adv-history-title': 'history.title', 'adv-history-cap': 'history.capacity',
+  'adv-history-close': 'history.close', 'adv-history-list': 'history.list', 'adv-history-latest': 'history.latest', 'adv-history-empty': 'history.empty',
+  'adv-history-entry': 'history.entry', 'adv-history-speaker': 'history.speaker', 'adv-history-text': 'history.text', 'adv-history-voice': 'history.voice',
 }
 
 const hasSpeaker = (speaker: IrText | null | undefined): speaker is IrText =>
@@ -41,19 +41,19 @@ export function builtinHistoryView(ctx: Context, log: HistoryLog): HistoryView {
       let revision = 0
       let playing: { vpath: string; button: HTMLButtonElement } | undefined
 
-      const root = el('div', 'mr-history')
-      const head = el('div', 'mr-history-head')
-      const title = el('h2', 'mr-history-title', '剧情历史回顾')
-      const capacity = el('span', 'mr-history-cap', `最近 ${HISTORY_LIMIT} 条`)
-      const closeButton = el('button', 'mr-history-close', '✕')
+      const root = el('div', 'adv-history')
+      const head = el('div', 'adv-history-head')
+      const title = el('h2', 'adv-history-title', '剧情历史回顾')
+      const capacity = el('span', 'adv-history-cap', `最近 ${HISTORY_LIMIT} 条`)
+      const closeButton = el('button', 'adv-history-close', '✕')
       closeButton.type = 'button'
       closeButton.setAttribute('aria-label', '关闭历史')
       closeButton.addEventListener('click', () => close())
       head.append(title, capacity, closeButton)
-      const list = el('div', 'mr-history-list')
+      const list = el('div', 'adv-history-list')
       list.tabIndex = 0
       list.setAttribute('aria-label', '台词历史，可用方向键、翻页键与 Home／End 滚动')
-      const latest = el('button', 'mr-history-latest', '↓ 返回最新台词')
+      const latest = el('button', 'adv-history-latest', '↓ 返回最新台词')
       latest.type = 'button'
       latest.hidden = true
       latest.addEventListener('click', () => {
@@ -83,7 +83,7 @@ export function builtinHistoryView(ctx: Context, log: HistoryLog): HistoryView {
       }))
 
       const voiceButton = (vpath: string) => {
-        const button = el('button', 'mr-history-voice', '重播语音')
+        const button = el('button', 'adv-history-voice', '重播语音')
         button.type = 'button'
         button.dataset.vpath = vpath
         button.setAttribute('aria-pressed', 'false')
@@ -112,7 +112,7 @@ export function builtinHistoryView(ctx: Context, log: HistoryLog): HistoryView {
         const stick = atBottom() || current === 1
         const replaying = playing?.vpath
         if (!entries.length) {
-          list.replaceChildren(el('p', 'mr-history-empty', '本次游玩还没有台词。'))
+          list.replaceChildren(el('p', 'adv-history-empty', '本次游玩还没有台词。'))
           latest.hidden = true
           return
         }
@@ -122,16 +122,16 @@ export function builtinHistoryView(ctx: Context, log: HistoryLog): HistoryView {
           else jobs.push(text.render(value, target).catch(() => { target.textContent = '（无法显示这条台词）' }))
         }
         const cards = entries.map((entry: HistoryEntry) => {
-          const card = el('article', 'mr-history-entry')
+          const card = el('article', 'adv-history-entry')
           if (hasSpeaker(entry.speaker)) {
-            const speaker = el('div', 'mr-history-speaker')
+            const speaker = el('div', 'adv-history-speaker')
             draw(entry.speaker, speaker)
             card.append(speaker)
           } else {
             card.classList.add('narration')
             card.dataset.skin = 'history.entry.narration'
           }
-          const body = el('div', 'mr-history-text')
+          const body = el('div', 'adv-history-text')
           draw(entry.text, body)
           card.append(body)
           if (entry.voice) card.append(voiceButton(entry.voice))
@@ -142,7 +142,7 @@ export function builtinHistoryView(ctx: Context, log: HistoryLog): HistoryView {
         setPlaying(undefined)
         list.replaceChildren(...cards)
         // 重画时正在重播的语音不打断，播放态挂到新画的同一条上
-        const again = replaying === undefined ? undefined : [...list.querySelectorAll<HTMLButtonElement>('.mr-history-voice')].find((b) => b.dataset.vpath === replaying)
+        const again = replaying === undefined ? undefined : [...list.querySelectorAll<HTMLButtonElement>('.adv-history-voice')].find((b) => b.dataset.vpath === replaying)
         if (again) setPlaying({ vpath: replaying!, button: again })
         // 打开时停在最新一条（设计稿 01 §3.1）；换语言或新增台词时，原本在底部的仍停在底部
         if (stick) list.scrollTop = list.scrollHeight

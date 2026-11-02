@@ -6,7 +6,7 @@
 // - 混合脚本：按 UTS #39 的增强脚本集判定单一脚本（汉字＋平假名＋片假名算日文，汉字＋谚文算韩文，汉字＋注音算中文）。
 // - 同形：UTS #39 skeleton（NFD → confusables 映射 → NFD）。
 
-import { confusables, scriptCodes } from 'virtual:mr-unicode'
+import { confusables, scriptCodes } from 'virtual:adv-unicode'
 
 export type NameRejectCode = 'GUARD_NAME_FORBIDDEN_CHAR' | 'GUARD_NAME_CHARSET' | 'GUARD_NAME_CONFUSABLE'
 

@@ -51,9 +51,9 @@ function setup(seed = 11, prepare?: (state: PackState) => void, dispatchError?: 
 
 const idle = () => new Promise((r) => setTimeout(r, 0))
 async function playTurn(host: HTMLElement) {
-  for (let i = 0; i < 3; i++) host.querySelector<HTMLButtonElement>('.mr-battle-card:not([disabled])')!.click()
-  host.querySelector<HTMLButtonElement>('.mr-battle-go')!.click()
-  for (let i = 0; i < 20 && host.querySelector<HTMLButtonElement>('.mr-battle-go')!.disabled && !host.querySelector('.mr-battle-result') && host.querySelectorAll('.mr-battle-slot.empty').length !== 3; i++) await idle()
+  for (let i = 0; i < 3; i++) host.querySelector<HTMLButtonElement>('.adv-battle-card:not([disabled])')!.click()
+  host.querySelector<HTMLButtonElement>('.adv-battle-go')!.click()
+  for (let i = 0; i < 20 && host.querySelector<HTMLButtonElement>('.adv-battle-go')!.disabled && !host.querySelector('.adv-battle-result') && host.querySelectorAll('.adv-battle-slot.empty').length !== 3; i++) await idle()
   await idle()
 }
 
@@ -64,22 +64,22 @@ describe('战斗界面', () => {
     expect(t.calls.filter((c) => c.startsWith('bg'))).toEqual([])
     // 测试夹具的单位没有立绘、遭遇没有背景：舞台不上图，名牌照常（立绘缺失时画字头占位）
     expect(shows).toEqual([])
-    expect(t.host.querySelectorAll('.mr-battle-card')).toHaveLength(5)
-    expect(t.host.querySelector('.mr-battle-unit.enemy.active')?.getAttribute('data-unit')).toBe('e0')
+    expect(t.host.querySelectorAll('.adv-battle-card')).toHaveLength(5)
+    expect(t.host.querySelector('.adv-battle-unit.enemy.active')?.getAttribute('data-unit')).toBe('e0')
     expect(skinCoverage(t.host)).toEqual({ missing: [], unknown: [] })
   })
   it('选满 3 张才能出击；点已选的一张即撤回；点敌方名牌改目标', () => {
     const t = setup()
-    const go = t.host.querySelector<HTMLButtonElement>('.mr-battle-go')!
-    t.host.querySelector<HTMLButtonElement>('.mr-battle-card')!.click()
+    const go = t.host.querySelector<HTMLButtonElement>('.adv-battle-go')!
+    t.host.querySelector<HTMLButtonElement>('.adv-battle-card')!.click()
     expect(go.disabled).toBe(true)
-    t.host.querySelector<HTMLButtonElement>('.mr-battle-slot-card')!.click()
-    expect(t.host.querySelectorAll('.mr-battle-slot.empty')).toHaveLength(3)
-    t.host.querySelector<HTMLButtonElement>('.mr-battle-unit[data-unit="e2"]')!.click()
-    expect(t.host.querySelector('.mr-battle-unit.enemy.active')?.getAttribute('data-unit')).toBe('e2')
-    for (let i = 0; i < 3; i++) t.host.querySelector<HTMLButtonElement>('.mr-battle-card:not([disabled])')!.click()
+    t.host.querySelector<HTMLButtonElement>('.adv-battle-slot-card')!.click()
+    expect(t.host.querySelectorAll('.adv-battle-slot.empty')).toHaveLength(3)
+    t.host.querySelector<HTMLButtonElement>('.adv-battle-unit[data-unit="e2"]')!.click()
+    expect(t.host.querySelector('.adv-battle-unit.enemy.active')?.getAttribute('data-unit')).toBe('e2')
+    for (let i = 0; i < 3; i++) t.host.querySelector<HTMLButtonElement>('.adv-battle-card:not([disabled])')!.click()
     expect(go.disabled).toBe(false)
-    expect(t.host.querySelector('.mr-battle-picked')!.textContent).toContain('→ 暗影')
+    expect(t.host.querySelector('.adv-battle-picked')!.textContent).toContain('→ 暗影')
   })
   it('主动技能在单位栏显示；单体技能先选任意存活单位，不推进回合', async () => {
     const t = setup(11, (st) => {
@@ -88,27 +88,27 @@ describe('战斗界面', () => {
         effects: [{ effect: 'buff', stat: 'atk', value: 0.1, turns: 1, to: 'target' }],
       })
     })
-    const skill = t.host.querySelector<HTMLButtonElement>('.mr-battle-skill')!
+    const skill = t.host.querySelector<HTMLButtonElement>('.adv-battle-skill')!
     expect(skill.textContent).toBe('mark')
     skill.click()
-    expect(t.host.querySelector('.mr-battle-skill-picker')).not.toBeNull()
-    expect(t.host.querySelectorAll('.mr-battle-skill-target')).toHaveLength(6)
+    expect(t.host.querySelector('.adv-battle-skill-picker')).not.toBeNull()
+    expect(t.host.querySelectorAll('.adv-battle-skill-target')).toHaveLength(6)
     expect(skinCoverage(t.host)).toEqual({ missing: [], unknown: [] })
-    t.host.querySelector<HTMLButtonElement>('.mr-battle-skill-target[data-unit="a1"]')!.click()
+    t.host.querySelector<HTMLButtonElement>('.adv-battle-skill-target[data-unit="a1"]')!.click()
     await idle()
     expect(t.state().turn).toBe(1)
     expect(t.state().units.find((u) => u.id === 'a0')!.skills[0]!.remaining).toBe(2)
     expect(t.state().units.find((u) => u.id === 'a1')!.statuses.some((s) => s.key === 'atk')).toBe(true)
-    expect(t.host.querySelector('.mr-battle-skill-picker')).toBeNull()
+    expect(t.host.querySelector('.adv-battle-skill-picker')).toBeNull()
   })
   it('即时技能被规则拒绝后保留错误提示，状态与手牌不推进', async () => {
     const t = setup(11, (st) => {
       st.units[0]!.skills.push({ id: 'guard', cooldown: 2, remaining: 0, target: 'self', effects: [{ effect: 'buff', stat: 'def', value: 0.1, turns: 1, to: 'self' }] })
     }, new Error('即时技能仍在冷却'))
     const before = structuredClone(t.state())
-    t.host.querySelector<HTMLButtonElement>('.mr-battle-skill')!.click()
+    t.host.querySelector<HTMLButtonElement>('.adv-battle-skill')!.click()
     await idle()
-    expect(t.host.querySelector('.mr-battle-info')!.textContent).toContain('冷却')
+    expect(t.host.querySelector('.adv-battle-info')!.textContent).toContain('冷却')
     expect(t.state()).toEqual(before)
   })
   it('重抽即使得到相同手牌也清空旧选择，可以重新选满三张', async () => {
@@ -118,30 +118,30 @@ describe('战斗界面', () => {
       s.units[0]!.skills.push({ id: 'draw', cooldown: 2, remaining: 0, target: 'self', effects: [{ effect: 'support', kind: 'redraw', to: 'self', mode: 'kind', card: 'gather' }] })
     })
     const before = structuredClone(t.state().hand)
-    for (let i = 0; i < 3; i++) t.host.querySelector<HTMLButtonElement>('.mr-battle-card:not([disabled])')!.click()
-    expect(t.host.querySelector<HTMLButtonElement>('.mr-battle-go')!.disabled).toBe(false)
-    t.host.querySelector<HTMLButtonElement>('.mr-battle-skill')!.click()
+    for (let i = 0; i < 3; i++) t.host.querySelector<HTMLButtonElement>('.adv-battle-card:not([disabled])')!.click()
+    expect(t.host.querySelector<HTMLButtonElement>('.adv-battle-go')!.disabled).toBe(false)
+    t.host.querySelector<HTMLButtonElement>('.adv-battle-skill')!.click()
     await idle()
     expect(t.state().hand).toEqual(before)
-    expect(t.host.querySelectorAll('.mr-battle-slot.empty')).toHaveLength(3)
-    expect(t.host.querySelector<HTMLButtonElement>('.mr-battle-go')!.disabled).toBe(true)
+    expect(t.host.querySelectorAll('.adv-battle-slot.empty')).toHaveLength(3)
+    expect(t.host.querySelector<HTMLButtonElement>('.adv-battle-go')!.disabled).toBe(true)
     expect(t.state().units[0]!.skills[0]!.remaining).toBe(2)
-    for (let i = 0; i < 3; i++) t.host.querySelector<HTMLButtonElement>('.mr-battle-card:not([disabled])')!.click()
-    expect(t.host.querySelector<HTMLButtonElement>('.mr-battle-go')!.disabled).toBe(false)
+    for (let i = 0; i < 3; i++) t.host.querySelector<HTMLButtonElement>('.adv-battle-card:not([disabled])')!.click()
+    expect(t.host.querySelector<HTMLButtonElement>('.adv-battle-go')!.disabled).toBe(false)
   })
   it('无候选的重抽保留已选卡与冷却，并显示拒绝原因', async () => {
     const t = setup(11, (s) => {
       s.units = s.units.map((u) => ({ ...u, cards: Array.from({ length: 5 }, () => ({ kind: 'build' as const })) }))
       s.units[0]!.skills.push({ id: 'draw', cooldown: 2, remaining: 0, target: 'self', effects: [{ effect: 'support', kind: 'redraw', to: 'self', mode: 'kind', card: 'gather' }] })
     })
-    t.host.querySelector<HTMLButtonElement>('.mr-battle-card')!.click()
+    t.host.querySelector<HTMLButtonElement>('.adv-battle-card')!.click()
     const before = structuredClone(t.state())
-    t.host.querySelector<HTMLButtonElement>('.mr-battle-skill')!.click()
+    t.host.querySelector<HTMLButtonElement>('.adv-battle-skill')!.click()
     await idle()
     expect(t.state()).toEqual(before)
-    expect(t.host.querySelectorAll('.mr-battle-slot-card')).toHaveLength(1)
-    expect(t.host.querySelector('.mr-battle-info')!.textContent).toContain('没有可用候选卡')
-    expect(t.host.querySelector<HTMLButtonElement>('.mr-battle-skill')!.disabled).toBe(false)
+    expect(t.host.querySelectorAll('.adv-battle-slot-card')).toHaveLength(1)
+    expect(t.host.querySelector('.adv-battle-info')!.textContent).toContain('没有可用候选卡')
+    expect(t.host.querySelector<HTMLButtonElement>('.adv-battle-skill')!.disabled).toBe(false)
   })
   it('冷却加速展示中文状态和图标，结算后技能按钮按加速结果更新', async () => {
     const t = setup(11, (s) => {
@@ -150,15 +150,15 @@ describe('战斗界面', () => {
     })
     await idle()
     expect(t.calls).toContain('icon assets/framework/image/battle/status/enhance-cooldown-haste.png')
-    expect(t.host.querySelector('.mr-battle-status')?.getAttribute('title')).toContain('技能冷却加速')
-    expect(t.host.querySelector('.mr-battle-skill')!.textContent).toBe('守护（冷却 4）')
+    expect(t.host.querySelector('.adv-battle-status')?.getAttribute('title')).toContain('技能冷却加速')
+    expect(t.host.querySelector('.adv-battle-skill')!.textContent).toBe('守护（冷却 4）')
     const notices: string[] = []
     const observer = new MutationObserver((records) => {
       for (const record of records) for (const node of record.addedNodes) if (node.textContent) notices.push(node.textContent)
     })
     observer.observe(t.host, { childList: true, subtree: true })
     try { await playTurn(t.host) } finally { observer.disconnect() }
-    expect(t.host.querySelector('.mr-battle-skill')!.textContent).toBe('守护（冷却 2）')
+    expect(t.host.querySelector('.adv-battle-skill')!.textContent).toBe('守护（冷却 2）')
     expect(notices.some((text) => text.includes('冷却加速 ×1'))).toBe(true)
     expect(skinCoverage(t.host)).toEqual({ missing: [], unknown: [] })
   })
@@ -166,13 +166,13 @@ describe('战斗界面', () => {
     const t = setup()
     await playTurn(t.host)
     expect(t.state().turn).toBe(2)
-    expect(t.host.querySelector('.mr-battle-info')!.textContent).toContain('第 2 回合')
-    for (let i = 0; i < 40 && !t.host.querySelector('.mr-battle-result'); i++) await playTurn(t.host)
-    const result = t.host.querySelector('.mr-battle-result')!
+    expect(t.host.querySelector('.adv-battle-info')!.textContent).toContain('第 2 回合')
+    for (let i = 0; i < 40 && !t.host.querySelector('.adv-battle-result'); i++) await playTurn(t.host)
+    const result = t.host.querySelector('.adv-battle-result')!
     expect(result).not.toBeNull()
     expect(t.settled()).toBe(1)
     expect(result.textContent).toContain(`用了 ${t.state().turn} 回合`)
-    expect(t.host.querySelector('.mr-battle-info')!.textContent).toContain(`第 ${t.state().turn} 回合`)
+    expect(t.host.querySelector('.adv-battle-info')!.textContent).toContain(`第 ${t.state().turn} 回合`)
     expect(skinCoverage(t.host)).toEqual({ missing: [], unknown: [] })
     result.querySelector<HTMLButtonElement>('[data-skin="battle.button.continue"]')!.click()
     expect(t.backs()).toBe(1)
@@ -180,25 +180,25 @@ describe('战斗界面', () => {
   it('Esc 开关战斗菜单、不退出；菜单里「设置」经导航打开；结算画面上 Esc 等于「继续」', async () => {
     const t = setup()
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
-    expect(t.host.querySelectorAll('.mr-battle-menu')).toHaveLength(1)
+    expect(t.host.querySelectorAll('.adv-battle-menu')).toHaveLength(1)
     expect(skinCoverage(t.host)).toEqual({ missing: [], unknown: [] })
-    const settings = [...t.host.querySelectorAll<HTMLButtonElement>('.mr-battle-menu button')].find((b) => b.textContent === '设置')!
+    const settings = [...t.host.querySelectorAll<HTMLButtonElement>('.adv-battle-menu button')].find((b) => b.textContent === '设置')!
     settings.click()
     expect(t.calls).toContain('navigate core:settings')
-    expect(t.host.querySelectorAll('.mr-battle-menu')).toHaveLength(0)
+    expect(t.host.querySelectorAll('.adv-battle-menu')).toHaveLength(0)
     expect(t.backs()).toBe(0)
-    for (let i = 0; i < 40 && !t.host.querySelector('.mr-battle-result'); i++) await playTurn(t.host)
+    for (let i = 0; i < 40 && !t.host.querySelector('.adv-battle-result'); i++) await playTurn(t.host)
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
     expect(t.backs()).toBe(1)
   })
   it('原主接力槽满时已选的那张出现接力按钮，点按依次换接力对象', () => {
     // 开局前把第一张手牌原主的接力槽填满
     const t = setup(11, (s) => { s.units.find((u) => u.id === s.hand[0]!.owner)!.gauge = s.ruleset.relayGauge })
-    t.host.querySelector<HTMLButtonElement>('.mr-battle-card')!.click()
-    const relay = t.host.querySelector<HTMLButtonElement>('.mr-battle-relay')
+    t.host.querySelector<HTMLButtonElement>('.adv-battle-card')!.click()
+    const relay = t.host.querySelector<HTMLButtonElement>('.adv-battle-relay')
     expect(relay).not.toBeNull()
     relay!.click()
-    expect(t.host.querySelector('.mr-battle-relay')!.textContent).toMatch(/^接力 → /)
+    expect(t.host.querySelector('.adv-battle-relay')!.textContent).toMatch(/^接力 → /)
     expect(skinCoverage(t.host)).toEqual({ missing: [], unknown: [] })
   })
   it('名牌上画状态图标（同种合成一个），角上是剩余回合；默认在明细里看当前目标，点我方名牌改看她', async () => {
@@ -210,18 +210,18 @@ describe('战斗界面', () => {
       put(st, 'a0', { effect: 'buff', key: 'atk', value: 0.2, expires: 2 })
     })
     await idle()
-    const plate = t.host.querySelector('.mr-battle-unit[data-unit="e0"]')!
-    const icons = [...plate.querySelectorAll('.mr-battle-status')]
-    expect(icons.map((i) => i.className)).toEqual(['mr-battle-status debuff', 'mr-battle-status ailment'])
-    expect(icons.map((i) => i.querySelector('.mr-battle-status-turns')!.textContent)).toEqual(['3', '1'])
+    const plate = t.host.querySelector('.adv-battle-unit[data-unit="e0"]')!
+    const icons = [...plate.querySelectorAll('.adv-battle-status')]
+    expect(icons.map((i) => i.className)).toEqual(['adv-battle-status debuff', 'adv-battle-status ailment'])
+    expect(icons.map((i) => i.querySelector('.adv-battle-status-turns')!.textContent)).toEqual(['3', '1'])
     expect(icons[0]!.getAttribute('aria-label')).toBe('防御下降 15%；防御下降 10%（剩 3 回合）')
     expect(icons[0]!.querySelector('img')?.getAttribute('src')).toBe(PIXEL)
     expect(t.calls).toContain('icon assets/framework/image/battle/status/debuff-def.png')
     expect(t.calls).toContain('icon assets/framework/image/battle/status/ailment-poison.png')
-    const detail = t.host.querySelector<HTMLElement>('.mr-battle-detail')!
+    const detail = t.host.querySelector<HTMLElement>('.adv-battle-detail')!
     expect(detail.hidden).toBe(false)
     expect(detail.textContent).toContain('毒（每回合 4%）　剩 1 回合')
-    t.host.querySelector<HTMLButtonElement>('.mr-battle-unit[data-unit="a0"]')!.click()
+    t.host.querySelector<HTMLButtonElement>('.adv-battle-unit[data-unit="a0"]')!.click()
     expect(detail.textContent).toContain('攻击上升 20%　剩 1 回合')
     expect(skinCoverage(t.host)).toEqual({ missing: [], unknown: [] })
     t.dispose()
@@ -232,15 +232,15 @@ describe('战斗界面', () => {
       for (const u of st.units) if (u.side === 'ally') u.statuses.push({ effect: 'ailment', key: 'stun', value: 0, by: 'enemy', expires: 99 })
       st.hand = []
     })
-    const go = t.host.querySelector<HTMLButtonElement>('.mr-battle-go')!
+    const go = t.host.querySelector<HTMLButtonElement>('.adv-battle-go')!
     expect(go.textContent).toBe('跳过')
     expect(go.disabled).toBe(false)
-    expect(t.host.querySelector('.mr-battle-info')!.textContent).toContain('无法行动')
+    expect(t.host.querySelector('.adv-battle-info')!.textContent).toContain('无法行动')
     go.click()
     for (let i = 0; i < 20 && t.state().turn === 1; i++) await idle()
     await idle()
     expect(t.state().turn).toBe(2)
-    expect(t.host.querySelector('.mr-battle-go')!.textContent).toBe('跳过')
+    expect(t.host.querySelector('.adv-battle-go')!.textContent).toBe('跳过')
   })
   it('撤下即关掉舞台场景、移除返回键监听', () => {
     const t = setup()

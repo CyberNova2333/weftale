@@ -29,7 +29,7 @@ Android 的原始字节以 base64 文本传递；消息以 `{"id":<编号>,` 开
 
 ## 包内代码
 
-`host.module.stage` 每次发一个一次性的 `mrmod` 地址，`import()` 取走即删。同一份字节再次装载时拿到新地址、得到新的模块实例，与网页端每次新建 blob URL 一致。代码单元只许单文件入口（设计文稿附录 D Q76）。
+`host.module.stage` 每次发一个一次性的 `advmod` 地址，`import()` 取走即删。同一份字节再次装载时拿到新地址、得到新的模块实例，与网页端每次新建 blob URL 一致。代码单元只许单文件入口（设计文稿附录 D Q76）。
 
 ## 外部包的读取
 
@@ -52,9 +52,13 @@ Windows 上目录句柄不给「共享删除」：持有期间该目录及其各
 
 ## Android 生成文件
 
+应用显示名为 Weftale，应用标识与 Android 包名为 `io.weftale.app`。新标识使用独立的原生应用数据目录；旧应用数据保留原处，不自动复制、读取、回收或删除。使用新应用时须重新选择输入资源并重新建立信任。
+
 `gen/android/tauri.settings.gradle` 由 Tauri CLI 在每次 `tauri android dev`／`tauri android build` 时按本机 Cargo 缓存重新生成（里面是本机的绝对路径），已被 `.gitignore` 忽略、由 `settings.gradle` 以 `apply from` 引入。不要手工维护或提交它；换机器或在 CI 上构建时经 Tauri CLI 构建即会重新生成（复核审计报告 P2-11）。
 
 Windows 未开开发者模式时，`tauri android build` 编完 Rust 后会因无权建符号链接（把 `.so` 链进 `jniLibs`）而中止。此时把 `target/<abi>/debug/libtauri_adv_framework_lib.so` 复制到 `gen/android/app/src/main/jniLibs/<abi>/`（已被忽略），再在 `gen/android` 下执行 `gradlew :app:assemble<Abi>Debug -x rustBuild<Abi>Debug` 打包即可。`JAVA_HOME` 可用 Android Studio 自带的 `jbr`。
+
+这一回退还须检查 `gen/android/app/src/main/assets/tauri.conf.json`：CLI 在符号链接处中止时可能尚未刷新它，单独运行 Gradle 会继续打入旧配置。打包前须从当前配置重新生成该文件（包括 Tauri 配置类型补齐的默认值），不可只复制旧构建产物；打包后解开 APK，核对 `assets/tauri.conf.json` 的显示名、应用标识和 CSP 协议，并核对清单中的包名与启动 Activity、DEX 中的应用包声明。生成配置仍留在忽略目录，不提交。
 
 Android 的物理返回键由 `HostBridgePlugin` 合成一次 Esc 交给页面，路由与桌面一致，不结束 Activity（附录 D Q84）；准入裁决或信任管理页显示期间由外壳转给信任页，效果同在信任页里按 Esc（Q95）。插件实例随首个 Activity 创建、只装载一次，原生来源桥、返回键与请求池都跟着这一个 Activity；清单的 `configChanges` 因此覆盖旋转、深浅色、系统字体大小与显示密度等配置变化，避免 Activity 被重建（Q95）。
 
