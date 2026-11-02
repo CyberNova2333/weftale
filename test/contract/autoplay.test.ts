@@ -33,8 +33,10 @@ const graph: ScriptGraph = {
 
 async function setup() {
   h = await startKernel({ save: true })
+  // 真实宿主会保留已读记录；每次装载用独立图 ID，同一用例的两遍播放仍共用它。
+  const graphId = `demo:read-${crypto.randomUUID()}`
   const story = await makeUnit({ ...baseManifest, id: 'demo.story', kind: 'datapack', ir: '^1', flagNamespaces: ['demo'] }, {
-    'data/script/graphs/demo/read.json': JSON.stringify({ value: graph }),
+    [`data/script/graphs/${graphId.replace(':', '/')}.json`]: JSON.stringify({ value: { ...graph, id: graphId } }),
   })
   expect(status(await h.control.load(builtin(story)))).toEqual(['loaded:datapack'])
   const plugin = await makeUnit({
@@ -51,12 +53,12 @@ export function apply(ctx) {
   expect(status(await h.control.load(builtin(plugin)))).toEqual(['loaded:plugin'])
   ;(h.root.get('dialog:renderer@1') as ImplSlot<unknown>).select('test')
   ;(h.root.get('choice:renderer@1') as ImplSlot<unknown>).select('test')
-  return { vm: h.root.get('script:vm') as VmService, policy: h.root.get('autoplay:policy@1') as unknown as { current(): { impl: AutoplayPolicy } } }
+  return { graphId, vm: h.root.get('script:vm') as VmService, policy: h.root.get('autoplay:policy@1') as unknown as { current(): { impl: AutoplayPolicy } } }
 }
 
 describe('已读与快进（Q65）', () => {
-  it('快进只跳已读：未读台词即切回 off（unread）；遇到选项切回 off（choice）；推进通知带台词', async () => {
-    const { vm, policy } = await setup()
+  it.each([1, 2])('快进只跳已读（独立运行 %i）：未读台词即切回 off（unread）；遇到选项切回 off（choice）；推进通知带台词', async () => {
+    const { graphId, vm, policy } = await setup()
     const p = policy.current().impl
     const reasons: string[] = []
     p.subscribe((s, reason) => void reasons.push(`${s.mode}:${reason}`))
@@ -64,7 +66,7 @@ describe('已读与快进（Q65）', () => {
     h!.root.on('script:on-advance', (payload) => void advances.push((payload as { line: unknown }).line))
 
     p.set({ mode: 'fast' })
-    vm.start('demo:read', 1)
+    vm.start(graphId, 1)
     expect((await vm.play()).status).toBe('ended')
     expect(reasons).toEqual(['fast:user', 'off:unread'])
     expect(advances).toEqual([{ text: '一' }, { text: '二' }, { text: '三' }])
@@ -73,24 +75,24 @@ describe('已读与快进（Q65）', () => {
     reasons.length = 0
     probe().fast.length = 0
     p.set({ mode: 'fast' })
-    vm.start('demo:read', 1)
+    vm.start(graphId, 1)
     expect((await vm.play()).status).toBe('ended')
     expect(reasons).toEqual(['fast:user', 'off:choice'])
     expect(probe().fast).toEqual([true])
   })
 
   it('跳未读打开时快进不因未读停下；自动遇到选项保持', async () => {
-    const { vm, policy } = await setup()
+    const { graphId, vm, policy } = await setup()
     const p = policy.current().impl
     const reasons: string[] = []
     p.subscribe((s, reason) => void reasons.push(`${s.mode}:${reason}`))
     p.set({ mode: 'fast', fastUnread: true })
-    vm.start('demo:read', 2)
+    vm.start(graphId, 2)
     await vm.play()
     expect(reasons).toEqual(['fast:user', 'off:choice'])
     reasons.length = 0
     p.set({ mode: 'auto' })
-    vm.start('demo:read', 3)
+    vm.start(graphId, 3)
     await vm.play()
     expect(reasons).toEqual(['auto:user'])
     expect(p.get().mode).toBe('auto')
