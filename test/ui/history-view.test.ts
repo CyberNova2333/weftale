@@ -74,9 +74,11 @@ describe('history:view@1 内置条目', () => {
     list.dispatchEvent(new Event('scroll'))
     expect(latest.hidden).toBe(false)
     latest.click()
-    // 平滑滚动：WebKit 并行跑多个测试 iframe 时动画会被降频，给足 3 秒
-    await vi.waitFor(() => expect(list.scrollHeight - list.scrollTop - list.clientHeight).toBeLessThanOrEqual(8), { timeout: 3000 })
-    expect(latest.hidden).toBe(true)
+    // 平滑滚动与 scroll 通知异步完成，等待位置和按钮状态一致；动画降频时给足 3 秒。
+    await vi.waitFor(() => {
+      expect(list.scrollHeight - list.scrollTop - list.clientHeight).toBeLessThanOrEqual(8)
+      expect(latest.hidden).toBe(true)
+    }, { timeout: 3000 })
   })
 
   it('重播语音经 audio:channel.playVoice，语音结束或再点一次即复原；关闭时停掉正在重播的语音', async () => {
