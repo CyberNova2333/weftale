@@ -56,6 +56,8 @@ npm run docs:preview    # 本地预览构建产物
 
 2026-11-02 的局部维护只覆盖品牌、技术命名、存储边界与构建部署说明；保留既有 `.vitepress/content-baseline.json`。本轮检查结果记在根指南的 `repo-docs/change-log.md`，不作为整站历史或实现验收完成的证明。
 
+历史清理后，基线与源码指南中的提交编号按逐条文件树和元数据核验结果映射到等价提交；审核日期、范围和验证记录保持原值，不代表新增内容已经完成整站审核。
+
 每次写文档前先读取 `.vitepress/content-baseline.json`。`reviewedThrough` 是上次逐项核对完成的代码提交，不是最近一次构建日期，也不是任意一个文档提交。首次建立台账前，已按站点最后内容提交重建范围。
 
 1. 核对 `git status --short` 与当前 `HEAD`，再用 `git merge-base --is-ancestor <旧基线> HEAD` 确认历史连续。旧基线缺失或历史被改写时，先重建证据，不猜测起点。
@@ -75,7 +77,7 @@ npm run docs:preview    # 本地预览构建产物
 从仓库根验证时，把输出定到独立绝对目录，避免替换正在预览的 .vitepress/dist：
 
 ```sh
-npm --prefix docs-site run docs:build -- --outDir D:/Projects/CyberNova2333/temp/repo-maintenance-20261029/sites/tauri-adv-framework
+npm --prefix docs-site run docs:build -- --outDir D:/Projects/CyberNova2333/temp/weftale-docs-20261102
 ```
 
 其他克隆替换为自己的临时目录。新指南范围仅为公开启动链；本次不推进既有 content-baseline.json，不表示已逐条完成整站历史或双端实现验收。文档构建和部署分开记录。

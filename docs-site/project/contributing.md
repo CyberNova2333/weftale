@@ -15,7 +15,7 @@ description: Weftale 的协作规范：分支与提交、语言、测试门禁�
 
 | 事项 | 说明 |
 | :--- | :--- |
-| 代码仓库 | <https://cnb.cool/CyberNova2333/tauri-adv-framework> |
+| 代码仓库 | <https://cnb.cool/CyberNova2333/weftale> |
 | 运行时 | Node.js 24.x；Rust 稳定版 1.82 及以上 |
 | 额外目标 | `rustup target add wasm32-unknown-unknown`（`acgcore` 离线编译需要） |
 | 环境细节 | 见[环境与依赖](/guide/requirements)；安装与构建见[安装、运行与构建](/guide/install) |

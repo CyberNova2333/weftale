@@ -37,7 +37,7 @@ Weftale 使用应用标识 `io.weftale.app`，以及新的应用与网页存储�
 进入框架工程目录后安装：
 
 ```bash
-cd tauri-adv-framework
+cd weftale
 npm install
 ```
 

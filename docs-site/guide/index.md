@@ -29,7 +29,7 @@ Weftale 是一个面向视觉小说（ADV）类内容的通用框架：剧本播
 :::
 
 ```bash
-cd tauri-adv-framework
+cd weftale
 npm install
 npm run dev
 ```

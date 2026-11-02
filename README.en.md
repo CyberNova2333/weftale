@@ -58,7 +58,7 @@ The existing VitePress site includes the source guide without duplicating its bo
 ```sh
 npm --prefix docs-site ci
 npm --prefix docs-site run docs:dev
-npm --prefix docs-site run docs:build -- --outDir D:/Projects/CyberNova2333/temp/repo-maintenance-20261029/sites/tauri-adv-framework
+npm --prefix docs-site run docs:build -- --outDir D:/Projects/CyberNova2333/temp/weftale-docs-20261102
 ```
 
 For another checkout, replace the output argument with your own isolated absolute directory. The site uses the default VitePress theme. Documentation builds, local preview refreshes, whole-site content review and deployment are recorded separately.

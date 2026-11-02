@@ -12,7 +12,7 @@ description: 启动后会看到什么：主页与章节、独立设置、默认�
 先按[安装、运行与构建](/guide/install)启动开发服务器：
 
 ```bash
-cd tauri-adv-framework
+cd weftale
 npm run dev
 ```
 

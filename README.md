@@ -13,7 +13,7 @@
 
 ## 项目简介
 
-项目品牌为 **Weftale · 织叙**，应用显示名为 **Weftale**；技术标识统一使用 `ADV`／`adv` 前缀。代码仓库见 [CNB](https://cnb.cool/CyberNova2333/tauri-adv-framework)。
+项目品牌为 **Weftale · 织叙**，应用显示名为 **Weftale**；技术标识统一使用 `ADV`／`adv` 前缀。代码仓库见 [CNB](https://cnb.cool/CyberNova2333/weftale)。
 
 本框架面向视觉小说（ADV）类内容：剧本播放、演出、音频、文本排版、存档，以及后续阶段的玩法与在线功能。
 
@@ -22,7 +22,7 @@
 - **输入源与框架解耦**：特定输入源的剧本、逻辑与资源一律先经**隔离翻译层**转换成框架内部的通用协议（剧本 IR、数据包、资源包）。仓库本身不含任何第三方内容；不接入任何外部内容时，随产物内置的原创示例「一封晚到的信」即可完整体验分支、旗标与自动接章。
 - **网页是基线，Tauri 只补差异**：核心层只依赖浏览器能力；宿主差异集中在 `src/host/` 与 `src-tauri/`。
 
-> 此前的模拟器实现已从 `main` 删除，可经标签 `archive/simulator-before-framework` 追溯。
+> `main` 分支历史从通用框架重构开始，克隆目录示例使用 `weftale`。
 
 ---
 
@@ -213,7 +213,7 @@ sequenceDiagram
 ## 代码目录结构
 
 ```text
-tauri-adv-framework/
+weftale/
 ├── acgcore/            # 与游戏无关的 Rust crate：ZIP、HCA 解码、字体子集化（编译为 wasm32）
 ├── build/              # Vite 构建插件与脚本（RPM 生成、内置包、隔离页、发布产物扫描）
 ├── builtin/            # 随产物内置的原创示例包
@@ -405,7 +405,7 @@ Weftale · 织叙的原创标识与各平台应用图标随项目以 **AGPLv3** 
 ```sh
 npm --prefix docs-site ci
 npm --prefix docs-site run docs:dev
-npm --prefix docs-site run docs:build -- --outDir D:/Projects/CyberNova2333/temp/repo-maintenance-20261029/sites/tauri-adv-framework
+npm --prefix docs-site run docs:build -- --outDir D:/Projects/CyberNova2333/temp/weftale-docs-20261102
 ```
 
 其他克隆请把输出参数换成自己的独立绝对目录；本轮不覆盖正在预览的 .vitepress/dist、不推进全站内容基线，也不部署。维护方式见 [文档站说明](docs-site/README.md)。
