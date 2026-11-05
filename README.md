@@ -47,7 +47,7 @@
 | **Phase 0** 内核与契约 | 已完成 | RPM 生成与启动校验；装载器（目录／ZIP／内置）；guard 准入与原因码；Ed25519 签名清单与信任裁决；能力注入；网页与 Tauri 宿主；内置外壳与信任页 | — |
 | **Phase 1** 翻译层与剧本播放 | 已完成 | 剧本 IR v1；隔离翻译器与 ZIP 输入；Asset 最小版（`bytes`／`text`／`json`）；剧本 VM、旗标与章节推进；对话框与选项实现位；槽位存档与旗标归属登记；`editor:doc` | — |
 | **Phase 2** 演出与音频 | 已完成 | Asset 完整版（`texture`／`stream`／`font`、变体、缓存）；Stage（Canvas 默认、Pixi 按需）、背景、立绘、镜头、过渡；Audio 四通道与语音音量；自动／快进／历史；字素簇逐字显示与台词子集字体；演出派发与 Mod 改写回滚 | 立绘切换、内置资产整体替换、真实章节与原生写出均已验收；Windows WebView2 与 Android 各 409 项通过，Android 13／WebView 109 的实际显示器截图可见背景与模型 |
-| **Phase 3** 玩法与内容 | 实现中 | Battle 生命周期与原子提交；内置战斗包已接入核心循环、搜索式 AI、增减益与异常、强化状态、主动／被动技能、阵形、重抽、冷却加速，以及 S5 首批多格与两种结算场景修正；Extra 已实现 `gameplay:module@1` 与受控生命周期；剧本可触发战斗、结算并按结果分支；导航外壳、界面选择与皮肤引擎已接入，详见 [Battle 文档](src/core/battle/README.md) | 完整场景清单、Explore、Growth、Collection 未实现；Extra 的最小生命周期已在双端及真实宿主验收，其余玩法与阶段出口尚未闭合 |
+| **Phase 3** 玩法与内容 | 实现中 | Battle 已完成 S5 的多格、场景系数、评价统计、AUTO 与会话内连续遭遇；Extra 已实现 `gameplay:module@1` 与受控生命周期；剧本可触发战斗、结算并按结果分支；导航与皮肤已接入，详见 [Battle 文档](src/core/battle/README.md) | Explore、Growth、Collection 未实现；奖励、持久续玩与其他玩法出口尚未闭合，不将 S5 完成扩大为 Phase 3 完成 |
 | **Phase 4** 进度进阶与平台适配 | 未实现 | — | 云存档、孤儿 GC 完整版、输入路由、性能分级、无障碍 |
 | **Phase 5** 在线与运营 | 未实现 | — | 账号、热更新（不得更新大插件与 RPM）、社交、活动、扭蛋与支付（凭据在宿主侧） |
 | **Phase 6** 创作与后台 | 未实现 | `editor:doc` 已随 Phase 1 实现 | 完整编辑器界面、本地化工作台、运营后台、埋点 |
@@ -69,7 +69,7 @@
 | **Text** | `text@1` | `text:view`、`i18n:runtime`、`text:shaper@1`、`text:fonts` | 已完成（Phase 2） | [README](src/core/text/README.md) |
 | **Save** | `save@1` | `save:slots`、`save:orphans`、`progress:stats`、`save:backend@1` | 已完成（Phase 1 部分；GC 属 Phase 4） | [README](src/core/save/README.md) |
 | **Translate** | `translate@1` | `translate:detect`、`translate:archive`、`translate:run`、`translate:codec@1`、`translate:emitter@1` | 已完成 | [README](src/core/translate/README.md) |
-| **Battle** | `battle@1` | `battle:host`、`battle:state`、`battle:disc-policy@1`、`battle:ai@1`、`battle:damage-pipeline@1` | 实现中（内置战斗包与 S5 首批已接入并复跑；完整场景清单未登记；伤害管线实现位仍为空缺） | [README](src/core/battle/README.md) |
+| **Battle** | `battle@1` | `battle:host`、`battle:state`、`battle:disc-policy@1`、`battle:ai@1`、`battle:damage-pipeline@1` | 实现中（S5、AUTO 与会话内序列已完成并通过双端及真实宿主验收；伤害管线实现位仍为空缺） | [README](src/core/battle/README.md) |
 | **Author** | `author@1` | `editor:doc`、`editor:view@1`、`ops:console`、`telemetry:sink` | 实现中（`editor:doc` 已实现） | [README](src/core/author/README.md) |
 | **Explore** | — | 文稿：`map:logic`、`explore:items` | 未实现 | — |
 | **Growth** | — | 文稿：`growth:stats`、`growth:items` | 未实现 | — |
@@ -308,6 +308,7 @@ cargo test --manifest-path acgcore/Cargo.toml --offline
 
 | 日期 | 环境 | 结果 |
 | :--- | :--- | :--- |
+| 2026-11-05 | Battle S5 完整范围：C2、属性／统计、AUTO、会话内序列；Windows Node + 系统 Edge；Windows WebView2；MuMu Android 15／WebView 110 | 完整回归 1204 项通过、80 项跳过（两个 worker）；两种真实宿主各 424 项通过、2 项跳过，场景、AUTO 与序列契约均通过；类型检查与两端原生构建通过 |
 | 2026-11-05 | Extra 受控生命周期：Windows Node + 系统 Edge；Windows WebView2；标准 Android 13／WebView 109；TypeScript、前端与原生构建 | 完整回归 1173 项通过、80 项跳过；两种真实宿主各 420 项通过、2 项跳过，其中 Extra 的 7 项均通过；类型检查与两端原生构建通过 |
 | 2026-11-04 | Phase 2 完整真实章节与原生写出：Windows WebView2 157；MuMu Android 15／WebView 110 | 两端各 409 项通过，覆盖两条分支、6 次真实信任批准、三组原生写出及 173 个产物文件读回、5 个模型与 16 条语音路径；每端每分支 14 次非零 PCM 调度，三类错误为零。Q70 双语范围仍为两张各 451 条的前端语言表；Android 屏幕采集黑帧未闭合，不计为实际视觉通过 |
 | 2026-11-04 | Phase 2 Android 视觉补验：标准 Android 13 x86_64／WebView 109，主显示器 | 同一真实章节验收 409 项通过；实际显示器截图可见背景与真实模型。CDP 截图省略 WebGL 层，不据此误判渲染失败 |

@@ -27,7 +27,7 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 | Phase 0 内核与契约 | 已完成 | 拒绝矩阵与装载闭环在两端通过；Rust 与宿主冒烟通过 | [Phase 0](/phases/phase-0) |
 | Phase 1 翻译层与剧本播放 | 已完成 | 剧本 IR、隔离翻译、VM、分支与存档的契约测试在两端通过 | [Phase 1](/phases/phase-1) |
 | Phase 2 演出与音频 | 已完成 | 真实章节功能、真实信任页与原生写出各 409 项通过；Android 13／WebView 109 的实际显示器截图可见背景与模型 | [Phase 2](/phases/phase-2) |
-| Phase 3 玩法与内容 | 实现中 | Battle 与 Mod 换公式已有双端证据；Extra 的受控生命周期已在双端及真实宿主验收；完整 S5、Explore、Growth、Collection 尚未完成 | [Phase 3](/phases/phase-3) |
+| Phase 3 玩法与内容 | 实现中 | Battle 的 S5、AUTO 与会话内序列已在双端及真实宿主验收；Extra 生命周期已完成；Explore、Growth、Collection 与奖励出口尚未闭合 | [Phase 3](/phases/phase-3) |
 | Phase 4 进度进阶与平台适配 | 未实现 | 无本阶段实现 | [Phase 4–6](/phases/phase-4-6) |
 | Phase 5 在线与运营 | 未实现 | 无本阶段实现 | [Phase 4–6](/phases/phase-4-6) |
 | Phase 6 创作与后台 | 未实现 | 仅有 Phase 1 的 `editor:doc` 文档模型 | [Phase 4–6](/phases/phase-4-6) |
@@ -38,6 +38,7 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 | 日期 | 环境与范围 | 既有结果 | 来源 |
 | :--- | :--- | :--- | :--- |
+| 2026-11-05 | Battle S5 完整范围：C2、属性／统计、AUTO、会话内序列；Node、系统 Edge、Windows WebView2、MuMu Android 15／WebView 110 | 完整回归 1204 项通过、80 项跳过；两种真实宿主各 424 项通过、2 项跳过，场景、AUTO 与序列契约均通过；类型检查与两端原生构建通过 | 根 README 与当前源码、契约记录 |
 | 2026-11-05 | Extra 受控生命周期：Node、系统 Edge、Windows WebView2、标准 Android 13／WebView 109 | 完整回归 1173 项通过、80 项跳过；两种真实宿主各 420 项通过、2 项跳过，Extra 的 7 项均通过；类型检查、前端与两端原生构建通过 | 当前工作树根 README 与私有验收记录 |
 | 2026-11-04 | Phase 2 真实章节与原生写出：Windows WebView2 157、MuMu Android 15／WebView 110 | 各 409 项通过；真实信任页、两条分支、三组原生包与全部文件摘要、5 个模型、16 条语音及非零 PCM 调度通过，三类错误为零；Android 截图仍为黑帧，不计为视觉验收通过 | 当前工作树根 README 与仓库外私有验收记录 |
 | 2026-11-04 | Phase 2 视觉补验：标准 Android 13 x86_64、WebView 109、主显示器 | 同一真实章节验收 409 项通过；实际显示器截图可见背景与真实模型。CDP 截图省略 WebGL 层，不作为渲染失败依据 | 仓库外私有验收记录 |
@@ -99,8 +100,8 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 | 环境 | Phase 0 | Phase 1 | Phase 2 | Phase 3 | 说明 |
 | :--- | :---: | :---: | :---: | :---: | :--- |
 | Windows：Node + 系统 Edge | 通过 | 通过 | 契约通过 | 部分 | 既有回归覆盖新增 Battle 载荷；不是本轮文档站页面实测结果 |
-| Windows WebView2 | 通过 | 通过 | 共用契约与真实章节功能已复跑 | S5 首批通过 | 当前 413 项契约通过、2 项跳过，含 S5 与资产整体替换；立绘切换 86 项、真实章节 409 项通过，实际播放画面可见 |
-| Android x86_64 WebView | 通过 | 通过 | 共用契约、真实章节与视觉证据已通过 | S5 首批通过 | MuMu Android 15／WebView 110 契约 413 项通过、2 项跳过，真实章节 409 项通过；标准 Android 13／WebView 109 复跑 409 项并以实际显示器截图确认背景与模型 |
+| Windows WebView2 | 通过 | 通过 | 共用契约与真实章节功能已复跑 | S5 通过（其他玩法未完成） | 当前 424 项契约通过、2 项跳过，含场景、AUTO 与序列；立绘切换 86 项、真实章节 409 项通过，实际播放画面可见 |
+| Android x86_64 WebView | 通过 | 通过 | 共用契约、真实章节与视觉证据已通过 | S5 通过（其他玩法未完成） | MuMu Android 15／WebView 110 契约 424 项通过、2 项跳过，含场景、AUTO 与序列；标准 Android 13／WebView 109 复跑真实章节 409 项并以实际显示器截图确认背景与模型 |
 | Android armeabi-v7a 转译 | 冒烟 | 冒烟 | 未逐项记录 | 未逐项记录 | 仅启动及两个冒烟结果，不是 ARM 真机或完整契约证据 |
 | Linux：Node／WebKit／Firefox | 历史通过 | 历史通过 | 未完整记录 | 未运行 | 修复前基线，不能覆盖当前实现 |
 | Linux：Tauri 原生 | 未覆盖 | 未覆盖 | 未覆盖 | 未覆盖 | 需要 webkit2gtk 开发库与 WebDriver |

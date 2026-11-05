@@ -34,7 +34,7 @@ Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建�
 | **Text** | `text@1` | 已完成（Phase 2） | `text:view`、`i18n:runtime`、`text:shaper@1`、`text:fonts` | [/plugins/text](/plugins/text) |
 | **Save** | `save@1` | 已完成（Phase 1 部分；GC 属 Phase 4） | `save:slots`、`save:orphans`、`progress:stats`、`save:backend@1` | [/plugins/save](/plugins/save) |
 | **Translate** | `translate@1` | 已完成 | `translate:detect`、`translate:archive`、`translate:run`、`translate:codec@1`、`translate:emitter@1` | [/plugins/translate](/plugins/translate) |
-| **Battle** | `battle@1` | 实现中（运行载荷、状态机与插槽载荷校验已落地；具体规则未实现） | `battle:host`、`battle:state`、`battle:disc-policy@1`、`battle:ai@1`、`battle:damage-pipeline@1` | [/plugins/battle](/plugins/battle) |
+| **Battle** | `battle@1` | 实现中（S5、AUTO 与会话内序列已验收；伤害管线仍为空缺，奖励及其他玩法出口未闭合） | `battle:host`、`battle:state`、`battle:disc-policy@1`、`battle:ai@1`、`battle:damage-pipeline@1` | [/plugins/battle](/plugins/battle) |
 | **Author** | `author@1` | 实现中（`editor:doc` 已实现） | `editor:doc`、`editor:view@1`、`ops:console`、`telemetry:sink` | [/plugins/author](/plugins/author) |
 | **Explore** | — | 未实现 | 文稿登记：`map:logic`、`explore:items` | [/plugins/planned](/plugins/planned) |
 | **Growth** | — | 未实现 | 文稿登记：`growth:stats`、`growth:items` | [/plugins/planned](/plugins/planned) |
