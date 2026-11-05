@@ -113,10 +113,13 @@ export function defaultFormula(input: FormulaInput): { events: BattleEvent[]; ra
         return Math.max(r.damage.baseMin, raw) * coefficient * (r.modifiers?.damage?.card ?? 1)
       }
       const m = matchup(actor.element, target.element)
-      // 全属性有利：基础克制系数按克制计；属性弱体仍按攻击方原本的属性
+      // 全属性有利按克制计；属性强化完整系数、非克制与无属性分别由规则表表达（Q111）。
       const elementWith = (variable: boolean) => {
         const mm = variable ? 1 : m
-        return (mm > 0 ? r.element.advantage * exposedRate(target, r) : mm < 0 ? r.element.disadvantage : 1) * elementWeakness(target, actor, r)
+        const base = mm > 0
+          ? (actor.elementalBoost && r.element.boostedAdvantage !== undefined ? r.element.boostedAdvantage : r.element.advantage) * exposedRate(target, r)
+          : mm < 0 ? r.element.disadvantage : actor.element === 'none' ? r.element.none ?? 1 : r.element.neutral ?? 1
+        return base * elementWeakness(target, actor, r)
       }
       const kindDamage = current.kind === 'pierce' ? stat(actor, 'pierce-damage', r)
         : current.kind === 'build' ? stat(actor, 'build-card-damage', r)

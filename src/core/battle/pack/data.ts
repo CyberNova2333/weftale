@@ -2,7 +2,7 @@
 // 内置战斗包使用中性机制名称（Q96、§11）；所有倍率、档位与上下限都在规则表里，代码只认表里的数。
 // 校验函数是纯函数，合格返回 undefined，否则返回第一条原因；registry 据此逐条拒绝。
 // S2（Q99）：秘技、化身技与接力带附带效果（词表见 effects.ts），规则表增 status 块与 ai.status 权重。
-// S5 首批（Q109）：敌方多格占位、逐格绝对防御与规则表 modifiers；Q111 增加 C2 的 extra 与开场冷却例外。
+// S5 首批（Q109）：敌方多格占位、逐格绝对防御与规则表 modifiers；Q111 增加 C2、场景属性与限回合结果。
 // 省略新增字段时保持单格、首回合可用与原数值。
 import { AI_GROUPS, validateEffects, type AiGroup, type Effect } from './effects'
 
@@ -61,6 +61,8 @@ export interface PassiveAbility {
 export interface UnitData {
   readonly name: string
   readonly element: Element
+  /** 克制时使用规则表的属性强化完整系数；缺省 false（Q111）。 */
+  readonly elementalBoost?: boolean
   /** 单位类型：决定攻击与受击的 MP 率（规则表 roles）。 */
   readonly role: string
   readonly hp: number
@@ -115,8 +117,10 @@ export interface EncounterData {
   readonly formation?: string
   /** 战斗背景（assets/<ns>/ 下的图片 VPath）。 */
   readonly background?: string
-  /** 到达即判负；缺省不限。 */
+  /** 已允许的回合用完后按 onTurnLimit 结束；缺省不限。 */
   readonly turnLimit?: number
+  /** 回合上限的结果；缺省 lose（Q111）。 */
+  readonly onTurnLimit?: 'lose' | 'complete'
 }
 
 /** 规则表：§4 涉及的全部数值。 */
@@ -165,7 +169,16 @@ export interface Ruleset {
   }
   /** 单位类型 → 攻击与受击 MP 率。 */
   readonly roles: Readonly<Record<string, { readonly attack: number; readonly hit: number }>>
-  readonly element: { readonly advantage: number; readonly disadvantage: number }
+  readonly element: {
+    readonly advantage: number
+    readonly disadvantage: number
+    /** 其他关系且攻击方非无属性；缺省 1（Q111）。 */
+    readonly neutral?: number
+    /** 攻击方为无属性；缺省 1（Q111）。 */
+    readonly none?: number
+    /** 属性强化且克制时的完整系数；缺省沿用 advantage（Q111）。 */
+    readonly boostedAdvantage?: number
+  }
   /** 规则表级别的场景修正；未写项均为 1，不新增场景插件（Q109、Q111）。 */
   readonly modifiers?: {
     readonly damage?: { readonly card?: number; readonly finisher?: number; readonly built?: number; readonly extra?: number }
@@ -273,10 +286,11 @@ function validatePassive(v: unknown, label: string): Problem {
 /** registry battle:units 的条目校验。 */
 export function validateUnit(value: unknown): Problem {
   if (!isObject(value)) return '单位须为对象'
-  const bad = only(value, ['name', 'element', 'role', 'hp', 'atk', 'def', 'initialMp', 'cards', 'cardBonus', 'finisher', 'avatar', 'relay', 'portrait', 'tags', 'level', 'skills', 'passives'], '单位')
+  const bad = only(value, ['name', 'element', 'elementalBoost', 'role', 'hp', 'atk', 'def', 'initialMp', 'cards', 'cardBonus', 'finisher', 'avatar', 'relay', 'portrait', 'tags', 'level', 'skills', 'passives'], '单位')
   if (bad) return bad
   if (typeof value.name !== 'string' || value.name.trim() === '' || value.name.length > 64) return '单位名须为 1–64 字的文本'
   if (!ELEMENTS.includes(value.element as Element)) return `属性只取 ${ELEMENTS.join('／')}`
+  if (value.elementalBoost !== undefined && typeof value.elementalBoost !== 'boolean') return 'elementalBoost 只能是布尔值'
   if (typeof value.role !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(value.role)) return '单位类型须为小写标识'
   for (const k of ['hp', 'atk', 'def'] as const) if (!int(value[k], k === 'hp' ? 1 : 0, 99_999_999)) return `${k} 须为整数`
   if (value.initialMp !== undefined && !finite(value.initialMp, 0, 1000)) return 'initialMp 须为 0–1000 的 MP'
@@ -399,7 +413,7 @@ function validateSide(v: unknown, label: 'allies' | 'enemies'): Problem {
 /** battle:encounters 条目里内置包的 data 校验。 */
 export function validateEncounterData(value: unknown): Problem {
   if (!isObject(value)) return '遭遇数据须为对象'
-  const bad = only(value, ['ruleset', 'allies', 'enemies', 'formation', 'background', 'turnLimit'], '遭遇')
+  const bad = only(value, ['ruleset', 'allies', 'enemies', 'formation', 'background', 'turnLimit', 'onTurnLimit'], '遭遇')
   if (bad) return bad
   if (typeof value.ruleset !== 'string' || !REF.test(value.ruleset)) return 'ruleset 须为 <ns>:<名>'
   const allies = validateSide(value.allies, 'allies')
@@ -410,6 +424,7 @@ export function validateEncounterData(value: unknown): Problem {
   if (value.formation !== undefined && !(typeof value.formation === 'string' && REF.test(value.formation))) return 'formation 须为 <ns>:<名>'
   if (value.background !== undefined && !(typeof value.background === 'string' && VPATH.test(value.background))) return 'background 须为 assets/<ns>/ 下的图片'
   if (value.turnLimit !== undefined && !int(value.turnLimit, 1, 999)) return 'turnLimit 须为 1–999 的整数'
+  if (value.onTurnLimit !== undefined && value.onTurnLimit !== 'lose' && value.onTurnLimit !== 'complete') return 'onTurnLimit 只取 lose／complete'
   return undefined
 }
 
@@ -454,6 +469,9 @@ export function validateRuleset(value: unknown): Problem {
   }
   const el = value.element
   if (!isObject(el) || !finite(el.advantage, 0, 100) || !finite(el.disadvantage, 0, 100)) return 'element 须给出克制与被克倍率'
+  const extraElement = only(el, ['advantage', 'disadvantage', 'neutral', 'none', 'boostedAdvantage'], 'element')
+  if (extraElement) return extraElement
+  for (const key of ['neutral', 'none', 'boostedAdvantage']) if (el[key] !== undefined && !finite(el[key], 0, 100)) return `element.${key} 须为 0–100 的数`
   const modifiers = value.modifiers
   if (modifiers !== undefined) {
     if (!isObject(modifiers)) return 'modifiers 须为对象'

@@ -78,4 +78,14 @@ describe('battle:encounter', () => {
     expect(validateEncounter({ data: [] })).toContain('data')
     expect(validateEncounter({ data: {}, x: 1 })).toContain('不认识')
   })
+  it('complete 是限回合评价的正常结果，可写旗标并分支（Q111）', async () => {
+    const t = fixture()
+    const done = t.run({ encounter: 'demo:fight', result: 'demo:r' })
+    await tick()
+    for (const l of t.settle) l({ outcome: 'complete', turns: 1 })
+    t.nav.back()
+    await done
+    expect(t.flags).toEqual([['demo:r', 'complete']])
+    expect(t.calls.at(-1)).toBe('stop')
+  })
 })

@@ -425,7 +425,9 @@ function applyDamage(e: Engine, events: readonly BattleEvent[], s: Strike): void
       target.statuses[b] = { ...barrier, value: barrier.value - absorbed }
       amount = Math.max(0, gross - barrier.value) * hit
     }
+    const hp = target.hp
     wound(e, target, amount, { ...(event.tags?.includes('crit') ? { crit: true } : {}), ...(absorbed > 0 ? { absorbed } : {}) })
+    if (!e.expected && target.side === 'enemy') e.state.stats.damage += hp - target.hp
   }
 }
 

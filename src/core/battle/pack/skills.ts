@@ -139,6 +139,7 @@ export function useSkill(e: Engine, action: SkillAction): void {
   skill.remaining = skill.cooldown
   applyEffects(e, actor, skill.effects, context, 'active')
   e.state.log.push({ t: 'skill', unit: actor.id, skill: skill.id, targets: context.targets })
+  if (!e.expected) e.state.stats.skills += 1
   triggerPassives(e, actor, 'after-action', { target: actor.id, targets: involved })
 }
 

@@ -89,7 +89,7 @@ export function createPipeline(deps: PackDeps): RulePipeline<BattleFrame, Battle
       const data = state.data as unknown as PackState
       if (!data.outcome) return undefined
       const survivors = (side: 'ally' | 'enemy') => sideOf(data, side).map((u) => u.ref)
-      return { state: { ...state, result: { outcome: data.outcome, turns: data.turn, survivors: { allies: survivors('ally'), enemies: survivors('enemy') } } } }
+      return { state: { ...state, result: { outcome: data.outcome, turns: data.turn, survivors: { allies: survivors('ally'), enemies: survivors('enemy') }, stats: structuredClone(data.stats) } } }
     },
   })
   return p

@@ -1,6 +1,6 @@
 // 遭遇与剧本指令 battle:encounter（设计文稿附录 D Q96）：框架通用层，不依赖任何具体规则。
 // 指令执行时：按当前生效的盘策略开局 → 经导航打开 core:battle（剧情界面被盖住、不撤下）→ 等规则给出结果并结算 →
-// 玩家点「继续」退回剧情 → 把 win／lose 写进指令指定的旗标、收掉这场战斗，剧本按出边分支。
+// 玩家点「继续」退回剧情 → 把 win／lose／complete 写进指令指定的旗标、收掉这场战斗，剧本按出边分支。
 // 剧本被停下（读档、回主页）时同样收掉战斗并退回剧情之下。战斗中不能存档（存档只在剧情界面可用）。
 import type { BattleData, BattleResult, BattleSpec } from './runtime'
 
@@ -101,7 +101,7 @@ export function encounterCommandSet(deps: CommandDeps) {
       })
       if (!result) throw new Error('战斗未结算即离开')
       const outcome = (result as { outcome?: unknown }).outcome
-      if (outcome !== 'win' && outcome !== 'lose') throw new Error('战斗结果须为 win 或 lose')
+      if (outcome !== 'win' && outcome !== 'lose' && outcome !== 'complete') throw new Error('战斗结果须为 win、lose 或 complete')
       vm.flags.apply({ flag, op: 'set', value: outcome })
     } finally {
       offSettle()

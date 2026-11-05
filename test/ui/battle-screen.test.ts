@@ -194,6 +194,15 @@ describe('战斗界面', () => {
     result.querySelector<HTMLButtonElement>('[data-skin="battle.button.continue"]')!.click()
     expect(t.backs()).toBe(1)
   })
+  it('限回合评价显示完成而不是胜败，并只结算一次（Q111）', async () => {
+    const t = setup(11, undefined, undefined, { ...ENCOUNTER, turnLimit: 1, onTurnLimit: 'complete' })
+    await playTurn(t.host)
+    const result = t.host.querySelector('.adv-battle-result')!
+    expect(result.textContent).toContain('完成')
+    expect(result.textContent).not.toContain('败北')
+    expect(result.classList.contains('complete')).toBe(true)
+    expect(t.settled()).toBe(1)
+  })
   it('Esc 开关战斗菜单、不退出；菜单里「设置」经导航打开；结算画面上 Esc 等于「继续」', async () => {
     const t = setup()
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))

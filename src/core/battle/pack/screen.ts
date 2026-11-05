@@ -587,10 +587,12 @@ export function battleScreen(deps: BattleScreenDeps) {
           info.textContent = `结算失败：${String((error as Error)?.message ?? error)}`
           return
         }
-        const win = (result as { outcome?: unknown }).outcome === 'win'
+        const outcome = (result as { outcome?: unknown }).outcome
+        const win = outcome === 'win'
+        const complete = outcome === 'complete'
         const cont = el(doc, 'button', { class: 'btn primary', type: 'button', 'data-skin': 'battle.button.continue', onclick: () => options.back() }, '继续')
-        root.append(el(doc, 'div', { class: `adv-battle-result ${win ? 'win' : 'lose'}`, 'data-skin': 'battle.result', role: 'dialog', 'aria-label': '战斗结果' },
-          el(doc, 'p', { class: 'adv-battle-result-title', 'data-skin': 'battle.result.title' }, win ? '胜利' : '败北'),
+        root.append(el(doc, 'div', { class: `adv-battle-result ${win ? 'win' : complete ? 'complete' : 'lose'}`, 'data-skin': 'battle.result', role: 'dialog', 'aria-label': '战斗结果' },
+          el(doc, 'p', { class: 'adv-battle-result-title', 'data-skin': 'battle.result.title' }, win ? '胜利' : complete ? '完成' : '败北'),
           el(doc, 'p', { class: 'adv-battle-result-sub' }, `用了 ${String((result as { turns?: unknown }).turns ?? '?')} 回合`),
           cont))
         for (const b of root.querySelectorAll<HTMLButtonElement>('.adv-battle-controls button, .adv-battle-hand button, .adv-battle-team button, .adv-battle-hud button')) b.disabled = true

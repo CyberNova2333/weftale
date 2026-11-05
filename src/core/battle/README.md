@@ -75,6 +75,12 @@ Battle 不直接依赖 Stage、Audio、Save 或 Shell 的模块；战斗界面�
 - 规则表可选 `modifiers.damage`（`card`／`finisher`／`built`／`extra`）与 `modifiers.mp`（`attack`／`hit`），缺省均为 1。`built` 在既有蓄势倍率上限之后另乘；`extra` 只用于反击／追击（Q111）；MP 修正在既有单位类型与获得量之前乘入，取整顺序不变。
 - 首批覆盖 `together` 与 `split` 两种结算场景，由遭遇选择的规则表提供修正，不新增场景插件。公开示例与测试使用合成数值。
 
+### 场景属性、统计与限回合结果（Q111）
+
+- 单位可声明 `elementalBoost`；规则表 `element` 可增加 `neutral`、`none` 与 `boostedAdvantage`。分别表示非克制、攻击方无属性和属性强化克制的完整系数；省略时保持旧公式。全属性有利仍按克制处理。
+- 遭遇可写 `onTurnLimit: 'lose' | 'complete'`，缺省 `lose`；配合既有 `turnLimit` 使用。`complete` 是正常完成的评价结果，界面不把它显示为败北，剧本旗标也可接收该值。
+- 结果携带 `stats: { damage, relays, skills, finishers, avatars, teamSize }`。`damage` 只累计直接攻击实际减少的敌方 HP，不含屏障吸收、过量、毒、自伤或推演；其余是真实行动次数与开场人数。统计不是奖励，Battle 不计算评级或发放物品。
+
 ### C2 开场冷却例外（Q111）
 
 主动技能可增加 `opening: 'ready' | 'ruleset'`，缺省 `ready`，保持首回合可用。规则表可增加 `cooldown: { initial: 'ready' | 'half' }`；只有显式选择 `ruleset` 的技能服从它。`half` 把开场冷却设为 `floor(cooldown / 2)`。双方分开结算时，敌方此类技能先为 `pending`，在第一次敌方回合结算时初始化且不当次递减或被冷却加速；使用后及后续递减仍按原规则。普通规则与旧技能不写新增字段，行为不变。

@@ -13,6 +13,8 @@ export interface UnitState {
   readonly ref: string
   readonly name: string
   readonly element: Element
+  /** 是否为属性强化攻击（Q111）。 */
+  readonly elementalBoost: boolean
   readonly role: string
   /** 核心格：0–8，从上到下、从左到右。 */
   readonly cell: number
@@ -130,7 +132,17 @@ export type LogEntry =
   | { readonly t: 'mp'; readonly unit: string; readonly mp10: number }
   | { readonly t: 'stacks'; readonly unit: string; readonly stacks: number }
   | { readonly t: 'down'; readonly unit: string }
-  | { readonly t: 'outcome'; readonly outcome: 'win' | 'lose' }
+  | { readonly t: 'outcome'; readonly outcome: 'win' | 'lose' | 'complete' }
+
+/** 供场景评价使用的真实提交统计；不包含推演的虚拟结果（Q111）。 */
+export interface BattleStats {
+  damage: number
+  relays: number
+  skills: number
+  finishers: number
+  avatars: number
+  readonly teamSize: number
+}
 
 export interface PackState {
   readonly format: 1
@@ -145,10 +157,12 @@ export interface PackState {
   /** 上一回合被选过普通卡的单位（接力算原主）与独奏的单位：下一回合发卡的优先级据此调整。 */
   previous: { owners: string[]; solo?: string }
   readonly turnLimit?: number
+  readonly onTurnLimit?: 'lose' | 'complete'
   readonly background?: string
   current?: CurrentAttack
   log: LogEntry[]
-  outcome?: 'win' | 'lose'
+  stats: BattleStats
+  outcome?: 'win' | 'lose' | 'complete'
 }
 
 export interface Lookup {
@@ -177,6 +191,7 @@ export function setupState(encounter: EncounterData, lookup: Lookup): PackState 
       ref: entry.unit,
       name: data.name,
       element: data.element,
+      elementalBoost: data.elementalBoost === true,
       role: data.role,
       cell: entry.cell,
       cells: [...(entry.cells ?? [entry.cell])].sort((a, b) => a - b),
@@ -221,8 +236,10 @@ export function setupState(encounter: EncounterData, lookup: Lookup): PackState 
     hand: [],
     previous: { owners: [] },
     ...(encounter.turnLimit !== undefined ? { turnLimit: encounter.turnLimit } : {}),
+    ...(encounter.onTurnLimit !== undefined ? { onTurnLimit: encounter.onTurnLimit } : {}),
     ...(encounter.background !== undefined ? { background: encounter.background } : {}),
     log: [],
+    stats: { damage: 0, relays: 0, skills: 0, finishers: 0, avatars: 0, teamSize: allies.length },
   }
 }
 

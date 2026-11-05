@@ -212,6 +212,7 @@ export function playTurn(e: Engine, picks: readonly Pick[]): void {
       owner.gauge = 0
       const to = unitOf(state, p.relayTo)!
       to.gauge = Math.min(state.ruleset.relayGauge, to.gauge + 1)
+      if (!e.expected) e.state.stats.relays += 1
       log(e, { t: 'relay', from: owner.id, to: to.id })
     } else {
       owner.gauge = Math.min(state.ruleset.relayGauge, owner.gauge + 1)
@@ -255,6 +256,8 @@ export function playTurn(e: Engine, picks: readonly Pick[]): void {
     }
     // 接力效果在接力成立时、打出这张卡之前给接收方（Q99）
     if (relayFrom) applyEffects(e, relayFrom, relayFrom.relayEffects, { receiver: actor.id }, 'relay')
+    if (!e.expected && kind === 'finisher') e.state.stats.finishers += 1
+    if (!e.expected && kind === 'avatar') e.state.stats.avatars += 1
     resolveAttack(e, { actor, kind, ...(direction ? { direction } : {}), target: p.target, ...(p.targetCell !== undefined ? { targetCell: p.targetCell } : {}), position, combo, chain, relayDamage, leadGather })
   }
   if (trio === 'build') {
@@ -436,8 +439,8 @@ export function roundEnd(e: Engine): void {
   poisonTick(e, sides)
   if (decided(e)) return
   if (e.state.turnLimit !== undefined && e.state.turn > e.state.turnLimit) {
-    e.state.outcome = 'lose'
-    log(e, { t: 'outcome', outcome: 'lose' })
+    e.state.outcome = e.state.onTurnLimit ?? 'lose'
+    log(e, { t: 'outcome', outcome: e.state.outcome })
     return
   }
   log(e, { t: 'turn', turn: e.state.turn })
