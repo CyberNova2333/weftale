@@ -5,6 +5,7 @@
 // 增减益、异常与强化状态（Q99、Q100）在名牌上画成不带字的图标（内置资源包的 PNG，资源包可同名替换），角上标剩余回合；
 // 点名牌在明细里看全部；屏障叠在血条上。演出播回避、挑衅、保护、反击、追击、暴击、忍耐、生存、回复与复活。
 // Q101–Q103 的主动技能在单位栏使用；单体技能先由界面选择任意存活单位，使用不消耗本回合卡组。
+// Q109：多格敌方名牌重复点选逐格切换目标格，已选行动显示并提交 targetCell。
 import type { BattleResult, BattleSnapshot } from '../runtime'
 import { finisherKind, gaugesAfter, mustPass, PASS, type Pick as Choice } from './engine'
 import { alive, type LogEntry, type PackState, type UnitState } from './state'
@@ -145,6 +146,7 @@ export function battleScreen(deps: BattleScreenDeps) {
 
       let picks: Choice[] = []
       let target: string | undefined
+      let targetCell: number | undefined
       let skillPick: { unit: string; skill: string } | undefined
       let busy = false
       let menu: HTMLElement | undefined
@@ -233,18 +235,25 @@ export function battleScreen(deps: BattleScreenDeps) {
       }
       function drawHud(s: PackState) {
         lastHud = s
-        if (!target || !enemiesAlive(s).some((u) => u.id === target)) target = enemiesAlive(s)[0]?.id
+        const opponents = enemiesAlive(s)
+        if (!target || !opponents.some((u) => u.id === target)) {
+          target = opponents[0]?.id
+          targetCell = undefined
+        }
+        const selected = opponents.find((u) => u.id === target)
+        if (selected && (targetCell === undefined || !selected.cells.includes(targetCell))) targetCell = selected.cell
         const plates = s.units.filter((u) => alive(u) || shownHp.has(u.id)).map((u) => {
           const p = placement(u)
           const hp = shownHp.get(u.id) ?? u.hp
           const enemy = u.side === 'enemy'
+          const selectedCell = enemy && u.id === target ? targetCell : undefined
           const barrier = statusesOf(u).filter((x) => x.effect === 'enhance' && x.key === 'barrier').reduce((sum, x) => sum + x.value, 0)
           const bar = el(doc, 'span', { class: 'adv-battle-hp', 'data-skin': 'battle.unit.hp' },
             el(doc, 'span', { class: 'adv-battle-hp-fill', 'data-skin': 'battle.unit.hp.fill', style: `width: ${percent(Math.max(0, hp) / u.maxHp)}` }),
             barrier > 0 && el(doc, 'span', { class: 'adv-battle-barrier', 'data-skin': 'battle.unit.barrier', title: `屏障 ${Math.round(barrier)}`, style: `width: ${percent(Math.min(1, barrier / u.maxHp))}` }))
           const list = statusesOf(u)
           const body = [
-            el(doc, 'span', { class: 'adv-battle-unit-name' }, u.name),
+            el(doc, 'span', { class: 'adv-battle-unit-name' }, `${u.name}${selectedCell !== undefined && u.cells.length > 1 ? `（格 ${selectedCell + 1}）` : ''}`),
             bar,
             list.length > 0 && statusRow(s, list),
             !u.portrait && el(doc, 'span', { class: 'adv-battle-unit-placeholder', 'data-skin': 'battle.unit.placeholder', 'aria-hidden': 'true' }, u.name.slice(0, 1)),
@@ -252,11 +261,21 @@ export function battleScreen(deps: BattleScreenDeps) {
           const attrs: Attrs = {
             class: `adv-battle-unit ${enemy ? 'enemy' : 'ally'}${enemy && u.id === target ? ' active' : ''}${u.id === inspect ? ' inspected' : ''}${hp <= 0 ? ' down' : ''}`,
             'data-skin': 'battle.unit', 'data-unit': u.id, style: `left: ${percent(p.x)}; top: ${percent(p.y)}`,
-            title: `${u.name}　HP ${Math.max(0, hp)}／${u.maxHp}`,
+            title: `${u.name}　HP ${Math.max(0, hp)}／${u.maxHp}${selectedCell !== undefined && u.cells.length > 1 ? `　目标格 ${selectedCell + 1}；重复点击切换` : ''}`,
           }
-          // 敌方名牌点选作目标；我方名牌点了只在明细里看她的状态
+          // 多格敌方的名牌重复点击逐格切换；其他单位只改目标或状态明细
           return enemy
-            ? el(doc, 'button', { ...attrs, type: 'button', 'aria-pressed': String(u.id === target), disabled: busy || !alive(u), onclick: () => { target = u.id; inspect = u.id; draw() } }, ...body)
+            ? el(doc, 'button', { ...attrs, type: 'button', 'aria-pressed': String(u.id === target), disabled: busy || !alive(u), onclick: () => {
+              if (target === u.id) {
+                const at = u.cells.indexOf(targetCell ?? u.cell)
+                targetCell = u.cells[(at + 1) % u.cells.length]
+              } else {
+                target = u.id
+                targetCell = u.cell
+              }
+              inspect = u.id
+              draw()
+            } }, ...body)
             : el(doc, 'button', { ...attrs, type: 'button', disabled: !alive(u), onclick: () => { inspect = u.id; draw() } }, ...body)
         })
         hud.replaceChildren(...plates)
@@ -336,7 +355,7 @@ export function battleScreen(deps: BattleScreenDeps) {
             label = `${'finisher' in p ? '秘技' : '化身技'}·${unitName(s, id)}`
           }
           return el(doc, 'span', { class: 'adv-battle-slot', 'data-skin': 'battle.picked.slot' },
-            el(doc, 'button', { class: 'adv-battle-slot-card', type: 'button', 'data-skin': 'battle.picked.card', disabled: busy, title: '撤回这一张', onclick: () => { picks.splice(i, 1); draw() } }, `${label} → ${unitName(s, p.target)}`),
+            el(doc, 'button', { class: 'adv-battle-slot-card', type: 'button', 'data-skin': 'battle.picked.card', disabled: busy, title: '撤回这一张', onclick: () => { picks.splice(i, 1); draw() } }, `${label} → ${unitName(s, p.target)}${p.targetCell !== undefined ? `（格 ${p.targetCell + 1}）` : ''}`),
             relay)
         })
         picked.replaceChildren(...slots)
@@ -380,9 +399,11 @@ export function battleScreen(deps: BattleScreenDeps) {
           return
         }
         if (!busy) {
+          const selected = target ? s.units.find((u) => u.id === target) : undefined
+          const cell = selected && selected.cells.length > 1 && targetCell !== undefined ? `／格 ${targetCell + 1}` : ''
           info.textContent = mustPass(s)
             ? `第 ${s.turn} 回合　我方全员无法行动，只能跳过这一回合`
-            : `第 ${s.turn} 回合　选 3 张出击；点敌方单位改目标${target ? `（当前：${unitName(s, target)}）` : ''}`
+            : `第 ${s.turn} 回合　选 3 张出击；点敌方单位改目标${target ? `（当前：${unitName(s, target)}${cell}）` : ''}`
         }
         drawHud(s)
         drawTeam(s)
@@ -404,7 +425,8 @@ export function battleScreen(deps: BattleScreenDeps) {
       }
       function addPick(p: Choice) {
         if (busy || picks.length >= 3) return
-        picks.push(p)
+        const unit = read()?.units.find((u) => u.id === p.target)
+        picks.push(unit && unit.cells.length > 1 && targetCell !== undefined ? { ...p, targetCell } : p)
         draw()
       }
 

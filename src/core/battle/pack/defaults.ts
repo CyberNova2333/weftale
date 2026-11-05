@@ -23,25 +23,31 @@ export function defaultTurnOrder(input: TurnOrderInput): { order: string[] } {
 const row = (cell: number) => Math.floor(cell / 3)
 const col = (cell: number) => cell % 3
 
-/** 目标：指定目标已倒下时取同侧格号最小的存活单位；贯穿按方向展开为一行／一列／一斜线，必杀按范围展开。 */
+/** 范围与目标实际占位求交；返回的格号按升序排列（Q109）。 */
+export function coveredCells(current: PackState['current'], target: UnitState, origin: number): number[] {
+  const shape = current?.kind === 'pierce' ? current.direction : current?.range
+  return target.cells.filter((cell) => {
+    switch (shape) {
+      case 'row': return row(cell) === row(origin)
+      case 'column': return col(cell) === col(origin)
+      case 'slash': return row(cell) + col(cell) === row(origin) + col(origin)
+      case 'backslash': return row(cell) - col(cell) === row(origin) - col(origin)
+      case 'all': return true
+      default: return cell === origin
+    }
+  })
+}
+
+/** 目标：指定目标已倒下时取核心格号最小的存活单位；范围按选中格与实际占位展开。 */
 export function defaultTargeting(input: TargetingInput): { targets: string[] } {
   const state = input.frame.data as unknown as PackState
   const current = state.current!
   const candidates = input.candidates.map((id) => unitOf(state, id)!).sort((a, b) => a.cell - b.cell)
   if (candidates.length === 0) return { targets: [] }
   const picked = candidates.find((u) => u.id === current.target) ?? candidates[0]!
-  const shape = current.kind === 'pierce' ? current.direction : current.range
-  const within = (u: UnitState) => {
-    switch (shape) {
-      case 'row': return row(u.cell) === row(picked.cell)
-      case 'column': return col(u.cell) === col(picked.cell)
-      case 'slash': return row(u.cell) + col(u.cell) === row(picked.cell) + col(picked.cell)
-      case 'backslash': return row(u.cell) - col(u.cell) === row(picked.cell) - col(picked.cell)
-      case 'all': return true
-      default: return u === picked
-    }
-  }
-  return { targets: candidates.filter(within).map((u) => u.id) }
+  const origin = current.targetCell ?? picked.cell
+  if (!picked.cells.includes(origin)) throw new Error('目标格不属于该单位的占位')
+  return { targets: candidates.filter((u) => coveredCells(current, u, origin).length > 0).map((u) => u.id) }
 }
 
 const clamp = (v: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, v))
@@ -79,69 +85,76 @@ export function defaultFormula(input: FormulaInput): { events: BattleEvent[]; ra
   const events: BattleEvent[] = []
   for (const id of input.targets) {
     const target = unitOf(state, id)!
-    const roll = current.rolls?.targets[id] ?? { crit: 0, ignoreDef: 0, variable: 0, ignoreCut: 0 }
     const special = current.kind === 'finisher' || current.kind === 'avatar'
     const extra = current.kind === 'counter' || current.kind === 'chase'
     const effAtk = actor.atk * atkRate(actor, r)
-    const effDef = target.def * defRate(target, r)
-    const amountWith = (ignoreDef: boolean) => {
-      const raw = effAtk - (ignoreDef ? 0 : effDef) / r.damage.defDivisor
-      if (special) {
-        const own = current.kind === 'avatar' ? actor.avatar!.coefficient : actor.finisher!.coefficient
-        const chain = current.chain >= 0 ? r.finisherChain[Math.min(current.chain, 2)]! : 1
-        return Math.max(r.damage.baseMin, raw * own * Math.max(0, 1 + stat(actor, 'finisher-damage', r)) * chain)
+    const cells = current.hitCells?.[id] ?? [target.cell]
+    for (const cell of cells) {
+      const roll = current.rolls?.cells?.[`${id}:${cell}`] ?? current.rolls?.targets[id] ?? { crit: 0, ignoreDef: 0, variable: 0, ignoreCut: 0 }
+      const effDef = (target.cellDef[String(cell)] ?? target.def) * defRate(target, r)
+      const amountWith = (ignoreDef: boolean) => {
+        const raw = effAtk - (ignoreDef ? 0 : effDef) / r.damage.defDivisor
+        if (special) {
+          const own = current.kind === 'avatar' ? actor.avatar!.coefficient : actor.finisher!.coefficient
+          const chain = current.chain >= 0 ? r.finisherChain[Math.min(current.chain, 2)]! : 1
+          return Math.max(r.damage.baseMin, raw * own * Math.max(0, 1 + stat(actor, 'finisher-damage', r)) * chain) * (r.modifiers?.damage?.finisher ?? 1)
+        }
+        if (extra) return Math.max(r.damage.baseMin, raw * (current.coefficient ?? 1))
+        const kind = current.kind as 'gather' | 'pierce' | 'build'
+        let coefficient = r.cardBase[kind][current.combo]! * (1 + (actor.cardBonus[kind] ?? 0))
+        if (kind === 'pierce') coefficient *= r.piercePosition[current.position]!
+        const built = actor.stacks > 0 && kind !== 'build'
+        if (built) {
+          const table = kind === 'gather' ? r.build.gatherDamage : r.build.pierceDamage
+          coefficient *= Math.min(r.build.damageCap, table[actor.stacks - 1]! * Math.max(0, 1 + stat(actor, 'built-damage', r))) * (r.modifiers?.damage?.built ?? 1)
+        }
+        const cardWeak = 1 + (kind === 'pierce' ? stat(target, 'pierce-taken', r) : 0) + (built ? stat(target, 'built-taken', r) : 0)
+        coefficient *= clamp(cardWeak, r.status.cardWeak)
+        return Math.max(r.damage.baseMin, raw) * coefficient * (r.modifiers?.damage?.card ?? 1)
       }
-      if (extra) return Math.max(r.damage.baseMin, raw * (current.coefficient ?? 1))
-      const kind = current.kind as 'gather' | 'pierce' | 'build'
-      let coefficient = r.cardBase[kind][current.combo]! * (1 + (actor.cardBonus[kind] ?? 0))
-      if (kind === 'pierce') coefficient *= r.piercePosition[current.position]!
-      const built = actor.stacks > 0 && kind !== 'build'
-      if (built) {
-        const table = kind === 'gather' ? r.build.gatherDamage : r.build.pierceDamage
-        coefficient *= Math.min(r.build.damageCap, table[actor.stacks - 1]! * Math.max(0, 1 + stat(actor, 'built-damage', r)))
+      const m = matchup(actor.element, target.element)
+      // 全属性有利：基础克制系数按克制计；属性弱体仍按攻击方原本的属性
+      const elementWith = (variable: boolean) => {
+        const mm = variable ? 1 : m
+        return (mm > 0 ? r.element.advantage * exposedRate(target, r) : mm < 0 ? r.element.disadvantage : 1) * elementWeakness(target, actor, r)
       }
-      const cardWeak = 1 + (kind === 'pierce' ? stat(target, 'pierce-taken', r) : 0) + (built ? stat(target, 'built-taken', r) : 0)
-      coefficient *= clamp(cardWeak, r.status.cardWeak)
-      return Math.max(r.damage.baseMin, raw) * coefficient
+      const kindDamage = current.kind === 'pierce' ? stat(actor, 'pierce-damage', r)
+        : current.kind === 'build' ? stat(actor, 'build-card-damage', r)
+          : current.kind === 'avatar' ? stat(actor, 'avatar-damage', r) : 0
+      const ups = linearSum(actor, 'damage-up', linear)
+        + linearSum(actor, 'damage-up-ailing', linear) * anyAilment(target) * (cell === target.cell ? 1 : 0)
+        + linearSum(actor, 'damage-up-tag', linear, (s) => s.tag !== undefined && target.tags.includes(s.tag))
+      const kindCut = current.kind === 'gather' ? 'cut-gather' : current.kind === 'pierce' ? 'cut-pierce' : special ? 'cut-finisher' : undefined
+      const cuts = linearSum(target, 'damage-cut', linear)
+        + (kindCut ? linearSum(target, kindCut, linear) : 0)
+        + (actor.element === 'none' ? 0 : linearSum(target, `cut-${actor.element}`, linear))
+      const generalWith = (ignoreCut: boolean, crit: boolean) => {
+        const g = clamp(1 + stat(actor, 'damage', r) + kindDamage + current.relayDamage + ups - (ignoreCut ? 0 : cuts) + weakBonus(target), r.status.general)
+        if (!crit) return g
+        return g <= 1 ? g * r.status.crit.multiply : g + r.status.crit.add
+      }
+      let theoretical = 0
+      for (const { p, on } of combos([roll.ignoreDef, roll.variable, roll.ignoreCut, roll.crit])) {
+        theoretical += p * Math.max(r.damage.theoreticalMin, amountWith(on[0]!) * elementWith(on[1]!) * generalWith(on[2]!, on[3]!))
+      }
+      const [lo, hi] = r.damage.variance
+      let variance: number
+      if (current.expected) {
+        variance = (lo + hi) / 2
+      } else {
+        const next = nextRandom(random)
+        random = next.state
+        used = true
+        variance = lo + (hi - lo) * next.value
+      }
+      const dealt = Math.min(r.damage.max, Math.floor(theoretical * variance))
+      const taken = Math.floor(Math.min(r.status.damageTakenMax, stat(target, 'damage-taken', r)))
+      const tags = [
+        ...(roll.crit === 1 && !current.expected ? ['crit'] : []),
+        ...(target.cells.length > 1 ? [`cell:${cell}`] : []),
+      ]
+      events.push({ type: 'damage', target: id, amount: Math.min(r.damage.max, dealt + taken), ...(tags.length > 0 ? { tags } : {}) })
     }
-    const m = matchup(actor.element, target.element)
-    // 全属性有利：基础克制系数按克制计；属性弱体仍按攻击方原本的属性
-    const elementWith = (variable: boolean) => {
-      const mm = variable ? 1 : m
-      return (mm > 0 ? r.element.advantage * exposedRate(target, r) : mm < 0 ? r.element.disadvantage : 1) * elementWeakness(target, actor, r)
-    }
-    const kindDamage = current.kind === 'pierce' ? stat(actor, 'pierce-damage', r)
-      : current.kind === 'build' ? stat(actor, 'build-card-damage', r)
-        : current.kind === 'avatar' ? stat(actor, 'avatar-damage', r) : 0
-    const ups = linearSum(actor, 'damage-up', linear)
-      + linearSum(actor, 'damage-up-ailing', linear) * anyAilment(target)
-      + linearSum(actor, 'damage-up-tag', linear, (s) => s.tag !== undefined && target.tags.includes(s.tag))
-    const kindCut = current.kind === 'gather' ? 'cut-gather' : current.kind === 'pierce' ? 'cut-pierce' : special ? 'cut-finisher' : undefined
-    const cuts = linearSum(target, 'damage-cut', linear)
-      + (kindCut ? linearSum(target, kindCut, linear) : 0)
-      + (actor.element === 'none' ? 0 : linearSum(target, `cut-${actor.element}`, linear))
-    const generalWith = (ignoreCut: boolean, crit: boolean) => {
-      const g = clamp(1 + stat(actor, 'damage', r) + kindDamage + current.relayDamage + ups - (ignoreCut ? 0 : cuts) + weakBonus(target), r.status.general)
-      if (!crit) return g
-      return g <= 1 ? g * r.status.crit.multiply : g + r.status.crit.add
-    }
-    let theoretical = 0
-    for (const { p, on } of combos([roll.ignoreDef, roll.variable, roll.ignoreCut, roll.crit])) {
-      theoretical += p * Math.max(r.damage.theoreticalMin, amountWith(on[0]!) * elementWith(on[1]!) * generalWith(on[2]!, on[3]!))
-    }
-    const [lo, hi] = r.damage.variance
-    let variance: number
-    if (current.expected) {
-      variance = (lo + hi) / 2
-    } else {
-      const next = nextRandom(random)
-      random = next.state
-      used = true
-      variance = lo + (hi - lo) * next.value
-    }
-    const dealt = Math.min(r.damage.max, Math.floor(theoretical * variance))
-    const taken = Math.floor(Math.min(r.status.damageTakenMax, stat(target, 'damage-taken', r)))
-    events.push({ type: 'damage', target: id, amount: Math.min(r.damage.max, dealt + taken), ...(roll.crit === 1 && !current.expected ? { tags: ['crit'] } : {}) })
   }
   return used ? { events, random: { algorithm: 'mulberry32', state: random } } : { events }
 }

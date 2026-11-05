@@ -2,6 +2,7 @@
 // 内置战斗包使用中性机制名称（Q96、§11）；所有倍率、档位与上下限都在规则表里，代码只认表里的数。
 // 校验函数是纯函数，合格返回 undefined，否则返回第一条原因；registry 据此逐条拒绝。
 // S2（Q99）：秘技、化身技与接力带附带效果（词表见 effects.ts），规则表增 status 块与 ai.status 权重。
+// S5 首批（Q109）：敌方多格占位、逐格绝对防御与规则表 modifiers；省略新增字段时保持单格与原数值。
 import { AI_GROUPS, validateEffects, type AiGroup, type Effect } from './effects'
 
 /** 行动卡的三种类型（聚能／贯穿／蓄势）。 */
@@ -92,8 +93,12 @@ export interface FormationData {
 
 export interface EncounterSide {
   readonly unit: string
-  /** 0–8。 */
+  /** 核心格：0–8。 */
   readonly cell: number
+  /** 敌方多格单位的全部占位，须包含核心格（Q109）。 */
+  readonly cells?: readonly number[]
+  /** 逐格绝对防御；未写的占位使用单位基础防御（Q109）。 */
+  readonly cellDef?: Readonly<Record<string, number>>
   readonly leader?: boolean
   /** 覆写单位的开场 MP（Q101）。 */
   readonly initialMp?: number
@@ -158,6 +163,11 @@ export interface Ruleset {
   /** 单位类型 → 攻击与受击 MP 率。 */
   readonly roles: Readonly<Record<string, { readonly attack: number; readonly hit: number }>>
   readonly element: { readonly advantage: number; readonly disadvantage: number }
+  /** 规则表级别的场景修正；未写项均为 1，不新增场景插件（Q109）。 */
+  readonly modifiers?: {
+    readonly damage?: { readonly card?: number; readonly finisher?: number; readonly built?: number }
+    readonly mp?: { readonly attack?: number; readonly hit?: number }
+  }
   /** 秘技、化身技连续出时第 1／2／3 张的连位加成。 */
   readonly finisherChain: readonly [number, number, number]
   readonly deal: {
@@ -346,18 +356,33 @@ export function validateFormation(value: unknown): Problem {
   return undefined
 }
 
-function validateSide(v: unknown, label: string): Problem {
+function validateSide(v: unknown, label: 'allies' | 'enemies'): Problem {
   if (!Array.isArray(v) || v.length === 0 || v.length > 9) return `${label} 须为 1–9 个单位`
-  const cells = new Set<number>()
+  const occupied = new Set<number>()
   let leaders = 0
   for (const [i, s] of v.entries()) {
     if (!isObject(s)) return `${label}[${i}] 须为对象`
-    const extra = only(s, ['unit', 'cell', 'leader', 'initialMp'], `${label}[${i}]`)
+    const extra = only(s, ['unit', 'cell', 'cells', 'cellDef', 'leader', 'initialMp'], `${label}[${i}]`)
     if (extra) return extra
     if (typeof s.unit !== 'string' || !REF.test(s.unit)) return `${label}[${i}].unit 须为 <ns>:<名>`
     if (!int(s.cell, 0, 8)) return `${label}[${i}].cell 须为 0–8`
-    if (cells.has(s.cell as number)) return `${label} 的站位重复：${s.cell}`
-    cells.add(s.cell as number)
+    if (s.cells !== undefined && label === 'allies') return '本期我方不得声明多格占位'
+    if (s.cells !== undefined && (!Array.isArray(s.cells) || s.cells.length === 0 || !s.cells.every((cell) => int(cell, 0, 8)))) return `${label}[${i}].cells 须为 0–8 的非空数组`
+    const cells = (s.cells as number[] | undefined) ?? [s.cell as number]
+    if (new Set(cells).size !== cells.length) return `${label}[${i}].cells 不得重复`
+    if (!cells.includes(s.cell as number)) return `${label}[${i}].cells 须包含核心格 ${s.cell}`
+    for (const cell of cells) {
+      if (occupied.has(cell)) return `${label} 的站位重复：${cell}`
+      occupied.add(cell)
+    }
+    if (s.cellDef !== undefined) {
+      if (label === 'allies') return '本期我方不得声明逐格防御'
+      if (!isObject(s.cellDef)) return `${label}[${i}].cellDef 须为对象`
+      for (const [key, def] of Object.entries(s.cellDef)) {
+        if (!/^[0-8]$/.test(key) || !cells.includes(Number(key))) return `${label}[${i}].cellDef 只能覆盖本次占位`
+        if (!int(def, 0, 99_999_999)) return `${label}[${i}].cellDef.${key} 须为非负整数`
+      }
+    }
     if (s.leader !== undefined && s.leader !== true) return `${label}[${i}].leader 只能写 true`
     if (s.initialMp !== undefined && !finite(s.initialMp, 0, 1000)) return `${label}[${i}].initialMp 须为 0–1000 的 MP`
     if (s.leader) leaders++
@@ -385,10 +410,10 @@ export function validateEncounterData(value: unknown): Problem {
 /** registry battle:rulesets 的条目校验。 */
 export function validateRuleset(value: unknown): Problem {
   if (!isObject(value)) return '规则表须为对象'
-  const keys = ['damage', 'cardBase', 'piercePosition', 'build', 'mp', 'roles', 'element', 'finisherChain', 'deal', 'relayGauge', 'status', 'ai']
+  const keys = ['damage', 'cardBase', 'piercePosition', 'build', 'mp', 'roles', 'element', 'modifiers', 'finisherChain', 'deal', 'relayGauge', 'status', 'ai']
   const bad = only(value, keys, '规则表')
   if (bad) return bad
-  for (const k of keys) if (value[k] === undefined) return `规则表缺少 ${k}`
+  for (const k of keys) if (k !== 'modifiers' && value[k] === undefined) return `规则表缺少 ${k}`
   const d = value.damage
   if (!isObject(d)) return 'damage 须为对象'
   if (!finite(d.defDivisor, 0.01, 1000) || !finite(d.baseMin, 0) || !finite(d.theoreticalMin, 0) || !finite(d.max, 1)) return 'damage 的数值不合格'
@@ -423,6 +448,20 @@ export function validateRuleset(value: unknown): Problem {
   }
   const el = value.element
   if (!isObject(el) || !finite(el.advantage, 0, 100) || !finite(el.disadvantage, 0, 100)) return 'element 须给出克制与被克倍率'
+  const modifiers = value.modifiers
+  if (modifiers !== undefined) {
+    if (!isObject(modifiers)) return 'modifiers 须为对象'
+    const extra = only(modifiers, ['damage', 'mp'], 'modifiers')
+    if (extra) return extra
+    for (const [group, keys] of [['damage', ['card', 'finisher', 'built']], ['mp', ['attack', 'hit']]] as const) {
+      const rules = modifiers[group]
+      if (rules === undefined) continue
+      if (!isObject(rules)) return `modifiers.${group} 须为对象`
+      const extraRules = only(rules, keys, `modifiers.${group}`)
+      if (extraRules) return extraRules
+      for (const key of keys) if (rules[key] !== undefined && !finite(rules[key], 0, 1000)) return `modifiers.${group}.${key} 须为 0–1000 的数`
+    }
+  }
   const chain = numbers(value.finisherChain, 3, 'finisherChain', 0, 100)
   if (chain) return chain
   const deal = value.deal

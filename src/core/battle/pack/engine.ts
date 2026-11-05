@@ -1,4 +1,4 @@
-// 内置战斗包的回合流程（设计文稿附录 D Q93、Q94、Q96、Q99、Q100）：
+// 内置战斗包的回合流程（设计文稿附录 D Q93、Q94、Q96、Q99、Q100、Q109）：
 // 发卡、整组校验与出卡（三连与独奏、接力、必杀）、敌方回合、回合结算与胜负。一击的结算在 strike.ts，附带效果的施加在 apply.ts，
 // 三个机制插槽的默认实现在 defaults.ts。全部在一份可变的工作副本上进行；随机数只取自 frame.random.state 这一条 mulberry32
 // （推演模式取期望、不消耗随机数）。插槽的输出整份校验，不合格即抛错，由框架整次回滚（Q93）。
@@ -18,17 +18,19 @@ import { controlled, counterOf, enhances, finisherSealed, has, poisonDamage, pre
 export { matchup, defaultTurnOrder, defaultTargeting, defaultFormula } from './defaults'
 export { frameOf } from './kit'
 
-/** 玩家的一张出卡：手牌里的第几张，或某单位的秘技／化身技；可指定目标与接力对象。 */
+type Targeted = { readonly target: string; readonly targetCell?: number }
+
+/** 玩家的一张出卡：手牌里的第几张，或某单位的秘技／化身技；可指定目标、目标格与接力对象。 */
 export type Pick =
-  | { readonly hand: number; readonly target: string; readonly relayTo?: string }
-  | { readonly finisher: string; readonly target: string }
-  | { readonly avatar: string; readonly target: string }
+  | (Targeted & { readonly hand: number; readonly relayTo?: string })
+  | (Targeted & { readonly finisher: string })
+  | (Targeted & { readonly avatar: string })
 
 /** 敌方单位的一次出手（AI 从 options 里选）。 */
 export type EnemyMove =
-  | { readonly card: number; readonly target: string }
-  | { readonly finisher: true; readonly target: string }
-  | { readonly avatar: true; readonly target: string }
+  | (Targeted & { readonly card: number })
+  | (Targeted & { readonly finisher: true })
+  | (Targeted & { readonly avatar: true })
   | { readonly skill: string; readonly target?: string }
 
 /** 三个机制插槽（由规则包的创建方接上 MechanismSlot.run；默认实现见本文件末尾）。 */
@@ -137,6 +139,10 @@ export function checkPicks(state: PackState, picks: unknown): asserts picks is r
     if (typeof pick !== 'object' || pick === null) throw new Error(`第 ${i + 1} 张须为对象`)
     const p = pick as Record<string, unknown>
     if (typeof p.target !== 'string' || !enemies.has(p.target)) throw new Error(`第 ${i + 1} 张的目标须为存活的敌方单位`)
+    const target = unitOf(state, p.target)!
+    if (p.targetCell !== undefined && (!Number.isInteger(p.targetCell) || (p.targetCell as number) < 0 || (p.targetCell as number) > 8 || !target.cells.includes(p.targetCell as number))) {
+      throw new Error(`第 ${i + 1} 张的目标格须属于该单位的占位`)
+    }
     if ('hand' in p) {
       if (!Number.isInteger(p.hand) || (p.hand as number) < 0 || (p.hand as number) >= state.hand.length) throw new Error(`第 ${i + 1} 张不在手牌里`)
       if (usedHand.has(p.hand as number)) throw new Error(`手牌第 ${(p.hand as number) + 1} 张重复出了`)
@@ -154,7 +160,7 @@ export function checkPicks(state: PackState, picks: unknown): asserts picks is r
       } else {
         gauge.set(owner.id, Math.min(state.ruleset.relayGauge, gauge.get(owner.id)! + 1))
       }
-      for (const k of Object.keys(p)) if (!['hand', 'target', 'relayTo'].includes(k)) throw new Error(`第 ${i + 1} 张不认识的字段：${k}`)
+      for (const k of Object.keys(p)) if (!['hand', 'target', 'targetCell', 'relayTo'].includes(k)) throw new Error(`第 ${i + 1} 张不认识的字段：${k}`)
     } else if ('finisher' in p || 'avatar' in p) {
       const kind = 'avatar' in p ? 'avatar' : 'finisher'
       const id = p[kind]
@@ -163,7 +169,7 @@ export function checkPicks(state: PackState, picks: unknown): asserts picks is r
       if (finisherKind({ state }, u) !== kind) throw new Error(`第 ${i + 1} 张：${u.name} 此刻不能放这一必杀`)
       if (usedFinisher.has(u.id)) throw new Error(`第 ${i + 1} 张：同一单位一回合只放一次必杀`)
       usedFinisher.add(u.id)
-      for (const k of Object.keys(p)) if (![kind, 'target'].includes(k)) throw new Error(`第 ${i + 1} 张不认识的字段：${k}`)
+      for (const k of Object.keys(p)) if (![kind, 'target', 'targetCell'].includes(k)) throw new Error(`第 ${i + 1} 张不认识的字段：${k}`)
     } else {
       throw new Error(`第 ${i + 1} 张须为手牌、秘技或化身技`)
     }
@@ -249,7 +255,7 @@ export function playTurn(e: Engine, picks: readonly Pick[]): void {
     }
     // 接力效果在接力成立时、打出这张卡之前给接收方（Q99）
     if (relayFrom) applyEffects(e, relayFrom, relayFrom.relayEffects, { receiver: actor.id }, 'relay')
-    resolveAttack(e, { actor, kind, ...(direction ? { direction } : {}), target: p.target, position, combo, chain, relayDamage, leadGather })
+    resolveAttack(e, { actor, kind, ...(direction ? { direction } : {}), target: p.target, ...(p.targetCell !== undefined ? { targetCell: p.targetCell } : {}), position, combo, chain, relayDamage, leadGather })
   }
   if (trio === 'build') {
     let extra = 0
@@ -297,11 +303,11 @@ export function enemyAct(e: Engine, actor: UnitState, move: EnemyMove): void {
     useSkill(e, { unit: actor.id, skill: move.skill, ...(move.target === undefined ? {} : { target: move.target }) })
   } else if ('card' in move) {
     const card = actor.cards[move.card]!
-    resolveAttack(e, { actor, kind: card.kind, ...(card.direction ? { direction: card.direction } : {}), target: move.target, position: 0, combo: 0, chain: -1, relayDamage: 0, leadGather: false })
+    resolveAttack(e, { actor, kind: card.kind, ...(card.direction ? { direction: card.direction } : {}), target: move.target, ...(move.targetCell !== undefined ? { targetCell: move.targetCell } : {}), position: 0, combo: 0, chain: -1, relayDamage: 0, leadGather: false })
   } else {
     const kind = 'avatar' in move ? 'avatar' : 'finisher'
     actor.mp10 -= finisherCost(e, actor, kind)
-    resolveAttack(e, { actor, kind, target: move.target, position: 0, combo: 0, chain: 0, relayDamage: 0, leadGather: false })
+    resolveAttack(e, { actor, kind, target: move.target, ...(move.targetCell !== undefined ? { targetCell: move.targetCell } : {}), position: 0, combo: 0, chain: 0, relayDamage: 0, leadGather: false })
   }
 }
 

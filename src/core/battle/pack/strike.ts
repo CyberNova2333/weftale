@@ -1,4 +1,4 @@
-// 一击的结算（附录 D Q94、Q99、Q100）：行动阶段 14 步、伤害结算 13 步与 MP 计算。
+// 一击的结算（附录 D Q94、Q99、Q100、Q109）：行动阶段 14 步、伤害结算 13 步与 MP 计算。
 // 普通攻击走全部 14 步；秘技、化身技只走目标、伤害、生存与忍耐、
 // 被弱点攻击时 MP；反击、追击走伤害、生存与忍耐与两种另得 MP。
 // 结算拆成若干步依次执行。推演（expected）里遇到改变「打谁」的随机项（挑衅、保护、反击、追击）时分头推演各种结果、
@@ -8,7 +8,7 @@ import { readEvents, readTargets } from '../mechanisms'
 import { applyEffects, inflictOnHit } from './apply'
 import type { PierceDirection, Range } from './data'
 import type { Status } from './effects'
-import { defaultFormula, defaultTargeting, matchup } from './defaults'
+import { coveredCells, defaultFormula, defaultTargeting, matchup } from './defaults'
 import type { Engine } from './engine'
 import { addMp, adopt, anyPass, byOrigin, chanceOf, consume, judge, log, mpRate, opposite, roll, snapshot, wound } from './kit'
 import { alive, sideOf, unitOf, type AttackRolls, type CurrentAttack, type PackState, type UnitState } from './state'
@@ -21,6 +21,8 @@ export interface Attack {
   readonly kind: 'gather' | 'pierce' | 'build' | 'finisher' | 'avatar'
   readonly direction?: PierceDirection
   readonly target: string
+  /** 多格单位的目标格；省略为核心格（Q109）。 */
+  readonly targetCell?: number
   readonly position: number
   readonly combo: number
   readonly chain: number
@@ -45,12 +47,16 @@ interface Strike {
   readonly stacks: number
   /** 指定目标（挑衅可改）。 */
   target: string
+  /** 指定目标格（挑衅改单位时重取核心格）。 */
+  targetCell?: number
   /** 攻击目标列表。 */
   targets: string[]
   /** 各目标没被 miss、回避的概率（真实结算为 0 或 1）。 */
   hit: Record<string, number>
   /** 应受伤单位列表（保护之后）。 */
   damaged: string[]
+  /** 每个目标本次覆盖的占位格，按格号升序（Q109）。 */
+  hitCells: Record<string, readonly number[]>
 }
 
 type Fork = Array<{ readonly p: number; readonly apply: (s: Strike, e: Engine) => void }>
@@ -155,6 +161,8 @@ const currentOf = (e: Engine, s: Strike, rolls?: AttackRolls): CurrentAttack => 
   ...(s.direction ? { direction: s.direction } : {}),
   ...(s.range ? { range: s.range } : {}),
   target: s.target,
+  ...(s.targetCell !== undefined ? { targetCell: s.targetCell } : {}),
+  ...(Object.keys(s.hitCells).length > 0 ? { hitCells: structuredClone(s.hitCells) } : {}),
   position: s.position,
   combo: s.combo,
   chain: s.chain,
@@ -172,6 +180,7 @@ const provokeStep: Step = (e, s) => {
   const ignore = enhances(attacker, 'provoke-ignore')
   const set = (id: string) => (st: Strike, en: Engine) => {
     st.target = id
+    st.targetCell = undefined
     log(en, { t: 'provoke', unit: id })
   }
   if (!e.expected) {
@@ -214,6 +223,11 @@ const targetStep: Step = (e, s) => {
   s.targets = [...chosen.targets]
   s.hit = Object.fromEntries(s.targets.map((id) => [id, 1]))
   s.damaged = [...s.targets]
+  const picked = unitOf(e.state, s.target)
+  const origin = s.targetCell ?? picked?.cell ?? (s.targets.length > 0 ? unit(e, s.targets[0]!).cell : undefined)
+  if (origin === undefined || (picked && !picked.cells.includes(origin))) throw new Error('目标格不属于该单位的占位')
+  s.hitCells = Object.fromEntries(s.targets.map((id) => [id, coveredCells(e.state.current, unit(e, id), origin)]))
+  e.state.current = currentOf(e, s)
   log(e, { t: 'act', actor: s.actor, kind: s.kind, ...(s.direction ? { direction: s.direction } : {}), targets: s.targets })
 }
 
@@ -265,6 +279,8 @@ const protectStep: Step = (e, s) => {
   const swap = (protector: string, guarded: string) => (st: Strike, en: Engine) => {
     st.damaged = st.damaged.map((id) => (id === guarded ? protector : id))
     st.hit[protector] = st.hit[guarded] ?? 1
+    // 保护按整个单位替换；保护者只按核心格承受一次（Q109）。
+    st.hitCells[protector] = [unit(en, protector).cell]
     log(en, { t: 'protect', protector, protected: guarded })
   }
   const best = (us: readonly UnitState[]) => us.reduce((a, b) => (guardScore(e, b, attacker) > guardScore(e, a, attacker) ? b : a))
@@ -313,8 +329,8 @@ const protectStep: Step = (e, s) => {
   return fork
 }
 
-/** 引擎替伤害插槽事先判定的随机项（伤害结算第 2–10 步里要掷骰的几项）。 */
-function rollsFor(e: Engine, attacker: UnitState, ids: readonly string[], kind: CurrentAttack['kind']): AttackRolls {
+/** 引擎替伤害插槽事先判定的随机项；多格目标逐格判定，单格仍走原路径（Q109）。 */
+function rollsFor(e: Engine, attacker: UnitState, ids: readonly string[], kind: CurrentAttack['kind'], hitCells: Readonly<Record<string, readonly number[]>>): AttackRolls {
   const card = isCard(kind)
   const linear: Record<string, number> = {}
   const pre = (u: UnitState, kinds: readonly string[]) => {
@@ -323,36 +339,51 @@ function rollsFor(e: Engine, attacker: UnitState, ids: readonly string[], kind: 
   pre(attacker, ['damage-up', 'damage-up-ailing', 'damage-up-tag'])
   const cutKinds = ['damage-cut', 'cut-gather', 'cut-pierce', 'cut-finisher', 'cut-fire', 'cut-water', 'cut-wood', 'cut-light', 'cut-dark']
   const targets: Record<string, AttackRolls['targets'][string]> = {}
+  const cells: Record<string, AttackRolls['targets'][string]> = {}
+  let multi = false
   for (const id of ids) {
     const t = unit(e, id)
     pre(t, cutKinds)
-    const ignoreDef = card ? anyPass(e, enhances(attacker, 'ignore-def')).p : 0
-    const variable = anyPass(e, enhances(attacker, 'variable')).p
-    const hasCut = cutKinds.some((k) => enhances(t, k).length > 0)
-    const ignoreCut = hasCut ? judge(e, maxChance(attacker, 'ignore-cut')) : 0
-    let crit = card ? judge(e, maxChance(attacker, 'crit')) : 0
-    if (crit > 0) {
-      // 暴击无效：独立判定，成立即消耗一次（按主动→接力→被动）
-      const guard = anyPass(e, enhances(t, 'crit-guard').sort(byOrigin))
-      if (guard.hit && guard.p > 0) {
-        consume(t, guard.hit.i, crit * guard.p)
-        crit *= 1 - guard.p
+    const makeRoll = (): AttackRolls['targets'][string] => {
+      const ignoreDef = card ? anyPass(e, enhances(attacker, 'ignore-def')).p : 0
+      const variable = anyPass(e, enhances(attacker, 'variable')).p
+      const hasCut = cutKinds.some((k) => enhances(t, k).length > 0)
+      const ignoreCut = hasCut ? judge(e, maxChance(attacker, 'ignore-cut')) : 0
+      let crit = card ? judge(e, maxChance(attacker, 'crit')) : 0
+      if (crit > 0) {
+        // 暴击无效：逐格独立判定，成立即消耗一次（按主动→接力→被动）
+        const guard = anyPass(e, enhances(t, 'crit-guard').sort(byOrigin))
+        if (guard.hit && guard.p > 0) {
+          consume(t, guard.hit.i, crit * guard.p)
+          crit *= 1 - guard.p
+        }
       }
+      return { crit, ignoreDef, variable, ignoreCut }
     }
-    targets[id] = { crit, ignoreDef, variable, ignoreCut }
+    if (t.cells.length > 1) {
+      multi = true
+      targets[id] = { crit: 0, ignoreDef: 0, variable: 0, ignoreCut: 0 }
+      for (const cell of hitCells[id] ?? [t.cell]) cells[`${id}:${cell}`] = makeRoll()
+    } else {
+      targets[id] = makeRoll()
+    }
   }
-  return { targets, linear }
+  return multi ? { targets, cells, linear } : { targets, linear }
 }
 
-/** 被弱点属性攻击时 MP 上升（伤害结算第 5 步；按基础克制系数是否取克制，全属性有利也算）。 */
+/** 被弱点属性攻击时 MP 上升；多格单位按命中格逐格计入（Q109）。 */
 function weakHitMp(e: Engine, attacker: UnitState, ids: readonly string[], s: Strike, rolls: AttackRolls): void {
   const rules = e.state.ruleset
   for (const id of ids) {
     const t = unit(e, id)
-    const weak = matchup(attacker.element, t.element) > 0 ? 1 : rolls.targets[id]?.variable ?? 0
-    if (weak === 0) continue
     const bonus = enhances(t, 'weak-hit-mp').reduce((sum, { s: st }) => sum + st.value * judge(e, chanceOf(st)), 0)
-    addMp(e, t, Math.floor(bonus * 10 * rules.roles[t.role]!.hit * mpRate(rules, t) * weak * (s.hit[id] ?? 1)))
+    if (bonus === 0) continue
+    for (const cell of s.hitCells[id] ?? [t.cell]) {
+      const cellRoll = rolls.cells?.[`${id}:${cell}`] ?? rolls.targets[id]
+      const weak = matchup(attacker.element, t.element) > 0 ? 1 : cellRoll?.variable ?? 0
+      if (weak === 0) continue
+      addMp(e, t, Math.floor(bonus * 10 * (rules.modifiers?.mp?.hit ?? 1) * rules.roles[t.role]!.hit * mpRate(rules, t) * weak * (s.hit[id] ?? 1)))
+    }
   }
 }
 
@@ -362,7 +393,7 @@ const damageStep: Step = (e, s) => {
   const ids = s.damaged.filter((id) => alive(unit(e, id)))
   if (ids.length === 0) return
   const before = new Map(ids.map((id) => [id, unit(e, id).hp]))
-  const rolls = rollsFor(e, attacker, ids, s.kind)
+  const rolls = rollsFor(e, attacker, ids, s.kind, s.hitCells)
   e.state.current = currentOf(e, s, rolls)
   const input: FormulaInput = { frame: snapshot(e), action: { kind: 'immediate', action: { actor: s.actor } }, actor: s.actor, targets: ids }
   const out = readEvents(input, e.slots.formula(input, defaultFormula))
@@ -435,7 +466,7 @@ const inflictStep: Step = (e, s) => inflictOnHit(e, unit(e, s.actor), s.damaged,
 const lethalStep: Step = (e, s) => lethal(e, s.damaged, s.actor, involvedIn(s))
 
 /**
- * 攻击 MP：floor(floor(round(单卡原始 MP × 聚能 MP) × 蓄势倍率) × 攻击 MP 率 × MP 获得量)，
+ * 攻击 MP：floor(floor(round(单卡原始 MP × 聚能 MP) × 蓄势倍率) × 场景修正 × 攻击 MP 率 × MP 获得量)，
  * 以 0.1 为单位逐步取整；只有聚能吃聚能 MP 与蓄势的 MP 倍率。
  */
 function attackMp(e: Engine, s: Strike, actor: UnitState): number {
@@ -447,22 +478,25 @@ function attackMp(e: Engine, s: Strike, actor: UnitState): number {
     raw = Math.round(raw * Math.max(0, 1 + stat(actor, 'gather-mp', rules)))
     if (s.stacks > 0) raw = Math.floor(raw * build.gatherMp[s.stacks - 1]!)
   }
+  raw = Math.round(raw * (rules.modifiers?.mp?.attack ?? 1))
   return Math.floor(raw * roles[actor.role]!.attack * mpRate(rules, actor))
 }
 
-/** 第 10–12 步：攻击 MP 与贯穿攻击时 MP 获得 → 受击 MP（全部目标，miss 的也算，Q99；保护者也算）→ 被攻击时 MP 上升（受伤单位）。 */
+/** 第 10–12 步：攻击 MP 与贯穿攻击时 MP 获得 → 逐格受击 MP（miss 也算，Q99／Q109）→ 被攻击时 MP 上升。 */
 const mpStep: Step = (e, s) => {
   const rules = e.state.ruleset
   const actor = unit(e, s.actor)
   addMp(e, actor, attackMp(e, s, actor))
   if (s.kind === 'pierce') {
-    const cells = s.damaged.reduce((sum, id) => sum + (s.hit[id] ?? 1), 0)
+    const cells = s.damaged.reduce((sum, id) => sum + (s.hitCells[id]?.length ?? 1) * (s.hit[id] ?? 1), 0)
     const bonus = enhances(actor, 'pierce-mp').reduce((sum, { s: st }) => sum + st.value * judge(e, chanceOf(st)), 0)
     addMp(e, actor, Math.round(bonus * 10 * cells))
   }
   for (const id of new Set([...s.targets, ...s.damaged])) {
     const t = unit(e, id)
-    addMp(e, t, Math.floor(rules.mp.hit * 10 * rules.roles[t.role]!.hit * mpRate(rules, t)))
+    for (const _cell of s.hitCells[id] ?? [t.cell]) {
+      addMp(e, t, Math.floor(rules.mp.hit * 10 * (rules.modifiers?.mp?.hit ?? 1) * rules.roles[t.role]!.hit * mpRate(rules, t)))
+    }
   }
   hitExtras(e, s)
 }
@@ -472,7 +506,9 @@ function hitExtras(e: Engine, s: Strike): void {
   for (const id of s.damaged) {
     const t = unit(e, id)
     const bonus = enhances(t, 'hit-mp').reduce((sum, { s: st }) => sum + st.value * judge(e, chanceOf(st)), 0)
-    addMp(e, t, Math.floor(bonus * 10 * rules.roles[t.role]!.hit * mpRate(rules, t) * (s.hit[id] ?? 1)))
+    for (const _cell of s.hitCells[id] ?? [t.cell]) {
+      addMp(e, t, Math.floor(bonus * 10 * (rules.modifiers?.mp?.hit ?? 1) * rules.roles[t.role]!.hit * mpRate(rules, t) * (s.hit[id] ?? 1)))
+    }
   }
 }
 
@@ -494,7 +530,7 @@ function extraStrike(kind: 'counter' | 'chase', actor: string, target: string, c
   return (st: Strike, en: Engine) => {
     const strike: Strike = {
       actor, kind, position: 0, combo: 0, chain: -1, relayDamage: 0, leadGather: false, coefficient, stacks: unit(en, actor).stacks,
-      target, targets: [target], hit: { [target]: 1 }, damaged: [target],
+      target, targets: [target], hit: { [target]: 1 }, damaged: [target], hitCells: { [target]: [unit(en, target).cell] },
     }
     log(en, { t: 'act', actor, kind, targets: [target] })
     runSteps(en, strike, [damageStep, lethalStep, (e2, s2) => hitExtras(e2, s2)])
@@ -563,7 +599,7 @@ export function resolveAttack(e: Engine, a: Attack): void {
   const s: Strike = {
     actor: a.actor.id, kind: a.kind, ...(a.direction ? { direction: a.direction } : {}), ...(special ? { range: special.range } : {}),
     position: a.position, combo: a.combo, chain: a.chain, relayDamage: a.relayDamage, leadGather: a.leadGather, stacks: a.actor.stacks,
-    target: a.target, targets: [], hit: {}, damaged: [],
+    target: a.target, ...(a.targetCell !== undefined ? { targetCell: a.targetCell } : {}), targets: [], hit: {}, damaged: [], hitCells: {},
   }
   if (special) {
     const ctx = (st: Strike) => ({ target: st.targets.includes(st.target) ? st.target : st.targets[0], targets: st.targets })

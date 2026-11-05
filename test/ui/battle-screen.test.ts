@@ -11,6 +11,7 @@ import { searchAi } from '../../src/core/battle/pack/ai'
 import { createPipeline, setupBattle, type PackDeps } from '../../src/core/battle/pack/policy'
 import { dispatch, readSpec, settle, snapshot, type BattleRuntime } from '../../src/core/battle/runtime'
 import type { PackState } from '../../src/core/battle/pack/state'
+import type { EncounterData } from '../../src/core/battle/pack/data'
 import type { Status } from '../../src/core/battle/pack/effects'
 
 /** 1×1 的透明 PNG：给假的图标依赖用，免得发出网络请求。 */
@@ -19,13 +20,14 @@ const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAw
 const nodes: HTMLElement[] = []
 afterEach(() => { for (const n of nodes.splice(0)) n.remove() })
 
-function setup(seed = 11, prepare?: (state: PackState) => void, dispatchError?: Error) {
+function setup(seed = 11, prepare?: (state: PackState) => void, dispatchError?: Error, encounter: EncounterData = ENCOUNTER) {
   const deps: PackDeps = { lookup: lookup(), slots: { turnOrder: (i, impl) => impl(i), targeting: (i, impl) => impl(i), formula: (i, impl) => impl(i) }, ai: (i, impl) => impl(i), defaultAi: searchAi }
-  const spec = setupBattle(ENCOUNTER, seed, deps)
+  const spec = setupBattle(encounter, seed, deps)
   prepare?.(spec.data as unknown as PackState)
   let rt: BattleRuntime = readSpec(spec)
   const pipeline = createPipeline(deps)
   const calls: string[] = []
+  const dispatches: unknown[] = []
   let settled = 0
   const scene = { bg: async (a: string | null) => void calls.push(`bg ${a}`), cast: async (c: Record<string, unknown>) => void calls.push(`cast ${c.action} ${c.id}`), dispose: () => void calls.push('dispose') }
   const host = document.createElement('div')
@@ -35,7 +37,7 @@ function setup(seed = 11, prepare?: (state: PackState) => void, dispatchError?: 
   let backs = 0
   const screen = battleScreen({
     host: {
-      dispatch: async (action) => { if (dispatchError) throw dispatchError; rt = dispatch(rt, action as never, pipeline).runtime },
+      dispatch: async (action) => { if (dispatchError) throw dispatchError; dispatches.push(structuredClone(action)); rt = dispatch(rt, action as never, pipeline).runtime },
       settle: async () => { const r = settle(rt); rt = r.runtime; settled++; return r.result },
     },
     state: { snapshot: () => snapshot(rt) },
@@ -46,7 +48,7 @@ function setup(seed = 11, prepare?: (state: PackState) => void, dispatchError?: 
   })
   const dispose = screen.render(host, { params: { encounter: 'test:fight' }, navigate: (n) => void calls.push(`navigate ${n}`), back: () => { backs++; return true } })
   const state = () => rt.frame.data as unknown as PackState
-  return { host, calls, dispose, state, backs: () => backs, settled: () => settled }
+  return { host, calls, dispatches, dispose, state, backs: () => backs, settled: () => settled }
 }
 
 const idle = () => new Promise((r) => setTimeout(r, 0))
@@ -80,6 +82,21 @@ describe('战斗界面', () => {
     for (let i = 0; i < 3; i++) t.host.querySelector<HTMLButtonElement>('.adv-battle-card:not([disabled])')!.click()
     expect(go.disabled).toBe(false)
     expect(t.host.querySelector('.adv-battle-picked')!.textContent).toContain('→ 暗影')
+  })
+  it('多格敌方重复点选逐格切换，目标格随整组行动提交', () => {
+    const encounter: EncounterData = { ...ENCOUNTER, enemies: [{ unit: 'test:slime', cell: 4, cells: [4, 1, 5], cellDef: { '1': 0, '4': 2000, '5': 4000 } }] }
+    const t = setup(11, undefined, undefined, encounter)
+    const plate = t.host.querySelector<HTMLButtonElement>('.adv-battle-unit[data-unit="e0"]')!
+    expect(plate.textContent).toContain('格 5')
+    plate.click()
+    expect(t.host.querySelector('.adv-battle-unit[data-unit="e0"]')!.textContent).toContain('格 6')
+    plate.click()
+    expect(t.host.querySelector('.adv-battle-unit[data-unit="e0"]')!.textContent).toContain('格 2')
+    for (let i = 0; i < 3; i++) t.host.querySelector<HTMLButtonElement>('.adv-battle-card:not([disabled])')!.click()
+    expect(t.host.querySelector('.adv-battle-picked')!.textContent).toContain('格 2')
+    t.host.querySelector<HTMLButtonElement>('.adv-battle-go')!.click()
+    const action = t.dispatches[0] as { actions: Array<{ targetCell?: number }> }
+    expect(action.actions.map((pick) => pick.targetCell)).toEqual([1, 1, 1])
   })
   it('主动技能在单位栏显示；单体技能先选任意存活单位，不推进回合', async () => {
     const t = setup(11, (st) => {

@@ -1,4 +1,4 @@
-// 内置战斗包的战斗状态（设计文稿附录 D Q93、Q96）：BattleFrame.data 的形状与开局。
+// 内置战斗包的战斗状态（设计文稿附录 D Q93、Q96、Q109）：BattleFrame.data 的形状与开局。
 // 状态自成一体：开局时把单位与规则表复制进来，此后数据包装卸不影响这场战斗，同一状态与行动序列可重放。
 import type { ActiveSkill, Card, CardKind, Element, EncounterData, FormationData, PassiveAbility, PierceDirection, Range, Ruleset, UnitData } from './data'
 import type { Effect, Status } from './effects'
@@ -14,13 +14,17 @@ export interface UnitState {
   readonly name: string
   readonly element: Element
   readonly role: string
-  /** 0–8，从上到下、从左到右。 */
+  /** 核心格：0–8，从上到下、从左到右。 */
   readonly cell: number
+  /** 全部占位，按格号升序；单格单位为 [cell]（Q109）。 */
+  readonly cells: readonly number[]
   hp: number
   readonly maxHp: number
   /** 战斗初始攻防＝白值 × 阵形加成（阵形是独立系数）。 */
   readonly atk: number
   readonly def: number
+  /** 逐格绝对防御；未登记的格子使用 def（Q109）。 */
+  readonly cellDef: Readonly<Record<string, number>>
   /** MP 以 0.1 为最小单位，存十倍的整数。 */
   mp10: number
   readonly mpCap10: number
@@ -53,10 +57,19 @@ export interface HandCard {
   readonly card: number
 }
 
+export interface TargetRolls {
+  readonly crit: number
+  readonly ignoreDef: number
+  readonly variable: number
+  readonly ignoreCut: number
+}
+
 /** 引擎在交给伤害插槽之前判定好的随机项（Q100）：真实结算为 0 或 1，推演为成立的概率。 */
 export interface AttackRolls {
   /** 每个目标：暴击、无视防御、全属性有利、无视伤害削减。 */
-  readonly targets: Readonly<Record<string, { readonly crit: number; readonly ignoreDef: number; readonly variable: number; readonly ignoreCut: number }>>
+  readonly targets: Readonly<Record<string, TargetRolls>>
+  /** 多格目标的逐格判定，键为「单位标识:格号」（Q109）。 */
+  readonly cells?: Readonly<Record<string, TargetRolls>>
   /** 非必定的线性叠加强化状态逐一判定的结果，键为「单位标识#状态下标」；不在表里的按必定计。 */
   readonly linear: Readonly<Record<string, number>>
 }
@@ -73,6 +86,10 @@ export interface CurrentAttack {
   readonly range?: Range
   /** 指定的目标（攻击方选的那一个）。 */
   readonly target: string
+  /** 选中的目标格；省略时为核心格（Q109）。 */
+  readonly targetCell?: number
+  /** 每个目标本次覆盖的占位格，按格号升序（Q109）。 */
+  readonly hitCells?: Readonly<Record<string, readonly number[]>>
   /** 0–2：本组第几张；敌方单次行动为 0。 */
   readonly position: number
   /** 0 普通、1 独奏、2 三连、3 独奏且三连。 */
@@ -162,10 +179,12 @@ export function setupState(encounter: EncounterData, lookup: Lookup): PackState 
       element: data.element,
       role: data.role,
       cell: entry.cell,
+      cells: [...(entry.cells ?? [entry.cell])].sort((a, b) => a - b),
       hp: data.hp,
       maxHp: data.hp,
       atk: Math.round(data.atk * (1 + (bonus?.atk ?? 0))),
       def: Math.round(data.def * (1 + (bonus?.def ?? 0))),
+      cellDef: { ...(entry.cellDef ?? {}) },
       mp10: Math.min(Math.round(ruleset.mp.cap[level >= 5 ? 1 : 0] * 10), Math.max(0, Math.round((entry.initialMp ?? data.initialMp ?? 0) * 10))),
       mpCap10: Math.round(ruleset.mp.cap[level >= 5 ? 1 : 0] * 10),
       stacks: 0,
