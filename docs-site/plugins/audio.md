@@ -124,8 +124,8 @@ PCM 带 `loop` 即按循环点循环。`loop` 缺省为 `true`（`bgm`／`ambien
 
 **未完成／限制**：
 
-- 状态随 Phase 2 记为「测试中」；完整阶段出口尚未逐项核验。
-- Windows WebView2 与 Android 的真实内容复跑尚未进行。
+- Phase 2 已完成；真实章节在 Windows WebView2 与 Android 各通过 409 项检查，语音读取与非零 PCM 播放调度已核验。
+- 实际听感不在本轮验证范围。
 - 没有分析节点或没有语音时，`voiceLevel()` 恒为 0；调用方需自行处理该降级。
 - 解锁前的 `se`／`voice` 会被丢弃，不排队补播。
 

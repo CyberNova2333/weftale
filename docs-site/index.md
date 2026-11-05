@@ -53,7 +53,7 @@ Weftale 是一个面向视觉小说（ADV）类内容的通用框架：剧本播
 | :--- | :--- | :--- | :---: |
 | **Phase 0** | 内核与契约 | Kernel、Platform | 已完成 |
 | **Phase 1** | 翻译层与剧本播放 | Translate、ScriptPlay、Asset、Save、Text、Author | 已完成 |
-| **Phase 2** | 演出与音频 | Stage、Audio、Asset、Text、ScriptPlay | 测试中 |
+| **Phase 2** | 演出与音频 | Stage、Audio、Asset、Text、ScriptPlay | 已完成 |
 | **Phase 3** | 玩法与内容、界面层 | Battle、Platform、Explore、Growth、Collection、Extra | 实现中 |
 | **Phase 4** | 进度进阶与平台适配 | Save、Platform | 未实现 |
 | **Phase 5** | 在线与运营 | Online | 未实现 |

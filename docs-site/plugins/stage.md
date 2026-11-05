@@ -144,10 +144,9 @@ Stage 负责「看得见的部分」：背景、立绘、镜头、过渡与图�
 
 **未完成／限制**：
 
-- 状态随 Phase 2 记为「测试中」；完整阶段出口尚未逐项核验。
+- Phase 2 已完成；真实章节在 Windows WebView2 与 Android 各通过 409 项检查，并有 Android 实际显示器画面证据。
 - 本期无内置效果，`stage:resolve-effect` 仅提供接缝。
 - 其他类别（如私有 l2d）的渲染器尚未在本仓提供实现，需由插件登记。
-- Windows WebView2 与 Android 的真实内容复跑尚未进行。
 
 ## 相关链接
 

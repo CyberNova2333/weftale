@@ -27,11 +27,11 @@ Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建�
 | :--- | :---: | :---: | :--- | :--- |
 | **Kernel** | `kernel@1` | 已完成 | `kernel:loader`、`kernel:unit-files`、`guard:report`、`caps:*`、`kernel:pack-reader@1` | [/plugins/kernel](/plugins/kernel) |
 | **Platform** | `platform@1` | 实现中（导航、独立设置与皮肤已接入；Phase 4 平台适配未实现） | `platform:host`、`platform:resolve-asset-url`、`host:backend@1`、`ui:screen@1`、`ui:navigator`、`ui:skins`、`ui:screen-defaults` | [/plugins/platform](/plugins/platform) |
-| **Asset** | `asset@1` | 测试中（随 Phase 2） | `asset:acquire`、`asset:release`、`asset:resolve-decoding`、`asset:variant-producer@1`、`asset:on-invalidate` | [/plugins/asset](/plugins/asset) |
-| **ScriptPlay** | `scriptplay@1` | 测试中（随 Phase 2） | `script:vm`、`script:flow`、`state:flags`、`script:resolve-presentation`、`dialog:renderer@1`、`history:view@1`、`autoplay:policy@1` | [/plugins/scriptplay](/plugins/scriptplay) |
-| **Stage** | `stage@1` | 测试中（随 Phase 2） | `stage:bg`、`stage:cast`、`stage:camera`、`stage:compose`、`stage:compositor@1`、`stage:cast-renderer@1` | [/plugins/stage](/plugins/stage) |
-| **Audio** | `audio@1` | 测试中（随 Phase 2） | `audio:channel`、`audio:mixer`、`audio:resolve-mix`、`audio:output@1` | [/plugins/audio](/plugins/audio) |
-| **Text** | `text@1` | 测试中（随 Phase 2） | `text:view`、`i18n:runtime`、`text:shaper@1`、`text:fonts` | [/plugins/text](/plugins/text) |
+| **Asset** | `asset@1` | 已完成（Phase 2） | `asset:acquire`、`asset:release`、`asset:resolve-decoding`、`asset:variant-producer@1`、`asset:on-invalidate` | [/plugins/asset](/plugins/asset) |
+| **ScriptPlay** | `scriptplay@1` | 已完成（Phase 2） | `script:vm`、`script:flow`、`state:flags`、`script:resolve-presentation`、`dialog:renderer@1`、`history:view@1`、`autoplay:policy@1` | [/plugins/scriptplay](/plugins/scriptplay) |
+| **Stage** | `stage@1` | 已完成（Phase 2） | `stage:bg`、`stage:cast`、`stage:camera`、`stage:compose`、`stage:compositor@1`、`stage:cast-renderer@1` | [/plugins/stage](/plugins/stage) |
+| **Audio** | `audio@1` | 已完成（Phase 2） | `audio:channel`、`audio:mixer`、`audio:resolve-mix`、`audio:output@1` | [/plugins/audio](/plugins/audio) |
+| **Text** | `text@1` | 已完成（Phase 2） | `text:view`、`i18n:runtime`、`text:shaper@1`、`text:fonts` | [/plugins/text](/plugins/text) |
 | **Save** | `save@1` | 已完成（Phase 1 部分；GC 属 Phase 4） | `save:slots`、`save:orphans`、`progress:stats`、`save:backend@1` | [/plugins/save](/plugins/save) |
 | **Translate** | `translate@1` | 已完成 | `translate:detect`、`translate:archive`、`translate:run`、`translate:codec@1`、`translate:emitter@1` | [/plugins/translate](/plugins/translate) |
 | **Battle** | `battle@1` | 实现中（运行载荷、状态机与插槽载荷校验已落地；具体规则未实现） | `battle:host`、`battle:state`、`battle:disc-policy@1`、`battle:ai@1`、`battle:damage-pipeline@1` | [/plugins/battle](/plugins/battle) |
@@ -39,7 +39,7 @@ Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建�
 | **Explore** | — | 未实现 | 文稿登记：`map:logic`、`explore:items` | [/plugins/planned](/plugins/planned) |
 | **Growth** | — | 未实现 | 文稿登记：`growth:stats`、`growth:items` | [/plugins/planned](/plugins/planned) |
 | **Collection** | — | 未实现 | 文稿登记：`archive:gallery`、`quest:registry`、`vendor:shop` | [/plugins/planned](/plugins/planned) |
-| **Extra** | — | 未实现 | 文稿登记：`gameplay:module@1`（第三方玩法模块的唯一落点） | [/plugins/planned](/plugins/planned) |
+| **Extra** | `extra@1` | 已完成（受控生命周期范围） | `extra:modules`、`extra:resolve-module`、`gameplay:module@1` | [/plugins/extra](/plugins/extra) |
 | **Online** | — | 未实现 | 文稿登记：`account:auth`、`update:hotfix`、`social:*`、`liveops:schedule`、`gacha:*`、`payment:*` | [/plugins/planned](/plugins/planned) |
 
 ## 契约字段怎么读
