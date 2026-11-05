@@ -20,7 +20,7 @@ const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAw
 const nodes: HTMLElement[] = []
 afterEach(() => { for (const n of nodes.splice(0)) n.remove() })
 
-function setup(seed = 11, prepare?: (state: PackState) => void, dispatchError?: Error, encounter: EncounterData = ENCOUNTER) {
+function setup(seed = 11, prepare?: (state: PackState) => void, dispatchError?: Error, encounter: EncounterData = ENCOUNTER, autoOutcome?: 'lose' | 'complete') {
   const deps: PackDeps = { lookup: lookup(), slots: { turnOrder: (i, impl) => impl(i), targeting: (i, impl) => impl(i), formula: (i, impl) => impl(i) }, ai: (i, impl) => impl(i), defaultAi: searchAi }
   const spec = setupBattle(encounter, seed, deps)
   prepare?.(spec.data as unknown as PackState)
@@ -37,7 +37,15 @@ function setup(seed = 11, prepare?: (state: PackState) => void, dispatchError?: 
   let backs = 0
   const screen = battleScreen({
     host: {
-      dispatch: async (action) => { if (dispatchError) throw dispatchError; dispatches.push(structuredClone(action)); rt = dispatch(rt, action as never, pipeline).runtime },
+      dispatch: async (action) => {
+        dispatches.push(structuredClone(action))
+        if (dispatchError) throw dispatchError
+        if (autoOutcome) {
+          const data = structuredClone(rt.frame.data) as unknown as PackState
+          data.outcome = autoOutcome
+          rt = { ...rt, frame: { ...rt.frame, data: data as never, result: { outcome: autoOutcome, turns: data.turn } } }
+        } else rt = dispatch(rt, action as never, pipeline).runtime
+      },
       settle: async () => { const r = settle(rt); rt = r.runtime; settled++; return r.result },
     },
     state: { snapshot: () => snapshot(rt) },
@@ -202,6 +210,21 @@ describe('战斗界面', () => {
     expect(result.textContent).not.toContain('败北')
     expect(result.classList.contains('complete')).toBe(true)
     expect(t.settled()).toBe(1)
+  })
+  it('AUTO 自动提交整组并完成限回合战斗；手工选卡禁用（Q111）', async () => {
+    const t = setup(11, undefined, undefined, { ...ENCOUNTER, allyControl: 'auto', turnLimit: 1 }, 'lose')
+    await idle()
+    expect(t.dispatches).toEqual([{ kind: 'turn', actions: [{ auto: true }] }])
+    expect(t.state().outcome).toBe('lose')
+    expect(t.host.querySelector('.adv-battle-result')).not.toBeNull()
+    expect(t.settled()).toBe(1)
+    t.dispose()
+  })
+  it('AUTO 失败后停在错误信息，不形成自动重试循环', async () => {
+    const t = setup(11, undefined, new Error('停止自动测试'), { ...ENCOUNTER, allyControl: 'auto' })
+    for (let i = 0; i < 5; i++) await idle()
+    expect(t.dispatches).toHaveLength(1)
+    expect(t.host.querySelector('.adv-battle-info')!.textContent).toContain('停止自动测试')
   })
   it('Esc 开关战斗菜单、不退出；菜单里「设置」经导航打开；结算画面上 Esc 等于「继续」', async () => {
     const t = setup()

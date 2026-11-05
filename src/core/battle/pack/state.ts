@@ -158,6 +158,7 @@ export interface PackState {
   previous: { owners: string[]; solo?: string }
   readonly turnLimit?: number
   readonly onTurnLimit?: 'lose' | 'complete'
+  readonly allyControl?: 'auto'
   readonly background?: string
   current?: CurrentAttack
   log: LogEntry[]
@@ -237,6 +238,7 @@ export function setupState(encounter: EncounterData, lookup: Lookup): PackState 
     previous: { owners: [] },
     ...(encounter.turnLimit !== undefined ? { turnLimit: encounter.turnLimit } : {}),
     ...(encounter.onTurnLimit !== undefined ? { onTurnLimit: encounter.onTurnLimit } : {}),
+    ...(encounter.allyControl === 'auto' ? { allyControl: 'auto' as const } : {}),
     ...(encounter.background !== undefined ? { background: encounter.background } : {}),
     log: [],
     stats: { damage: 0, relays: 0, skills: 0, finishers: 0, avatars: 0, teamSize: allies.length },

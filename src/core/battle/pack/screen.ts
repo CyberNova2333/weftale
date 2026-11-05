@@ -6,8 +6,9 @@
 // 点名牌在明细里看全部；屏障叠在血条上。演出播回避、挑衅、保护、反击、追击、暴击、忍耐、生存、回复与复活。
 // Q101–Q103 的主动技能在单位栏使用；单体技能先由界面选择任意存活单位，使用不消耗本回合卡组。
 // Q109：多格敌方名牌重复点选逐格切换目标格，已选行动显示并提交 targetCell。
+// Q111：AUTO 由管线选择整组，界面只提交自动标记；失败停止自动重试，撤下取消等待。
 import type { BattleResult, BattleSnapshot } from '../runtime'
-import { finisherKind, gaugesAfter, mustPass, PASS, type Pick as Choice } from './engine'
+import { finisherKind, gaugesAfter, mustPass, AUTO, PASS, type Pick as Choice } from './engine'
 import { alive, type LogEntry, type PackState, type UnitState } from './state'
 import type { CardKind, PierceDirection } from './data'
 import { WEAKNESSES, type Stat, type Status } from './effects'
@@ -21,7 +22,7 @@ interface Scene {
 }
 export interface BattleScreenDeps {
   host: {
-    dispatch(action: { kind: 'turn'; actions: readonly (Choice | typeof PASS)[] } | { kind: 'immediate'; action: Readonly<Record<string, unknown>> }): Promise<void>
+    dispatch(action: { kind: 'turn'; actions: readonly (Choice | typeof PASS | typeof AUTO)[] } | { kind: 'immediate'; action: Readonly<Record<string, unknown>> }): Promise<void>
     settle(): Promise<BattleResult>
   }
   state: { snapshot(): BattleSnapshot }
@@ -149,6 +150,7 @@ export function battleScreen(deps: BattleScreenDeps) {
       let targetCell: number | undefined
       let skillPick: { unit: string; skill: string } | undefined
       let busy = false
+      let autoFailed = false
       let menu: HTMLElement | undefined
       let skillPicker: HTMLElement | undefined
       /** 正在播放的这一回合里各单位的血量（逐条伤害扣减）与状态（逐条更新）。 */
@@ -265,7 +267,7 @@ export function battleScreen(deps: BattleScreenDeps) {
           }
           // 多格敌方的名牌重复点击逐格切换；其他单位只改目标或状态明细
           return enemy
-            ? el(doc, 'button', { ...attrs, type: 'button', 'aria-pressed': String(u.id === target), disabled: busy || !alive(u), onclick: () => {
+            ? el(doc, 'button', { ...attrs, type: 'button', 'aria-pressed': String(u.id === target), disabled: busy || s.allyControl === 'auto' || !alive(u), onclick: () => {
               if (target === u.id) {
                 const at = u.cells.indexOf(targetCell ?? u.cell)
                 targetCell = u.cells[(at + 1) % u.cells.length]
@@ -289,12 +291,12 @@ export function battleScreen(deps: BattleScreenDeps) {
           const mp = Math.floor(u.mp10 / 10)
           const finisher = kind && el(doc, 'button', {
             class: 'adv-battle-finisher', type: 'button', 'data-skin': 'battle.member.finisher',
-            disabled: busy || picks.length >= 3 || usedFinisher.has(u.id) || !target,
+            disabled: busy || s.allyControl === 'auto' || picks.length >= 3 || usedFinisher.has(u.id) || !target,
             onclick: () => { addPick(kind === 'avatar' ? { avatar: u.id, target: target! } : { finisher: u.id, target: target! }) },
           }, kind === 'avatar' ? '化身技' : '秘技')
           const skills = u.skills.map((skill) => el(doc, 'button', {
             class: 'adv-battle-skill', type: 'button', 'data-skin': 'battle.member.skill',
-            disabled: busy || !alive(u) || skill.remaining !== 0 || controlled(u) || has(u, ['skill-seal']),
+            disabled: busy || s.allyControl === 'auto' || !alive(u) || skill.remaining !== 0 || controlled(u) || has(u, ['skill-seal']),
             title: skill.remaining === 'pending' ? '等待首次回合结算初始化' : skill.remaining > 0 ? `冷却 ${skill.remaining} 回合` : has(u, ['skill-seal']) ? '技能封印中' : controlled(u) ? '被控制，不能使用' : `使用技能「${skill.name ?? skill.id}」`,
             onclick: () => openSkill(u.id, skill.id),
           }, skill.remaining === 'pending' ? `${skill.name ?? skill.id}（待初始化）` : skill.remaining > 0 ? `${skill.name ?? skill.id}（冷却 ${skill.remaining}）` : skill.name ?? skill.id))
@@ -315,7 +317,7 @@ export function battleScreen(deps: BattleScreenDeps) {
           const card = owner.cards[h.card]!
           return el(doc, 'button', {
             class: `adv-battle-card ${card.kind}${used.has(i) ? ' active' : ''}`, type: 'button', 'data-skin': 'battle.card',
-            'aria-pressed': String(used.has(i)), disabled: busy || used.has(i) || picks.length >= 3 || !target,
+            'aria-pressed': String(used.has(i)), disabled: busy || s.allyControl === 'auto' || used.has(i) || picks.length >= 3 || !target,
             onclick: () => addPick({ hand: i, target: target! }),
           }, el(doc, 'span', { class: 'adv-battle-card-kind' }, cardLabel(card.kind, card.direction)), el(doc, 'span', { class: 'adv-battle-card-owner' }, owner.name))
         }))
@@ -362,7 +364,7 @@ export function battleScreen(deps: BattleScreenDeps) {
         // 我方全员被控制、没有手牌时只能空过这一回合（Q99）
         const pass = mustPass(s)
         go.textContent = pass ? '跳过' : '出击'
-        go.disabled = busy || (pass ? picks.length !== 0 : picks.length !== 3)
+        go.disabled = busy || s.allyControl === 'auto' || (pass ? picks.length !== 0 : picks.length !== 3)
       }
       function closeSkillPicker() {
         skillPick = undefined
@@ -401,15 +403,17 @@ export function battleScreen(deps: BattleScreenDeps) {
         if (!busy) {
           const selected = target ? s.units.find((u) => u.id === target) : undefined
           const cell = selected && selected.cells.length > 1 && targetCell !== undefined ? `／格 ${targetCell + 1}` : ''
-          info.textContent = mustPass(s)
-            ? `第 ${s.turn} 回合　我方全员无法行动，只能跳过这一回合`
-            : `第 ${s.turn} 回合　选 3 张出击；点敌方单位改目标${target ? `（当前：${unitName(s, target)}${cell}）` : ''}`
+          info.textContent = s.allyControl === 'auto'
+            ? `第 ${s.turn} 回合　AUTO 将自动选择整组出卡`
+            : mustPass(s) ? `第 ${s.turn} 回合　我方全员无法行动，只能跳过这一回合`
+              : `第 ${s.turn} 回合　选 3 张出击；点敌方单位改目标${target ? `（当前：${unitName(s, target)}${cell}）` : ''}`
         }
         drawHud(s)
         drawTeam(s)
         drawHand(s)
         drawPicked(s)
         drawSkillPicker(s)
+        if (s.allyControl === 'auto' && status() === 'active' && !busy && !autoFailed) void submit(true)
       }
       function openSkill(unit: string, skill: string) {
         const s = read()
@@ -532,21 +536,22 @@ export function battleScreen(deps: BattleScreenDeps) {
         shownStatuses = new Map()
         clock = undefined
       }
-      async function submit() {
+      async function submit(auto = false) {
         const before = read()
-        if (busy || !before) return
+        if (busy || !before || ac.signal.aborted) return
         const pass = mustPass(before)
-        if (picks.length !== (pass ? 0 : 3)) return
+        if (!auto && picks.length !== (pass ? 0 : 3)) return
         busy = true
         draw()
         try {
-          await deps.host.dispatch({ kind: 'turn', actions: pass ? [PASS] : picks })
+          await deps.host.dispatch({ kind: 'turn', actions: auto ? [AUTO] : pass ? [PASS] : picks })
           picks = []
           const after = read()
           if (after) await play(before, after)
         } catch (error) {
           if (ac.signal.aborted) return
           busy = false
+          if (auto) autoFailed = true
           draw()
           info.textContent = `这一组出不了：${String((error as Error)?.message ?? error)}`
           return

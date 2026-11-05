@@ -51,7 +51,7 @@ export interface DiscPolicy {
   setup?(data: unknown, seed: number): { data: BattleData; seed: number }
 }
 
-/** battle:ai@1 条目（Q96）：从 options 里选一个行动；用了随机数就交回状态。 */
+/** battle:ai@1 条目（Q96、Q111）：按 side 从敌方单次或 AUTO 整组候选里选一个；用了随机数就交回状态。 */
 export interface BattleAi {
   decide(input: AiInput): unknown
 }

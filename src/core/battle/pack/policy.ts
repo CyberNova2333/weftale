@@ -1,11 +1,12 @@
 // 内置战斗包作为 battle:disc-policy@1 的默认条目（设计文稿附录 D Q93、Q96）：规则管线的规则项与开局。
-// validate 阶段整组校验；resolve 阶段依次是我方出卡、敌方回合（双方分开结算时先由敌方结算，Q99）、回合结算；settle 阶段判胜负并写出 result。
+// validate 阶段整组校验；resolve 阶段依次是我方出卡（AUTO 时在管线内选择，Q111）、敌方回合、回合结算；settle 阶段给出结果与统计。
 // 每个规则项都在状态副本上结算后交回新状态，框架校验整个返回值后一次提交（Q93 原子提交）。
 import { nextRandom } from '../../../shared/random'
 import { RulePipeline } from '../../../shared/rule-pipeline'
 import type { BattleAction, BattleData, BattleFrame } from '../runtime'
 import { validateEncounterData, type EncounterData } from './data'
-import { checkPicks, deal, enemyPhase, enemySettle, playTurn, roundEnd, type Ai, type AiInput, type Engine, type Slots } from './engine'
+import { checkPicks, deal, enemyPhase, enemySettle, isAuto, playTurn, roundEnd, type Ai, type AiInput, type Engine, type Slots } from './engine'
+import { decideAuto } from './auto'
 import { readSkillAction, triggerPassives, useSkill } from './skills'
 import { setupState, sideOf, type Lookup, type PackState } from './state'
 
@@ -41,9 +42,12 @@ export function createPipeline(deps: PackDeps): RulePipeline<BattleFrame, Battle
     phase: 'validate',
     run: ({ state, action }) => {
       const data = state.data as unknown as PackState
-      if (data.outcome) throw new Error('战斗已分出胜负')
+      if (data.outcome) throw new Error('战斗已结束')
       if (action.kind === 'immediate') readSkillAction(data, action.action, 'ally')
-      else checkPicks(data, action.actions)
+      else {
+        if (data.allyControl === 'auto' && !isAuto(action.actions)) throw new Error('AUTO 遭遇须由规则管线选择整组出卡')
+        checkPicks(data, action.actions)
+      }
       return undefined
     },
   })
@@ -55,7 +59,7 @@ export function createPipeline(deps: PackDeps): RulePipeline<BattleFrame, Battle
       const e = engineOf(state, deps)
       e.state.log = []
       if (action.kind === 'immediate') useSkill(e, readSkillAction(e.state, action.action, 'ally'))
-      else playTurn(e, action.actions as never)
+      else playTurn(e, (e.state.allyControl === 'auto' ? decideAuto(e) : action.actions) as never)
       return { state: frameFrom(e, state) }
     },
   })

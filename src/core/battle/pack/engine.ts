@@ -40,14 +40,28 @@ export interface Slots {
   formula(input: FormulaInput, impl: (input: FormulaInput) => unknown): unknown
 }
 
-export interface AiDecision { readonly action: EnemyMove; readonly random?: { readonly algorithm: 'mulberry32'; readonly state: number } }
-export interface AiInput {
+/** AUTO 的一整组出卡；pass 只用于既有全员无法行动路径（Q111）。 */
+export interface PlayerPlan { readonly picks: readonly (Pick | { readonly pass: true })[] }
+export type AiAction = EnemyMove | PlayerPlan
+
+export interface AiDecision { readonly action: AiAction; readonly random?: { readonly algorithm: 'mulberry32'; readonly state: number } }
+interface AiBase {
   readonly frame: BattleFrame
+  readonly side: Side
+}
+export interface EnemyAiInput extends AiBase {
+  readonly side: 'enemy'
   readonly actor: string
   readonly options: readonly EnemyMove[]
-  /** 只读推演：在状态副本上按期望值走一遍这个行动，返回推演后的状态（不动真实状态与随机状态）。 */
   readonly preview: (move: EnemyMove) => PackState
 }
+export interface AllyAiInput extends AiBase {
+  readonly side: 'ally'
+  readonly options: readonly PlayerPlan[]
+  readonly preview: (plan: PlayerPlan) => PackState
+}
+/** 敌方单次行动或 AUTO 的我方整组行动；两者都只读期望推演（Q111）。 */
+export type AiInput = EnemyAiInput | AllyAiInput
 export type Ai = (input: AiInput) => unknown
 
 export interface Engine {
@@ -120,12 +134,19 @@ export function gaugesAfter(state: PackState, picks: readonly Pick[]): Map<strin
 
 /** 我方全员被控制、手里没有卡时，这一回合只能空过：交只有这一项的一组（框架不收空的一组，Q71）。 */
 export const PASS = Object.freeze({ pass: true as const })
+/** AUTO 只是请求规则管线选择的标记，不包含玩家自行填写的出卡（Q111）。 */
+export const AUTO = Object.freeze({ auto: true as const })
+export const isAuto = (picks: readonly unknown[]) => picks.length === 1 && JSON.stringify(picks[0]) === JSON.stringify(AUTO)
 export const mustPass = (state: PackState) => Array.isArray(state.hand) && state.hand.length === 0
 const isPass = (picks: readonly unknown[]) => picks.length === 1 && JSON.stringify(picks[0]) === JSON.stringify(PASS)
 
 /** 整组校验（validate 阶段）：不合格即抛错，整组不推进（Q71）。 */
 export function checkPicks(state: PackState, picks: unknown): asserts picks is readonly Pick[] {
   if (!Array.isArray(picks)) throw new Error('一组须为数组')
+  if (isAuto(picks)) {
+    if (state.allyControl === 'auto') return
+    throw new Error('当前遭遇未启用 AUTO')
+  }
   if (mustPass(state)) {
     if (isPass(picks)) return
     throw new Error('我方无人能行动，这一回合只能空过（交 { pass: true }）')
@@ -338,7 +359,7 @@ export function enemyPhase(e: Engine): void {
     }
     const options = enemyOptions(e.state, actor)
     if (options.length === 0) continue
-    const input: AiInput = { frame: snapshot(e), actor: id, options, preview: (move) => previewMove(e, id, move) }
+    const input: AiInput = { frame: snapshot(e), side: 'enemy', actor: id, options, preview: (move: EnemyMove) => previewMove(e, id, move) }
     const decision = e.ai(input, e.defaultAi)
     const move = readMove(options, decision)
     adopt(e, (decision as AiDecision).random)

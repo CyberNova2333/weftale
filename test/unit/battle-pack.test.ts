@@ -163,8 +163,9 @@ describe('敌方搜索式 AI', () => {
     const e = engine(s)
     const shade = unitOf(s, 'e2')!
     const options = shade.cards.flatMap((_, card) => ['a0', 'a1', 'a2'].map((target) => ({ card, target })))
-    const decide = () => searchAi({ frame: frameOf(s, 1), actor: 'e2', options, preview: (m) => previewMove(e, 'e2', m) })
+    const decide = () => searchAi({ frame: frameOf(s, 1), side: 'enemy', actor: 'e2', options, preview: (m) => previewMove(e, 'e2', m) })
     const decision = decide()
+    if (!('card' in decision.action)) throw new Error('敌方测试预期为单次行动')
     const after = previewMove(e, 'e2', decision.action)
     expect(unitOf(after, 'a1')!.hp).toBe(0)
     // 暗影的竖向贯穿打第 1 列（格 1、4、7），连带打到全队：比只打 a1 的单体卡分数更高

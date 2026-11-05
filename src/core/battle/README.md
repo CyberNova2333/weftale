@@ -13,7 +13,7 @@
 - **终局与结算**：规则给出 `result` 后状态为 `ended` 并拒绝新行动；未终局时 `settle()` 拒绝；首次结算改为 `settled`、缓存结果并只发一次 `battle:on-settle`，再调用返回独立的同值副本；`stop()` 清除本场状态并回到 `idle`。
 - **通知**：成功提交后 `battle:on-action` 广播本次提交的行动封装、`battle:on-turn` 广播新的状态快照。
 - **整套规则**：`battle:disc-policy@1`（`public`、single）的条目 `{ create(), setup?(data, seed) }`：`create()` 返回规则管线；`setup` 按遭遇的 `data` 与种子开局，并交回开局用掉随机数之后的状态作 `BattleSpec.seed`。
-- **敌方 AI**：`battle:ai@1`（`public`、single、`onUnload: 'fallback'`）的条目 `{ decide({ frame, actor, options, preview }) }`，从 `options` 里选一个；用了随机数就交回状态。`battle:damage-pipeline@1` 仍为 `vacant`。
+- **AI**：`battle:ai@1`（`public`、single、`onUnload: 'fallback'`）的条目 `{ decide(input) }`，从 `options` 里选一个；用了随机数就交回状态。输入按 `side` 区分敌方单次行动与我方 AUTO 整组行动，两者均提供只读期望推演（Q111）。`battle:damage-pipeline@1` 仍为 `vacant`。
 - **机制插槽**（Q94）：`battle:resolve-turn-order` 输入 `{ frame, units }`、输出 `{ order, random? }`，`order` 必须是 `units` 的排列；`battle:resolve-targeting` 输入 `{ frame, action, actor, candidates }`、输出 `{ targets, random? }`，`targets` 是候选的子集、可以为空（是否拒绝由规则项决定）；`battle:resolve-formula` 输入 `{ frame, action, actor, targets }`、输出 `{ events, random? }`，事件 `{ type, target?, amount?, tags? }` 的顺序即语义。三者都是 `trusted`（Q95）：想改写它们的 Mod 须由官方清单内的发布者签名，或经用户在装载裁决界面同意；规则项正常调用不受影响。三者只由盘策略的规则项调用、框架不直接调；插槽只报顺序、目标与事件，不改写 `BattleFrame`；用了随机数就从 `frame.random.state` 起算并交回新状态。规则项用 `readTurnOrder`、`readTargets`、`readEvents` 整份校验输出，任一项不合格即抛错，整次行动按原子提交回滚。
 - **遭遇**：registry `battle:encounters`（`public`），条目 `{ policy?, data }`；`policy` 写所用规则的实现名（缺省即当前生效的那一个），`data` 由该规则校验。
 - **剧本指令** `battle:encounter { encounter, result }`：Battle 经 `script:command-set@1` 登记 `battle` 指令集（不 import ScriptPlay）。执行时按当前规则开局，经 `ui:navigator` 打开 `core:battle`（剧情界面被盖住、不撤下），等结算并退栈后把 `win`／`lose` 写进 `result` 指定的旗标，再收掉这场战斗；剧本被停下时同样收掉并退回剧情之下。战斗中不能存档，读停在这条指令上的存档即从这场战斗开头重打。
@@ -80,6 +80,10 @@ Battle 不直接依赖 Stage、Audio、Save 或 Shell 的模块；战斗界面�
 - 单位可声明 `elementalBoost`；规则表 `element` 可增加 `neutral`、`none` 与 `boostedAdvantage`。分别表示非克制、攻击方无属性和属性强化克制的完整系数；省略时保持旧公式。全属性有利仍按克制处理。
 - 遭遇可写 `onTurnLimit: 'lose' | 'complete'`，缺省 `lose`；配合既有 `turnLimit` 使用。`complete` 是正常完成的评价结果，界面不把它显示为败北，剧本旗标也可接收该值。
 - 结果携带 `stats: { damage, relays, skills, finishers, avatars, teamSize }`。`damage` 只累计直接攻击实际减少的敌方 HP，不含屏障吸收、过量、毒、自伤或推演；其余是真实行动次数与开场人数。统计不是奖励，Battle 不计算评级或发放物品。
+
+### C5 AUTO（Q111）
+
+遭遇声明 `allyControl: 'auto'` 后，界面只提交 `{ auto: true }` 标记，由规则管线经 `battle:ai@1` 从合法整组候选中选择。AUTO 不自动使用选卡前即时技能，不允许调用方借自动模式直接填入一组卡；AI 的随机状态经校验后并入当前战斗。手工选卡禁用，明细与设置仍可打开，失败不自动重试，撤下后不再提交旧战斗。回合上限沿用 `turnLimit` 与 `onTurnLimit`。
 
 ### C2 开场冷却例外（Q111）
 
