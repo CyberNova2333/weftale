@@ -1,0 +1,53 @@
+// explore:map 剧本指令（Q112）：打开地图并等待退栈，不写额外结果旗标；中止关闭地图、取消等待。
+import type { MapLogic } from './logic'
+
+const REF = /^[a-z0-9][a-z0-9_.-]{0,63}:[a-z0-9][a-z0-9_./-]{0,127}$/
+const LOCAL = /^[a-z][a-z0-9-]{0,31}$/
+interface Navigator {
+  open(name: string, params?: Record<string, unknown>): void
+  back(): boolean
+  current(): { readonly name: string } | undefined
+  subscribe(listener: () => void): () => void
+}
+export interface ExploreCommandDeps {
+  logic: MapLogic
+  navigator(): Navigator | undefined
+}
+
+export function exploreCommandSet(deps: ExploreCommandDeps) {
+  async function map(args: Record<string, unknown>, vm: { readonly signal: AbortSignal }): Promise<void> {
+    for (const key of Object.keys(args)) if (key !== 'map' && key !== 'at') throw new Error(`explore:map 不认识的参数：${key}`)
+    const id = args.map
+    if (typeof id !== 'string' || !REF.test(id)) throw new Error('explore:map 的 map 须为 <ns>:<名>')
+    if (args.at !== undefined && (typeof args.at !== 'string' || !LOCAL.test(args.at))) throw new Error('explore:map 的 at 须为本地节点 ID')
+    const navigator = deps.navigator()
+    if (!navigator) throw new Error('导航服务不可用，不能打开地图界面')
+    deps.logic.open(id, args.at)
+    const below = navigator.current()
+    try {
+      navigator.open('core:explore', { map: id, ...(args.at === undefined ? {} : { at: args.at }) })
+      if (navigator.current() === below) throw new Error('地图界面未能打开')
+      await new Promise<void>((resolve, reject) => {
+        const done = () => {
+          off()
+          vm.signal.removeEventListener('abort', aborted)
+        }
+        const off = navigator.subscribe(() => {
+          if (navigator.current() !== below) return
+          done()
+          resolve()
+        })
+        const aborted = () => {
+          done()
+          for (let index = 0; index < 8 && navigator.current() !== below && navigator.current() !== undefined; index++) if (!navigator.back()) break
+          reject(vm.signal.reason ?? new Error('剧本已停止'))
+        }
+        if (vm.signal.aborted) aborted()
+        else vm.signal.addEventListener('abort', aborted, { once: true })
+      })
+    } finally {
+      deps.logic.close()
+    }
+  }
+  return Object.freeze({ ns: 'explore', commands: Object.freeze({ map }) })
+}

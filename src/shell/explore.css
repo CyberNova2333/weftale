@@ -1,0 +1,38 @@
+/* Explore 地图界面（Q112）：背景由独立 Stage 场景绘制，热区与道具保留 DOM 焦点和可读标签。 */
+.adv-explore { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 16px; }
+.adv-explore-field {
+  position: relative; width: min(100%, calc(68vh * 16 / 9)); aspect-ratio: 16 / 9; margin: 0 auto;
+  overflow: hidden; border-radius: 8px; background: #1c1c1d;
+}
+.adv-explore-stage, .adv-explore-stage-mount { position: absolute; inset: 0; width: 100%; height: 100%; }
+.adv-explore-hotspots { position: absolute; inset: 0; pointer-events: none; }
+.adv-explore-hotspot {
+  position: absolute; min-width: 44px; min-height: 44px; border: 1px solid rgba(250,250,250,.55); border-radius: 8px;
+  background: rgba(9,9,11,.16); color: #fafafa; cursor: pointer; pointer-events: auto;
+}
+.adv-explore-hotspot:hover, .adv-explore-hotspot:focus-visible { background: rgba(12,92,171,.45); border-color: #fafafa; }
+.adv-explore-hotspot-label {
+  position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); max-width: calc(100% - 8px);
+  padding: 2px 6px; border-radius: 4px; background: rgba(9,9,11,.78); line-height: 1.4; pointer-events: none;
+}
+.adv-explore-info { min-height: 44px; padding: 8px 12px; border-radius: 8px; background: var(--bg-surface); }
+.adv-explore-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.adv-explore-items { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0; }
+.adv-explore-items[hidden] { display: none; }
+.adv-explore-item {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 10px;
+  border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg-surface); cursor: pointer;
+}
+.adv-explore-item-icon { width: 32px; height: 32px; object-fit: contain; }
+.adv-explore-empty { color: var(--fg-muted); }
+.explore-text-accent { color: var(--accent); }
+.explore-text-success { color: var(--success); }
+.explore-text-warning { color: var(--warning); }
+.explore-text-danger { color: var(--danger); }
+.explore-text-neutral { color: var(--neutral); }
+.app-shell.screen-explore .pane-left,
+.app-shell.screen-explore .phase,
+.app-shell.screen-explore .slots,
+.app-shell.screen-explore .dock { display: none; }
+.app-shell.screen-explore .screen-area { flex: 1; }
+@media (max-width: 600px) { .adv-explore { padding: 8px; } }

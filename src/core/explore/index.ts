@@ -7,6 +7,8 @@ import { Registry, type EntryPolicy, type LayerEntry } from '../../shared/regist
 import { notify } from '../../shared/notify'
 import { validateItem, validateMap, validatePresentation, type ItemData, type MapData, type PresentationData } from './data'
 import { createExploreLogic, defaultHotspot, findPath, type ExploreItems, type HotspotNotice, type ItemNotice, type Pathfinder } from './logic'
+import { exploreScreen } from './screen'
+import { exploreCommandSet } from './command'
 
 export { contract }
 export type { ExploreAction, HotspotArea, HotspotData, ItemData, MapData, MapNodeData, PresentationData } from './data'
@@ -84,6 +86,33 @@ export function apply(ctx: Context): void {
   ctx.provide('explore:resolve-hotspot', hotspot)
   ctx.provide('explore:resolve-trigger', trigger)
   ctx.provide('explore:pathfinder@1', pathfinder)
+  ctx.inject(['ui:screen@1', 'stage:scenes'], (sub) => {
+    const slot = sub.get('ui:screen@1') as { register(name: string, entry: unknown): () => void }
+    slot.register('core:explore', exploreScreen({
+      logic: services.map, maps, presentations, inventory: services.items, definitions: items,
+      scenes: () => ctx.get('stage:scenes') as never,
+      icon: async (vpath) => {
+        const acquire = ctx.get('asset:acquire') as ((path: string, opts: { as: 'bytes' }) => Promise<{ value: unknown }>) | undefined
+        if (!acquire) return undefined
+        const handle = await acquire(vpath, { as: 'bytes' })
+        try {
+          const url = URL.createObjectURL(new Blob([handle.value as ArrayBuffer]))
+          return { url, dispose: () => URL.revokeObjectURL(url) }
+        } finally {
+          (ctx.get('asset:release') as ((handle: unknown) => void) | undefined)?.(handle)
+        }
+      },
+      text: () => {
+        const runtime = ctx.get('i18n:runtime') as { resolve(value: import('../../shared/ir').IrText): Promise<readonly import('../../shared/ir').TextRun[]> } | undefined
+        return runtime ? (value) => runtime.resolve(value) : undefined
+      },
+      warn: (message) => console.warn(`[explore] ${message}`),
+    }))
+  })
+  ctx.inject(['script:command-set@1', 'ui:navigator'], (sub) => {
+    const slot = sub.get('script:command-set@1') as { register(name: string, entry: unknown): () => void }
+    slot.register('explore', exploreCommandSet({ logic: services.map, navigator: () => sub.get('ui:navigator') as never }))
+  })
   ctx.effect(() => () => {
     services.map.close()
     services.items.reset()
