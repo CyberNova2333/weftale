@@ -7,8 +7,8 @@ description: Weftale 的 16 个大插件、契约版本、实现状态与主要�
 
 Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建期由根插件名单（RPM）写死，第三方不能新增大插件；可替换的是各插件登记的实现位，可介入的是机制插槽与写边。
 
-- **11 个已落地**：仓库中有 `src/core/<id>/contract.ts` 与真实实现，参与 RPM 生成与启动核验。
-- **5 个规划中**：只在设计文稿中登记，尚无目录、契约或实现；框架不为「以后大概会有」预留空服务。
+- **13 个已落地**：仓库中有 `src/core/<id>/contract.ts` 与真实实现，参与 RPM 生成与启动核验。
+- **3 个规划中**：只在设计文稿中登记，尚无目录、契约或实现；框架不为「以后大概会有」预留空服务。
 
 ## 状态分布
 
@@ -16,10 +16,9 @@ Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建�
 
 | 状态 | 数量 | 大插件 |
 | :--- | :---: | :--- |
-| 已完成 | 3 | Kernel、Save、Translate |
-| 测试中 | 5 | Asset、ScriptPlay、Stage、Audio、Text |
+| 已完成 | 10 | Kernel、Asset、ScriptPlay、Stage、Audio、Text、Save、Translate、Explore、Extra |
 | 实现中 | 3 | Platform、Battle、Author |
-| 未实现 | 5 | Explore、Growth、Collection、Extra、Online |
+| 未实现 | 3 | Growth、Collection、Online |
 
 ## 总表
 
@@ -36,7 +35,7 @@ Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建�
 | **Translate** | `translate@1` | 已完成 | `translate:detect`、`translate:archive`、`translate:run`、`translate:codec@1`、`translate:emitter@1` | [/plugins/translate](/plugins/translate) |
 | **Battle** | `battle@1` | 实现中（S5、AUTO 与会话内序列已验收；伤害管线仍为空缺，奖励及其他玩法出口未闭合） | `battle:host`、`battle:state`、`battle:disc-policy@1`、`battle:ai@1`、`battle:damage-pipeline@1` | [/plugins/battle](/plugins/battle) |
 | **Author** | `author@1` | 实现中（`editor:doc` 已实现） | `editor:doc`、`editor:view@1`、`ops:console`、`telemetry:sink` | [/plugins/author](/plugins/author) |
-| **Explore** | — | 未实现 | 文稿登记：`map:logic`、`explore:items` | [/plugins/planned](/plugins/planned) |
+| **Explore** | `explore@1` | 已完成（地图、会话内道具与剧情导航范围） | `map:logic`、`explore:items`、`explore:resolve-hotspot`、`explore:resolve-trigger`、`explore:pathfinder@1` | [/plugins/explore](/plugins/explore) |
 | **Growth** | — | 未实现 | 文稿登记：`growth:stats`、`growth:items` | [/plugins/planned](/plugins/planned) |
 | **Collection** | — | 未实现 | 文稿登记：`archive:gallery`、`quest:registry`、`vendor:shop` | [/plugins/planned](/plugins/planned) |
 | **Extra** | `extra@1` | 已完成（受控生命周期范围） | `extra:modules`、`extra:resolve-module`、`gameplay:module@1` | [/plugins/extra](/plugins/extra) |
@@ -72,7 +71,8 @@ Asset ──→ Platform（platform:host.resolveAssetUrl 重定向包内地址�
 ScriptPlay ──→ Text（text:view 绘制台词）
 ScriptPlay ──→ Audio（audio:channel.playVoice 播放语音）
 ScriptPlay ──→ Stage / Audio（script:presentation@1 演出执行者）
-Stage / Audio / Text ──→ Asset（asset:acquire 取资源）
+Stage / Audio / Text / Explore ──→ Asset（asset:acquire 取资源）
+Explore ──→ Platform / ScriptPlay（ui:screen@1、ui:navigator、state:flags 与 script:command-set@1）
 Audio ──→ Asset（as: 'stream' 取 PCM）
 ```
 

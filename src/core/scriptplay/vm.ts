@@ -1,7 +1,7 @@
 // 剧本 VM（设计文稿 §12、TBD 11，附录 D Q36／Q46，doc-v1.21.0）。
 // 单线程按输入逐条推进；指令处理可返回 Promise。核心指令也经指令集分派，处理函数以「指示」告诉 VM 控制流。
 // 机制插槽：resolve-command（解析处理函数）、resolve-condition（条件求值）、resolve-presentation（演出执行者）、
-// resolve-flow（出边选择），默认实现在本文件。
+// resolve-flow（出边选择）；条件求值复用 src/shared/conditions.ts，其余默认实现在本文件。
 import type { Condition, Edge, Instruction, IrText, ScriptGraph } from '../../shared/ir'
 import { pushBounded } from '../../shared/records'
 import type { MechanismSlot } from '../../shared/slots'
