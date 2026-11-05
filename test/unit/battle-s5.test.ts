@@ -146,3 +146,19 @@ describe('S5 两种结算场景的修正', () => {
     expect(validateRuleset({ ...RULESET, modifiers: { mp: { other: 1 } } })).toContain('不认识的字段')
   })
 })
+
+describe('C2 追加攻击修正（Q111）', () => {
+  it.each(['counter', 'chase'] as const)('%s 只乘 extra，不影响其他修正项', (kind) => {
+    const amount = (ruleset: Ruleset) => {
+      const state = setupState(MULTI, { ...lookup(), ruleset: () => ruleset })
+      state.current = { actor: 'a0', kind, target: 'e0', hitCells: { e0: [4] }, coefficient: 0.8, position: 0, combo: 0, chain: -1, relayDamage: 0, expected: true }
+      return defaultFormula({ frame: frameOf(state, 1), action: { kind: 'immediate', action: {} }, actor: 'a0', targets: ['e0'] }).events[0]!.amount!
+    }
+    const base = amount(RULESET)
+    const modified: Ruleset = { ...RULESET, modifiers: { damage: { extra: 0.5 } } }
+    expect(validateRuleset(modified)).toBeUndefined()
+    expect(amount(modified)).toBe(Math.floor(base / 2))
+    expect(amount({ ...RULESET, modifiers: { damage: { card: 0.5, finisher: 0.5, built: 0.5 } } })).toBe(base)
+    expect(validateRuleset({ ...RULESET, modifiers: { damage: { extra: -1 } } })).toContain('0–1000')
+  })
+})

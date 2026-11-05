@@ -2,7 +2,8 @@
 // 内置战斗包使用中性机制名称（Q96、§11）；所有倍率、档位与上下限都在规则表里，代码只认表里的数。
 // 校验函数是纯函数，合格返回 undefined，否则返回第一条原因；registry 据此逐条拒绝。
 // S2（Q99）：秘技、化身技与接力带附带效果（词表见 effects.ts），规则表增 status 块与 ai.status 权重。
-// S5 首批（Q109）：敌方多格占位、逐格绝对防御与规则表 modifiers；省略新增字段时保持单格与原数值。
+// S5 首批（Q109）：敌方多格占位、逐格绝对防御与规则表 modifiers；Q111 增加 C2 的 extra 与开场冷却例外。
+// 省略新增字段时保持单格、首回合可用与原数值。
 import { AI_GROUPS, validateEffects, type AiGroup, type Effect } from './effects'
 
 /** 行动卡的三种类型（聚能／贯穿／蓄势）。 */
@@ -43,6 +44,8 @@ export interface ActiveSkill {
   readonly name?: string
   /** 冷却归零后可在选卡前使用；使用后恢复到此值。 */
   readonly cooldown: number
+  /** 开场是否服从规则表的冷却例外；缺省 ready，保持 Q103（Q111）。 */
+  readonly opening?: 'ready' | 'ruleset'
   readonly target: SkillTarget
   readonly effects: readonly Effect[]
 }
@@ -163,11 +166,13 @@ export interface Ruleset {
   /** 单位类型 → 攻击与受击 MP 率。 */
   readonly roles: Readonly<Record<string, { readonly attack: number; readonly hit: number }>>
   readonly element: { readonly advantage: number; readonly disadvantage: number }
-  /** 规则表级别的场景修正；未写项均为 1，不新增场景插件（Q109）。 */
+  /** 规则表级别的场景修正；未写项均为 1，不新增场景插件（Q109、Q111）。 */
   readonly modifiers?: {
-    readonly damage?: { readonly card?: number; readonly finisher?: number; readonly built?: number }
+    readonly damage?: { readonly card?: number; readonly finisher?: number; readonly built?: number; readonly extra?: number }
     readonly mp?: { readonly attack?: number; readonly hit?: number }
   }
+  /** opening=ruleset 的主动技能如何初始化；整块缺省为 ready（Q111）。 */
+  readonly cooldown?: { readonly initial: 'ready' | 'half' }
   /** 秘技、化身技连续出时第 1／2／3 张的连位加成。 */
   readonly finisherChain: readonly [number, number, number]
   readonly deal: {
@@ -244,11 +249,12 @@ function validateFinisher(v: unknown, label: string, withLevel: boolean): Proble
 
 function validateSkill(v: unknown, label: string): Problem {
   if (!isObject(v)) return `${label} 须为对象`
-  const bad = only(v, ['id', 'name', 'cooldown', 'target', 'effects'], label)
+  const bad = only(v, ['id', 'name', 'cooldown', 'opening', 'target', 'effects'], label)
   if (bad) return bad
   if (typeof v.id !== 'string' || !LOCAL_NAME.test(v.id)) return `${label}.id 须为小写本地标识`
   if (v.name !== undefined && !displayName(v.name)) return `${label}.name 须为 1–32 字的文本`
   if (!int(v.cooldown, 0, 99)) return `${label}.cooldown 须为 0–99 的整数`
+  if (v.opening !== undefined && v.opening !== 'ready' && v.opening !== 'ruleset') return `${label}.opening 只取 ready／ruleset`
   if (!SKILL_TARGETS.includes(v.target as SkillTarget)) return `${label}.target 只取 ${SKILL_TARGETS.join('／')}`
   const p = validateEffects(v.effects, `${label}.effects`, 'skill')
   return p
@@ -410,10 +416,10 @@ export function validateEncounterData(value: unknown): Problem {
 /** registry battle:rulesets 的条目校验。 */
 export function validateRuleset(value: unknown): Problem {
   if (!isObject(value)) return '规则表须为对象'
-  const keys = ['damage', 'cardBase', 'piercePosition', 'build', 'mp', 'roles', 'element', 'modifiers', 'finisherChain', 'deal', 'relayGauge', 'status', 'ai']
+  const keys = ['damage', 'cardBase', 'piercePosition', 'build', 'mp', 'roles', 'element', 'modifiers', 'cooldown', 'finisherChain', 'deal', 'relayGauge', 'status', 'ai']
   const bad = only(value, keys, '规则表')
   if (bad) return bad
-  for (const k of keys) if (k !== 'modifiers' && value[k] === undefined) return `规则表缺少 ${k}`
+  for (const k of keys) if (k !== 'modifiers' && k !== 'cooldown' && value[k] === undefined) return `规则表缺少 ${k}`
   const d = value.damage
   if (!isObject(d)) return 'damage 须为对象'
   if (!finite(d.defDivisor, 0.01, 1000) || !finite(d.baseMin, 0) || !finite(d.theoreticalMin, 0) || !finite(d.max, 1)) return 'damage 的数值不合格'
@@ -453,7 +459,7 @@ export function validateRuleset(value: unknown): Problem {
     if (!isObject(modifiers)) return 'modifiers 须为对象'
     const extra = only(modifiers, ['damage', 'mp'], 'modifiers')
     if (extra) return extra
-    for (const [group, keys] of [['damage', ['card', 'finisher', 'built']], ['mp', ['attack', 'hit']]] as const) {
+    for (const [group, keys] of [['damage', ['card', 'finisher', 'built', 'extra']], ['mp', ['attack', 'hit']]] as const) {
       const rules = modifiers[group]
       if (rules === undefined) continue
       if (!isObject(rules)) return `modifiers.${group} 须为对象`
@@ -461,6 +467,12 @@ export function validateRuleset(value: unknown): Problem {
       if (extraRules) return extraRules
       for (const key of keys) if (rules[key] !== undefined && !finite(rules[key], 0, 1000)) return `modifiers.${group}.${key} 须为 0–1000 的数`
     }
+  }
+  if (value.cooldown !== undefined) {
+    if (!isObject(value.cooldown)) return 'cooldown 须为对象'
+    const extra = only(value.cooldown, ['initial'], 'cooldown')
+    if (extra) return extra
+    if (value.cooldown.initial !== 'ready' && value.cooldown.initial !== 'half') return 'cooldown.initial 只取 ready／half'
   }
   const chain = numbers(value.finisherChain, 3, 'finisherChain', 0, 100)
   if (chain) return chain

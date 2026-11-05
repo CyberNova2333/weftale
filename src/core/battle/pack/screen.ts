@@ -294,10 +294,10 @@ export function battleScreen(deps: BattleScreenDeps) {
           }, kind === 'avatar' ? '化身技' : '秘技')
           const skills = u.skills.map((skill) => el(doc, 'button', {
             class: 'adv-battle-skill', type: 'button', 'data-skin': 'battle.member.skill',
-            disabled: busy || !alive(u) || skill.remaining > 0 || controlled(u) || has(u, ['skill-seal']),
-            title: skill.remaining > 0 ? `冷却 ${skill.remaining} 回合` : has(u, ['skill-seal']) ? '技能封印中' : controlled(u) ? '被控制，不能使用' : `使用技能「${skill.name ?? skill.id}」`,
+            disabled: busy || !alive(u) || skill.remaining !== 0 || controlled(u) || has(u, ['skill-seal']),
+            title: skill.remaining === 'pending' ? '等待首次回合结算初始化' : skill.remaining > 0 ? `冷却 ${skill.remaining} 回合` : has(u, ['skill-seal']) ? '技能封印中' : controlled(u) ? '被控制，不能使用' : `使用技能「${skill.name ?? skill.id}」`,
             onclick: () => openSkill(u.id, skill.id),
-          }, skill.remaining > 0 ? `${skill.name ?? skill.id}（冷却 ${skill.remaining}）` : skill.name ?? skill.id))
+          }, skill.remaining === 'pending' ? `${skill.name ?? skill.id}（待初始化）` : skill.remaining > 0 ? `${skill.name ?? skill.id}（冷却 ${skill.remaining}）` : skill.name ?? skill.id))
           return el(doc, 'div', { class: `adv-battle-member${alive(u) ? '' : ' down'}`, 'data-skin': 'battle.member' },
             el(doc, 'span', { class: 'adv-battle-member-name' }, u.name),
             el(doc, 'span', { class: 'adv-battle-member-stat' }, `HP ${u.hp}`),
@@ -415,7 +415,7 @@ export function battleScreen(deps: BattleScreenDeps) {
         const s = read()
         const actor = s?.units.find((u) => u.id === unit)
         const active = actor?.skills.find((x) => x.id === skill)
-        if (!s || !actor || !active || busy || !alive(actor) || active.remaining > 0 || controlled(actor) || has(actor, ['skill-seal'])) return
+        if (!s || !actor || !active || busy || !alive(actor) || active.remaining !== 0 || controlled(actor) || has(actor, ['skill-seal'])) return
         if (active.target === 'target') {
           skillPick = { unit, skill }
           draw()

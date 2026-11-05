@@ -1,9 +1,10 @@
-// 冷却加速的独立判定、零下限、来源限制、到期与两种回合结算。
+// 冷却加速与 C2 开场例外：独立判定、pending 初始化、零下限、来源限制、到期与两种回合结算。
 import { describe, expect, it } from 'vitest'
 import { ENCOUNTER, RULESET, UNITS, lookup } from '../helpers/battle-pack'
 import { validateEffects, type Origin, type Status } from '../../src/core/battle/pack/effects'
 import { setupState, unitOf } from '../../src/core/battle/pack/state'
-import { settleSkills } from '../../src/core/battle/pack/skills'
+import { readSkillAction, settleSkills } from '../../src/core/battle/pack/skills'
+import { validateRuleset, validateUnit } from '../../src/core/battle/pack/data'
 import { enemySettle, roundEnd, type Engine } from '../../src/core/battle/pack/engine'
 import { searchAi, score } from '../../src/core/battle/pack/ai'
 import { nextRandom } from '../../src/shared/random'
@@ -50,7 +51,7 @@ describe('技能冷却加速', () => {
       expect(a.state).toEqual(b.state)
       expect(a.random).toBe(b.random)
       expect(a.random).toBe(nextRandom(nextRandom(seed).state).state)
-      seen.add(3 - remaining(a)[0]!)
+      seen.add(3 - (remaining(a)[0] as number))
     }
     expect([...seen].sort()).toEqual([0, 1, 2])
   })
@@ -101,5 +102,57 @@ describe('技能冷却加速', () => {
     expect(score(e.state, after, 'e0')).toBeCloseTo(RULESET.ai.status.enhance * 8 * 0.5)
     unitOf(after, 'e0')!.statuses[0] = { ...haste(), by: 'enemy' }
     expect(score(e.state, after, 'e0')).toBeCloseTo(RULESET.ai.status.enhance * 8)
+  })
+})
+
+describe('C2 开场冷却例外（Q111）', () => {
+  function c2Engine(mode: 'together' | 'split' = 'split') {
+    const skills = [
+      { id: 'ready', cooldown: 5, target: 'self' as const, effects: [] },
+      { id: 'timed', cooldown: 5, opening: 'ruleset' as const, target: 'self' as const, effects: [] },
+    ]
+    const source = lookup({ 'test:ember': { ...UNITS['test:ember']!, skills }, 'test:slime': { ...UNITS['test:slime']!, skills } })
+    const state = setupState(ENCOUNTER, { ...source, ruleset: () => ({ ...RULESET, cooldown: { initial: 'half' }, status: { ...RULESET.status, settle: mode } }) })
+    state.turn = 1
+    state.enemyTurn = mode === 'split' ? 0 : 1
+    return { state, random: 7, expected: false, slots: { turnOrder: (i, f) => f(i), targeting: (i, f) => f(i), formula: (i, f) => f(i) }, ai: (i, f) => f(i), defaultAi: searchAi } satisfies Engine
+  }
+
+  it('只让显式 ruleset 技能服从 half；split 敌方等待首次结算', () => {
+    const e = c2Engine()
+    expect(remaining(e)).toEqual([0, 2])
+    expect(remaining(e, 'e0')).toEqual([0, 'pending'])
+    expect(() => readSkillAction(e.state, { unit: 'a0', skill: 'timed' }, 'ally')).toThrow('冷却')
+    expect(() => readSkillAction(e.state, { unit: 'e0', skill: 'timed' }, 'enemy')).toThrow('初始化')
+    unitOf(e.state, 'e0')!.statuses.push({ ...haste(), by: 'enemy', origin: 'passive' })
+    enemySettle(e)
+    expect(remaining(e)).toEqual([0, 2])
+    expect(remaining(e, 'e0')).toEqual([0, 2])
+    enemySettle(e)
+    expect(remaining(e, 'e0')).toEqual([0, 0])
+    roundEnd(e)
+    expect(remaining(e)).toEqual([0, 1])
+  })
+
+  it('奇偶与零冷却均向下取整；together 不产生 pending', () => {
+    const e = c2Engine('together')
+    expect(remaining(e)).toEqual([0, 2])
+    expect(remaining(e, 'e0')).toEqual([0, 2])
+    const source = lookup({
+      'test:ember': { ...UNITS['test:ember']!, skills: [0, 1, 2, 3].map((cooldown) => ({ id: `s${cooldown}`, cooldown, opening: 'ruleset' as const, target: 'self' as const, effects: [] })) },
+    })
+    const state = setupState(ENCOUNTER, { ...source, ruleset: () => ({ ...RULESET, cooldown: { initial: 'half' } }) })
+    expect(unitOf(state, 'a0')!.skills.map((s) => s.remaining)).toEqual([0, 0, 1, 1])
+  })
+
+  it('校验新增字段，缺省仍首回合可用', () => {
+    expect(validateRuleset({ ...RULESET, cooldown: { initial: 'half' } })).toBeUndefined()
+    expect(validateRuleset({ ...RULESET, cooldown: { initial: 'other' } })).toContain('ready')
+    expect(validateRuleset({ ...RULESET, cooldown: {} })).toContain('ready')
+    const skill = { id: 'timed', cooldown: 5, opening: 'ruleset' as const, target: 'self' as const, effects: [] }
+    expect(validateUnit({ ...UNITS['test:ember']!, skills: [skill] })).toBeUndefined()
+    expect(validateUnit({ ...UNITS['test:ember']!, skills: [{ ...skill, opening: 'other' }] })).toContain('opening')
+    const initial = setupState(ENCOUNTER, lookup({ 'test:ember': { ...UNITS['test:ember']!, skills: [skill] } }))
+    expect(unitOf(initial, 'a0')!.skills.map((s) => s.remaining)).toEqual([0])
   })
 })

@@ -39,8 +39,8 @@ export interface UnitState {
   readonly relayDamage: number
   /** 接力成立时生效的附带效果（Q99）。 */
   readonly relayEffects: readonly Effect[]
-  /** 单位内联的主动技能；remaining 在战斗中递减，cooldown 是使用后恢复的回合数。 */
-  skills: Array<ActiveSkill & { remaining: number }>
+  /** 单位内联的主动技能；remaining 在战斗中递减，pending 等待首次所属方结算初始化（Q111）。 */
+  skills: Array<ActiveSkill & { remaining: number | 'pending' }>
   /** 单位内联的被动能力。 */
   readonly passives: readonly PassiveAbility[]
   /** 身上的增减益与异常（Q99），按获得的先后排列。 */
@@ -195,7 +195,12 @@ export function setupState(encounter: EncounterData, lookup: Lookup): PackState 
       ...(data.avatar ? { avatar: { coefficient: coefficient(data.avatar, 5), range: data.avatar.range, effects: structuredClone(data.avatar.effects ?? []) } } : {}),
       relayDamage: data.relay?.damage ?? 0,
       relayEffects: structuredClone(data.relay?.effects ?? []),
-      skills: (data.skills ?? []).map((skill) => ({ ...structuredClone(skill), remaining: 0 })),
+      skills: (data.skills ?? []).map((skill) => ({
+        ...structuredClone(skill),
+        remaining: skill.opening === 'ruleset' && ruleset.cooldown?.initial === 'half'
+          ? side === 'enemy' && ruleset.status.settle === 'split' ? 'pending' as const : Math.floor(skill.cooldown / 2)
+          : 0,
+      })),
       passives: structuredClone(data.passives ?? []),
       statuses: [],
       tags: [...(data.tags ?? [])],

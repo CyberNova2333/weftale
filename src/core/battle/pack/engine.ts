@@ -289,7 +289,7 @@ export function enemyOptions(state: PackState, actor: UnitState): EnemyMove[] {
   }
   // 被控制或技能封印时没有主动技能可用（Q102、Q105）
   for (const skill of controlled(actor) || has(actor, ['skill-seal']) ? [] : actor.skills) {
-    if (skill.remaining > 0 || skill.effects.some(isRedraw)) continue
+    if (skill.remaining !== 0 || skill.effects.some(isRedraw)) continue
     if (skill.target === 'target') for (const u of state.units.filter(alive)) out.push({ skill: skill.id, target: u.id })
     else out.push({ skill: skill.id })
   }

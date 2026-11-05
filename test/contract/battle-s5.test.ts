@@ -1,4 +1,4 @@
-// 两端通过真实 Battle 根插件提交多格目标；合成规则分别使用一起与分开结算，并核对重放。
+// 两端通过真实 Battle 根插件提交多格目标；核对一起／分开结算、重放及 Q111 的 C2 修正与冷却例外。
 import { afterEach, describe, expect, it } from 'vitest'
 import { startKernel, type Harness } from '../helpers/kernel-harness'
 import { ENCOUNTER, RULESET, UNITS, lookup } from '../helpers/battle-pack'
@@ -51,5 +51,51 @@ describe('S5 多格与场景修正契约', () => {
     await t.host.start(t.spec)
     await t.turn()
     expect(t.view.snapshot()).toEqual(first)
+  })
+
+  it('C2：真实根插件执行冷却例外、原子拒绝与追加攻击修正', async () => {
+    h = await startKernel({ battle: true })
+    const host = h.root.get('battle:host') as BattleHost
+    const view = h.root.get('battle:state') as BattleState
+    const skills = [
+      { id: 'ready', cooldown: 4, target: 'self' as const, effects: [] },
+      { id: 'timed', cooldown: 5, opening: 'ruleset' as const, target: 'self' as const, effects: [] },
+    ]
+    const ruleset: typeof RULESET = { ...RULESET, cooldown: { initial: 'half' }, status: { ...RULESET.status, settle: 'split' }, modifiers: { damage: { extra: 0 } } }
+    const spec = setupBattle({ ...ENCOUNTER, enemies: [{ unit: 'test:slime', cell: 4 }] }, 31, {
+      lookup: {
+        ...lookup({ 'test:ember': { ...UNITS['test:ember']!, skills }, 'test:slime': { ...UNITS['test:slime']!, skills } }),
+        ruleset: () => ruleset,
+      },
+      slots: { turnOrder: (i, f) => f(i), targeting: (i, f) => f(i), formula: (i, f) => f(i) },
+      ai: (i, f) => f(i), defaultAi: searchAi,
+    })
+    const initial = spec.data as unknown as PackState
+    initial.hand = [{ owner: 'a0', card: 0 }, { owner: 'a1', card: 0 }, { owner: 'a2', card: 0 }]
+    unitOf(initial, 'e0')!.statuses.push({ effect: 'enhance', key: 'counter', value: 0.8, by: 'enemy', expires: 99, origin: 'passive' })
+    await host.start(spec)
+    const read = () => {
+      const snapshot = view.snapshot()
+      if (!('frame' in snapshot)) throw new Error('测试预期已有战斗')
+      return snapshot.frame.data as unknown as PackState
+    }
+    expect(unitOf(read(), 'a0')!.skills.map((s) => s.remaining)).toEqual([0, 2])
+    expect(unitOf(read(), 'e0')!.skills.map((s) => s.remaining)).toEqual([0, 'pending'])
+    const before = view.snapshot()
+    await expect(host.dispatch({ kind: 'immediate', action: { unit: 'a0', skill: 'timed' } })).rejects.toThrow('冷却')
+    expect(view.snapshot()).toEqual(before)
+    await host.dispatch({ kind: 'immediate', action: { unit: 'a0', skill: 'ready' } })
+    await host.dispatch({ kind: 'turn', actions: [0, 1, 2].map((hand) => ({ hand, target: 'e0' })) })
+    const after = read()
+    expect(unitOf(after, 'a0')!.skills.map((s) => s.remaining)).toEqual([3, 1])
+    expect(unitOf(after, 'e0')!.skills.map((s) => s.remaining)).toEqual([0, 2])
+    const counter = after.log.findIndex((entry) => entry.t === 'act' && entry.kind === 'counter')
+    expect(counter).toBeGreaterThanOrEqual(0)
+    const damage = after.log.slice(counter).find((entry) => entry.t === 'damage' && entry.target === 'a0')
+    expect(damage).toBeDefined()
+    if (damage?.t !== 'damage') throw new Error('反击后缺少伤害记录')
+    const [low, high] = after.ruleset.damage.variance
+    expect(damage.amount).toBeGreaterThanOrEqual(Math.floor(after.ruleset.damage.theoreticalMin * low))
+    expect(damage.amount).toBeLessThanOrEqual(Math.floor(after.ruleset.damage.theoreticalMin * high))
   })
 })

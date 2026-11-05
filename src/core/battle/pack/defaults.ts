@@ -99,7 +99,7 @@ export function defaultFormula(input: FormulaInput): { events: BattleEvent[]; ra
           const chain = current.chain >= 0 ? r.finisherChain[Math.min(current.chain, 2)]! : 1
           return Math.max(r.damage.baseMin, raw * own * Math.max(0, 1 + stat(actor, 'finisher-damage', r)) * chain) * (r.modifiers?.damage?.finisher ?? 1)
         }
-        if (extra) return Math.max(r.damage.baseMin, raw * (current.coefficient ?? 1))
+        if (extra) return Math.max(r.damage.baseMin, raw * (current.coefficient ?? 1)) * (r.modifiers?.damage?.extra ?? 1)
         const kind = current.kind as 'gather' | 'pierce' | 'build'
         let coefficient = r.cardBase[kind][current.combo]! * (1 + (actor.cardBonus[kind] ?? 0))
         if (kind === 'pierce') coefficient *= r.piercePosition[current.position]!
