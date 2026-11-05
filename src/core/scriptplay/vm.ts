@@ -9,6 +9,8 @@ import type { FlagsService } from './flags'
 import { copySaveState } from '../../shared/save-state'
 import { nextRandom } from '../../shared/random'
 import { assertActive, interruptible, timedWaitCount } from './abort'
+import { evaluateCondition } from '../../shared/conditions'
+export { evaluateCondition } from '../../shared/conditions'
 
 export interface SayLine { speaker?: IrText | null; text: IrText; voice?: string }
 export interface ChoiceOption { text: IrText; enabled: boolean; hint?: IrText }
@@ -88,24 +90,6 @@ export interface VmDeps {
 export { nextRandom }
 
 export const edgeKey = (graphId: string, e: Edge, index: number) => `${graphId}#${e.id ?? `${e.from}->${e.to}@${index}`}`
-
-/** 条件求值的默认实现（IR5：只读 state:flags）。 */
-export function evaluateCondition(c: Condition, flags: FlagsService, recurse: (c: Condition) => boolean): boolean {
-  if ('all' in c) return c.all.every(recurse)
-  if ('any' in c) return c.any.some(recurse)
-  if ('not' in c) return !recurse(c.not)
-  const v = flags.get(c.flag)
-  switch (c.op) {
-    case 'set': return v !== undefined
-    case 'unset': return v === undefined
-    case 'eq': return v === c.value
-    case 'ne': return v !== c.value
-    case 'lt': return typeof v === 'number' && v < (c.value as number)
-    case 'le': return typeof v === 'number' && v <= (c.value as number)
-    case 'gt': return typeof v === 'number' && v > (c.value as number)
-    case 'ge': return typeof v === 'number' && v >= (c.value as number)
-  }
-}
 
 export class ScriptVm {
   #position: Position | undefined
