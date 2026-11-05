@@ -20,7 +20,7 @@ describe('Battle 生命周期外壳', () => {
     expect(h.root.get('battle:resolve-turn-order')).toBeDefined()
     expect(h.root.get('battle:resolve-targeting')).toBeDefined()
     expect((ai.current() as { name: string } | undefined)?.name).toBe('builtin')
-    for (const r of ['battle:encounters', 'battle:units', 'battle:rulesets', 'battle:formations']) expect(h.root.get(r)).toBeDefined()
+    for (const r of ['battle:encounters', 'battle:sequences', 'battle:units', 'battle:rulesets', 'battle:formations']) expect(h.root.get(r)).toBeDefined()
     expect(damage.current()).toBeUndefined()
     expect(policy.current()?.name).toBe('builtin')
     expect(policy.current()?.impl.create().phases()).toEqual(['validate', 'resolve', 'settle'])

@@ -2,6 +2,7 @@
 // 状态自成一体：开局时把单位与规则表复制进来，此后数据包装卸不影响这场战斗，同一状态与行动序列可重放。
 import type { ActiveSkill, Card, CardKind, Element, EncounterData, FormationData, PassiveAbility, PierceDirection, Range, Ruleset, UnitData } from './data'
 import type { Effect, Status } from './effects'
+import type { SequenceCarry, SequenceParticipation } from '../sequence'
 
 export type Side = 'ally' | 'enemy'
 
@@ -163,6 +164,8 @@ export interface PackState {
   current?: CurrentAttack
   log: LogEntry[]
   stats: BattleStats
+  /** 会话内序列的模式与当前阶段；不表示可持久恢复（Q111）。 */
+  sequence?: { carry: SequenceCarry; participation: SequenceParticipation; stage?: string; used: string[] }
   outcome?: 'win' | 'lose' | 'complete'
 }
 

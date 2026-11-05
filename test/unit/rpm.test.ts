@@ -18,6 +18,7 @@ describe('RPM 生成', () => {
     const rpm = finishRpm(rpmBody(contracts, 'debug', '2026.10.16-test', hashes))
     expect(rpm.registries).toEqual([
       { owner: 'battle', id: 'battle:encounters', policy: 'public' },
+      { owner: 'battle', id: 'battle:sequences', policy: 'public' },
       { owner: 'battle', id: 'battle:units', policy: 'public' },
       { owner: 'battle', id: 'battle:rulesets', policy: 'public' },
       { owner: 'battle', id: 'battle:formations', policy: 'public' },

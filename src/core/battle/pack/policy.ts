@@ -9,9 +9,13 @@ import { checkPicks, deal, enemyPhase, enemySettle, isAuto, playTurn, roundEnd, 
 import { decideAuto } from './auto'
 import { readSkillAction, triggerPassives, useSkill } from './skills'
 import { setupState, sideOf, type Lookup, type PackState } from './state'
+import { applySequenceContext, continuationOf, resolveSequence } from './sequence'
+import type { SequenceContext } from '../sequence'
+import type { Encounter } from '../command'
 
 export interface PackDeps {
   readonly lookup: Lookup
+  readonly encounter?: (id: string) => Encounter | undefined
   readonly slots: Slots
   /** 经 battle:ai@1 的当前条目决定；没有条目时用 impl。 */
   readonly ai: (input: AiInput, impl: Ai) => unknown
@@ -93,17 +97,18 @@ export function createPipeline(deps: PackDeps): RulePipeline<BattleFrame, Battle
       const data = state.data as unknown as PackState
       if (!data.outcome) return undefined
       const survivors = (side: 'ally' | 'enemy') => sideOf(data, side).map((u) => u.ref)
-      return { state: { ...state, result: { outcome: data.outcome, turns: data.turn, survivors: { allies: survivors('ally'), enemies: survivors('enemy') }, stats: structuredClone(data.stats) } } }
+      return { state: { ...state, result: { outcome: data.outcome, turns: data.turn, survivors: { allies: survivors('ally'), enemies: survivors('enemy') }, stats: structuredClone(data.stats), continuation: continuationOf(data) } } }
     },
   })
   return p
 }
 
-/** 开局（Q96）：校验遭遇、按登记的单位、规则表与阵形建状态，发第一手；交回开局后的随机状态作 BattleSpec.seed。 */
-export function setupBattle(data: unknown, seed: number, deps: PackDeps): { data: BattleData; seed: number } {
+/** 开局（Q96、Q111）：校验遭遇与可选续接，再复制单位、规则表与阵形；续接先于开战效果和发牌。 */
+export function setupBattle(data: unknown, seed: number, deps: PackDeps, context?: SequenceContext): { data: BattleData; seed: number } {
   const problem = validateEncounterData(data)
   if (problem) throw new Error(`遭遇数据不合格：${problem}`)
   const state = setupState(data as EncounterData, deps.lookup)
+  applySequenceContext(state, context)
   const e: Engine = { state, random: nextRandom(seed).state, expected: false, slots: deps.slots, ai: deps.ai, defaultAi: deps.defaultAi }
   e.state.turn = 1
   // 一起结算时双方计数相同；双方分开结算时敌方从 0 起，我方出手完毕后由它先结算（Q99）

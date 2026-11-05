@@ -12,11 +12,11 @@
 - **原子提交**：一次 `dispatch` 把状态副本与整组行动交给规则管线，规则用显式 `frame.random.state` 算出新状态与随机状态；返回值任一项不合格（含随机状态越界）时，战斗状态、随机状态、结果与通知都保持调用前状态。
 - **终局与结算**：规则给出 `result` 后状态为 `ended` 并拒绝新行动；未终局时 `settle()` 拒绝；首次结算改为 `settled`、缓存结果并只发一次 `battle:on-settle`，再调用返回独立的同值副本；`stop()` 清除本场状态并回到 `idle`。
 - **通知**：成功提交后 `battle:on-action` 广播本次提交的行动封装、`battle:on-turn` 广播新的状态快照。
-- **整套规则**：`battle:disc-policy@1`（`public`、single）的条目 `{ create(), setup?(data, seed) }`：`create()` 返回规则管线；`setup` 按遭遇的 `data` 与种子开局，并交回开局用掉随机数之后的状态作 `BattleSpec.seed`。
+- **整套规则**：`battle:disc-policy@1`（`public`、single）的条目 `{ create(), setup?(data, seed, context?), sequence?(data) }`：`create()` 返回规则管线；`setup` 按遭遇、种子与可选的同指令续接上下文开局；`sequence` 把序列数据解析为逐步计划，不支持时明确报错（Q111）。
 - **AI**：`battle:ai@1`（`public`、single、`onUnload: 'fallback'`）的条目 `{ decide(input) }`，从 `options` 里选一个；用了随机数就交回状态。输入按 `side` 区分敌方单次行动与我方 AUTO 整组行动，两者均提供只读期望推演（Q111）。`battle:damage-pipeline@1` 仍为 `vacant`。
 - **机制插槽**（Q94）：`battle:resolve-turn-order` 输入 `{ frame, units }`、输出 `{ order, random? }`，`order` 必须是 `units` 的排列；`battle:resolve-targeting` 输入 `{ frame, action, actor, candidates }`、输出 `{ targets, random? }`，`targets` 是候选的子集、可以为空（是否拒绝由规则项决定）；`battle:resolve-formula` 输入 `{ frame, action, actor, targets }`、输出 `{ events, random? }`，事件 `{ type, target?, amount?, tags? }` 的顺序即语义。三者都是 `trusted`（Q95）：想改写它们的 Mod 须由官方清单内的发布者签名，或经用户在装载裁决界面同意；规则项正常调用不受影响。三者只由盘策略的规则项调用、框架不直接调；插槽只报顺序、目标与事件，不改写 `BattleFrame`；用了随机数就从 `frame.random.state` 起算并交回新状态。规则项用 `readTurnOrder`、`readTargets`、`readEvents` 整份校验输出，任一项不合格即抛错，整次行动按原子提交回滚。
-- **遭遇**：registry `battle:encounters`（`public`），条目 `{ policy?, data }`；`policy` 写所用规则的实现名（缺省即当前生效的那一个），`data` 由该规则校验。
-- **剧本指令** `battle:encounter { encounter, result }`：Battle 经 `script:command-set@1` 登记 `battle` 指令集（不 import ScriptPlay）。执行时按当前规则开局，经 `ui:navigator` 打开 `core:battle`（剧情界面被盖住、不撤下），等结算并退栈后把 `win`／`lose` 写进 `result` 指定的旗标，再收掉这场战斗；剧本被停下时同样收掉并退回剧情之下。战斗中不能存档，读停在这条指令上的存档即从这场战斗开头重打。
+- **遭遇与序列**：`battle:encounters` 与 `battle:sequences` 都是公共 registry，条目 `{ policy?, data }`；`data` 由所选规则校验。序列不是新的根服务，续接只在规则实现与同一指令之间传递。
+- **剧本指令**：`battle:encounter { encounter, result }` 与 `battle:sequence { sequence, result }` 共用 `battle` 指令集和导航生命周期（不 import ScriptPlay）。结果 `win`／`lose`／`complete` 写入指定旗标；中途停下、未结算离开或后续开局失败都收掉当前战斗且不写结果。战斗中不能存档，序列也不能跨进程恢复。
 
 Battle 不直接依赖 Stage、Audio、Save 或 Shell 的模块；战斗界面经 Cordis 取用导航与舞台。
 
@@ -85,6 +85,13 @@ Battle 不直接依赖 Stage、Audio、Save 或 Shell 的模块；战斗界面�
 
 遭遇声明 `allyControl: 'auto'` 后，界面只提交 `{ auto: true }` 标记，由规则管线经 `battle:ai@1` 从合法整组候选中选择。AUTO 不自动使用选卡前即时技能，不允许调用方借自动模式直接填入一组卡；AI 的随机状态经校验后并入当前战斗。手工选卡禁用，明细与设置仍可打开，失败不自动重试，撤下后不再提交旧战斗。回合上限沿用 `turnLimit` 与 `onTurnLimit`。
 
+### C4／C6 会话内连续遭遇（Q111）
+
+- `battle:sequences` 条目引用既有遭遇；每步可用 `allies` 明确替换我方编成，用 `stage` 标出阶段。计划须声明 `carry: 'none' | 'unit' | 'pool'` 与 `participation: 'none' | 'downed' | 'used'`。
+- `used` 在同一阶段禁止重复出场，进入新阶段重置；`downed` 禁止上一步结束仍倒下的单位继续出场。序列内同一场的重复我方单位引用一律拒绝，不按数组位置配对。
+- `unit` 按稳定引用继承 HP／MP，新单位按普通开局；其他状态不随之继承。`pool` 汇总我方 MP 后向下取整均分并受各自上限约束，余数与无法分配部分舍弃；蓄势按引用继承，HP 不继承。
+- 续接数据由上一场结果产生并复制，不能由第一场调用方伪造。每场均完整执行开局、原子提交、结算与停止；中止不写旗标，不保存续接，不自动发奖励。
+
 ### C2 开场冷却例外（Q111）
 
 主动技能可增加 `opening: 'ready' | 'ruleset'`，缺省 `ready`，保持首回合可用。规则表可增加 `cooldown: { initial: 'ready' | 'half' }`；只有显式选择 `ruleset` 的技能服从它。`half` 把开场冷却设为 `floor(cooldown / 2)`。双方分开结算时，敌方此类技能先为 `pending`，在第一次敌方回合结算时初始化且不当次递减或被冷却加速；使用后及后续递减仍按原规则。普通规则与旧技能不写新增字段，行为不变。
@@ -118,6 +125,8 @@ Battle 不直接依赖 Stage、Audio、Save 或 Shell 的模块；战斗界面�
 [冷却加速用例](../../../test/unit/battle-cooldown.test.ts)覆盖独立判定、受控来源限制、到期、两种回合结算、零下限的期望值与 AI 状态估值；[两端契约](../../../test/contract/battle-cooldown.test.ts)通过真实 Battle 服务验证施加、结算、冷却归零后再次使用与概率重放。界面回归同时检查图标、中文说明、触发提示和技能按钮。
 
 [S5 单元用例](../../../test/unit/battle-s5.test.ts)覆盖占位校验、范围求交、逐格防御与事件、核心格状态、共享 HP、屏障、保护、死亡通知、逐格 MP、修正乘入位置与两种结算场景。[S5 两端契约](../../../test/contract/battle-s5.test.ts)经真实 Battle 根插件提交多格目标，并在 Node 与网页端分别验证一起／分开结算及同序列重放。
+
+[场景属性与统计](../../../test/unit/battle-scene.test.ts)、[AUTO](../../../test/unit/battle-auto.test.ts)与[连续遭遇](../../../test/unit/battle-sequence.test.ts)分别覆盖 Q111 的公式／结果、候选／随机交接和续接／阶段限制；对应的[场景契约](../../../test/contract/battle-scene.test.ts)、[AUTO 契约](../../../test/contract/battle-auto.test.ts)与[序列契约](../../../test/contract/battle-sequence.test.ts)均通过真实根插件执行。
 
 [剧本指令用例](../../../test/unit/battle-command.test.ts)覆盖开局、打开战斗界面、结算退栈后写旗标、剧本中途停下、未结算就离开与遭遇规则不符。
 
