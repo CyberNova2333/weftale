@@ -47,7 +47,7 @@ npm run docs:preview    # 本地预览构建产物
 | `guide/` | 快速开始、环境、安装运行、首次运行、FAQ、故障排查 |
 | `concepts/` | 判据、四档模型、policy 与写边、插槽、信任、翻译层、剧本 IR、包结构 |
 | `architecture/` | 大插件模型、RPM、装载与 guard、资源管线、孤儿数据、命名、双端矩阵、隔离 |
-| `plugins/` | 11 个已实现大插件的接口参考与 5 个规划中大插件 |
+| `plugins/` | 12 个已实现大插件的接口参考与 4 个规划中大插件 |
 | `phases/` | Phase 0–6 的交付范围与当前状态 |
 | `reference/` | IR Schema、装载原因码、包清单、术语、架构决策摘要 |
 | `project/` | 贡献、反馈、许可、更新记录、关于本站 |

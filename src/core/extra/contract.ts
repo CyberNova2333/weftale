@@ -1,0 +1,20 @@
+// Extra 大插件契约（设计文稿 §18 Extra、§27 Phase 3，附录 D Q110，doc-v1.104.0）。
+import { defineContract } from '../../shared/contract-decl'
+
+export default defineContract({
+  id: 'extra',
+  contract: 'extra@1',
+  services: [
+    { name: 'extra:modules', policy: 'trusted' },
+  ],
+  mechanismSlots: [
+    { name: 'extra:resolve-module', policy: 'trusted' },
+  ],
+  notifySlots: [
+    { name: 'extra:on-module-enter' },
+    { name: 'extra:on-module-exit' },
+  ],
+  implSlots: [
+    { name: 'gameplay:module@1', policy: 'public', cardinality: 'multi', onUnload: 'vacant' },
+  ],
+})
