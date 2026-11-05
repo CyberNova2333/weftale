@@ -76,7 +76,7 @@ description: 文档站的定位、内容来源、设计文稿保留方式、文�
 ## 品牌与第三方内容
 
 - 框架代码、Weftale · 织叙的原创标识与应用图标均以 GPLv3 授权；分发时须保留相应许可与声明。
-- 本站使用的第三方组件（Cordis、Tauri、PixiJS、@noble/ed25519、miniz_oxide、内置字体、Unicode confusables）各自适用原有许可，详见[许可协议](/project/license)。
+- 本站使用的第三方组件（Cordis、Tauri、PixiJS、@noble/ed25519、miniz_oxide、Anime.js、文档与信任页字体、Unicode confusables）各自适用原有许可，详见[许可协议](/project/license)。
 - 仓库与本站均不收录特定输入源的剧本、素材、音视频或安装包；随产物内置的示例为原创内容。
 
 ## 维护与联系

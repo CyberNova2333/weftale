@@ -121,4 +121,4 @@ Read current source, scripts and tests before treating the guide as implementati
 Choose `none`, `answer-only`, `foreground patch`, or `background sync`. Patch the smallest owning page before the final answer when a durable local gap would mislead; use background sync only with a real tracked handoff and no answer-critical gap. Do not rewrite docs for transient debug state.
 Update the walkthrough for input/output or boundary changes and the code map for responsibility changes. Record meaningful guide changes and actual verification in `repo-docs/change-log.md` with `Synced through <sha>`; do not imply unrun tests passed.
 
-文档站统一使用 VitePress 默认主题；样式与动效遵循原生主题，构建输出独立于业务界面。
+文档站以 VitePress 默认主题为基座，可使用 `.vitepress/theme/` 内的项目定制样式、字体与动效；须保留原生导航、搜索和交互语义，支持深浅色与减少动态效果，第三方资源随附许可，构建输出独立于业务界面。

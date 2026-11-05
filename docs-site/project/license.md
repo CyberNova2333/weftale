@@ -46,6 +46,8 @@ Weftale · 织叙的原创标识与应用图标随项目以 **AGPLv3** 授权，
 | [miniz_oxide](https://github.com/Frommi/miniz_oxide) | `acgcore` 中的 deflate 解压 | MIT／Apache-2.0／Zlib | 随组件分发 |
 | 思源黑体 SC、Source Code Pro | 信任页内置字体 | SIL Open Font License 1.1 | `src/trust/fonts/` |
 | Unicode confusables 18.0.0 | 发布者名称的易混字符检查 | Unicode License | `build/unicode/` |
+| Anime.js 4.5.0 | 文档站入场、滚动与环境动效 | MIT | `docs-site/.vitepress/theme/vendor/animejs/LICENSE.md` |
+| IBM Plex Sans、JetBrains Mono | 文档站正文与代码字体 | SIL Open Font License 1.1 | `docs-site/.vitepress/theme/fonts/` |
 
 分发构建产物时，第三方许可要求随附的声明与原文仍需保留；不要用本项目的 AGPLv3 覆盖它们，也不要把它们的许可条款误当作对品牌标识的授权。
 
