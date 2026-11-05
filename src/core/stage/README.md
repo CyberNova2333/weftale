@@ -36,7 +36,7 @@
 - **过渡**：不写 `transition` 即直接切换；`ms` 缺省 500。`core:fade` 交叉淡化；`core:fade-out`／`core:fade-in` 用于整屏黑场（`core:transition`）。同一目标的新指令到来时，正在进行的过渡直接跳到终态。交给过渡渲染器的 `from`／`to` 是句柄代理：过渡结束或中止后再写一律无效、告警一次，旧背景／立绘照常回收（附录 D Q83）。
 - **镜头**：`shake { amplitude?=12 }`、`zoom { scale, x?=0.5, y?=0.5 }`、`pan { x, y }`、`reset`；`ms` 缺省 0。抖动不进状态。
 - **切换合成器**：按当前舞台状态整台重建，沿用已取的纹理，还原镜头与黑幕。
-- **资源失效**：`asset:on-invalidate` 命中在场资源时重新取用并重画。
+- **资源失效**：`asset:on-invalidate` 命中由 Stage 取用的在场纹理时重新取用并重画。其他类别的资源缓存由对应渲染器管理；当前私有 l2d 插件收到失效广播后不会自动重取模型，重新挂载才使用覆盖来源，不视为热替换完成。
 - **PixiJS**：`pixi` 合成器首次挂载时才按需载入 `pixi.js` 8.22.0，并先载入 `pixi.js/unsafe-eval`，在不放行 `unsafe-eval` 的 CSP 下运行。
 
 ## 现状
@@ -44,3 +44,6 @@
 - 已实现：四个服务、两个机制插槽、两个通知、四个实现位与内置条目。调度器单元测试用假后端覆盖语义；契约用例在 Node 与系统 Edge 中通过（Edge 中含 canvas 实际绘制、插件渲染器优先、切换到 pixi 整台重建）；pixi 后端另在带开发 CSP 的页面里实测载入、渲染、镜头与卸载，未触发 CSP 违规。
 - 演出派发：向 `script:presentation@1` 登记 `core:bg`／`core:cast`／`core:camera`／`core:transition`／`core:effect` 的执行者，快进中一律以 `ms: 0` 立即完成。
 - 读档时由 Save 依快照依次调用 `stage:bg.set`、`stage:cast.apply`（带 `params`）、`stage:camera.apply`。
+- 立绘切换验收（2026-11-04）：仓库外私有 image 与 l2d 单元均经装载器判为 `plugin`，同一立绘 ID 在系统 Edge、Windows WebView2 157 与 MuMu Android 15／WebView 110 中完成双向切换；真实模型的 WebGL 像素和覆盖资源后的重新挂载均有通过记录。每种环境 86 项检查通过，页面错误、控制台错误与请求失败均为零。
+- 上述验收只覆盖单模型、内存批准夹具和内存包来源，不代替完整真实章节、真实信任页或原生磁盘出口。l2d 热失效仍不自动重取模型。验收脚本和结果保存在仓库外私有工作区，不随框架分发。
+- 真实章节原生验收（2026-11-04）：Windows WebView2 157、MuMu Android 15／WebView 110 与标准 Android 13／WebView 109 各 409 项通过，覆盖真实信任页、原生磁盘读回、两条分支、5 个模型和转场；页面错误、控制台错误与失败请求均为零。标准 Android 环境的实际显示器截图可见背景与真实模型；CDP 截图省略 WebGL 层时不能据此判定渲染失败。
