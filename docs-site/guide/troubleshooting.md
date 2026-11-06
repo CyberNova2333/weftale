@@ -96,6 +96,7 @@ cargo fetch --manifest-path acgcore/Cargo.toml
 | :--- | :--- | :--- |
 | `ADV_TEST_BROWSER` | `webkit`、`chromium`、`firefox` | 改用 Playwright 自带浏览器 |
 | `ADV_TEST_HOST` | `localhost` 或回环地址 | 把 web 测试服务绑到该地址 |
+| `ADV_TEST_PORT` | 1–65535 的整数 | 覆盖 web 测试项目的独立监听端口；默认端口被系统策略拒绝或占用时使用 |
 
 PowerShell 示例：
 

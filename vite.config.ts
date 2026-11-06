@@ -31,6 +31,10 @@ const testBrowser = requested as (typeof BROWSERS)[number] | undefined
 const testHost = process.env.ADV_TEST_HOST
 const loopbackHost = (host: string) => host === 'localhost' || host === '::1' || host === '[::1]' || (isIP(host) === 4 && host.split('.')[0] === '127')
 if (testHost !== undefined && !loopbackHost(testHost)) throw new Error('ADV_TEST_HOST 只能取 localhost 或回环地址')
+// ADV_TEST_PORT：只覆盖 web 项目的独立监听端口，供默认端口不可用的本机环境使用。
+const testPortText = process.env.ADV_TEST_PORT
+const testPort = testPortText === undefined ? undefined : Number(testPortText)
+if (testPort !== undefined && (!Number.isInteger(testPort) || testPort < 1 || testPort > 65_535)) throw new Error('ADV_TEST_PORT 须为 1–65535 的整数')
 
 /** 网页发布构建输出外壳页与信任页的 CSP，由托管方作为响应头下发（与隔离页的 codec-sandbox.csp 同一做法）。 */
 function webCspFiles(origins: WebOrigins) {
@@ -91,7 +95,10 @@ export default defineConfig(({ mode }) => {
               instances: [{ browser: testBrowser ?? 'chromium' }],
             },
             // 127.0.0.2 同属本机回环，不对外暴露：写入与执行照常打开（vitest 对 localhost／127.0.0.1 以外的地址默认关闭）
-            ...(testHost ? { api: { host: testHost, allowWrite: true, allowExec: true } } : {}),
+            ...(testHost || testPort ? { api: {
+              ...(testHost ? { host: testHost, allowWrite: true, allowExec: true } : {}),
+              ...(testPort ? { port: testPort } : {}),
+            } } : {}),
           },
         },
       ],

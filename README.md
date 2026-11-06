@@ -301,7 +301,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --features debug-channel
 cargo test --manifest-path acgcore/Cargo.toml --offline
 ```
 
-- 没有系统 Edge 的环境（如 WSL）：`ADV_TEST_BROWSER=webkit|chromium|firefox` 改用 Playwright 自带的浏览器。WSL 镜像网络模式下进程连不上自己的 `127.0.0.1`，另设 `ADV_TEST_HOST=127.0.0.2`；若环境里带着代理变量，跑测试前先去掉 `http_proxy`／`https_proxy`。
+- 没有系统 Edge 的环境（如 WSL）：`ADV_TEST_BROWSER=webkit|chromium|firefox` 改用 Playwright 自带的浏览器。WSL 镜像网络模式下进程连不上自己的 `127.0.0.1`，另设 `ADV_TEST_HOST=127.0.0.2`；若环境里带着代理变量，跑测试前先去掉 `http_proxy`／`https_proxy`。浏览器项目的默认端口不可用时，可设 `ADV_TEST_PORT` 为 1–65535 的其他整数端口；它只覆盖 web 测试项目的监听端口。
 - 真实宿主的冒烟脚本在 [test/host/](test/host/)：先以调试版启动宿主并开放 WebView2 远程调试端口 9437，再用 Playwright 连接执行，详见各脚本开头的说明。
 
 ### 测试记录
