@@ -1,0 +1,27 @@
+// Growth 大插件契约（设计文稿 §18 Growth、§27 Phase 3，附录 D Q113）。
+import { defineContract } from '../../shared/contract-decl'
+
+export default defineContract({
+  id: 'growth',
+  contract: 'growth@1',
+  services: [
+    { name: 'growth:stats', policy: 'trusted' },
+    { name: 'growth:items', policy: 'trusted' },
+  ],
+  mechanismSlots: [
+    { name: 'growth:resolve-cost', policy: 'trusted' },
+    { name: 'growth:resolve-cap', policy: 'trusted' },
+  ],
+  notifySlots: [
+    { name: 'growth:on-enhance' },
+    { name: 'growth:on-awaken' },
+  ],
+  implSlots: [
+    { name: 'growth:formula@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'table' },
+  ],
+  registries: [
+    { name: 'growth:profiles', policy: 'public' },
+    { name: 'growth:tables', policy: 'public' },
+    { name: 'growth:items', policy: 'public' },
+  ],
+})

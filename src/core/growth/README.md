@@ -1,0 +1,40 @@
+# Growth（养成）
+
+依据设计文稿 §18 Growth、§27 Phase 3 与附录 D Q113（doc-v1.107.0）。契约版本 `growth@1`。本期只做等级与强化；觉醒、装备、技能强化、经验值、任务奖励与数值兑换不在范围内。
+
+## 对外接口
+
+| 名字 | 类型 | policy | 说明 |
+| --- | --- | --- | --- |
+| `growth:profiles` | registry | `public` | 养成目标 `{ table, level, formula? }`：属性表 ID、当前等级的旗标名、可选的公式实现名 |
+| `growth:tables` | registry | `public` | 属性表 `{ levels: { [等级]: { stats, cost? } } }` |
+| `growth:items` | registry + 服务 | `public`／`trusted` | 素材 `{ name, description?, count }`，`count` 为数量旗标名；同名服务提供 `list()`、`balance(item)`、`grant(item, count = 1)` |
+| `growth:stats` | 服务 | `trusted` | `read(target)` 与 `enhance(target)`，都返回 `{ target, level, cap, stats, next? }` |
+| `growth:resolve-cap` | 机制插槽 | `trusted` | 输入 `{ target, level, table }`，输出 `{ cap }`；缺省取表中最大等级 |
+| `growth:resolve-cost` | 机制插槽 | `trusted` | 输入 `{ target, level, nextLevel, table }`，输出 `{ cost }`；缺省取下一级的 `cost` |
+| `growth:on-enhance` | 通知 | — | 强化成功后广播 `{ target, previous, level, stats, cost }` |
+| `growth:on-awaken` | 通知 | — | 只声明，本期不发出 |
+| `growth:formula@1` | 实现位（single） | `public` | 条目 `{ calculate({ target, level, table }) → 属性表 }`；内置 `table`，卸载回落 |
+
+## 数据
+
+数据包按 `data/growth/<profiles|tables|items>/<ns>/<名>.json` 写入，条目 ID 即 `<ns>:<名>`。
+
+- **属性表**：等级键是不带前导零的正整数，从 1 起连续，最大键是默认上限。属性名为小写本地 ID，值为有限数；框架不预设属性集。第 1 级不写 `cost`；第 2 级起每级必须有非空 `cost`，缺了即拒绝装载，不当作免费强化。每项消耗 `{ item, count }` 的 `count` 为正整数，同一级的素材不重复。
+- **旗标**：养成目标的 `level` 与素材的 `count` 都是普通旗标名，须落在装载单元以 `flagNamespaces` 声明的命名空间里，不得用 `core`、`sui`。读取时等级缺省 1、数量缺省 0；已有值不是正整数（等级）或非负整数（数量）即报错。
+- 跨条目引用（属性表、素材）在读取与强化时解析，找不到即报错。
+
+## 读取与强化
+
+`read` 依次求当前等级、上限、属性，未到上限时附上下一级与实际消耗。`enhance` 每次都重新求值：核对每项素材余额，并要求等级旗标与各素材的数量旗标互不相同，旗标命名空间都有已装载的所有者；新等级的上限、属性与再下一级的消耗也先算好。全部通过后才逐项经 `state:flags` 写入（先扣素材、后写等级），然后发一次 `growth:on-enhance`。任一检查、公式或机制出错都不写旗标、不发通知。
+
+`state:flags` 没有事务接口，Growth 不另建存储；写入前的校验覆盖了已知的拒绝条件（名称、保留命名空间、所有者），因此逐项写入不会在中途被旗标服务拒绝。
+
+公式由 `growth:formula@1` 的生效实现计算；内置 `table` 只返回当前等级那一行的独立副本，不插值、不用随机数。养成目标写了 `formula` 而生效实现不同，即报错，不静默换用。
+
+等级与素材是长期旗标：撤下数据包只移除条目，不清旗标；Save 在保存剧情进度时按既有归属保存它们。Growth 不改写 Battle 的单位或属性。
+
+## 验证
+
+- `test/unit/growth-data.test.ts`：数据校验，以及用内存旗标与假机制核对读表、一次提交、单次通知和各类失败不写。
+- `test/contract/growth.test.ts`：真实装载器与旗标服务下的装载与撤层、强化、整包拒绝、公式替换与回落、Mod 改写机制的审计与异常。

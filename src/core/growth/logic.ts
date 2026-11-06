@@ -1,0 +1,192 @@
+// Growth 等级与素材服务（Q113）：长期状态只在条目写明的旗标里；任一检查或机制异常都不写旗标、不发通知。
+import type { FlagOp, FlagValue } from '../../shared/ir'
+import type { Cost, GrowthItem, GrowthProfile, GrowthTable, StatTable } from './data'
+import { maxLevel, validateCost, validateStats } from './data'
+
+export interface GrowthNext { readonly level: number; readonly cost: readonly Cost[] }
+export interface GrowthRead {
+  readonly target: string
+  readonly level: number
+  readonly cap: number
+  readonly stats: StatTable
+  readonly next?: GrowthNext
+}
+export interface GrowthStats {
+  read(target: string): GrowthRead
+  enhance(target: string): GrowthRead
+}
+export interface ItemBalance { readonly item: string; readonly count: number }
+export interface GrowthItems {
+  list(): ItemBalance[]
+  balance(item: string): number
+  grant(item: string, count?: number): number
+}
+export interface Formula {
+  calculate(input: { target: string; level: number; table: GrowthTable }): StatTable
+}
+export interface CapInput { readonly target: string; readonly level: number; readonly table: GrowthTable }
+export interface CostInput { readonly target: string; readonly level: number; readonly nextLevel: number; readonly table: GrowthTable }
+export interface EnhanceNotice {
+  readonly target: string
+  readonly previous: number
+  readonly level: number
+  readonly stats: StatTable
+  readonly cost: readonly Cost[]
+}
+
+interface EntrySource<T> { get(id: string): T | undefined }
+interface Flags {
+  get(name: string): FlagValue | undefined
+  apply(op: FlagOp): void
+}
+
+export interface GrowthLogicDeps {
+  profiles: EntrySource<GrowthProfile>
+  tables: EntrySource<GrowthTable>
+  items: EntrySource<GrowthItem> & { ids(): string[] }
+  flags(): Flags | undefined
+  /** 当前有已装载所有者的旗标命名空间。 */
+  owners(): ReadonlySet<string>
+  formula(): { readonly name: string; readonly impl: Formula } | undefined
+  resolveCap(input: CapInput): unknown
+  resolveCost(input: CostInput): unknown
+  enhanced(payload: EnhanceNotice): void
+}
+
+/** 内置公式 table：只读当前等级那一行的属性，不插值、不用随机数。 */
+export const tableFormula: Formula = Object.freeze({
+  calculate({ level, table }: { level: number; table: GrowthTable }): StatTable {
+    const row = table.levels[String(level)]
+    if (!row) throw new Error(`属性表没有第 ${level} 级`)
+    return structuredClone(row.stats)
+  },
+})
+
+export const defaultCap = (input: CapInput): { cap: number } => ({ cap: maxLevel(input.table) })
+
+export function defaultCost(input: CostInput): { cost: readonly Cost[] } {
+  const cost = input.table.levels[String(input.nextLevel)]?.cost
+  if (!cost || cost.length === 0) throw new Error(`属性表没有第 ${input.nextLevel} 级的消耗`)
+  return { cost: structuredClone(cost) }
+}
+
+const object = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+const namespaceOf = (flag: string) => flag.slice(0, flag.indexOf(':'))
+
+interface State {
+  readonly profile: GrowthProfile
+  readonly table: GrowthTable
+  readonly read: GrowthRead
+}
+
+export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; items: GrowthItems } {
+  const flags = (): Flags => {
+    const service = deps.flags()
+    if (!service) throw new Error('旗标服务不可用，不能读写养成进度')
+    return service
+  }
+  const definition = (item: string): GrowthItem => {
+    const found = deps.items.get(item)
+    if (!found) throw new Error(`素材不存在：${item}`)
+    return found
+  }
+  const levelOf = (service: Flags, profile: GrowthProfile): number => {
+    const value = service.get(profile.level)
+    if (value === undefined) return 1
+    if (!Number.isSafeInteger(value) || (value as number) < 1) throw new Error(`等级旗标 ${profile.level} 的值须为正整数：${String(value)}`)
+    return value as number
+  }
+  const countOf = (service: Flags, item: GrowthItem): number => {
+    const value = service.get(item.count)
+    if (value === undefined) return 0
+    if (!Number.isSafeInteger(value) || (value as number) < 0) throw new Error(`数量旗标 ${item.count} 的值须为非负整数：${String(value)}`)
+    return value as number
+  }
+  const owned = (names: readonly string[]) => {
+    const owners = deps.owners()
+    for (const name of names) if (!owners.has(namespaceOf(name))) throw new Error(`旗标命名空间没有已装载的所有者：${namespaceOf(name)}`)
+  }
+
+  /** 在给定等级上求上限、属性与下一级消耗；只读，不写任何东西。 */
+  const at = (target: string, profile: GrowthProfile, table: GrowthTable, level: number): GrowthRead => {
+    if (!Object.hasOwn(table.levels, String(level))) throw new Error(`当前等级 ${level} 在属性表 ${profile.table} 中没有数据`)
+    const capOut = deps.resolveCap({ target, level, table: structuredClone(table) })
+    if (!object(capOut) || !Number.isSafeInteger(capOut.cap) || (capOut.cap as number) < 1) throw new Error('上限机制输出的 cap 须为正整数')
+    const cap = capOut.cap as number
+    if (cap < level) throw new Error(`等级上限 ${cap} 小于当前等级 ${level}：${target}`)
+    const formula = deps.formula()
+    if (!formula) throw new Error('没有可用的养成公式实现')
+    if (profile.formula !== undefined && profile.formula !== formula.name) throw new Error(`养成目标 ${target} 指定公式 ${profile.formula}，当前生效的是 ${formula.name}`)
+    const stats = formula.impl.calculate({ target, level, table: structuredClone(table) })
+    const statsProblem = validateStats(stats, '公式输出')
+    if (statsProblem) throw new Error(statsProblem)
+    let next: GrowthNext | undefined
+    if (level < cap) {
+      const costOut = deps.resolveCost({ target, level, nextLevel: level + 1, table: structuredClone(table) })
+      const cost = object(costOut) ? costOut.cost : undefined
+      const costProblem = validateCost(cost, '消耗机制输出')
+      if (costProblem) throw new Error(costProblem)
+      next = { level: level + 1, cost: structuredClone(cost as readonly Cost[]) }
+    }
+    return { target, level, cap, stats: structuredClone(stats), ...(next ? { next } : {}) }
+  }
+  const state = (target: string): State => {
+    const profile = deps.profiles.get(target)
+    if (!profile) throw new Error(`养成目标不存在：${target}`)
+    const table = deps.tables.get(profile.table)
+    if (!table) throw new Error(`属性表不存在：${profile.table}`)
+    return { profile, table, read: at(target, profile, table, levelOf(flags(), profile)) }
+  }
+
+  const stats: GrowthStats = Object.freeze({
+    read: (target: string) => structuredClone(state(target).read),
+    enhance(target: string) {
+      const service = flags()
+      const { profile, table, read: before } = state(target)
+      if (!before.next) throw new Error(`已达等级上限：${target}`)
+      const { level, cost } = before.next
+      const writes: FlagOp[] = []
+      for (const { item, count } of cost) {
+        const entry = definition(item)
+        const have = countOf(service, entry)
+        if (have < count) throw new Error(`素材不足：${item} 需要 ${count}，持有 ${have}`)
+        writes.push({ flag: entry.count, op: 'set', value: have - count })
+      }
+      writes.push({ flag: profile.level, op: 'set', value: level })
+      const names = writes.map((op) => op.flag)
+      if (new Set(names).size !== names.length) throw new Error('一次强化涉及的等级旗标与素材数量旗标须互不相同')
+      owned(names)
+      // 新等级的上限、属性与再下一级先算好：机制或公式出错时一项也不写
+      const after = at(target, profile, table, level)
+      for (const op of writes) service.apply(op)
+      deps.enhanced({ target, previous: before.level, level, stats: structuredClone(after.stats), cost: structuredClone(cost) })
+      return structuredClone(after)
+    },
+  })
+
+  const items: GrowthItems = Object.freeze({
+    list() {
+      const service = flags()
+      const out: ItemBalance[] = []
+      for (const item of deps.items.ids()) {
+        const entry = deps.items.get(item)
+        if (!entry) continue
+        const count = countOf(service, entry)
+        if (count > 0) out.push({ item, count })
+      }
+      return out
+    },
+    balance: (item: string) => countOf(flags(), definition(item)),
+    grant(item: string, count = 1) {
+      if (!Number.isSafeInteger(count) || count <= 0) throw new Error('素材授予数量须为正整数')
+      const entry = definition(item)
+      const service = flags()
+      const total = countOf(service, entry) + count
+      if (!Number.isSafeInteger(total)) throw new Error('素材数量超出可精确表示的范围')
+      owned([entry.count])
+      service.apply({ flag: entry.count, op: 'set', value: total })
+      return total
+    },
+  })
+  return { stats, items }
+}
