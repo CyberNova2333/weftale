@@ -196,4 +196,5 @@ Battle 不直接依赖 Stage、Audio、Save 或 Shell；演出与界面联动需
 - [装载管线与 guard](/architecture/loader-guard)：盘策略登记与机制改写的准入流程。
 - [Phase 3 玩法与内容](/phases/phase-3)：战斗及后续玩法的阶段边界。
 - [Explore 大插件](/plugins/explore)：地图、会话内道具与剧情导航。
-- [规划中的大插件](/plugins/planned)：Growth、Collection、Online 的登记状态。
+- [Growth 大插件](/plugins/growth)：等级、强化、显式旗标与独立养成页。
+- [规划中的大插件](/plugins/planned)：Collection、Online 的登记状态。

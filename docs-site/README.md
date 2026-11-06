@@ -23,11 +23,11 @@ npm run docs:preview    # 本地预览构建产物
 
 ## 持续构建与发布
 
-仓库的 `.cnb.yml` 只构建文档站，不读取部署密钥，也不执行上传或域名绑定：
+仓库的 `.cnb.yml` 与 `.github/workflows/docs.yml` 只构建文档站，不读取部署密钥，也不执行上传或域名绑定：
 
-- 推 `main` 且 `docs-site/**`、`.cnb.yml` 或 `.cnb/web_trigger.yml` 有改动时自动构建；
-- 也可在分支页点「构建文档站」手动触发；
-- 构建使用锁文件安装依赖，生成 `.vitepress/dist/` 并检查首页产物。
+- 推 `main` 且 `docs-site/**`、`.cnb.yml` 或 `.cnb/web_trigger.yml` 有改动时，两端自动构建；GitHub 工作流自身变化也会触发；
+- CNB 可在分支页点「构建文档站」，GitHub 可手动运行「文档站构建」工作流；
+- 两端均使用锁文件安装依赖，生成 `.vitepress/dist/` 并检查首页产物和文件数。
 
 发布由部署方另行配置。构建成功只表示静态产物生成成功，不表示站点已经上线。
 
@@ -47,7 +47,7 @@ npm run docs:preview    # 本地预览构建产物
 | `guide/` | 快速开始、环境、安装运行、首次运行、FAQ、故障排查 |
 | `concepts/` | 判据、四档模型、policy 与写边、插槽、信任、翻译层、剧本 IR、包结构 |
 | `architecture/` | 大插件模型、RPM、装载与 guard、资源管线、孤儿数据、命名、双端矩阵、隔离 |
-| `plugins/` | 13 个已实现大插件的接口参考与 3 个规划中大插件 |
+| `plugins/` | 14 个已实现大插件的接口参考与 2 个规划中大插件 |
 | `phases/` | Phase 0–6 的交付范围与当前状态 |
 | `reference/` | IR Schema、装载原因码、包清单、术语、架构决策摘要 |
 | `project/` | 贡献、反馈、许可、更新记录、关于本站 |

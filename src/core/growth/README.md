@@ -45,3 +45,5 @@
 - `test/contract/growth.test.ts`：真实装载器与旗标服务下的装载与撤层、强化、整包拒绝、公式替换与回落、Mod 改写机制的审计与异常。
 - `test/ui/growth-screen.test.ts`：系统 Edge 下的真实 DOM、键盘强化、余额与上限展示、旗标订阅重画、撤下清理、参数校验与导航返回，以及经真实根插件登记的页面。
 - `test/contract/growth.test.ts` 的存档用例：等级与素材经真实 Save（IndexedDB）写入与读回，读档恢复存档时的值；Node 下没有 IndexedDB 时跳过。
+
+2026-11-06 验收：完整回归 1252 项通过、81 项按环境跳过；Windows WebView2 与 MuMu Android 15／WebView 110 各 438 项通过、2 项跳过，含 Growth 与真实存档往返；类型检查与两端原生构建通过。等级与强化本期范围已完成，Growth 整体仍为实现中。
