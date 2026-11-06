@@ -1,0 +1,195 @@
+// Growth 养成页 core:growth（Q113）：真实 DOM、键盘强化、余额与上限展示、旗标订阅刷新、返回与撤下清理。
+import '../../src/shell/shell.css'
+import '../../src/shell/growth.css'
+import { afterEach, describe, expect, it } from 'vitest'
+import { userEvent } from 'vitest/browser'
+import { growthScreen } from '../../src/core/growth/screen'
+import { createGrowthLogic, defaultCap, defaultCost, tableFormula } from '../../src/core/growth/logic'
+import type { GrowthItem, GrowthProfile, GrowthTable } from '../../src/core/growth/data'
+import { createFlags } from '../../src/core/scriptplay/flags'
+import { Navigator, ScreenSlot } from '../../src/core/platform/screens'
+import { mountScreenHost } from '../../src/shell/screen-host'
+import type { IrText, TextRun } from '../../src/shared/ir'
+import { startKernel } from '../helpers/kernel-harness'
+import { baseManifest, makeUnit } from '../helpers/packs'
+
+const nodes: HTMLElement[] = []
+const cleanups: Array<() => void> = []
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup()
+  for (const node of nodes.splice(0)) node.remove()
+})
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+const table: GrowthTable = {
+  levels: {
+    1: { stats: { power: 10 } },
+    2: { stats: { power: 13 }, cost: [{ item: 'demo:shard', count: 2 }] },
+  },
+}
+const definitions: Record<string, GrowthItem> = { 'demo:shard': { name: { key: 'demo:shard-name' }, count: 'demo:shard' } }
+
+function setup(options: { delayedText?: boolean; navigation?: boolean } = {}) {
+  const flags = createFlags()
+  const profiles = new Map<string, GrowthProfile>([['demo:hero', { table: 'demo:hero', level: 'demo:hero.level' }]])
+  const notices: unknown[] = []
+  const services = createGrowthLogic({
+    profiles,
+    tables: new Map([['demo:hero', table]]),
+    items: Object.assign(new Map(Object.entries(definitions)), { ids: () => Object.keys(definitions) }),
+    flags: () => flags,
+    owners: () => new Set(['demo']),
+    formula: () => ({ name: 'table', impl: tableFormula }),
+    resolveCap: defaultCap,
+    resolveCost: defaultCost,
+    enhanced: (payload) => notices.push(payload),
+  })
+  const pending: Array<(runs: readonly TextRun[]) => void> = []
+  const warnings: string[] = []
+  let enhanceCalls = 0
+  const stats = { read: services.stats.read, enhance: (target: string) => { enhanceCalls++; return services.stats.enhance(target) } }
+  const entry = growthScreen({
+    stats, items: services.items,
+    definitions: { get: (id) => definitions[id] },
+    flags: () => flags,
+    text: () => async (text: IrText): Promise<readonly TextRun[]> => {
+      if (options.delayedText) return new Promise((resolve) => { pending.push(resolve) })
+      return typeof text === 'object' && !Array.isArray(text) && 'key' in text ? [{ text: '碎片' }] : [{ text: String(text) }]
+    },
+    warn: (message) => warnings.push(message),
+  })
+  const area = document.createElement('div')
+  document.body.append(area)
+  nodes.push(area)
+  const calls: string[] = []
+  let navigator: Navigator | undefined
+  let dispose: () => void
+  if (options.navigation) {
+    const screens = new ScreenSlot({ name: 'ui:screen@1', policy: 'public', cardinality: 'multi', onUnload: 'vacant' }, () => undefined)
+    screens.registerBuiltin('core:home', { screen: 'core:home', render: (container) => { (container as HTMLElement).append('主页'); return () => {} } })
+    screens.registerBuiltin('core:growth', entry)
+    navigator = new Navigator(screens, () => {})
+    const host = mountScreenHost({ navigator, resolve: (name) => screens.resolve(name), container: () => area, mounted: () => {}, failed: (error) => calls.push(`failed:${String(error)}`) }, { screen: 'core:home' })
+    navigator.open('core:growth', { target: 'demo:hero' })
+    dispose = () => host.dispose()
+  } else {
+    dispose = entry.render(area, { params: { target: 'demo:hero' }, navigate: () => {}, back: () => { calls.push('back'); return true } })
+  }
+  cleanups.push(dispose)
+  return { area, flags, services, notices, warnings, pending, calls, navigator, dispose, enhanceCalls: () => enhanceCalls }
+}
+
+const button = (area: HTMLElement, text: string) => [...area.querySelectorAll('button')].find((b) => b.textContent === text)!
+
+describe('Growth 养成页', () => {
+  it('显示等级、属性、下一级消耗与余额；键盘按下强化只调一次并播报结果', async () => {
+    const t = setup()
+    await tick()
+    expect(t.area.querySelector('.adv-growth-target')!.textContent).toBe('demo:hero')
+    expect(t.area.querySelector('.adv-growth-level')!.textContent).toBe('等级 1 / 2')
+    expect(t.area.querySelector('.adv-growth-stats')!.textContent).toBe('power10')
+    expect(t.area.querySelector('.adv-growth-cost')!.textContent).toBe('碎片 需要 2，持有 0')
+    expect(t.area.querySelector('.adv-growth-owned')!.textContent).toContain('还没有素材')
+    const status = t.area.querySelector('.adv-growth-status')!
+    expect(status.getAttribute('aria-live')).toBe('polite')
+
+    const enhance = button(t.area, '强化')
+    enhance.focus()
+    await userEvent.keyboard('{Enter}')
+    expect(t.enhanceCalls()).toBe(1)
+    expect(status.getAttribute('role')).toBe('alert')
+    expect(status.textContent).toContain('素材不足')
+    expect(t.flags.snapshot()).toEqual({})
+
+    t.services.items.grant('demo:shard', 3)
+    await tick()
+    expect(t.area.querySelector('.adv-growth-cost')!.textContent).toBe('碎片 需要 2，持有 3')
+    expect(t.area.querySelector('.adv-growth-owned')!.textContent).toBe('持有素材碎片 × 3')
+    enhance.focus()
+    await userEvent.keyboard('{Enter}')
+    expect(t.enhanceCalls()).toBe(2)
+    expect(status.getAttribute('role')).toBe('status')
+    expect(status.textContent).toBe('强化成功：等级 1 → 2')
+    expect(t.notices).toHaveLength(1)
+    expect(t.area.querySelector('.adv-growth-level')!.textContent).toBe('等级 2 / 2')
+    expect(t.area.querySelector('.adv-growth-next')!.textContent).toBe('已达等级上限。')
+    expect(enhance.disabled).toBe(true)
+    expect(t.flags.snapshot()).toEqual({ 'demo:shard': 1, 'demo:hero.level': 2 })
+  })
+
+  it('读取失败时禁用强化并显示错误；旗标恢复正常后自动重画', async () => {
+    const t = setup()
+    t.flags.apply({ flag: 'demo:hero.level', op: 'set', value: 'bad' })
+    await tick()
+    const status = t.area.querySelector('.adv-growth-status')!
+    expect(status.getAttribute('role')).toBe('alert')
+    expect(status.textContent).toContain('正整数')
+    expect(button(t.area, '强化').disabled).toBe(true)
+    t.flags.apply({ flag: 'demo:hero.level', op: 'set', value: 1 })
+    await tick()
+    expect(status.textContent).toBe('')
+    expect(button(t.area, '强化').disabled).toBe(false)
+  })
+
+  it('撤下后退订旗标、移除页面；迟到的文本解析不写入已撤下的页面', async () => {
+    const t = setup({ delayedText: true })
+    const label = t.area.querySelector('.adv-growth-item-name')!
+    expect(label.textContent).toBe('demo:shard-name')
+    t.dispose()
+    expect(t.area.querySelector('.adv-growth')).toBeNull()
+    for (const resolve of t.pending.splice(0)) resolve([{ text: '迟到的名字' }])
+    await tick()
+    expect(label.textContent).toBe('demo:shard-name')
+    t.services.items.grant('demo:shard')
+    await tick()
+    expect(t.area.childElementCount).toBe(0)
+    expect(t.warnings).toEqual([])
+  })
+
+  it('参数只收 target；返回只退栈，不清等级或素材', async () => {
+    const entry = growthScreen({ stats: { read: () => { throw new Error('不该调用') }, enhance: () => { throw new Error('不该调用') } }, items: { list: () => [], balance: () => 0, grant: () => 0 }, definitions: { get: () => undefined }, flags: () => undefined, text: () => undefined, warn: () => {} })
+    const host = document.createElement('div')
+    expect(() => entry.render(host, { params: {}, navigate: () => {}, back: () => true })).toThrow('target')
+    expect(() => entry.render(host, { params: { target: 'demo:hero', extra: 1 }, navigate: () => {}, back: () => true })).toThrow('不认识的参数')
+    expect(host.childElementCount).toBe(0)
+
+    const t = setup({ navigation: true })
+    t.services.items.grant('demo:shard', 2)
+    await tick()
+    expect(t.navigator!.current()?.name).toBe('core:growth')
+    await userEvent.click(button(t.area, '强化'))
+    await userEvent.click(button(t.area, '返回'))
+    expect(t.navigator!.current()?.name).toBe('core:home')
+    expect(t.area.textContent).toBe('主页')
+    expect(t.flags.snapshot()).toEqual({ 'demo:shard': 0, 'demo:hero.level': 2 })
+    expect(t.calls).toEqual([])
+  })
+})
+
+describe('Growth 养成页经真实根插件登记', () => {
+  it('core:growth 由 Growth 登记进 ui:screen@1，读取真实数据包与旗标', async () => {
+    const h = await startKernel({ growth: true })
+    cleanups.push(() => void h.dispose())
+    const files = await makeUnit({ ...baseManifest, id: 'demo.growth-ui', kind: 'datapack', ir: '^1', flagNamespaces: ['demo'] }, {
+      'data/growth/profiles/demo/hero.json': JSON.stringify({ value: { table: 'demo:hero', level: 'demo:hero.level' } }),
+      'data/growth/tables/demo/hero.json': JSON.stringify({ value: table }),
+      'data/growth/items/demo/shard.json': JSON.stringify({ value: { name: '碎片', count: 'demo:shard' } }),
+    })
+    expect(await h.control.load({ form: 'builtin', source: { files } })).toMatchObject([{ status: 'loaded' }])
+    const screens = h.root.get('ui:screen@1') as { resolve(name: string): { name: string; impl: { render(container: unknown, options: unknown): () => void } } | undefined }
+    const resolved = screens.resolve('core:growth')
+    expect(resolved?.name).toBe('core:growth')
+    const entry = resolved!.impl
+    const host = document.createElement('div')
+    document.body.append(host)
+    nodes.push(host)
+    const dispose = entry.render(host, { params: { target: 'demo:hero' }, navigate: () => {}, back: () => true })
+    cleanups.unshift(dispose)
+    expect(host.querySelector('.adv-growth-level')!.textContent).toBe('等级 1 / 2')
+    ;(h.root.get('growth:items') as { grant(item: string, count?: number): number }).grant('demo:shard', 2)
+    await tick()
+    await userEvent.click([...host.querySelectorAll('button')].find((b) => b.textContent === '强化')!)
+    expect(host.querySelector('.adv-growth-level')!.textContent).toBe('等级 2 / 2')
+    expect((h.root.get('state:flags') as { get(name: string): unknown }).get('demo:hero.level')).toBe(2)
+  })
+})

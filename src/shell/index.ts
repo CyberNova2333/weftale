@@ -14,6 +14,7 @@ import { mountScreenHost, type ScreenHost } from './screen-host'
 import './screens.css'
 import './battle.css'
 import './explore.css'
+import './growth.css'
 import { mountTranslateBoard } from './translate'
 import { h, replace } from '../shared/dom'
 import { formatTime } from '../shared/format'
@@ -648,6 +649,7 @@ export function mountShell(host: HTMLElement): Shell {
             // 战斗界面同样铺满主卡片（Q96）
             shell.classList.toggle('screen-battle', state.name === 'core:battle')
             shell.classList.toggle('screen-explore', state.name === 'core:explore')
+            shell.classList.toggle('screen-growth', state.name === 'core:growth')
             renderScreenBar()
             skins?.place()
           },

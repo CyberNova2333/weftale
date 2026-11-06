@@ -7,6 +7,8 @@ import { Registry, type EntryPolicy, type LayerEntry } from '../../shared/regist
 import { notify } from '../../shared/notify'
 import { validateItem, validateProfile, validateTable, type Cost, type GrowthItem, type GrowthProfile, type GrowthTable } from './data'
 import { createGrowthLogic, defaultCap, defaultCost, tableFormula, type CapInput, type CostInput, type EnhanceNotice, type Formula, type GrowthItems } from './logic'
+import { growthScreen, type GrowthScreenDeps } from './screen'
+import type { IrText, TextRun } from '../../shared/ir'
 
 export { contract }
 export type { Cost, GrowthItem, GrowthLevel, GrowthProfile, GrowthTable, StatTable } from './data'
@@ -84,4 +86,16 @@ export function apply(ctx: Context): void {
   ctx.provide('growth:resolve-cost', cost)
   ctx.provide('growth:resolve-cap', cap)
   ctx.provide('growth:formula@1', formula)
+  ctx.inject(['ui:screen@1'], (sub) => {
+    const slot = sub.get('ui:screen@1') as { register(name: string, entry: unknown): () => void }
+    slot.register('core:growth', growthScreen({
+      stats: services.stats, items: services.items, definitions: items,
+      flags: () => ctx.get('state:flags') as ReturnType<GrowthScreenDeps['flags']>,
+      text: () => {
+        const runtime = ctx.get('i18n:runtime') as { resolve(value: IrText): Promise<readonly TextRun[]> } | undefined
+        return runtime ? (value) => runtime.resolve(value) : undefined
+      },
+      warn: (message) => console.warn(`[growth] ${message}`),
+    }))
+  })
 }

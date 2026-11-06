@@ -5,6 +5,9 @@ import { baseManifest, makeUnit, newKeyPair } from '../helpers/packs'
 import type { EnhanceNotice, GrowthItems, GrowthStats } from '../../src/core/growth/index'
 import type { Registry } from '../../src/shared/registry'
 import type { FlagsService } from '../../src/core/scriptplay/flags'
+import type { VmService } from '../../src/core/scriptplay/index'
+import type { SaveSlotsService } from '../../src/core/save/index'
+import type { SaveRecord } from '../../src/core/save/data'
 
 let h: Harness | undefined
 afterEach(async () => { await h?.dispose(); h = undefined })
@@ -149,5 +152,41 @@ export function apply(ctx) {
     expect(events).toEqual([])
     expect(stats.enhance('demo:hero')).toMatchObject({ level: 3 })
     expect(events).toHaveLength(1)
+  })
+})
+
+describe.skipIf(typeof indexedDB === 'undefined')('Growth 旗标随存档往返', () => {
+  it('等级与素材经真实 Save 写入并读回；读档恢复存档时的值，撤层不影响已存进度', async () => {
+    h = await startKernel({ growth: true, save: true })
+    const files = await makeUnit({ ...baseManifest, id: 'demo.growth', kind: 'datapack', ir: '^1', persistence: 'closed', flagNamespaces: ['demo'] }, {
+      'data/growth/profiles/demo/hero.json': entry({ table: 'demo:hero', level: 'demo:hero.level' }),
+      'data/growth/tables/demo/hero.json': entry(table),
+      'data/growth/items/demo/shard.json': entry({ name: '碎片', count: 'demo:shard' }),
+      'data/growth/items/demo/core.json': entry({ name: '核心', count: 'demo:core' }),
+    })
+    expect(await h.control.load({ form: 'builtin', source: { files } })).toMatchObject([{ status: 'loaded' }])
+    const stats = h.root.get('growth:stats') as GrowthStats
+    const items = h.root.get('growth:items') as GrowthItems
+    const slots = h.root.get('save:slots') as SaveSlotsService
+    const vm = h.root.get('script:vm') as VmService
+    const slot = `growth-${crypto.randomUUID()}`
+    const start: SaveRecord = { format: 1, slot, savedAt: 1, position: { graph: 'demo:story', node: 'start', pc: 0 }, flags: {}, rng: 7, visited: [], units: [] }
+    try {
+      vm.restore(start)
+      expect(items.grant('demo:shard', 2)).toBe(2)
+      expect(items.grant('demo:shard', 3)).toBe(5)
+      expect(stats.enhance('demo:hero').level).toBe(2)
+      await slots.save(slot)
+      const backend = (h.root.get('save:backend@1') as { current(): { impl: { read(slot: string): Promise<SaveRecord | undefined> } } }).current().impl
+      expect((await backend.read(slot))?.flags).toEqual({ 'demo:shard': 3, 'demo:hero.level': 2 })
+
+      items.grant('demo:core')
+      expect(stats.enhance('demo:hero').level).toBe(3)
+      await slots.load(slot)
+      expect(stats.read('demo:hero').level).toBe(2)
+      expect(items.list()).toEqual([{ item: 'demo:shard', count: 3 }])
+    } finally {
+      await slots.remove(slot)
+    }
   })
 })

@@ -15,6 +15,7 @@
 | `growth:on-enhance` | 通知 | — | 强化成功后广播 `{ target, previous, level, stats, cost }` |
 | `growth:on-awaken` | 通知 | — | 只声明，本期不发出 |
 | `growth:formula@1` | 实现位（single） | `public` | 条目 `{ calculate({ target, level, table }) → 属性表 }`；内置 `table`，卸载回落 |
+| `core:growth` | 界面（`ui:screen@1`） | — | 独立养成页，参数 `{ target }` |
 
 ## 数据
 
@@ -34,7 +35,13 @@
 
 等级与素材是长期旗标：撤下数据包只移除条目，不清旗标；Save 在保存剧情进度时按既有归属保存它们。Growth 不改写 Battle 的单位或属性。
 
+## 养成页 `core:growth`
+
+经 `ui:navigator.open('core:growth', { target })` 打开；参数只收 `target`，缺失或多带字段即报错。页面只用普通 DOM，显示目标 ID、等级／上限、当前属性、下一级与每项消耗（附持有数）以及持有的素材。「强化」是真实按钮，每次点击只调一次 `enhance`，结果写在 `aria-live` 的状态区，失败以 `role="alert"` 显示原因；到达上限或读取失败时按钮禁用。页面订阅 `state:flags`，同一轮里的多次变化合并成一次重画；撤下时退订并移除页面，迟到的文本解析不写入已撤下的页面。「返回」只退栈。本期不新增剧本指令或主页入口，也不登记控件皮肤名。
+
 ## 验证
 
 - `test/unit/growth-data.test.ts`：数据校验，以及用内存旗标与假机制核对读表、一次提交、单次通知和各类失败不写。
 - `test/contract/growth.test.ts`：真实装载器与旗标服务下的装载与撤层、强化、整包拒绝、公式替换与回落、Mod 改写机制的审计与异常。
+- `test/ui/growth-screen.test.ts`：系统 Edge 下的真实 DOM、键盘强化、余额与上限展示、旗标订阅重画、撤下清理、参数校验与导航返回，以及经真实根插件登记的页面。
+- `test/contract/growth.test.ts` 的存档用例：等级与素材经真实 Save（IndexedDB）写入与读回，读档恢复存档时的值；Node 下没有 IndexedDB 时跳过。

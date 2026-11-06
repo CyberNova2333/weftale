@@ -1,0 +1,23 @@
+/* Growth 养成页 core:growth（Q113）：普通 DOM，按钮保持 44px 触控下限，结果区随 aria-live 播报。 */
+.adv-growth { display: flex; flex-direction: column; gap: 12px; max-width: 720px; margin: 0 auto; padding: 16px; }
+.adv-growth-head { display: flex; align-items: baseline; gap: 10px; }
+.adv-growth-head h2 { margin: 0; font-size: 20px; }
+.adv-growth-target { color: var(--fg-muted); }
+.adv-growth-level { margin: 0; font-size: 18px; font-weight: 700; }
+.adv-growth-stats { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
+.adv-growth-stats dt { color: var(--fg-muted); }
+.adv-growth-stats dd { margin: 0; font-variant-numeric: tabular-nums; }
+.adv-growth-next, .adv-growth-owned { padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg-surface); }
+.adv-growth-next p, .adv-growth-owned p { margin: 0 0 6px; }
+.adv-growth-next ul, .adv-growth-owned ul { margin: 0; padding-left: 20px; }
+.adv-growth-empty { color: var(--fg-muted); }
+.adv-growth-status { min-height: 44px; padding: 8px 12px; border-radius: 8px; background: var(--bg-surface); }
+.adv-growth-status[role="alert"] { color: var(--danger); }
+.adv-growth-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.adv-growth-controls .btn { min-height: 44px; min-width: 44px; }
+.app-shell.screen-growth .pane-left,
+.app-shell.screen-growth .phase,
+.app-shell.screen-growth .slots,
+.app-shell.screen-growth .dock { display: none; }
+.app-shell.screen-growth .screen-area { flex: 1; }
+@media (max-width: 600px) { .adv-growth { padding: 8px; } }
