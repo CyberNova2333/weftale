@@ -1,0 +1,42 @@
+name: 文档站构建
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs-site/**
+      - .cnb.yml
+      - .cnb/web_trigger.yml
+      - .github/workflows/docs.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: 构建 Weftale 文档站
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: docs-site
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: docs-site/package-lock.json
+      - name: 安装锁定依赖
+        run: npm ci --no-audit --no-fund --registry=https://registry.npmmirror.com
+      - name: 构建并检查静态产物
+        run: |
+          set -eu
+          npm run docs:build
+          test -f .vitepress/dist/index.html
+          echo "文档站产物：$(find .vitepress/dist -type f | wc -l) 个文件"
