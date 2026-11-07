@@ -33,7 +33,7 @@ Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建�
 | **Text** | `text@1` | 已完成（Phase 2） | `text:view`、`i18n:runtime`、`text:shaper@1`、`text:fonts` | [/plugins/text](/plugins/text) |
 | **Save** | `save@1` | 已完成（Phase 1 部分；GC 属 Phase 4） | `save:slots`、`save:orphans`、`progress:stats`、`save:backend@1` | [/plugins/save](/plugins/save) |
 | **Translate** | `translate@1` | 已完成 | `translate:detect`、`translate:archive`、`translate:run`、`translate:codec@1`、`translate:emitter@1` | [/plugins/translate](/plugins/translate) |
-| **Battle** | `battle@1` | 实现中（S5、AUTO 与会话内序列已验收；伤害管线仍为空缺，奖励及其他玩法出口未闭合） | `battle:host`、`battle:state`、`battle:disc-policy@1`、`battle:ai@1`、`battle:damage-pipeline@1` | [/plugins/battle](/plugins/battle) |
+| **Battle** | `battle@1` | 实现中（S5、AUTO、会话内序列与奖励领取已验收；伤害管线及其他玩法出口未闭合） | `battle:host`、`battle:state`、`battle:rewards`、`battle:disc-policy@1`、`battle:ai@1`、`battle:damage-pipeline@1` | [/plugins/battle](/plugins/battle) |
 | **Author** | `author@1` | 实现中（`editor:doc` 已实现） | `editor:doc`、`editor:view@1`、`ops:console`、`telemetry:sink` | [/plugins/author](/plugins/author) |
 | **Explore** | `explore@1` | 已完成（地图、会话内道具与剧情导航范围） | `map:logic`、`explore:items`、`explore:resolve-hotspot`、`explore:resolve-trigger`、`explore:pathfinder@1` | [/plugins/explore](/plugins/explore) |
 | **Growth** | `growth@1` | 实现中（等级与强化范围已验收；觉醒、装备与技能强化未实现） | `growth:stats`、`growth:items`、`growth:resolve-cost`、`growth:resolve-cap`、`growth:formula@1` | [/plugins/growth](/plugins/growth) |

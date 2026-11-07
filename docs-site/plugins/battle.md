@@ -1,6 +1,6 @@
 ---
 title: Battle 战斗
-description: Battle 的运行载荷、显式随机状态、终局与结算、规则管线，以及三个机制插槽的输入输出校验。
+description: Battle 的运行载荷、显式随机状态、终局与奖励结算、规则管线，以及机制插槽的输入输出校验。
 ---
 
 # Battle（战斗）
@@ -24,6 +24,8 @@ Battle 已提供运行载荷、生命周期、状态快照、通用规则管线�
 | --- | --- | --- | --- |
 | `battle:host` | 服务 | `trusted` | `start`、`dispatch`、`settle`、`stop` |
 | `battle:state` | 服务 | `trusted` | `snapshot()` 返回当前状态的独立副本 |
+| `battle:rewards` | 公共 registry 与 trusted 服务 | 条目 `public`；操作 `trusted` | 装载奖励表、查询订阅与 `claim(reward, result)`；显式外观保留装载授权 |
+| `battle:resolve-reward` | 机制插槽 | `trusted` | 输入 `{ reward, result, items }`，输出实际奖励 `{ items }` |
 | `battle:resolve-formula` | 机制插槽 | `trusted` | 输入当前状态、行动、行动者与目标，输出事件列表 |
 | `battle:resolve-turn-order` | 机制插槽 | `trusted` | 输入当前状态与可行动单位，输出单位顺序 |
 | `battle:resolve-targeting` | 机制插槽 | `trusted` | 输入当前状态、行动、行动者与候选目标，输出目标子集 |
@@ -38,11 +40,12 @@ Battle 已提供运行载荷、生命周期、状态快照、通用规则管线�
 
 ```ts
 type BattleData = Readonly<Record<string, unknown>>
-type BattleResult = BattleData
+type BattleResult = BattleData & { readonly reward?: RewardGrant }
 
 interface BattleSpec {
   readonly seed: number
   readonly data: BattleData
+  readonly reward?: string
 }
 
 type BattleAction =
@@ -95,7 +98,36 @@ stop()：清除本场状态，回到 idle
 | `stop(): Promise<void>` | 清除运行状态与本场管线；之后可重新开始 |
 | `snapshot(): BattleSnapshot` | 未开始或停止后返回 `{ status: 'idle' }`；其余状态带 `frame` |
 
-规则返回 `result` 后状态变为 `ended`，立即拒绝新行动。`settle()` 固化规则已经给出的结果，不负责判断胜负、发奖励或写存档。
+规则返回 `result` 后状态变为 `ended`，立即拒绝新行动。`settle()` 固化规则已经给出的结果；规格声明了 `reward` 时，再经奖励服务领取并附加 `RewardGrant`，奖励本身沿用 `state:flags` 的 Save 归属。奖励处理失败会照常返回战斗结果并发出首次结算通知，不伪造领取结果。
+
+## 奖励领取与进度
+
+数据包在 `data/battle/rewards/<ns>/<name>.json` 提供 `battle:rewards` 条目，稳定的奖励 ID 为 `<ns>:<name>`。条目写法如下：
+
+```ts
+interface RewardEntry {
+  readonly when?: { readonly outcomes: readonly ('win' | 'lose' | 'complete')[] }
+  readonly claimed: string
+  readonly items?: readonly { readonly flag: string; readonly count: number }[]
+}
+
+interface RewardGrant {
+  readonly reward: string
+  readonly granted: boolean
+  readonly claimed: boolean
+  readonly items: readonly { readonly flag: string; readonly count: number }[]
+}
+```
+
+`when.outcomes` 必须是非空且不重复的结果列表，缺省为 `['win']`。不满足条件时返回空 `items`，不写领取旗标。基础 `items` 可省略或为空；实际奖励经 `battle:resolve-reward` 输入 `{ reward, result, items }` 求得 `{ items }`，默认原样返回基础列表。机制可依据结果、回合与统计生成奖励，但输出须是非空、旗标不重复且数量为正安全整数的数组；异常或坏输出不写旗标。
+
+`battle:rewards.claim(reward, result)` 返回 `RewardGrant`。首次领取先求条件和实际奖励，核对数量、全部写入旗标互不相同及所有者，再逐项增加进度并最后写 `claimed: true`。重复领取返回 `granted: false, claimed: true`，`items` 仍是当次解析结果而不是历史台账。`granted` 区分本次是否实际写入，`claimed` 表示当前领取事实。
+
+`state:flags` 没有通用事务接口；服务预检所有可预见拒绝后逐项提交，不新增存储或事务旁路。旗标由显式条目指定，不由框架构造玩家、活动或货币名称。
+
+遭遇的可选 `data.reward` 引用奖励 ID，经 `BattleSpec.reward` 交给结算层，不进入单位状态或规则表。连续遭遇每一步可独立领取；后续开局失败、撤退或中止不回滚已提交奖励。同一步骤重复结算不会重复发放。停止战斗、离开结算页与卸载条目均不清除长期旗标。
+
+结算页继续复用 `core:battle`：显示实际奖励与数量；重复结算显示已经领取；处理失败显示错误，不遮挡胜负与继续按钮。没有奖励规格的旧战斗保持原结果形状，也不显示奖励区。日期刷新、活动日程、兑换、奖励池与跨进程战斗事务不在此范围内。
 
 成功 `dispatch` 后依次广播 `battle:on-action`、`battle:on-turn`。前者保留本次提交的行动封装，后者反映提交后的状态。首次 `settle()` 广播一次 `battle:on-settle`；重复结算不重复通知。
 
@@ -177,17 +209,18 @@ interface BattleEvent {
 - `test/unit/battle-runtime.test.ts`：种子与行动校验、规则错误和越界返回拒绝、终局限制、重复结算、快照隔离，以及合成规则下的同序列重放。
 - `test/unit/battle-mechanisms.test.ts`：非空且无重复的单位输入、顺序排列、目标子集、事件字段与随机状态校验；合成盘策略依次调用三个插槽，核对事件按序消费、随机状态交回与保持，以及外来标识或规则拒绝空目标时整次回滚。
 - `test/contract/battle.test.ts`：根插件登记、空快照、生命周期拒绝、默认条目与非法操作回滚；完整规则、AUTO 与序列另有对应契约文件。
+- `test/contract/battle-rewards.test.ts`：真实根插件下的奖励条件、解析改写、预检失败、幂等领取、序列中止与真实 Save 往返；`test/ui/battle-reward.test.ts` 核对结算区实际奖励与错误显示、继续及撤下。完整回归 1277 项通过、83 项按环境跳过；Windows WebView2 与 MuMu Android 15／WebView 110 各有 448 项契约通过、2 项跳过，奖励 5 项均通过。
 
 这些用例覆盖通用边界与当前内置玩法。公开示例使用合成数值；它们不证明私有数据校对、所有内容或所有平台均已验证。
 
 ## 当前未实现范围
 
 - `battle:damage-pipeline@1` 仍为 `vacant`；`battle:ai@1` 已有内置搜索条目。
-- 战斗状态的 Save 归属、跨进程续玩、奖励与进度写入。
+- 战斗状态的 Save 归属与跨进程续玩；奖励的领取事实与进度旗标已由 Save 保存。
 - 持久活动、匹配、排行、挑战次数与运营规则不属于当前战斗范围。
-- 后续养成、奖励与完整的 Phase 3 玩法出口。Explore 与 Collection 的会话内地图、道具和购买范围另见独立接口页。
+- 后续养成与完整的 Phase 3 玩法出口。Explore 与 Collection 的会话内地图、道具和购买范围另见独立接口页。
 
-Battle 不直接依赖 Stage、Audio、Save 或 Shell；演出与界面联动需经各自公开接口实现。
+Battle 不直接依赖 Stage、Audio、Save 或 Shell；演出、界面与奖励进度经各自公开接口实现。
 
 ## 相关链接
 

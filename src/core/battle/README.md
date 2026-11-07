@@ -1,13 +1,13 @@
 # Battle 接口
 
-当前契约为 `battle@1`，声明见 [contract.ts](contract.ts)，根插件见 [index.ts](index.ts)，运行载荷与状态机见 [runtime.ts](runtime.ts)，三个机制插槽的输入输出与校验见 [mechanisms.ts](mechanisms.ts)，遭遇与剧本指令见 [command.ts](command.ts)，内置战斗包见 [pack/](pack)。
+当前契约为 `battle@1`，声明见 [contract.ts](contract.ts)，根插件见 [index.ts](index.ts)，运行载荷与状态机见 [runtime.ts](runtime.ts)，行动顺序、目标与伤害机制的输入输出及校验见 [mechanisms.ts](mechanisms.ts)，奖励领取见 [rewards.ts](rewards.ts)，遭遇与剧本指令见 [command.ts](command.ts)，内置战斗包见 [pack/](pack)。
 
 战斗采用通用扩展层与内置规则包分离的结构（Q96、§11）：框架提供战斗生命周期和扩展口，内置战斗包作为默认条目，机制使用中性名称，示例数值为原创。其他规则与界面可通过 Plugin 接入。
 
 ## 框架通用层
 
 - `battle:host` 提供 `start`、`dispatch`、`settle`、`stop` 四步生命周期；`battle:state` 返回只读快照。
-- **运行载荷**：`BattleSpec = { seed, data }`，`BattleAction` 为 `{ kind: 'immediate', action }` 或 `{ kind: 'turn', actions }`，`BattleFrame = { data, random: { algorithm: 'mulberry32', state }, result? }`，`BattleSnapshot` 为 `idle` 或 `active`／`ended`／`settled` 加 `frame`。
+- **运行载荷**：`BattleSpec = { seed, data, reward? }`，`BattleAction` 为 `{ kind: 'immediate', action }` 或 `{ kind: 'turn', actions }`，`BattleFrame = { data, random: { algorithm: 'mulberry32', state }, result? }`，`BattleSnapshot` 为 `idle` 或 `active`／`ended`／`settled` 加 `frame`；`BattleResult` 可增加可选 `reward?: RewardGrant`。
 - **校验**：`seed` 与随机 `state` 是 0～4294967295 的整数，缺失、越界或小数即拒绝，不静默截断；整回合必须是非空有序数组且逐项为对象；`result` 只能由规则产出。
 - **原子提交**：一次 `dispatch` 把状态副本与整组行动交给规则管线，规则用显式 `frame.random.state` 算出新状态与随机状态；返回值任一项不合格（含随机状态越界）时，战斗状态、随机状态、结果与通知都保持调用前状态。
 - **终局与结算**：规则给出 `result` 后状态为 `ended` 并拒绝新行动；未终局时 `settle()` 拒绝；首次结算改为 `settled`、缓存结果并只发一次 `battle:on-settle`，再调用返回独立的同值副本；`stop()` 清除本场状态并回到 `idle`。
@@ -18,7 +18,15 @@
 - **遭遇与序列**：`battle:encounters` 与 `battle:sequences` 都是公共 registry，条目 `{ policy?, data }`；`data` 由所选规则校验。序列不是新的根服务，续接只在规则实现与同一指令之间传递。
 - **剧本指令**：`battle:encounter { encounter, result }` 与 `battle:sequence { sequence, result }` 共用 `battle` 指令集和导航生命周期（不 import ScriptPlay）。结果 `win`／`lose`／`complete` 写入指定旗标；中途停下、未结算离开或后续开局失败都收掉当前战斗且不写结果。战斗中不能存档，序列也不能跨进程恢复。
 
-Battle 不直接依赖 Stage、Audio、Save 或 Shell 的模块；战斗界面经 Cordis 取用导航与舞台。
+### 奖励与结算进度
+
+- **数据表**：公共 registry `battle:rewards` 的条目为 `{ when?: { outcomes }, claimed, items? }`。`outcomes` 是非空不重复的 `win`／`lose`／`complete` 列表，缺省仅 `win`；`claimed` 为缺省 false 的领取布尔旗标，基础 `items` 是可选的 `[{ flag, count }]`。
+- **解析机制**：`battle:resolve-reward`（trusted）输入 `{ reward, result, items }`，输出 `{ items }`，默认原样返回基础列表。机制可按结果与统计生成实际奖励；非法输出、异常、缺所有者或数量越界均不写旗标。
+- **幂等领取**：同名 `battle:rewards` trusted 服务的 `claim(reward, result)` 返回 `{ reward, granted, claimed, items }`。首次领取预检全部数量、旗标与所有者，再逐项提交进度，最后写领取旗标；已领取返回 `granted: false`，不重复写入。没有通用旗标事务，预检不代替运行中写失败时的原子性。
+- **规格与结算**：`BattleSpec` 与内置遭遇的 `data` 均可写可选 `reward`，后者由 `encounterSpec` 交给通用层；结果可增加 `reward?: RewardGrant`，旧战斗保持原形状。奖励异常不抹掉胜负，首次结算通知照常发送。
+- **序列与页面**：每一步独立结算与领取；后续中止不回滚已提交奖励。原 `core:battle` 结算区显示实际奖励或已领取状态，错误不遮挡胜负与继续按钮。进度经显式旗标沿用 Save 归属，不新增独立奖励页或跨进程战斗事务。
+
+Battle 不直接依赖 Stage、Audio、Save 或 Shell 的模块；战斗界面与奖励进度均经 Cordis 服务取用。
 
 ## 内置战斗包（pack/）
 
@@ -81,7 +89,7 @@ S5 完整范围（Q111）已分批完成：C2 修正与冷却例外、场景属�
 
 - 单位可声明 `elementalBoost`；规则表 `element` 可增加 `neutral`、`none` 与 `boostedAdvantage`。分别表示非克制、攻击方无属性和属性强化克制的完整系数；省略时保持旧公式。全属性有利仍按克制处理。
 - 遭遇可写 `onTurnLimit: 'lose' | 'complete'`，缺省 `lose`；配合既有 `turnLimit` 使用。`complete` 是正常完成的评价结果，界面不把它显示为败北，剧本旗标也可接收该值。
-- 结果携带 `stats: { damage, relays, skills, finishers, avatars, teamSize }`。`damage` 只累计直接攻击实际减少的敌方 HP，不含屏障吸收、过量、毒、自伤或推演；其余是真实行动次数与开场人数。统计不是奖励，Battle 不计算评级或发放物品。
+- 结果携带 `stats: { damage, relays, skills, finishers, avatars, teamSize }`。`damage` 只累计直接攻击实际减少的敌方 HP，不含屏障吸收、过量、毒、自伤或推演；其余是真实行动次数与开场人数。统计本身不是奖励，Battle 不计算评级；发放由前述显式奖励表与领取机制处理。
 
 ### C5 AUTO（Q111）
 
@@ -92,7 +100,7 @@ S5 完整范围（Q111）已分批完成：C2 修正与冷却例外、场景属�
 - `battle:sequences` 条目引用既有遭遇；每步可用 `allies` 明确替换我方编成，用 `stage` 标出阶段。计划须声明 `carry: 'none' | 'unit' | 'pool'` 与 `participation: 'none' | 'downed' | 'used'`。
 - `used` 在同一阶段禁止重复出场，进入新阶段重置；`downed` 禁止上一步结束仍倒下的单位继续出场。序列内同一场的重复我方单位引用一律拒绝，不按数组位置配对。
 - `unit` 按稳定引用继承 HP／MP，新单位按普通开局；其他状态不随之继承。`pool` 汇总我方 MP 后向下取整均分并受各自上限约束，余数与无法分配部分舍弃；蓄势按引用继承，HP 不继承。
-- 续接数据由上一场结果产生并复制，不能由第一场调用方伪造。每场均完整执行开局、原子提交、结算与停止；中止不写旗标，不保存续接，不自动发奖励。
+- 续接数据由上一场结果产生并复制，不能由第一场调用方伪造。每场均完整执行开局、原子提交、结算与停止；中止不写序列最终结果旗标，不保存续接，也不撤回此前已提交的奖励。
 
 ### C2 开场冷却例外（Q111）
 
@@ -109,6 +117,8 @@ S5 完整范围（Q111）已分批完成：C2 修正与冷却例外、场景属�
 主动技能、秘技／化身技、接力与被动能力均可施加，目标和到期遵守现有强化状态规则。被控制时只触发被动及接力来源；技能封印不停止冷却结算。除上述 C2 显式例外外，首回合仍初始化为可用。状态图标为黄色底、无文字；界面显示中文说明和加速提示。推演不消费随机数，先计算独立成功次数的分布，再对零下限求期望。
 
 ## 验证
+
+[奖励共用契约](../../../test/contract/battle-rewards.test.ts)通过真实根插件覆盖奖励条件与解析改写、首次和重复领取、单次结算通知、预检失败不写、撤层保留进度、序列后续中止与真实 Save 往返。[结算页用例](../../../test/ui/battle-reward.test.ts)核对实际奖励、错误展示、继续与撤下。完整回归 1277 项通过、83 项按环境跳过；Windows WebView2 与 MuMu Android 15／WebView 110 的共用契约各 448 项通过、2 项按条件跳过，含全部 5 项奖励契约。类型检查与两端原生构建已通过。本期奖励范围已完成，Battle 整体与 Phase 3 仍为实现中。
 
 [运行载荷与状态机用例](../../../test/unit/battle-runtime.test.ts)用合成盘策略覆盖：显式种子与随机状态校验、即时／整回合分派、非法整组与越界返回的原子回滚、终局限制、重复结算单次通知、快照隔离与同序列可重放。
 
