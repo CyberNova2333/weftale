@@ -15,6 +15,7 @@ import './screens.css'
 import './battle.css'
 import './explore.css'
 import './growth.css'
+import './collection.css'
 import { mountTranslateBoard } from './translate'
 import { h, replace } from '../shared/dom'
 import { formatTime } from '../shared/format'
@@ -650,6 +651,7 @@ export function mountShell(host: HTMLElement): Shell {
             shell.classList.toggle('screen-battle', state.name === 'core:battle')
             shell.classList.toggle('screen-explore', state.name === 'core:explore')
             shell.classList.toggle('screen-growth', state.name === 'core:growth')
+            shell.classList.toggle('screen-collection', ['core:gallery', 'core:quests', 'core:shop'].includes(state.name))
             renderScreenBar()
             skins?.place()
           },

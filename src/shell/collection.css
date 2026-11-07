@@ -1,0 +1,17 @@
+/* Collection 的三个独立页面（Q114）：普通 DOM 网格、按钮与状态，不使用画布承载操作。 */
+.adv-collection { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
+.adv-collection-grid { display: grid; gap: 12px; }
+.adv-collection-gallery, .adv-collection-quests, .adv-collection-shop { display: flex; flex-direction: column; gap: 12px; }
+.adv-collection-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-surface); }
+.adv-collection-card h3 { font-size: 16px; }
+.adv-collection-icon { display: block; width: 48px; height: 48px; object-fit: contain; }
+.adv-collection-note, .adv-collection-empty { color: var(--fg-sub); }
+.adv-collection-status { min-height: 24px; }
+.adv-collection-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.adv-collection-prices { padding-left: 20px; }
+.app-shell.screen-collection .pane-left,
+.app-shell.screen-collection .phase,
+.app-shell.screen-collection .slots,
+.app-shell.screen-collection .dock { display: none; }
+.app-shell.screen-collection .screen-area { flex: 1; }
+@media (max-width: 600px) { .adv-collection { padding: 10px; } }

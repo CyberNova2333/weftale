@@ -7,6 +7,7 @@ import { evaluateCondition } from '../../shared/conditions'
 import { notify } from '../../shared/notify'
 import { validateArchiveEntry, validateProduct, validateQuest, questTrackingProblem, type ArchiveEntry, type ProductData, type QuestDefinition, type Price } from './data'
 import { builtinLayout, builtinTracker, createCollectionLogic, type GalleryLayout, type QuestTracker, type PurchaseResult, type QuestView } from './logic'
+import { galleryScreen, questsScreen, shopScreen } from './screen'
 
 export { contract }
 export type { ArchiveEntry, Price, ProductData, QuestDefinition, QuestState } from './data'
@@ -71,4 +72,31 @@ export function apply(ctx: Context): void {
   ctx.provide('vendor:resolve-price', price)
   ctx.provide('gallery:layout@1', layouts)
   ctx.provide('quest:tracker@1', trackers)
+  ctx.inject(['ui:screen@1', 'explore:presentations'], (sub) => {
+    const slot = sub.get('ui:screen@1') as { register(name: string, entry: unknown): () => void }
+    const shared = {
+      layouts: () => layouts.current()?.impl,
+      presentations: sub.get('explore:presentations') as { get(id: string): { icon?: string } | undefined },
+      icon: async (vpath: string) => {
+        const acquire = ctx.get('asset:acquire') as ((path: string, opts: { as: 'bytes' }) => Promise<{ value: unknown }>) | undefined
+        if (!acquire) return undefined
+        const handle = await acquire(vpath, { as: 'bytes' })
+        try {
+          const url = URL.createObjectURL(new Blob([handle.value as ArrayBuffer]))
+          return { url, dispose: () => URL.revokeObjectURL(url) }
+        } finally {
+          (ctx.get('asset:release') as ((handle: unknown) => void) | undefined)?.(handle)
+        }
+      },
+      flags: () => ctx.get('state:flags') as { subscribe(listener: (name: string) => void): () => void } | undefined,
+      text: () => {
+        const runtime = ctx.get('i18n:runtime') as { resolve(value: import('../../shared/ir').IrText): Promise<readonly import('../../shared/ir').TextRun[]> } | undefined
+        return runtime ? (value: import('../../shared/ir').IrText) => runtime.resolve(value) : undefined
+      },
+      warn: (message: string) => console.warn(`[collection] ${message}`),
+    }
+    slot.register('core:gallery', galleryScreen(shared, services.gallery))
+    slot.register('core:quests', questsScreen(shared, services.quests))
+    slot.register('core:shop', shopScreen(shared, services.shop))
+  })
 }

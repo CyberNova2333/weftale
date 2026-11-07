@@ -1,0 +1,164 @@
+// Collection 的三个独立页面（Q114）：真实 DOM、键盘、图标、尺寸监听、订阅与迟到回调。
+import '../../src/shell/shell.css'
+import '../../src/shell/collection.css'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
+import { galleryScreen, questsScreen, shopScreen } from '../../src/core/collection/screen'
+import { builtinTracker, createCollectionLogic } from '../../src/core/collection/logic'
+import { evaluateCondition } from '../../src/shared/conditions'
+import { createFlags, type FlagsService } from '../../src/core/scriptplay/flags'
+import type { IrText, TextRun } from '../../src/shared/ir'
+import { startKernel, type Harness } from '../helpers/kernel-harness'
+import { baseManifest, makeUnit } from '../helpers/packs'
+
+const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+const nodes: HTMLElement[] = []
+const disposers: Array<() => void> = []
+let h: Harness | undefined
+afterEach(async () => {
+  for (const dispose of disposers.splice(0)) dispose()
+  for (const node of nodes.splice(0)) node.remove()
+  await h?.dispose()
+  h = undefined
+  vi.unstubAllGlobals()
+})
+
+function setup(kind: 'gallery' | 'quests' | 'shop', options: { delayedIcon?: boolean; delayedText?: boolean } = {}) {
+  const flags = createFlags()
+  flags.apply({ flag: 'demo:allow', op: 'set', value: true })
+  const services = createCollectionLogic({
+    entries: {
+      ids: () => ['demo:memo', 'demo:other'],
+      get: (id) => id === 'demo:memo' ? { title: '调查记录', description: { key: 'demo:memo' }, presentation: 'demo:memo-icon', unlocked: 'demo:memo.unlocked', when: { flag: 'demo:allow', op: 'eq', value: true } } : id === 'demo:other' ? { title: '后续', unlocked: 'demo:other.unlocked', when: { flag: 'demo:absent', op: 'set' } } : undefined,
+    },
+    quests: {
+      ids: () => ['demo:quest'],
+      get: (id) => id === 'demo:quest' ? { title: '完成调查', when: { flag: 'demo:allow', op: 'eq', value: true }, state: 'demo:quest.state', tracking: 'demo:tracking' } : undefined,
+    },
+    products: {
+      ids: () => ['demo:supply'],
+      get: (id) => id === 'demo:supply' ? { name: '补给包', price: [{ flag: 'demo:coins', count: 3 }], grant: 'demo:supplies', stock: 'demo:stock' } : undefined,
+    },
+    flags: () => flags,
+    owners: () => new Set(['demo']),
+    resolveCompletion: (input) => ({ eligible: evaluateCondition(input.when, flags) }),
+    resolvePrice: (input) => ({ price: input.price }),
+    completed: () => {},
+    purchased: () => {},
+    tracker: () => builtinTracker,
+  })
+  const calls: string[] = []
+  let resolveIcon: ((value: { url: string; dispose(): void }) => void) | undefined
+  let resolveText: ((value: readonly TextRun[]) => void) | undefined
+  const deps = {
+    layouts: () => ({ layout: ({ count }: { width: number; count: number }) => ({ columns: Math.min(2, Math.max(1, count)) }) }),
+    presentations: { get: (id: string) => id === 'demo:memo-icon' ? { icon: 'assets/demo/image/memo.png' } : undefined },
+    icon: (vpath: string) => options.delayedIcon ? new Promise<{ url: string; dispose(): void }>((resolve) => { resolveIcon = resolve }) : Promise.resolve({ url: `data:image/png;base64,${PIXEL}`, dispose: () => { calls.push(`icon-dispose:${vpath}`) } }),
+    flags: () => flags,
+    text: () => async (value: IrText): Promise<readonly TextRun[]> => options.delayedText ? new Promise((resolve) => { resolveText = resolve }) : [{ text: typeof value === 'object' && !Array.isArray(value) && 'key' in value ? '解析后的说明' : value as string }],
+    warn: (message: string) => { calls.push(message) },
+  }
+  const host = document.createElement('div')
+  host.style.width = '480px'
+  document.body.append(host)
+  nodes.push(host)
+  const back = () => { calls.push('back'); return true }
+  const dispose = kind === 'gallery' ? galleryScreen(deps, services.gallery).render(host, { params: {}, back }) : kind === 'quests' ? questsScreen(deps, services.quests).render(host, { params: {}, back }) : shopScreen(deps, services.shop).render(host, { params: {}, back })
+  disposers.push(dispose)
+  return { host, dispose, flags, calls, services, resolveIcon: () => resolveIcon, resolveText: () => resolveText }
+}
+
+describe('Collection 页面交互', () => {
+  it('图鉴支持键盘解锁、真实图标、布局重算与撤下清理', async () => {
+    let callback: (() => void) | undefined
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(run: () => void) { callback = run }
+      observe() {}
+      disconnect() { t.calls.push('observer-dispose') }
+    })
+    const t = setup('gallery')
+    const button = t.host.querySelector<HTMLButtonElement>('[data-unlock="demo:memo"]')!
+    button.focus()
+    await userEvent.keyboard('{Enter}')
+    expect(t.services.gallery.list()[0]?.unlocked).toBe(true)
+    expect(t.host.querySelector<HTMLButtonElement>('[data-unlock="demo:memo"]')!.disabled).toBe(true)
+    expect(t.host.querySelector<HTMLImageElement>('img')?.src).toContain('data:image/png')
+    await tick()
+    expect(t.host.textContent).toContain('解析后的说明')
+    expect(t.host.querySelector('.adv-collection-grid')?.getAttribute('style')).toContain('repeat(2')
+    callback!()
+    t.dispose()
+    expect(t.calls).toContain('icon-dispose:assets/demo/image/memo.png')
+    expect(t.calls).toContain('observer-dispose')
+    expect(t.host.querySelector('.adv-collection')).toBeNull()
+  })
+
+  it('任务依次完成、领取与追踪，按钮按状态更新且只执行一次', async () => {
+    const t = setup('quests')
+    const complete = t.host.querySelector<HTMLButtonElement>('[data-complete="demo:quest"]')!
+    await userEvent.click(complete)
+    expect(t.services.quests.read('demo:quest').state).toBe('completed')
+    expect(t.host.querySelector<HTMLButtonElement>('[data-complete="demo:quest"]')!.disabled).toBe(true)
+    const claim = t.host.querySelector<HTMLButtonElement>('[data-claim="demo:quest"]')!
+    await userEvent.click(claim)
+    expect(t.services.quests.read('demo:quest').state).toBe('claimed')
+    expect(t.host.querySelector<HTMLButtonElement>('[data-claim="demo:quest"]')!.disabled).toBe(true)
+    const track = t.host.querySelector<HTMLButtonElement>('[data-track="demo:quest"]')!
+    await userEvent.click(track)
+    expect(t.flags.get('demo:tracking')).toBe('demo:quest')
+    expect(t.host.querySelector<HTMLButtonElement>('[data-track="demo:quest"]')!.disabled).toBe(true)
+    expect(t.host.textContent).toContain('已领取')
+  })
+
+  it('购买一件后更新货币、余量和交付；再次购买失败不写任何字段', async () => {
+    const t = setup('shop')
+    t.flags.apply({ flag: 'demo:coins', op: 'set', value: 5 })
+    t.flags.apply({ flag: 'demo:stock', op: 'set', value: 2 })
+    await tick()
+    await userEvent.click(t.host.querySelector<HTMLButtonElement>('[data-purchase="demo:supply"]')!)
+    expect(t.flags.snapshot()).toMatchObject({ 'demo:coins': 2, 'demo:stock': 1, 'demo:supplies': 1 })
+    const before = t.flags.snapshot()
+    await userEvent.click(t.host.querySelector<HTMLButtonElement>('[data-purchase="demo:supply"]')!)
+    expect(t.flags.snapshot()).toEqual(before)
+    expect(t.host.querySelector('.adv-collection-status')?.getAttribute('role')).toBe('alert')
+    expect(t.host.textContent).toContain('货币不足')
+  })
+
+  it('迟到图标在撤下时释放，迟到文本不写入已移除的标题', async () => {
+    const t = setup('gallery', { delayedIcon: true, delayedText: true })
+    const heading = t.host.querySelector<HTMLElement>('h3')!
+    t.dispose()
+    t.resolveIcon()!({ url: `data:image/png;base64,${PIXEL}`, dispose: () => { t.calls.push('late-icon-dispose') } })
+    t.resolveText()!([{ text: '迟到文本' }])
+    await tick()
+    expect(t.calls).toContain('late-icon-dispose')
+    expect(heading.textContent).toBe('调查记录')
+    expect(heading.isConnected).toBe(false)
+  })
+})
+
+describe('Collection 真实根插件', () => {
+  it('登记三个独立页面，图鉴图标经真实 Asset 取用并显示', async () => {
+    h = await startKernel({ collection: true })
+    const entry = (value: unknown) => JSON.stringify({ value })
+    const data = await makeUnit({ ...baseManifest, id: 'demo.collection-ui', kind: 'datapack', ir: '^1', flagNamespaces: ['demo'] }, {
+      'data/archive/entries/demo/memo.json': entry({ title: '调查记录', presentation: 'demo:memo-icon', unlocked: 'demo:memo.unlocked' }),
+      'data/explore/presentations/demo/memo-icon.json': entry({ icon: 'assets/demo/image/memo.png' }),
+    })
+    const resources = await makeUnit({ ...baseManifest, id: 'demo.collection-art', kind: 'resourcepack', ir: '^1' }, { 'assets/demo/image/memo.png': Uint8Array.from(atob(PIXEL), (char) => char.charCodeAt(0)) })
+    expect(await h.control.load({ form: 'builtin', source: { files: data } })).toMatchObject([{ status: 'loaded' }])
+    expect(await h.control.load({ form: 'builtin', source: { files: resources } })).toMatchObject([{ status: 'loaded' }])
+    const screens = h.root.get('ui:screen@1') as { names(): string[]; get(name: string): { render(container: unknown, options: { params: Record<string, unknown>; back(): boolean }): () => void } | undefined }
+    expect(screens.names()).toEqual(expect.arrayContaining(['core:gallery', 'core:quests', 'core:shop']))
+    const host = document.createElement('div')
+    document.body.append(host)
+    nodes.push(host)
+    const dispose = screens.get('core:gallery')!.render(host, { params: {}, back: () => true })
+    disposers.push(dispose)
+    for (let index = 0; index < 20 && !host.querySelector('img')?.src.startsWith('blob:'); index++) await tick()
+    expect(host.querySelector('img')?.src.startsWith('blob:')).toBe(true)
+    dispose()
+    expect(host.querySelector('.adv-collection')).toBeNull()
+  })
+})

@@ -64,7 +64,7 @@ export interface SettingsScreenDeps {
   subscribe(listener: () => void): () => void
 }
 
-const SCREEN_TITLES: Readonly<Record<string, string>> = { 'core:home': '主页', 'core:settings': '设置', 'core:story': '剧情', 'core:explore': '地图' }
+const SCREEN_TITLES: Readonly<Record<string, string>> = { 'core:home': '主页', 'core:settings': '设置', 'core:story': '剧情', 'core:explore': '地图', 'core:gallery': '图鉴', 'core:quests': '任务', 'core:shop': '商店' }
 
 const TEXTS: RowTexts = {
   volumes: {
