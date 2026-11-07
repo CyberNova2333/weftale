@@ -26,6 +26,7 @@ Battle 已提供运行载荷、生命周期、状态快照、通用规则管线�
 | `battle:state` | 服务 | `trusted` | `snapshot()` 返回当前状态的独立副本 |
 | `battle:rewards` | 公共 registry 与 trusted 服务 | 条目 `public`；操作 `trusted` | 装载奖励表、查询订阅与 `claim(reward, result)`；显式外观保留装载授权 |
 | `battle:resolve-reward` | 机制插槽 | `trusted` | 输入 `{ reward, result, items }`，输出实际奖励 `{ items }` |
+| `battle:growth-links` | registry | `public` | 显式关联我方单位与 Growth 目标；开局读取声明属性，可选交接当前等级 |
 | `battle:resolve-formula` | 机制插槽 | `trusted` | 输入当前状态、行动、行动者与目标，输出事件列表 |
 | `battle:resolve-turn-order` | 机制插槽 | `trusted` | 输入当前状态与可行动单位，输出单位顺序 |
 | `battle:resolve-targeting` | 机制插槽 | `trusted` | 输入当前状态、行动、行动者与候选目标，输出目标子集 |
@@ -129,6 +130,25 @@ interface RewardGrant {
 
 结算页继续复用 `core:battle`：显示实际奖励与数量；重复结算显示已经领取；处理失败显示错误，不遮挡胜负与继续按钮。没有奖励规格的旧战斗保持原结果形状，也不显示奖励区。日期刷新、活动日程、兑换、奖励池与跨进程战斗事务不在此范围内。
 
+## Growth 数值交界
+
+公共 registry `battle:growth-links` 的条目位于 `data/battle/growth-links/<ns>/<name>.json`，用于把内置战斗包的我方单位显式关联到 Growth 目标：
+
+```ts
+interface GrowthLink {
+  readonly unit: string
+  readonly target: string
+  readonly stats: Readonly<Partial<Record<'hp' | 'atk' | 'def', string>>>
+  readonly level?: true
+}
+```
+
+`stats` 至少映射一项，值是 Growth 的小写属性名；未映射字段保留单位原值。只有写 `level: true` 才把当前养成等级交给 `UnitState.level`，不改变秘技等级、技能、卡牌或被动能力。每个实际使用的单位最多一个关联；不同单位可以共享目标，每次开局对每个目标读取一次。
+
+Battle 经 Cordis 读取 `growth:stats`，不 import Growth 模块，也不改写静态单位表。未使用关联不阻塞其他战斗；当前遭遇实际使用关联时，缺 Growth 服务、单位、目标或属性均明确拒绝开局。数值在完整单位副本上经 `validateUnit` 校验，不自动取整，不添加倍率或加算。
+
+HP 同时决定开局当前值与上限；攻防先交接，再应用既有阵形公式。开局后强化、旗标变化、读档或撤层不追溯改变本场快照，下一场重新读取。连续遭遇先求本步初始数值，再按原规则继承当前 HP／MP。交接不写旗标、不发养成通知、不增加 Save 字段或页面。
+
 成功 `dispatch` 后依次广播 `battle:on-action`、`battle:on-turn`。前者保留本次提交的行动封装，后者反映提交后的状态。首次 `settle()` 广播一次 `battle:on-settle`；重复结算不重复通知。
 
 读取快照、接收开始数据和行动、接收规则返回数据时都会进行结构化克隆，并冻结普通对象层。快照是独立副本；其中的二进制视图不能依靠 `Object.freeze` 变为不可写，应按只读数据使用。
@@ -210,6 +230,7 @@ interface BattleEvent {
 - `test/unit/battle-mechanisms.test.ts`：非空且无重复的单位输入、顺序排列、目标子集、事件字段与随机状态校验；合成盘策略依次调用三个插槽，核对事件按序消费、随机状态交回与保持，以及外来标识或规则拒绝空目标时整次回滚。
 - `test/contract/battle.test.ts`：根插件登记、空快照、生命周期拒绝、默认条目与非法操作回滚；完整规则、AUTO 与序列另有对应契约文件。
 - `test/contract/battle-rewards.test.ts`：真实根插件下的奖励条件、解析改写、预检失败、幂等领取、序列中止与真实 Save 往返；`test/ui/battle-reward.test.ts` 核对结算区实际奖励与错误显示、继续及撤下。完整回归 1277 项通过、83 项按环境跳过；Windows WebView2 与 MuMu Android 15／WebView 110 各有 448 项契约通过、2 项跳过，奖励 5 项均通过。
+- `test/unit/battle-growth.test.ts`：关联校验、显式等级选择、共享目标、未使用关联、阵形顺序、异常与序列快照；`test/contract/battle-growth.test.ts` 以真实 Battle／Growth 根插件覆盖公式、撤层、缺服务、缺目标、序列与真实 Save 往返。完整回归 1296 项通过、84 项跳过；两种真实宿主各 455 项共用契约通过、2 项跳过，交界契约 7 项均通过。
 
 这些用例覆盖通用边界与当前内置玩法。公开示例使用合成数值；它们不证明私有数据校对、所有内容或所有平台均已验证。
 

@@ -26,7 +26,13 @@
 - **规格与结算**：`BattleSpec` 与内置遭遇的 `data` 均可写可选 `reward`，后者由 `encounterSpec` 交给通用层；结果可增加 `reward?: RewardGrant`，旧战斗保持原形状。奖励异常不抹掉胜负，首次结算通知照常发送。
 - **序列与页面**：每一步独立结算与领取；后续中止不回滚已提交奖励。原 `core:battle` 结算区显示实际奖励或已领取状态，错误不遮挡胜负与继续按钮。进度经显式旗标沿用 Save 归属，不新增独立奖励页或跨进程战斗事务。
 
-Battle 不直接依赖 Stage、Audio、Save 或 Shell 的模块；战斗界面与奖励进度均经 Cordis 服务取用。
+### Growth 数值交界
+
+公共 registry `battle:growth-links` 用 `{ unit, target, stats, level? }` 显式关联我方单位与养成目标。`stats` 至少映射一个 `hp`／`atk`／`def`，值为 Growth 的小写属性名；`level: true` 才交接当前等级，省略时保留单位原等级。每个实际使用的单位最多一个关联，不同单位可显式共享目标；未使用的关联不阻塞其他战斗。
+
+Battle 只经 Cordis 调用 `growth:stats.read`，不 import Growth 模块。开局前解析关联，缺服务、目标或属性、读取异常与数值不合格均拒绝；完整单位副本经既有 `validateUnit` 校验，不自动取整或添加倍率。HP 同时决定当前值与上限，攻防在阵形前替换；等级不改变秘技等级、技能、卡牌或被动能力。当前场保留数值快照，强化与读档只在下次开局生效，不写旗标或静态单位条目。序列每步先读取当时养成结果，再按原规则继承当前 HP／MP；不新增 Save 字段或页面。
+
+Battle 不直接依赖 Stage、Audio、Save 或 Shell 的模块；战斗界面、奖励进度与养成读取均经 Cordis 服务取用。
 
 ## 内置战斗包（pack/）
 
@@ -35,6 +41,7 @@ Battle 不直接依赖 Stage、Audio、Save 或 Shell 的模块；战斗界面�
 | 文件 | 内容 |
 | --- | --- |
 | [data.ts](pack/data.ts) | registry `battle:units`、`battle:rulesets`、`battle:formations` 的条目与遭遇 `data` 的形状与逐项校验 |
+| [growth.ts](pack/growth.ts) | registry `battle:growth-links` 的关联校验；经 Cordis 服务读取养成结果，生成经完整单位校验的开局副本 |
 | [effects.ts](pack/effects.ts) | 附带效果的词表与校验：增益 19 种、减益 16 种、异常 14 种、强化状态 41 种（附加异常与某异常无效按异常种类展开）与叠加规则、辅助效果 7 种，效果对象、`when` 先后，以及 AI 估值分组 |
 | [redraw.ts](pack/redraw.ts) | 我方主动技能重抽：全部随机、指定卡型或仅施法者；忽略普通发牌优先级，排除倒下及被控制单位，候选不足时复制补足 |
 | [status.ts](pack/status.ts) | 状态读数（纯函数）：同种叠加与上下限、濒死、属性弱体、不利属性伤害上升、虚弱加伤、雾系 miss 概率、毒系掉血、按施加方计数的剩余回合；强化状态此刻能否触发（被控制时只认接力与被动来源）、线性叠加合计与三种判定概率 |
@@ -119,6 +126,8 @@ S5 完整范围（Q111）已分批完成：C2 修正与冷却例外、场景属�
 ## 验证
 
 [奖励共用契约](../../../test/contract/battle-rewards.test.ts)通过真实根插件覆盖奖励条件与解析改写、首次和重复领取、单次结算通知、预检失败不写、撤层保留进度、序列后续中止与真实 Save 往返。[结算页用例](../../../test/ui/battle-reward.test.ts)核对实际奖励、错误展示、继续与撤下。完整回归 1277 项通过、83 项按环境跳过；Windows WebView2 与 MuMu Android 15／WebView 110 的共用契约各 448 项通过、2 项按条件跳过，含全部 5 项奖励契约。类型检查与两端原生构建已通过。本期奖励范围已完成，Battle 整体与 Phase 3 仍为实现中。
+
+[数值交界单元用例](../../../test/unit/battle-growth.test.ts)与[真实根插件契约](../../../test/contract/battle-growth.test.ts)覆盖显式关联、共享目标、可选等级、公式、缺服务与缺引用、阵形顺序、撤层、序列及 Save 后再次开局。2026-11-07 完整回归 1296 项通过、84 项按环境跳过；Windows WebView2 与 MuMu Android 15／WebView 110 各 455 项共用契约通过、2 项跳过，含全部 7 项交界契约。类型检查与两端原生构建通过；本期交界范围已完成，Battle 整体仍为实现中。
 
 [运行载荷与状态机用例](../../../test/unit/battle-runtime.test.ts)用合成盘策略覆盖：显式种子与随机状态校验、即时／整回合分派、非法整组与越界返回的原子回滚、终局限制、重复结算单次通知、快照隔离与同序列可重放。
 

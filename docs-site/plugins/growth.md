@@ -5,7 +5,7 @@ description: 等级与强化的数据表、显式进度旗标、可换公式、�
 
 # Growth（养成）
 
-Growth 的当前纵切片提供等级读取、强化、素材数量和独立养成页。它只实现已登记的等级与强化范围，不把觉醒、装备、技能强化或 Battle 数值联动视为已经完成。
+Growth 提供等级读取、强化、素材数量和独立养成页，并可经 Battle 的显式关联在开局交接基础数值。觉醒、装备与技能强化不在当前实现范围内；数值交界的接口和限制见 [Battle 文档](/plugins/battle#growth-数值交界)。
 
 契约版本为 `growth@1`，源码位于 `src/core/growth/`。
 
@@ -112,17 +112,20 @@ uiNavigator.open('core:growth', { target: 'demo:hero' })
 
 ## 边界与验证
 
-当前不包括觉醒、装备、技能强化、经验值、任务奖励、数值兑换或活动日程。`growth:on-awaken` 只保留契约声明，不产生实际通知。Growth 不自动改写 Battle 的单位或属性，两个玩法的数值交界须另行登记。
+当前不包括觉醒、装备、技能强化、经验值、任务奖励、数值兑换或活动日程。`growth:on-awaken` 只保留契约声明，不产生实际通知。Growth 不自动改写 Battle 的单位或属性；需要交界时由 Battle 的公共 registry `battle:growth-links` 显式关联单位与养成目标，在开局只读调用 `growth:stats.read`，映射 HP／攻击／防御，并可选交接当前等级。缺服务、目标或属性时明确拒绝，不回落原值；当前战斗不随后续强化变化，序列仍按原规则继承当前值。具体写法见 [Battle 数值交界](/plugins/battle#growth-数值交界)。
 
 验证入口：
 
 - `test/unit/growth-data.test.ts`：数据校验、内存旗标下的读取与强化、失败不写和通知边界。
 - `test/contract/growth.test.ts`：真实装载与撤层、公式回落、机制改写审计、显式旗标授予，以及真实 Save 写入和读回。
 - `test/ui/growth-screen.test.ts`：真实 DOM、键盘强化、旗标订阅、上限与错误、撤下清理和导航返回。
+- `test/unit/battle-growth.test.ts`、`test/contract/battle-growth.test.ts`：显式关联、快照、公式、共享目标、缺服务与缺属性、序列及 Save 后再次开局。
 
 完整回归 1252 项通过、81 项按环境跳过；Windows WebView2 与 MuMu Android 15／WebView 110 的共用契约各 438 项通过、2 项按条件跳过，Growth 与存档往返均通过。类型检查与两端原生构建通过。
 
-当前状态：等级与强化范围已完成；Growth 插件整体仍为实现中。本页范围不等于 Growth 的全部长期目标，平台边界见[当前状态与测试](/phases/status)。
+数值交界验收：完整回归 1296 项通过、84 项按环境跳过；Windows WebView2 与 MuMu Android 15／WebView 110 各 455 项通过、2 项跳过，含全部 7 项交界契约与存档后再次开局；类型检查与两端原生构建通过。
+
+当前状态：等级、强化与本期显式数值交界范围已完成；Growth 插件整体仍为实现中。本页范围不等于 Growth 的全部长期目标，平台边界见[当前状态与测试](/phases/status)。
 
 ## 相关页面
 

@@ -1,6 +1,6 @@
 # Growth（养成）
 
-依据设计文稿 §18 Growth、§27 Phase 3 与附录 D Q113（doc-v1.107.0）。契约版本 `growth@1`。本期只做等级与强化；觉醒、装备、技能强化、经验值、任务奖励与数值兑换不在范围内。
+依据设计文稿 §18 Growth、§27 Phase 3、附录 D Q113 与 Q116。契约版本 `growth@1`。本插件实现等级、强化与只读数值出口；觉醒、装备、技能强化、经验值、任务奖励与数值兑换不在范围内。与 Battle 的显式关联由对方登记，见下文章节。
 
 ## 对外接口
 
@@ -33,7 +33,7 @@
 
 公式由 `growth:formula@1` 的生效实现计算；内置 `table` 只返回当前等级那一行的独立副本，不插值、不用随机数。养成目标写了 `formula` 而生效实现不同，即报错，不静默换用。
 
-等级与素材是长期旗标：撤下数据包只移除条目，不清旗标；Save 在保存剧情进度时按既有归属保存它们。Growth 不改写 Battle 的单位或属性。
+等级与素材是长期旗标：撤下数据包只移除条目，不清旗标；Save 在保存剧情进度时按既有归属保存它们。Growth 不主动改写 Battle 的单位或属性；需要交界时由 Battle 的 `battle:growth-links` 显式关联目标，并在开局经 Cordis 只读调用 `growth:stats.read`。具体映射、顺序与失败边界见 [Battle 接口](../battle/README.md#growth-数值交界)。
 
 ## 养成页 `core:growth`
 
@@ -45,5 +45,8 @@
 - `test/contract/growth.test.ts`：真实装载器与旗标服务下的装载与撤层、强化、整包拒绝、公式替换与回落、Mod 改写机制的审计与异常。
 - `test/ui/growth-screen.test.ts`：系统 Edge 下的真实 DOM、键盘强化、余额与上限展示、旗标订阅重画、撤下清理、参数校验与导航返回，以及经真实根插件登记的页面。
 - `test/contract/growth.test.ts` 的存档用例：等级与素材经真实 Save（IndexedDB）写入与读回，读档恢复存档时的值；Node 下没有 IndexedDB 时跳过。
+- `test/unit/battle-growth.test.ts` 与 `test/contract/battle-growth.test.ts`：显式关联、当前属性与等级交接、共享目标、快照隔离、公式替换、序列及存档后再次开局。
 
-2026-11-06 验收：完整回归 1252 项通过、81 项按环境跳过；Windows WebView2 与 MuMu Android 15／WebView 110 各 438 项通过、2 项跳过，含 Growth 与真实存档往返；类型检查与两端原生构建通过。等级与强化本期范围已完成，Growth 整体仍为实现中。
+2026-11-07 交界验收：完整回归 1296 项通过、84 项按环境跳过；Windows WebView2 与 MuMu Android 15／WebView 110 各 455 项通过、2 项跳过，含全部 7 项交界契约与真实存档往返；类型检查与两端原生构建通过。本期显式数值交界已完成，Growth 整体仍为实现中。
+
+2026-11-06 验收：完整回归 1252 项通过、81 项按环境跳过；Windows WebView2 与 MuMu Android 15／WebView 110 各 438 项通过、2 项跳过，含 Growth 与真实存档往返；类型检查与两端原生构建通过。等级与强化本期范围已完成。
