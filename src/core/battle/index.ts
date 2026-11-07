@@ -32,10 +32,12 @@ import { encounterCommandSet, validateEncounter, type Encounter } from './comman
 import { sequenceCommandSet, validateSequence, type SequenceContext, type SequencePlan, type BattleSequence } from './sequence'
 import { battleScreen, waitFor } from './pack/screen'
 import { createRewards, validateReward, type RewardEntry, type RewardGrant, type RewardItem } from './rewards'
+import { resolveGrowthUnits, validateGrowthLink, type GrowthLink, type GrowthReader } from './pack/growth'
 
 export { contract }
 export type { BattleAction, BattleData, BattleFrame, BattleResult, BattleSnapshot, BattleSpec, Encounter, BattleSequence, SequencePlan, SequenceContext }
 export type { RewardEntry, RewardGrant, RewardItem } from './rewards'
+export type { GrowthLink } from './pack/growth'
 
 export interface BattleHost {
   start(spec: BattleSpec): Promise<void>
@@ -135,6 +137,7 @@ export function apply(ctx: Context): void {
   const rulesets = new Registry<Ruleset>(registryDecl('battle:rulesets'), auth, { validate: validateRuleset })
   const formations = new Registry<FormationData>(registryDecl('battle:formations'), auth, { validate: validateFormation })
   const rewardEntries = new Registry<RewardEntry>(registryDecl('battle:rewards'), auth, { validate: validateReward })
+  const growthLinks = new Registry<GrowthLink>(registryDecl('battle:growth-links'), auth, { validate: validateGrowthLink })
   const resolveReward = new MechanismSlot<{ reward: string; result: BattleResult; items: readonly RewardItem[] }, { items: readonly RewardItem[] }>(mechDecl('battle:resolve-reward'), auth)
   const rewards = new RewardService(rewardEntries, createRewards({
     get: (id) => rewardEntries.get(id),
@@ -147,6 +150,7 @@ export function apply(ctx: Context): void {
   const pack: PackDeps = {
     lookup: { unit: (id) => units.get(id), ruleset: (id) => rulesets.get(id), formation: (id) => formations.get(id) },
     encounter: (id) => encounters.get(id),
+    growth: (encounter) => resolveGrowthUnits(encounter, growthLinks, ctx.get('growth:stats') as GrowthReader | undefined, (id) => units.get(id)),
     slots: {
       turnOrder: (input, impl) => resolveTurnOrder.run(input, impl as (i: TurnOrderInput) => TurnOrderOutput),
       targeting: (input, impl) => resolveTargeting.run(input, impl as (i: TargetingInput) => TargetingOutput),
@@ -222,6 +226,7 @@ export function apply(ctx: Context): void {
   ctx.provide('battle:rulesets', rulesets)
   ctx.provide('battle:formations', formations)
   ctx.provide('battle:rewards', rewards)
+  ctx.provide('battle:growth-links', growthLinks)
   ctx.provide('battle:resolve-reward', resolveReward)
 
   // 战斗界面 core:battle 跟着内置战斗包走（Q96）：经 ui:screen@1 登记，战场用舞台的独立场景（Q97）

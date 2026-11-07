@@ -178,13 +178,14 @@ export interface Lookup {
 const coefficient = (f: { value: number; growth?: number }, level: number) => f.value + (f.growth ?? 0) * (level - 1)
 
 /** 按遭遇开局（不含发牌：第一手由规则在开局后的首次结算前发）。缺单位、规则表或阵形即报错。 */
-export function setupState(encounter: EncounterData, lookup: Lookup): PackState {
+export function setupState(encounter: EncounterData, lookup: Lookup, growth?: ReadonlyMap<string, UnitData>): PackState {
   const ruleset = lookup.ruleset(encounter.ruleset)
   if (!ruleset) throw new Error(`规则表不存在：${encounter.ruleset}`)
   const formation = encounter.formation === undefined ? undefined : lookup.formation(encounter.formation)
   if (encounter.formation !== undefined && !formation) throw new Error(`阵形不存在：${encounter.formation}`)
   const build = (side: Side, prefix: string) => (entry: EncounterData['allies'][number], index: number): UnitState => {
-    const data = lookup.unit(entry.unit)
+    const base = lookup.unit(entry.unit)
+    const data = side === 'ally' ? growth?.get(entry.unit) ?? base : base
     if (!data) throw new Error(`单位不存在：${entry.unit}`)
     if (!ruleset.roles[data.role]) throw new Error(`规则表没有单位类型：${data.role}`)
     const bonus = side === 'ally' ? formation?.cells[String(entry.cell)] : undefined

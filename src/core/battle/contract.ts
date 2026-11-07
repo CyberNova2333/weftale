@@ -35,5 +35,6 @@ export default defineContract({
     { name: 'battle:rulesets', policy: 'public' },
     { name: 'battle:formations', policy: 'public' },
     { name: 'battle:rewards', policy: 'public' },
+    { name: 'battle:growth-links', policy: 'public' },
   ],
 })

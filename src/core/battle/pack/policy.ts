@@ -12,9 +12,11 @@ import { setupState, sideOf, type Lookup, type PackState } from './state'
 import { applySequenceContext, continuationOf, resolveSequence } from './sequence'
 import type { SequenceContext } from '../sequence'
 import type { Encounter } from '../command'
+import type { GrowthUnitResolver } from './growth'
 
 export interface PackDeps {
   readonly lookup: Lookup
+  readonly growth?: GrowthUnitResolver
   readonly encounter?: (id: string) => Encounter | undefined
   readonly slots: Slots
   /** 经 battle:ai@1 的当前条目决定；没有条目时用 impl。 */
@@ -107,7 +109,8 @@ export function createPipeline(deps: PackDeps): RulePipeline<BattleFrame, Battle
 export function setupBattle(data: unknown, seed: number, deps: PackDeps, context?: SequenceContext): { data: BattleData; seed: number } {
   const problem = validateEncounterData(data)
   if (problem) throw new Error(`遭遇数据不合格：${problem}`)
-  const state = setupState(data as EncounterData, deps.lookup)
+  const encounter = data as EncounterData
+  const state = setupState(encounter, deps.lookup, deps.growth?.(encounter))
   applySequenceContext(state, context)
   const e: Engine = { state, random: nextRandom(seed).state, expected: false, slots: deps.slots, ai: deps.ai, defaultAi: deps.defaultAi }
   e.state.turn = 1
