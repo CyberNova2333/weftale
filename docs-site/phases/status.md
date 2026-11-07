@@ -27,7 +27,7 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 | Phase 0 内核与契约 | 已完成 | 拒绝矩阵与装载闭环在两端通过；Rust 与宿主冒烟通过 | [Phase 0](/phases/phase-0) |
 | Phase 1 翻译层与剧本播放 | 已完成 | 剧本 IR、隔离翻译、VM、分支与存档的契约测试在两端通过 | [Phase 1](/phases/phase-1) |
 | Phase 2 演出与音频 | 已完成 | 真实章节功能、真实信任页与原生写出各 409 项通过；Android 13／WebView 109 的实际显示器截图可见背景与模型 | [Phase 2](/phases/phase-2) |
-| Phase 3 玩法与内容 | 实现中 | Battle 的 S5 与策略替换生命周期、Explore 的地图与会话内导航、Growth 的等级与强化均已在双端及真实宿主验收；Extra 生命周期已完成；Collection、后续养成与奖励出口尚未闭合 | [Phase 3](/phases/phase-3) |
+| Phase 3 玩法与内容 | 实现中 | Battle 的 S5 与策略替换生命周期、Explore 的地图与会话内导航、Growth 的等级与强化、Collection 的图鉴与购买均已在双端及真实宿主验收；Extra 生命周期已完成；后续养成与奖励出口尚未闭合 | [Phase 3](/phases/phase-3) |
 | Phase 4 进度进阶与平台适配 | 未实现 | 无本阶段实现 | [Phase 4–6](/phases/phase-4-6) |
 | Phase 5 在线与运营 | 未实现 | 无本阶段实现 | [Phase 4–6](/phases/phase-4-6) |
 | Phase 6 创作与后台 | 未实现 | 仅有 Phase 1 的 `editor:doc` 文档模型 | [Phase 4–6](/phases/phase-4-6) |
@@ -38,6 +38,7 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 | 日期 | 环境与范围 | 既有结果 | 来源 |
 | :--- | :--- | :--- | :--- |
+| 2026-11-07 | Collection 图鉴、任务、商店、购买事务与 Save 往返；Node、系统 Edge、Windows WebView2、MuMu Android 15／WebView 110 | 完整回归 1266 项通过、82 项跳过（临时指定浏览器测试端口）；两种真实宿主各 443 项通过、2 项跳过，Collection 与存档往返均通过；类型检查、前端调试构建与两端原生构建通过 | 根 README、Collection 接口页与当前源码、契约记录 |
 | 2026-11-06 | Growth 等级、强化、公式与消耗机制、显式旗标、养成页与 Save 往返；Battle 策略替换生命周期；Node、系统 Edge、Windows WebView2、MuMu Android 15／WebView 110 | 完整回归 1252 项通过、81 项跳过（临时指定浏览器测试端口）；两种真实宿主各 438 项通过、2 项跳过，Growth 与策略替换契约均通过；类型检查、前端调试构建与两端原生构建通过 | 根 README、Growth 接口页与当前源码、契约记录 |
 | 2026-11-05 | Explore 地图、表现、会话内道具、寻路、界面与剧情导航；Node、系统 Edge、Windows WebView2、MuMu Android 15／WebView 110 | 完整回归 1228 项通过、80 项跳过；两种真实宿主各 432 项通过、2 项跳过，Explore 两份共用契约均通过；类型检查、前端调试构建与两端原生构建通过；浏览器覆盖真实键盘与图片纹理 | 根 README、Explore 接口页与当前源码、契约记录 |
 | 2026-11-05 | Battle S5 完整范围：C2、属性／统计、AUTO、会话内序列；Node、系统 Edge、Windows WebView2、MuMu Android 15／WebView 110 | 完整回归 1204 项通过、80 项跳过；两种真实宿主各 424 项通过、2 项跳过，场景、AUTO 与序列契约均通过；类型检查与两端原生构建通过 | 根 README 与当前源码、契约记录 |
@@ -92,7 +93,7 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 | Phase 0 | `kernel.test.ts`、`guard.test.ts`、`manifest.test.ts`、`signing-list.test.ts`、`host-switch.test.ts`、`dropped-input.test.ts`、`listing-limit.test.ts`、`boot-deadline.test.ts`、`web-origins.test.ts`、`registry-incremental.test.ts` | 装载、拒绝、签名、宿主切换、启动期限、网页源与输入边界 |
 | Phase 1 | `ir.test.ts`、`isolated-codec.test.ts`、`translate.test.ts`、`asset.test.ts`、`scriptplay.test.ts`、`chapters.test.ts`、`i18n.test.ts`、`notify.test.ts`、`save.test.ts`、`author.test.ts` | IR、隔离翻译、播放、章节、语言、通知与存档 |
 | Phase 2 | `asset-media.test.ts`、`isolated-media.test.ts`、`stage.test.ts`、`stage-director.test.ts`、`audio.test.ts`、`text.test.ts`、`text-fonts.test.ts`、`graphemes.test.ts`、`autoplay.test.ts`、`presentation.test.ts` | 表现层、音频、媒体取消、文本分段与字体、演出改写 |
-| Phase 3 | `battle.test.ts`、`battle-runtime.test.ts`、`battle-mechanisms.test.ts`、`battle-sequence.test.ts`、`battle-policy.test.ts`、`extra.test.ts`、`explore-data.test.ts`、`explore.test.ts`、`explore-command.test.ts`、`explore-screen.test.ts`、`growth-data.test.ts`、`growth.test.ts`、`growth-screen.test.ts`、`random.test.ts`、`platform.test.ts`、`story-screen.test.ts`、`screen-host.test.ts`、`skin-pipeline.test.ts`、`skin-engine.test.ts`、`skin-coverage.test.ts`、`skin-hit-area.test.ts` | 战斗载荷与边界、场景与会话内序列、策略替换生命周期、Extra 生命周期、Explore 数据／服务／导航／界面、Growth 数据／公式／强化／存档／页面、显式随机状态、导航与界面实现、皮肤应用及覆盖 |
+| Phase 3 | `battle.test.ts`、`battle-runtime.test.ts`、`battle-mechanisms.test.ts`、`battle-sequence.test.ts`、`battle-policy.test.ts`、`extra.test.ts`、`explore-data.test.ts`、`explore.test.ts`、`explore-command.test.ts`、`explore-screen.test.ts`、`growth-data.test.ts`、`growth.test.ts`、`growth-screen.test.ts`、`collection.test.ts`、`collection-screen.test.ts`、`random.test.ts`、`platform.test.ts`、`story-screen.test.ts`、`screen-host.test.ts`、`skin-pipeline.test.ts`、`skin-engine.test.ts`、`skin-coverage.test.ts`、`skin-hit-area.test.ts` | 战斗载荷与边界、场景与会话内序列、策略替换生命周期、Extra 生命周期、Explore 数据／服务／导航／界面、Growth 数据／公式／强化／存档／页面、Collection 图鉴／任务／购买／存档／页面、显式随机状态、导航与界面实现、皮肤应用及覆盖 |
 | Phase 4–6 | — | 尚无本阶段测试 |
 
 测试文件存在不代表覆盖完整；具体覆盖范围以测试断言与出口条件核验记录为准。
@@ -101,9 +102,9 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 | 环境 | Phase 0 | Phase 1 | Phase 2 | Phase 3 | 说明 |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| Windows：Node + 系统 Edge | 通过 | 通过 | 契约通过 | 部分 | 当前回归覆盖 Battle、Explore、Growth 本期范围；不是文档站页面实测结果 |
-| Windows WebView2 | 通过 | 通过 | 共用契约与真实章节功能已复跑 | Battle S5、策略替换、Explore 与 Growth 本期范围通过（其他玩法未完成） | 当前 438 项契约通过、2 项跳过，含 Growth 与策略替换；立绘切换 86 项、真实章节 409 项通过，实际播放画面可见 |
-| Android x86_64 WebView | 通过 | 通过 | 共用契约、真实章节与视觉证据已通过 | Battle S5、策略替换、Explore 与 Growth 本期范围通过（其他玩法未完成） | MuMu Android 15／WebView 110 契约 438 项通过、2 项跳过，含 Growth 与策略替换；标准 Android 13／WebView 109 复跑真实章节 409 项并以实际显示器截图确认背景与模型 |
+| Windows：Node + 系统 Edge | 通过 | 通过 | 契约通过 | 部分 | 当前回归覆盖 Battle、Explore、Growth、Collection 本期范围；不是文档站页面实测结果 |
+| Windows WebView2 | 通过 | 通过 | 共用契约与真实章节功能已复跑 | Battle S5、策略替换、Explore、Growth 与 Collection 本期范围通过（其他玩法未完成） | 当前 443 项契约通过、2 项跳过，含 Collection 与策略替换；立绘切换 86 项、真实章节 409 项通过，实际播放画面可见 |
+| Android x86_64 WebView | 通过 | 通过 | 共用契约、真实章节与视觉证据已通过 | Battle S5、策略替换、Explore、Growth 与 Collection 本期范围通过（其他玩法未完成） | MuMu Android 15／WebView 110 契约 443 项通过、2 项跳过，含 Collection 与策略替换；标准 Android 13／WebView 109 复跑真实章节 409 项并以实际显示器截图确认背景与模型 |
 | Android armeabi-v7a 转译 | 冒烟 | 冒烟 | 未逐项记录 | 未逐项记录 | 仅启动及两个冒烟结果，不是 ARM 真机或完整契约证据 |
 | Linux：Node／WebKit／Firefox | 历史通过 | 历史通过 | 未完整记录 | 未运行 | 修复前基线，不能覆盖当前实现 |
 | Linux：Tauri 原生 | 未覆盖 | 未覆盖 | 未覆盖 | 未覆盖 | 需要 webkit2gtk 开发库与 WebDriver |

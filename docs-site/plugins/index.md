@@ -7,8 +7,8 @@ description: Weftale 的 16 个大插件、契约版本、实现状态与主要�
 
 Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建期由根插件名单（RPM）写死，第三方不能新增大插件；可替换的是各插件登记的实现位，可介入的是机制插槽与写边。
 
-- **14 个已落地**：仓库中有 `src/core/<id>/contract.ts` 与真实实现，参与 RPM 生成与启动核验。
-- **2 个规划中**：只在设计文稿中登记，尚无目录、契约或实现；框架不为「以后大概会有」预留空服务。
+- **15 个已落地**：仓库中有 `src/core/<id>/contract.ts` 与真实实现，参与 RPM 生成与启动核验。
+- **1 个规划中**：只在设计文稿中登记，尚无目录、契约或实现；框架不为「以后大概会有」预留空服务。
 
 ## 状态分布
 
@@ -16,9 +16,9 @@ Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建�
 
 | 状态 | 数量 | 大插件 |
 | :--- | :---: | :--- |
-| 已完成 | 10 | Kernel、Asset、ScriptPlay、Stage、Audio、Text、Save、Translate、Explore、Extra |
+| 已完成 | 11 | Kernel、Asset、ScriptPlay、Stage、Audio、Text、Save、Translate、Explore、Collection、Extra |
 | 实现中 | 4 | Platform、Battle、Author、Growth |
-| 未实现 | 2 | Collection、Online |
+| 未实现 | 1 | Online |
 
 ## 总表
 
@@ -37,7 +37,7 @@ Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建�
 | **Author** | `author@1` | 实现中（`editor:doc` 已实现） | `editor:doc`、`editor:view@1`、`ops:console`、`telemetry:sink` | [/plugins/author](/plugins/author) |
 | **Explore** | `explore@1` | 已完成（地图、会话内道具与剧情导航范围） | `map:logic`、`explore:items`、`explore:resolve-hotspot`、`explore:resolve-trigger`、`explore:pathfinder@1` | [/plugins/explore](/plugins/explore) |
 | **Growth** | `growth@1` | 实现中（等级与强化范围已验收；觉醒、装备与技能强化未实现） | `growth:stats`、`growth:items`、`growth:resolve-cost`、`growth:resolve-cap`、`growth:formula@1` | [/plugins/growth](/plugins/growth) |
-| **Collection** | — | 未实现 | 文稿登记：`archive:gallery`、`quest:registry`、`vendor:shop` | [/plugins/planned](/plugins/planned) |
+| **Collection** | `collection@1` | 已完成（图鉴、任务、商店与购买事务范围） | `archive:gallery`、`quest:registry`、`vendor:shop`、`quest:resolve-completion`、`vendor:resolve-price`、`gallery:layout@1`、`quest:tracker@1` | [/plugins/collection](/plugins/collection) |
 | **Extra** | `extra@1` | 已完成（受控生命周期范围） | `extra:modules`、`extra:resolve-module`、`gameplay:module@1` | [/plugins/extra](/plugins/extra) |
 | **Online** | — | 未实现 | 文稿登记：`account:auth`、`update:hotfix`、`social:*`、`liveops:schedule`、`gacha:*`、`payment:*` | [/plugins/planned](/plugins/planned) |
 

@@ -185,7 +185,7 @@ interface BattleEvent {
 - `battle:damage-pipeline@1` 仍为 `vacant`；`battle:ai@1` 已有内置搜索条目。
 - 战斗状态的 Save 归属、跨进程续玩、奖励与进度写入。
 - 持久活动、匹配、排行、挑战次数与运营规则不属于当前战斗范围。
-- Growth、Collection 与完整的 Phase 3 玩法出口。Explore 的会话内地图与道具范围另见独立接口页。
+- 后续养成、奖励与完整的 Phase 3 玩法出口。Explore 与 Collection 的会话内地图、道具和购买范围另见独立接口页。
 
 Battle 不直接依赖 Stage、Audio、Save 或 Shell；演出与界面联动需经各自公开接口实现。
 
@@ -197,4 +197,5 @@ Battle 不直接依赖 Stage、Audio、Save 或 Shell；演出与界面联动需
 - [Phase 3 玩法与内容](/phases/phase-3)：战斗及后续玩法的阶段边界。
 - [Explore 大插件](/plugins/explore)：地图、会话内道具与剧情导航。
 - [Growth 大插件](/plugins/growth)：等级、强化、显式旗标与独立养成页。
-- [规划中的大插件](/plugins/planned)：Collection、Online 的登记状态。
+- [Collection 大插件](/plugins/collection)：图鉴、任务、商店与购买事务。
+- [规划中的大插件](/plugins/planned)：Online 的登记状态。

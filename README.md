@@ -29,7 +29,7 @@
 ## 核心设计理念
 
 1. **Cordis 内核是唯一通道**：大插件之间不互相 import、不传闭包，能力经 `ctx.provide`／`inject` 提供与取用；唯一例外是信任存储（经宿主绑定直接访问，不属于扩展体系）。
-2. **大插件焊死，小插件可变**：设计上共 16 个大插件，目前已实现 14 个（Kernel、Platform、Asset、ScriptPlay、Stage、Audio、Text、Save、Translate、Battle、Author、Extra、Explore、Growth）。RPM 只登记已实现的根插件，启动时核对清单哈希与各入口哈希，不符即拒绝启动。
+2. **大插件焊死，小插件可变**：设计上共 16 个大插件，目前已实现 15 个（Kernel、Platform、Asset、ScriptPlay、Stage、Audio、Text、Save、Translate、Battle、Author、Extra、Explore、Growth、Collection）。RPM 只登记已实现的根插件，启动时核对清单哈希与各入口哈希，不符即拒绝启动。
 3. **四档扩展与删除测试**：以「是否含代码」「是否产生写边」与删除测试区分四档扩展单元，见下文。
 4. **Plugin 换实现，Mod 改机制**：被写目标静态声明 `closed`／`public`／`trusted`。Mod 只能经 `intercept`、机制插槽 hook 与 isolate 域内 `provide` 产生写边，且必须在清单 `writes` 中声明；运行期单元拿到的是按声明裁剪过的上下文，装载后再核对实际写边。**这些是流程约束的辅助，不是安全边界**：插件与 Mod 和框架运行在同一个 JavaScript realm，没有技术隔离（设计文稿 §8.9）。
 5. **翻译器隔离运行**：翻译器（编解码器）只在不透明源的沙箱 iframe 与专用 Worker 中执行，拿不到网络、外壳存储与原生调用，受墙钟、输入、输出三项预算约束。
@@ -47,7 +47,7 @@
 | **Phase 0** 内核与契约 | 已完成 | RPM 生成与启动校验；装载器（目录／ZIP／内置）；guard 准入与原因码；Ed25519 签名清单与信任裁决；能力注入；网页与 Tauri 宿主；内置外壳与信任页 | — |
 | **Phase 1** 翻译层与剧本播放 | 已完成 | 剧本 IR v1；隔离翻译器与 ZIP 输入；Asset 最小版（`bytes`／`text`／`json`）；剧本 VM、旗标与章节推进；对话框与选项实现位；槽位存档与旗标归属登记；`editor:doc` | — |
 | **Phase 2** 演出与音频 | 已完成 | Asset 完整版（`texture`／`stream`／`font`、变体、缓存）；Stage（Canvas 默认、Pixi 按需）、背景、立绘、镜头、过渡；Audio 四通道与语音音量；自动／快进／历史；字素簇逐字显示与台词子集字体；演出派发与 Mod 改写回滚 | 立绘切换、内置资产整体替换、真实章节与原生写出均已验收；Windows WebView2 与 Android 各 409 项通过，Android 13／WebView 109 的实际显示器截图可见背景与模型 |
-| **Phase 3** 玩法与内容 | 实现中 | Battle 已完成 S5 与策略替换生命周期验收；Extra 已实现 `gameplay:module@1` 与受控生命周期；Explore 已完成地图、热区动作、会话内道具、确定性寻路与剧情导航；Growth 已完成等级、强化、显式旗标与独立养成页，详见 [Explore 文档](docs-site/plugins/explore.md)、[Growth 文档](docs-site/plugins/growth.md) 与 [Battle 文档](src/core/battle/README.md) | Collection 未实现；觉醒、装备、技能强化与 Battle 数值交界未实现；Explore 不提供地图存档或跨进程恢复；奖励、持久续玩与其他玩法出口尚未闭合，不将单个玩法完成扩大为 Phase 3 完成 |
+| **Phase 3** 玩法与内容 | 实现中 | Battle 已完成 S5 与策略替换生命周期验收；Extra 已实现 `gameplay:module@1` 与受控生命周期；Explore 已完成地图、热区动作、会话内道具、确定性寻路与剧情导航；Growth 已完成等级、强化、显式旗标与独立养成页；Collection 已完成图鉴、任务、商店与购买事务，详见 [Explore 文档](docs-site/plugins/explore.md)、[Growth 文档](docs-site/plugins/growth.md)、[Collection 文档](docs-site/plugins/collection.md) 与 [Battle 文档](src/core/battle/README.md) | 觉醒、装备、技能强化与 Battle 数值交界未实现；Explore 不提供地图存档或跨进程恢复；奖励、活动日程、兑换、持久续玩与其他玩法出口尚未闭合，不将单个玩法完成扩大为 Phase 3 完成 |
 | **Phase 4** 进度进阶与平台适配 | 未实现 | — | 云存档、孤儿 GC 完整版、输入路由、性能分级、无障碍 |
 | **Phase 5** 在线与运营 | 未实现 | — | 账号、热更新（不得更新大插件与 RPM）、社交、活动、扭蛋与支付（凭据在宿主侧） |
 | **Phase 6** 创作与后台 | 未实现 | `editor:doc` 已随 Phase 1 实现 | 完整编辑器界面、本地化工作台、运营后台、埋点 |
@@ -73,7 +73,7 @@
 | **Author** | `author@1` | `editor:doc`、`editor:view@1`、`ops:console`、`telemetry:sink` | 实现中（`editor:doc` 已实现） | [README](src/core/author/README.md) |
 | **Explore** | `explore@1` | `map:logic`、`explore:items`、`explore:maps`、`explore:presentations`、`explore:pathfinder@1` | 已完成（地图、会话内道具与剧情导航范围；无地图存档协议） | [文档](docs-site/plugins/explore.md) |
 | **Growth** | `growth@1` | `growth:profiles`、`growth:tables`、`growth:items`、`growth:stats`、`growth:formula@1` | 实现中（等级与强化已完成并通过双端及真实宿主验收；觉醒、装备、技能强化与 Battle 数值交界未实现） | [README](src/core/growth/README.md) |
-| **Collection** | — | 文稿：`archive:gallery`、`quest:registry`、`vendor:shop` | 未实现 | — |
+| **Collection** | `collection@1` | `archive:entries`、`quest:definitions`、`vendor:items`、`archive:gallery`、`quest:registry`、`vendor:shop`、`gallery:layout@1`、`quest:tracker@1` | 已完成（图鉴、任务、商店与购买事务范围；奖励与活动日程未实现） | [README](src/core/collection/README.md) |
 | **Extra** | `extra@1` | `extra:modules`、`extra:resolve-module`、`gameplay:module@1` | 已完成（受控生命周期范围） | [README](src/core/extra/README.md) |
 | **Online** | — | 文稿：`account:auth`、`update:hotfix`、`social:*`、`liveops:schedule`、`gacha:*`、`payment:*` | 未实现 | — |
 
@@ -308,6 +308,7 @@ cargo test --manifest-path acgcore/Cargo.toml --offline
 
 | 日期 | 环境 | 结果 |
 | :--- | :--- | :--- |
+| 2026-11-07 | Collection 图鉴、任务、商店、购买事务与 Save 往返；Windows Node + 系统 Edge；Windows WebView2；MuMu Android 15／WebView 110 | 完整回归 1266 项通过、82 项跳过（`ADV_TEST_PORT=65315`，两个 worker）；两种真实宿主各 443 项通过、2 项跳过，Collection 与存档往返均通过；类型检查、前端调试构建与两端原生构建通过。奖励、活动日程与兑换不在本期范围 |
 | 2026-11-06 | Growth 等级、强化、显式旗标、养成页与 Save 往返；Battle 策略替换生命周期；Windows Node + 系统 Edge；Windows WebView2；MuMu Android 15／WebView 110 | 完整回归 1252 项通过、81 项跳过（`ADV_TEST_PORT=65315`，两个 worker）；两种真实宿主各 438 项通过、2 项跳过，Growth 与策略替换契约均通过；类型检查、前端调试构建与两端原生构建通过。Growth 的觉醒、装备、技能强化和 Battle 数值交界不在本期范围 |
 | 2026-11-05 | Explore 地图、表现、会话内道具、寻路、界面与剧情导航；Windows Node + 系统 Edge；Windows WebView2；MuMu Android 15／WebView 110 | 完整回归 1228 项通过、80 项跳过（两个 worker）；两种真实宿主各 432 项通过、2 项跳过，Explore 两份共用契约均通过；类型检查、前端调试构建与两端原生构建通过。真实键盘与图片纹理由浏览器界面用例核验；地图与库存不自动写 Save |
 | 2026-11-05 | Battle S5 完整范围：C2、属性／统计、AUTO、会话内序列；Windows Node + 系统 Edge；Windows WebView2；MuMu Android 15／WebView 110 | 完整回归 1204 项通过、80 项跳过（两个 worker）；两种真实宿主各 424 项通过、2 项跳过，场景、AUTO 与序列契约均通过；类型检查与两端原生构建通过 |
