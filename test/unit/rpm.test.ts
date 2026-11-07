@@ -22,6 +22,7 @@ describe('RPM 生成', () => {
       { owner: 'battle', id: 'battle:units', policy: 'public' },
       { owner: 'battle', id: 'battle:rulesets', policy: 'public' },
       { owner: 'battle', id: 'battle:formations', policy: 'public' },
+      { owner: 'battle', id: 'battle:rewards', policy: 'public' },
       { owner: 'collection', id: 'archive:entries', policy: 'public' },
       { owner: 'collection', id: 'quest:definitions', policy: 'public' },
       { owner: 'collection', id: 'vendor:items', policy: 'public' },

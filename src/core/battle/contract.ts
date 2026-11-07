@@ -10,11 +10,13 @@ export default defineContract({
   services: [
     { name: 'battle:host', policy: 'trusted' },
     { name: 'battle:state', policy: 'trusted' },
+    { name: 'battle:rewards', policy: 'trusted' },
   ],
   mechanismSlots: [
     { name: 'battle:resolve-formula', policy: 'trusted' },
     { name: 'battle:resolve-turn-order', policy: 'trusted' },
     { name: 'battle:resolve-targeting', policy: 'trusted' },
+    { name: 'battle:resolve-reward', policy: 'trusted' },
   ],
   notifySlots: [
     { name: 'battle:on-turn' },
@@ -32,5 +34,6 @@ export default defineContract({
     { name: 'battle:units', policy: 'public' },
     { name: 'battle:rulesets', policy: 'public' },
     { name: 'battle:formations', policy: 'public' },
+    { name: 'battle:rewards', policy: 'public' },
   ],
 })

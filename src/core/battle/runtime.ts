@@ -2,14 +2,16 @@
 // 这里只裁决字段校验、随机状态、原子提交、终局与结算；通知与插槽由根插件负责。
 import { deepFreeze } from '../../shared/freeze'
 import type { RulePipeline } from '../../shared/rule-pipeline'
+import type { RewardGrant } from './rewards'
 
 /** 玩法状态：可结构化克隆的非数组对象，读取时复制、不暴露内部状态。 */
 export type BattleData = Readonly<Record<string, unknown>>
-export type BattleResult = BattleData
+export type BattleResult = BattleData & { readonly reward?: RewardGrant }
 
 export interface BattleSpec {
   readonly seed: number
   readonly data: BattleData
+  readonly reward?: string
 }
 
 export type BattleAction =
@@ -33,6 +35,7 @@ export interface BattleRuntime {
   readonly frame: BattleFrame
   readonly settled: boolean
   readonly result?: BattleResult
+  readonly reward?: string
 }
 
 const uint32 = (value: unknown, label: string): number => {
@@ -56,13 +59,15 @@ const copy = (value: unknown, label: string): BattleData => {
   }
 }
 
+const REWARD = /^[a-z0-9][a-z0-9_.-]{0,63}:[a-z0-9][a-z0-9_./-]{0,127}$/
 /** 读 `start` 的入参：种子取显式值，随机状态从它起步（Q71「不从时间或 Math.random 隐式取种子」）。 */
 export function readSpec(spec: unknown): BattleRuntime {
   const s = object(spec, 'BattleSpec')
   const seed = uint32(s.seed, 'BattleSpec.seed')
+  if (s.reward !== undefined && (typeof s.reward !== 'string' || !REWARD.test(s.reward))) throw new Error('BattleSpec.reward 须为 <ns>:<名>')
   const data = copy(s.data, 'BattleSpec.data')
   const frame: BattleFrame = deepFreeze({ data, random: { algorithm: 'mulberry32', state: seed } })
-  return { frame, settled: false }
+  return { frame, settled: false, ...(s.reward === undefined ? {} : { reward: s.reward }) }
 }
 
 /** 读一次行动：即时操作一条，整回合选择为非空有序数组，元素都须是对象。 */
@@ -111,7 +116,7 @@ export function dispatch(
   const input = readAction(action)
   const output = pipeline.run({ state: runtime.frame, action: input })
   const frame = readFrame(output.state, '规则返回的状态')
-  return { runtime: { frame, settled: false }, action: input }
+  return { runtime: { ...runtime, frame, settled: false }, action: input }
 }
 
 /** 结算：只有规则已给出结果才能结算；首次结算返回 first=true，重复结算返回同值副本且 first=false。 */
@@ -120,7 +125,7 @@ export function settle(runtime: BattleRuntime): { runtime: BattleRuntime; result
   if (status === 'active') throw new Error('Battle 尚未进入终局，不可结算')
   if (status === 'settled') return { runtime, result: copy(runtime.result, 'BattleResult'), first: false }
   return {
-    runtime: { frame: runtime.frame, settled: true, result: runtime.frame.result },
+    runtime: { ...runtime, frame: runtime.frame, settled: true, result: runtime.frame.result },
     result: copy(runtime.frame.result, 'BattleResult'),
     first: true,
   }

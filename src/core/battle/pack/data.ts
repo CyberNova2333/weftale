@@ -123,6 +123,8 @@ export interface EncounterData {
   readonly onTurnLimit?: 'lose' | 'complete'
   /** 我方是否由 AI 自动提交整组出卡；缺省 manual（Q111）。 */
   readonly allyControl?: 'manual' | 'auto'
+  /** 可选奖励条目（Q115）；由通用结算层读取，不参与战斗数值。 */
+  readonly reward?: string
 }
 
 /** 规则表：§4 涉及的全部数值。 */
@@ -415,7 +417,7 @@ function validateSide(v: unknown, label: 'allies' | 'enemies'): Problem {
 /** battle:encounters 条目里内置包的 data 校验。 */
 export function validateEncounterData(value: unknown): Problem {
   if (!isObject(value)) return '遭遇数据须为对象'
-  const bad = only(value, ['ruleset', 'allies', 'enemies', 'formation', 'background', 'turnLimit', 'onTurnLimit', 'allyControl'], '遭遇')
+  const bad = only(value, ['ruleset', 'allies', 'enemies', 'formation', 'background', 'turnLimit', 'onTurnLimit', 'allyControl', 'reward'], '遭遇')
   if (bad) return bad
   if (typeof value.ruleset !== 'string' || !REF.test(value.ruleset)) return 'ruleset 须为 <ns>:<名>'
   const allies = validateSide(value.allies, 'allies')
@@ -428,6 +430,7 @@ export function validateEncounterData(value: unknown): Problem {
   if (value.turnLimit !== undefined && !int(value.turnLimit, 1, 999)) return 'turnLimit 须为 1–999 的整数'
   if (value.onTurnLimit !== undefined && value.onTurnLimit !== 'lose' && value.onTurnLimit !== 'complete') return 'onTurnLimit 只取 lose／complete'
   if (value.allyControl !== undefined && value.allyControl !== 'manual' && value.allyControl !== 'auto') return 'allyControl 只取 manual／auto'
+  if (value.reward !== undefined && (typeof value.reward !== 'string' || !REF.test(value.reward))) return 'reward 须为 <ns>:<名>'
   return undefined
 }
 

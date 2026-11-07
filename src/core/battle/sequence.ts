@@ -1,6 +1,6 @@
 // 会话内连续遭遇（Q111）：registry、规则解析、逐步生命周期与最终旗标；通用层不解释具体单位状态。
 import type { BattleData, BattleResult } from './runtime'
-import { validateEncounter, type Encounter } from './command'
+import { validateEncounter, withEncounterReward, type Encounter } from './command'
 
 export type SequenceCarry = 'none' | 'unit' | 'pool'
 export type SequenceParticipation = 'none' | 'downed' | 'used'
@@ -91,7 +91,7 @@ export function sequenceCommandSet(deps: SequenceCommandDeps) {
       let result: BattleResult | undefined
       const offSettle = deps.onSettle((value) => { result = value })
       try {
-        await deps.host.start(spec)
+        await deps.host.start(withEncounterReward(spec, step.data))
         const below = nav.current()
         nav.open('core:battle', { sequence: id })
         const opened = nav.current()

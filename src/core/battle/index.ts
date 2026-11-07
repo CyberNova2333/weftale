@@ -4,9 +4,9 @@
 // 内置战斗包使用通用机制与中性名称，数值在数据包（Q96、§11）。
 import type { Context } from 'cordis'
 import contract from './contract'
-import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slots'
+import { ImplSlot, MechanismSlot, type CallerCtx, type WriteAuthorizer } from '../../shared/slots'
 import type { ImplSlotDecl, MechanismSlotDecl, RegistryDecl } from '../../shared/contract-decl'
-import { Registry } from '../../shared/registry'
+import { Registry, type EntryPolicy, type LayerEntry } from '../../shared/registry'
 import type { RulePipeline } from '../../shared/rule-pipeline'
 import { notify } from '../../shared/notify'
 import type { FormulaInput, FormulaOutput, TargetingInput, TargetingOutput, TurnOrderInput, TurnOrderOutput } from './mechanisms'
@@ -31,9 +31,11 @@ import type { Ai, AiInput } from './pack/engine'
 import { encounterCommandSet, validateEncounter, type Encounter } from './command'
 import { sequenceCommandSet, validateSequence, type SequenceContext, type SequencePlan, type BattleSequence } from './sequence'
 import { battleScreen, waitFor } from './pack/screen'
+import { createRewards, validateReward, type RewardEntry, type RewardGrant, type RewardItem } from './rewards'
 
 export { contract }
 export type { BattleAction, BattleData, BattleFrame, BattleResult, BattleSnapshot, BattleSpec, Encounter, BattleSequence, SequencePlan, SequenceContext }
+export type { RewardEntry, RewardGrant, RewardItem } from './rewards'
 
 export interface BattleHost {
   start(spec: BattleSpec): Promise<void>
@@ -86,6 +88,35 @@ const registryDecl = (name: string): RegistryDecl => {
   return d
 }
 
+export interface BattleRewards {
+  claim(reward: string, result: BattleResult): RewardGrant
+}
+
+const TRACKER = Symbol.for('cordis.tracker')
+class RewardService {
+  declare ctx: CallerCtx
+  readonly [TRACKER] = { property: 'ctx' }
+  constructor(private readonly registry: Registry<RewardEntry>, private readonly service: BattleRewards) {}
+  get name(): string { return this.registry.name }
+  get(id: string): RewardEntry | undefined { return this.registry.get(id) }
+  ids(): string[] { return this.registry.ids() }
+  policyOf(id: string): EntryPolicy | undefined { return this.registry.policyOf(id) }
+  subscribe(listener: (changed: readonly string[]) => void): () => void { return this.registry.subscribe(listener) }
+  private forward(action: (registry: Registry<RewardEntry>) => void): void {
+    const self = ((this as unknown as Record<symbol, unknown>)[Symbol.for('cordis.original')] as RewardService | undefined) ?? this
+    const previous = self.registry.ctx
+    try {
+      self.registry.ctx = this.ctx
+      action(self.registry)
+    } finally {
+      self.registry.ctx = previous
+    }
+  }
+  mountLayer(unitId: string, entries: readonly LayerEntry[]): void { this.forward((registry) => registry.mountLayer(unitId, entries)) }
+  removeLayer(unitId: string): void { this.forward((registry) => registry.removeLayer(unitId)) }
+  claim = (reward: string, result: BattleResult): RewardGrant => this.service.claim(reward, result)
+}
+
 export const name = 'battle'
 export const inject = ['kernel:loader']
 
@@ -103,6 +134,14 @@ export function apply(ctx: Context): void {
   const units = new Registry<UnitData>(registryDecl('battle:units'), auth, { validate: validateUnit })
   const rulesets = new Registry<Ruleset>(registryDecl('battle:rulesets'), auth, { validate: validateRuleset })
   const formations = new Registry<FormationData>(registryDecl('battle:formations'), auth, { validate: validateFormation })
+  const rewardEntries = new Registry<RewardEntry>(registryDecl('battle:rewards'), auth, { validate: validateReward })
+  const resolveReward = new MechanismSlot<{ reward: string; result: BattleResult; items: readonly RewardItem[] }, { items: readonly RewardItem[] }>(mechDecl('battle:resolve-reward'), auth)
+  const rewards = new RewardService(rewardEntries, createRewards({
+    get: (id) => rewardEntries.get(id),
+    flags: () => ctx.get('state:flags') as { get(name: string): import('../../shared/ir').FlagValue | undefined; apply(op: import('../../shared/ir').FlagOp): void } | undefined,
+    owners: () => new Set((ctx.get('kernel:loader') as { units(): Array<{ flagNamespaces?: readonly string[] }> }).units().flatMap((unit) => unit.flagNamespaces ?? [])),
+    resolve: (input) => resolveReward.run(input, (value) => ({ items: structuredClone(value.items) })),
+  }))
 
   // 内置战斗包：盘策略与 AI 的默认条目（Q96）。插槽的输出由规则项整份校验，这里只把调用接到 MechanismSlot.run
   const pack: PackDeps = {
@@ -151,8 +190,16 @@ export function apply(ctx: Context): void {
       if (!runtime) throw new Error('Battle 尚未开始')
       const next = settleRuntime(runtime)
       runtime = next.runtime
-      if (next.first) notify(ctx, 'battle:on-settle', next.result)
-      return next.result
+      let result = next.result
+      if (runtime.reward !== undefined) {
+        try {
+          result = { ...result, reward: rewards.claim(runtime.reward, result) }
+        } catch (error) {
+          console.warn(`[battle] 奖励处理失败：${String((error as Error)?.message ?? error)}`)
+        }
+      }
+      if (next.first) notify(ctx, 'battle:on-settle', result)
+      return result
     },
     async stop() {
       runtime = undefined
@@ -174,6 +221,8 @@ export function apply(ctx: Context): void {
   ctx.provide('battle:units', units)
   ctx.provide('battle:rulesets', rulesets)
   ctx.provide('battle:formations', formations)
+  ctx.provide('battle:rewards', rewards)
+  ctx.provide('battle:resolve-reward', resolveReward)
 
   // 战斗界面 core:battle 跟着内置战斗包走（Q96）：经 ui:screen@1 登记，战场用舞台的独立场景（Q97）
   ctx.inject(['ui:screen@1'], (sub) => {
@@ -184,6 +233,11 @@ export function apply(ctx: Context): void {
       scenes: () => ctx.get('stage:scenes') as never,
       delay: waitFor,
       warn: (message) => console.warn(`[battle] ${message}`),
+      reward: (encounter, result) => {
+        if (result.reward !== undefined) return result.reward
+        const id = encounters.get(encounter)?.data.reward
+        return typeof id === 'string' ? rewards.claim(id, result) : undefined
+      },
       // 状态图标（Q99）：经 Asset 按 bytes 取出 PNG，界面撤下时收回 blob 地址
       icon: async (vpath) => {
         const acquire = ctx.get('asset:acquire') as ((vpath: string, opts: { as: 'bytes' }) => Promise<{ value: unknown }>) | undefined

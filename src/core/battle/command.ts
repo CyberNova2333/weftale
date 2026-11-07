@@ -60,7 +60,14 @@ export function encounterSpec(deps: Pick<CommandDeps, 'encounter' | 'policy' | '
   if (!current) throw new Error('Battle 没有可用的盘策略实现')
   if (encounter.policy !== undefined && encounter.policy !== current.name) throw new Error(`遭遇 ${id} 指定的规则 ${encounter.policy} 未生效（当前为 ${current.name}）`)
   if (!current.impl.setup) throw new Error(`规则 ${current.name} 不支持按遭遇开局`)
-  return current.impl.setup(encounter.data, deps.seed())
+  return withEncounterReward(current.impl.setup(encounter.data, deps.seed()), encounter.data)
+}
+
+/** 把遭遇声明的可选奖励交给通用结算层；不写进单位或规则表。 */
+export function withEncounterReward(spec: BattleSpec, data: unknown): BattleSpec {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return spec
+  const reward = (data as Record<string, unknown>).reward
+  return typeof reward === 'string' ? { ...spec, reward } : spec
 }
 
 export function encounterCommandSet(deps: CommandDeps) {

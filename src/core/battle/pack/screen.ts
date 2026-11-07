@@ -8,6 +8,7 @@
 // Q109：多格敌方名牌重复点选逐格切换目标格，已选行动显示并提交 targetCell。
 // Q111：AUTO 由管线选择整组，界面只提交自动标记；失败停止自动重试，撤下取消等待。
 import type { BattleResult, BattleSnapshot } from '../runtime'
+import type { RewardGrant } from '../rewards'
 import { finisherKind, gaugesAfter, mustPass, AUTO, PASS, type Pick as Choice } from './engine'
 import { alive, type LogEntry, type PackState, type UnitState } from './state'
 import type { CardKind, PierceDirection } from './data'
@@ -33,6 +34,8 @@ export interface BattleScreenDeps {
   warn(message: string): void
   /** 取一张状态图标的显示地址（取不到返回 undefined，改画纯色占位）；dispose 在界面撤下时调用。 */
   icon?(vpath: string): Promise<{ readonly url: string; dispose(): void } | undefined>
+  /** 读取结算附带的奖励；已有结果优先，缺失或失败由结算区显示。 */
+  reward?(encounter: string, result: BattleResult): RewardGrant | undefined
 }
 
 type Attrs = Record<string, string | boolean | undefined | ((event: Event) => void)>
@@ -585,20 +588,31 @@ export function battleScreen(deps: BattleScreenDeps) {
         if (status() === 'ended') await finish()
       }
       async function finish() {
-        let result: BattleResult
+        let result: BattleResult | undefined
+        let reward: RewardGrant | undefined
+        let rewardError: string | undefined
         try {
           result = await deps.host.settle()
+          if (result.reward !== undefined) reward = result.reward
+          else if (typeof options.params.encounter === 'string' && deps.reward) {
+            try { reward = deps.reward(options.params.encounter, result) }
+            catch (error) { rewardError = `奖励处理失败：${String((error as Error)?.message ?? error)}` }
+          }
         } catch (error) {
           info.textContent = `结算失败：${String((error as Error)?.message ?? error)}`
           return
         }
-        const outcome = (result as { outcome?: unknown }).outcome
+        const outcome = result.outcome
         const win = outcome === 'win'
         const complete = outcome === 'complete'
+        const rewardLine = reward && reward.items.length > 0 ? el(doc, 'p', { class: 'adv-battle-reward' },
+          `${reward.granted ? '本次获得' : '奖励已领取'}：${reward.items.map((item) => `${item.flag} × ${item.count}`).join('、')}`) : undefined
         const cont = el(doc, 'button', { class: 'btn primary', type: 'button', 'data-skin': 'battle.button.continue', onclick: () => options.back() }, '继续')
         root.append(el(doc, 'div', { class: `adv-battle-result ${win ? 'win' : complete ? 'complete' : 'lose'}`, 'data-skin': 'battle.result', role: 'dialog', 'aria-label': '战斗结果' },
           el(doc, 'p', { class: 'adv-battle-result-title', 'data-skin': 'battle.result.title' }, win ? '胜利' : complete ? '完成' : '败北'),
-          el(doc, 'p', { class: 'adv-battle-result-sub' }, `用了 ${String((result as { turns?: unknown }).turns ?? '?')} 回合`),
+          el(doc, 'p', { class: 'adv-battle-result-sub' }, `用了 ${String(result.turns ?? '?')} 回合`),
+          rewardLine,
+          rewardError === undefined ? undefined : el(doc, 'p', { class: 'adv-battle-reward-error', role: 'alert' }, rewardError),
           cont))
         for (const b of root.querySelectorAll<HTMLButtonElement>('.adv-battle-controls button, .adv-battle-hand button, .adv-battle-team button, .adv-battle-hud button')) b.disabled = true
         cont.focus()
