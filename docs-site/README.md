@@ -1,6 +1,6 @@
 # Weftale 文档站
 
-以 VitePress 构建的 **Weftale · 织叙** 文档站，尚未绑定发布域名。
+以 VitePress 构建的 **Weftale · 织叙** 文档站，发布地址为 <https://weftale.cbnv.me/>，由 GitHub Pages 托管。
 
 ## 本地开发
 
@@ -19,17 +19,17 @@ npm run docs:build      # 产物在 docs-site/.vitepress/dist/
 npm run docs:preview    # 本地预览构建产物
 ```
 
-发布地址确定后再配置站点地图与绝对页面元数据；当前构建不生成站点地图。
+当前构建不生成站点地图；自定义域名写入 `public/CNAME`，构建时随静态产物一起发布。
 
 ## 持续构建与发布
 
-仓库的 `.cnb.yml` 与 `.github/workflows/docs.yml` 只构建文档站，不读取部署密钥，也不执行上传或域名绑定：
+仓库的 `.cnb.yml` 与 `.github/workflows/docs.yml` 负责构建检查，`.github/workflows/docs-pages.yml` 负责将静态产物部署到 GitHub Pages：
 
-- 推 `main` 且 `docs-site/**`、`.cnb.yml` 或 `.cnb/web_trigger.yml` 有改动时，两端自动构建；GitHub 工作流自身变化也会触发；
-- CNB 可在分支页点「构建文档站」，GitHub 可手动运行「文档站构建」工作流；
-- 两端均使用锁文件安装依赖，生成 `.vitepress/dist/` 并检查首页产物和文件数。
+- 推 `main` 且 `docs-site/**`、`.cnb.yml` 或 `.cnb/web_trigger.yml` 有改动时，两端自动构建；文档或 Pages 工作流变化还会触发 GitHub Pages 发布；
+- CNB 可在分支页点「构建文档站」，GitHub 可手动运行「文档站构建」或「文档站 GitHub Pages」工作流；
+- 各端均使用锁文件安装依赖，生成 `.vitepress/dist/`；Pages 工作流还会核对首页和 `CNAME`，补充 `.nojekyll` 后上传并部署。
 
-发布由部署方另行配置。构建成功只表示静态产物生成成功，不表示站点已经上线。
+CNB 构建成功只表示静态产物生成成功；GitHub Pages 工作流的部署阶段成功后，页面才会发布到上述线上地址。
 
 ## 主题与前端资源
 

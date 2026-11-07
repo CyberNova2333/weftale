@@ -3,7 +3,7 @@ import { posix } from 'node:path'
 
 const repoGuidePages: Record<string, string> = {"change-log.md": "change-log", "code-map.md": "code-map", "README.md": "README", "references/quality-review.md": "references/quality-review", "references/source-evidence.md": "references/source-evidence", "walkthroughs/one-real-run.md": "walkthroughs/one-real-run"}
 
-// Weftale 文档站配置。尚未绑定发布域名，默认在域名根下使用。
+// Weftale 文档站部署于 https://weftale.cbnv.me/，使用域名根路径。
 // 内容分层：指南 → 概念 → 架构 → 插件参考 → 路线图 → 参考 → 项目。
 export default defineConfig({
   lang: 'zh-CN',
