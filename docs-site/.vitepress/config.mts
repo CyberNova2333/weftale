@@ -85,7 +85,7 @@ export default defineConfig({
         text: '指南',
         items: [
           { text: '快速开始', link: '/guide/' },
-          { text: '源码阅读路径', link: '/repo-guide/README' },
+          
           { text: '环境与依赖', link: '/guide/requirements' },
           { text: '安装、运行与构建', link: '/guide/install' },
           { text: '首次运行', link: '/guide/first-run' },
@@ -178,25 +178,13 @@ export default defineConfig({
     ],
 
     sidebar: {
-      '/repo-guide/': [
-        {
-          text: '源码阅读',
-          items: [
-            { text: '阅读路径', link: '/repo-guide/README' },
-            { text: '启动校验主流程', link: '/repo-guide/walkthroughs/one-real-run' },
-            { text: '代码地图', link: '/repo-guide/code-map' },
-            { text: '源码证据', link: '/repo-guide/references/source-evidence' },
-            { text: '文档质量复核', link: '/repo-guide/references/quality-review' },
-            { text: '同步记录', link: '/repo-guide/change-log' },
-          ],
-        },
-      ],
+
       '/guide/': [
         {
           text: '指南',
           items: [
             { text: '快速开始', link: '/guide/' },
-          { text: '源码阅读路径', link: '/repo-guide/README' },
+          
             { text: '环境与依赖', link: '/guide/requirements' },
             { text: '安装、运行与构建', link: '/guide/install' },
             { text: '首次运行', link: '/guide/first-run' },
