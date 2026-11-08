@@ -11,6 +11,9 @@
 
 ---
 
+
+> 📐 **交互式架构图表**：支持动态探查、缩放平移与主题切换的高保真架构图：[四层架构全景图](https://cybernova2333.github.io/weftale/diagrams/four-tiers-architecture.html) · [扩展单元准入流转图](https://cybernova2333.github.io/weftale/diagrams/admission-workflow.html)。
+
 ## 项目简介
 
 项目品牌为 **Weftale · 织叙**，应用显示名为 **Weftale**；技术标识统一使用 `ADV`／`adv` 前缀。代码仓库见 [GitHub](https://github.com/CyberNova2333/weftale)。

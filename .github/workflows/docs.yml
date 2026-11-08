@@ -25,13 +25,16 @@ jobs:
         working-directory: docs-site
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: docs-site/package-lock.json
+          cache: pnpm
+          cache-dependency-path: docs-site/pnpm-lock.yaml
       - name: 安装锁定依赖
-        run: npm ci --no-audit --no-fund --registry=https://registry.npmmirror.com
+        run: pnpm install --frozen-lockfile
       - name: 构建并检查静态产物
         run: |
           set -eu

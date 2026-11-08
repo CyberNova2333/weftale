@@ -1,4 +1,4 @@
-# Weftale 文档站的 CNB 构建流水线，不上传产物或绑定域名。
+# Weftale 文档站的 构建流水线，不上传产物或绑定域名。
 
 .build-docs: &build-docs
   name: 构建文档站
@@ -10,8 +10,8 @@
       apt-get install -y --no-install-recommends git
     }
     cd docs-site
-    npm ci --no-audit --no-fund --registry=https://registry.npmmirror.com
-    npm run docs:build
+    corepack enable && pnpm install --frozen-lockfile
+    pnpm run docs:build
     test -f .vitepress/dist/index.html
     echo "文档站产物：$(find .vitepress/dist -type f | wc -l) 个文件"
 
