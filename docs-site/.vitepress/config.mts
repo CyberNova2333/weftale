@@ -303,11 +303,9 @@ export default defineConfig({
 
     socialLinks: [
       {
-        icon: {
-          svg: '<svg role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><title>代码仓库</title><path d="M8.7 16.6 4.1 12l4.6-4.6L7.3 6 1.3 12l6 6 1.4-1.4Zm6.6 0 4.6-4.6-4.6-4.6L16.7 6l6 6-6 6-1.4-1.4ZM14.6 3.5l-2.9 17h-1.9l2.9-17h1.9Z"/></svg>',
-        },
-        link: 'https://cnb.cool/CyberNova2333/weftale',
-        ariaLabel: '代码仓库',
+        icon: 'github',
+        link: 'https://github.com/CyberNova2333/weftale',
+        ariaLabel: 'GitHub',
       },
     ],
 
