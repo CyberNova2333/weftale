@@ -26,8 +26,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          version: 12
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -38,6 +36,6 @@ jobs:
       - name: 构建并检查静态产物
         run: |
           set -eu
-          npm run docs:build
+          pnpm run docs:build
           test -f .vitepress/dist/index.html
           echo "文档站产物：$(find .vitepress/dist -type f | wc -l) 个文件"
