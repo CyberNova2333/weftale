@@ -13,7 +13,7 @@
 
 ## 项目简介
 
-项目品牌为 **Weftale · 织叙**，应用显示名为 **Weftale**；技术标识统一使用 `ADV`／`adv` 前缀。代码仓库见 [CNB](https://cnb.cool/CyberNova2333/weftale)。
+项目品牌为 **Weftale · 织叙**，应用显示名为 **Weftale**；技术标识统一使用 `ADV`／`adv` 前缀。代码仓库见 [GitHub](https://github.com/CyberNova2333/weftale)。
 
 本框架面向视觉小说（ADV）类内容：剧本播放、演出、音频、文本排版、存档，以及后续阶段的玩法与在线功能。
 

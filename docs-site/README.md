@@ -23,13 +23,13 @@ npm run docs:preview    # 本地预览构建产物
 
 ## 持续构建与发布
 
-仓库的 `.cnb.yml` 与 `.github/workflows/docs.yml` 负责构建检查，`.github/workflows/docs-pages.yml` 负责将静态产物部署到 GitHub Pages：
+仓库的 `.github/workflows/docs.yml` 负责构建检查，`.github/workflows/docs-pages.yml` 负责将静态产物部署到 GitHub Pages：
 
-- 推 `main` 且 `docs-site/**`、`.cnb.yml` 或 `.cnb/web_trigger.yml` 有改动时，两端自动构建；文档或 Pages 工作流变化还会触发 GitHub Pages 发布；
-- CNB 可在分支页点「构建文档站」，GitHub 可手动运行「文档站构建」或「文档站 GitHub Pages」工作流；
-- 各端均使用锁文件安装依赖，生成 `.vitepress/dist/`；Pages 工作流还会核对首页和 `CNAME`，补充 `.nojekyll` 后上传并部署。
+- 推 `main` 且 `docs-site/**` 有改动时，自动触发构建检查；文档或 Pages 工作流变化还会触发 GitHub Pages 发布；
+- GitHub 可手动运行「文档站构建」或「文档站 GitHub Pages」工作流；
+- 各流水线均使用锁文件安装依赖，生成 `.vitepress/dist/`；Pages 工作流还会核对首页和 `CNAME`，补充 `.nojekyll` 后上传并部署。
 
-CNB 构建成功只表示静态产物生成成功；GitHub Pages 工作流的部署阶段成功后，页面才会发布到上述线上地址。
+构建成功且 GitHub Pages 工作流的部署阶段成功后，页面才会发布到上述线上地址。
 
 ## 主题与前端资源
 
