@@ -62,19 +62,29 @@ Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建�
 
 ## 依赖关系
 
-大插件之间不互相 `import`，只经 Cordis 服务代理交流。下面列出主要的调用方向，箭头表示「调用方 → 被调用方」：
+大插件之间不互相 `import`，只经 Cordis 服务代理交流。
 
-```text
-Kernel ──→ Platform（读取 host:backend@1，固定本次装载后端）
-Asset ──→ Kernel（kernel:unit-files 读取资源包）
-Asset ──→ Platform（platform:host.resolveAssetUrl 重定向包内地址）
-ScriptPlay ──→ Text（text:view 绘制台词）
-ScriptPlay ──→ Audio（audio:channel.playVoice 播放语音）
-ScriptPlay ──→ Stage / Audio（script:presentation@1 演出执行者）
-Stage / Audio / Text / Explore ──→ Asset（asset:acquire 取资源）
-Explore ──→ Platform / ScriptPlay（ui:screen@1、ui:navigator、state:flags 与 script:command-set@1）
-Audio ──→ Asset（as: 'stream' 取 PCM）
-```
+<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
+  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
+    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
+      <span style="font-size: 16px;">📐</span> Weftale 大插件依赖拓扑全景图（交互式动态图表）
+    </span>
+    <a href="/diagrams/plugins-topology.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
+      在新窗口全屏打开 ↗
+    </a>
+  </div>
+  <iframe src="/diagrams/plugins-topology.html" width="100%" height="520px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
+</div>
+
+主要调用方向如下（经 Cordis 解耦）：
+- **Kernel ──→ Platform**：读取 `host:backend@1`，固定本次装载后端；
+- **Asset ──→ Kernel**：`kernel:unit-files` 读取资源包；
+- **Asset ──→ Platform**：`platform:host.resolveAssetUrl` 重定向包内地址；
+- **ScriptPlay ──→ Text**：`text:view` 绘制台词；
+- **ScriptPlay ──→ Audio**：`audio:channel.playVoice` 播放语音；
+- **ScriptPlay ──→ Stage / Audio**：`script:presentation@1` 演出执行者；
+- **Stage / Audio / Text / Explore ──→ Asset**：`asset:acquire` 取资源；
+- **Translate ──→ Asset**：伪装资源包与内存包生命周期绑定。
 
 上述方向全部经 Cordis，不存在直接模块引用；某个插件缺席时，调用方按既有降级语义继续，例如没有 Audio 时台词照常推进，只标出「音频暂未提供」。
 

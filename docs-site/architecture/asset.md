@@ -55,17 +55,13 @@ assets/main/skin/tokens.json
 
 ## 来源栈：一个路径的多层候选
 
-来源栈（SourceSet）是某个 VPath 的有序候选来源列表，**后挂者优先**：
+来源栈（SourceSet）是某个 VPath 的有序候选来源列表，**后挂者优先**（自顶向下）：
 
-```text
-        ┌──────────────────────────────┐
-  高    │ 后装载的资源包               │
-        ├──────────────────────────────┤
-        │ 先装载的资源包               │
-        ├──────────────────────────────┤
-  低    │ 内置资源包 builtin           │
-        └──────────────────────────────┘
-```
+| 优先级 | 来源层级 | 说明 |
+| :---: | :--- | :--- |
+| **高** | 后装载的资源包 | 运行时后加入的扩展或 Mod 资源包，具有最高优先级 |
+| **中** | 先装载的资源包 | 先前已装载的资源包 |
+| **低** | 内置资源包 (`builtin`) | 根插件内建的底座基础资源，作为回退保障 |
 
 三条硬规则：
 
@@ -83,15 +79,17 @@ assets/main/skin/tokens.json
 
 ## 五段管线
 
-```text
-VPath
-  │
-  ├─ ① 解析来源与重定向 ──> 有序候选来源
-  ├─ ② 读取字节         ──> Uint8Array
-  ├─ ③ 预算核对         ──> 文件大小判定
-  ├─ ④ 解码或生成       ──> 可消费的值
-  └─ ⑤ 缓存与交付       ──> Handle
-```
+<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
+  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
+    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
+      <span style="font-size: 16px;">📐</span> Weftale VPath 资源五段管线（交互式动态图表）
+    </span>
+    <a href="/diagrams/asset-pipeline.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
+      在新窗口全屏打开 ↗
+    </a>
+  </div>
+  <iframe src="/diagrams/asset-pipeline.html" width="100%" height="520px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
+</div>
 
 | 段 | 职责 | 实现位 | 机制插槽 |
 | --- | --- | --- | --- |

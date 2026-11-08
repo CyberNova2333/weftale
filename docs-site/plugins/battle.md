@@ -80,16 +80,19 @@ type BattleSnapshot =
 
 ## 生命周期与通知
 
-```text
-idle ── start(spec) ──> active
-                         │ dispatch(action)：规则可继续 active
-                         └─ 规则返回 result ──> ended
-                                                  │ settle()
-                                                  v
-                                               settled
+<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
+  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
+    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
+      <span style="font-size: 16px;">📐</span> Weftale 战斗驱动生命周期（交互式动态图表）
+    </span>
+    <a href="/diagrams/battle-lifecycle.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
+      在新窗口全屏打开 ↗
+    </a>
+  </div>
+  <iframe src="/diagrams/battle-lifecycle.html" width="100%" height="480px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
+</div>
 
-stop()：清除本场状态，回到 idle
-```
+> `stop()`：清除本场状态，随时可回到 `idle`。
 
 | 调用 | 行为 |
 | :--- | :--- |

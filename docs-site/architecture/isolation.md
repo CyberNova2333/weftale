@@ -13,27 +13,17 @@ description: 不透明源 iframe 启动专用 Worker、主线程代读输入、�
 
 ## 结构
 
-```text
-主页面（外壳 realm）
-├─ 持有隔离 iframe 的引用与计时器
-├─ 代翻译器读取本次输入
-├─ 维护输入／输出／墙钟预算
-└─ 经 MessageChannel 收发消息
-        │
-        ▼
-沙箱 iframe（不透明源，sandbox="allow-scripts"）
-├─ 没有同源访问权
-├─ 没有访问父页面 DOM 的路径
-├─ 没有外壳存储与原生调用
-└─ 启动专用 Worker
-        │
-        ▼
-Worker
-├─ 装载翻译器 ESM
-├─ 实例化 Rust 同源编译的 WASM（需要二进制解析时）
-├─ 调用 decode(bytes, options)
-└─ 经受限 read(path) 桥请求输入
-```
+<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
+  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
+    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
+      <span style="font-size: 16px;">📐</span> Weftale 隔离运行沙箱架构（交互式动态图表）
+    </span>
+    <a href="/diagrams/isolation-architecture.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
+      在新窗口全屏打开 ↗
+    </a>
+  </div>
+  <iframe src="/diagrams/isolation-architecture.html" width="100%" height="520px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
+</div>
 
 | 组成 | 允许 | 禁止 |
 | :--- | :--- | :--- |

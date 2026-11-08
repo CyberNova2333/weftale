@@ -77,13 +77,17 @@ description: 归属登记、稳定 ID、孤儿状态机、boot:settled、清理�
 
 ## 状态机
 
-```text
-写入并登记 ──────────────> 已认领
-已认领 ──单元卸载────────> 孤儿
-孤儿   ──装载并实际接触──> 已认领
-孤儿   ──用户确认清理────> 已清理
-孤儿   ──用户选择保留────> 孤儿（计时继续累积）
-```
+<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
+  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
+    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
+      <span style="font-size: 16px;">📐</span> Weftale 孤儿数据流转生命周期（交互式动态图表）
+    </span>
+    <a href="/diagrams/orphan-lifecycle.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
+      在新窗口全屏打开 ↗
+    </a>
+  </div>
+  <iframe src="/diagrams/orphan-lifecycle.html" width="100%" height="480px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
+</div>
 
 | 状态 | 判定 | 说明 |
 | --- | --- | --- |

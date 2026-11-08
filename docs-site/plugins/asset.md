@@ -82,15 +82,24 @@ description: Asset 大插件 asset@1：五段资源管线、六种交付形态�
 
 ### 五段管线
 
-```text
-acquire(vpath, options)
-  ├─ ① 解析：asset:resolve-path → asset:resolve-source-order
-  │         → 对每个 pack 候选经 platform:host.resolveAssetUrl 重定向
-  ├─ ② 读取：asset:fetcher@1 按 scheme 取字节（pack 经 kernel:unit-files）
-  ├─ ③ 预算：asset:budget-policy@1 在文件阶段与解码后各核对一次
-  ├─ ④ 解码：asset:resolve-decoding → asset:decoder@1 或 asset:variant-producer@1
-  └─ ⑤ 缓存与交付：asset:cache-policy@1 决定保留／淘汰，返回冻结句柄
-```
+<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
+  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
+    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
+      <span style="font-size: 16px;">📐</span> VPath 资源五段管线流转（交互式动态图表）
+    </span>
+    <a href="/diagrams/asset-pipeline.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
+      在新窗口全屏打开 ↗
+    </a>
+  </div>
+  <iframe src="/diagrams/asset-pipeline.html" width="100%" height="480px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
+</div>
+
+管线执行细节：
+- **① 解析**：`asset:resolve-path` → `asset:resolve-source-order`，对每个 pack 候选经 `platform:host.resolveAssetUrl` 重定向；
+- **② 读取**：`asset:fetcher@1` 按 scheme 取字节（pack 经 `kernel:unit-files`）；
+- **③ 预算**：`asset:budget-policy@1` 在文件阶段与解码后各核对一次；
+- **④ 解码**：`asset:resolve-decoding` → `asset:decoder@1` 或 `asset:variant-producer@1`；
+- **⑤ 缓存与交付**：`asset:cache-policy@1` 决定保留／淘汰，返回冻结句柄。
 
 来源栈只在 ① 段构造；② 段之后只用 ① 段交出的候选来源序列，不再回看来源栈。
 

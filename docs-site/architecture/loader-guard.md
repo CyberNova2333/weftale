@@ -36,22 +36,6 @@ guard 是装载器的一部分，是装载流程中的一个**阶段**，不是�
   <iframe src="/diagrams/admission-workflow.html" width="100%" height="520px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
 </div>
 
-
-```text
-装载请求
-  │
-  ├─ ① 读取 / 解析 / 机械校验
-  ├─ ② 签名与信任
-  ├─ ③ RPM / 契约 / IR
-  ├─ ④ 能力 / 预算
-  ├─ ⑤ 分类与写边
-  ├─ ⑥ 装载
-  └─ ⑦ 装载后核验
-        ├─ 拒绝 ──────────→ 原因码 + 报告 + 通知
-        ├─ 待用户裁决 ────→ 装载器挂起并驱动界面
-        └─ 允许 ──────────→ 继续
-```
-
 下表按判定职责分层；`judge` 是一个纯函数，函数内部各项检查的先后顺序以 `src/core/kernel/guard/judge.ts` 为准。
 
 | 阶段 | 做什么 | 主要代码 | 失败码 |

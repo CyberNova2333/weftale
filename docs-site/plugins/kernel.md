@@ -72,19 +72,29 @@ Kernel 是不承载玩法功能的根插件：它决定「什么可以进入框�
 
 ### 一次装载的顺序
 
-```text
-load(ref)
-  ├─ 经 Cordis 读取 host:backend@1，固定本次装载后端
-  ├─ 读取包来源（directory / zip / builtin）
-  ├─ 机械校验清单、入口与文件表
-  ├─ 归档 hash 与签名核验
-  ├─ guard 准入：四档判定、policy、写边声明
-  ├─ 需要用户裁决时保持等待，答复后重读信任快照并重新判定
-  ├─ 创建能力对象（按清单必需／可选）
-  ├─ 执行代码入口（单文件 ESM）
-  ├─ 挂载后核对实际写边与 `registers` 声明
-  └─ 广播 kernel:on-unit-loaded
-```
+<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
+  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
+    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
+      <span style="font-size: 16px;">📐</span> Kernel 单元装载执行管线（交互式动态图表）
+    </span>
+    <a href="/diagrams/admission-workflow.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
+      在新窗口全屏打开 ↗
+    </a>
+  </div>
+  <iframe src="/diagrams/admission-workflow.html" width="100%" height="480px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
+</div>
+
+装载执行步骤：
+1. 经 Cordis 读取 `host:backend@1`，固定本次装载后端；
+2. 读取包来源（`directory` / `zip` / `builtin`）；
+3. 机械校验清单、入口与文件表；
+4. 归档 hash 与签名核验；
+5. guard 准入：四档判定、policy、写边声明；
+6. 需要用户裁决时保持等待，答复后重读信任快照并重新判定；
+7. 创建能力对象（按清单必需／可选）；
+8. 执行代码入口（单文件 ESM）；
+9. 挂载后核对实际写边与 `registers` 声明；
+10. 广播 `kernel:on-unit-loaded`。
 
 分发包内各单元分别判定，互不沿用结果；每个单元返回自己的 `LoadOutcome`。成功为 `{ status: 'loaded', id, kind, notices }`，拒绝为 `{ status: 'rejected', id?, code }`。
 

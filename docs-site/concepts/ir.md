@@ -11,16 +11,17 @@ description: 混合 IR 的两层结构、IR1–IR5、v1 的节点与边、指令
 
 ## 两层结构
 
-```text
-剧本图（graph）
-├─ 节点 start
-│   └─ 指令流：指令 1 → 指令 2 → 指令 3 → …
-├─ 节点 hall
-│   └─ 指令流：…
-└─ 边
-    ├─ start → hall   条件：flag(demo:met) == true，权重 1，一次性
-    └─ start → stay   未满足时：隐藏 / 禁用
-```
+<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
+  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
+    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
+      <span style="font-size: 16px;">📐</span> Weftale 剧本 IR 两层混合模型（交互式动态图表）
+    </span>
+    <a href="/diagrams/script-ir-model.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
+      在新窗口全屏打开 ↗
+    </a>
+  </div>
+  <iframe src="/diagrams/script-ir-model.html" width="100%" height="480px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
+</div>
 
 | 层 | 职责 | 主要使用方 |
 | :--- | :--- | :--- |
