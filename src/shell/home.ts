@@ -79,7 +79,21 @@ export function homeScreen(deps: HomeDeps): ScreenEntry {
         motion = createScope({ root, mediaQueries: { reduced: '(prefers-reduced-motion: reduce)' } }).add((self) => {
           if (!self || self.matches['reduced']) return
           const panels = root.querySelectorAll('.home-main, .home-card')
-          if (panels.length) animate(panels, { opacity: [0, 1], y: [12, 0], duration: 300, delay: stagger(40), ease: 'outQuart', onComplete: utils.cleanInlineStyles })
+          if (panels.length) {
+            for (const panel of panels) {
+              const el = panel as HTMLElement
+              el.style.opacity = '0'
+              el.style.transform = 'translateY(10px)'
+            }
+            animate(panels, {
+              opacity: [0, 1],
+              y: [10, 0],
+              duration: 750,
+              delay: stagger(90),
+              ease: 'outCubic',
+              onComplete: utils.cleanInlineStyles,
+            })
+          }
         })
       }
       reveal()
