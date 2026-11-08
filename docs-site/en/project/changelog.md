@@ -1,0 +1,246 @@
+---
+title: "Changelog"
+description: "Public project and documentation changelog, in reverse chronological order, listing only verifiable changes and test results."
+---
+
+::: warning AI Translation Notice
+This document was translated by an AI language model. In case of any discrepancies or ambiguities, please refer to the [original Chinese documentation](/project/changelog) as the authoritative reference.
+:::
+
+# Changelog
+
+This page records only publicly verifiable modifications: documentation content, implementation states, merged bug fixes, and completed test results. The project does not currently publish semantic version tags, ordering records by date; internal tracking numbers, commit hashes, or private audit logs are omitted.
+
+## 2026-11-07
+
+### Growth and Battle Numeric Interface
+
+- Added public registry `battle:growth-links`, linking allied units with growth targets via stable identifiers rather than name inference, leaving static unit tables unmutated.
+- Opening phase performs read-only Cordis invocations to `growth:stats`, mapping HP / ATK / DEF and optionally transferring current level; full instances undergo existing unit validation without automated rounding or arbitrary multipliers.
+- Explicitly rejects calls when missing services, targets, or stats; active battle preserves opening snapshot, sequential steps read current step stats before inheriting, and long-term progression continues using explicit flags and Save.
+- Full regression: 1296 tests passed, 84 skipped per environment; Windows WebView2 and MuMu Android 15 / WebView 110 passed 455 shared contract tests each, 2 skipped, covering all 7 interface contract tests and post-save restart. Type checking and dual-platform native builds passed.
+- Explicit numeric interface is complete for this milestone; awakenings, gear, skill trees, event schedules, and cross-process battle resumption remain open; Growth, Battle, and Phase 3 overall remain In Progress.
+
+### Battle Reward Claims and Settlement Progression
+
+- Added `battle:rewards` public data table and matching trusted service; rewards can be granted conditioned on outcome, with quantities resolved via `battle:resolve-reward`.
+- Each step in standalone and consecutive encounters can declare rewards; claim events and progression utilize explicit flags, separating first-time and repeat claims, persisted under existing Save scopes.
+- Precheck failures write no flags; committed rewards do not roll back if subsequent encounters abort or UI is dismissed. Reward errors do not wipe victory/defeat status or block the continue button.
+- Original `core:battle` settlement view displays actual rewards or claimed status without adding standalone pages, stuffing rewards into rule tables, or polluting unit states.
+- Full regression: 1277 tests passed, 83 skipped per environment; Windows WebView2 and MuMu Android 15 / WebView 110 passed 448 shared contract tests each, 2 skipped, covering all 5 reward contracts and round-trip Save validation. Type checking and dual-platform native builds passed.
+- Battle milestone rewards scope is complete; event schedules, redemption exchanges, progression, and persistent resumption remain open; Phase 3 remains In Progress.
+
+### Collection Gallery, Quests, and Shop
+
+- Added Collection root plugin and three public registries: gallery, quests, and shop commodities; supports conditional unlocking, completion / claiming / tracking, pricing and purchasing mechanics, balance and quota validation, and atomic single-purchase checkout.
+- Unlocks, quest states, currencies, inventories, and stock quotas use explicit flags under Save scopes; precheck failures write no progress, and success events fire exactly once.
+- Registered `core:gallery`, `core:quests`, and `core:shop`, covering real DOM, keyboard navigation, layout fallbacks, flag subscriptions, and icon/resize cleanup.
+- Full regression: 1266 tests passed, 82 skipped per environment; Windows WebView2 and MuMu Android 15 / WebView 110 passed 443 shared contract tests each, 2 skipped; Collection and round-trip save tests passed; type checking and dual-platform native builds passed.
+- Collection milestone scope for gallery, quests, and shop is complete; rewards, event schedules, redemption, and persistent resumption remain open; Phase 3 remains In Progress.
+
+## 2026-11-06
+
+### Growth Levels, Enhancement, and Progression Page
+
+- Added Growth root plugin along with growth targets, stat tables, and materials registries; built-in formulas calculate values by level, while extensions can substitute formulas, caps, and material cost mechanics.
+- Levels and materials track flags explicitly declared in items under Save scopes; enhancements deduct materials and advance levels only after all validations pass; failures write no flags or events.
+- Added standalone `core:growth` page supporting real DOM, keyboard enhancements, balance/cap display, flag subscription refreshes, and cleanup on unmount; save tests verify level/material persistence and readback.
+- Added replaceable battle board strategy lifecycle contracts, covering plugin registration, explicit selection, initiation, actions, settlement, shutdown, and fallback on uninstall, without miscategorizing public slot implementations as trusted rewrites.
+- Full regression: 1252 tests passed, 81 skipped per environment; Windows WebView2 and MuMu Android 15 / WebView 110 passed 438 shared contract tests each, 2 skipped. Type checking and dual-platform native builds passed.
+- Growth level and enhancement milestones are complete; plugin overall remains In Progress; awakenings, gear, skill trees, Battle numeric interface, Collection, rewards, and persistent resumption remain open; Phase 3 remains In Progress.
+- Test runner added optional `ADV_TEST_PORT` to override listening port when default browser test port is blocked or occupied; default behavior unchanged.
+
+## 2026-11-05
+
+### Explore Maps and In-Session Exploration
+
+- Added Explore root plugin and three public registries: maps, presentations, and items; logic tables reference stable presentation IDs, with asset VPaths and hotspot geometries managed by presentation tables.
+- Supports movement, flags, story, and investigation actions; condition or mechanism failures leave unexecuted states untouched; consumables are deducted only after successful execution; default pathfinding follows declared order with uninstall fallback.
+- Added `core:explore` and `explore:map`; standalone Stage scenes, real DOM hotspots, keyboard controls, inventory, map/story round-trips, and late callback cleanup verified with UI tests.
+- Full regression: 1228 tests passed, 80 skipped per environment; Windows WebView2 and MuMu Android 15 / WebView 110 passed 432 shared contract tests each, 2 skipped; both shared contracts for Explore passed; type checking, frontend debug build, and dual-platform native builds passed.
+- Explore in-session milestone updated to "Completed". Maps and inventories do not write to Save automatically and do not support cross-process restoration; Phase 3 remains "In Progress", with Growth, Collection, rewards, and persistent resumption exits pending.
+
+### Battle S5 Full Scope
+
+- Completed multi-tile and stage modifier baseline with follow-up attack modifiers, opening cooldown exceptions, non-counter / null-element / elemental boost ratios, and performance metrics.
+- Added `complete` outcome, AUTO full-hand dispatch, and in-session consecutive encounters; supports phase-limited entries, downed unit limits, unit-level and pooled inheritance.
+- Sequences exist strictly within a single script command, without cross-process restore, auto-saving, reward distribution, or event schedule handling.
+- Full regression: 1204 tests passed, 80 skipped per environment; Windows WebView2 and MuMu Android 15 / WebView 110 passed 424 shared contract tests each, 2 skipped; stage, AUTO, and sequence contracts passed.
+- S5 updated to "Completed"; Phase 3 remains "In Progress", with Explore, Growth, Collection, and rewards exits pending.
+
+## 2026-11-04
+
+### Phase 2 Exit Verification
+
+- Full production chapters, production trust page, and native disk verification passed 409 checks across Windows WebView2 and Android; two branches, three sets of native artifacts, and full file readbacks verified.
+- Image and Live2D swappable via plugins; built-in stage assets fully replaceable; mechanic modifications and audit rollbacks passed existing contracts.
+- Physical display captures on Android 13 / WebView 109 display backgrounds and models correctly. CDP screenshots omitting WebGL layers represent capture boundaries rather than rendering defects.
+- Phase 2 updated to "Completed". Bilingual evidence follows established frontend language tables, without asserting literal script dialogue is bilingual; subjective audio aesthetics and remaining content out of scope.
+
+### Extra Controlled Lifecycle
+
+- Added Extra root plugin, `gameplay:module@1`, and `extra:modules`, supporting external gameplay module registration, controlled mounting, teardown, and unmount cleanup.
+- Modules receive only isolated containers and cloned arguments without root control plane access; mechanic rewrites and revocations maintain audit logs, and abnormal exits clear active instances.
+- Original signed external plugin fixtures validated full lifecycle; Windows WebView2 and Android native shared contracts passed 420 checks each (2 conditionally skipped), with all 7 Extra tests passing.
+- Completed scope restricted to Extra controlled lifecycle; Phase 3 overall remains "In Progress".
+
+## 2026-11-02
+
+### Branding and Documentation Synchronization
+
+- Unified brand identity to Weftale, application display name to Weftale; technical prefix standardized to `ADV` / `adv`; repository URLs updated to public locations.
+- Original branding and application icons licensed alongside project under AGPLv3, preserving third-party component and font licenses.
+- Installation instructions updated with new application and web storage namespaces: legacy data preserved without automated migration or deletion.
+- Documentation CI pipeline builds static artifacts only, removing deployment keys, artifact uploads, and domain bindings. Production hosting is pending configuration; sitemaps and domain metadata temporarily withheld.
+- This milestone verifies documentation accuracy without advancing the overall baseline or phase acceptance status. Build, inspection, and deployment accounting remain separate.
+
+## 2026-10-19
+
+### Implementation Synchronization
+
+- Built-in default skin bundled with data and asset packs; applies on initial launch when unconfigured; explicit "No Skin" selection persists across refreshes.
+- Battle added payload validation, state and random seed snapshots, rule pipeline handoff, atomic rollback, and single-settlement constraints.
+- Battle damage, target, and turn order mechanic slots populated with input/output types and explicit output validation for sequence, targets, and events. Slots require explicit invocation by rule runners; default pipeline has not integrated these slots, built-in ruleset remains empty, and concrete combat rules/values remain undelivered.
+- Documentation updated with navigation and skinning workflows, UI/playback event notifications, control plane implementation queries, and phase/platform test matrices.
+- Battle sequence validation added non-empty, unique input constraints; synthetic board strategy verified three mechanism invocations, ordered event consumption, random state handoff, and illegal result rollback; default ruleset remains empty.
+- Android back key routes to trust page when displayed, rejecting adjudication or closing management without popping underlying routes; system font size and display density changes handled to avoid Activity recreation.
+- Display "Restore Defaults" clears skin selection and reverts to default skin; resolved transparent hitboxes blocking card buttons, 9-slice backdrop clearing, dialogue text colors, and toolbar button widths.
+
+### Documentation Boundary Clarifications
+
+- Differentiated Android configuration changes from Activity recreation: font size and display density tested in emulator; full process Activity recreation recovery remains unimplemented.
+- Standardized skin positioning and sizing prose around CSS pixels, keeping shell scaling distinct from stage scaling.
+
+### Historical Verification Matrix
+
+The table below transcribes existing repository records for the specified dates and does not imply that documentation synchronization re-executed these test suites.
+
+| Environment | Preserved Results |
+| :--- | :--- |
+| Windows Node & Edge: post-trust page, settings, and skin fixes | README records 981 passed, 76 skipped, typecheck passed; not a page test run |
+| Android Emulator: trust page back button and config changes | README records 12 passed; host/export smoke 25/10 passed, shared contracts 395 passed, 2 skipped |
+| Edge: default skin UI smoke | README records navigation, settings, 12 built-in UI skin names, and light/dark theme verification |
+| Edge & Android Emulator: built-in default skin | Initial launch applies skin; unskinned and re-selection flows verified |
+| Windows Node & Edge: full regression after Battle payloads added | 958 passed, 76 skipped; covers payload and state machine records |
+| Windows Node & Edge: after 3 mechanic slots validated | Commit records 966 passed, 76 skipped, 8 new validation tests; not native WebView acceptance |
+
+For comprehensive phase gaps and test history, see [Current Status & Tests](/en/phases/status). Phase 2 remains "Testing", Phase 3 remains "In Progress".
+
+## 2026-10-18
+
+### Implementation Synchronization
+
+- Translation archive reading charges input budgets by the maximum of read bytes versus decompressed bytes; central directory capped at 64 MiB, individual entry compressed and decompressed buffers capped at 256 MiB each, decompression ratio capped at 100:1, queue capped at 64 entries.
+- Directory and web drag-and-drop inputs enforce limits on file count, directory count, individual file size, aggregate volume, and path depth; web folder picker no longer eagerly expands the full `FileList`.
+- Asset invalidation generation counters, Stage viewport replacement and token management, ScriptPlay chapter sorting and candidate edge validation, notification listener isolation, and Text language race condition handling synchronized into codebase.
+- Tauri export files created progressively under validated staging directory handles, systematically rejecting symlinks and Windows reparse points.
+- Tauri directory reads constrained to 64 MiB chunks; package list capped at 10,000 items, package handles expire after 24 hours of inactivity upon next registration; in-flight request bodies capped at 1 GiB aggregate; queued requests discarded when Android views destroy.
+- Tauri staging capped at 16 packages (4 GiB aggregate), recycled after 1 hour idle; web exports require OPFS and Web Locks concurrently, completion markers capped at 4 KiB, completed packages capped at 10,000, uncompleted directories purged only after 24 hours with zero writers.
+- Startup process shares a strict 60s timeout with reverse teardown; non-interactive trust calls timeout after 10s, while user-facing adjudications have no automatic expiration.
+- Media sessions permit 16 concurrent requests with 64 queued, processed sequentially in Worker with late results discarded upon cancellation; save `visited` records capped at 1,000,000 dense strings (<1 KiB each).
+- Text added minimal grapheme fallback when `Intl.Segmenter` is unavailable; language and font installation delegated to host; Registry performs incremental recalculation for affected entries; Stage transitions use invalidation proxy handles to guard late writes.
+- Web builds added explicit HTTPS shell origin and trust origin arguments, generating relative base paths and two CSP files.
+
+### Navigation, Skins, and Host Additions
+
+- Shell migrated to navigation stack architecture, integrating home, standalone settings, and playback views; data packs can declare default UI implementations, with user preferences prioritized and preserved across uninstalls.
+- Settings view displays implementation sources; user proxy selection belongs exclusively to framework control plane, and extension units cannot obtain selection privileges via service proxies.
+- Control skins support instance-level fallbacks, cascading overrides, light/dark variables, and centralized skin registries; dimensions and positions use CSS pixels, transparent hitboxes ensure interactive minimums, and narrow viewports wrap top bar buttons.
+- Script playback initiates upon mounting and terminates upon unmounting; playback outcomes dispatch to shell via notifications, halting sequential chapter progression when playback is stopped.
+- Stage typed array arguments provide detached copies to renderers and snapshots; shared reproducible RNG algorithm maintains deterministic script sequences.
+- OPFS acquires artifact locks before directory creation; unverified residual directories are preserved to prevent concurrent cleanup from deleting initializing artifacts.
+- Android native bridge bounds string arguments by byte length, correcting 32-bit directory type comparisons; physical back button routes as Esc. Windows debug channel builds expose WebView2 remote debugging port.
+
+### Historical Verification Records
+
+These represent distinct test batches and must not be aggregated into single-version acceptance figures; older records are retained for historical audit.
+
+| Environment | Preserved Results & Scope |
+| :--- | :--- |
+| Windows Node & Edge: post-shared RNG algorithm | 948 passed, 76 skipped, typecheck passed; new RNG tests not yet re-run in native WebView |
+| Windows WebView2: shared contracts | 393 passed, 2 conditionally skipped |
+| Android WebView 109: shared contracts | 387 passed, 2 conditionally skipped |
+| Android 13 / WebView 128: x86_64 native | Host and export smoke 25/10 passed, shared contracts 393 passed, 2 conditionally skipped |
+| Same Android Environment: armeabi-v7a translation | Startup ready, host and export smoke 25/10 passed; does not imply broader ARM compatibility |
+| Android Emulator: back button handling | 11 passed, covering home absorption, settings pop, script menu, dialog recovery, and modal dismissal |
+
+### Verification Checks
+
+| Environment | Result |
+| :--- | :--- |
+| Windows: Node & Edge, `npm test -- --run` | 126 test files passed, 2 skipped; 881 tests passed, 74 skipped |
+| Windows: `npm run typecheck` | Passed |
+| Windows: `src-tauri` Rust tests (`debug-channel`) | 43 passed |
+| Windows: `acgcore` Rust tests | 16 passed |
+| Docs site build, content hygiene, internal link checks | All passed |
+
+## 2026-10-17
+
+### Documentation Site
+
+- Documentation site launched, built with VitePress, deployed to domain root.
+- Established documentation baseline structured into: Guide → Concepts → Architecture → Plugins → Roadmap → Reference → Project.
+- Authored initial pages: Quick Start, Requirements, Installation & Build, First Run, FAQ, Troubleshooting; Four-Tier Model, Policy & Write Edges, Slots, Trust, Translation Layer, Script IR, Packaging; RPM, Loading & Guard, Asset Pipeline, Orphan Data, Naming, Platform Matrix, Isolation; 11 implemented and 5 planned Large Plugins; Phases 0–6 and Current Status; IR Schema, Error Codes, Manifests, Glossary, Decisions.
+- Project section added Contributing, Feedback, License, Changelog, and About.
+- Local search, `sitemap.xml`, and last updated timestamps enabled; code and automated tests serve as truth when documentation diverges.
+
+### Implementation Status Snapshot
+
+The table below reflects historical status on that date; current status is found in [Current Status & Tests](/en/phases/status).
+
+| Phase | Status | Public Description |
+| :--- | :---: | :--- |
+| **Phase 0** Kernel & Contracts | Completed | RPM generation & launch verification, loader, guard admission, Ed25519 signature manifest & trust adjudication, capability injection, Web & Tauri hosts |
+| **Phase 1** Translation & Script Play | Completed | Script IR v1, isolated translator & ZIP inputs, minimal Asset, script VM, chapter progression, slotted saves, `editor:doc` |
+| **Phase 2** Staging & Audio | Testing | Complete Asset, Stage, Audio, auto/fast-forward/history, CPS typography and dialogue font subsets; exit runs validated locally, native WebView2 & Android content runs pending |
+| **Phase 3** Gameplay & Content | In Progress | Minimal Battle lifecycle shell, universal rule pipeline, Platform UI interfaces; shell lacks navigation stack and skins; combat math, settlement, Explore, Growth, Collection, Extra pending |
+| **Phase 4–6** | Planned | Cloud saves, full orphan GC, input routing, performance tiers, accessibility, online services, authoring studio |
+
+### Fixes & Hardening
+
+**Kernel, IR, and Script Playback**
+
+- Global instruction limit enforced across script graphs; cross-field references, Schemas, and Registries avoid prototype pollution.
+- Script VM capped consecutive synchronous executions, yielding regularly; edge validation added for chapter unloads.
+- Isolated Worker codec outputs validated against package ceilings and output budgets prior to transfer.
+
+**Translation, Assets, and Presentation**
+
+- ZIP sessions enforce ceilings on central directories and individual entries, deducted from job budgets.
+- HCA audio decoding inspects headers against budgets before processing, with overflow checking on header arithmetic.
+- Asset invalidates cache upon slot and mechanic changes; metadata vetted against budgets; texture cleanup errors no longer pin cache.
+- Stage renderers roll back and release textures upon errors; compositor z-sorting aligns with scene hierarchies.
+- Text resolved chapter-switching font subsetting race conditions and failure rollbacks.
+
+**Host and Build**
+
+- Host exporters reject subsequent writes once committed or aborted, eliminating unnecessary byte cloning.
+- Tauri directory enumeration, commits, and staging purges validated strictly against handles without traversing root links.
+- Shell CSP tightened, removing unused default IPC origins; native smoke tests derive origins dynamically.
+- Artifact export paths enforce identical cross-platform filename restrictions based on platform character set intersections.
+
+### Testing
+
+| Environment | Result |
+| :--- | :--- |
+| Windows: Node & Edge, `npm test` | 820 passed, 69 skipped (browser tests skipped under Node) |
+| Windows: `src-tauri` and `acgcore` Rust tests | 35 passed, 16 passed |
+| Windows WebView2 Debug: host and package export smoke | 25 passed, 10 passed |
+| Linux (WSL): Node, WebKit, Firefox | 414 passed, 391 passed (6 skipped), 395 passed |
+| Linux (WSL): `src-tauri` `fsguard` standalone compilation | 3 passed |
+| Isolated test wall-clock budget | Shared budget extended to 10s, reducing transient timeouts under heavy parallel load |
+
+Web testing supports `ADV_TEST_BROWSER=webkit|chromium|firefox` via Playwright; WSL environments can use `ADV_TEST_HOST` to bind loopback test addresses.
+
+Not yet covered: post-Phase 2 shared contract reruns on Android and Windows WebView2; Linux native Tauri builds; macOS and iOS (pending hardware availability).
+
+## 2026-10-16
+
+- Phase 1 shared contract tests: Windows WebView2 passed 300 checks; Android WebView passed 144 checks.
+
+## Recording Criteria
+
+- Documents merged, verifiable modifications only; excludes planned features and avoids marking "in discussion" items as "delivered".
+- Status strictly follows: `Completed / Testing / In Progress / Planned`; "Completed" requires automated contract tests to pass across both web and host runtimes.
+- Test counts represent local environment records on specified dates; variations across environments may occur; figures do not denote code coverage or quality ratings.
+- Documentation updates ship with site builds, reflecting the active sitemap; to report issues, see [Feedback Channels](/en/project/feedback); for implementation details, consult [Current Status & Tests](/en/phases/status).

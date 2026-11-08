@@ -1,0 +1,203 @@
+---
+title: Phase 4–6 Platform, Online & Creation
+description: Delivery scope, exit criteria, and planned features for advanced progression, platform adaptation, live-ops services, and authoring studio.
+---
+
+::: warning AI Translation Notice
+This document was translated by an AI language model. In case of any discrepancies or ambiguities, please refer to the [original Chinese documentation](/phases/phase-4-6) as the authoritative reference.
+:::
+
+# Phase 4–6: Platform, Online & Authoring
+
+Phases 4–6 cover the subsequent capabilities moving the framework from a standalone offline game to a multi-platform, online-connected, and authorable ecosystem. The shared foundation among these three phases is that they all build upon stable contracts from prior phases, and all involve environments or services external to the framework; thus, isolated standalone tests can never substitute for real-world environmental acceptance.
+
+**Status: Phase 4, Phase 5, and Phase 6 are all Planned.**
+
+Foundational interfaces currently landed include: Save slots, flag ownership, and the `progress:stats` visited set (Phase 1); Platform's `host:backend@1` host backend implementation position (Phase 0); and Author's `editor:doc` document model (Phase 1). New capabilities introduced across these phases include cloud save implementations, New Game+ inheritance, complete orphan GC, input routing, performance tiering, and accessibility; `input:route`, `perf:tier`, and `a11y:*` are currently tracked in design drafts only, without corresponding registered contracts in the repository. These foundational interfaces do not constitute evidence of completion for subsequent phases.
+
+## Phase 4: Advanced Progression & Platform Adaptation
+
+### Goals & Non-Goals
+
+**Goals**
+
+- Ensure identical save files function interchangeably across Web and Tauri hosts, accompanied by cloud save backend contracts.
+- Complete New Game+ carryover and progress statistics, giving cross-playthrough data explicit ownership.
+- Land full orphan GC: prompt UI, cleaner engine, and user configurations, executing after `boot:settled` without blocking initial frame rendering.
+- Complete the multi-platform host matrix and input routing, accommodating keyboards, pointers, touchscreens, and gamepads.
+- Provide performance tiering and graphic presets, enabling low-spec hardware to gracefully downgrade without altering game logic.
+- Provide accessibility features and an offline operation profile.
+
+**Non-Goals**
+
+- Do not implement account systems or online synchronization services themselves in this phase; cloud saves define strictly host-side contracts and local queues.
+- Do not implement live-ops backends or analytics telemetry.
+- Do not modify interface semantics established in Phases 0–3; any necessary changes require registering new contract versions first.
+
+### Covered Large Plugins
+
+| Large Plugin | Responsibility |
+| :--- | :--- |
+| Save | Cloud saves, New Game+ carryover, progress statistics, complete orphan GC |
+| Platform | Multi-host matrix, input routing, performance tiering, accessibility, offline profile |
+
+### Deliverables Checklist
+
+| Deliverable | Large Plugin | Key Interface or Artifact | Status |
+| :--- | :--- | :--- | :---: |
+| Cloud Saves & Sync | Save | `save:backend@1` (Cloud implementation) | Planned |
+| New Game+ & Statistics | Save | `progress:stats` (Landed); New Game+ carryover unwritten | Planned |
+| Complete Orphan GC | Save | Scanner, prompt UI, cleanup engine, user preferences | Planned |
+| Multi-Host Matrix & Input | Platform | `host:backend@1` (Landed); multi-host matrix and `input:route` (drafted, unregistered) unwritten | Planned |
+| Performance Tiers & Presets | Platform | `perf:tier` (Drafted, unregistered) | Planned |
+| Accessibility & Offline Profile | Platform | `a11y:*` (Drafted, unregistered), offline resource strategy | Planned |
+
+### Exit Criteria
+
+- [ ] Identical save files function interchangeably across Web and Tauri, with deterministic conflict resolution.
+- [ ] Low-spec hardware presets automatically degrade visuals without altering narrative or battle simulation outcomes.
+- [ ] Tauri release artifacts pass contract test suites across all supported desktop platforms.
+- [ ] Orphan GC triggers strictly after `boot:settled`, never blocking initial frame presentation.
+- [ ] Users can permanently dismiss orphan GC prompts, after which reminders cease.
+- [ ] Input routing covers keyboard, pointer, and touch inputs at minimum, decoupled from host-specific quirks.
+
+### Pending Items & Risks
+
+| Topic | Description |
+| :--- | :--- |
+| Cloud Save Service Boundary | Documentation defines strictly host contracts and sync semantics; specific server endpoints and deployment topologies do not belong to this documentation site. |
+| Orphan GC & Save Safety | Cleanup operations must target strictly confirmed orphans; missing extension units must never trigger deletion of player progress. |
+| Platform Matrix | Linux native Tauri, macOS, and iOS currently lack automated test runners; browser test results cannot substitute for native platform verification. |
+| Performance Tiering Criteria | Hardware presets require verifiable, observable metrics; hardware capabilities must not be assumed without empirical profiling. |
+
+## Phase 5: Online & Live Operations
+
+### Goals & Non-Goals
+
+**Goals**
+
+- Provide host contracts for player accounts, login, account transfer, and real-name identity verification.
+- Enable live asset hot-reloading while guaranteeing hot-updates **cannot** mutate large plugins or the Root Plugin Manifest (RPM).
+- Expose interface surfaces for social interactions, event calendars, gacha/in-app purchases, in-game mail, and announcements.
+- Confine payment processing and sensitive credentials strictly to the host runtime, preventing leakage into the WebView.
+
+**Non-Goals**
+
+- Do not commit backend server implementations, private cryptographic keys, or operational configurations to the framework repository.
+- Do not allow hot updates to bypass signature checks, guard rules, or RPM validations.
+- Do not build authoring tools or studio backends in this phase.
+
+### Covered Large Plugins
+
+| Large Plugin | Responsibility |
+| :--- | :--- |
+| Online | Accounts, hot updates, social systems, live events, gacha & payments, mail & announcements |
+
+### Deliverables Checklist
+
+| Deliverable | Key Interface or Artifact | Status |
+| :--- | :--- | :---: |
+| Accounts, Auth & Identity | `account:auth` | Planned |
+| Asset Hotfix Distribution | `update:hotfix` | Planned |
+| Social Features | `social:*` | Planned |
+| Events & Schedules | `liveops:schedule` | Planned |
+| Gacha & Payments | `gacha:*`, `payment:*` | Planned |
+| Mail & Announcements | `liveops:on-event` | Planned |
+
+### Exit Criteria
+
+- [ ] Player accounts can log in and successfully execute an account transfer workflow.
+- [ ] Assets can be hot-updated, with updates provably restricted from touching large plugins or the RPM.
+- [ ] Payment callbacks resolve within the host process, keeping sensitive credentials outside the WebView.
+- [ ] Automated tests verify that hotfixes cannot alter large plugins or the RPM.
+- [ ] All external-facing interfaces have documentation and sample invocations, free of proprietary internal endpoints.
+- [ ] Online contract test suites pass across Web and host environments (using local mock services).
+
+### Pending Items & Risks
+
+| Topic | Description |
+| :--- | :--- |
+| Credential Boundaries | Payments, session tokens, and identity data must be held strictly by the host process; WebViews receive strictly tokenized results. |
+| Hotfix Scope | Hot updates can distribute strictly data packs, asset packs, and approved small plugins; large plugins and RPM must remain immutably sealed at build time. |
+| Offline Graceful Degradation | When online capabilities are unavailable, single-player flows must remain fully playable; network connectivity must never be assumed as an invariant. |
+| Legal Compliance | Identity verification, payments, and notices touch jurisdiction-specific compliance; documentation specifies strictly interfaces, not legal operational setups. |
+
+## Phase 6: Authoring & Studio
+
+### Goals & Non-Goals
+
+**Goals**
+
+- Provide a comprehensive scenario editor: document model, visual canvas, asset management, and localization workbench.
+- Output standard data packs and asset packs directly from the editor, loadable into the game engine with zero modifications to runtime code.
+- Provide an operations console and telemetry ingress surface that is dismissible, auditable, and off by default.
+
+**Non-Goals**
+
+- Do not make the operations console a runtime prerequisite for the game framework.
+- Do not allow authoring outputs to bypass package manifests, guard verification, or signature rules.
+- Do not introduce novel gameplay mechanics during this phase.
+
+### Covered Large Plugins
+
+| Large Plugin | Responsibility |
+| :--- | :--- |
+| Author | Story editor, asset workbench, localization, operations console, telemetry |
+
+### Deliverables Checklist
+
+| Deliverable | Key Interface or Artifact | Status |
+| :--- | :--- | :---: |
+| Scenario Authoring Studio | `editor:doc`, `editor:view@1` | Planned (Document model exists) |
+| Asset Workbench & Localization | Asset browser, language tables | Planned |
+| Operations Console | `ops:console` | Planned |
+| Telemetry & Analytics | `telemetry:sink` | Planned |
+
+### Exit Criteria
+
+- [ ] Editor can emit valid data packs and asset packs directly.
+- [ ] Emitted packages load in the game engine without modifying a single line of runtime code.
+- [ ] Editor outputs traverse standard manifest parsing, guard admission, and signature verification.
+- [ ] Localization workbench emits valid, loadable language tables.
+- [ ] Telemetry is disabled by default, with activation and deactivation explicitly logged.
+
+### Pending Items & Risks
+
+| Topic | Description |
+| :--- | :--- |
+| Model vs. UI Disconnect | `editor:doc` exists, but lacks a complete visual interface; document models cannot be claimed as an operational studio. |
+| Output Compatibility | Editor outputs must strictly match runtime manifest and IR versions; version bumps require explicit migration paths. |
+| Ops Console Boundary | The console belongs to the Author large plugin, but must not become a runtime dependency; missing backends must degrade gracefully without aborting. |
+| Telemetry Privacy | Telemetry schemas, retention periods, and opt-out mechanisms must be unambiguous; default state is strictly zero data transmission. |
+
+## Current Status & Evidence
+
+| Phase | Status | Existing Prerequisites | Phase-Specific Evidence |
+| :--- | :---: | :--- | :--- |
+| Phase 4 | Planned | Save slots, flag ownership, and `progress:stats`; Platform's `host:backend@1` (all Phases 0–1) | None |
+| Phase 5 | Planned | None | None |
+| Phase 6 | Planned | `editor:doc` document model (Phase 1) | None |
+
+Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for these phases. Phases 4–6 currently possess zero dedicated contract tests, meaning no verifiable test conclusions exist.
+
+## Shared Prerequisites for All Three Phases
+
+| Prerequisite | Description |
+| :--- | :--- |
+| Contracts First | New interfaces must register versions and shapes before implementation begins; never register placeholder interfaces for "possible future needs". |
+| Dual-Platform Verification | Any capability marked "Completed" requires passing contract test suites on both Web and desktop host runtimes. |
+| Real Environments | Platform adaptations and online services must be validated on physical hosts or reproducible test fixtures, never substituted by a single browser pass. |
+| Neutral Content | Examples and test fixtures use exclusively synthetic minimal test data, never importing third-party game assets. |
+
+## Related Pages
+
+- [Phases Overview](/en/phases/)
+- [Phase 3: Gameplay & Content](/en/phases/phase-3)
+- [Current Status & Tests](/en/phases/status)
+- [Save Large Plugin](/en/plugins/save)
+- [Platform Large Plugin](/en/plugins/platform)
+- [Author Large Plugin](/en/plugins/author)
+- [Planned Large Plugins](/en/plugins/planned)
+- [Orphan Marking & GC](/en/architecture/orphans)
+- [Web & Tauri Platforms](/en/architecture/platform)
+- [Policy & Write Edges](/en/concepts/policy-and-writes)

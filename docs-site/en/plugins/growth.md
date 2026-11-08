@@ -1,0 +1,141 @@
+---
+title: Growth Large Plugin
+description: Tables for level and enhancement, explicit progress flags, swappable formulas, material costs, and standalone growth screens.
+---
+
+::: warning AI Translation Notice
+This document was translated by an AI language model. In case of any discrepancies or ambiguities, please refer to the [original Chinese documentation](/plugins/growth) as the authoritative reference.
+:::
+
+# Growth
+
+Growth provides level querying, enhancement operations, material balances, and a standalone growth UI screen, and can hand off base attributes at battle initialization via Battle's explicit link bindings. Awakening, equipment, and skill enhancements are not within the current implementation scope; for details on the attribute handoff interface and constraints, see [Battle Documentation](/en/plugins/battle#growth-stat-interfacing).
+
+The contract version is `growth@1`, with source code located at `src/core/growth/`.
+
+## Public Interfaces
+
+| Name | Category | Policy | Purpose |
+| --- | --- | --- | --- |
+| `growth:stats` | Service | `trusted` | Reads target current level, cap, and stats; executes enhancement |
+| `growth:items` | Service | `trusted` | Queries material balances, lists inventory, grants materials |
+| `growth:resolve-cost` | Mechanism slot | `trusted` | Calculates actual costs required to reach the next level |
+| `growth:resolve-cap` | Mechanism slot | `trusted` | Resolves current level cap for a target |
+| `growth:on-enhance` | Notification | — | Broadcasts attribute changes upon successful enhancement |
+| `growth:on-awaken` | Notification | — | Contract declaration only; does not emit awakening notifications |
+| `growth:formula@1` | Implementation slot (single) | `public` | Calculates attributes for a specific level; built-in `table`, falls back on unmount |
+
+Public registries are `growth:profiles`, `growth:tables`, and `growth:items`. The material registry shares its name with the inventory service, exposing a single entry point; loader layered authorization and inventory operations execute independently under existing rules.
+
+## Data and Flags
+
+Growth profiles, attribute tables, and materials are written into namespaced directories under `data/growth/profiles/`, `data/growth/tables/`, and `data/growth/items/` respectively. Entry IDs are derived from file paths and are not duplicated in JSON payloads.
+
+```ts
+interface GrowthProfile {
+  table: string    // Entry ID in growth:tables
+  level: string    // Active level flag
+  formula?: string // Optional custom formula implementation name
+}
+
+interface GrowthTable {
+  levels: Record<string, {
+    stats: Record<string, number>
+    cost?: { item: string; count: number }[]
+  }>
+}
+
+interface GrowthItem {
+  name: IrText
+  description?: IrText
+  count: string    // Material quantity flag
+}
+```
+
+Level keys are positive integers without leading zeros, contiguous starting from 1. Stat keys use lowercase local identifiers with finite numeric values; the framework assumes no predefined attribute schema. Level 1 specifies no cost; level 2 onwards must provide explicit, non-empty cost requirements. Omitted costs are never treated as free enhancements.
+
+Progress fields have no implicit asset paths or in-memory clones. Unwritten level flags default to 1, while unwritten material count flags default to 0; populated values must be positive integers and non-negative safe integers respectively. Flags adhere strictly to `state:flags` naming conventions, reserved namespaces, and loaded owner constraints, persisted through standard Save mechanisms according to ownership.
+
+## Reading and Enhancement
+
+`growth:stats.read(target)` returns:
+
+```ts
+{
+  target: string
+  level: number
+  cap: number
+  stats: Record<string, number>
+  next?: { level: number; cost: { item: string; count: number }[] }
+}
+```
+
+`growth:stats.enhance(target)` re-evaluates caps, formulas, and next-level costs on every invocation, never relying on stale UI cache. It verifies all material balances, flag values, and ownership upfront, computes new level attributes and subsequent costs, and only upon full validation deducts materials item by item before updating the level flag. Level flags and material count flags used in the operation cannot share the same field.
+
+Failures write no flags and emit no notifications. Success broadcasts `{ target, previous, level, stats, cost }`, where `previous` is the prior level, `stats` represents post-enhancement attributes, and `cost` contains actual deducted items.
+
+### Swappable Formulas
+
+Entries for `growth:formula@1` expose:
+
+```ts
+calculate({ target, level, table }): Record<string, number>
+```
+
+The built-in `table` implementation returns an isolated copy of `table.levels[String(level)].stats` without interpolation, PRNG evaluation, or additional scaling. When a profile declares a `formula`, that implementation must match the active formula entry, otherwise an explicit error is thrown. Plugins registering custom formulas follow existing selection rules; unmounting the selected implementation falls back safely to `table`.
+
+### Cap and Cost Mechanisms
+
+- `growth:resolve-cap` receives `{ target, level, table }` and returns `{ cap }`. Defaults to the highest level in the table; rejects if the cap is lower than the current level or if table entries are missing.
+- `growth:resolve-cost` receives `{ target, level, nextLevel, table }` and returns `{ cost }`. Defaults to reading costs for the target level, rejecting on missing or empty arrays.
+- Both mechanisms enforce `trusted` policy with full output validation. Exceptions or invalid outputs mutate neither levels, inventories, nor notification logs.
+
+## Material Services
+
+`growth:items` exposes:
+
+| Method | Behavior |
+| --- | --- |
+| `balance(item)` | Returns active balance for the specified material; throws on unknown entries |
+| `grant(item, count = 1)` | Grants a positive integer quantity of materials, returning total balance post-grant |
+| `list()` | Returns an independent array of `{ item, count }` where count > 0 |
+
+There is no `reset` method. Closing screens, revoking plugins, or halting scripts does not clear persistent flags; unmounting data packs revokes entries only, without deleting saved player values.
+
+## Standalone Growth Screen
+
+`core:growth` is registered with `ui:screen@1`, accepting `{ target }` exclusively. It opens via the standard navigator:
+
+```ts
+uiNavigator.open('core:growth', { target: 'demo:hero' })
+```
+
+The screen uses standard DOM elements without instantiating Stage scenes. It displays target ID, current level / cap, attributes, next-level costs, and material balances. The "Enhance" button supports keyboard focus and navigation, invoking `enhance` once per click; failures display error messages, and the button disables upon reaching caps or read errors.
+
+The UI subscribes to `state:flags`, debouncing multiple changes within a frame into a single re-render; unmounting unsubscribes and tears down DOM nodes, preventing late text resolutions from writing to stale interfaces. The "Back" action pops the navigation stack without modifying progress. There are no script commands, homepage shortcuts, proprietary asset protocols, or control skin identifiers introduced in this phase.
+
+## Boundaries and Verification
+
+The current scope does not include awakening, equipment, skill upgrades, EXP accumulation, quest rewards, currency exchanges, or liveops schedules. `growth:on-awaken` is declared in the contract only without emitting actual events. Growth does not mutate Battle units or attributes automatically; cross-plugin interfacing occurs when Battle's public registry `battle:growth-links` explicitly binds units to Growth profiles, performing read-only calls to `growth:stats.read` at battle initialization to map HP / ATK / DEF and optionally link level. Missing services, targets, or attributes explicitly abort initialization without fallback; active battles do not reflect mid-combat enhancements, and sequences inherit active values per original rules. See [Battle Stat Interfacing](/en/plugins/battle#growth-stat-interfacing).
+
+Verification test entry points:
+
+- `test/unit/growth-data.test.ts`: Data validation, in-memory flag reads/enhancements, failure guarantees, and notification bounds.
+- `test/contract/growth.test.ts`: Real loading and tier unmounting, formula fallbacks, mechanism intercept auditing, explicit flag grants, and real Save round-trips.
+- `test/ui/growth-screen.test.ts`: Real DOM, keyboard-driven enhancement, flag subscriptions, caps and error states, teardown cleanup, and navigation back.
+- `test/unit/battle-growth.test.ts`, `test/contract/battle-growth.test.ts`: Explicit links, snapshots, formulas, shared targets, missing services/attributes, multi-battle sequences, and re-initialization post-Save.
+
+Full regression suite passes 1,252 tests with 81 skipped by environment; shared contracts on Windows WebView2 and MuMu Android 15 / WebView 110 pass 438 tests each with 2 conditional skips, passing all Growth and save round-trip suites. Type-checking and native builds pass on both host platforms.
+
+Stat interfacing verification: Full regression passes 1,296 tests with 84 skipped; Windows WebView2 and MuMu Android 15 / WebView 110 pass 455 tests each with 2 skipped, passing all 7 boundary contracts and post-Save restarts; type checks and native builds pass across both targets.
+
+Current Status: Level, enhancement, and explicit attribute handoff scopes are complete; the Growth plugin as a whole remains in progress. Scope documented here does not encompass the entire long-term roadmap; see [Current Status and Testing](/en/phases/status).
+
+## Related Pages
+
+- [Master Plugin Index](/en/plugins/)
+- [Explore](/en/plugins/explore)
+- [Battle](/en/plugins/battle)
+- [Save](/en/plugins/save)
+- [Phase 3 Gameplay and Content](/en/phases/phase-3)
+- [Slots and Implementation Slots](/en/concepts/slots)

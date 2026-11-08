@@ -1,0 +1,219 @@
+---
+title: Loading Pipeline & Guard
+description: The single trigger point of the guard, seven-stage loading pipeline, evaluation checklist, rejection matrix, pending user adjudication, and same-realm constraints.
+---
+
+::: warning AI Translation Notice
+This document was translated by an AI language model. In case of any discrepancies or ambiguities, please refer to the [original Chinese documentation](/architecture/loader-guard) as the authoritative reference.
+:::
+
+# Loading Pipeline & Guard
+
+The guard is an integral phase of the loader rather than an independent plugin or a polling daemon service. All units—the root skeleton, standard plugins, mods, data packs, and asset packs—traverse the exact same guard during loading.
+
+Related pages: [Architecture Overview](/en/architecture/), [Large & Small Plugins](/en/architecture/large-plugins), [Root Plugin Manifest (RPM)](/en/architecture/rpm), [Error Reason Codes](/en/reference/error-codes).
+
+## The Single Trigger Point
+
+> The guard triggers if and only if an extension unit is being loaded.
+
+| Timing | Behavior |
+| :--- | :--- |
+| Startup | Loads root skeleton once; uses the identical judgment function as standard units |
+| Runtime | Loads four mutable unit tiers N times; evaluates once per load operation |
+| Hot Paths | **Never entered**; never queried during rendering, file reading, or service calls |
+| Post-Uninstall | Lingering artifacts handled by orphan GC; guard holds no rejection power post-unload |
+
+This establishes three core characteristics: it is not a choking point on hot execution paths; it maintains no state copies; judgment failures affect only the immediate loading attempt.
+
+## The Seven-Stage Pipeline
+
+<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
+  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
+    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
+      <span style="font-size: 16px;">📐</span> Extension Unit Admission Workflow (Interactive Dynamic Diagram: Pan / Zoom / Stage Inspection)
+    </span>
+    <a href="/diagrams/admission-workflow.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
+      Open in Fullscreen ↗
+    </a>
+  </div>
+  <iframe src="/diagrams/admission-workflow.html" width="100%" height="520px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
+</div>
+
+The table below organizes phases by responsibility; `judge` is a pure function whose step sequence is codified in `src/core/kernel/guard/judge.ts`.
+
+| Stage | Responsibility | Primary Code | Failure Code |
+| :--- | :--- | :--- | :--- |
+| ① Read / Parse / Mechanical Audit | Opens source, parses `pack.json`, verifies format version, stable ID, semver, kind, file table, single entrypoint, and archive hash; computes SHA-256 per file | `src/core/kernel/inspect.ts`, `manifest.ts`, `packs/reader.ts` | `LOADER_MANIFEST_INVALID`, `LOADER_VERSION_UNSATISFIED` |
+| ② Signature & Trust | Verifies signature over `pack.json`; distinguishes valid, failed, and unsigned; loader reads trust snapshot via host binding before each run, evaluating four states & consents | `inspect.ts`, `guard/judge.ts`, `loader.ts` | `GUARD_SIGNATURE_INVALID`, `GUARD_UNSIGNED_IN_RELEASE`, `GUARD_PUBLISHER_REVOKED`; pending states below |
+| ③ RPM / Contract / IR | Root structure matches entry hashes and contracts; standard units verify `buildChannel`, `targets`, data pack `ir: ^N`, and target contract versions for Mod hooks | `guard/judge.ts`, `src/shared/contract.ts` | `GUARD_ROOT_ENTRY_MISMATCH`, `GUARD_CONTRACT_INCOMPATIBLE`, `GUARD_IR_UNSUPPORTED` |
+| ④ Capabilities / Budgets | Missing required capability rejects load; missing optional capability logs degradation; T3 and isolation-exclusive capabilities granted solely to isolated units; budgets enforce stricter of declared vs. default limits | `guard/judge.ts`, Host `capabilities()` | `GUARD_CAP_UNAVAILABLE`, `GUARD_BUDGET_EXCEEDED` |
+| ⑤ Classification & Write Edges | Computes tier (Data Pack / Asset Pack / Plugin / Mod) from contents and manifest; audits registry, slot, policy, reserved namespaces, decode pipelines, security UI, and collisions | `guard/judge.ts`, `src/shared/slots.ts` | `GUARD_CLASSIFICATION_MISMATCH`, `GUARD_SLOT_UNDECLARED`, `GUARD_POLICY_CLOSED`, etc. |
+| ⑥ Mount | Configures isolate scope based on approved capabilities; provides manifest-pruned `ctx`; data packs layer onto registries with atomic rollback; code units execute single ESM; codecs register proxy entries | `src/core/kernel/loader.ts` | Fails mapped to specific stage |
+| ⑦ Post-load Verification | If `apply` throws, or declared write edges fail to materialize at runtime, the unit is unmounted and logged | `loader.ts` (`#postCheck`) | `LOADER_POST_CHECK_FAILED`, `LOADER_UNLOADED` |
+
+### ① Read and Mechanical Audit
+
+Package sources span three forms: `builtin` (in-memory file table), `directory` (filesystem reader), and `zip` (random access). ZIP accepts Store and Deflate algorithms only, rejecting multi-part, ZIP64, encryption, path traversal, duplicate names, and out-of-bounds contents.
+
+Code units permit exactly one bundled ESM entrypoint: `code/` may contain only the single file indicated by `entry`. Extraneous files or unlisted entrypoints fail with `LOADER_MANIFEST_INVALID`; neither host resolves relative `import` across intra-package files.
+
+Archive hashes digest the JCS canonical representation of the relative path → SHA-256 map across all files, excluding timestamps and repackaging artifacts. Post-verification readers defensively copy bytes and check them against private hash snapshots prior to delivery; post-verification tampering triggers `GUARD_SIGNATURE_INVALID` for signed units and `LOADER_MANIFEST_INVALID` for unsigned units.
+
+### ② Signatures and Trust
+
+Signatures verify whether the package was issued by its claimed publisher and whether contents were tampered with; they do not attest to code safety. The four distinct outcomes must be strictly separated:
+
+| State | Handling |
+| :--- | :--- |
+| Valid signature & in official manifest | Loaded directly |
+| Valid signature & NOT in official manifest | Alerts user; loaded upon consent (TOFU) |
+| Signature verification failed | Load rejected |
+| Unsigned | In release: code units rejected (`GUARD_UNSIGNED_IN_RELEASE`); data/asset packs enter unsigned approval pipeline. In debug: code and data permitted upon approval (`GUARD_UNSIGNED_UNAPPROVED`) |
+
+Trust snapshots are queried by the loader **prior to each judgment run**, scoped strictly to records pertinent to the evaluated unit, and passed as arguments to the guard. The guard does not query storage directly, caches no snapshots, and reuses nothing across evaluations.
+
+### ③ RPM, Contracts, and IR
+
+Root skeleton evaluation checks two properties: contract version and entrypoint hash in the RPM for that ID. Standard units additionally check whether `targets` match active root plugin contracts; Data Packs and Asset Packs must declare `ir: ^N`. The contract compatibility window is `[current-1, current]`.
+
+### ④ Capabilities and Budgets
+
+Capabilities are adjudicated against unit manifests and host availability. Missing required capabilities causes load rejection, leaving corresponding capability objects uninstantiated; missing optional capabilities logs degradation warnings; T3 and isolation-exclusive capabilities are reserved for isolated units. Manifest-external units requesting T2 capabilities or `trusted` write targets require explicit itemized user consent; official publishers bypass this step.
+
+Default budget ceilings are 1 GiB archive size, 256 MiB single file, and 100,000 files. Units may declare lower budgets but cannot exceed defaults; physical contents exceeding budgets trigger rejection.
+
+### ⑤ Classification and Write Edges
+
+Classification evaluates two sets of facts: package contents and manifest declarations.
+
+| Content Evidence | Manifest Evidence | Computed Classification |
+| :--- | :--- | :--- |
+| Codeless, content layer | Writes to registry | Data Pack |
+| Codeless, presentation layer | Provides assets | Asset Pack |
+| Code present | No write edges | Plugin |
+| Code present | Write edges declared | Mod |
+
+Data packs can write only to RPM-declared registries; reserved namespaces and existing `closed` entries reject writes. Neither data packs nor asset packs may influence decoding pipelines or contain reserved security UI namespaces. Code units whose declared `kind` mismatches computed classifications are rejected. Code units must also declare `persistence`, failing closed if omitted.
+
+Implementation positions must be declared in `slots` with policies other than `closed`; mechanism slots follow identical rules. Colliding registration names, occupied `replace` slots, or unisolated translators are rejected prior to mounting. Publisher names undergo normalization, character set checks, and homoglyph detection.
+
+### ⑥ Mount
+
+Code units receive a context pruned strictly to manifest declarations: `intercept` names must appear in `writes.intercepts`; isolate-domain `provide` names must appear in `writes.isolateProvides`; `provide` outside isolate domains throws an error. Undeclared invocations throw `SlotError`.
+
+Approved capabilities exist solely within the unit's own isolate domain, remaining inaccessible outside it. Data pack registry layers mount atomically per unit, rolling back previous layers if any layer fails. Isolated codec entrypoint bytes serve strictly as Worker source without executing in the main realm; the loader registers proxy entries under the unit's identity.
+
+### ⑦ Post-load Verification
+
+Post-load verification checks declared write edges against runtime invocations. Declaring edges that fail to materialize is judged non-compliant and triggers unmounting; throwing during `apply` or fiber entry into failure states similarly causes unmounting. Units with unresolved optional dependencies are re-verified upon activation.
+
+If an unload request arrives for a unit while loading is underway, the operation terminates at the next checkpoint with `LOADER_UNLOADED`, suppressing completion notifications.
+
+## Guard Evaluation Checklist
+
+At startup, RPM integrity is verified by the boot layer checking embedded constants and root skeleton entrypoint hashes; runtime unit evaluation does not re-verify the full root manifest. The unified checklist spans startup through runtime:
+
+| Inspection Item | Source of Truth | Rejection Condition |
+| :--- | :--- | :--- |
+| RPM Integrity | `manifestHash` & embedded constants | Inconsistent |
+| Root Plugin Identity | `rootPlugins[].entryHash` | Inconsistent |
+| Contract Compatibility | `rootPlugins[].contract` | `targets` falls outside compatibility window |
+| IR Version | Data/Asset pack `ir` | Missing or incompatible |
+| Implementation Position | `slots[]` | Registered to undeclared implementation position |
+| Mechanism Slot Target | `slots[]`, `services[]` | Written to undeclared or `closed` target |
+| Policy Admission | Target declared policy | Writing to `closed` target |
+| Capability Gate | Unit `caps` | Required capability unavailable |
+| Budget Declaration | Manifest budgets & physical content | Exceeds default or declared limits |
+| Isolation Requirement | Unit kind & anchor point | Translator/codec unisolated |
+| Release Channel | Compile-time `buildChannel` | Debug units present in release build |
+| Signature Four-State | Signature facts, official manifest, snapshot | Verification failed; unsigned code in release |
+| Publisher Name Uniqueness | Trust store (external to `ctx`) | Same name, different key → pending adjudication |
+| Name Normalization | Framework built-in implementation | Control chars, zero-width, visual homoglyphs |
+
+The release channel check requires clarification: equivalent rejection in release builds is enforced on the host side—**omitting handlers and refusing to listen on ports**—rather than performing runtime branching in JS.
+
+## Guard Internal Constraints
+
+| Identifier | Constraint |
+| :--- | :--- |
+| G1 | Guard resides in Kernel as part of the compile-time root set, with its hash pinned in RPM |
+| G2 | Exposes no mechanism slots; service policies are universally `closed`—the security checker cannot be extended |
+| G3 | Pure function judgment: takes RPM, candidate unit, runtime state, and trust snapshot; outputs verdict; holds no state copies |
+| G4 | Fail-closed: ambiguity, missing baselines, or unreadable hashes cause immediate rejection |
+| G5 | Exposes read-only `guard:report` solely to loader and built-in UI; never `provide`-d or `inject`-ed across mutable tiers |
+| G6 | Rejections must output error reason codes without leaking comparative baseline internals to candidate units |
+| G7 | Verdicts are strictly three-state: `allow`, `reject`, or `pending user adjudication` |
+| G8 | Pending adjudication states are held and driven by the loader; hold states belong to the loader, not the guard |
+
+**The guard returns verdicts only; it writes no audit logs.** Reason code logging, reporting, and event dispatch are handled by the loader. `guard:report` provides a read-only view containing unit ID, reason code, and timestamp, omitting trust baseline values.
+
+## What the Guard Does NOT Do
+
+| Excluded Function | Justification |
+| :--- | :--- |
+| Runtime interface rejection (IPC, network ports, debug routes) | Belongs to host boundaries, not extension unit loading |
+| Caching evaluation outcomes | Would degenerate into a mutable state copy |
+| Centralized dependency graph ledger | Centralized dependency managers are prohibited |
+| Traversal on hot operational paths | Would introduce execution bottlenecks |
+| Post-uninstall cleanup | Managed exclusively by orphan GC |
+| Self-attestation | Covered by host artifact verification and RPM hashing |
+| Debug port security | Host decides debug availability; guard evaluates debug units during load only |
+
+## Pending User Adjudication Is Not a Final Verdict
+
+Pending adjudication signifies that "current evidence is insufficient for automatic admission," representing neither rejection nor approval. The loader holds the newcomer and drives the trust UI; once the user responds, the loader **re-queries the trust snapshot and re-runs evaluation**.
+
+| Adjudication Code | Meaning |
+| :--- | :--- |
+| `GUARD_PUBLISHER_UNLISTED` | Signature is valid, but publisher is not listed in official manifest |
+| `GUARD_PUBLISHER_KEY_CONFLICT` | Same publisher name claims a differing public key |
+| `GUARD_UNSIGNED_UNAPPROVED` | Unsigned package lacks approval, or its archive hash changed |
+| `GUARD_CONSENT_REQUIRED` | Unit requested permissions or `trusted` write targets lack explicit user consent |
+
+If evaluation remains pending after user response, evidence is incomplete, rejecting fail-closed with `GUARD_INDETERMINATE`; explicit user rejection yields `LOADER_USER_DECLINED`. Conflict modals must present full public key fingerprints, timestamps, and official manifest presence, clearly highlighting official entries.
+
+## Rejection Matrix
+
+Reason codes span: manifest and versioning (`LOADER_*`), signatures and trust (`GUARD_SIGNATURE_*`, `GUARD_UNSIGNED_*`, `GUARD_PUBLISHER_*`), slots and policy (`GUARD_SLOT_*`, `GUARD_POLICY_CLOSED`), contracts and IR, capabilities and budgets, classification and isolation, and loader lifecycles (`LOADER_USER_DECLINED`, `LOADER_POST_CHECK_FAILED`, `LOADER_UNLOADED`). For complete definitions, see [Error Reason Codes](/en/reference/error-codes).
+
+| Test Case | Expected Behavior |
+| :--- | :--- |
+| Tampered `manifestHash` | Rejects startup |
+| Root plugin entrypoint hash mismatch | Rejects startup |
+| Registration to implementation position undeclared in `slots` | Rejects registration with reason code |
+| Mod `targets` mismatch against root plugin contract | Rejects load |
+| Writing to `closed` target | Rejects write, retains original value |
+| Required capability absent | Rejects load; capability object omitted |
+| Translator unisolated | Rejects load |
+| Loading debug unit in release build | Rejects load; physical rejection on host |
+| Asset pack alters decoding pipeline | Rejects load |
+| Asset pack contains security UI namespace | Rejects load |
+| Signature verification failed | Rejects load |
+| Unsigned code unit in release build | Rejects load |
+| Unsigned code unit in debug build | Permitted upon explicit approval |
+| Same name, differing public key | Displays modal; holds newcomer |
+| Publisher name contains zero-width or homoglyphs | Rejects load |
+| Loaded unit attempts to mount subtree outside RPM | Logged as observation; not claimed as blocked |
+| Loaded unit invokes `eval` or `new Function` | Cannot prevent; logged to audit trail |
+| User declines pending unit | `LOADER_USER_DECLINED` |
+| Post-load verification mismatch | Unmounts unit; logs `LOADER_POST_CHECK_FAILED` |
+
+## Same-Realm Constraints
+
+It is essential to reiterate: **guard, Kernel, Large Plugins, Small Plugins, and Mods execute in the same JavaScript realm. The guard is an evaluation stage during loading, not a sandbox or technical isolation mechanism.**
+
+What it accomplishes: mechanically evaluating slots, policies, contracts, capabilities, and budgets against RPM declarations at load time, and auditing declared write edges post-load. What it cannot do: prevent code running in the same realm from accessing `ctx.root`, mutating prototypes, hijacking module loaders, or reading/writing same-origin storage; nor can it prevent users from editing local files on their machines.
+
+Hence, listing "eval cannot be prevented" and "mounting subtrees outside RPM is observable only" reflects deliberate boundary definitions rather than architectural oversights. Hard boundaries reside elsewhere: host-held capabilities, isolated realms for untrusted code, and remote trust chains. Dedicated isolation for translators and codecs represents a specific boundary, and cannot be generalized to mean "all plugins are sandboxed."
+
+## Related Pages
+
+- [Architecture Overview](/en/architecture/)
+- [Large & Small Plugins](/en/architecture/large-plugins)
+- [Root Plugin Manifest (RPM)](/en/architecture/rpm)
+- [Trust & Signatures](/en/concepts/trust)
+- [Policy & Write Edges](/en/concepts/policy-and-writes)
+- [Isolated Execution](/en/architecture/isolation)
+- [Orphan Marking & GC](/en/architecture/orphans)
+- [Error Reason Codes](/en/reference/error-codes)

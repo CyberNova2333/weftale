@@ -1,0 +1,224 @@
+---
+title: Asset Pipeline
+description: Virtual paths, source stack, five-stage pipeline, six delivery representations, variants, cache invalidation, and asset pack constraints.
+---
+
+::: warning AI Translation Notice
+This document was translated by an AI language model. In case of any discrepancies or ambiguities, please refer to the [original Chinese documentation](/architecture/asset) as the authoritative reference.
+:::
+
+# Asset Pipeline
+
+The asset pipeline transforms a "virtual path" into a "consumable value." Consumers invariably receive handles rather than URLs, protocol strings, or filesystem paths. The contract version is `asset@1`, declared in `src/core/asset/contract.ts`, with its entrypoint in `src/core/asset/index.ts`.
+
+Current Progress: Phase 2 "Staging & Audio" is **Completed**; primitive pathways like `bytes`, `text`, and `json` passed dual-runtime acceptance in Phase 1, with decoded representations (images, audio, fonts) backed by real host re-run records.
+
+## Boundaries: What Traverses the Asset Pipeline
+
+| Content Type | Routing Pathway | Justification |
+| --- | --- | --- |
+| Images, audio, fonts, UI skins, `lang` text tables, map presentation | **Asset Pack → Asset Pipeline** | Consumed directly without needing semantic interpretation |
+| Scripts, map logic, items, and combat stats | **Data Pack → Registry** | Must be semantically interpreted by the script VM |
+| Fonts and styles for security-critical UI | **Build-embedded assets** | Bypasses asset pipeline entirely, detailed below |
+
+Two strict prohibitions:
+
+- The asset pipeline **must not** carry registry entries;
+- The registry **must not** be used to resolve assets.
+
+For the comprehensive boundary between the asset pipeline and data packs, see [Packages & Structure](/en/concepts/packaging); for plugin-level interface specifications, see [Asset Plugin Reference](/en/plugins/asset).
+
+## VPath: The Sole Addressing Scheme
+
+A VPath strictly adheres to the shape `assets/<namespace>/<type>/<path>`:
+
+```text
+assets/
+  <namespace>/
+    <type>/
+      <path>
+```
+
+| Rule | Specification |
+| --- | --- |
+| Segment Count | At least four segments, with `assets` as the first segment |
+| Path Security | Must not begin with `/`, must not contain backslashes or null bytes; no segment may be empty, `.`, or `..` |
+| Platform Independence | Maps no protocols, drive letters, or URLs; physical reading is decided by the source stack |
+| Globally Unique | The identical VPath refers to the same logical resource in the eyes of all consumers |
+
+Examples:
+
+```text
+assets/main/bg/classroom.png
+assets/main/cast/character-a/smile@2x.png
+assets/core/font/ui.ttf
+assets/main/skin/tokens.json
+```
+
+Namespaces and types organize assets at the package author's discretion; regardless of naming, they must conform strictly to the structural and security rules above. Consumer code should never assemble filesystem paths manually.
+
+## Source Stack: Layered Candidates for a Single Path
+
+The SourceSet represents an ordered candidate list for a given VPath, following **LIFO priority** (top-down):
+
+| Priority | Source Layer | Description |
+| :---: | :--- | :--- |
+| **High** | Later-loaded Asset Packs | Runtime-added extensions or Mod asset packs; highest priority |
+| **Medium** | Earlier-loaded Asset Packs | Previously mounted asset packs |
+| **Low** | Built-in Asset Pack (`builtin`) | Root plugin embedded base assets; serves as fallback |
+
+Three iron rules:
+
+| Rule | Specification |
+| --- | --- |
+| A1 | **Translation artifacts must disguise as Asset Packs**. Offline artifacts emit as standard Asset Packs; online artifacts register as in-memory packages bound to the translator's fiber lifecycle. The pipeline recognizes no special entrypoints. |
+| A2 | **Built-in assets count as an Asset Pack**, residing at the absolute bottom of the source stack. |
+| A3 | **The source stack is constructed strictly in Stage ①**. Downstream stages (②–⑤) must not inspect the source stack; swapping packs requires re-running Stage ①. |
+
+Additional constraints:
+
+- Only `resourcepack` units enter the source stack, pushed and popped via `kernel:on-unit-loaded` / `kernel:on-unit-unloaded`; the built-in pack loads first after root plugins, naturally occupying the bottom layer.
+- Candidate sources carry `{ scheme, unit, version, path }`; `unit` represents the stable ID of the asset pack.
+- `asset:exists`, `asset:list`, `asset:fingerprint`, and acquisition share identical resolution and redirection pipelines; `asset:list` enumerates physical in-package paths without synthesizing arbitrary aliases.
+
+## The Five-Stage Pipeline
+
+<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
+  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
+    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
+      <span style="font-size: 16px;">📐</span> Weftale VPath Five-Stage Asset Pipeline (Interactive Dynamic Diagram)
+    </span>
+    <a href="/diagrams/asset-pipeline.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
+      Open in Fullscreen ↗
+    </a>
+  </div>
+  <iframe src="/diagrams/asset-pipeline.html" width="100%" height="520px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
+</div>
+
+| Stage | Responsibility | Implementation Position | Mechanism Slot |
+| --- | --- | --- | --- |
+| ① Resolve | VPath → candidate sources; variant resolution, aliases, in-package redirects | `asset:resolver@1` | `asset:resolve-path`, `asset:resolve-source-order` |
+| ② Fetch | Dispatches raw byte reading by scheme | `asset:fetcher@1` | — |
+| ③ Budget | Evaluates raw file size threshold; re-checks decoded size after ④ | `asset:budget-policy@1` | — |
+| ④ Decode | Bytes → consumable resource; or delegates to generator | `asset:decoder@1`, `asset:variant-producer@1` | `asset:resolve-decoding` |
+| ⑤ Cache & Deliver | Cache keys, reference counting, invalidation dispatch | `asset:cache-policy@1` | — |
+
+- **Pipeline stages are immutable**. Plugins may swap implementation positions, and Mods may alter mechanism slots; neither may add, reorder, or remove stages.
+- `pack:` sources are fetched by `asset:fetcher@1` calling `kernel:unit-files`, where Kernel verifies SHA-256 digests on each read without spawning duplicate package readers.
+- Stage ④ first resolves the decoder name or `{ producer }` via `asset:resolve-decoding` before execution; generators reuse decoders via `decode`. Size budgets are strictly enforced at each stage, aborting with explicit errors on violation.
+
+## Six Delivery Representations
+
+| `as` | Default Decoder | Value in Handle | Copy Strategy |
+| --- | --- | --- | --- |
+| `bytes` | `bytes` | `ArrayBuffer` | Dedicated copy per handle |
+| `text` | `text` | `string` | — |
+| `json` | `json` | Deep-frozen object | Shared reference |
+| `texture` | `image` (browser decoded) | `ImageBitmap` | Dedicated copy per handle; closed on release; master retained with cache entry |
+| `stream` | `audio`; `.hca` routes to `hca-pcm` | `{ sampleRate, channels, loop? }` | Dedicated PCM copy per handle |
+| `font` | `font`; routes to `font-subset` when `{ subset }` is supplied | Loaded `FontFace` unattached to document | Re-decoded copy per handle |
+
+Supplementary rules:
+
+- For `stream`, `channels` is an array of `Float32Array` per audio channel; `loop` defines sample bounds `{ start, end }` (exclusive end). Standard decoders resample to context sample rate (built-in defaults to 48 kHz), leaving device output conversion to Web Audio.
+- For `font`, `family` is synthesized from the first 12 hex characters of the font's SHA-256 digest (`asset-<12hex>`); consumers must read `value.family` rather than hardcoding names.
+- Decoded volume meters budgets and caches: textures are width × height × 4, PCM is cumulative channel bytes, `bytes` is buffer length, and others use file bytes.
+- Consumers must release handles within their owning effect; when refcount drops to zero, the cache policy decides whether to evict or retain. Consumers must discard handles upon receiving invalidation notices.
+
+## Variants
+
+| Variant Format | Applicable Representations | Lookup Rule | Fallback |
+| --- | --- | --- | --- |
+| String `v` | All | Appends `@v` before file extension in same directory: `a.png` → `a@2x.png` | Falls back to original file if variant is missing in current source stack |
+| `{ subset: "<chars>" }` | `font` only | Deduplicates and sorts characters by codepoint to produce subset | Delivers full font if subsetting is unavailable |
+
+- Variant names cannot be empty or contain `/`, and must form a valid VPath after insertion. When newly loaded asset packs introduce a variant file, cached results previously evaluated for that variant (which might have fallen back) invalidate immediately.
+- Font subsetting retains referenced glyphs only; compound glyph components are retained, and `cmap` maps preserved characters only. CJK CID fonts retain subroutine pools and may remain comparatively large.
+
+## In-Package Logical Address Redirection
+
+Redirection allows authorized Mods to adjust in-package asset routing without acquiring additional disk or network privileges, and without leaking physical URLs to consumers.
+
+| Pipeline Phase | Behavior |
+| --- | --- |
+| Execution Location | Contained entirely within Stage ①: candidates are generated via `asset:resolve-path` and `asset:resolve-source-order`, then each `pack` candidate passes through Platform redirection |
+| Invocation Method | Asset calls `platform:host.resolveAssetUrl({ vpath, as, source })` via Cordis; Platform invokes `platform:resolve-asset-url`, returning unmodified by default |
+| Target Scope | Restricted strictly to files within asset packs already loaded in the active resolution snapshot, returning `{ scheme: 'pack', unit, version, path }` |
+| Failure Handling | Targets missing from snapshot, version mismatches, malformed paths, or absent files report `redirect-invalid` without silently falling back to other files |
+| Query Consistency | `asset:acquire`, `asset:exists`, and `asset:fingerprint` share identical redirection; `asset:list` retains physical paths |
+| Invalidation | Cache keys incorporate post-redirection targets; unmounting source or target packs invalidates associated logical paths |
+
+`platform:on-asset-url-change` fires when redirection hooks register, unregister, or active host backends switch. Asset conservatively flushes all caches upon receipt, broadcasting `asset:on-invalidate` for affected paths. In-flight reads crossing an invalidation event are rejected with `invalidated`, prompting callers to re-acquire.
+
+## Caching and Invalidation
+
+Cache keys incorporate:
+
+```text
+SourceUnitStableId + Version + PhysicalPath + VPath + Variant + Representation + DecoderOrProducerNameAndVersion
+```
+
+Invalidation triggers:
+
+| Trigger | Impact Scope |
+| --- | --- |
+| New asset pack mounts, shadowing existing paths | Shadowed paths and their cached entries |
+| New asset pack introduces a string variant file | Cached results for that variant's base path |
+| Asset pack unmounts | Paths provided by it, plus entries sourcing or redirecting to it |
+| `platform:on-asset-url-change` | Conservatively purges entire cache |
+| Decoder, generator, or implementation position mutations | All cached assets |
+| `asset:invalidate(target)` | Specific path, or prefix matching when trailing with `/` |
+
+- Post-invalidation broadcasts `asset:on-invalidate` carrying `{ vpaths }`; consumers must call `acquire` anew and cease using expired handles.
+- In-flight fetches spanning an invalidation abort delivery with `invalidated`.
+
+## Budgets and Four Hard Security Constraints
+
+Media decoding runs in isolated sessions: media Worker sessions permit at most 16 concurrent in-flight requests, with main thread queues capped at 64. Overflow rejects only the offending request; cancellation signals Workers to discard unstarted jobs, dropping late results while uncancelled external reads ignore returned data.
+
+Default Budgets:
+
+| Dimension | Upper Limit |
+| --- | --- |
+| Single File | 256 MiB |
+| Single Decoded Resource | 512 MiB |
+| Cache Idle Pool | 512 MiB |
+| Single Cache Entry | Evicted immediately if exceeding 512 MiB |
+
+Security Constraints:
+
+| Identifier | Constraint |
+| --- | --- |
+| **S1** | Stage ④ binary decoding executes strictly in Rust (`acgcore`); acgcore **must be compiled identically to `wasm32`**, allowing web runtimes to execute identical decoding logic via WASM. Standard image formats may leverage native browser decoders. acgcore and dependencies must not assume tokio, `std::fs`, or multi-threading. |
+| **S2** | `asset:decoder@1` and `asset:variant-producer@1` are registered exclusively by audited plugins; asset packs and data packs cannot alter decoding pipelines. Modifying decode pipelines via `asset:resolve-decoding` requires audit standards **no less rigorous** than implementation position registrations, preventing audit loopholes. |
+| **S3** | Stage ③ resource budgets are enforced strictly by the pipeline; violations abort execution with explicit alerts. |
+| **S4** | The pipeline never leaks raw physical URLs to consumers; URLs remain strictly internal to `host/` fetchers. |
+
+## Asset Pack Constraints
+
+Asset packs represent presentation layer extensions, not content or logic extensions.
+
+| Permitted | Prohibited |
+| --- | --- |
+| Overriding existing presentation assets via VPath | Declaring or altering control positions, sizes, z-indices, hitboxes, event handlers, or text wrapping rules |
+| Providing images, audio, fonts, UI skins, `lang` text tables, and map presentation | Influencing decoding pipelines or implementation position selection |
+| Shadowing lower-priority packs in source stack by load order | Carrying registry entries or any data semantically evaluated by the VM |
+
+- **Sole Exception**: Security-critical UI is immune to asset packs even at the presentation layer. `assets/sui/` is a reserved namespace; packages containing files under this prefix are rejected with `GUARD_SECURE_UI_OVERRIDE`. Security UI relies exclusively on build-embedded fonts and styles, never querying the asset pipeline.
+- Maps must be split into two layers: map presentation belongs to Asset Packs; map logic belongs to Data Packs; map data carries no execution semantics.
+- Complete asset replacement exit criteria are undergoing verification, with current status at **Testing**.
+
+## Current Status
+
+| Capability | Status | Description |
+| --- | --- | --- |
+| Exact path resolution, source stack, `bytes` / `text` / `json` | Completed | Dual-runtime acceptance in Phase 1; Node.js and Edge test suites pass |
+| File & decoded size budgets, cache & invalidation events | Testing | Contract tests pass in Node.js and Edge; host re-runs pending |
+| `texture` / `stream` / `font` | Testing | Browser decoding runs on web; host re-runs pending |
+| String variants & `{ subset }` | Testing | As above |
+| `hca-pcm` & `font-subset` | Testing | Executed via acgcore in resident isolation sessions; web suites pass |
+| In-package logical address redirection | Testing | Contract and invalidation paths wired; host re-runs pending |
+| `priority` / `cache` acquisition options | Unimplemented | Accepted in signatures but currently no-op |
+| Complete asset swappability via asset packs | Testing | Phase 2 exit criteria awaiting comprehensive verification |
+
+Related Reading: [Asset Plugin Reference](/en/plugins/asset), [Web & Tauri Platforms](/en/architecture/platform), [Isolated Execution](/en/architecture/isolation), [Translation Layer](/en/concepts/translation), [Loading Pipeline & Guard](/en/architecture/loader-guard).

@@ -1,0 +1,262 @@
+---
+title: Battle
+description: Battle runtime payload, explicit PRNG state, endgame and reward settlement, rule pipeline, and I/O validation for mechanism slots.
+---
+
+::: warning AI Translation Notice
+This document was translated by an AI language model. In case of any discrepancies or ambiguities, please refer to the [original Chinese documentation](/plugins/battle) as the authoritative reference.
+:::
+
+# Battle
+
+Battle provides runtime payloads, lifecycles, state snapshots, generic rule pipelines, as well as typing and output validation across three mechanism slots. The default disc policy does not bundle proprietary rules, meaning that under default implementations, valid actions do not advance gameplay progression or PRNG state, nor do they trigger endgame conditions.
+
+Mechanism payloads were originally registered against code baseline `9caf58c`; this page incorporates subsequent commits adding input validation and synthetic rule tests. Contract declarations strictly adhere to `src/core/battle/contract.ts`, runtime payloads are defined in `runtime.ts`, and mechanism types and validations reside in `mechanisms.ts`.
+
+## Summary Table
+
+| Item | Details |
+| :--- | :--- |
+| Contract Version | `battle@1` |
+| Current Status | In Progress |
+| Source Directory | `src/core/battle` |
+| Page Positioning | Explains supported runtime boundaries, rule and mechanism handoffs, and gameplay elements pending delivery |
+
+## Public Interfaces
+
+| Name | Category | Policy | Description |
+| --- | --- | --- | --- |
+| `battle:host` | Service | `trusted` | `start`, `dispatch`, `settle`, `stop` |
+| `battle:state` | Service | `trusted` | `snapshot()` returns an isolated deep copy of current battle state |
+| `battle:rewards` | Public registry & trusted service | Entries `public`; Operations `trusted` | Reward table loading, subscription queries, and `claim(reward, result)`; explicit surfaces retain loading authorization |
+| `battle:resolve-reward` | Mechanism slot | `trusted` | Receives `{ reward, result, items }`, outputs actual rewards `{ items }` |
+| `battle:growth-links` | Registry | `public` | Explicitly associates player units with Growth targets; reads declared attributes at start, optionally linking active level |
+| `battle:resolve-formula` | Mechanism slot | `trusted` | Receives state, action, actor, and targets, outputs event list |
+| `battle:resolve-turn-order` | Mechanism slot | `trusted` | Receives state and actionable units, outputs unit sequence |
+| `battle:resolve-targeting` | Mechanism slot | `trusted` | Receives state, action, actor, and candidate targets, outputs target subset |
+| `battle:on-turn` | Notification | — | Payload is `BattleSnapshot` following successful commit |
+| `battle:on-action` | Notification | — | Payload is the submitted `BattleAction` wrapper |
+| `battle:on-settle` | Notification | — | Payload is `BattleResult` from initial settlement |
+| `battle:disc-policy@1` | Implementation slot (single) | `public` | Default `builtin`, falls back on unmount |
+| `battle:ai@1` | Implementation slot (single) | `public` | Built-in heuristic search entry, supporting enemy single actions and AUTO full action groups; falls back on unmount |
+| `battle:damage-pipeline@1` | Implementation slot (single) | `public` | Currently vacant; no default entry |
+
+## Runtime Payloads
+
+```ts
+type BattleData = Readonly<Record<string, unknown>>
+type BattleResult = BattleData & { readonly reward?: RewardGrant }
+
+interface BattleSpec {
+  readonly seed: number
+  readonly data: BattleData
+  readonly reward?: string
+}
+
+type BattleAction =
+  | { readonly kind: 'immediate'; readonly action: BattleData }
+  | { readonly kind: 'turn'; readonly actions: readonly BattleData[] }
+
+interface BattleFrame {
+  readonly data: BattleData
+  readonly random: { readonly algorithm: 'mulberry32'; readonly state: number }
+  readonly result?: BattleResult
+}
+
+type BattleSnapshot =
+  | { readonly status: 'idle' }
+  | { readonly status: 'active' | 'ended' | 'settled'; readonly frame: BattleFrame }
+```
+
+Outer wrappers are strictly standardized; specific gameplay fields in `data`, individual actions, and results are defined by rules. The framework never infers HP, skills, victory/defeat, or rewards based on arbitrary field names.
+
+| Field | Constraints |
+| :--- | :--- |
+| `seed`, `random.state` | Integers in range `0`–`4294967295`; missing values, out-of-bounds numbers, or floats are rejected without silent truncation |
+| `random.algorithm` | Accepts `mulberry32` only |
+| `data`, `action`, each `actions` element, `result` | Structurally cloneable, non-`null`, non-array objects; `{}` is permitted |
+| `kind: 'turn'` `actions` | Non-empty ordered array; submits entire group of actions atomically |
+| `frame.result` | Returned exclusively by rules; top-level parameters in `start` or `dispatch` cannot force endgame directly |
+
+Immediate actions use `immediate`. Tactical choices requiring joint evaluation use `turn`, submitted only once the full combination is validated. Action wrappers impose no predefined disc counts or balancing constants.
+
+Starting a battle requires an explicit random seed; PRNG state begins from this seed and is captured into snapshots. Rules consuming randomness compute from the active state and return the updated state within `BattleFrame`. The framework never samples seeds implicitly from timestamps or `Math.random`, nor does it advance PRNG state automatically per action.
+
+## Lifecycle and Notifications
+
+<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
+  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
+    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
+      <span style="font-size: 16px;">📐</span> Weftale Battle Driver Lifecycle (Interactive Diagram)
+    </span>
+    <a href="/diagrams/battle-lifecycle.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
+      Open Fullscreen in New Window ↗
+    </a>
+  </div>
+  <iframe src="/diagrams/battle-lifecycle.html" width="100%" height="480px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
+</div>
+
+> `stop()`: Resets active session state, safely returning to `idle` at any time.
+
+| Invocation | Behavior |
+| :--- | :--- |
+| `start(spec): Promise<void>` | Validates seed and payload data, creating the active rule pipeline; rejects if already running or if no disc policy is available |
+| `dispatch(action): Promise<void>` | Callable only when `active`; hands the entire action wrapper to the pipeline, committing only after validating the complete returned frame |
+| `settle(): Promise<BattleResult>` | Callable only after reaching endgame; first call transitions status to `settled`, subsequent calls return independent copies of the identical result |
+| `stop(): Promise<void>` | Tears down runtime state and the active pipeline; allows restarting afterwards |
+| `snapshot(): BattleSnapshot` | Returns `{ status: 'idle' }` before start or after stop; other states include `frame` |
+
+Once rules return `result`, status transitions to `ended`, rejecting subsequent actions immediately. `settle()` finalizes the outcome already determined by rules; when specifications declare `reward`, rewards are claimed via the reward service and attached as `RewardGrant`, persisting through Save under existing `state:flags` ownership. Reward processing errors return battle outcomes normally and fire initial settlement notifications without forging claim records.
+
+## Reward Claiming and Progression
+
+Data packs provide `battle:rewards` entries under `data/battle/rewards/<ns>/<name>.json`, with stable reward IDs formatted as `<ns>:<name>`. Entry schemas are as follows:
+
+```ts
+interface RewardEntry {
+  readonly when?: { readonly outcomes: readonly ('win' | 'lose' | 'complete')[] }
+  readonly claimed: string
+  readonly items?: readonly { readonly flag: string; readonly count: number }[]
+}
+
+interface RewardGrant {
+  readonly reward: string
+  readonly granted: boolean
+  readonly claimed: boolean
+  readonly items: readonly { readonly flag: string; readonly count: number }[]
+}
+```
+
+`when.outcomes` must be a non-empty, deduplicated array of outcomes, defaulting to `['win']`. If conditions are unmet, an empty `items` array is returned without writing the claimed flag. Base `items` can be omitted or empty; actual rewards are calculated by `battle:resolve-reward` taking `{ reward, result, items }` and outputting `{ items }`, defaulting to returning the base list verbatim. Mechanisms can generate rewards dynamically based on battle outcomes, turns, or stats, but output must be a non-empty array with unique flags and positive safe integer quantities; exceptions or malformed outputs write no flags.
+
+`battle:rewards.claim(reward, result)` returns a `RewardGrant`. The initial claim evaluates conditions and actual rewards, validates counts, ensures all target flags are mutually distinct, verifies ownership, increments progress item by item, and finally writes `claimed: true`. Redundant claims return `granted: false, claimed: true`, with `items` reflecting the current evaluation rather than historical transaction ledgers. `granted` distinguishes whether writes occurred during this invocation, while `claimed` reflects the active claim status.
+
+`state:flags` does not expose generic transaction APIs; the service pre-checks all predictable rejections before committing item by item, introducing neither extra storage engines nor transactional bypasses. Flags are explicitly declared by entries rather than having the framework heuristically construct player, event, or currency names.
+
+Optional `data.reward` fields in encounters reference reward IDs, handed to the settlement layer via `BattleSpec.reward` without entering unit state or rule tables. In multi-encounter gauntlets, each step claims rewards independently; subsequent encounter failures, retreats, or aborts do not roll back already committed rewards. Re-settling the same step will not duplicate grants. Stopping battles, exiting settlement screens, or unmounting reward entries never clears persistent flags.
+
+The settlement screen continues reusing `core:battle`: displaying awarded items and counts; indicating already-claimed status on duplicate settlements; and rendering error notices without obscuring victory/defeat banners or continue buttons on processing failures. Legacy battles lacking reward specifications preserve original result schemas without displaying reward panels. Daily resets, liveops schedules, token exchanges, gacha pools, and cross-process distributed battle transactions remain outside this scope.
+
+## Growth Stat Interfacing
+
+Entries in the public registry `battle:growth-links` reside at `data/battle/growth-links/<ns>/<name>.json`, explicitly associating player units in built-in battle packs with Growth targets:
+
+```ts
+interface GrowthLink {
+  readonly unit: string
+  readonly target: string
+  readonly stats: Readonly<Partial<Record<'hp' | 'atk' | 'def', string>>>
+  readonly level?: true
+}
+```
+
+`stats` must map at least one attribute to a lowercase Growth attribute name; unmapped fields retain their unit base values. Setting `level: true` assigns the active Growth level to `UnitState.level`, without altering ultimate skill levels, abilities, cards, or passive traits. Each active unit supports at most one link; distinct units may share targets, reading each target once per battle initialization.
+
+Battle reads `growth:stats` via Cordis without importing Growth modules directly or mutating static unit tables. Unused links do not block unrelated battles; when an encounter actively utilizes a link, missing Growth services, units, targets, or attributes explicitly aborts battle initialization. Attributes are validated on complete unit clones via `validateUnit`, without automatic rounding, arbitrary multipliers, or implicit additions.
+
+HP determines both starting current HP and maximum HP cap; attack and defense are handed off before applying existing formation formulas. Level-ups, flag mutations, save loads, or tier revocations occurring after battle start do not retroactively alter the active session snapshot, re-reading only on the next battle. Sequential encounters calculate initial stats for each step before carrying forward current HP/MP according to original rules. Stat handoffs write no flags, emit no growth notifications, and add no Save fields or UI screens.
+
+Successful `dispatch` calls successively broadcast `battle:on-action` followed by `battle:on-turn`. The former retains the submitted action wrapper, while the latter reflects the post-commit state. The first invocation of `settle()` emits `battle:on-settle` once; duplicate settlements do not emit repeated notifications.
+
+Reading snapshots, receiving initialization parameters, ingesting actions, or accepting rule outputs always creates structured clones and freezes plain object layers. Snapshots represent isolated deep copies; typed array views within them cannot be made immutable via `Object.freeze` and must be treated as read-only data by convention.
+
+## Rule Pipeline and Commit Boundaries
+
+Disc policies expose the following interface:
+
+```ts
+interface DiscPolicy {
+  create(): RulePipeline<BattleFrame, BattleAction, BattleData>
+}
+```
+
+The default `builtin` entry establishes three stages: `validate`, `resolve`, and `settle`. Rules execute in order of stages, ascending integer priorities, and registration sequence; duplicate rule names are rejected, and revoked rules cease execution immediately. Rules may return updated `state`, subsequent `action` payloads consumed by downstream rules, and `events` appended to the pipeline.
+
+The stage identifier `settle` represents a rule stage within the pipeline capable of producing endgame results; the service method `battle:host.settle()` finalizes and returns outcomes post-endgame. These occur at distinct execution phases.
+
+A `dispatch` call replaces internal state only after the pipeline completes and the returned `BattleFrame` passes full structural validation. If rules throw exceptions or return invalid PRNG states, new states are not committed, and action/turn notifications are suppressed. Rules must return new state objects rather than mutating input objects in place; this commit boundary cannot retract external side-effects produced independently by extension code within the same JavaScript realm.
+
+The default `builtin` policy integrates built-in rules: full turns, statuses, skills, damage, outcomes, and ratings are driven by concrete rules. Callers may substitute the entire rule set via implementation slots; the generic framework never deduces gameplay from field names.
+
+## Three Mechanism Slots
+
+Mechanism slots are invoked by rules within disc policies when dynamic resolution is required. Root plugins provide named handles, but `start`, `dispatch`, and `settle` do not invoke the three mechanisms automatically, nor do they pre-install default gameplay handlers for them.
+
+Overriding the three mechanism slots is governed by `trusted` policy: mods altering them must be signed by an official manifest publisher or authorized by users during loader adjudication. Standard rule invocations of slots remain unaffected; replacing the complete disc policy continues via `public` slot `battle:disc-policy@1`.
+
+### Inputs and Outputs
+
+| Slot | Input | Output |
+| :--- | :--- | :--- |
+| `battle:resolve-turn-order` | `{ frame, units }` | `{ order, random? }` |
+| `battle:resolve-targeting` | `{ frame, action, actor, candidates }` | `{ targets, random? }` |
+| `battle:resolve-formula` | `{ frame, action, actor, targets }` | `{ events, random? }` |
+
+Across common fields, `frame` is a read-only `BattleFrame`, `action` is a `BattleAction`, and `actor` is a string identifier; units, candidate targets, targets, and orders use string arrays. Callers must supply valid inputs, where `units` should represent a non-empty, deduplicated set of actionable units.
+
+All three outputs may return `random: { algorithm: 'mulberry32', state: number }`. If a mechanism consumes randomness, it must compute and return the updated state from input PRNG state, which rules then write into subsequent states; omitting it denotes zero PRNG consumption. Output validation checks algorithms and numeric ranges only, without advancing or consuming PRNG states on behalf of callers.
+
+### Output Validation
+
+`mechanisms.ts` provides three explicit validation functions that callers must invoke upon receiving mechanism results. They are not triggered automatically by slot names or generic typings, nor do they mutate `BattleFrame` directly.
+
+| Validation Function | Rejection Criteria and Preservation Semantics |
+| :--- | :--- |
+| `readTurnOrder(input, output)` | Rejects empty, duplicate, or invalid unit inputs upfront, requiring `order` to be a complete permutation of input units; missing items, duplicates, foreign IDs, or empty sequences trigger rejection |
+| `readTargets(input, output)` | `targets` must be a deduplicated subset of candidate targets; foreign targets trigger rejection rather than silent filtering; empty target sets permitted |
+| `readEvents(input, output)` | Validates event fields and target associations entry-by-entry, preserving original sequence ordering |
+
+An empty target array indicates no valid targets for the current action. Rules decide whether to treat this as a miss or reject the submission; single-target or multi-target limits likewise belong to rule logic.
+
+Formula events use the following schema:
+
+```ts
+interface BattleEvent {
+  readonly type: string
+  readonly target?: string
+  readonly amount?: number
+  readonly tags?: readonly string[]
+}
+```
+
+- `type` must be a non-empty string without framework-level built-in enums.
+- When provided, `target` must belong to the input `targets` array.
+- When provided, `amount` must be a finite number; general validation assumes no sign or magnitude restrictions.
+- When provided, elements in `tags` must be non-empty strings without duplicates.
+- `events` may be empty; multiple events preserve their original sequence, processed by rules to construct new states.
+
+Validation failures throw errors. When rules propagate errors back to `dispatch`, the active submission is rejected; the framework never filters erroneous events to continue blindly. Default built-in rules invoke all three slots and consume events; mod modifications or unmounts of trusted slots leave auditable records.
+
+## Compatibility Changes and Verification Scope
+
+Legacy code invoking `start`, `dispatch`, or consuming snapshots with arbitrary objects must migrate to the payloads described here; disc policies must return the updated pipeline interfaces. The three mechanism slots have transitioned from opaque blobs to concrete input/output types. Because the contract identifier remains `battle@1`, compatibility cannot be determined solely by version strings.
+
+Committed test suites cover:
+
+- `test/unit/battle-runtime.test.ts`: Seed and action validation, rule error and out-of-bounds rejection, endgame constraints, duplicate settlements, snapshot isolation, and synthetic rule replay.
+- `test/unit/battle-mechanisms.test.ts`: Non-empty and deduplicated unit inputs, order permutations, target subsets, event fields, and PRNG state checks; synthetic disc policies invoking three slots in sequence, verifying ordered event consumption, PRNG state passthrough/retention, and full rollbacks on foreign IDs or rule-rejected empty targets.
+- `test/contract/battle.test.ts`: Root plugin registration, empty snapshots, lifecycle rejections, default entries, and illegal operation rollbacks; complete rules, AUTO, and multi-encounter sequences covered in dedicated contract suites.
+- `test/contract/battle-rewards.test.ts`: Real root plugin reward conditions, resolution intercepts, pre-check rejections, idempotent claims, sequence halts, and real Save round-trips; `test/ui/battle-reward.test.ts` verifying settlement UI reward and error rendering, continuation, and dismissal. Full regression passes 1,277 checks with 83 skipped by environment; Windows WebView2 and MuMu Android 15 / WebView 110 pass 448 shared contracts each with 2 skipped, passing all 5 reward contracts.
+- `test/unit/battle-growth.test.ts`: Link validation, explicit level toggles, shared targets, unused links, formation ordering, exceptions, and sequence snapshots; `test/contract/battle-growth.test.ts` verifying formulas, tier unmounting, missing services, missing targets, sequences, and real Save round-trips with real Battle/Growth root plugins. Full regression passes 1,296 checks with 84 skipped; both real hosts pass 455 shared contracts with 2 skipped, passing all 7 boundary contracts.
+
+These suites validate generic boundaries and current built-in gameplay. Public examples use synthetic values; they do not imply that private datasets, all proprietary content, or all host targets have been exhaustively tested.
+
+## Currently Unimplemented Scope
+
+- `battle:damage-pipeline@1` remains `vacant`; `battle:ai@1` provides a built-in heuristic search implementation.
+- Save ownership and cross-process resumption for battle runtime state; reward claim facts and progress flags are persisted by Save.
+- Persistent events, matchmaking, leaderboards, stamina/attempt limits, and liveops business rules are outside the current battle boundary.
+- Advanced progression systems and complete Phase 3 gameplay milestone exits. For in-session maps, items, and shopping scopes in Explore and Collection, consult their respective documentation pages.
+
+Battle does not directly depend on Stage, Audio, Save, or Shell; presentation, UI, and reward progression are realized through their respective public interfaces.
+
+## Related Links
+
+- [Slots and Implementation Slots](/en/concepts/slots): Mechanism hooks, single slots, vacant slots, and fallbacks.
+- [Policy and Write Edges](/en/concepts/policy-and-writes): Constraints on `public` implementation slots vs `trusted` mechanism slots.
+- [Loader Pipeline and Guard](/en/architecture/loader-guard): Admission workflow for disc policies and mechanism intercepts.
+- [Phase 3 Gameplay and Content](/en/phases/phase-3): Milestone boundaries for battle and extended gameplay.
+- [Explore](/en/plugins/explore): Maps, intra-session items, and scenario navigation.
+- [Growth](/en/plugins/growth): Levels, enhancements, explicit flags, and standalone growth screens.
+- [Collection](/en/plugins/collection): Gallery, quests, shops, and purchase transactions.
+- [Planned Plugins](/en/plugins/planned): Registration status of Online.

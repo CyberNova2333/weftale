@@ -1,0 +1,185 @@
+---
+title: Web & Tauri Platforms
+description: Web baseline, Tauri native enhancements, capability matrix, zero platform branching in core, responsive UI, external packages, and trust store architecture.
+---
+
+::: warning AI Translation Notice
+This document was translated by an AI language model. In case of any discrepancies or ambiguities, please refer to the [original Chinese documentation](/architecture/platform) as the authoritative reference.
+:::
+
+# Web & Tauri Platforms
+
+The framework contains a single core codebase. **The web version provides the vast majority of functionality supported by standard browsers, while Tauri exclusively bridges platform gaps**—this represents an immutable architectural stance. The core layer never evaluates runtime environments; platform variations exist solely within host adaptation layers.
+
+Related interfaces: [Platform Plugin Reference](/en/plugins/platform); cross-platform asset reading: [Asset Pipeline](/en/architecture/asset); installation & build: [Installation & Build](/en/guide/install).
+
+## Six Hard Rules
+
+| Identifier | Rule |
+| --- | --- |
+| R1 | Core layer (Kernel and all Large Plugin business logic) **must** run fully in standard browsers; importing Tauri or Node APIs is strictly prohibited |
+| R2 | Platform differences may surface only via `caps:*`, `host:backend@1`, or host bindings; missing capabilities must trigger graceful degradation or explicit disabling, **crashing is strictly prohibited** |
+| R3 | Any feature achievable within browsers **must** be implemented in the web version first; Tauri exclusively supplements differences |
+| R4 | Platform-locked code is prohibited; host variations are **restricted solely** to `host/` and `src-tauri/`; core layers forbid compile-time conditional branching |
+| R5 | Tauri release artifacts target all supported platforms, compiled identically from the exact same core codebase |
+| R6 | Host adaptation layers must pass the identical contract test suite, executed on both web and Tauri runtimes |
+
+## Zero Platform Branching in Core Layers
+
+| Location | Permitted Responsibilities | Prohibited Actions |
+| --- | --- | --- |
+| `src/core/`, `src/shared/` | Rely exclusively on standard browser capabilities | Importing Tauri/Node APIs, branching on environment checks, compile-time feature flags |
+| `src/boot/` | The **sole** location checking runtime environments, evaluated once at boot | Scattering environment detection across modules |
+| `src/host/web/`, `src/host/tauri/` | Host-specific adaptations for Web and Tauri | Being directly imported by core layers |
+| `src-tauri/` | Native routes, file access, trust store, and sensitive capabilities | Delegating credentials or sensitive decisions to web layer discretion |
+
+Startup invokes `hasTauri()` exactly once within `src/boot/main.ts`: web pathways initialize `createWebHost()`, while Tauri pathways perform a handshake before mounting `createTauriHost(tier)`. Downstream Kernel, Large Plugins, and extension units observe an identical host interface.
+
+Contract tests leverage the same test suites: web regressions drive system Edge by default; Tauri debug windows execute the shared test bundle and stream results back. In-browser smoke and compatibility tests use Playwright, logged separately; tests across runtimes and tools cannot substitute for each other, nor can partial passes signify full acceptance.
+
+## Capability Matrix
+
+| Capability Domain | Web (Baseline) | Tauri (Extension) | Current Status |
+| --- | --- | --- | --- |
+| **Positioning** | Functional baseline | Supplements capabilities browsers cannot provide | Completed |
+| **Rendering** | Canvas 2D default; PixiJS (WebGL) loaded on demand | Identical to Web, running within system WebView | Testing |
+| **Audio** | Web Audio; unlocked upon first user interaction | Identical to Web | Testing |
+| **Save & Progression** | IndexedDB | Identical to Web, utilizing IndexedDB | Completed |
+| **External Package Sources** | HTML file picker (directory or ZIP); drag-and-drop; enumerates OPFS artifacts | Scans application data directory `packs/`; native desktop file picker; drag-and-drop | Completed |
+| **Translation Emission** | Writes to OPFS when OPFS and Web Locks are available; writes completion marker last | Staged to `packs-staging/`, atomically renamed to `packs/` | Completed |
+| **Interface Language** | Host reports browser locale via `platform:host`; falls back to `und` | Identical interface, reported by WebView host | Completed |
+| **Font Installation** | Provided when host supports font installation; omitted otherwise | Identical interface, provided by WebView host | Completed |
+| **Package Code Execution** | Dynamic `import()` via `blob:` URLs | Single-use custom protocol module URLs, revoked upon retrieval | Completed |
+| **Trust Store** | Isolated-origin IndexedDB hosted on trust page origin | SQLite/file storage maintained on Rust side | Completed |
+| **File Ownership** | Uninferred; provides modification timestamps only | Windows reports SID and account; Unix reports UID and username | Testing |
+| **Native IPC Routes** | None | Static whitelist; verifies origins and per-origin tokens | Completed |
+
+"Testing" indicates functionality is implemented, but Phase 2 content re-runs or target platform validations remain pending; web pass records do not substitute for host verification.
+
+## Capabilities and Degradation
+
+Currently, both runtimes declare identical capability sets:
+
+| Capability | Sensitivity | Available | Description |
+| --- | --- | --- | --- |
+| `caps:raw-bytes` | T3 | Yes | Raw byte streams, reserved for isolated translators |
+| `caps:fs-read` | T2 | Yes | Framework proxy reads of user-selected local input |
+| `caps:net-fetch` | T2 | No | Network fetching scheduled for subsequent phases |
+
+`platform:host.info()` returns an isolated snapshot:
+
+```ts
+{
+  backend: string,
+  tier: 'web' | 'tauri-desktop' | 'tauri-mobile',
+  capabilities: Array<{ name, sensitivity, available }>
+}
+```
+
+- Mutating the returned array or capability objects does not affect the host's underlying table.
+- **Unavailable capabilities represent reported facts**, not an indicator that the host provides fallbacks; callers must degrade or disable features explicitly.
+- `select(name)` picks a registered host backend, reserved exclusively for the framework control plane; extensions cannot choose on behalf of users. Unknown names throw `SlotError`, preserving active selections.
+- Host backend resolution order: explicit selection → earliest registered entry matching host tier → default entry. Backend scene declarations and persistence are not yet wired; UI screen defaults are detailed below.
+- Currently neither runtime **hands capability handles to units**: `createCap` throws explicit errors; capabilities serve as authorization records, and the framework proxies reads on behalf of isolated units.
+- `host:backend@1` is `single`, defaults to `builtin`, falling back to default on unload; Platform itself does not branch on Tauri, OS, or browser types.
+
+Switching hosts broadcasts `platform:on-capability-change`. Active units retain original capability objects without migration or recreation; subsequent loads bind to the new active backend. Inability to acquire an active backend rejects loading with `GUARD_INDETERMINATE`.
+
+## Responsive UI Architecture
+
+**Desktop and mobile runtimes are supported simultaneously with no primary/secondary bias.** The baseline design is landscape: visual novel content naturally fits landscape canvases, and modern mobile browsers support fullscreen landscape orientation.
+
+| Scenario | Behavior |
+| --- | --- |
+| Desktop Landscape | Full playback viewport, header, sidebar, and progress tracker |
+| Compact Landscape (Phone horizontal) | Compresses header, sidebar, and progress bar, preserving playback stage |
+| Portrait or Narrow Viewports | Width < 600px wraps header items; settings drawer rises from bottom; translations stack vertically |
+| Landscape Settings Drawer | Slides out from right edge without pausing storyline playback |
+
+Implementation lives in `src/shell/shell.css`, `src/shell/playback.css`, and `src/shell/translate.css`, utilizing orientation and height media queries without evaluating host platform flags.
+
+The shell integrates `ui:screen@1` (multi, dispatched by screen ID), `ui:navigator`, and `ui:skins`, with `core:home` as navigation base, and settings and narrative using `core:settings` and `core:story`. Screen resolution follows user selection → data pack `ui:screen-defaults` declaration → built-in implementation; user selections persist across unmounts, falling back temporarily if the chosen implementation is absent. See [Platform Plugin Reference](/en/plugins/platform).
+
+Independent settings provide Audio, Text, and Visual configuration sections; download mirrors and account sections display "Currently unavailable." Locale, screen implementation, theme, scaling, and skin selections persist in local shell settings. Entering settings hides sidebars and docks while preserving top and bottom bars.
+
+Android physical Back button events translate to Escape key events in the host layer, mapping to web routing: modals close first, hidden narrative dialogue un-hides next, active scenes open menus, non-narrative screens pop the stack, and stack base absorbs quietly. When the trust page is active, Back events route exclusively to that page, rejecting adjudication or dismissing the window without shell reaction. Emulator test runs cover 11 standard Back key scenarios and 12 trust page/orientation scenarios; see [Current Status & Tests](/en/phases/status).
+
+Android manifest `configChanges` covers system font scaling and display density shifts; emulator test records verify these adjustments do not recreate the Activity, leaving native bridges and Back key handlers functional. If other causes trigger in-process Activity recreation, native bridges and request pools currently cannot reconnect to the new WebView without restarting the application; recreation recovery remains to be delivered.
+
+The skin engine implements design tokens, 9-slice scaling, and control properties, supporting light and dark modes; coordinates use CSS pixels directly, with overall shell scaling applied separately. Built-in default skins register via data packs and deliver via asset packs, applied automatically on first launch; explicitly choosing "Built-in styles (No skin)" retains that preference. Phase 3 remains **In Progress**.
+
+## Security-Critical UI Immune to Asset Packs
+
+| Constraint | Implementation |
+| --- | --- |
+| Security UI uses embedded fonts and styles only | Trust pages, admission dialogues, and signature alerts bypass the asset pipeline entirely |
+| Reserved Namespace | Files under `assets/sui/` are prohibited; units containing such files fail load evaluation with `GUARD_SECURE_UI_OVERRIDE` |
+| Permitted Skin Scope | Shell chrome, built-in dialogues, options, history, settings; trust pages, adjudication modals, and stage compositors are strictly excluded |
+| Control Property Limits | Adjusts whitelisted position, size, styling, and z-index; list items reject arbitrary positioning; out-of-bounds positions clamp to container bounds; scripts prohibited |
+| Minimum Hit Target | Visual dimensions retain selected sizes, augmented by transparent hit-testing margins ensuring at least 44×44 CSS pixels; control opacity must be ≥ 0.6 |
+
+Skin JSON files are declarative configs interpreted by the framework, with asset packs supplying assets; all properties undergo validation before application. Skinning never permits replacing security UI or executing code. See [Asset Pipeline](/en/architecture/asset) and [Trust & Signatures](/en/concepts/trust).
+
+## External Package Sources and Trust Store Placement
+
+| Dimension | Web | Tauri | Critical Constraint |
+| --- | --- | --- | --- |
+| External Package Selection | User-gesture triggered file picker: directory or ZIP; drag-and-drop; lists OPFS artifacts | Scans `packs/` directory; native file picker; drag-and-drop | Web pickers must open synchronously inside user click events; paths derive from picker; checks OPFS and Web Locks |
+| Package Reading | User-authorized directory or ZIP, read file-by-file | Native handle reads; verifies paths stay within registered pack root; chunks large files up to 64 MiB | Prohibits reopening by path after checks to prevent symlink substitution; file size mutations during read abort immediately |
+| Translation Artifacts | Emits to OPFS + Web Locks; completion marker written last | Staged to `packs-staging/` → atomically renamed to `packs/`; files created beneath validated staging handle | Web completion marker ≤4 KiB, list ≤10,000; Tauri staging ≤16 items, 4 GiB total, 1h idle cleanup; handles expire after 24h idle; artifacts never auto-load |
+| Trust Page | Independent origin; production subdomains TBD | Independent custom protocol origin | Shell and extension code run on separate origins, incapable of accessing trust store |
+| Trust Store | IndexedDB on isolated trust origin | SQLite/file storage on Rust side | Accessible only by routes on trust page origin; unexposed via Cordis |
+| Native Routes | None | Static whitelist in `src-tauri/src/routes.rs` | Every route restricts callers (shell vs. trust origin) and channels; verifies origins and tokens separately |
+
+Supplementary rules:
+
+- The trust store is unmanaged by effects, excluded from hot reload, and permanently immune to GC; extensions cannot read or write it.
+- Tauri startup handshake verifies build ID and manifest hashes; mismatches shut down native routes immediately without partial startup.
+- Debug routes register only in debug builds; release builds register no debug handlers or ports.
+- Android JSON bridge requests verify limits against UTF-8 byte lengths of `args`; raw binary requests check encoded length, then verify decoded length. Only module staging permits 256 MiB, other endpoints enforce 1 MiB limits; JSON routes cannot borrow large ceilings.
+- Tauri request pool caps queued and active requests at 1 GiB cumulative; Android bridge meters in-flight string message lengths against this quota. Overflows reject that specific request; Android WebView dismissal cancels queued tasks.
+- Startup shares a 60-second timeout from reading RPM to built-in pack readiness; timeouts fail with `GUARD_INDETERMINATE`, tearing down allocated resources in reverse order.
+- File ownership is provided only on Tauri: Windows reports SID and username, Unix reports UID and username; web runtimes provide modification timestamps only.
+
+### Production Web Builds
+
+Web production builds must supply shell and trust origins explicitly:
+
+```bash
+npm run build:web -- --shell-origin=https://game.example --trust-origin=https://trust.example
+```
+
+Both values must be distinct, pathless HTTPS origins; missing, malformed, or identical origins fail the build. They can also be passed via `ADV_WEB_SHELL_ORIGIN` and `ADV_WEB_TRUST_ORIGIN`. Outputs use relative deployment base paths, emitting `web-shell.csp` and `web-trust.csp` for web server header deployment. `build:release` targets Tauri; attempting to deploy it as a web build fails at boot.
+
+## Code Locations
+
+| Path | Responsibility |
+| --- | --- |
+| `src/boot/main.ts` | The sole location checking runtime environments; selects host, trust channel, and package picker |
+| `src/host/web/backend.ts` | Web host: capability table, artifact emission, `blob:` module execution |
+| `src/host/web/pack-picker.ts` | Web package picker: directory, ZIP, OPFS artifact listing |
+| `src/host/web/trust-store.ts` | Isolated-origin storage for web trust page |
+| `src/host/tauri/backend.ts` | Tauri host: capability table, artifact emission, custom protocol module execution |
+| `src/host/tauri/pack-source.ts` | Tauri package enumeration, streaming, and native file pickers |
+| `src/host/tauri/trust-store.ts` | Tauri trust store bindings |
+| `src-tauri/src/routes.rs` | Static whitelist for native routes and origin verification |
+| `src-tauri/src/fsguard.rs` | Handle-based path verification preventing time-of-check to time-of-use (TOCTOU) link attacks |
+| `src/core/platform/` | Contracts, host services, UI screens, and skin validation; environment agnostic |
+
+## Current Status
+
+| Component | Status | Description |
+| --- | --- | --- |
+| Web & Tauri host skeleton | Completed | Delivered in Phase 0; shared contract test suite |
+| External package loading & emission | Completed | Directory, ZIP, OPFS, and `packs/` paths integrated |
+| Trust page & trust store | Completed | Isolated origins, Rust storage, monotonic anti-rollback |
+| UI screens & skinning | In Progress | Navigation, independent settings, screen defaults, and default skin wired; Phase 3 overall exit incomplete |
+| Input routing, performance tiers, a11y, offline mode | Unimplemented | Scheduled for Phase 4 |
+| Windows WebView2 | Testing | 393 shared contract tests pass, 2 conditionally skipped; real content re-runs and Battle native tests pending |
+| Android | Testing | x86_64 WebView passes 109/128 contract tests; armeabi-v7a has smoke evidence, i686 compiles only |
+| Linux Native Desktop | Unimplemented | File access paths compiled independently; complete Tauri runtime unverified |
+| macOS & iOS | Unimplemented | Pending hardware test devices |
+
+For complete platform coverage matrices, see [Current Status & Tests](/en/phases/status) and [Phase 4–6](/en/phases/phase-4-6).
+
+Related Reading: [Platform Plugin Reference](/en/plugins/platform), [Asset Pipeline](/en/architecture/asset), [Isolated Execution](/en/architecture/isolation), [Translation Layer](/en/concepts/translation), [Loading Pipeline & Guard](/en/architecture/loader-guard).
