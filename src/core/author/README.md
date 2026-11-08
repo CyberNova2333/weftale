@@ -1,7 +1,7 @@
 # Author（创作与后台）
 
 依据设计文稿 §18 Author 与附录 D Q38／Q49／Q54。契约见 [contract.ts](contract.ts)，契约版本 `author@1`。
-本插件只进 editor 构建目标的 RPM（`npm run build:editor` → `dist-editor/`）；游戏运行时产物 `dist/` 不含它。
+本插件只进 editor 构建目标的 RPM（`pnpm run build:editor` → `dist-editor/`）；游戏运行时产物 `dist/` 不含它。
 
 ## 对外接口
 

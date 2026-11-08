@@ -15,8 +15,8 @@ Collect three items of information first: full error output with exit codes, exe
 
 | Symptom | Common Cause | Resolution |
 | :--- | :--- | :--- |
-| `npm run dev` exits immediately citing port in use | 5173 or 5174 already occupied | Terminate occupying process; do not alter only one port |
-| `npm install` fails, malformed dependency tree | Node version mismatch, mixed package managers, registry or proxy issues | Switch to Node 24.x; reinstall cleanly via lockfile |
+| `pnpm run dev` exits immediately citing port in use | 5173 or 5174 already occupied | Terminate occupying process; do not alter only one port |
+| `pnpm install` fails, malformed dependency tree | Node version mismatch, mixed package managers, registry or proxy issues | Switch to Node 24.x; reinstall cleanly via lockfile |
 | Build fails during `acgcore` compilation | Missing `wasm32-unknown-unknown` target or incomplete offline cache | Add target; fetch dependencies online first if needed |
 | Tests fail to find system Edge | System lacks Edge | Set `ADV_TEST_BROWSER` and install Playwright browser |
 | Browser tests cannot connect to local service | WSL mirrored networking, proxy environment variables | Set `ADV_TEST_HOST=127.0.0.2`, unset proxy variables |
@@ -51,25 +51,25 @@ Do not bypass conflicts by modifying 5173 to 5176. Changing one port breaks Vite
 
 ## Dependency Installation Failures
 
-Verify `node --version` is 24.x and npm is used exclusively. Common causes:
+Verify `node --version` is 24.x and pnpm is used exclusively. Common causes:
 
 | Cause | Resolution |
 | :--- | :--- |
 | Node is not 24.x | Switch version, remove `node_modules/`, reinstall via lockfile |
-| Mixed package managers (pnpm / yarn) | Use npm exclusively; remove other lockfiles |
-| Dependency tree broken by manual upgrades | Rebuild strictly with `npm ci` via `package-lock.json` |
+| Mixed package managers (npm / yarn) | Use pnpm exclusively; remove other lockfiles |
+| Dependency tree broken by manual upgrades | Rebuild strictly with `pnpm install --frozen-lockfile` via `pnpm-lock.yaml` |
 | Registry unreachable or certificate error | Check registry and network; do not echo proxies containing credentials |
 | Proxy intercepts loopback addresses | Remove `http_proxy` / `https_proxy` before running local tests |
 
 ```bash
-npm ci
+pnpm install --frozen-lockfile
 ```
 
-`npm ci` wipes and reconstructs `node_modules/` based on the existing lockfile; it does not resolve Node version or registry connectivity issues.
+`pnpm install --frozen-lockfile` wipes and reconstructs `node_modules/` based on the existing lockfile; it does not resolve Node version or registry connectivity issues.
 
 ## Missing wasm32 Target
 
-A typical compilation failure in `build/acgcore-plugin.ts` indicates `wasm32-unknown-unknown` is missing. This is not an npm dependency problem; reinstalling `node_modules/` will not resolve it.
+A typical compilation failure in `build/acgcore-plugin.ts` indicates `wasm32-unknown-unknown` is missing. This is not a frontend dependency problem; reinstalling `node_modules/` will not resolve it.
 
 ```bash
 rustup target add wasm32-unknown-unknown
@@ -94,7 +94,7 @@ Never delete `Cargo.lock` to force re-resolution; the lockfile is prerequisite f
 
 Browser page verification and compatibility testing use Playwright. The settings below configure repository regression scripts:
 
-The browser project in `npm test` defaults to system Edge (`channel: 'msedge'`). Without Edge installed, tests fail at browser launch rather than within test suites.
+The browser project in `pnpm test` defaults to system Edge (`channel: 'msedge'`). Without Edge installed, tests fail at browser launch rather than within test suites.
 
 | Environment Variable | Value | Notes |
 | :--- | :--- | :--- |
@@ -106,10 +106,10 @@ PowerShell example:
 
 ```powershell
 $env:ADV_TEST_BROWSER = 'chromium'
-npm run test:web
+pnpm run test:web
 ```
 
-When using a Playwright browser for the first time, install the engine first (e.g. `npx playwright install chromium`).
+When using a Playwright browser for the first time, install the engine first (e.g. `pnpm dlx playwright install chromium`).
 
 Under WSL mirrored networking, processes may fail to connect to `127.0.0.1`; switch to `127.0.0.2` and clear proxy variables:
 
@@ -118,7 +118,7 @@ $env:ADV_TEST_BROWSER = 'chromium'
 $env:ADV_TEST_HOST = '127.0.0.2'
 Remove-Item Env:http_proxy -ErrorAction SilentlyContinue
 Remove-Item Env:https_proxy -ErrorAction SilentlyContinue
-npm run test:web
+pnpm run test:web
 ```
 
 `ADV_TEST_BROWSER` accepts only the three listed values; `ADV_TEST_HOST` accepts only `localhost` or loopback addresses; public IP addresses are rejected. Proxy variables will prevent browsers from reaching local test servers.
@@ -127,10 +127,10 @@ npm run test:web
 
 Real host testing connects to an already-running host rather than spawning a new browser:
 
-1. Build debug frontend: `npm run build:debug`;
+1. Build debug frontend: `pnpm run build:debug`;
 2. Launch Windows host with `debug-channel` feature;
 3. Verify host's automatically exposed WebView2 remote debugging port 9437 is reachable;
-4. Run `npm run test:tauri`.
+4. Run `pnpm run test:tauri`.
 
 Repository scripts connect to:
 
@@ -181,8 +181,8 @@ Missing system libraries (such as WebKitGTK development packages on Linux) manif
 The scanner checks two markers exclusively: frontend development mount marker `__ADV_DEV_ONLY_MOUNT__` and Rust debug route marker `ADV-DEBUG-ROUTE-MARKER`. Correct usage scans target artifacts only:
 
 ```bash
-npm run build:release
-npm run scan:release -- dist/
+pnpm run build:release
+pnpm run scan:release -- dist/
 ```
 
 After building the host binary, pass the actual binary path to this same command. Common causes:
@@ -202,15 +202,15 @@ The documentation site is an independent project located in `docs-site/`, separa
 
 ```bash
 cd docs-site
-npm install
-npm run docs:dev
+pnpm install
+pnpm run docs:dev
 ```
 
 The dev server port is configured as 5175 to avoid conflicting with the framework's 5173 and 5174. If 5175 is occupied, free the port; never redirect it to 5173/5174, which would conflict with the shell or trust page. Build and preview commands:
 
 ```bash
-npm run docs:build
-npm run docs:preview
+pnpm run docs:build
+pnpm run docs:preview
 ```
 
 Artifacts reside in `.vitepress/dist/`. The repository CI builds documentation without binding release domains; domain configuration and deployment are handled externally.
@@ -242,6 +242,6 @@ The Android manifest handles system font size and display density changes to pre
 
 ## Information to Collect Before Reporting
 
-Before reporting issues, assemble: executed command, exit code, and complete error output; build channel and confirmation of frontend/host channel alignment; `node --version`, `npm --version`, `rustc --version`, and `cargo --version`; whether `ADV_TEST_BROWSER`, `ADV_TEST_HOST`, or proxy variables were set (list variable names only); error reason codes and unit IDs from the top bar log.
+Before reporting issues, assemble: executed command, exit code, and complete error output; build channel and confirmation of frontend/host channel alignment; `node --version`, `pnpm --version`, `rustc --version`, and `cargo --version`; whether `ADV_TEST_BROWSER`, `ADV_TEST_HOST`, or proxy variables were set (list variable names only); error reason codes and unit IDs from the top bar log.
 
 Never attach private keys, access tokens, complete trust stores, or local file paths revealing personal information. For broader categorization, see [FAQ](/en/guide/faq); for command references, see [Installation, Running & Building](/en/guide/install).

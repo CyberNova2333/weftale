@@ -25,13 +25,13 @@ Weftale 是一个面向视觉小说（ADV）类内容的通用框架：剧本播
 ## 五分钟跑起来
 
 ::: tip 前置条件
-需要 Node.js 24.x、Rust 稳定版 1.82 及以上，并为 Rust 安装 `wasm32-unknown-unknown` 目标。缺少任一项，`npm install` 之后的首次构建会失败。完整说明见[环境与依赖](/guide/requirements)。
+需要 Node.js 24.x、Rust 稳定版 1.82 及以上，并为 Rust 安装 `wasm32-unknown-unknown` 目标。缺少任一项，`pnpm install` 之后的首次构建会失败。完整说明见[环境与依赖](/guide/requirements)。
 :::
 
 ```bash
 cd weftale
-npm install
-npm run dev
+pnpm install
+pnpm run dev
 ```
 
 开发服务器会同时启动两个源，终端应出现类似输出：
@@ -51,11 +51,11 @@ npm run dev
 想先确认环境是否完整，可以再跑两条只读检查：
 
 ```bash
-npm run typecheck
-npm test
+pnpm run typecheck
+pnpm test
 ```
 
-`typecheck` 成功时没有额外输出；`npm test` 会同时跑 Node 与浏览器两个项目，浏览器专用用例在 Node 项目下跳过，因此看到「跳过」不等于失败。测试说明见[安装、运行与构建](/guide/install)。
+`typecheck` 成功时没有额外输出；`pnpm test` 会同时跑 Node 与浏览器两个项目，浏览器专用用例在 Node 项目下跳过，因此看到「跳过」不等于失败。测试说明见[安装、运行与构建](/guide/install)。
 
 ## 启动后先看什么
 

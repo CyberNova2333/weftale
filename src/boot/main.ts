@@ -83,7 +83,7 @@ async function selectHost(rpm: Rpm): Promise<{ host: HostBackend; trust: TrustFr
   const { createWebHost } = await import('../host/web/backend')
   const { webPackPicker } = await import('../host/web/pack-picker')
   // 给 Tauri 用的 release 构建不写网页源（附录 D Q83）：被当作网页部署时明确拒绝，不去连一个空地址
-  if (!__ADV_TRUST_PAGE__ || !__ADV_TRUST_ORIGIN__) throw new BootRefused('GUARD_INDETERMINATE', '这份构建没有给出网页的外壳源与信任页源：网页发布须用 npm run build:web 构建')
+  if (!__ADV_TRUST_PAGE__ || !__ADV_TRUST_ORIGIN__) throw new BootRefused('GUARD_INDETERMINATE', '这份构建没有给出网页的外壳源与信任页源：网页发布须用 pnpm run build:web 构建')
   const frame = await connectTrustFrame(__ADV_TRUST_PAGE__, __ADV_TRUST_ORIGIN__)
   return { host: createWebHost(), trust: frame, picker: webPackPicker() }
 }

@@ -1,5 +1,5 @@
 // Playwright MCP 实测：两个真实源与 MessageChannel；隔离夹具存储，不写用户信任库。
-// 先运行 npm run dev，将本文件作为 browser_run_code_unsafe 的 code 传入。
+// 先运行 pnpm run dev，将本文件作为 browser_run_code_unsafe 的 code 传入。
 async (page) => {
   const passed = []
   const check = (ok, name) => {

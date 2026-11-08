@@ -15,14 +15,14 @@ description: 安装、运行、扩展与测试四类高频问题：版本要求�
 
 ```bash
 node --version
-npm --version
+pnpm --version
 ```
 
-仓库用 `package-lock.json` 锁定依赖。不要混用 pnpm／yarn，也不要在未确认影响前删除锁文件。完整要求见[环境与依赖](/guide/requirements)。
+仓库用 `pnpm-lock.yaml` 锁定依赖。不要混用 pnpm／yarn，也不要在未确认影响前删除锁文件。完整要求见[环境与依赖](/guide/requirements)。
 
 ### 只跑网页也需要 Rust 吗？
 
-需要。网页端的构建会经 `build/acgcore-plugin.ts` 把 `acgcore` 编译为 `wasm32-unknown-unknown`，即使不构建 Tauri 宿主也会触发。缺 Rust 或缺少 wasm32 目标时，`npm run dev` 与 `npm run build:debug` 都可能在构建阶段失败。
+需要。网页端的构建会经 `build/acgcore-plugin.ts` 把 `acgcore` 编译为 `wasm32-unknown-unknown`，即使不构建 Tauri 宿主也会触发。缺 Rust 或缺少 wasm32 目标时，`pnpm run dev` 与 `pnpm run build:debug` 都可能在构建阶段失败。
 
 只需要 Rust 稳定版 1.82 及以上，并安装：
 
@@ -30,7 +30,7 @@ npm --version
 rustup target add wasm32-unknown-unknown
 ```
 
-### `npm install` 失败或很慢怎么办？
+### `pnpm install` 失败或很慢怎么办？
 
 先判断是哪一类问题：
 
@@ -43,7 +43,7 @@ rustup target add wasm32-unknown-unknown
 优先用锁文件重装：
 
 ```bash
-npm ci
+pnpm install --frozen-lockfile
 ```
 
 若环境带 `http_proxy`／`https_proxy`，确认它们不会拦截 npm registry 与本地回环地址。具体处理见[故障排查](/guide/troubleshooting)。
@@ -86,7 +86,7 @@ npm ci
 
 ### 网页发布为什么需要两个源参数？
 
-运行时外壳与信任页必须是不同的 HTTPS 纯源。请使用 `npm run build:web -- --shell-origin=https://… --trust-origin=https://…`，构建会生成相对基址和两份 CSP 文件；`build:release` 是 Tauri 发布构建，不包含网页源。
+运行时外壳与信任页必须是不同的 HTTPS 纯源。请使用 `pnpm run build:web -- --shell-origin=https://… --trust-origin=https://…`，构建会生成相对基址和两份 CSP 文件；`build:release` 是 Tauri 发布构建，不包含网页源。
 
 ### 为什么播放时没有声音？
 
@@ -207,7 +207,7 @@ npm ci
 
 ### 为什么测试有「跳过」？
 
-`npm test` 同时跑两个项目：
+`pnpm test` 同时跑两个项目：
 
 | 项目 | 包含 | 跳过来源 |
 | :--- | :--- | :--- |
@@ -219,7 +219,7 @@ npm ci
 ### 如何跑真实宿主测试？
 
 ```bash
-npm run test:tauri
+pnpm run test:tauri
 ```
 
 它不是独立的浏览器测试：需要先构建并启动调试版宿主，然后由保留的 Playwright 脚本连接已有页面执行契约测试。Windows 的 `debug-channel` 构建已由宿主代码开放 WebView2 远程调试端口 9437；发布构建不开放此端口。宿主未启动时脚本会报「未找到待测试的 Tauri 外壳」。

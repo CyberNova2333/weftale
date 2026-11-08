@@ -24,22 +24,22 @@ Weftale uses the application ID `io.weftale.app` and new application/browser sto
 Install the locked dependencies and use the existing development entrypoint:
 
 ```sh
-npm ci
-npm run dev
+pnpm install --frozen-lockfile
+pnpm run dev
 ```
 
-Desktop development also requires the Rust/Tauri platform prerequisites described in the Chinese README. Browser release builds use `npm run build:web`; `npm run build:release` is the desktop-oriented build and cannot stand in for a browser deployment. Follow the existing build/signing instructions and provide your own configuration. Never publish private keys or local design documents.
+Desktop development also requires the Rust/Tauri platform prerequisites described in the Chinese README. Browser release builds use `pnpm run build:web`; `pnpm run build:release` is the desktop-oriented build and cannot stand in for a browser deployment. Follow the existing build/signing instructions and provide your own configuration. Never publish private keys or local design documents.
 
 ## Verification
 
 ```sh
-npm run typecheck
-npm run test:node -- test/unit/boot-deadline.test.ts test/unit/rpm.test.ts
-npm run test:web
-npm run test:tauri
+pnpm run typecheck
+pnpm run test:node -- test/unit/boot-deadline.test.ts test/unit/rpm.test.ts
+pnpm run test:web
+pnpm run test:tauri
 ```
 
-The last two commands have different browser/native-host requirements. The complete project test entrypoint is `npm test`; native changes also require native compilation. Static builds, Node tests, browser contracts, native contracts and real-device checks are separate evidence. See the dated verification records in the Chinese README for the environments and results of each run.
+The last two commands have different browser/native-host requirements. The complete project test entrypoint is `pnpm test`; native changes also require native compilation. Static builds, Node tests, browser contracts, native contracts and real-device checks are separate evidence. See the dated verification records in the Chinese README for the environments and results of each run.
 
 ## Constraints
 
@@ -58,9 +58,9 @@ Framework code and the original Weftale logo and application icons use [AGPLv3](
 The existing VitePress site includes the source guide without duplicating its body. From the repository root:
 
 ```sh
-npm --prefix docs-site ci
-npm --prefix docs-site run docs:dev
-npm --prefix docs-site run docs:build -- --outDir D:/Projects/CyberNova2333/temp/weftale-docs-20261102
+pnpm --dir docs-site install --frozen-lockfile
+pnpm --dir docs-site run docs:dev
+pnpm --dir docs-site run docs:build -- --outDir D:/Projects/CyberNova2333/temp/weftale-docs-20261102
 ```
 
 For another checkout, replace the output argument with your own isolated absolute directory. The site uses the default VitePress theme. Documentation builds, local preview refreshes, whole-site content review and deployment are recorded separately.

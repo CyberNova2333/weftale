@@ -17,7 +17,7 @@ First, start the development server as described in [Installation, Running & Bui
 
 ```bash
 cd weftale
-npm run dev
+pnpm run dev
 ```
 
 Then open `http://localhost:5173/` in your browser. `http://localhost:5174/` is the trust page origin and does not need to be opened directly; it is embedded by the shell via iframe and displayed only when adjudication or trust management is required.

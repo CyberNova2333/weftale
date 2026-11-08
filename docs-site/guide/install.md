@@ -15,22 +15,22 @@ Weftale 使用应用标识 `io.weftale.app`，以及新的应用与网页存储�
 
 | 命令 | 用途 | 预期结果 |
 | :--- | :--- | :--- |
-| `npm install` | 安装前端依赖 | 生成或补齐 `node_modules/`，不修改锁文件版本 |
-| `npm run dev` | 启动开发服务器（外壳 + 信任页两个源） | 外壳在 5173，信任页源在 5174 |
-| `npm run dev:editor` | 以编辑器目标启动开发服务器 | 打开 `/editor.html`，RPM 含 Author |
-| `npm run build:debug` | 构建调试版前端 | 产物在 `dist/`，渠道为 debug |
-| `npm run build:release` | 构建发布版前端 | 产物在 `dist/`，剔除调试通道 |
-| `npm run build:web -- --shell-origin=… --trust-origin=…` | 构建网页发布版 | 需要两个不同的 HTTPS 纯源，输出相对基址与两份 CSP 文件 |
-| `npm run build:editor` | 构建编辑器产物 | 产物在 `dist-editor/`，默认 debug 渠道 |
-| `npm run build:editor -- --release` | 构建发布渠道的编辑器产物 | 产物在 `dist-editor/`，渠道为 release |
-| `npm test` | 跑 Node 与浏览器两个测试项目 | 全部通过；浏览器专用用例在 Node 下跳过 |
-| `npm run test:node` | 只跑 Node 项目 | 单元测试与契约测试通过 |
-| `npm run test:web` | 只跑浏览器项目 | 契约测试与界面测试通过 |
-| `npm run test:tauri` | 跑真实宿主的原生契约测试 | 需要先启动调试版宿主并开放 9437 |
-| `npm run typecheck` | 检查两份 TypeScript 配置 | 无输出即通过 |
+| `pnpm install` | 安装前端依赖 | 生成或补齐 `node_modules/`，不修改锁文件版本 |
+| `pnpm run dev` | 启动开发服务器（外壳 + 信任页两个源） | 外壳在 5173，信任页源在 5174 |
+| `pnpm run dev:editor` | 以编辑器目标启动开发服务器 | 打开 `/editor.html`，RPM 含 Author |
+| `pnpm run build:debug` | 构建调试版前端 | 产物在 `dist/`，渠道为 debug |
+| `pnpm run build:release` | 构建发布版前端 | 产物在 `dist/`，剔除调试通道 |
+| `pnpm run build:web -- --shell-origin=… --trust-origin=…` | 构建网页发布版 | 需要两个不同的 HTTPS 纯源，输出相对基址与两份 CSP 文件 |
+| `pnpm run build:editor` | 构建编辑器产物 | 产物在 `dist-editor/`，默认 debug 渠道 |
+| `pnpm run build:editor -- --release` | 构建发布渠道的编辑器产物 | 产物在 `dist-editor/`，渠道为 release |
+| `pnpm test` | 跑 Node 与浏览器两个测试项目 | 全部通过；浏览器专用用例在 Node 下跳过 |
+| `pnpm run test:node` | 只跑 Node 项目 | 单元测试与契约测试通过 |
+| `pnpm run test:web` | 只跑浏览器项目 | 契约测试与界面测试通过 |
+| `pnpm run test:tauri` | 跑真实宿主的原生契约测试 | 需要先启动调试版宿主并开放 9437 |
+| `pnpm run typecheck` | 检查两份 TypeScript 配置 | 无输出即通过 |
 | `cargo test --manifest-path src-tauri/Cargo.toml --features debug-channel` | 跑宿主 Rust 测试 | 测试通过 |
 | `cargo test --manifest-path acgcore/Cargo.toml --offline` | 离线跑 `acgcore` 测试 | 测试通过 |
-| `npm run scan:release -- dist/` | 扫描发布产物中的调试标记 | 输出「未检出调试标记」，退出码 0 |
+| `pnpm run scan:release -- dist/` | 扫描发布产物中的调试标记 | 输出「未检出调试标记」，退出码 0 |
 
 ## 安装依赖
 
@@ -38,21 +38,21 @@ Weftale 使用应用标识 `io.weftale.app`，以及新的应用与网页存储�
 
 ```bash
 cd weftale
-npm install
+pnpm install
 ```
 
-仓库提供 `package-lock.json`。如果依赖安装后出现版本漂移或无法复现的问题，优先用锁文件重装，而不是逐个升级依赖：
+仓库提供 `pnpm-lock.yaml`。如果依赖安装后出现版本漂移或无法复现的问题，优先用锁文件重装，而不是逐个升级依赖：
 
 ```bash
-npm ci
+pnpm install --frozen-lockfile
 ```
 
-`npm ci` 会按锁文件重建 `node_modules/`，需要已存在锁文件；它不会执行 `npm install` 的版本求解。两种方式二选一，不要与 pnpm／yarn 混用。
+`pnpm install --frozen-lockfile` 会按锁文件重建 `node_modules/`，需要已存在锁文件；它不会执行 `pnpm install` 的版本求解。两种方式二选一，不要与 pnpm／yarn 混用。
 
 ## 开发服务器
 
 ```bash
-npm run dev
+pnpm run dev
 ```
 
 `build/dev.mjs` 会同时创建两个 Vite 服务器，并都设置 `strictPort`：
@@ -73,7 +73,7 @@ npm run dev
 编辑器目标：
 
 ```bash
-npm run dev:editor
+pnpm run dev:editor
 ```
 
 终端输出会变为：
@@ -89,8 +89,8 @@ npm run dev:editor
 ### 前端运行时
 
 ```bash
-npm run build:debug
-npm run build:release
+pnpm run build:debug
+pnpm run build:release
 ```
 
 两条命令都把产物写到 `dist/`，差别在渠道：
@@ -107,7 +107,7 @@ npm run build:release
 网页发布不使用 `build:release` 代替专用配置，必须给出外壳与信任页的部署源：
 
 ```bash
-npm run build:web -- --shell-origin=https://game.example --trust-origin=https://trust.example
+pnpm run build:web -- --shell-origin=https://game.example --trust-origin=https://trust.example
 ```
 
 两个源必须不同、使用 HTTPS 且不带路径；也可用 `ADV_WEB_SHELL_ORIGIN` 与 `ADV_WEB_TRUST_ORIGIN` 环境变量提供。构建会把资源基址设为相对路径以支持子路径部署，并在 `dist/` 生成 `web-shell.csp` 与 `web-trust.csp`；部署方须把它们作为响应头策略下发。`build:release` 只面向 Tauri，未包含网页源，误用于网页部署会拒绝启动。
@@ -115,8 +115,8 @@ npm run build:web -- --shell-origin=https://game.example --trust-origin=https://
 ### 编辑器
 
 ```bash
-npm run build:editor
-npm run build:editor -- --release
+pnpm run build:editor
+pnpm run build:editor -- --release
 ```
 
 默认输出到 `dist-editor/`，入口为 `editor.html`。不带 `--release` 时是 debug 渠道；带 `--release` 时按发布条件构建。编辑器产物与运行时产物不要互相覆盖，也不要把 `dist-editor/` 当作运行时前端部署。
@@ -126,7 +126,7 @@ npm run build:editor -- --release
 Tauri 宿主读取 `../dist` 作为前端产物。先构建调试版前端，再运行带 `debug-channel` 特性的宿主：
 
 ```bash
-npm run build:debug
+pnpm run build:debug
 cargo run --manifest-path src-tauri/Cargo.toml --features debug-channel
 ```
 
@@ -136,7 +136,7 @@ cargo run --manifest-path src-tauri/Cargo.toml --features debug-channel
 
 ### 两个测试项目
 
-`npm test` 等价于按配置依次跑 Node 与浏览器两个项目：
+`pnpm test` 等价于按配置依次跑 Node 与浏览器两个项目：
 
 | 项目 | 覆盖范围 | 运行环境 |
 | :--- | :--- | :--- |
@@ -146,22 +146,22 @@ cargo run --manifest-path src-tauri/Cargo.toml --features debug-channel
 浏览器项目会把契约测试在真实浏览器里再跑一遍，并额外跑只在 DOM 中成立的界面测试。Node 项目不包含 `test/ui/`，所以「跳过」通常表示该用例只属于浏览器项目，而不是测试坏了。
 
 ```bash
-npm test
-npm run test:node
-npm run test:web
+pnpm test
+pnpm run test:node
+pnpm run test:web
 ```
 
 默认浏览器是系统 Edge。没有 Edge 或需要换引擎时：
 
 ```bash
-ADV_TEST_BROWSER=chromium npm run test:web
+ADV_TEST_BROWSER=chromium pnpm run test:web
 ```
 
 PowerShell 中改用：
 
 ```powershell
 $env:ADV_TEST_BROWSER = 'chromium'
-npm run test:web
+pnpm run test:web
 ```
 
 允许值为 `webkit`、`chromium`、`firefox`；其他值会在配置加载时直接报错。WSL 与代理变量的处理见[环境与依赖](/guide/requirements)。
@@ -169,7 +169,7 @@ npm run test:web
 ### 类型检查
 
 ```bash
-npm run typecheck
+pnpm run typecheck
 ```
 
 该命令依次检查 `tsconfig.json` 与 `tsconfig.node.json`。成功时没有输出；失败时会列出文件、行号与错误码。类型检查不替代测试，测试也不替代类型检查。
@@ -186,7 +186,7 @@ cargo test --manifest-path acgcore/Cargo.toml --offline
 ### 真实宿主测试
 
 ```bash
-npm run test:tauri
+pnpm run test:tauri
 ```
 
 这不是一条独立的浏览器测试命令。它通过 `test/host/native.config.ts` 复用已启动的调试版宿主，由 Playwright 连接 WebView 的远程调试端口 9437，把契约测试页载入宿主执行。运行前需要：
@@ -202,8 +202,8 @@ npm run test:tauri
 发布前扫描前端产物或宿主二进制，确认调试标记没有进入发布物：
 
 ```bash
-npm run build:release
-npm run scan:release -- dist/
+pnpm run build:release
+pnpm run scan:release -- dist/
 ```
 
 扫描器检查两个标记：
@@ -222,9 +222,9 @@ npm run scan:release -- dist/
 ## 推荐执行顺序
 
 ```text
-日常开发：npm install -> npm run dev -> npm run typecheck -> npm test
-提交前：npm run typecheck -> npm test ->（动了 src-tauri）cargo test ... --features debug-channel
-发布前：npm run build:release -> npm run scan:release -- dist/ -> 构建宿主二进制 -> 再扫二进制
+日常开发：pnpm install -> pnpm run dev -> pnpm run typecheck -> pnpm test
+提交前：pnpm run typecheck -> pnpm test ->（动了 src-tauri）cargo test ... --features debug-channel
+发布前：pnpm run build:release -> pnpm run scan:release -- dist/ -> 构建宿主二进制 -> 再扫二进制
 ```
 
 更细的症状对照见[故障排查](/guide/troubleshooting)；命令之外的安装问题见[常见问题](/guide/faq)。

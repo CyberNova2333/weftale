@@ -142,7 +142,7 @@ Android 清单的 `configChanges` 已覆盖系统字体大小与显示密度变�
 网页发布必须显式提供外壳源与信任页源，例如：
 
 ```bash
-npm run build:web -- --shell-origin=https://game.example --trust-origin=https://trust.example
+pnpm run build:web -- --shell-origin=https://game.example --trust-origin=https://trust.example
 ```
 
 两个值必须是不同的、不带路径的 HTTPS 纯源；缺失、格式不合法或相同都会拒绝构建。也可用 `ADV_WEB_SHELL_ORIGIN` 与 `ADV_WEB_TRUST_ORIGIN` 环境变量提供它们。输出使用相对部署基址，并生成 `web-shell.csp` 与 `web-trust.csp`，部署方须把它们作为响应头策略下发。`build:release` 面向 Tauri，不包含网页源；把它当作网页部署产物会在启动时被拒绝。

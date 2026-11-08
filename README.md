@@ -261,14 +261,14 @@ Weftale 的应用标识为 `io.weftale.app`，新构建使用新的应用与网�
 ### 运行与构建
 
 ```bash
-npm install
-npm run dev              # 外壳 http://localhost:5173，信任页源 http://localhost:5174
-npm run dev:editor       # 编辑器目标：http://localhost:5173/editor.html（RPM 含 Author）
-npm run build:debug      # 调试版前端产物
-npm run build:release    # 发布版前端产物（剔除调试通道；给 Tauri 用，不含网页源）
-npm run build:web -- --shell-origin=https://… --trust-origin=https://…   # 网页发布版（附录 D Q83）
-npm run build:editor     # 编辑器产物，输出到 dist-editor/
-npm run scan:release -- dist/   # 扫描产物或二进制中的调试标记
+pnpm install
+pnpm run dev              # 外壳 http://localhost:5173，信任页源 http://localhost:5174
+pnpm run dev:editor       # 编辑器目标：http://localhost:5173/editor.html（RPM 含 Author）
+pnpm run build:debug      # 调试版前端产物
+pnpm run build:release    # 发布版前端产物（剔除调试通道；给 Tauri 用，不含网页源）
+pnpm run build:web -- --shell-origin=https://… --trust-origin=https://…   # 网页发布版（附录 D Q83）
+pnpm run build:editor     # 编辑器产物，输出到 dist-editor/
+pnpm run scan:release -- dist/   # 扫描产物或二进制中的调试标记
 ```
 
 网页发布版须给出外壳源与信任页源（https、互不相同、不带路径），没给即拒绝构建；产物用相对基址，可部署到子路径，另输出 `web-shell.csp`、`web-trust.csp`、`codec-sandbox.csp` 三份 CSP，由托管方作为响应头分别下发给外壳页、信任页与隔离页。`build:release` 的产物不含网页源，被当作网页部署时启动即拒绝。生产子域仍待定（TBD 16）。release 构建要求工作区没有未提交改动。
@@ -276,7 +276,7 @@ npm run scan:release -- dist/   # 扫描产物或二进制中的调试标记
 Tauri 桌面调试版：
 
 ```bash
-npm run build:debug
+pnpm run build:debug
 cargo run --manifest-path src-tauri/Cargo.toml --features debug-channel
 ```
 
@@ -294,10 +294,10 @@ node tools/root-keys.mjs sign --private <私钥路径> --days <清单有效天�
 ## 测试
 
 ```bash
-npm test                 # node 项目 + web 项目（系统 Edge 无头）
-npm run test:node        # 只跑 node 项目
-npm run test:web         # 只跑 web 项目
-npm run typecheck
+pnpm test                 # node 项目 + web 项目（系统 Edge 无头）
+pnpm run test:node        # 只跑 node 项目
+pnpm run test:web         # 只跑 web 项目
+pnpm run typecheck
 cargo test --manifest-path src-tauri/Cargo.toml --features debug-channel
 cargo test --manifest-path acgcore/Cargo.toml --offline
 ```
@@ -338,22 +338,22 @@ cargo test --manifest-path acgcore/Cargo.toml --offline
 | 2026-10-19 | Android 模拟器（API 33 x86_64，WebView 109，同一轮代码）：`tauri-smoke`、`pack-writer-smoke`、共用契约 | 25 项、10 项全部通过；395 项通过、2 项按条件跳过 |
 | 2026-10-19 | 系统 Edge 冒烟（默认皮肤下）：导航、设置、12 个内置界面皮肤名覆盖；对话框、存读档、历史面板在浅深两种主题下截图核对 | 全部通过。修正前：浅色主题对话框深字压在深色贴图上、工具条文字溢出，存读档与历史面板透出底下界面，章节卡片的补足区挡住「进入本章」 |
 | 2026-10-19 | 内置默认皮肤（Q73、Q92）：系统 Edge 与 Android 模拟器上首启即套用，`--accent` 由内置 `#6c5ce7` 变为 `#2563eb` | 两处均列 2 个章节、皮肤名「核心内置默认皮肤」；显式不换皮后刷新不回落、选回即恢复 |
-| 2026-10-19 | Battle 运行载荷与状态机（Q93）：`npm test` 的 `battle-runtime` 与 `battle` 用例 | 958 项通过、76 项跳过（新增 11 项：种子与封装校验、原子回滚、终局、单次结算、快照隔离、可重放） |
+| 2026-10-19 | Battle 运行载荷与状态机（Q93）：`pnpm test` 的 `battle-runtime` 与 `battle` 用例 | 958 项通过、76 项跳过（新增 11 项：种子与封装校验、原子回滚、终局、单次结算、快照隔离、可重放） |
 | 2026-10-18 | 共享 mulberry32 随机算法后：Windows Node + 系统 Edge；TypeScript 类型检查 | 948 项通过、76 项跳过；类型检查通过。新增随机用例尚未在原生 WebView 中复跑 |
 | 2026-10-18 | 同步界面层交付后的回归：Windows Node + 系统 Edge；Windows Rust 宿主 | 936 项通过、76 项跳过；Rust 46 项通过 |
 | 2026-10-18 | Android 32 位目录类型兼容修正：`cargo check --offline`，`armv7-linux-androideabi` 与 `i686-linux-android` | 两个目标均通过；其中 armeabi-v7a 已在应用宝上实跑（见下表），i686 尚无设备实测 |
-| 2026-10-18 | Windows：Node + 系统 Edge（`npm test`，Q81–Q85 落地之后） | 893 项通过，75 项跳过（浏览器专用用例在 Node 下跳过） |
+| 2026-10-18 | Windows：Node + 系统 Edge（`pnpm test`，Q81–Q85 落地之后） | 893 项通过，75 项跳过（浏览器专用用例在 Node 下跳过） |
 | 2026-10-18 | Windows：Rust（src-tauri／acgcore，同上） | 43 项／16 项通过 |
 | 2026-10-18 | Windows WebView2 调试版：`tauri-smoke`、`pack-writer-smoke`（同上，含分块读取与暂存配额） | 25 项、10 项全部通过 |
-| 2026-10-18 | Windows WebView2 共用契约（WebView2 156，`npm run test:tauri`，调试渠道开 CDP 9437） | 393 项通过，2 项按条件跳过 |
+| 2026-10-18 | Windows WebView2 共用契约（WebView2 156，`pnpm run test:tauri`，调试渠道开 CDP 9437） | 393 项通过，2 项按条件跳过 |
 | 2026-10-18 | Linux（WSL）：src-tauri 的 `fsguard` 单独编译（unix 的 `unlinkat`／`renameat2`／`mkdirat`／`openat` 路径） | 5 项全部通过；src-tauri 其余 unix 用例需整套 Tauri 依赖，尚未在 Linux 上跑 |
 | 2026-10-18 | Android：请求池的 1 GiB 在途配额与 `shutdownNow`（Kotlin，`:app:compileArm64DebugKotlin`） | 编译通过 |
 | 2026-10-18 | Android 模拟器（API 33 x86_64，WebView 109）调试版：`tauri-smoke`、`pack-writer-smoke`（原生来源桥按 args 原文限长之后） | 25 项、10 项全部通过 |
-| 2026-10-18 | Android WebView 109 共用契约（Phase 3 之后，`npm run test:tauri`） | 387 项通过，2 项按条件跳过 |
+| 2026-10-18 | Android WebView 109 共用契约（Phase 3 之后，`pnpm run test:tauri`） | 387 项通过，2 项按条件跳过 |
 | 2026-10-18 | 电脑版应用宝（Android 13，WebView 128，Intel 平台，`x86_64` 原生）调试版：`tauri-smoke`、`pack-writer-smoke`、共用契约 | 25 项、10 项全部通过；393 项通过、2 项按条件跳过 |
 | 2026-10-18 | 电脑版应用宝（同上，强制 `armeabi-v7a` 走 32 位转译）：启动、`tauri-smoke`、`pack-writer-smoke` | 启动就绪；25 项、10 项全部通过（32 位目录类型修正的实际运行验证） |
 | 2026-10-18 | Android 模拟器（API 33 x86_64，WebView 109）：物理返回键逐项实跑（主页吸收、设置退栈、剧情开菜单、对话框隐藏时先恢复、模态先关） | 11 项全部通过，应用全程未退出 |
-| 2026-10-18 | Windows：Node + 系统 Edge（`npm test`，Phase 3 界面层：导航外壳、core:home／core:settings／core:story、皮肤引擎与皮肤名全覆盖，Q84–Q90） | 936 项通过，76 项跳过（浏览器专用用例在 Node 下跳过） |
+| 2026-10-18 | Windows：Node + 系统 Edge（`pnpm test`，Phase 3 界面层：导航外壳、core:home／core:settings／core:story、皮肤引擎与皮肤名全覆盖，Q84–Q90） | 936 项通过，76 项跳过（浏览器专用用例在 Node 下跳过） |
 | 2026-10-18 | 系统 Edge 冒烟（开发服务）：主页→进入本章→Esc 菜单→返回主页、栈底 Esc 吸收；设置界面五组、恢复确认、主题联动、Esc 退栈；真实应用里逐个打开 12 个内置界面核对皮肤名覆盖 | 全部通过 |
 | 2026-10-17 | Linux（WSL Ubuntu 24.04）：Node、WebKit 27.2、Firefox 157（P1 修复之前） | 414 项、391 项（跳过 6 项）、395 项全部通过 |
 | 2026-10-16 | Windows WebView2（Edge 156）共用契约 | 300 项通过（Phase 1 时） |
@@ -372,7 +372,7 @@ Linux 版 Chromium 在 WSL 镜像网络下大量并发加载模块时不稳定�
 
 - 设计文稿是最高指示，只在开发者本机保留，不进任何仓库；接口与名词的改动须先经开发者授权修改文稿，再改代码。
 - 文档、注释、提交正文一律中文；代码标识符保持英文。
-- 直接推 `main`，一个功能一条提交，提交时 `npm test` 全绿；提交须 SSH 签名。
+- 直接推 `main`，一个功能一条提交，提交时 `pnpm test` 全绿；提交须 SSH 签名。
 
 ### 接口命名
 
@@ -416,9 +416,9 @@ Weftale · 织叙的原创标识与各平台应用图标随项目以 **AGPLv3** 
 现有 VitePress 已接入同一份指南，正文以 repo-docs 为单一来源。仓库根执行：
 
 ```sh
-npm --prefix docs-site ci
-npm --prefix docs-site run docs:dev
-npm --prefix docs-site run docs:build -- --outDir D:/Projects/CyberNova2333/temp/weftale-docs-20261102
+pnpm --dir docs-site install --frozen-lockfile
+pnpm --dir docs-site run docs:dev
+pnpm --dir docs-site run docs:build -- --outDir D:/Projects/CyberNova2333/temp/weftale-docs-20261102
 ```
 
 其他克隆请把输出参数换成自己的独立绝对目录；本轮不覆盖正在预览的 .vitepress/dist、不推进全站内容基线，也不部署。维护方式见 [文档站说明](docs-site/README.md)。

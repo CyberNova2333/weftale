@@ -6,8 +6,8 @@
 
 ```bash
 cd docs-site
-npm install
-npm run docs:dev        # http://localhost:5175
+pnpm install
+pnpm run docs:dev        # http://localhost:5175
 ```
 
 框架本体的开发服务器占用 5173（外壳）与 5174（信任页），文档站固定使用 5175，避免端口冲突。
@@ -15,8 +15,8 @@ npm run docs:dev        # http://localhost:5175
 ## 构建与预览
 
 ```bash
-npm run docs:build      # 产物在 docs-site/.vitepress/dist/
-npm run docs:preview    # 本地预览构建产物
+pnpm run docs:build      # 产物在 docs-site/.vitepress/dist/
+pnpm run docs:preview    # 本地预览构建产物
 ```
 
 当前构建不生成站点地图；自定义域名写入 `public/CNAME`，构建时随静态产物一起发布。
@@ -86,7 +86,7 @@ npm run docs:preview    # 本地预览构建产物
 从仓库根验证时，把输出定到独立绝对目录，避免替换正在预览的 .vitepress/dist：
 
 ```sh
-npm --prefix docs-site run docs:build -- --outDir D:/Projects/CyberNova2333/temp/weftale-docs-20261102
+pnpm --dir docs-site run docs:build -- --outDir D:/Projects/CyberNova2333/temp/weftale-docs-20261102
 ```
 
 其他克隆替换为自己的临时目录。新指南范围仅为公开启动链；本次不推进既有 content-baseline.json，不表示已逐条完成整站历史或双端实现验收。文档构建和部署分开记录。

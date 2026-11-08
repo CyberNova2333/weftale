@@ -7,7 +7,7 @@
 使用项目已安装的 Tauri CLI 生成桌面、Android、iOS 各尺寸：
 
 ```powershell
-npm exec tauri -- icon public/brand/weftale.png --output <临时图标目录> --fit contain
+pnpm exec tauri -- icon public/brand/weftale.png --output <临时图标目录> --fit contain
 ```
 
 先检查临时产物，再将文件同步至本目录；其中 `android/` 的内容另同步至

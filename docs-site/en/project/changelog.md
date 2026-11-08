@@ -168,8 +168,8 @@ These represent distinct test batches and must not be aggregated into single-ver
 
 | Environment | Result |
 | :--- | :--- |
-| Windows: Node & Edge, `npm test -- --run` | 126 test files passed, 2 skipped; 881 tests passed, 74 skipped |
-| Windows: `npm run typecheck` | Passed |
+| Windows: Node & Edge, `pnpm test -- --run` | 126 test files passed, 2 skipped; 881 tests passed, 74 skipped |
+| Windows: `pnpm run typecheck` | Passed |
 | Windows: `src-tauri` Rust tests (`debug-channel`) | 43 passed |
 | Windows: `acgcore` Rust tests | 16 passed |
 | Docs site build, content hygiene, internal link checks | All passed |
@@ -223,7 +223,7 @@ The table below reflects historical status on that date; current status is found
 
 | Environment | Result |
 | :--- | :--- |
-| Windows: Node & Edge, `npm test` | 820 passed, 69 skipped (browser tests skipped under Node) |
+| Windows: Node & Edge, `pnpm test` | 820 passed, 69 skipped (browser tests skipped under Node) |
 | Windows: `src-tauri` and `acgcore` Rust tests | 35 passed, 16 passed |
 | Windows WebView2 Debug: host and package export smoke | 25 passed, 10 passed |
 | Linux (WSL): Node, WebKit, Firefox | 414 passed, 391 passed (6 skipped), 395 passed |

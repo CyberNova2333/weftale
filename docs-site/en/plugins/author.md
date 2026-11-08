@@ -93,9 +93,9 @@ These represent distinct operations and cannot substitute for one another. `expo
 
 ### Build Targets
 
-- This plugin enters the RPM exclusively for editor builds: `npm run build:editor` outputs `dist-editor/`.
+- This plugin enters the RPM exclusively for editor builds: `pnpm run build:editor` outputs `dist-editor/`.
 - Runtime release builds (`dist/`) exclude Author completely.
-- In development, `npm run dev:editor` launches the editor target.
+- In development, `pnpm run dev:editor` launches the editor target.
 - The editor directly reuses runtime IR and VM engines rather than maintaining separate document schemas; full editor UI components arrive in subsequent milestones.
 
 ## Current Implementation Scope

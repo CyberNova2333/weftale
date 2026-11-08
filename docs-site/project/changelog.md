@@ -164,8 +164,8 @@ description: 项目与文档站的公开更新记录，按日期倒序，只列�
 
 | 环境 | 结果 |
 | :--- | :--- |
-| Windows：Node 与系统 Edge，`npm test -- --run` | 126 个测试文件通过，2 个跳过；881 项通过，74 项跳过 |
-| Windows：`npm run typecheck` | 通过 |
+| Windows：Node 与系统 Edge，`pnpm test -- --run` | 126 个测试文件通过，2 个跳过；881 项通过，74 项跳过 |
+| Windows：`pnpm run typecheck` | 通过 |
 | Windows：`src-tauri` Rust 测试（`debug-channel`） | 43 项通过 |
 | Windows：`acgcore` Rust 测试 | 16 项通过 |
 | 文档站构建、内容卫生与内部链接检查 | 全部通过 |
@@ -219,7 +219,7 @@ description: 项目与文档站的公开更新记录，按日期倒序，只列�
 
 | 环境 | 结果 |
 | :--- | :--- |
-| Windows：Node 与系统 Edge，`npm test` | 820 项通过，69 项跳过（浏览器专用用例在 Node 下跳过） |
+| Windows：Node 与系统 Edge，`pnpm test` | 820 项通过，69 项跳过（浏览器专用用例在 Node 下跳过） |
 | Windows：`src-tauri` 与 `acgcore` 的 Rust 测试 | 35 项与 16 项通过 |
 | Windows WebView2 调试版：宿主冒烟与包写出冒烟 | 25 项与 10 项全部通过 |
 | Linux（WSL）：Node、WebKit、Firefox | 414 项、391 项（跳过 6 项）、395 项全部通过 |

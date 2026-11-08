@@ -1,4 +1,4 @@
-// 由 Playwright MCP browser_run_code_unsafe 的 filename 执行，先运行 npm run dev。
+// 由 Playwright MCP browser_run_code_unsafe 的 filename 执行，先运行 pnpm run dev。
 // 所有篡改只在本次页面请求中注入，finally 恢复正常页面。
 async (page) => {
   const passed = []

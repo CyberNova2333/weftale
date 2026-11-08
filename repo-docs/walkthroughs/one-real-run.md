@@ -46,7 +46,7 @@
 ## 检查这条解释
 
 ```sh
-npm run test:node -- test/unit/boot-deadline.test.ts test/unit/rpm.test.ts
+pnpm run test:node -- test/unit/boot-deadline.test.ts test/unit/rpm.test.ts
 ```
 
 启动期限和 RPM 测试可反证该模型；本轮只检查源码与测试，业务测试未执行。文档构建成功不能代替网页/Tauri 两端契约测试、编译或真机验证，因此这里不使用项目进度中的“已完成”状态。

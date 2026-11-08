@@ -29,13 +29,13 @@ The most fundamental architectural tradeoff of the framework is "Large Plugins i
 ## Running in Five Minutes
 
 ::: tip Prerequisites
-Requires Node.js 24.x, Rust stable 1.82 or higher, and the `wasm32-unknown-unknown` target installed for Rust. Missing any of these will cause initial builds after `npm install` to fail. For complete prerequisites, see [Requirements](/en/guide/requirements).
+Requires Node.js 24.x, Rust stable 1.82 or higher, and the `wasm32-unknown-unknown` target installed for Rust. Missing any of these will cause initial builds after `pnpm install` to fail. For complete prerequisites, see [Requirements](/en/guide/requirements).
 :::
 
 ```bash
 cd weftale
-npm install
-npm run dev
+pnpm install
+pnpm run dev
 ```
 
 The development server launches two distinct origins simultaneously. The terminal should display output similar to:
@@ -55,11 +55,11 @@ Click "Enter Chapter" on the chapter card "A Belated Letter: Crossroads" to star
 To verify environment completeness beforehand, you can execute two read-only check commands:
 
 ```bash
-npm run typecheck
-npm test
+pnpm run typecheck
+pnpm test
 ```
 
-`typecheck` produces no output upon success; `npm test` runs both Node and browser test projects concurrently. Browser-specific test cases are skipped under the Node project, so seeing "skipped" does not denote failure. For test explanations, see [Installation & Build](/en/guide/install).
+`typecheck` produces no output upon success; `pnpm test` runs both Node and browser test projects concurrently. Browser-specific test cases are skipped under the Node project, so seeing "skipped" does not denote failure. For test explanations, see [Installation & Build](/en/guide/install).
 
 ## Interface Orientation After Launch
 

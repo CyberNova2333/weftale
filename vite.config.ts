@@ -12,7 +12,7 @@ export const DEV_SHELL_ORIGIN = 'http://localhost:5173'
 export const DEV_TRUST_ORIGIN = 'http://localhost:5174'
 
 // 开发与预览服务器的 CSP：与 Tauri 一样不放行 unsafe-eval，使 eval／new Function 可被观测留痕（§15.8）。
-// 网页发布构建（npm run build:web）按给出的两个源另行生成 web-shell.csp／web-trust.csp，由托管方下发（附录 D Q83）。
+// 网页发布构建（pnpm run build:web）按给出的两个源另行生成 web-shell.csp／web-trust.csp，由托管方下发（附录 D Q83）。
 const WEB_CSP = [
   "default-src 'self'",
   "script-src 'self' blob:",

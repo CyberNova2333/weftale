@@ -19,14 +19,14 @@ The baseline for development and testing is Node.js 24.x; the repository is veri
 
 ```bash
 node --version
-npm --version
+pnpm --version
 ```
 
-Dependencies are pinned via `package-lock.json`. Do not mix with pnpm or yarn, and never delete the lockfile without prior impact evaluation. For full prerequisites, see [Requirements](/en/guide/requirements).
+Dependencies are pinned via `pnpm-lock.yaml`. Do not mix with pnpm or yarn, and never delete the lockfile without prior impact evaluation. For full prerequisites, see [Requirements](/en/guide/requirements).
 
 ### Is Rust required even if I only run the web client?
 
-Yes. The web build compiles `acgcore` into `wasm32-unknown-unknown` via `build/acgcore-plugin.ts`, which triggers even when not building the Tauri desktop host. If Rust or the wasm32 target is missing, both `npm run dev` and `npm run build:debug` will fail during the build step.
+Yes. The web build compiles `acgcore` into `wasm32-unknown-unknown` via `build/acgcore-plugin.ts`, which triggers even when not building the Tauri desktop host. If Rust or the wasm32 target is missing, both `pnpm run dev` and `pnpm run build:debug` will fail during the build step.
 
 You only need stable Rust 1.82 or higher, with the target installed:
 
@@ -34,7 +34,7 @@ You only need stable Rust 1.82 or higher, with the target installed:
 rustup target add wasm32-unknown-unknown
 ```
 
-### What should I do if `npm install` fails or hangs?
+### What should I do if `pnpm install` fails or hangs?
 
 First diagnose the category of the issue:
 
@@ -47,7 +47,7 @@ First diagnose the category of the issue:
 Prefer reinstalling directly from the lockfile:
 
 ```bash
-npm ci
+pnpm install --frozen-lockfile
 ```
 
 If proxy variables (`http_proxy` / `https_proxy`) are present, ensure they do not intercept npm registry traffic or local loopback addresses. For concrete steps, see [Troubleshooting](/en/guide/troubleshooting).
@@ -90,7 +90,7 @@ On the web, incomplete artifacts are purged only after 24 hours with no active w
 
 ### Why does web production building require two origin parameters?
 
-At runtime, the shell and trust page must reside on distinct HTTPS origins. Run `npm run build:web -- --shell-origin=https://… --trust-origin=https://…`; the build produces relative base paths and two tailored CSP files. `build:release` targets Tauri only and does not configure web origins.
+At runtime, the shell and trust page must reside on distinct HTTPS origins. Run `pnpm run build:web -- --shell-origin=https://… --trust-origin=https://…`; the build produces relative base paths and two tailored CSP files. `build:release` targets Tauri only and does not configure web origins.
 
 ### Why is there no sound during script playback?
 
@@ -211,7 +211,7 @@ Playwright powers browser verification and compatibility testing. The commands b
 
 ### Why do tests show "skipped" items?
 
-`npm test` runs two separate projects:
+`pnpm test` runs two separate projects:
 
 | Project | Inclusions | Skipped Items |
 | :--- | :--- | :--- |
@@ -223,7 +223,7 @@ Skipped tests under the Node project are expected behavior and do not indicate f
 ### How do I run tests against a real host?
 
 ```bash
-npm run test:tauri
+pnpm run test:tauri
 ```
 
 This is not a standalone browser test. It requires building and launching the debug desktop host first, after which Playwright attaches to the existing window to run contract tests. Windows `debug-channel` builds automatically expose WebView2 remote debugging port 9437; release builds never open this port. If the host is not running, the script reports "No testable Tauri shell found".

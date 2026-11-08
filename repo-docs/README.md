@@ -25,12 +25,12 @@ Weftale 使用新的应用与网页存储命名空间；旧数据保留在原位
 以下命令在仓库根运行；启动命令会占用开发端口，构建命令可能写业务产物，请先阅读根规则。
 
 ```sh
-npm ci
-npm run dev
+pnpm install --frozen-lockfile
+pnpm run dev
 # 维护者验证命令，本轮未运行
-npm run typecheck
-npm run test:node -- test/unit/boot-deadline.test.ts test/unit/rpm.test.ts
-# 双端验收仍需按根规则分别运行 npm run test:web / npm run test:tauri
+pnpm run typecheck
+pnpm run test:node -- test/unit/boot-deadline.test.ts test/unit/rpm.test.ts
+# 双端验收仍需按根规则分别运行 pnpm run test:web / pnpm run test:tauri
 ```
 
 文档站的启动与构建命令见根 README 的文档入口。文档构建只验证说明页面，不证明业务可用或已部署。

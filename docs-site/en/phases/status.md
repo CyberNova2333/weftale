@@ -57,8 +57,8 @@ The following compiles historical test verification records; identical dates may
 | 2026-10-19 | Android Emulator: API 33 x86_64, WebView 109, trust page back button and configuration changes | 12 passed; closing trust management page does not dismiss underlying navigation stack; font size and display density changes avoid Activity recreation; native bridge and back key continue operating | Root README in fixed code baseline, historical record |
 | 2026-10-19 | Same Android Emulator: host/write smoke tests and shared contracts | Smoke tests 25/10 passed; shared contracts 395 passed, 2 conditionally skipped | Root README in fixed code baseline, historical record |
 | 2026-10-19 | System Edge: default skin and shell smoke tests | Navigation, settings, 12 built-in screen skins, dialogs under light/dark themes, saves, and history panels verified | Root README in fixed code baseline, historical record |
-| 2026-10-19 | Battle 3 mechanism slot payloads and validations: `npm test` | 966 passed, 76 skipped; 8 new payload validation cases added, no native WebView re-run recorded | Mechanism slot payload commit message |
-| 2026-10-19 | Battle runtime payload and state machine: `npm test` | 958 passed, 76 skipped; 11 new tests covering seeds, encapsulation, rollback, terminal state, single settlement, isolation, and replay | Root README, runtime payload commit message |
+| 2026-10-19 | Battle 3 mechanism slot payloads and validations: `pnpm test` | 966 passed, 76 skipped; 8 new payload validation cases added, no native WebView re-run recorded | Mechanism slot payload commit message |
+| 2026-10-19 | Battle runtime payload and state machine: `pnpm test` | 958 passed, 76 skipped; 11 new tests covering seeds, encapsulation, rollback, terminal state, single settlement, isolation, and replay | Root README, runtime payload commit message |
 | 2026-10-19 | Built-in default skin: system Edge and Android emulator | Applied on first run; refresh preserves choice after disabling; selecting default restores skin; displays default skin and 2 chapters | Root README |
 | 2026-10-18 | Shared random algorithm: Windows Node + system Edge; type check | 948 passed, 76 skipped; type check passed | Root README |
 | 2026-10-18 | Navigation, standalone settings, and skins: Windows Node + system Edge | 936 passed, 76 skipped; Edge smoke covers navigation, settings, and 12 built-in screen skin names | Root README |
@@ -86,7 +86,7 @@ The Edge, WebView, and native entries above stem from framework regressions. Bro
 | Contract Tests (Web) | `test/contract/` (web project) | Identical contract execution in browser runtime | Yes (Web side) |
 | UI Tests | `test/ui/` | Shell and rendering interactions; runs strictly in browser | No |
 | Rust Native Tests | `src-tauri/`, `acgcore/` | Host routing, file guards, decoding, and font subsetting | No |
-| Host Shared Contracts | `npm run test:tauri`, `test/host/` | Shared contract suite executing in authentic WebView | Yes (Host side) |
+| Host Shared Contracts | `pnpm run test:tauri`, `test/host/` | Shared contract suite executing in authentic WebView | Yes (Host side) |
 | Host Smoke Tests | `test/host/` | Loading, playback, writing, and trust flows in live Tauri | Verifies covered flows only |
 | Artifact Scans | Build pipeline | Scans release artifacts for dev mount symbols and debug leaks | No |
 
@@ -132,7 +132,7 @@ The following gaps directly prevent marking phases as "Completed" and must be ad
 Phase statuses update strictly when the following conditions are met:
 
 1. Read the previous content baseline before authoring, pin the current code commit, and record strictly changes between the two; uncommitted changes are handled separately;
-2. Preserve existing `npm test`, type check, Rust, native shared contract, and smoke scripts, executing and recording by change scope;
+2. Preserve existing `pnpm test`, type check, Rust, native shared contract, and smoke scripts, executing and recording by change scope;
 3. In-browser page tests and compatibility validation utilize Playwright, confirming connections and outcomes separately;
 4. Append test dates, code scope, environments, results, and sources to the records, preventing historical outcomes from being masqueraded as fresh re-runs;
 5. Verify against phase exit criteria item by item; update status to "Completed" only when dual-host evidence and exit criteria are fully satisfied.

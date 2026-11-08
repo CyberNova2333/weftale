@@ -13,7 +13,7 @@ description: 启动后会看到什么：主页与章节、独立设置、默认�
 
 ```bash
 cd weftale
-npm run dev
+pnpm run dev
 ```
 
 然后在浏览器打开 `http://localhost:5173/`。`http://localhost:5174/` 是信任页源，不需要单独打开；它由外壳以 iframe 嵌入，需要裁决或管理时才显示。

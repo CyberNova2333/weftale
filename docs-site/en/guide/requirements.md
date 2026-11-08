@@ -16,7 +16,7 @@ This page details what is needed to "run locally" versus what is required to "bu
 | Component | Requirement | Purpose | Verification Command |
 | :--- | :--- | :--- | :--- |
 | Node.js | 24.x; verified on 24.21 in dev and testing | Vite dev server, build scripts, Node test project | `node --version` |
-| npm | Provided with Node; uses repository `package-lock.json` | Install dependencies, execute scripts | `npm --version` |
+| pnpm | Fast, disk space efficient package manager; uses repository `pnpm-lock.yaml` | Install dependencies, execute scripts | `pnpm --version` |
 | Rust | Stable 1.82 or higher | Tauri host, `acgcore`, WASM compilation | `rustc --version` |
 | Cargo | Provided with Rust toolchain | Build `src-tauri` and `acgcore` | `cargo --version` |
 | wasm32 Target | `wasm32-unknown-unknown` | Compiles `acgcore` to WASM for isolated runtime environments | `rustup target list --installed` |
@@ -29,14 +29,14 @@ The web build compiles `acgcore` into WASM via `build/acgcore-plugin.ts`. Theref
 
 ## Node.js
 
-Development and testing utilize Node.js 24.x; the repository is verified on Windows and Linux using 24.21. Dependency versions are pinned in `package-lock.json`. Do not mix other package managers when installing, and never delete the lockfile without prior impact assessment.
+Development and testing utilize Node.js 24.x; the repository is verified on Windows and Linux using 24.21. Dependency versions are pinned in `pnpm-lock.yaml`. Do not mix other package managers when installing, and never delete the lockfile without prior impact assessment.
 
 ```bash
 node --version
-npm --version
+pnpm --version
 ```
 
-If your Node.js version is below 24, `npm install` may still succeed, but build and test results are unsupported, and any encountered issues cannot be reproduced against the documented baseline. Switch to 24.x using a version manager before reinstalling dependencies.
+If your Node.js version is below 24, `pnpm install` may still succeed, but build and test results are unsupported, and any encountered issues cannot be reproduced against the documented baseline. Switch to 24.x using a version manager before reinstalling dependencies.
 
 All repository scripts are executed through npm; do not invoke global versions of `vite`, `vitest`, or `tsc` directly, as they may resolve to mismatched major versions.
 
@@ -62,7 +62,7 @@ If it is missing, run:
 rustup target add wasm32-unknown-unknown
 ```
 
-Then re-run the build. If the target is missing, initial builds will fail during the `acgcore` compilation step with an error indicating `wasm32-unknown-unknown` is needed; this is not an npm dependency problem, and reinstalling `node_modules` will not resolve it. For resolution steps, see [Troubleshooting](/en/guide/troubleshooting).
+Then re-run the build. If the target is missing, initial builds will fail during the `acgcore` compilation step with an error indicating `wasm32-unknown-unknown` is needed; this is not a frontend dependency problem, and reinstalling `node_modules` will not resolve it. For resolution steps, see [Troubleshooting](/en/guide/troubleshooting).
 
 ::: warning Offline Compilation Relies on Local Cargo Cache
 The build command for `acgcore` includes `--offline`, fetching dependencies strictly from `Cargo.lock` and the local Cargo cache. When building on a fresh machine for the first time, if the cache lacks required crates, you must first complete a dependency fetch in a connected environment before stable offline builds are possible.
@@ -70,7 +70,7 @@ The build command for `acgcore` includes `--offline`, fetching dependencies stri
 
 ## Browsers and Test Environments
 
-The development server only requires a modern browser. The test configuration includes a specific default path: the browser project in `npm test` uses headless system Edge (`channel: 'msedge'`). Consequently:
+The development server only requires a modern browser. The test configuration includes a specific default path: the browser project in `pnpm test` uses headless system Edge (`channel: 'msedge'`). Consequently:
 
 - Windows environments typically have Edge installed by default, requiring no extra setup;
 - Environments without system Edge (e.g., certain WSL images) must switch to Playwright's bundled browsers;
@@ -99,11 +99,11 @@ Building Tauri 2 desktop apps requires platform toolchains in addition to Node a
 Frontend artifacts for desktop debug builds must match the host build channel. Build the debug frontend first, then run the host with the `debug-channel` feature:
 
 ```bash
-npm run build:debug
+pnpm run build:debug
 cargo run --manifest-path src-tauri/Cargo.toml --features debug-channel
 ```
 
-`src-tauri/build.rs` verifies that the `buildChannel` in frontend `rpm.json` matches the compilation features; a mismatch causes compilation to fail immediately, preventing the application from launching with inconsistent channels at runtime. Production builds must use `npm run build:release` and must not include `debug-channel`.
+`src-tauri/build.rs` verifies that the `buildChannel` in frontend `rpm.json` matches the compilation features; a mismatch causes compilation to fail immediately, preventing the application from launching with inconsistent channels at runtime. Production builds must use `pnpm run build:release` and must not include `debug-channel`.
 
 ## Disk and Network Considerations
 
@@ -122,7 +122,7 @@ Never place external packages into the repository. The web client only writes tr
 
 ### Network Access
 
-- `npm install` requires access to the npm registry; initial Cargo builds for `src-tauri` need to download crates specified in the lockfile.
+- `pnpm install` requires access to the npm registry; initial Cargo builds for `src-tauri` need to download crates specified in the lockfile.
 - The build command for `acgcore` is offline, but initial runs still require local cache; fresh environments can complete dependency fetching while connected.
 - When switching to Playwright bundled browsers, download the corresponding browser engines via standard Playwright workflows.
 - Remove `http_proxy` / `https_proxy` before running local tests; loopback addresses should not traverse a proxy.
@@ -137,7 +137,7 @@ The repository hosts only framework source code and original samples. Never comm
 | Misconception | Reality |
 | :--- | :--- |
 | "Node 22 runs fine, it should be okay" | Untested against 24.x baseline; switch back to 24.x first if encountering build or test anomalies |
-| "`npm run dev` works without Rust" | It will not; initial builds compile `acgcore` to WASM |
+| "`pnpm run dev` works without Rust" | It will not; initial builds compile `acgcore` to WASM |
 | "5174 is a second application window" | It is an isolated-origin trust page embedded by the shell via iframe |
 | "System Edge is strictly required to run the framework" | No; it is merely the default browser for the test configuration |
 | "`debug` and `release` artifacts can be mixed" | No; the host checks the channel and rejects mismatched handshakes |

@@ -11,8 +11,8 @@ description: 按症状、原因与处理组织的排查表：端口、依赖、w
 
 | 症状 | 常见原因 | 处理 |
 | :--- | :--- | :--- |
-| `npm run dev` 立即退出，提示端口被占用 | 5173 或 5174 已有进程 | 结束占用进程；不要只改一个端口 |
-| `npm install` 失败、依赖树异常 | Node 版本不符、混用包管理器、registry 或代理 | 切到 Node 24.x，按锁文件重装 |
+| `pnpm run dev` 立即退出，提示端口被占用 | 5173 或 5174 已有进程 | 结束占用进程；不要只改一个端口 |
+| `pnpm install` 失败、依赖树异常 | Node 版本不符、混用包管理器、registry 或代理 | 切到 Node 24.x，按锁文件重装 |
 | 构建时报 `acgcore` 编译失败 | 缺 `wasm32-unknown-unknown` 或离线缓存 | 安装目标；必要时先联网取依赖 |
 | 测试找不到系统 Edge | 环境没有 Edge | 设 `ADV_TEST_BROWSER` 并安装 Playwright 浏览器 |
 | 浏览器测试连不上本地服务 | WSL 镜像网络、代理变量 | 设 `ADV_TEST_HOST=127.0.0.2`，移除代理变量 |
@@ -47,21 +47,21 @@ Stop-Process -Id <PID>
 
 ## 依赖安装失败
 
-先确认 `node --version` 为 24.x，且只使用 npm。常见原因：
+先确认 `node --version` 为 24.x，且只使用 pnpm。常见原因：
 
 | 原因 | 处理 |
 | :--- | :--- |
 | Node 不是 24.x | 切换版本，删除 `node_modules/` 后用锁文件重装 |
-| 混用 pnpm／yarn | 只用 npm；不要保留其他包管理器的锁文件 |
-| 依赖树被手动升级破坏 | `npm ci` 按 `package-lock.json` 重建 |
+| 混用 npm／yarn | 仅使用 pnpm；不要保留其他包管理器的锁文件 |
+| 依赖树被手动升级破坏 | `pnpm install --frozen-lockfile` 按 `pnpm-lock.yaml` 重建 |
 | registry 不可达或证书错误 | 检查 registry 与网络；不要回显含凭证的代理地址 |
 | 代理拦截回环地址 | 跑本地测试前移除 `http_proxy`／`https_proxy` |
 
 ```bash
-npm ci
+pnpm install --frozen-lockfile
 ```
 
-`npm ci` 会删除并重建 `node_modules/`，需要锁文件存在；它不会替你解决 Node 版本或 registry 问题。
+`pnpm install --frozen-lockfile` 会删除并重建 `node_modules/`，需要锁文件存在；它不会替你解决 Node 版本或 registry 问题。
 
 ## wasm32 目标缺失
 
@@ -90,7 +90,7 @@ cargo fetch --manifest-path acgcore/Cargo.toml
 
 页面实测与兼容性测试使用 Playwright，并分别确认工具连接和测试结果。下列设置只影响仓库既有回归脚本，不代表文档站页面测试结果。
 
-`npm test` 的浏览器项目默认使用系统 Edge（`channel: 'msedge'`）。没有 Edge 时，测试会在启动浏览器阶段失败，而不是在用例里失败。
+`pnpm test` 的浏览器项目默认使用系统 Edge（`channel: 'msedge'`）。没有 Edge 时，测试会在启动浏览器阶段失败，而不是在用例里失败。
 
 | 环境变量 | 取值 | 说明 |
 | :--- | :--- | :--- |
@@ -102,10 +102,10 @@ PowerShell 示例：
 
 ```powershell
 $env:ADV_TEST_BROWSER = 'chromium'
-npm run test:web
+pnpm run test:web
 ```
 
-首次使用 Playwright 浏览器时先安装对应引擎，例如 `npx playwright install chromium`。
+首次使用 Playwright 浏览器时先安装对应引擎，例如 `pnpm dlx playwright install chromium`。
 
 WSL 镜像网络下，进程可能连不上自己的 `127.0.0.1`；改用 `127.0.0.2`，并移除代理变量：
 
@@ -114,7 +114,7 @@ $env:ADV_TEST_BROWSER = 'chromium'
 $env:ADV_TEST_HOST = '127.0.0.2'
 Remove-Item Env:http_proxy -ErrorAction SilentlyContinue
 Remove-Item Env:https_proxy -ErrorAction SilentlyContinue
-npm run test:web
+pnpm run test:web
 ```
 
 `ADV_TEST_BROWSER` 只接受上述三个值；`ADV_TEST_HOST` 只接受 `localhost` 或回环地址，填公网地址会被拒绝。代理变量会让浏览器连不上本地测试服务。
@@ -123,10 +123,10 @@ npm run test:web
 
 真实宿主测试连接已经运行的宿主，而不是启动新浏览器：
 
-1. `npm run build:debug` 构建调试版前端；
+1. `pnpm run build:debug` 构建调试版前端；
 2. 以 `debug-channel` 特性启动 Windows 宿主；
 3. 确认宿主自动开放的 WebView2 远程调试端口 9437 可连接；
-4. 再运行 `npm run test:tauri`。
+4. 再运行 `pnpm run test:tauri`。
 
 仓库脚本固定连接：
 
@@ -177,8 +177,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --features debug-channel
 扫描器只查两个标记：前端开发挂载标记 `__ADV_DEV_ONLY_MOUNT__` 与 Rust 调试路由标记 `ADV-DEBUG-ROUTE-MARKER`。正确用法是只扫描目标产物：
 
 ```bash
-npm run build:release
-npm run scan:release -- dist/
+pnpm run build:release
+pnpm run scan:release -- dist/
 ```
 
 宿主二进制构建完成后，再把实际二进制路径传给同一命令。常见误报与处理：
@@ -198,15 +198,15 @@ npm run scan:release -- dist/
 
 ```bash
 cd docs-site
-npm install
-npm run docs:dev
+pnpm install
+pnpm run docs:dev
 ```
 
 配置中的开发端口是 5175，用于避开框架的 5173 与 5174。若被占用，先释放端口；不要改到 5173／5174，否则会与外壳或信任页冲突。构建与预览：
 
 ```bash
-npm run docs:build
-npm run docs:preview
+pnpm run docs:build
+pnpm run docs:preview
 ```
 
 产物在 `.vitepress/dist/`。仓库流水线只构建文档，尚未绑定发布域名；域名与发布由部署方另行配置。
@@ -238,6 +238,6 @@ Android 清单已处理系统字体大小与显示密度变化，避免这两类
 
 ## 收集信息再报告
 
-报告问题前附上：执行的命令、退出码与完整报错；构建渠道及前端／宿主是否匹配；`node --version`、`npm --version`、`rustc --version`、`cargo --version`；是否设置了 `ADV_TEST_BROWSER`、`ADV_TEST_HOST` 或代理变量（只写变量名）；顶栏日志中的原因码与相关单元 ID。
+报告问题前附上：执行的命令、退出码与完整报错；构建渠道及前端／宿主是否匹配；`node --version`、`pnpm --version`、`rustc --version`、`cargo --version`；是否设置了 `ADV_TEST_BROWSER`、`ADV_TEST_HOST` 或代理变量（只写变量名）；顶栏日志中的原因码与相关单元 ID。
 
 不要附上私钥、访问令牌、完整信任存储或含个人信息的本机路径。更多问题分类见[常见问题](/guide/faq)，命令说明见[安装、运行与构建](/guide/install)。

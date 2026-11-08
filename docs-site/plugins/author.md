@@ -89,9 +89,9 @@ Author 承载创作与后台能力。当前只实现 `editor:doc` 草稿模型�
 
 ### 构建目标
 
-- 本插件只进入 editor 构建目标的根插件名单：`npm run build:editor` 输出 `dist-editor/`。
+- 本插件只进入 editor 构建目标的根插件名单：`pnpm run build:editor` 输出 `dist-editor/`。
 - 游戏运行时产物 `dist/` 不含 Author。
-- 开发时 `npm run dev:editor` 启动编辑器目标。
+- 开发时 `pnpm run dev:editor` 启动编辑器目标。
 - 编辑器直接复用运行时的 IR 与 VM，不另建文档模型；完整编辑器界面随后续阶段实现。
 
 ## 当前实现范围

@@ -41,7 +41,7 @@ description: Weftale 的协作规范：分支与提交、语言、测试门禁�
 ### 粒度
 
 - **一个功能一条提交**：不要把无关修复、格式化或文档改动混进同一条提交。
-- 提交时 `npm test` 必须全绿；动了 `src-tauri/` 的提交还必须编译通过。
+- 提交时 `pnpm test` 必须全绿；动了 `src-tauri/` 的提交还必须编译通过。
 - 连带修掉的其他问题要在提交正文中说明，不要沉默夹带。
 
 ### 提交标题
@@ -88,11 +88,11 @@ description: Weftale 的协作规范：分支与提交、语言、测试门禁�
 
 | 改动范围 | 至少通过 |
 | :--- | :--- |
-| 任何提交 | `npm test`、`npm run typecheck` |
+| 任何提交 | `pnpm test`、`pnpm run typecheck` |
 | `src-tauri/` | `cargo test --manifest-path src-tauri/Cargo.toml --features debug-channel`，并确认编译通过 |
 | `acgcore/` | `cargo test --manifest-path acgcore/Cargo.toml --offline` |
 | 宿主行为、原生路由、文件写出 | 按 `test/host/` 下各脚本开头的说明启动调试版宿主并执行冒烟脚本 |
-| 仅网页端行为 | `npm run test:node` 与 `npm run test:web` 可分别定位，但最终仍以 `npm test` 为准 |
+| 仅网页端行为 | `pnpm run test:node` 与 `pnpm run test:web` 可分别定位，但最终仍以 `pnpm test` 为准 |
 
 - 契约测试必须在网页与宿主两端各跑一遍；单端通过不能记为「已完成」。
 - 路径、参数、权限或写出规则改完必须实跑；编译通过、自测通过、契约测试与真机验证分别记录，不互相代替。
@@ -122,13 +122,13 @@ description: Weftale 的协作规范：分支与提交、语言、测试门禁�
 - 本站使用 VitePress，页面放在 `docs-site/`；每页以一级标题开头，可用 frontmatter 写 `title` 与 `description`。
 - 内部链接使用绝对路径且不带 `.md`，只链接站点地图中存在的路径；相关页面互相链接。
 - 用表格、步骤与要点重写内容，不逐字照抄设计文稿；图示只用表格、列表或纯文本树。
-- 修改后执行 `npm run docs:build` 验证构建；文档与代码不一致时，以代码与测试为准，并通过[反馈渠道](/project/feedback)告知维护者。
+- 修改后执行 `pnpm run docs:build` 验证构建；文档与代码不一致时，以代码与测试为准，并通过[反馈渠道](/project/feedback)告知维护者。
 
 ## 提交前检查清单
 
 - [ ] 本次改动只做一件事，提交粒度合适
 - [ ] 文档、注释与提交正文为中文，标识符为英文
-- [ ] `npm test` 与 `npm run typecheck` 全绿
+- [ ] `pnpm test` 与 `pnpm run typecheck` 全绿
 - [ ] 涉及 `src-tauri/` 或 `acgcore/` 时对应 Rust 测试通过
 - [ ] 接口或名词变更已在设计约定中登记，契约测试两端通过
 - [ ] 本站相关页面已同步，内部链接可构建

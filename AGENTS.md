@@ -50,7 +50,7 @@
 ### 分支与提交
 
 - **直接推 `main`**，不开特性分支、不走 PR。
-- **一个功能一条提交**，提交时 `npm test` 全绿；动了 `src-tauri/` 的提交还要编译通过。
+- **一个功能一条提交**，提交时 `pnpm test` 全绿；动了 `src-tauri/` 的提交还要编译通过。
 - **提交的作者是仓库主本人**，必须 SSH 签名；会话只以尾注署名，只此一行：
 
   ```
@@ -102,7 +102,7 @@
 
 ## 实际命令与维护边界
 
-常用验证：`npm run typecheck`、`npm test`、`npm run test:web`、`npm run test:tauri`。先核对 package/脚本定义，再选择与改动相关的验证；完整构建会写业务产物，执行前核对已有预览与未提交输出。文档构建与业务、原生编译、双端契约和真机验收分开记账。
+常用验证：`pnpm run typecheck`、`pnpm test`、`pnpm run test:web`、`pnpm run test:tauri`。先核对 package/脚本定义，再选择与改动相关的验证；完整构建会写业务产物，执行前核对已有预览与未提交输出。文档构建与业务、原生编译、双端契约和真机验收分开记账。
 
 提交统一 Conventional Commits `type(scope): 描述`；项目原有中文正文、人类作者、SSH 签名及完整 Agent co-author 约束继续适用。禁止夹带他人未提交改动。
 

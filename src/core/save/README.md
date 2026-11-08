@@ -61,4 +61,4 @@
 `test/contract/save-indexeddb.test.ts` 在具有 IndexedDB 的宿主中检查真实事务、重开存储和 Kernel 接线；Node 跳过该文件。
 `test/contract/flag-namespaces.test.ts` 检查归属声明、保留区、并发装载与失去所有者后的写入拒绝。
 
-2026-10-17：当前仓库 `npm run test` 为 107 个测试文件通过、736 项通过，2 个测试文件跳过、60 项跳过；`npm run typecheck` 与前端调试构建通过。Node 不提供 DOM／IndexedDB，相关用例按测试配置跳过；上述结果不代表 Android 或其他平台已验证。
+2026-10-17：当前仓库 `pnpm run test` 为 107 个测试文件通过、736 项通过，2 个测试文件跳过、60 项跳过；`pnpm run typecheck` 与前端调试构建通过。Node 不提供 DOM／IndexedDB，相关用例按测试配置跳过；上述结果不代表 Android 或其他平台已验证。

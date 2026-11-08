@@ -45,7 +45,7 @@ Design drafts represent the internal highest design authority of the project, re
 ### Commit Granularity
 
 - **One feature per commit**: do not bundle unrelated bug fixes, formatting changes, or documentation edits into a single commit.
-- Every commit must pass all tests (`npm test` all green); commits touching `src-tauri/` must additionally compile cleanly.
+- Every commit must pass all tests (`pnpm test` all green); commits touching `src-tauri/` must additionally compile cleanly.
 - Incidental bug fixes must be explicitly itemized in the commit message body rather than silently sneaked in.
 
 ### Commit Title Format
@@ -92,11 +92,11 @@ Never use `--no-verify`, `-n`, `--no-gpg-sign`, or overwrite `core.hooksPath` to
 
 | Modification Scope | Minimum Passing Criteria |
 | :--- | :--- |
-| Any commit | `npm test`, `npm run typecheck` |
+| Any commit | `pnpm test`, `pnpm run typecheck` |
 | `src-tauri/` | `cargo test --manifest-path src-tauri/Cargo.toml --features debug-channel`, verifying clean compilation |
 | `acgcore/` | `cargo test --manifest-path acgcore/Cargo.toml --offline` |
 | Host behavior, native routing, file exports | Launch debug host and execute smoke scripts per instructions in `test/host/` |
-| Web-only behavior | `npm run test:node` and `npm run test:web` for localized debugging, validated finally by `npm test` |
+| Web-only behavior | `pnpm run test:node` and `pnpm run test:web` for localized debugging, validated finally by `pnpm test` |
 
 - Contract tests must pass across both web and host runtimes; passing a single platform cannot be recorded as "Completed".
 - Real runs are mandatory after modifying paths, arguments, permissions, or export rules; compilation, unit tests, contract tests, and physical device verification are recorded separately without substituting for one another.
@@ -126,13 +126,13 @@ Newly added "prohibited / forbidden" conventions must provide alternative pathwa
 - This site uses VitePress with pages located in `docs-site/`; every page starts with an H1 header, optionally configured with frontmatter `title` and `description`.
 - Internal links must use absolute paths without `.md` extensions, pointing only to routes in the sitemap; cross-link related pages.
 - Express content through structured tables, procedural steps, and concise bullet points rather than verbatim copying of internal drafts; use tables, lists, or ASCII text trees for diagrams.
-- Run `npm run docs:build` to verify builds; when documentation conflicts with code, code and automated tests serve as truth, reported to maintainers via [Feedback Channels](/en/project/feedback).
+- Run `pnpm run docs:build` to verify builds; when documentation conflicts with code, code and automated tests serve as truth, reported to maintainers via [Feedback Channels](/en/project/feedback).
 
 ## Pre-Commit Checklist
 
 - [ ] Commit is scoped to a single feature/fix with appropriate granularity
 - [ ] Code comments, commit bodies, and docs follow language rules; identifiers in English
-- [ ] `npm test` and `npm run typecheck` are fully green
+- [ ] `pnpm test` and `pnpm run typecheck` are fully green
 - [ ] Rust tests pass if `src-tauri/` or `acgcore/` were touched
 - [ ] Interface or terminology changes are registered in design agreements; contract tests pass on both runtimes
 - [ ] Related documentation pages synchronized; internal links resolve cleanly
