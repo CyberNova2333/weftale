@@ -11,6 +11,7 @@ import { settingsScreen, type Theme } from './settings-screen'
 import { createSkinEngine, type SkinEngine } from './skin-engine'
 import type { SkinEntry } from '../shared/skin'
 import { mountScreenHost, type ScreenHost } from './screen-host'
+import { createDayNightMini } from './day-night-mini'
 import './screens.css'
 import './battle.css'
 import './explore.css'
@@ -109,9 +110,13 @@ const storedPicks = (): Record<string, string> => {
 }
 
 export function mountShell(host: HTMLElement): Shell {
-  let theme: Theme = stored(THEME_KEY) === 'dark' ? 'dark' : 'light'
+  let theme: Theme = stored(THEME_KEY) === 'dark'
+    ? 'dark'
+    : (stored(THEME_KEY) === 'light'
+      ? 'light'
+      : ((typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'))
   let scale = Number(stored(SCALE_KEY)) || 100
-  if (!SCALES.includes(scale)) scale = 100
+  if (Number.isNaN(scale) || scale < 50 || scale > 200) scale = 100
   let bootState = 'verifying'
   let attached: ShellAttach | undefined
   let adjudicating = false
@@ -169,6 +174,11 @@ export function mountShell(host: HTMLElement): Shell {
     shell.style.setProperty('zoom', String(scale / 100))
   }
   document.addEventListener('visibilitychange', () => root.classList.toggle('perf-frozen', document.hidden))
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
+      setTheme(e.matches ? 'dark' : 'light')
+    })
+  }
 
   // —— 常规模态层（Layer 2） ——
   const modals: HTMLElement[] = []
@@ -477,6 +487,80 @@ export function mountShell(host: HTMLElement): Shell {
     h('p', {}, '当前未能取得更新的官方签名清单。框架继续沿用本地已核验的清单：清单内的发布者照常装载，清单外的发布者仍需你在信任页确认。'),
     h('p', { class: 'note' }, '请检查网络连接后重启应用以重试更新。')))
 
+  const showScaleModal = () => {
+    let currentScale = scale
+    const slider = h('input', {
+      type: 'range',
+      class: 'scale-slider',
+      min: '75',
+      max: '150',
+      step: '5',
+      value: String(currentScale),
+      'aria-label': '显示比例滑动条',
+      'data-skin': 'scale.modal.slider',
+    }) as HTMLInputElement
+
+    const valueDisplay = h('button', {
+      class: 'scale-val-btn',
+      type: 'button',
+      title: '点击重置为 100%',
+      'data-skin': 'scale.modal.button',
+      onclick: () => update(100),
+    }, `${currentScale}%`)
+
+    const update = (val: number) => {
+      currentScale = Math.min(150, Math.max(75, Math.round(val / 5) * 5))
+      slider.value = String(currentScale)
+      valueDisplay.textContent = `${currentScale}%`
+      setScale(currentScale)
+    }
+
+    slider.oninput = () => update(Number(slider.value))
+
+    const stepBtn = (label: string, title: string, fn: () => void) =>
+      h('button', {
+        class: 'scale-step-btn',
+        type: 'button',
+        title,
+        'data-skin': 'scale.modal.button',
+        onclick: fn,
+      }, label)
+
+    const btnMin = stepBtn('<<', '缩放到最小值 (75%)', () => update(75))
+    const btnDown = stepBtn('−', '缩小 5%', () => update(currentScale - 5))
+    const btnUp = stepBtn('+', '放大 5%', () => update(currentScale + 5))
+    const btnMax = stepBtn('>>', '缩放到最大值 (150%)', () => update(150))
+
+    const controlsRow = h('div', { class: 'scale-controls-row' },
+      btnMin,
+      btnDown,
+      valueDisplay,
+      btnUp,
+      btnMax,
+    )
+
+    const content = h('div', { class: 'scale-modal-content' },
+      h('p', { class: 'scale-modal-hint' }, '拖动滑块或使用微调按钮，调整客户端整体显示与文字排印字号：'),
+      h('div', { class: 'scale-slider-track-wrap' }, slider),
+      controlsRow,
+    )
+
+    openModal('界面显示比例与字号', content, (closeModal) => [
+      h('button', {
+        class: 'btn',
+        type: 'button',
+        'data-skin': 'modal.button.close',
+        onclick: () => { update(100); },
+      }, '重置 100%'),
+      h('button', {
+        class: 'btn primary',
+        type: 'button',
+        'data-skin': 'modal.button.confirm',
+        onclick: closeModal,
+      }, '完成'),
+    ], { className: 'scale-modal' })
+  }
+
   // —— 渲染 ——
   function renderTopbar() {
     const a = attached
@@ -491,8 +575,8 @@ export function mountShell(host: HTMLElement): Shell {
       capsule('route', '线路（暂未提供）', undefined, { title: '下载线路随 Phase 5 提供' }),
       expired && capsule('trust-warning', '⚠ 签名清单已过期 · 沿用本地清单', showExpired, { class: 'warning' }),
       h('span', { class: 'spacer' }),
-      capsule('scale', `Aa ${scale}%`, () => setScale(SCALES[(SCALES.indexOf(scale) + 1) % SCALES.length]!), { title: '显示比例' }),
-      capsule('theme', theme === 'dark' ? '深色' : '浅色', () => setTheme(theme === 'dark' ? 'light' : 'dark'), { title: '切换浅色／深色' }))
+      capsule('scale', `Aa ${scale}%`, showScaleModal, { title: '调整显示比例与字号' }),
+      capsule('theme', theme === 'dark' ? '深色' : '浅色', () => setTheme(theme === 'dark' ? 'light' : 'dark'), { title: '切换浅色／深色' }, createDayNightMini(theme === 'dark')))
   }
   // 顶栏胶囊与独立设置界面共用（Q86：同一份外壳本地设置）
   function setScale(value: number) {

@@ -117,6 +117,8 @@ const SUPPLEMENT: ReadonlyArray<readonly [string, SkinNameEntry]> = [
   ['playback.backdrop', { kind: 'element', states: [], group: '播放栏与演出' }], // 16:9 舞台底板
   ['shell.log.entry', { kind: 'list', states: [], group: '外壳顶栏' }], // 运行日志的一条
   ['playback.export', { kind: 'control', states: [], group: '播放栏与演出' }], // 剪贴板不可用时供手动复制的文本框
+  ['scale.modal.slider', { kind: 'control', states: [], group: '外壳顶栏' }], // 比例弹窗滑动条
+  ['scale.modal.button', { kind: 'control', states: ['hover', 'pressed'], group: '外壳顶栏' }], // 比例弹窗调节按钮
 ]
 
 export const SKIN_NAMES: ReadonlyMap<string, SkinNameEntry> = new Map<string, SkinNameEntry>([

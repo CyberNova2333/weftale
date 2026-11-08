@@ -27,64 +27,64 @@
 }
 
 :root {
-  --sui-mask: rgba(9,9,11,.72);
-  --sui-frame-bg: #fafafa;
-  --sui-frame-border: #0C5CAB;
-  --sui-origin-bg: #eeeeef;
-  --sui-origin-fg: rgba(9,9,11,.66);
-  --sui-badge-bg: rgba(12,92,171,.16);
-  --sui-badge-fg: #0C5CAB;
-  --sui-head-bg: #eeeeef;
-  --sui-line: rgba(9,9,11,.16);
-  --sui-fg: #09090b;
-  --sui-body-fg: #09090b;
-  --sui-muted: rgba(9,9,11,.66);
-  --sui-card-bg: #eeeeef;
-  --sui-fp-bg: #fafafa;
-  --sui-fp-border: rgba(9,9,11,.66);
-  --sui-fp-fg: #09090b;
-  --sui-anchor-bg: rgba(245,158,11,.20);
-  --sui-anchor-fg: #09090b;
-  --sui-danger: #b53132;
-  --sui-danger-bg: rgba(239,68,68,.12);
-  --sui-danger-line: #ef4444;
-  --sui-warn: #875809;
-  --sui-warn-bg: rgba(245,158,11,.12);
-  --sui-warn-line: #f59e0b;
-  --sui-btn2-bg: #eeeeef;
-  --sui-btn2-fg: #09090b;
-  --sui-primary: #0C5CAB;
-  --sui-focus: #0C5CAB;
+  --sui-mask: rgba(31,35,40,.55);
+  --sui-frame-bg: #ffffff;
+  --sui-frame-border: #0969da;
+  --sui-origin-bg: #f6f8fa;
+  --sui-origin-fg: #57606a;
+  --sui-badge-bg: #ddf4ff;
+  --sui-badge-fg: #0969da;
+  --sui-head-bg: #f6f8fa;
+  --sui-line: #d0d7de;
+  --sui-fg: #1f2328;
+  --sui-body-fg: #1f2328;
+  --sui-muted: #57606a;
+  --sui-card-bg: #f6f8fa;
+  --sui-fp-bg: #ffffff;
+  --sui-fp-border: #d0d7de;
+  --sui-fp-fg: #1f2328;
+  --sui-anchor-bg: #fff8c5;
+  --sui-anchor-fg: #9a6700;
+  --sui-danger: #cf222e;
+  --sui-danger-bg: #ffebe9;
+  --sui-danger-line: rgba(255,129,130,.4);
+  --sui-warn: #9a6700;
+  --sui-warn-bg: #fff8c5;
+  --sui-warn-line: rgba(212,167,44,.4);
+  --sui-btn2-bg: #f6f8fa;
+  --sui-btn2-fg: #1f2328;
+  --sui-primary: #0969da;
+  --sui-focus: #0969da;
 }
 html.theme-dark {
-  --sui-mask: rgba(9,9,11,.72);
-  --sui-frame-bg: #161618;
-  --sui-frame-border: #0C5CAB;
-  --sui-origin-bg: #222224;
-  --sui-origin-fg: rgba(250,250,250,.68);
-  --sui-badge-bg: rgba(12,92,171,.16);
-  --sui-badge-fg: #fafafa;
-  --sui-head-bg: #222224;
-  --sui-line: rgba(250,250,250,.16);
-  --sui-fg: #fafafa;
-  --sui-body-fg: #fafafa;
-  --sui-muted: rgba(250,250,250,.68);
-  --sui-card-bg: #222224;
-  --sui-fp-bg: #161618;
-  --sui-fp-border: rgba(250,250,250,.68);
-  --sui-fp-fg: #fafafa;
-  --sui-anchor-bg: rgba(245,158,11,.20);
-  --sui-anchor-fg: #fafafa;
-  --sui-danger: #ef4444;
-  --sui-danger-bg: rgba(239,68,68,.12);
-  --sui-danger-line: #ef4444;
-  --sui-warn: #f59e0b;
-  --sui-warn-bg: rgba(245,158,11,.12);
-  --sui-warn-line: #f59e0b;
-  --sui-btn2-bg: #222224;
-  --sui-btn2-fg: #fafafa;
-  --sui-primary: #0C5CAB;
-  --sui-focus: #fafafa;
+  --sui-mask: rgba(1,4,9,.72);
+  --sui-frame-bg: #0d1117;
+  --sui-frame-border: #2f81f7;
+  --sui-origin-bg: #161b22;
+  --sui-origin-fg: #8b949e;
+  --sui-badge-bg: rgba(56,139,253,.15);
+  --sui-badge-fg: #2f81f7;
+  --sui-head-bg: #161b22;
+  --sui-line: #30363d;
+  --sui-fg: #f0f6fc;
+  --sui-body-fg: #f0f6fc;
+  --sui-muted: #8b949e;
+  --sui-card-bg: #161b22;
+  --sui-fp-bg: #010409;
+  --sui-fp-border: #30363d;
+  --sui-fp-fg: #f0f6fc;
+  --sui-anchor-bg: rgba(187,128,9,.2);
+  --sui-anchor-fg: #d29922;
+  --sui-danger: #f85149;
+  --sui-danger-bg: rgba(248,81,73,.15);
+  --sui-danger-line: rgba(248,81,73,.4);
+  --sui-warn: #d29922;
+  --sui-warn-bg: rgba(187,128,9,.15);
+  --sui-warn-line: rgba(187,128,9,.4);
+  --sui-btn2-bg: #21262d;
+  --sui-btn2-fg: #f0f6fc;
+  --sui-primary: #1f6feb;
+  --sui-focus: #2f81f7;
 }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -326,16 +326,18 @@ html, body {
   .sui-mask, .sui-frame { animation: none; }
 }
 
-/* 身份框与指纹描边保留辨识用途；普通信息卡以底色区分。 */
-.sui-frame { border-radius: 8px; } .sui-card, .cmp-col { border: 0; border-radius: 4px; }
-.sui-title { font-size: 24px; } .sui-name { font-size: 20px; }
-html, body { font-size: 16px; } .sui-origin, .sui-foot-note { font-size: 12px; }
-.sui-card-title { font-size: 20px; } .sui-banner, .cap-note { font-size: 14px; }
-.sui-btn, .sui-tag, .tier, .diff-badge { border-radius: 4px; }
-.sui-btn { min-height: 44px; }
-.sui-btn.primary { color: #fafafa; } .sui-btn.danger { background: #ef4444; color: #09090b; }
-.sui-tag.inlist, .diff-badge.added { background: #10b981; color: #09090b; }
-.sui-tag.pending, .sui-tag.unsigned, .tier.t2 { background: #f59e0b; color: #09090b; }
-.tier.t3, .diff-badge.modified { background: #0C5CAB; color: #fafafa; }
-.sui-tag.outlist, .diff-badge.removed { background: #ef4444; color: #09090b; }
-@media(max-width:599px), (max-height:480px) { .sui-title { font-size: 20px; } .sui-frame { border-radius: 8px; } .sui-body { font-size: 14px; } }
+/* GitHub Primer Functional Design System：独立源信任框保留 2px 锚点描边，信息卡采用 1px 语义边框与 6px Box 圆角。 */
+.sui-frame { border-radius: 6px; } .sui-card, .cmp-col { border: 1px solid var(--sui-line); border-radius: 6px; }
+.sui-title { font-size: 18px; font-weight: 600; } .sui-name { font-size: 15px; font-weight: 600; }
+html, body { font-size: 14px; } .sui-origin, .sui-foot-note { font-size: 12px; }
+.sui-origin-badge { border-radius: 9999px; border: 1px solid rgba(84,174,255,.4); padding: 1px 8px; }
+.sui-card-title { font-size: 13px; } .sui-banner, .cap-note { font-size: 13px; }
+.sui-btn { border-radius: 6px; min-height: 44px; font-weight: 600; }
+.sui-tag, .tier, .diff-badge { border-radius: 9999px; padding: 1px 8px; font-weight: 600; }
+.sui-btn.secondary { border: 1px solid var(--sui-line); }
+.sui-btn.primary { color: #ffffff; } .sui-btn.danger { background: var(--sui-danger); color: #ffffff; }
+.sui-tag.inlist, .diff-badge.added { background: #1a7f37; color: #ffffff; }
+.sui-tag.pending, .sui-tag.unsigned, .tier.t2 { background: #9a6700; color: #ffffff; }
+.tier.t3, .diff-badge.modified { background: var(--sui-primary); color: #ffffff; }
+.sui-tag.outlist, .diff-badge.removed { background: var(--sui-danger); color: #ffffff; }
+@media(max-width:599px), (max-height:480px) { .sui-title { font-size: 16px; } .sui-frame { border-radius: 6px; } .sui-body { font-size: 13px; } }
