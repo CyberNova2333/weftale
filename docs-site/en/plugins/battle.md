@@ -160,6 +160,16 @@ Successful `dispatch` calls successively broadcast `battle:on-action` followed b
 
 Reading snapshots, receiving initialization parameters, ingesting actions, or accepting rule outputs always creates structured clones and freezes plain object layers. Snapshots represent isolated deep copies; typed array views within them cannot be made immutable via `Object.freeze` and must be treated as read-only data by convention.
 
+## Active skill levels
+
+A unit's active skill can declare `growth: { target, skill, levels }`. For example, a level-1 row may provide cooldown 4 and attack buff 0.2, while level 2 provides cooldown 2 and buff 0.4. These are explicit content values; the framework does not interpolate. The local active-skill ID need not match the namespaced Growth skill ID.
+
+Every row contains `{ cooldown, effects }`; keys must cover exactly 1 through the Growth cap, cooldown is an integer from 0 through 99, and every effect uses the existing active-skill vocabulary. Battle reads `growth:skill-ups.read(target, skill)` through Cordis, once per distinct pair per setup. Missing services, definitions, unconfirmed dependencies, invalid reads or incomplete tables reject setup without falling back to static values.
+
+Only current allies use bindings. Enemy units with the same ID and unbound skills keep static parameters. No base-stat link is required. Runtime state holds only the selected cooldown and effects, without the binding or full table. Opening half-cooldown uses the selected value. Later enhancement, save loading or definition unloading affects the next battle only; sequences resolve each step again and do not inherit skill cooldown. AUTO uses the same snapshot and still does not automatically cast pre-selection immediate skills.
+
+Save retains skill dependencies across missing-pack resaves and process restarts. This scope covers active skills; it does not change ultimate levels, avatar unlocking, relays or passive abilities.
+
 ## Rule Pipeline and Commit Boundaries
 
 Disc policies expose the following interface:
@@ -260,3 +270,5 @@ Battle does not directly depend on Stage, Audio, Save, or Shell; presentation, U
 - [Growth](/en/plugins/growth): Levels, enhancements, explicit flags, and standalone growth screens.
 - [Collection](/en/plugins/collection): Gallery, quests, shops, and purchase transactions.
 - [Planned Plugins](/en/plugins/planned): Registration status of Online.
+
+2026-11-10 active-skill handoff and dependency verification: Full regression: 1365 passed, 101 environment-specific skips. Windows WebView2 158 and MuMu Android 15/WebView 110 each passed 490 shared contracts with 4 conditional skips. Each host passed three actual process-restart stages with both awakening and skill cases: 6 checks per host, no skips. Type checking, frontend and both native builds passed.The two staged restart cases are skipped in the full suite and run separately; two other cases are conditional host skips. Android verification used an emulator. Phase 3 remains in progress.

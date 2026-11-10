@@ -34,6 +34,29 @@ Battle 只经 Cordis 调用 `growth:stats.read`，不 import Growth 模块。开
 
 Battle 不直接依赖 Stage、Audio、Save 或 Shell 的模块；战斗界面、奖励进度与养成读取均经 Cordis 服务取用。
 
+### 主动技能等级交界
+
+例如技能的养成等级从 1 升到 2，冷却从 4 回合变为 2 回合，攻击增益从 0.2 变为 0.4。数据包必须逐级声明这些数值，框架不插值。战斗单位内 `skills[]` 可显式绑定 Growth 的目标和技能稳定 ID，单位内技能 ID 可以与之不同：
+
+```json
+{
+  "id": "burst", "cooldown": 8, "target": "self", "effects": [],
+  "growth": {
+    "target": "demo:hero", "skill": "demo:focus",
+    "levels": {
+      "1": { "cooldown": 4, "effects": [{ "effect": "buff", "stat": "atk", "value": 0.2, "turns": 3, "to": "self" }] },
+      "2": { "cooldown": 2, "effects": [{ "effect": "buff", "stat": "atk", "value": 0.4, "turns": 3, "to": "self" }] }
+    }
+  }
+}
+```
+
+等级表须从 1 连续覆盖服务返回的 cap，每行完整给出冷却和效果；全部效果沿用主动技能词表，冷却为 0–99 整数。Battle 经 Cordis 读取 `growth:skill-ups.read(target, skill)`，同一目标／技能在一次开局只读一次。全部绑定核验后才建立本场状态；缺服务、缺条目、依赖未确认、非法读数或缺级都明确拒绝，不回落静态技能。
+
+只对当前我方生效，不需要 `battle:growth-links` 基础属性映射；敌方同 ID 单位和未绑定技能沿用静态字段。运行态保存所选冷却与效果，移除绑定及整份等级表。开场半冷却使用所选值；强化、读档或卸载定义只影响下场。序列每步重新解析，不继承旧技能冷却。AUTO 使用同一战斗快照，仍不自动施放选卡前即时技能。
+
+技能等级和依赖通过 Save 保存，缺包另存与实际进程重启仍保留保护。当前范围仅包含主动技能，不改变秘技等级、化身技解锁、接力或被动能力。
+
 ## 内置战斗包（pack/）
 
 内置战斗包提供以下机制：行动卡（聚能 `gather`／贯穿 `pierce`／蓄势 `build`）、秘技（`finisher`）、化身技（`avatar`）、独奏（`solo`）、三连、接力（`relay`）。数值全部在数据包的规则表里，代码只认表里的数。
@@ -156,3 +179,5 @@ S5 完整范围（Q111）已分批完成：C2 修正与冷却例外、场景属�
 [Mod 验收用例](../../../test/contract/battle-mod.test.ts)：合成 Mod 以 replace 换掉 `battle:resolve-formula`，裁决请求逐条列出 trusted 目标，`guard:report` 记生效与摘除（Q98），装上与卸下各自可重放，交回不合格事件整次回滚。
 
 [根插件用例](../../../test/contract/battle.test.ts)覆盖插槽与 registry 登记、默认条目、空快照、显式种子与数据形状，以及非法整组与即时操作的原子回滚。
+
+2026-11-10 技能等级交界与依赖验收：完整回归 1365 项通过、101 项按环境跳过；Windows WebView2 158 与 MuMu Android 15／WebView 110 各 490 项共用契约通过、4 项按条件跳过。两种宿主均完成三个实际重启阶段，每阶段觉醒与技能用例各 1 项通过，合计每宿主 6 项、无跳过。类型检查、前端与两端原生构建通过。原生全套中的两个重启用例按条件跳过，已另行按三个阶段执行；另两项按宿主条件跳过。Android 验证使用模拟器。Phase 3 整体保持实现中。

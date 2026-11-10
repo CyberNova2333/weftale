@@ -1,6 +1,6 @@
 # Growth（养成）
 
-依据设计文稿 §18 Growth、§27 Phase 3、附录 D Q113、Q116 与 Q117。契约版本 `growth@1`。本插件实现等级、强化、觉醒、装备、技能强化与只读数值出口；经验值、任务奖励与数值兑换不在范围内。与 Battle 的显式关联由对方登记，见下文章节。
+依据设计文稿 §18 Growth、§27 Phase 3、附录 D Q113、Q116、Q117 与 Q118。契约版本 `growth@1`。本插件实现等级、强化、觉醒、装备、技能强化与只读数值出口；经验值、任务奖励与数值兑换不在范围内。与 Battle 的显式关联由对方登记，见下文章节。
 
 ## 对外接口
 
@@ -10,7 +10,7 @@
 | `growth:tables` | registry | `public` | 属性表 `{ levels: { [等级]: { stats, cost? } } }` |
 | `growth:items` | registry + 服务 | `public`／`trusted` | 素材 `{ name, description?, count }`，`count` 为数量旗标名；同名服务提供 `list()`、`balance(item)`、`grant(item, count = 1)` |
 | `growth:stats` | 服务 | `trusted` | `read(target)`、`enhance(target)` 与 `awaken(target)`，返回 `{ target, tier, level, cap, stats, next?, awaken? }` |
-| `growth:save` | 服务 | `closed` | `snapshot(flags)` 与 `restore({ growth?, flags, units })`，只保存和恢复觉醒依赖诊断，不改进度 |
+| `growth:save` | 服务 | `closed` | `snapshot(flags)` 与 `restore({ growth?, flags, units })`，只保存和恢复觉醒与技能依赖诊断，不改进度 |
 | `growth:resolve-cap` | 机制插槽 | `trusted` | 输入 `{ target, level, table }`，输出 `{ cap }`；缺省取表中最大等级 |
 | `growth:resolve-cost` | 机制插槽 | `trusted` | 输入 `{ target, level, nextLevel, table }`，输出 `{ cost }`；缺省取下一级的 `cost` |
 | `growth:on-enhance` | 通知 | — | 强化成功后广播 `{ target, previous, level, stats, cost }` |
@@ -64,6 +64,8 @@
 
 `growth:skill-ups` 同时承载条目与服务。条目 `{ target, skill, level, cap, costs }` 的 `costs` 按当前等级 1..cap−1 登记非空素材消耗；cap 至少为 2，skill 只校验稳定 ID 形状。`read(target, skill)` 返回 `{ target, skill, level, cap, next? }`，next 为 `{ level, cost }`；`list(target)` 返回该目标的全部技能读取结果。`enhance(target, skill)` 在写入前核对余额、所有者及旗标冲突，返回强化后的结果。没有新增通知或机制插槽；页面用旗标订阅刷新。
 
+技能服务同时核验觉醒与技能依赖。技能条目被撤下或等级旗标绑定改变时，相关 `read`／`enhance` 报错，目标的 `list` 也报错；无关技能仍可读取。Battle 通过主动技能内的显式绑定读取等级并选取冷却与效果，见 [主动技能等级交界](../battle/README.md#主动技能等级交界)。
+
 2026-11-10 技能批次：类型检查通过，完整回归 1322 项通过、87 项跳过；包含坏 cap、缺级消耗、上限、余额不足、旗标冲突、真实 Save 往返与键盘操作。真实宿主结果另记。
 
 2026-11-10 三批原生复验：Windows WebView2 158 与 MuMu Android 15／WebView 110 共用契约各 468 项通过、2 项跳过，包含本次新增 13 项；前端调试构建、Windows 原生编译和 Android 调试 APK 构建通过。页面键盘证据来自系统 Edge。该轮未含后续的跨重启保护，补验结果见文末。
@@ -71,12 +73,18 @@
 
 ## 缺定义与跨重启保护
 
-存档可带 `growth: { schema: 1, awakenings: [{ id, profile, tier, flag }], unresolvedUnits? }`。它保存已觉醒旗标的解释关系，等级、素材和觉醒事实仍只读既有旗标。Growth 在条目装载时记录关系，缺包另存仍保留依赖；读入另一槽位替换诊断上下文。
+存档可带 `growth: { schema: 2, awakenings: [{ id, profile, tier, flag }], skillUps: [{ id, target, skill, flag }], unresolvedUnits?, unresolvedSkillUnits? }`。它保存已觉醒旗标与技能等级旗标的解释关系，等级、素材和觉醒事实仍只读既有旗标。Growth 在条目装载时记录关系，缺包另存仍保留依赖；读入另一槽位替换诊断上下文。
 
 例如目标已觉醒，重启时只装入基础包而没有觉醒定义包：读档仍恢复旗标并提示缺包，但目标属性读取、强化、觉醒和关联 Battle 开局明确拒绝，不回落阶 0；其他目标可正常使用。装回相容定义后恢复求值，不扣款、不重复通知。
 
 没有依赖字段的旧档须核对原单元身份与版本。缺包或版本不一致时暂时阻止全部 Growth 数值计算，并把整份待核原始单元清单带入后续存档；核对期间不采信错误版本的临时定义，全部原身份与版本齐全后重建关系。损坏元数据在恢复 VM 和旗标之前拒绝，编解码器丢字段时拒绝保存。
 
-验证入口为 `test/contract/growth-save.test.ts`、`test/contract/save.test.ts` 和 `test/contract/growth-restart.test.ts`。最后一个用例只有显式设置 `VITE_GROWTH_RESTART_PHASE=prepare|missing|recover` 和唯一的 `VITE_GROWTH_RESTART_ID` 才执行，三阶段之间须关闭并重启宿主进程；普通回归跳过，不把内核重建当作实际进程重启。
+新写入使用 schema 2，读取兼容无字段及 schema 1；旧程序会拒绝 schema 2。技能依赖只记录条目 ID、目标、技能和等级旗标名，实际等级仍在旗标中。保存采用字段机制后的最终值，显式的 1 级也保留关系，未写的默认 1 级不生成进度。相容定义装回后恢复原等级，不扣款、不补发通知。
+
+没有技能依赖的旧档（包括 schema 1）须核对整份原单元身份与版本。未核完时保留 `unresolvedSkillUnits`，不采信临时定义，阻止技能读取、列表、强化和绑定战斗开局；全部原包齐全后建立关系。此清单与觉醒的 `unresolvedUnits` 独立，技能迁移不会单独阻断已经确认的基础属性。技能服务同时遵守目标已有的觉醒缺定义限制。
+
+验证入口为 `test/contract/growth-save.test.ts`、`test/contract/save.test.ts` 、`test/contract/growth-skill-save.test.ts`、`test/contract/growth-restart.test.ts` 和 `test/contract/growth-skill-restart.test.ts`。后两个用例只有显式设置 `VITE_GROWTH_RESTART_PHASE=prepare|missing|recover` 和唯一的 `VITE_GROWTH_RESTART_ID` 才执行，三阶段之间须关闭并重启宿主进程；普通回归跳过，不把内核重建当作实际进程重启。
 
 2026-11-10 保护补验：完整回归 1337 项通过、94 项跳过；Windows WebView2 158 与 MuMu Android 15／WebView 110 的共用契约各 478 项通过、3 项跳过；两种宿主各完成保存、缺包另存、再次重启后装回恢复的三阶段测试。类型检查、前端与两端原生构建通过。本期觉醒、装备、技能强化及跨重启保护已完成，Phase 3 整体仍为实现中。
+
+2026-11-10 技能等级交界与依赖验收：完整回归 1365 项通过、101 项按环境跳过；Windows WebView2 158 与 MuMu Android 15／WebView 110 各 490 项共用契约通过、4 项按条件跳过。两种宿主均完成三个实际重启阶段，每阶段觉醒与技能用例各 1 项通过，合计每宿主 6 项、无跳过。类型检查、前端与两端原生构建通过。原生全套中的两个重启用例按条件跳过，已另行按三个阶段执行；另两项按宿主条件跳过。Android 验证使用模拟器。Phase 3 整体保持实现中。

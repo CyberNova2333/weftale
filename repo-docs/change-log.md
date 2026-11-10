@@ -2,6 +2,7 @@
 
 | Timestamp | Request | Actions | Verification | Result |
 | --- | --- | --- | --- | --- |
+| 2026-11-10 17:38 Asia/Singapore | 主动技能等级与存档依赖交界同步 | foreground patch：更新 Battle／Growth／Save 的中英文说明、schema 2 兼容与旧档边界、技能快照和阶段验收；Lite 启动链范围不变，不推进旧全站基线 | 完整回归 1365 项通过、101 项跳过；Windows WebView2 158 与 MuMu Android 15／WebView 110 各 490 项共用契约通过、4 项条件跳过；每宿主三个实际重启阶段各通过觉醒与技能用例，共 6 项无跳过。类型检查、前端和两端原生构建通过；120 页内容、1757 条链接检查和独立文档构建通过，Lite 校验 0 错误／0 警告 | Synced through 05b9f9604088accd9bcdb007aaf7579ef13a16c3；主动技能交界与依赖保护本期已完成，Phase 3 保持实现中；本批尚未推送 |
 | 2026-11-10 16:58 Asia/Singapore | 觉醒依赖存档与跨重启缺定义保护同步 | foreground patch：更新 Growth／Save 中英文契约、旧档保守规则、缺包另存行为、阶段与验收记录；Lite 启动链范围不变，不推进旧全站基线 | 完整回归 1337 项通过、94 项跳过；Windows WebView2 158 与 MuMu Android 15／WebView 110 的共用契约各 478 项通过、3 项跳过；两种宿主各完成保存、缺包另存、再次重启后装回恢复的三阶段测试。类型检查、前端与两端原生构建通过。 120 页内容与 1749 条链接检查、独立文档构建通过；Lite 校验 0 错误／0 警告 | Synced through 0c590d328f460102fb7b0e67a8b57139b81b0472；本期保护已完成，Phase 3 保持实现中；未推送或部署 |
 | 2026-11-10 16:24 Asia/Singapore | Growth 觉醒、装备与技能强化实现及验收同步 | foreground patch：更新中英文入口、Growth 接口、插件导航、首次运行和阶段说明；记录跨重启缺定义保护方向及尚待审阅的设计；Lite 导读仍只覆盖启动链，不推进旧全站基线 | 类型检查、完整回归 1322 项通过／87 项跳过；Windows WebView2 158 与 MuMu Android 15／WebView 110 各 468 项通过／2 项跳过；前端与两端原生构建通过；页面键盘在系统 Edge 验证；120 页内容与 1747 条链接检查、文档构建通过；Lite 校验 0 错误／0 警告 | Synced through 3676830dd329c82cd9de1e9a6ae98cad66573607；三项功能已接入，跨重启缺定义保护未实现，Growth 与 Phase 3 保持实现中 |
 | 2026-11-07 18:22 Asia/Shanghai | Growth 与 Battle 显式数值交界及双端验收同步 | foreground patch：更新中英文入口、Battle／Growth 接口、首次运行边界、插件导航、阶段状态和验证记录；明确显式映射、可选等级、开局快照与序列继承；Lite 导读仍只覆盖启动链，不推进旧全站基线 | 完整回归 1296 项通过／84 项跳过；Windows WebView2 与 MuMu Android 15／WebView 110 各 455 项通过／2 项跳过，含交界契约 7 项与真实 Save 往返；类型检查、前端与两端原生构建、67 页文档构建／内容与 849 条链接检查通过；Lite 校验仍缺 glossary.md 与 modules/ | Synced through b4a15828aaa5df1d80b89f6e6c2cedcd71771d2d；本期数值交界已完成，Growth、Battle 与 Phase 3 保持实现中；觉醒、装备、技能强化与持久续玩未闭合 |
@@ -27,6 +28,8 @@
 | 2026-10-29 19:08 Asia/Shanghai | widened docs sync：补齐中英文入口、中文源码指南和 Agent 路由 | 以一条主流程建立 Lite + 代码地图，保留既有丰富说明；文档站接入，根规则归一 | 两遍源码调查完成；文档校验及站点构建结果见下文 | Synced through 3f8b720c1d3ce1faab71f60498a77efe21d22550；此锚点只标识当前 Git HEAD，工作树未提交行为不声明已发布 |
 
 ## 验证范围
+
+2026-11-10 技能交界的 Android 构建先完成原生库编译，命令行打包因本机符号链接权限失败；随后校验复制的原生库哈希，经 Gradle 生成调试 APK 并安装到 MuMu 模拟器完成验收。该记录不等同于物理 Android 设备验收。实际重启用例在全套中按条件跳过，已另行关闭并重启应用进程完成三个阶段；其余条件跳过项没有记作通过。
 
 文档结构校验通过（退出 0）；独立站点构建通过（退出 0），输出在仓库外，未替换业务预览产物。
 

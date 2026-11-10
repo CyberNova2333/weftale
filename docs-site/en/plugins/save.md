@@ -74,9 +74,11 @@ Save objects include `format: 1`, slot ID, timestamp, playback position, flags, 
 
 `visited` must be a dense array of strings, capped at 1,000,000 entries, with each entry not exceeding 1 KiB UTF-8 byte length. Saves exceeding length limits, containing oversized entries, having non-string elements, or exhibiting array holes are rejected immediately.
 
-### Awakening dependencies
+### Growth dependencies
 
 Save also carries the optional `growth` dependency metadata through the closed `growth:save` service. It uses final serialized flags, validates metadata before restoring state, and rejects codecs that discard the field. Missing definitions restrict Growth calculations without deleting flags. Legacy saves missing original units or versions use conservative restrictions; see [Growth](/en/plugins/growth#missing-definitions-after-restart).
+
+New Growth metadata uses schema 2 with awakening and skill dependencies and separate pending unit lists. Readers accept schema 1 and saves without this field; older programs reject schema 2. Missing skill definitions or changed level-flag bindings block affected skills and bound battle setup. Resaving while definitions are absent preserves protection.
 
 ## Key Semantics
 
@@ -134,3 +136,5 @@ Save also carries the optional `growth` dependency metadata through the closed `
 - [Loader Pipeline and Guard](/en/architecture/loader-guard): Relationship between unit unload notifications and ownership transitions.
 - [Orphan Tracking and Cleanup](/en/architecture/orphans): System architecture for tracking without premature deletion.
 - [ScriptPlay](/en/plugins/scriptplay): VM states, flags, and scenario resumption entry points.
+
+2026-11-10 active-skill handoff and dependency verification: Full regression: 1365 passed, 101 environment-specific skips. Windows WebView2 158 and MuMu Android 15/WebView 110 each passed 490 shared contracts with 4 conditional skips. Each host passed three actual process-restart stages with both awakening and skill cases: 6 checks per host, no skips. Type checking, frontend and both native builds passed.The two staged restart cases are skipped in the full suite and run separately; two other cases are conditional host skips. Android verification used an emulator. Phase 3 remains in progress.
