@@ -74,6 +74,10 @@ Save objects include `format: 1`, slot ID, timestamp, playback position, flags, 
 
 `visited` must be a dense array of strings, capped at 1,000,000 entries, with each entry not exceeding 1 KiB UTF-8 byte length. Saves exceeding length limits, containing oversized entries, having non-string elements, or exhibiting array holes are rejected immediately.
 
+### Awakening dependencies
+
+Save also carries the optional `growth` dependency metadata through the closed `growth:save` service. It uses final serialized flags, validates metadata before restoring state, and rejects codecs that discard the field. Missing definitions restrict Growth calculations without deleting flags. Legacy saves missing original units or versions use conservative restrictions; see [Growth](/en/plugins/growth#missing-definitions-after-restart).
+
 ## Key Semantics
 
 ### Saving and Loading

@@ -18,6 +18,7 @@ The contract version is `growth@1`, with source code located at `src/core/growth
 | Name | Category | Policy | Purpose |
 | --- | --- | --- | --- |
 | `growth:stats` | Service | `trusted` | Reads target current level, cap, and stats; executes enhancement |
+| `growth:save` | Service | `closed` | Captures and restores awakening dependency diagnostics for Save |
 | `growth:items` | Service | `trusted` | Queries material balances, lists inventory, grants materials |
 | `growth:equipments` | Service + registry | `trusted` / `public` | Inventory, shared ownership, equip and unequip |
 | `growth:skill-ups` | Service + registry | `trusted` / `public` | Skill level reads and enhancements |
@@ -134,7 +135,7 @@ Full regression suite passes 1,252 tests with 81 skipped by environment; shared 
 
 Stat interfacing verification: Full regression passes 1,296 tests with 84 skipped; Windows WebView2 and MuMu Android 15 / WebView 110 pass 455 tests each with 2 skipped, passing all 7 boundary contracts and post-Save restarts; type checks and native builds pass across both targets.
 
-Current Status: Level, enhancement, and explicit attribute handoff scopes are complete; the Growth plugin as a whole remains in progress. Scope documented here does not encompass the entire long-term roadmap; see [Current Status and Testing](/en/phases/status).
+Current Status: Level, enhancement, awakening, equipment, skill enhancement, explicit attribute handoff and restart protection scopes are complete; the Growth plugin as a whole remains in progress. Scope documented here does not encompass the entire long-term roadmap; see [Current Status and Testing](/en/phases/status).
 
 ## Related Pages
 
@@ -153,6 +154,16 @@ Current Status: Level, enhancement, and explicit attribute handoff scopes are co
 
 `growth:skill-ups` entries are `{ target, skill, level, cap, costs }`; cap is at least 2 and costs covers every current level from 1 through cap−1. The service offers `read(target, skill)`, `enhance(target, skill)` and `list(target)`. Read results contain `{ target, skill, level, cap, next? }`, where next is `{ level, cost }`. Skill IDs are validated structurally; combat semantics are outside this contract.
 
-The screen has keyboard-accessible awakening, equipment and skill controls, live results and flag subscriptions. All progress uses existing flags and Save. Missing previously observed awakening definitions cause explicit errors within the running session. Across restart, missing packs still use Save warnings; cross-process protection has been selected, with its concrete design awaiting review.
+The screen has keyboard-accessible awakening, equipment and skill controls, live results and flag subscriptions. All progress uses existing flags and Save. Missing awakening definitions cause explicit errors both within a session and after restart. Dependencies survive saves made while the pack is absent; restoring a compatible definition allows reads without changing progress.
 
-2026-11-10 verification: full Node/system Edge regression passed 1322 tests with 87 skips. Windows WebView2 158 and MuMu Android 15/WebView 110 each passed 468 shared contract tests with 2 skips, including the 13 awakening, equipment and skill cases. Type checking, frontend debug build and both native builds passed. Keyboard and screen behavior were tested in system Edge; native contract results do not imply a separate native screen acceptance run. Restart missing-definition protection remains pending design review.
+2026-11-10 verification: full Node/system Edge regression passed 1322 tests with 87 skips. Windows WebView2 158 and MuMu Android 15/WebView 110 each passed 468 shared contract tests with 2 skips, including the 13 awakening, equipment and skill cases. Type checking, frontend debug build and both native builds passed. Keyboard and screen behavior were tested in system Edge; native contract results do not imply a separate native screen acceptance run. This initial run preceded the restart protection verified below.
+
+## Missing definitions after restart
+
+The optional save field `growth` contains `{ schema: 1, awakenings: [{ id, profile, tier, flag }], unresolvedUnits? }`. Progress remains in flags. The closed service `growth:save` exposes `snapshot(flags)` and `restore({ growth?, flags, units })`; snapshots use the final flags after save-field resolution. Malformed metadata is rejected before state restoration, and codecs that drop it cannot save.
+
+A missing recorded awakening definition blocks the affected target's stat reads, leveling, awakening, stat-dependent equipment validation and linked battle setup. Unrelated targets remain available. Saving again while the pack is missing retains protection, and loading another slot replaces the diagnostic context.
+
+Legacy saves without this field are checked against their original unit IDs and versions. Missing or mismatched units conservatively block all Growth stat calculations because affected targets cannot be identified. The full original unit list survives subsequent saves in `unresolvedUnits`; temporary definitions are not learned while verification remains incomplete. Reinstalling all original units and versions restores interpretation. Flags and unrelated functionality remain available.
+
+2026-11-10 restart protection verification: Full regression: 1337 passed, 94 skipped. Windows WebView2 158 and MuMu Android 15/WebView 110 each passed 478 shared contracts with 3 skips. Each host also passed three stages across actual process restarts: save, load/resave with the definition pack missing, and restart again before restoring the pack. Type checking and frontend/native builds passed. The 3 native skips include the staged restart case, which is run separately with an explicit phase. Growth and Phase 3 as a whole remain in progress.
