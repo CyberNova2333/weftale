@@ -5,7 +5,7 @@ description: Battle 的运行载荷、显式随机状态、终局与奖励结算
 
 # Battle（战斗）
 
-Battle 已提供运行载荷、生命周期、状态快照、通用规则管线，以及三个机制插槽的类型和输出校验。默认盘策略仍没有具体规则，因此默认实现下合法行动不会推进玩法状态或随机状态，也不会进入终局。
+Battle 提供战斗生命周期、状态快照、规则管线与机制校验。内置盘策略已经可以执行完整战斗；伤害实现、公式 Mod 和 AI 推演通过明确的边界组合，成功行动一次提交，失败保留原状态。
 
 机制载荷最初按代码基线 `9caf58c` 登记；本页已补充后续提交中的输入校验与合成规则验证。契约声明以 `src/core/battle/contract.ts` 为准，运行载荷见 `runtime.ts`，机制类型与校验见 `mechanisms.ts`。
 
@@ -35,7 +35,35 @@ Battle 已提供运行载荷、生命周期、状态快照、通用规则管线�
 | `battle:on-settle` | 通知 | — | 载荷为首次结算的 `BattleResult` |
 | `battle:disc-policy@1` | 实现位（single） | `public` | 默认 `builtin`，卸载后回落 |
 | `battle:ai@1` | 实现位（single） | `public` | 内置搜索式条目，支持敌方单次与 AUTO 整组行动；卸载后回落 |
-| `battle:damage-pipeline@1` | 实现位（single） | `public` | 当前空缺，无默认条目 |
+| `battle:damage-pipeline@1` | 实现位（single） | `public` | 默认 `builtin`，卸载回落；同步 `resolve(input)`，支持真实结算与期望推演 |
+
+## 可选择的伤害计算
+
+`battle:damage-pipeline@1` 是 public、single 实现位，默认 `builtin`，卸载后回落。外部 Plugin 登记条目后，由用户通过实现位控制面选择；插件不能代用户选择或同名顶替内置条目。
+
+```ts
+interface DamageInput extends FormulaInput {
+  readonly expected: boolean
+}
+interface DamagePipeline {
+  resolve(input: DamageInput): FormulaOutput
+}
+```
+
+`resolve` 同步接收隔离的只读副本，返回既有 `events` 与可选 `random`。内置实现沿用原伤害规则和数值；自定义盘策略决定是否使用此接口，数据形状由策略与实现共同约定。
+
+一次行动提交内，我方攻击、敌方攻击、反击、追击及 AI／AUTO 推演使用同一获选实现。提交结束后释放引用，下一次重新读取选择。中途切换后又切回来也会拒绝本次提交；未获选条目的无关登记不影响计算。
+
+公式机制仍在外层：`before → 当前伤害实现 → after`。存在 replace 时变为 `before → replace → after`，不执行被替代的实现。例如，选中实现 A 后装上公式 replace Mod，攻击使用 Mod；卸下 Mod 恢复 A，再卸下 A 的插件则回到 `builtin`。
+
+- `expected: true` 表示期望推演。实现输出及最终机制输出都不得包含 `random`，即使状态值未变化也拒绝；规则项保存模式，不能通过改写输入中的提示字段把推演变成真实结算。
+- 缺方法、异步返回、异常、稀疏事件数组、不可克隆数据、坏目标或随机状态都拒绝计算。实现返回值先校验再经过 after，坏实现不能靠 after 修补。after 收到独立的可修改副本，兼容原地调整事件的已有写法；修改后再做最终校验。
+- 最终事件仍按原始目标范围校验。任一失败回滚整次行动，包括状态、随机、统计和本次日志，不产生成功通知。
+- 攻击公式覆盖普通卡、秘技、化身技、反击、追击；毒系、自伤、屏障及其他攻击阶段保持各自现有职责。
+
+最近一次成功提交的 `PackState.log` 增加 `t: 'formula'` 记录：`slot`、实际 `source`、原始输入摘要 `input`、最终 `events` 和公式阶段 `random: { before, after }`。source 为 `{ kind: 'implementation', name }` 或 `{ kind: 'replace' }`；replace 路径不会虚构实现或 Mod 名称。推演不追加记录，界面不显示这些诊断字段。它不构成独立的重放存档。
+
+`guard:report` 继续记录 trusted 写边的生效与摘除，公式结果留在战斗快照；两者分别反映准入和计算事实。相关实现见 `src/core/battle/damage.ts`，共用契约见 `test/contract/battle-damage.test.ts`。
 
 ## 运行载荷
 
@@ -262,7 +290,6 @@ interface BattleEvent {
 
 ## 当前未实现范围
 
-- `battle:damage-pipeline@1` 仍为 `vacant`；`battle:ai@1` 已有内置搜索条目。
 - 战斗状态的 Save 归属与跨进程续玩；奖励的领取事实与进度旗标已由 Save 保存。
 - 持久活动、匹配、排行、挑战次数与运营规则不属于当前战斗范围。
 - 后续养成与完整的 Phase 3 玩法出口。Explore 与 Collection 的会话内地图、道具和购买范围另见独立接口页。
@@ -281,3 +308,5 @@ Battle 不直接依赖 Stage、Audio、Save 或 Shell；演出、界面与奖励
 - [规划中的大插件](/plugins/planned)：Online 的登记状态。
 
 2026-11-10 技能等级交界与依赖验收：完整回归 1365 项通过、101 项按环境跳过；Windows WebView2 158 与 MuMu Android 15／WebView 110 各 490 项共用契约通过、4 项按条件跳过。两种宿主均完成三个实际重启阶段，每阶段觉醒与技能用例各 1 项通过，合计每宿主 6 项、无跳过。类型检查、前端与两端原生构建通过。原生全套中的两个重启用例按条件跳过，已另行按三个阶段执行；另两项按宿主条件跳过。Android 验证使用模拟器。Phase 3 整体保持实现中。
+
+2026-11-10 伤害管线与公式记录验收：完整回归 1392 项通过、101 项按环境跳过；Windows WebView2 158 与 MuMu Android 15／WebView 110 各 499 项共用契约通过、4 项按条件跳过，包含全部 9 项伤害实现契约。类型检查、前端及两端原生构建通过；界面表现验证来自系统 Edge，Android 为模拟器。本批未改存档格式，两个实际重启用例继续按条件跳过；此前技能依赖的实际重启证据单独保留。Phase 3 整体仍为实现中。

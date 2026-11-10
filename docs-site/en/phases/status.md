@@ -9,6 +9,8 @@ This document was translated by an AI language model. In case of any discrepanci
 
 # Current Status & Tests
 
+2026-11-10: The damage implementation slot now has a built-in default and unload fallback inside the existing formula mechanism. Execution and AI/AUTO previews share the selected implementation; successful submissions retain formula provenance and results. Web and native contracts passed. Phase 3 remains in progress. See the [Battle reference](/en/plugins/battle).
+
 2026-11-10: Active skills can bind Growth levels to explicit cooldown/effect tables, resolved once at battle setup. Growth save metadata now writes schema 2, reads legacy saves and protects skill dependencies. Missing definitions block affected skills and battle setup. Shared contracts and actual process-restart checks passed on both hosts; Phase 3 remains in progress. See [Growth](/en/plugins/growth) and [Battle](/en/plugins/battle).
 
 This page answers three questions: what is the current project state, what evidence substantiates it, and what target environments remain unverified. Status is never a subjective percentage, but an objective outcome verified jointly by **automated contract tests and explicit exit criteria**.
@@ -44,6 +46,7 @@ The following compiles historical test verification records; identical dates may
 
 | Date | Environment & Scope | Recorded Outcome | Source |
 | :--- | :--- | :--- | :--- |
+| 2026-11-10 | Damage selection, formula composition, previews and result records | Full regression: 1392 passed, 101 environment-specific skips. Windows WebView2 158 and MuMu Android 15/WebView 110 each passed 499 shared contracts with 4 conditional skips, including all 9 damage-implementation contracts. Type checking, frontend and both native builds passed. Screen checks ran in system Edge; Android validation used an emulator. | Battle damage contracts and native reports |
 | 2026-11-10 | Active-skill level handoff, schema 2 dependencies and actual process restarts | Full regression: 1365 passed, 101 environment-specific skips. Windows WebView2 158 and MuMu Android 15/WebView 110 each passed 490 shared contracts with 4 conditional skips. Each host passed three actual process-restart stages with both awakening and skill cases: 6 checks per host, no skips. Type checking, frontend and both native builds passed. | Battle/Growth/Save contracts and native reports |
 | 2026-11-10 | Awakening dependency persistence and restart protection; Node/system Edge, Windows and Android | Full regression: 1337 passed, 94 skipped. Windows WebView2 158 and MuMu Android 15/WebView 110 each passed 478 shared contracts with 3 skips. Each host also passed three stages across actual process restarts: save, load/resave with the definition pack missing, and restart again before restoring the pack. Type checking and frontend/native builds passed. | Growth/Save interfaces and native reports |
 | 2026-11-10 (before restart protection) | Growth awakening, equipment and skill enhancement; Node/system Edge, Windows WebView2 158 and MuMu Android 15/WebView 110 | Full regression: 1322 passed, 87 skipped; each native host: 468 passed, 2 skipped, including 13 added contracts. Type check and frontend/native builds passed. Keyboard checks ran in Edge; restart protection awaits design review | Root README, Growth interface and native reports |

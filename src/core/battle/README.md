@@ -13,10 +13,18 @@
 - **终局与结算**：规则给出 `result` 后状态为 `ended` 并拒绝新行动；未终局时 `settle()` 拒绝；首次结算改为 `settled`、缓存结果并只发一次 `battle:on-settle`，再调用返回独立的同值副本；`stop()` 清除本场状态并回到 `idle`。
 - **通知**：成功提交后 `battle:on-action` 广播本次提交的行动封装、`battle:on-turn` 广播新的状态快照。
 - **整套规则**：`battle:disc-policy@1`（`public`、single）的条目 `{ create(), setup?(data, seed, context?), sequence?(data) }`：`create()` 返回规则管线；`setup` 按遭遇、种子与可选的同指令续接上下文开局；`sequence` 把序列数据解析为逐步计划，不支持时明确报错（Q111）。
-- **AI**：`battle:ai@1`（`public`、single、`onUnload: 'fallback'`）的条目 `{ decide(input) }`，从 `options` 里选一个；用了随机数就交回状态。输入按 `side` 区分敌方单次行动与我方 AUTO 整组行动，两者均提供只读期望推演（Q111）。`battle:damage-pipeline@1` 仍为 `vacant`。
+- **AI**：`battle:ai@1`（`public`、single、`onUnload: 'fallback'`）的条目 `{ decide(input) }`，从 `options` 里选一个；用了随机数就交回状态。输入按 `side` 区分敌方单次行动与我方 AUTO 整组行动，两者均提供只读期望推演（Q111）。伤害实现位的默认条目与组合边界见下文。
 - **机制插槽**（Q94）：`battle:resolve-turn-order` 输入 `{ frame, units }`、输出 `{ order, random? }`，`order` 必须是 `units` 的排列；`battle:resolve-targeting` 输入 `{ frame, action, actor, candidates }`、输出 `{ targets, random? }`，`targets` 是候选的子集、可以为空（是否拒绝由规则项决定）；`battle:resolve-formula` 输入 `{ frame, action, actor, targets }`、输出 `{ events, random? }`，事件 `{ type, target?, amount?, tags? }` 的顺序即语义。三者都是 `trusted`（Q95）：想改写它们的 Mod 须由官方清单内的发布者签名，或经用户在装载裁决界面同意；规则项正常调用不受影响。三者只由盘策略的规则项调用、框架不直接调；插槽只报顺序、目标与事件，不改写 `BattleFrame`；用了随机数就从 `frame.random.state` 起算并交回新状态。规则项用 `readTurnOrder`、`readTargets`、`readEvents` 整份校验输出，任一项不合格即抛错，整次行动按原子提交回滚。
 - **遭遇与序列**：`battle:encounters` 与 `battle:sequences` 都是公共 registry，条目 `{ policy?, data }`；`data` 由所选规则校验。序列不是新的根服务，续接只在规则实现与同一指令之间传递。
 - **剧本指令**：`battle:encounter { encounter, result }` 与 `battle:sequence { sequence, result }` 共用 `battle` 指令集和导航生命周期（不 import ScriptPlay）。结果 `win`／`lose`／`complete` 写入指定旗标；中途停下、未结算离开或后续开局失败都收掉当前战斗且不写结果。战斗中不能存档，序列也不能跨进程恢复。
+
+### 伤害实现与公式记录
+
+`battle:damage-pipeline@1`（public、single、fallback）默认 `builtin`，条目为同步 `resolve(DamageInput): FormulaOutput`。输入沿用公式输入并增加 `expected`；实现只拿只读副本。每次 host 提交固定生效实现，下一次重新读取；切走再切回也拒绝，无关登记不打断。选择仍仅经框架控制面，卸载后下一次计算回落。
+
+公式机制按 before → 当前实现或 replace → after 执行；replace 不运行被替代实现。实现返回值先校验，再交给 after 一个可修改的隔离副本，兼容原地后处理；最终输出再按原始目标校验；期望推演中两处都禁止 random。缺方法、异步、不可克隆或坏输出明确失败，不回落掩盖错误。内置数值与攻击阶段保持原规则。
+
+`PackState.log` 的 `formula` 记录包含实际来源、调用前输入摘要、最终事件及公式阶段随机前后状态，只在真实成功提交中保留；推演不追加、失败回滚、界面不显示。trusted 写边审计仍在 `guard:report`，不混用两类记录。条目与校验见 [damage.ts](damage.ts)，默认公式见 [defaults.ts](pack/defaults.ts)，消费与记录见 [strike.ts](pack/strike.ts)。
 
 ### 奖励与结算进度
 
@@ -181,3 +189,5 @@ S5 完整范围（Q111）已分批完成：C2 修正与冷却例外、场景属�
 [根插件用例](../../../test/contract/battle.test.ts)覆盖插槽与 registry 登记、默认条目、空快照、显式种子与数据形状，以及非法整组与即时操作的原子回滚。
 
 2026-11-10 技能等级交界与依赖验收：完整回归 1365 项通过、101 项按环境跳过；Windows WebView2 158 与 MuMu Android 15／WebView 110 各 490 项共用契约通过、4 项按条件跳过。两种宿主均完成三个实际重启阶段，每阶段觉醒与技能用例各 1 项通过，合计每宿主 6 项、无跳过。类型检查、前端与两端原生构建通过。原生全套中的两个重启用例按条件跳过，已另行按三个阶段执行；另两项按宿主条件跳过。Android 验证使用模拟器。Phase 3 整体保持实现中。
+
+2026-11-10 伤害管线与公式记录验收：完整回归 1392 项通过、101 项按环境跳过；Windows WebView2 158 与 MuMu Android 15／WebView 110 各 499 项共用契约通过、4 项按条件跳过，包含全部 9 项伤害实现契约。类型检查、前端及两端原生构建通过；界面表现验证来自系统 Edge，Android 为模拟器。本批未改存档格式，两个实际重启用例继续按条件跳过；此前技能依赖的实际重启证据单独保留。Phase 3 整体仍为实现中。

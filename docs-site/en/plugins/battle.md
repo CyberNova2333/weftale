@@ -9,7 +9,7 @@ This document was translated by an AI language model. In case of any discrepanci
 
 # Battle
 
-Battle provides runtime payloads, lifecycles, state snapshots, generic rule pipelines, as well as typing and output validation across three mechanism slots. The default disc policy does not bundle proprietary rules, meaning that under default implementations, valid actions do not advance gameplay progression or PRNG state, nor do they trigger endgame conditions.
+Battle provides combat lifecycles, state snapshots, rule pipelines and mechanism validation. Its built-in disc policy runs complete battles. Damage implementations, formula Mods and AI previews compose through explicit boundaries; successful actions commit once and failed actions preserve the previous state.
 
 Mechanism payloads were originally registered against code baseline `9caf58c`; this page incorporates subsequent commits adding input validation and synthetic rule tests. Contract declarations strictly adhere to `src/core/battle/contract.ts`, runtime payloads are defined in `runtime.ts`, and mechanism types and validations reside in `mechanisms.ts`.
 
@@ -39,7 +39,35 @@ Mechanism payloads were originally registered against code baseline `9caf58c`; t
 | `battle:on-settle` | Notification | — | Payload is `BattleResult` from initial settlement |
 | `battle:disc-policy@1` | Implementation slot (single) | `public` | Default `builtin`, falls back on unmount |
 | `battle:ai@1` | Implementation slot (single) | `public` | Built-in heuristic search entry, supporting enemy single actions and AUTO full action groups; falls back on unmount |
-| `battle:damage-pipeline@1` | Implementation slot (single) | `public` | Currently vacant; no default entry |
+| `battle:damage-pipeline@1` | Implementation slot (single) | `public` | Default `builtin`, unload fallback; synchronous `resolve(input)` for execution and expectation previews |
+
+## Selecting a damage implementation
+
+`battle:damage-pipeline@1` is a public, single implementation slot with `builtin` as its default and fallback. A Plugin registers an entry; the user selects it through the existing implementation controls. Plugins cannot select on the user's behalf or replace the built-in entry by registering the same name.
+
+```ts
+interface DamageInput extends FormulaInput {
+  readonly expected: boolean
+}
+interface DamagePipeline {
+  resolve(input: DamageInput): FormulaOutput
+}
+```
+
+`resolve` synchronously receives an isolated read-only copy and returns the existing `events` and optional `random` fields. The built-in entry preserves the existing formula and values. Custom disc policies decide whether to use this interface and agree on their data format with the implementation.
+
+Each action submission uses one selected implementation for allied and enemy attacks, counters, follow-up attacks, and AI/AUTO previews. The reference is released after the submission; the next submission reads the selection again. Switching away and back during execution rejects the submission. Registering unrelated, unselected entries does not interrupt it.
+
+The mechanism wraps the implementation: `before → selected damage implementation → after`. With a replace hook, it becomes `before → replace → after`; the displaced implementation is not executed. For example, selecting A, loading a formula replace Mod, unloading the Mod, then unloading A produces the sequence A → Mod → A → builtin.
+
+- `expected: true` requests an expectation preview. Neither the implementation nor the final mechanism output may contain `random`, even with an unchanged state. Changing a hint inside frame data cannot override the caller's mode.
+- Missing methods, asynchronous results, exceptions, sparse event arrays, non-cloneable data, invalid targets and invalid random states reject calculation. Implementation output is validated before after hooks, so an after hook cannot repair an invalid implementation result. After hooks receive an independent mutable copy, preserving existing in-place event adjustments before final validation.
+- Final events are checked against the original target set. Any failure rolls back the whole action, including state, randomness, statistics and logs, without success notifications.
+- Attack formulas cover ordinary cards, finishers, avatars, counters and follow-up attacks. Poison, self-damage, barriers and the other attack stages retain their existing responsibilities.
+
+The latest successful submission's `PackState.log` includes `t: 'formula'` records containing `slot`, actual `source`, the original input summary `input`, final `events`, and formula-stage `random: { before, after }`. The source is either `{ kind: 'implementation', name }` or `{ kind: 'replace' }`; replacement does not invent an implementation or Mod name. Previews do not append records, and the screen does not display diagnostic fields. These records are not standalone replay saves.
+
+`guard:report` continues to record trusted write activation and removal; formula results belong to the battle snapshot. Implementation: `src/core/battle/damage.ts`. Shared contracts: `test/contract/battle-damage.test.ts`.
 
 ## Runtime Payloads
 
@@ -253,7 +281,6 @@ These suites validate generic boundaries and current built-in gameplay. Public e
 
 ## Currently Unimplemented Scope
 
-- `battle:damage-pipeline@1` remains `vacant`; `battle:ai@1` provides a built-in heuristic search implementation.
 - Save ownership and cross-process resumption for battle runtime state; reward claim facts and progress flags are persisted by Save.
 - Persistent events, matchmaking, leaderboards, stamina/attempt limits, and liveops business rules are outside the current battle boundary.
 - Advanced progression systems and complete Phase 3 gameplay milestone exits. For in-session maps, items, and shopping scopes in Explore and Collection, consult their respective documentation pages.
@@ -272,3 +299,5 @@ Battle does not directly depend on Stage, Audio, Save, or Shell; presentation, U
 - [Planned Plugins](/en/plugins/planned): Registration status of Online.
 
 2026-11-10 active-skill handoff and dependency verification: Full regression: 1365 passed, 101 environment-specific skips. Windows WebView2 158 and MuMu Android 15/WebView 110 each passed 490 shared contracts with 4 conditional skips. Each host passed three actual process-restart stages with both awakening and skill cases: 6 checks per host, no skips. Type checking, frontend and both native builds passed.The two staged restart cases are skipped in the full suite and run separately; two other cases are conditional host skips. Android verification used an emulator. Phase 3 remains in progress.
+
+2026-11-10 damage-pipeline verification: Full regression: 1392 passed, 101 environment-specific skips. Windows WebView2 158 and MuMu Android 15/WebView 110 each passed 499 shared contracts with 4 conditional skips, including all 9 damage-implementation contracts. Type checking, frontend and both native builds passed. Screen checks ran in system Edge; Android validation used an emulator. This batch changes no save format; the two process-restart cases remain conditional skips, with earlier skill-dependency restart evidence recorded separately. Phase 3 remains in progress.
