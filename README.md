@@ -50,7 +50,7 @@
 | **Phase 0** 内核与契约 | 已完成 | RPM 生成与启动校验；装载器（目录／ZIP／内置）；guard 准入与原因码；Ed25519 签名清单与信任裁决；能力注入；网页与 Tauri 宿主；内置外壳与信任页 | — |
 | **Phase 1** 翻译层与剧本播放 | 已完成 | 剧本 IR v1；隔离翻译器与 ZIP 输入；Asset 最小版（`bytes`／`text`／`json`）；剧本 VM、旗标与章节推进；对话框与选项实现位；槽位存档与旗标归属登记；`editor:doc` | — |
 | **Phase 2** 演出与音频 | 已完成 | Asset 完整版（`texture`／`stream`／`font`、变体、缓存）；Stage（Canvas 默认、Pixi 按需）、背景、立绘、镜头、过渡；Audio 四通道与语音音量；自动／快进／历史；字素簇逐字显示与台词子集字体；演出派发与 Mod 改写回滚 | 立绘切换、内置资产整体替换、真实章节与原生写出均已验收；Windows WebView2 与 Android 各 409 项通过，Android 13／WebView 109 的实际显示器截图可见背景与模型 |
-| **Phase 3** 玩法与内容 | 实现中 | Battle 已完成 S5、策略替换生命周期、奖励领取／结算进度及本期伤害实现交界；Extra 已实现 `gameplay:module@1` 与受控生命周期；Explore 已完成地图、热区动作、会话内道具、确定性寻路与剧情导航；Growth 已完成等级、强化、显式旗标与独立养成页；Collection 已完成图鉴、任务、商店与购买事务，详见 [Explore 文档](docs-site/plugins/explore.md)、[Growth 文档](docs-site/plugins/growth.md)、[Collection 文档](docs-site/plugins/collection.md) 与 [Battle 文档](src/core/battle/README.md) | 觉醒、装备、技能强化及跨重启缺定义保护本期已完成，边界见 Growth 文档；Explore 不提供地图存档或跨进程恢复；活动日程、兑换、持久续玩与其他玩法出口尚未闭合，不将单个玩法完成扩大为 Phase 3 完成 |
+| **Phase 3** 玩法与内容 | 实现中 | Battle 已完成 S5、策略替换生命周期、奖励领取／结算进度及本期伤害实现交界；Extra 已实现 `gameplay:module@1` 与受控生命周期；Explore 已完成地图、热区动作、会话内道具、确定性寻路与剧情导航；Growth 已完成等级、强化、显式旗标与独立养成页；Collection 已完成图鉴、任务、商店与购买事务，详见 [Explore 文档](docs-site/plugins/explore.md)、[Growth 文档](docs-site/plugins/growth.md)、[Collection 文档](docs-site/plugins/collection.md) 与 [Battle 文档](src/core/battle/README.md) | 觉醒、装备、技能强化及跨重启缺定义保护本期已完成，边界见 Growth 文档；Explore 不提供地图存档或跨进程恢复；阶段总体验收仍需按本期交付逐项核对；活动日程属于 Phase 5，兑换与持久续玩未纳入本期，不能把这些后续扩展当作 Phase 3 的必需出口 |
 | **Phase 4** 进度进阶与平台适配 | 未实现 | — | 云存档、孤儿 GC 完整版、输入路由、性能分级、无障碍 |
 | **Phase 5** 在线与运营 | 未实现 | — | 账号、热更新（不得更新大插件与 RPM）、社交、活动、扭蛋与支付（凭据在宿主侧） |
 | **Phase 6** 创作与后台 | 未实现 | `editor:doc` 已随 Phase 1 实现 | 完整编辑器界面、本地化工作台、运营后台、埋点 |
@@ -76,7 +76,7 @@
 | **Author** | `author@1` | `editor:doc`、`editor:view@1`、`ops:console`、`telemetry:sink` | 实现中（`editor:doc` 已实现） | [README](src/core/author/README.md) |
 | **Explore** | `explore@1` | `map:logic`、`explore:items`、`explore:maps`、`explore:presentations`、`explore:pathfinder@1` | 已完成（地图、会话内道具与剧情导航范围；无地图存档协议） | [文档](docs-site/plugins/explore.md) |
 | **Growth** | `growth@1` | `growth:profiles`、`growth:tables`、`growth:items`、`growth:stats`、`growth:formula@1` | 实现中（等级与强化已完成并通过双端及真实宿主验收；觉醒、装备、技能强化及跨重启缺定义保护本期已完成，边界见 Growth 文档） | [README](src/core/growth/README.md) |
-| **Collection** | `collection@1` | `archive:entries`、`quest:definitions`、`vendor:items`、`archive:gallery`、`quest:registry`、`vendor:shop`、`gallery:layout@1`、`quest:tracker@1` | 已完成（图鉴、任务、商店与购买事务范围；奖励与活动日程未实现） | [README](src/core/collection/README.md) |
+| **Collection** | `collection@1` | `archive:entries`、`quest:definitions`、`vendor:items`、`archive:gallery`、`quest:registry`、`vendor:shop`、`gallery:layout@1`、`quest:tracker@1` | 已完成（图鉴、任务、商店与购买事务范围；任务奖励未实现；活动日程属于 Phase 5） | [README](src/core/collection/README.md) |
 | **Extra** | `extra@1` | `extra:modules`、`extra:resolve-module`、`gameplay:module@1` | 已完成（受控生命周期范围） | [README](src/core/extra/README.md) |
 | **Online** | — | 文稿：`account:auth`、`update:hotfix`、`social:*`、`liveops:schedule`、`gacha:*`、`payment:*` | 未实现 | — |
 

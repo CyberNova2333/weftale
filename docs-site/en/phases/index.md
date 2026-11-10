@@ -58,7 +58,7 @@ Specific criteria are documented on their respective phase pages; common criteri
 | :--- | :--- |
 | Stabilized Foundations | Kernel, loading & admission, trust adjudication, script IR, translation isolation, minimal Asset pipeline, script VM, slot saves |
 | Completed Presentation | Phase 2 staging and audio completed; shared contracts, functional exits, and verified content across Windows WebView2 and Android |
-| Active Implementation | Phase 3 integrated navigation shell, standalone settings, skinning engine, and default skin; Battle S5, strategy lifecycle, idempotent rewards, Extra controlled lifecycle, Explore maps/story navigation, Growth leveling/enhancement, and Collection compendium/shop verified; continuous loop, live events, and long-term progression remain in progress |
+| Active Implementation | Phase 3 integrated navigation shell, standalone settings, skinning engine, and default skin; Battle S5, strategy lifecycle, idempotent rewards, Extra controlled lifecycle, Explore maps/story navigation, Growth leveling/enhancement, and Collection compendium/shop verified; awakening, equipment, skill enhancement and dependency protection have separate acceptance evidence; current deliverables and shared exits still need consolidated review, activity schedules belong to Phase 5, and persistent continuation is outside this scope |
 | Not Yet Started | Full cloud saves and complete orphan GC, online operations, and comprehensive authoring studio |
 
 For full evidence, test logs, and untested platforms, see [Current Status & Tests](/en/phases/status).

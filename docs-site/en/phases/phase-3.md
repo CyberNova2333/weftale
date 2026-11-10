@@ -17,7 +17,7 @@ Phase 3 transitions the framework from a visual novel reader to a playable visua
 
 **Status: In Progress.**
 
-Currently landed: the navigation shell, Home / standalone Settings / Story screens, skinning engine, and built-in default skin. Battle S5 and strategy replacement lifecycles have completed verification, alongside reward tables, resolution mechanisms, explicit claim flags, and settlement progress; the newly added `battle:growth-links` reads explicitly associated progression stats at combat start. Extra's `gameplay:module@1`, controlled mounting, and unmount cleanup have landed, validated through signed external plugin fixtures across contracts and two physical host environments. Explore has completed separation of map logic and presentation, 4 hotspot action types, in-session items, deterministic pathfinding, and bidirectional map-to-story transitions. Growth has landed leveling and enhancement, explicit flags, swappable formulas, mechanism mutation, save roundtrips, and a standalone progression UI. Collection has completed compendiums, quests, shops, and purchase transactions, persisting long-term states via explicit flags through live Save read/writes. Event schedules, exchanges and persistent resume remain outside the closed scope; Phase 3 exit criteria are not yet fully closed.
+Currently landed: the navigation shell, Home / standalone Settings / Story screens, skinning engine, and built-in default skin. Battle S5 and strategy replacement lifecycles have completed verification, alongside reward tables, resolution mechanisms, explicit claim flags, and settlement progress; the newly added `battle:growth-links` reads explicitly associated progression stats at combat start. Extra's `gameplay:module@1`, controlled mounting, and unmount cleanup have landed, validated through signed external plugin fixtures across contracts and two native host environments. Explore has completed separation of map logic and presentation, 4 hotspot action types, in-session items, deterministic pathfinding, and bidirectional map-to-story transitions. Growth has landed leveling and enhancement, explicit flags, swappable formulas, mechanism mutation, save roundtrips, and a standalone progression UI. Collection has completed compendiums, quests, shops, and purchase transactions, persisting long-term states via explicit flags through live Save read/writes. Phase-wide acceptance still needs a consolidated mapping of current deliverables to shared exit criteria. Activity schedules belong to Phase 5; exchanges and persistent continuation are outside the current scope and do not add Phase 3 exit requirements.
 
 ## Goals & Non-Goals
 
@@ -41,10 +41,10 @@ Currently landed: the navigation shell, Home / standalone Settings / Story scree
 
 | Large Plugin | Phase Responsibility | Current Status |
 | :--- | :--- | :---: |
-| Battle | Combat host, runtime payload, state machine, rule pipeline, and mechanism slots | In Progress (S5, AUTO, in-session sequences, and reward claiming scope completed; remaining exits open) |
+| Battle | Combat host, runtime payload, state machine, rule pipeline, and mechanism slots | Completed (current S5, AUTO, in-session sequences, rewards and damage handoff; phase-wide acceptance is separate) |
 | Explore | Map logic, hotspots, scene clicks, inventory items | Completed (Current map, in-session items, and story navigation scope; no map save protocol) |
-| Growth | Character progression and enhancement, attribute scaling | In Progress (Leveling and enhancement landed; awakening, equipment and skill upgrades implemented; missing-definition restart protection implemented) |
-| Collection | Compendiums, achievements, quests, shops | Completed (Current compendium, quest, and purchase transaction scope; rewards and event schedules unwritten) |
+| Growth | Character progression and enhancement, attribute scaling | Completed (current leveling, awakening, equipment, skill enhancement and restart missing-definition protection) |
+| Collection | Compendiums, achievements, quests, shops | Completed (Current compendium, quest, and purchase transaction scope; quest rewards not implemented; activity schedules belong to Phase 5) |
 | Extra | `gameplay:module@1` and third-party gameplay module fixtures | Completed (Controlled lifecycle scope) |
 | Platform | Screen implementations, navigation stack, skins, and data pack default declarations | In Progress (Integrated into shell; Phase 4 platform adaptation unwritten) |
 
@@ -57,12 +57,12 @@ Currently landed: the navigation shell, Home / standalone Settings / Story scree
 | Mechanism Slot Payload & Validation | Battle | Order must be unit permutation, targets must be candidate subset, events preserve return order; slots cannot mutate `BattleFrame` directly | Completed (Payload and composition rules contract-verified) |
 | End Game & Settlement Boundaries | Battle | Rejects new actions once rule yields `result`; initial settlement notifies exactly once, repeat calls return independent identical copy | Completed (Composition rule verified) |
 | Combat AI & Damage Pipeline | Battle | `battle:ai@1`, `battle:damage-pipeline@1` | Completed (current built-in AI, damage selection and fallback, mechanism composition and preview constraints; Web and native contracts passed) |
-| Combat Rules & Rewards | Battle | Default turn progression, damage, victory/defeat rating, `battle:rewards`, reward parsing, and progress writing | In Progress (S5 rules, statistics, and reward claiming completed for current scope; remaining gameplay exits open) |
-| Maps & Exploration | Explore | `explore:maps`, `explore:presentations`, `explore:items`, `map:logic`, `core:explore`, `explore:map` | Completed (Map, in-session items, and story navigation scope; passed on both physical hosts) |
-| Leveling & Enhancement | Growth | `growth:profiles`, `growth:tables`, `growth:items`, `growth:stats`, `growth:formula@1`, `core:growth` | In Progress (Leveling and enhancement completed for current scope; awakening, equipment and skill upgrades implemented; missing-definition restart protection implemented) |
+| Combat Rules & Rewards | Battle | Default turn progression, damage, victory/defeat rating, `battle:rewards`, reward parsing, and progress writing | Completed (current S5 rules, statistics, rewards and damage handoff) |
+| Maps & Exploration | Explore | `explore:maps`, `explore:presentations`, `explore:items`, `map:logic`, `core:explore`, `explore:map` | Completed (Map, in-session items, and story navigation scope; passed on both native hosts) |
+| Leveling & Enhancement | Growth | `growth:profiles`, `growth:tables`, `growth:items`, `growth:stats`, `growth:formula@1`, `core:growth` | Completed (current leveling, awakening, equipment, skill enhancement and dependency protection) |
 | Growth / Battle Numerical Interlock | Battle / Growth | `battle:growth-links`; read-only query to `growth:stats.read` | Completed (Explicit attributes, optional levels, sequences, and Save interlock; specialized awakening/equipment coverage appears above) |
 | Active-skill levels and dependencies | Battle/Growth/Save | In-skill `growth` bindings, level tables and schema 2 skill dependencies | Completed (active-skill handoff, legacy migration and actual restart protection) |
-| Compendiums, Quests & Shops | Collection | `archive:entries`, `quest:definitions`, `vendor:items`, `archive:gallery`, `quest:registry`, `vendor:shop`, `core:gallery`, `core:quests`, `core:shop` | Completed (Compendiums, quests, and purchase transaction scope; reward/event schedules unwritten) |
+| Compendiums, Quests & Shops | Collection | `archive:entries`, `quest:definitions`, `vendor:items`, `archive:gallery`, `quest:registry`, `vendor:shop`, `core:gallery`, `core:quests`, `core:shop` | Completed (Compendiums, quests, and purchase transaction scope; quest rewards not implemented; activity schedules belong to Phase 5) |
 | Gameplay Module Slot | Extra | `gameplay:module@1` | Completed (Controlled lifecycle scope) |
 | Third-Party Plugin Sample | Extra | Loadable and unloadable gameplay module | Completed (Authentic signed external plugin fixture) |
 | UI Navigation & Defaults | Platform / ScriptPlay | `core:home`, `core:settings`, `core:story`; user preference precedes `ui:screen-defaults`, falling back to built-in | Testing (Integrated into shell) |
@@ -75,15 +75,15 @@ Currently landed: the navigation shell, Home / standalone Settings / Story scree
 - [x] A third-party sub-plugin mounts to `gameplay:module@1`, loads, unloads, and leaves the kernel unaffected (authentic signed external plugin fixture).
 - [x] A Mod can replace damage formulas, with mutations audited and cleanly reversible.
 - [x] Combat rule pipeline preserves lifecycle contracts when swapping implementations (authentic signed plugin fixture, covering settlement, stop, and unload fallback).
-- [x] Loading and unloading gameplay modules leaves zero residual registrations, subscriptions, or resources (physical DOM and unload cleanup passed).
+- [x] Loading and unloading gameplay modules leaves zero residual registrations, subscriptions, or resources (real DOM and unload cleanup passed).
 - [x] Maps can be triggered via script, with hotspots, in-session inventory, pathfinding, story roundtrips, and tear-down cleanup verified across dual hosts.
 - [x] Shared contracts for implemented Phase 3 capabilities pass across Web and host runtimes (full regression 1392 passed, 101 environment-skipped; native hosts 499 passed, 4 conditionally skipped).
 
-Dual-host evidence exists for Extra lifecycle, Mod formula replacement, S5 scope, strategy replacement lifecycles, and Explore maps; Growth leveling and Collection compendiums/purchases have also completed current-scope verification. Battle rewards and Growth numerical interlocks have passed dual-host and physical device acceptance; because subsequent progression mechanics, event schedules, and long-term persistent resume remain open, Phase 3 remains "In Progress".
+Dual-host evidence exists for Extra lifecycle, Mod formula replacement, S5 scope, strategy replacement lifecycles, and Explore maps; Growth leveling and Collection compendiums/purchases have also completed current-scope verification. Battle rewards and Growth stat handoffs have passed shared contracts in Windows WebView2 and the Android emulator. Phase 3 remains "In Progress" while registered deliverables, shared exit criteria and screen acceptance scopes are consolidated. Activity schedules, exchanges and persistent continuation are not required exits for this scope.
 
 ## Current Status & Evidence
 
-Rewards and stat interlocks have been verified against implementations committed as of 2026-11-07. Full regression suites and physical runs on Windows WebView2 and MuMu Android 15 / WebView 110 have executed live; other items retain historical verification scopes and do not imply live re-runs from the documentation site.
+Damage implementations and skill dependencies have been checked against implementations committed as of 2026-11-10. The damage implementation batch on that date ran full regression suites and native-host contracts on Windows WebView2 and MuMu Android 15 / WebView 110; other items retain historical verification scopes and do not imply live re-runs from the documentation site.
 
 | Evidence Type | Location or Content | Conclusion |
 | :--- | :--- | :--- |
@@ -98,19 +98,19 @@ Rewards and stat interlocks have been verified against implementations committed
 | Explore Maps & Items | `test/contract/explore.test.ts`, `explore-command.test.ts`, `test/ui/explore-screen.test.ts` | Covers 4 action types, notifications, inventory consumption, pathfinding fallback, images, keyboard, story roundtrips, and cleanup; no map saves |
 | Growth Restart Protection | `test/contract/growth-save.test.ts`, `save.test.ts`, `growth-restart.test.ts` | Shared contracts and three-stage actual process restarts passed on both native hosts; resaving with missing definitions retains protection |
 | Growth Awakening, Equipment and Skills | `test/contract/growth-awaken.test.ts`, `growth-equipment.test.ts`, `growth-skills.test.ts`; keyboard screen tests | 13 added contracts passed on both native hosts, including Save roundtrips; restart protection is covered separately below |
-| Growth Leveling & Enhancement | `test/contract/growth.test.ts`, `test/ui/growth-screen.test.ts` | Covers data tables, explicit flags, formula mutation, save roundtrips, physical DOM, and keyboard; specialized awakening/equipment coverage appears above |
+| Growth Leveling & Enhancement | `test/contract/growth.test.ts`, `test/ui/growth-screen.test.ts` | Covers data tables, explicit flags, formula mutation, save roundtrips, real DOM, and keyboard; specialized awakening/equipment coverage appears above |
 | Growth / Battle Interlock | `test/unit/battle-growth.test.ts`, `test/contract/battle-growth.test.ts` | Covers explicit links, shared targets, formula replacement, formation ordering, snapshots, sequences, and Save re-starts; dual-host verified |
-| Collection Compendiums & Shops | `test/contract/collection.test.ts`, `test/ui/collection-screen.test.ts` | Covers idempotent unlocks, quest states, pricing, purchases, save roundtrips, physical DOM, keyboard, and resize listener cleanup; rewards/schedules open |
+| Collection Compendiums & Shops | `test/contract/collection.test.ts`, `test/ui/collection-screen.test.ts` | Covers idempotent unlocks, quest states, pricing, purchases, save roundtrips, real DOM, keyboard, and resize listener cleanup; rewards/schedules open |
 
-The built-in combat pack triggers from script, settles completely, and writes back results; S5 scenarios, statistics, AUTO mode, and sequences have dual-host and physical contract coverage. Explore maps/story navigation, Growth leveling/enhancement, and Collection compendiums/purchases have completed current-scope verification. Long-term persistent resume, event calendars, and remaining progression content remain open; individual completions do not imply Phase 3 is finished as a whole.
+The built-in combat pack triggers from script, settles completely, and writes back results; S5 scenarios, statistics, AUTO mode, and sequences have dual-host and native-host contract coverage. Explore maps/story navigation, Growth leveling/enhancement, and Collection compendiums/purchases have completed current-scope verification. Awakening, equipment, skill enhancement and missing-definition protection have their own acceptance evidence. They should not be grouped under unfinished progression. Phase-wide acceptance must follow registered deliverables and shared exit criteria, without adding unregistered future features.
 
 ## Pending Items & Risks
 
 | Topic | Description |
 | :--- | :--- |
-| Concrete Combat & Rewards | S5, strategy replacement lifecycles, and current reward scope landed; cross-process battle resume and remaining exits remain open; statistical summaries cannot substitute for rewards or save persistence. |
+| Concrete Combat & Rewards | S5, strategy replacement lifecycles, rewards and the damage implementation handoff are verified for the current scope. Cross-process combat continuation is outside this scope and is not an additional exit requirement. |
 | Explore Persistence & Advanced Progression | Current in-session Explore scope completed; maps and inventory do not write automatically to Save. Growth leveling/enhancement and current Battle stat interlocks completed; awakening, equipment and skill upgrades are implemented; restart missing-definition protection is implemented. |
-| Compendiums & Shops | Collection compendiums, quests, and purchases completed; rewards, event calendars, and redemption systems belong to future work. |
+| Compendiums & Shops | Collection compendiums, quests and purchases are implemented. Claiming a quest currently changes its state without granting rewards. Quest rewards and exchanges require separate registration; activity schedules belong to Phase 5. |
 | Gameplay Module Boundaries | Extra controlled lifecycle completed; asynchronous background work is revoked by module's own scope; no async suspend protocol exists in this phase. |
 | UI Verification Limits | Navigation, standalone settings, and skinning integrated; existing screen tests cannot substitute for comprehensive gameplay exits or full native platform verification. |
 | Scope Creep | Gameplay design easily confuses "framework capability" with "sample content"; sample code must retain strictly minimal verifiable datasets. |
