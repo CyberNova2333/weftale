@@ -33,11 +33,14 @@ import { sequenceCommandSet, validateSequence, type SequenceContext, type Sequen
 import { battleScreen, waitFor } from './pack/screen'
 import { createRewards, validateReward, type RewardEntry, type RewardGrant, type RewardItem } from './rewards'
 import { resolveGrowthUnits, validateGrowthLink, type GrowthLink, type GrowthReader, type GrowthSkillReader } from './pack/growth'
+import { createDamageResolver, type DamagePipeline } from './damage'
+import { defaultFormula } from './pack/defaults'
 
 export { contract }
 export type { BattleAction, BattleData, BattleFrame, BattleResult, BattleSnapshot, BattleSpec, Encounter, BattleSequence, SequencePlan, SequenceContext }
 export type { RewardEntry, RewardGrant, RewardItem } from './rewards'
 export type { GrowthLink } from './pack/growth'
+export type { DamageInput, DamagePipeline } from './damage'
 
 export interface BattleHost {
   start(spec: BattleSpec): Promise<void>
@@ -126,11 +129,14 @@ export function apply(ctx: Context): void {
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
   const policies = new ImplSlot<DiscPolicy>(implDecl('battle:disc-policy@1'), auth)
   const ai = new ImplSlot<BattleAi>(implDecl('battle:ai@1'), auth)
-  const damage = new ImplSlot<BattleData>(implDecl('battle:damage-pipeline@1'), auth)
+  let damageResolver: ReturnType<typeof createDamageResolver> | undefined
+  const damage = new ImplSlot<DamagePipeline>(implDecl('battle:damage-pipeline@1'), auth, () => damageResolver?.changed())
   // 三个机制插槽的输入输出见 mechanisms.ts：输入给只读的 BattleFrame，输出只报顺序／目标／结算事件（Q94）
   const resolveFormula = new MechanismSlot<FormulaInput, FormulaOutput>(mechDecl('battle:resolve-formula'), auth)
   const resolveTurnOrder = new MechanismSlot<TurnOrderInput, TurnOrderOutput>(mechDecl('battle:resolve-turn-order'), auth)
   const resolveTargeting = new MechanismSlot<TargetingInput, TargetingOutput>(mechDecl('battle:resolve-targeting'), auth)
+  const formulas = damageResolver = createDamageResolver(() => damage.current(), (input, impl) => resolveFormula.run(input, impl))
+  damage.registerBuiltin('builtin', Object.freeze({ resolve: (input: import('./damage').DamageInput) => defaultFormula(input, input.expected) }))
   const encounters = new Registry<Encounter>(registryDecl('battle:encounters'), auth, { validate: validateEncounter })
   const sequences = new Registry<BattleSequence>(registryDecl('battle:sequences'), auth, { validate: validateSequence })
   const units = new Registry<UnitData>(registryDecl('battle:units'), auth, { validate: validateUnit })
@@ -155,6 +161,7 @@ export function apply(ctx: Context): void {
       turnOrder: (input, impl) => resolveTurnOrder.run(input, impl as (i: TurnOrderInput) => TurnOrderOutput),
       targeting: (input, impl) => resolveTargeting.run(input, impl as (i: TargetingInput) => TargetingOutput),
       formula: (input, impl) => resolveFormula.run(input, impl as (i: FormulaInput) => FormulaOutput),
+      damage: (input, expected) => formulas.resolve(input, expected),
     },
     ai: (input: AiInput, impl: Ai) => {
       const entry = ai.current()?.impl
@@ -185,7 +192,7 @@ export function apply(ctx: Context): void {
     async dispatch(action: BattleAction) {
       if (!runtime) throw new Error('Battle 尚未开始')
       if (!pipeline) throw new Error('Battle 没有可用的盘策略实现')
-      const next = dispatchRuntime(runtime, action, pipeline)
+      const next = formulas.dispatch(() => dispatchRuntime(runtime!, action, pipeline!))
       runtime = next.runtime
       notify(ctx, 'battle:on-action', next.action)
       notify(ctx, 'battle:on-turn', snapshot())

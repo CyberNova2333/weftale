@@ -4,7 +4,8 @@
 // 结算拆成若干步依次执行。推演（expected）里遇到改变「打谁」的随机项（挑衅、保护、反击、追击）时分头推演各种结果、
 // 再按概率合成（Q100 沿用 Q99 的期望值折算）；其余随机项按概率折算，不掷骰。
 import type { BattleEvent, FormulaInput, TargetingInput } from '../mechanisms'
-import { readEvents, readTargets } from '../mechanisms'
+import { readTargets } from '../mechanisms'
+import { readDamageOutput } from '../damage'
 import { applyEffects, inflictOnHit } from './apply'
 import type { PierceDirection, Range } from './data'
 import type { Status } from './effects'
@@ -396,7 +397,9 @@ const damageStep: Step = (e, s) => {
   const rolls = rollsFor(e, attacker, ids, s.kind, s.hitCells)
   e.state.current = currentOf(e, s, rolls)
   const input: FormulaInput = { frame: snapshot(e), action: { kind: 'immediate', action: { actor: s.actor } }, actor: s.actor, targets: ids }
-  const out = readEvents(input, e.slots.formula(input, defaultFormula))
+  const out = e.slots.damage
+    ? e.slots.damage(input, e.expected).output
+    : readDamageOutput(input, e.slots.formula(structuredClone(input), (value) => defaultFormula(value, e.expected)), e.expected)
   adopt(e, out.random)
   applyDamage(e, out.events, s)
   const involved = involvedIn(s)

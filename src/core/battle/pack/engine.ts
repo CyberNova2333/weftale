@@ -4,6 +4,7 @@
 // （推演模式取期望、不消耗随机数）。插槽的输出整份校验，不合格即抛错，由框架整次回滚（Q93）。
 import type { BattleFrame } from '../runtime'
 import type { TurnOrderInput, TargetingInput, FormulaInput } from '../mechanisms'
+import type { DamageResolution } from '../damage'
 import { readTurnOrder } from '../mechanisms'
 import type { CardKind } from './data'
 import { isRedraw, NO_HEAL } from './effects'
@@ -38,6 +39,8 @@ export interface Slots {
   turnOrder(input: TurnOrderInput, impl: (input: TurnOrderInput) => unknown): unknown
   targeting(input: TargetingInput, impl: (input: TargetingInput) => unknown): unknown
   formula(input: FormulaInput, impl: (input: FormulaInput) => unknown): unknown
+  /** 根插件接入当前伤害实现；单独运行规则包时仍使用内置公式。 */
+  damage?(input: FormulaInput, expected: boolean): DamageResolution
 }
 
 /** AUTO 的一整组出卡；pass 只用于既有全员无法行动路径（Q111）。 */

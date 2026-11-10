@@ -74,10 +74,11 @@ function combos(flags: readonly [number, number, number, number]): Array<{ reado
  * 通用加伤＝1 ＋ 各种伤害增益 ＋ 伤害上升类 − 伤害削减类（无视伤害削减时为 0）＋ 虚弱加伤（区间），暴击时 ≤1 乘、>1 加；
  * 最终伤害＝（理论伤害（下限）× 随机浮动）（上限）＋ 受伤害上升（上限），再限定在上限之内。屏障在引擎里扣。
  */
-export function defaultFormula(input: FormulaInput): { events: BattleEvent[]; random?: { algorithm: 'mulberry32'; state: number } } {
+export function defaultFormula(input: FormulaInput, expected?: boolean): { events: BattleEvent[]; random?: { algorithm: 'mulberry32'; state: number } } {
   const state = input.frame.data as unknown as PackState
   const r = state.ruleset
   const current = state.current!
+  const preview = expected ?? current.expected
   const actor = unitOf(state, input.actor)!
   const linear = current.rolls?.linear
   let random = input.frame.random.state
@@ -142,7 +143,7 @@ export function defaultFormula(input: FormulaInput): { events: BattleEvent[]; ra
       }
       const [lo, hi] = r.damage.variance
       let variance: number
-      if (current.expected) {
+      if (preview) {
         variance = (lo + hi) / 2
       } else {
         const next = nextRandom(random)
@@ -153,7 +154,7 @@ export function defaultFormula(input: FormulaInput): { events: BattleEvent[]; ra
       const dealt = Math.min(r.damage.max, Math.floor(theoretical * variance))
       const taken = Math.floor(Math.min(r.status.damageTakenMax, stat(target, 'damage-taken', r)))
       const tags = [
-        ...(roll.crit === 1 && !current.expected ? ['crit'] : []),
+        ...(roll.crit === 1 && !preview ? ['crit'] : []),
         ...(target.cells.length > 1 ? [`cell:${cell}`] : []),
       ]
       events.push({ type: 'damage', target: id, amount: Math.min(r.damage.max, dealt + taken), ...(tags.length > 0 ? { tags } : {}) })
