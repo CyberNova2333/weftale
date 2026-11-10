@@ -17,12 +17,16 @@ export function createGrowthProgress(deps: Dependencies): { save: GrowthSaveServ
     const entry = deps.entries.get(id)
     return entry ? [{ id, profile: entry.profile, tier: entry.tier, flag: entry.flag }] : []
   })
-  const observe = () => { for (const d of current()) known.set(key(d), d) }
+  const observe = () => {
+    // 旧档原包尚未齐全时，当前条目可能属于错误版本，不把它们变成持久诊断依据。
+    if (unresolved.length) return
+    for (const d of current()) known.set(key(d), d)
+  }
   const resolve = () => {
-    observe()
     const loaded = new Map(deps.units().map(unit => [unit.id, unit.version]))
     // 整份未解决清单同时满足才解除旧档限制，避免先后装卸造成信息缺口。
     if (unresolved.every(unit => loaded.get(unit.id) === unit.version)) unresolved = []
+    observe()
   }
   observe()
   const dispose = deps.entries.subscribe?.(observe) ?? (() => {})
@@ -40,8 +44,10 @@ export function createGrowthProgress(deps: Dependencies): { save: GrowthSaveServ
       const snapshot = input.growth === undefined ? undefined : copyGrowthSnapshot(input.growth)
       const units = copyGrowthUnits(input.units)
       const loaded = new Map(deps.units().map(unit => [unit.id, unit.version]))
-      const pending = snapshot?.unresolvedUnits ?? (snapshot ? [] : units.filter(unit => loaded.get(unit.id) !== unit.version))
-      const next = new Map(current().map(d => [key(d), d]))
+      const incomplete = units.some(unit => loaded.get(unit.id) !== unit.version)
+      // 旧档不能定位缺失定义；保存整份原包要求，避免核对期间卸载另一个包后丢失依据。
+      const pending = snapshot?.unresolvedUnits ?? (snapshot || !incomplete ? [] : units)
+      const next = new Map((pending.length ? [] : current()).map(d => [key(d), d]))
       for (const d of snapshot?.awakenings ?? []) next.set(key(d), d)
       // 全部校验后才替换上下文；不携带另一个槽位的历史、不写进度。
       known = next

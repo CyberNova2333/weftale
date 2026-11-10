@@ -10,9 +10,9 @@ import type { ImplSlot } from '../../src/shared/slots'
 
 export const awakeningDependency = { id: 'demo:first', profile: 'demo:hero', tier: 1, flag: 'demo:awakened' }
 const value = (data: unknown) => JSON.stringify({ value: data })
-export async function loadAwakening(h: Harness, version = '1.0.0', flag = 'demo:awakened') {
+export async function loadAwakening(h: Harness, version = '1.0.0', flag = 'demo:awakened', tier = 1) {
   const files = await makeUnit({ ...baseManifest, id: 'demo.awakening', version, kind: 'datapack', ir: '^1' }, {
-    'data/growth/awakenings/demo/first.json': value({ profile: 'demo:hero', tier: 1, flag, table: 'demo:next', level: 'demo:next-level', cost: [{ item: 'demo:stone', count: 1 }] }),
+    'data/growth/awakenings/demo/first.json': value({ profile: 'demo:hero', tier, flag, table: 'demo:next', level: 'demo:next-level', cost: [{ item: 'demo:stone', count: 1 }] }),
   })
   const result = await h.control.load({ form: 'builtin', source: { files } })
   if (result[0]?.status !== 'loaded') throw new Error(`觉醒夹具装载失败：${JSON.stringify(result)}`)
