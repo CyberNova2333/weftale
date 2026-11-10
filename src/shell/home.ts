@@ -234,7 +234,7 @@ export function homeScreen(deps: HomeDeps): ScreenEntry {
               el.style.opacity = "0";
               el.style.transform = "translateY(14px)";
             }
-            animate(panels, {
+            const entrance = animate(panels, {
               opacity: [0, 1],
               y: [14, 0],
               duration: 1100,
@@ -242,7 +242,7 @@ export function homeScreen(deps: HomeDeps): ScreenEntry {
               ease: "out(2)",
               onComplete: () => {
                 root.classList.remove("home-entering");
-                utils.cleanInlineStyles(panels);
+                utils.cleanInlineStyles(entrance);
               },
             });
           } else {
