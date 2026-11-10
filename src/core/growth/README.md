@@ -58,3 +58,9 @@
 `growth:equipments` 同时提供装备条目 registry 和库存／穿戴服务。条目为 `{ name, description?, stats, count }`；目标的 `equipments` 将装备 ID 映射到布尔旗标。`list()` 返回持有数大于零的 `{ item, count }`，`balance(item)` 读数量，`grant(item, count = 1)` 授予并返回总数；`equipped(target)` 返回已穿戴 ID 数组，`equip`／`unequip` 返回操作后的数组。穿戴不扣库存；同一装备的所有目标占用总和不能超过持有数。外部写低库存不自动卸下已有装备。
 
 公式结果逐属性加上穿戴装备的 `stats`；非有限结果在写旗标前拒绝。页面增加装备区，订阅旗标更新。2026-11-10：类型检查通过，完整回归 1314 项通过、86 项跳过，覆盖跨目标份额、卸下释放、加算溢出、真实 Save 与键盘穿戴；真实宿主待复跑。
+
+## 技能强化
+
+`growth:skill-ups` 同时承载条目与服务。条目 `{ target, skill, level, cap, costs }` 的 `costs` 按当前等级 1..cap−1 登记非空素材消耗；cap 至少为 2，skill 只校验稳定 ID 形状。`read(target, skill)` 返回 `{ target, skill, level, cap, next? }`，next 为 `{ level, cost }`；`list(target)` 返回该目标的全部技能读取结果。`enhance(target, skill)` 在写入前核对余额、所有者及旗标冲突，返回强化后的结果。没有新增通知或机制插槽；页面用旗标订阅刷新。
+
+2026-11-10 技能批次：类型检查通过，完整回归 1322 项通过、87 项跳过；包含坏 cap、缺级消耗、上限、余额不足、旗标冲突、真实 Save 往返与键盘操作。真实宿主结果另记。

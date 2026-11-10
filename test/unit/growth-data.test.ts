@@ -77,6 +77,7 @@ function setup(overrides: Partial<Fixture> = {}) {
     ['demo:core', { name: '核心', count: 'demo:core' }],
   ])
   const logic = createGrowthLogic({
+    skillUps: { ids: () => [], get: () => undefined },
     equipments: { ids: () => [], get: () => undefined },
     awakenings: { ids: () => [], get: () => undefined }, awakened: () => {},
     profiles: Object.assign(profiles, { ids: () => [...profiles.keys()] }), tables,

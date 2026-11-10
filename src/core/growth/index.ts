@@ -1,3 +1,5 @@
+import type { GrowthSkills } from './skills'
+export type { GrowthSkills, SkillRead } from './skills'
 import type { GrowthEquipments } from './equipment'
 export type { GrowthEquipments } from './equipment'
 // Growth 根插件（设计文稿 §18 Growth，附录 D Q113、Q117）。
@@ -7,7 +9,7 @@ import contract from './contract'
 import { ImplSlot, MechanismSlot, type CallerCtx, type WriteAuthorizer } from '../../shared/slots'
 import { Registry, type EntryPolicy, type LayerEntry } from '../../shared/registry'
 import { notify } from '../../shared/notify'
-import { validateEquipment, type GrowthEquipment, validateAwakening, validateItem, validateProfile, validateTable, type Cost, type GrowthAwakening, type GrowthItem, type GrowthProfile, type GrowthTable } from './data'
+import { validateSkillUp, type GrowthSkillUp, validateEquipment, type GrowthEquipment, validateAwakening, validateItem, validateProfile, validateTable, type Cost, type GrowthAwakening, type GrowthItem, type GrowthProfile, type GrowthTable } from './data'
 import { createGrowthLogic, defaultCap, defaultCost, tableFormula, type AwakenNotice, type CapInput, type CostInput, type EnhanceNotice, type Formula, type GrowthItems } from './logic'
 import { growthScreen, type GrowthScreenDeps } from './screen'
 import type { IrText, TextRun } from '../../shared/ir'
@@ -70,6 +72,12 @@ class EquipmentService extends RegistryFacade<GrowthEquipment> {
   equip = (target: string, item: string) => this.service.equip(target, item)
   unequip = (target: string, item: string) => this.service.unequip(target, item)
 }
+class SkillService extends RegistryFacade<GrowthSkillUp> {
+  constructor(registry: Registry<GrowthSkillUp>, private readonly service: GrowthSkills) { super(registry) }
+  list = (target: string) => this.service.list(target)
+  read = (target: string, skill: string) => this.service.read(target, skill)
+  enhance = (target: string, skill: string) => this.service.enhance(target, skill)
+}
 export const name = 'growth'
 export const inject = ['kernel:loader']
 
@@ -92,12 +100,25 @@ export function apply(ctx: Context): void {
     },
   })
   const equipments = new Registry<GrowthEquipment>(contract.registries[4]!, auth, { validate: validateEquipment })
+  const skillUps = new Registry<GrowthSkillUp>(contract.registries[5]!, auth, {
+    validate: validateSkillUp,
+    crossCheck(entries) {
+      const seen = new Set<string>()
+      for (const value of entries.values()) {
+        const entry = value as GrowthSkillUp
+        const key = `${entry.target}#${entry.skill}`
+        if (seen.has(key)) return 'LOADER_MANIFEST_INVALID'
+        seen.add(key)
+      }
+      return undefined
+    },
+  })
   const cost = new MechanismSlot<CostInput, { cost: readonly Cost[] }>(contract.mechanismSlots[0]!, auth)
   const cap = new MechanismSlot<CapInput, { cap: number }>(contract.mechanismSlots[1]!, auth)
   const formula = new ImplSlot<Formula>(contract.implSlots[0]!, auth)
   formula.registerBuiltin('table', tableFormula)
   const services = createGrowthLogic({
-    profiles, tables, items, equipments,
+    profiles, tables, items, equipments, skillUps,
     awakenings,
     flags: () => ctx.get('state:flags') as ReturnType<Parameters<typeof createGrowthLogic>[0]['flags']>,
     owners: () => {
@@ -111,6 +132,7 @@ export function apply(ctx: Context): void {
     awakened: (payload) => notify(ctx, 'growth:on-awaken', payload),
   })
   ctx.provide('growth:equipments', new EquipmentService(equipments, services.equipments))
+  ctx.provide('growth:skill-ups', new SkillService(skillUps, services.skills))
   ctx.provide('growth:stats', services.stats)
   ctx.provide('growth:items', new ItemService(items, services.items))
   ctx.provide('growth:profiles', profiles)
@@ -123,7 +145,7 @@ export function apply(ctx: Context): void {
     const slot = sub.get('ui:screen@1') as { register(name: string, entry: unknown): () => void }
     slot.register('core:growth', growthScreen({
       stats: services.stats, items: services.items, definitions: items,
-      equipments: services.equipments, equipmentOptions: (target) => Object.keys(profiles.get(target)?.equipments ?? {}),
+      skills: services.skills, equipments: services.equipments, equipmentOptions: (target) => Object.keys(profiles.get(target)?.equipments ?? {}),
       flags: () => ctx.get('state:flags') as ReturnType<GrowthScreenDeps['flags']>,
       text: () => {
         const runtime = ctx.get('i18n:runtime') as { resolve(value: IrText): Promise<readonly TextRun[]> } | undefined

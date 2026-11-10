@@ -1,3 +1,4 @@
+import type { GrowthSkills } from './skills'
 import type { GrowthEquipments } from './equipment'
 // Growth 独立养成页 core:growth（Q113 等级；Q117 觉醒）：普通 DOM，不建 Stage 场景；强化与觉醒是真实按钮，结果区用 aria-live。
 // 旗标变化经 state:flags.subscribe 刷新；撤下后退订，迟到的文本解析不写已撤下的页面。
@@ -6,6 +7,7 @@ import type { GrowthItem } from './data'
 import type { GrowthItems, GrowthRead, GrowthStats } from './logic'
 
 export interface GrowthScreenDeps {
+  skills?: GrowthSkills
   equipments?: GrowthEquipments
   equipmentOptions?(target: string): string[]
   stats: GrowthStats
@@ -49,6 +51,7 @@ export function growthScreen(deps: GrowthScreenDeps) {
       const stats = el(doc, 'dl', { class: 'adv-growth-stats', 'aria-label': '当前属性' })
       const next = el(doc, 'div', { class: 'adv-growth-next', role: 'group', 'aria-label': '下一等级' })
       const awakenArea = el(doc, 'div', { class: 'adv-growth-awaken', role: 'group', 'aria-label': '觉醒' })
+      const skillArea = el(doc, 'div', { role: 'group', 'aria-label': '技能强化' })
       const equipmentArea = el(doc, 'div', { role: 'group', 'aria-label': '装备' })
       const owned = el(doc, 'div', { class: 'adv-growth-owned', role: 'group', 'aria-label': '素材余额' })
       const status = el(doc, 'div', { class: 'adv-growth-status', role: 'status', 'aria-live': 'polite' })
@@ -57,7 +60,7 @@ export function growthScreen(deps: GrowthScreenDeps) {
       const leave = el(doc, 'button', { class: 'btn', type: 'button', onclick: () => { options.back() } }, '返回')
       const root = el(doc, 'section', { class: 'adv-growth', 'aria-label': `养成：${target}` },
         el(doc, 'header', { class: 'adv-growth-head' }, el(doc, 'h2', {}, '养成'), el(doc, 'code', { class: 'adv-growth-target' }, target)),
-        level, stats, next, awakenArea, equipmentArea, owned, status,
+        level, stats, next, awakenArea, equipmentArea, skillArea, owned, status,
         el(doc, 'div', { class: 'adv-growth-controls' }, enhance, awakenButton, leave))
       host.append(root)
 
@@ -138,6 +141,20 @@ export function growthScreen(deps: GrowthScreenDeps) {
             } }, active ? '卸下' : '装备')
             equipmentArea.append(el(doc, 'p', {}, item, ` 持有 ${equipment.balance(item)} `, button))
           }
+        }
+        skillArea.replaceChildren(el(doc, 'h3', {}, '技能强化'))
+        for (const skill of deps.skills?.list(target) ?? []) {
+          const button = el(doc, 'button', { class: 'btn', type: 'button', disabled: !skill.next, 'aria-label': `强化技能 ${skill.skill}`, onclick: () => {
+            if (!live()) return
+            try {
+              const after = deps.skills!.enhance(target, skill.skill)
+              draw()
+              status.setAttribute('role', 'status')
+              status.textContent = `技能强化成功：${skill.skill} 等级 ${after.level}`
+            } catch (error) { showError(error) }
+          } }, '强化技能')
+          const costs = skill.next?.cost.map(({ item, count }) => el(doc, 'li', {}, itemName(item), ` 需要 ${count}，持有 ${deps.items.balance(item)}`)) ?? []
+          skillArea.append(el(doc, 'div', {}, el(doc, 'p', {}, `${skill.skill} 等级 ${skill.level} / ${skill.cap}`, button), el(doc, 'ul', {}, ...costs)))
         }
         const balances = deps.items.list()
         owned.replaceChildren(el(doc, 'p', { class: 'adv-growth-owned-title' }, '持有素材'),

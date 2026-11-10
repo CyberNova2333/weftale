@@ -1,7 +1,8 @@
+import { createSkills, type GrowthSkills } from './skills'
 import { createEquipments, addEquipment, type GrowthEquipments } from './equipment'
 // Growth 等级与素材服务（Q113 等级；Q117 觉醒）：长期状态只在条目写明的旗标里；任一检查或机制异常都不写旗标、不发通知。
 import type { FlagOp, FlagValue } from '../../shared/ir'
-import type { Cost, GrowthEquipment, GrowthAwakening, GrowthItem, GrowthProfile, GrowthTable, StatTable } from './data'
+import type { Cost, GrowthSkillUp, GrowthEquipment, GrowthAwakening, GrowthItem, GrowthProfile, GrowthTable, StatTable } from './data'
 import { maxLevel, validateCost, validateStats } from './data'
 
 export interface GrowthNext { readonly level: number; readonly cost: readonly Cost[] }
@@ -64,6 +65,7 @@ export interface GrowthLogicDeps {
   items: EntrySource<GrowthItem> & { ids(): string[] }
   /** 觉醒条目（Q117）。 */
   awakenings: EntrySource<GrowthAwakening> & { ids(): string[] }
+  skillUps: EntrySource<GrowthSkillUp> & { ids(): string[] }
   equipments: EntrySource<GrowthEquipment> & { ids(): string[] }
   flags(): Flags | undefined
   /** 当前有已装载所有者的旗标命名空间。 */
@@ -129,7 +131,7 @@ const awakenClash = (names: readonly string[], levelFlags: readonly string[]): v
   for (const name of names) for (const flag of levelFlags) if (name === flag) throw new Error(`觉醒写入旗标 ${name} 不得与等级旗标复用`)
 }
 
-export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; items: GrowthItems; equipments: GrowthEquipments } {
+export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; items: GrowthItems; equipments: GrowthEquipments; skills: GrowthSkills } {
   const flags = (): Flags => {
     const service = deps.flags()
     if (!service) throw new Error('旗标服务不可用，不能读写养成进度')
@@ -165,6 +167,7 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
       role(entry.level, `level:${entry.profile}:${entry.tier}`)
       role(entry.flag, `awaken:${entry.profile}:${entry.tier}`)
     }
+    for (const id of deps.skillUps.ids()) { const entry = deps.skillUps.get(id)!; role(entry.level, `skill:${entry.target}:${entry.skill}`) }
     for (const id of deps.items.ids()) role(deps.items.get(id)!.count, 'inventory')
     for (const id of deps.equipments.ids()) role(deps.equipments.get(id)!.count, 'equipment-count')
     for (const name of names) if ((roles.get(name)?.size ?? 0) > 1) throw new Error(`旗标不得复用：${name}`)
@@ -326,5 +329,22 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
       return total
     },
   })
-  return { stats, items, equipments }
+  const skills = createSkills({ definitions: deps.skillUps, flags,
+    checkTarget(target) { if (!deps.profiles.get(target)) throw new Error(`养成目标不存在：${target}`) },
+    prepare(cost, level, value) {
+      const service = flags()
+      const writes: FlagOp[] = cost.map(({ item, count }) => {
+        const entry = definition(item)
+        const have = countOf(service, entry)
+        if (have < count) throw new Error(`素材不足：${item}`)
+        return { flag: entry.count, op: 'set', value: have - count }
+      })
+      writes.push({ flag: level, op: 'set', value })
+      const names = writes.map(op => op.flag)
+      if (new Set(names).size !== names.length) throw new Error('技能等级与消耗旗标不得复用')
+      owned(names)
+      return writes
+    },
+  })
+  return { stats, items, equipments, skills }
 }

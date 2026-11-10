@@ -177,3 +177,29 @@ export function validateEquipment(value: unknown): Problem {
   const { stats, ...item } = value
   return validateItem(item) ?? validateStats(stats)
 }
+
+export interface GrowthSkillUp {
+  readonly target: string
+  readonly skill: string
+  readonly level: string
+  readonly cap: number
+  readonly costs: Readonly<Record<string, readonly Cost[]>>
+}
+export function validateSkillUp(value: unknown): Problem {
+  if (!object(value)) return '技能强化条目须为对象'
+  const extra = only(value, ['target', 'skill', 'level', 'cap', 'costs'], '技能强化条目')
+  if (extra) return extra
+  if (typeof value.target !== 'string' || !REF.test(value.target)) return 'target 须为养成目标 ID'
+  if (typeof value.skill !== 'string' || !REF.test(value.skill)) return 'skill 须为技能稳定 ID'
+  const flag = flagProblem(value.level, 'level')
+  if (flag) return flag
+  if (!Number.isSafeInteger(value.cap) || (value.cap as number) < 2) return 'cap 须为至少 2 的安全整数'
+  if (!object(value.costs)) return 'costs 须为对象'
+  const keys = Object.keys(value.costs)
+  if (keys.length !== (value.cap as number) - 1) return 'costs 须覆盖 1 到 cap−1 的每一级'
+  for (let level = 1; level < (value.cap as number); level++) {
+    const problem = validateCost(value.costs[String(level)], `第 ${level} 级消耗`)
+    if (problem) return problem
+  }
+  return undefined
+}
