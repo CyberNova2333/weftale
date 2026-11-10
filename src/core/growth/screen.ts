@@ -1,3 +1,4 @@
+import type { GrowthEquipments } from './equipment'
 // Growth 独立养成页 core:growth（Q113 等级；Q117 觉醒）：普通 DOM，不建 Stage 场景；强化与觉醒是真实按钮，结果区用 aria-live。
 // 旗标变化经 state:flags.subscribe 刷新；撤下后退订，迟到的文本解析不写已撤下的页面。
 import type { IrText, TextRun } from '../../shared/ir'
@@ -5,6 +6,8 @@ import type { GrowthItem } from './data'
 import type { GrowthItems, GrowthRead, GrowthStats } from './logic'
 
 export interface GrowthScreenDeps {
+  equipments?: GrowthEquipments
+  equipmentOptions?(target: string): string[]
   stats: GrowthStats
   items: GrowthItems
   definitions: { get(id: string): GrowthItem | undefined }
@@ -46,6 +49,7 @@ export function growthScreen(deps: GrowthScreenDeps) {
       const stats = el(doc, 'dl', { class: 'adv-growth-stats', 'aria-label': '当前属性' })
       const next = el(doc, 'div', { class: 'adv-growth-next', role: 'group', 'aria-label': '下一等级' })
       const awakenArea = el(doc, 'div', { class: 'adv-growth-awaken', role: 'group', 'aria-label': '觉醒' })
+      const equipmentArea = el(doc, 'div', { role: 'group', 'aria-label': '装备' })
       const owned = el(doc, 'div', { class: 'adv-growth-owned', role: 'group', 'aria-label': '素材余额' })
       const status = el(doc, 'div', { class: 'adv-growth-status', role: 'status', 'aria-live': 'polite' })
       const enhance = el(doc, 'button', { class: 'btn primary', type: 'button', onclick: () => run() }, '强化')
@@ -53,7 +57,7 @@ export function growthScreen(deps: GrowthScreenDeps) {
       const leave = el(doc, 'button', { class: 'btn', type: 'button', onclick: () => { options.back() } }, '返回')
       const root = el(doc, 'section', { class: 'adv-growth', 'aria-label': `养成：${target}` },
         el(doc, 'header', { class: 'adv-growth-head' }, el(doc, 'h2', {}, '养成'), el(doc, 'code', { class: 'adv-growth-target' }, target)),
-        level, stats, next, awakenArea, owned, status,
+        level, stats, next, awakenArea, equipmentArea, owned, status,
         el(doc, 'div', { class: 'adv-growth-controls' }, enhance, awakenButton, leave))
       host.append(root)
 
@@ -115,6 +119,25 @@ export function growthScreen(deps: GrowthScreenDeps) {
             el(doc, 'p', {}, `下一阶：第 ${read.awaken.tier} 阶${maxed ? '' : '（需先达到等级上限）'}`),
             el(doc, 'ul', { class: 'adv-growth-cost' }, ...rows))
           awakenButton.disabled = !maxed
+        }
+        equipmentArea.replaceChildren(el(doc, 'h3', {}, '装备'))
+        const equipment = deps.equipments
+        if (equipment) {
+          const worn = equipment.equipped(target)
+          for (const item of deps.equipmentOptions?.(target) ?? []) {
+            const active = worn.includes(item)
+            const button = el(doc, 'button', { class: 'btn', type: 'button', 'aria-label': `${active ? '卸下' : '装备'} ${item}`, onclick: () => {
+              if (!live()) return
+              try {
+                if (active) equipment.unequip(target, item)
+                else equipment.equip(target, item)
+                draw()
+                status.setAttribute('role', 'status')
+                status.textContent = `${active ? '卸下' : '装备'}成功：${item}`
+              } catch (error) { showError(error) }
+            } }, active ? '卸下' : '装备')
+            equipmentArea.append(el(doc, 'p', {}, item, ` 持有 ${equipment.balance(item)} `, button))
+          }
         }
         const balances = deps.items.list()
         owned.replaceChildren(el(doc, 'p', { class: 'adv-growth-owned-title' }, '持有素材'),

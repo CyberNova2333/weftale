@@ -7,6 +7,7 @@ export default defineContract({
   services: [
     { name: 'growth:stats', policy: 'trusted' },
     { name: 'growth:items', policy: 'trusted' },
+    { name: 'growth:equipments', policy: 'trusted' },
   ],
   mechanismSlots: [
     { name: 'growth:resolve-cost', policy: 'trusted' },
@@ -24,5 +25,6 @@ export default defineContract({
     { name: 'growth:tables', policy: 'public' },
     { name: 'growth:items', policy: 'public' },
     { name: 'growth:awakenings', policy: 'public' },
+    { name: 'growth:equipments', policy: 'public' },
   ],
 })

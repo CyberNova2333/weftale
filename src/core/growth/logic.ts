@@ -1,6 +1,7 @@
+import { createEquipments, addEquipment, type GrowthEquipments } from './equipment'
 // Growth 等级与素材服务（Q113 等级；Q117 觉醒）：长期状态只在条目写明的旗标里；任一检查或机制异常都不写旗标、不发通知。
 import type { FlagOp, FlagValue } from '../../shared/ir'
-import type { Cost, GrowthAwakening, GrowthItem, GrowthProfile, GrowthTable, StatTable } from './data'
+import type { Cost, GrowthEquipment, GrowthAwakening, GrowthItem, GrowthProfile, GrowthTable, StatTable } from './data'
 import { maxLevel, validateCost, validateStats } from './data'
 
 export interface GrowthNext { readonly level: number; readonly cost: readonly Cost[] }
@@ -58,11 +59,12 @@ interface Flags {
 }
 
 export interface GrowthLogicDeps {
-  profiles: EntrySource<GrowthProfile>
+  profiles: EntrySource<GrowthProfile> & { ids(): string[] }
   tables: EntrySource<GrowthTable>
   items: EntrySource<GrowthItem> & { ids(): string[] }
   /** 觉醒条目（Q117）。 */
   awakenings: EntrySource<GrowthAwakening> & { ids(): string[] }
+  equipments: EntrySource<GrowthEquipment> & { ids(): string[] }
   flags(): Flags | undefined
   /** 当前有已装载所有者的旗标命名空间。 */
   owners(): ReadonlySet<string>
@@ -127,7 +129,7 @@ const awakenClash = (names: readonly string[], levelFlags: readonly string[]): v
   for (const name of names) for (const flag of levelFlags) if (name === flag) throw new Error(`觉醒写入旗标 ${name} 不得与等级旗标复用`)
 }
 
-export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; items: GrowthItems } {
+export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; items: GrowthItems; equipments: GrowthEquipments } {
   const flags = (): Flags => {
     const service = deps.flags()
     if (!service) throw new Error('旗标服务不可用，不能读写养成进度')
@@ -151,6 +153,21 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
     return value as number
   }
   const owned = (names: readonly string[]) => {
+    const roles = new Map<string, Set<string>>()
+    const role = (flag: string, kind: string) => { const set = roles.get(flag) ?? new Set<string>(); set.add(kind); roles.set(flag, set) }
+    for (const id of deps.profiles.ids()) {
+      const p = deps.profiles.get(id)!
+      role(p.level, `level:${id}:0`)
+      for (const [item, flag] of Object.entries(p.equipments ?? {})) role(flag, `equipment:${id}:${item}`)
+    }
+    for (const id of deps.awakenings.ids()) {
+      const entry = deps.awakenings.get(id)!
+      role(entry.level, `level:${entry.profile}:${entry.tier}`)
+      role(entry.flag, `awaken:${entry.profile}:${entry.tier}`)
+    }
+    for (const id of deps.items.ids()) role(deps.items.get(id)!.count, 'inventory')
+    for (const id of deps.equipments.ids()) role(deps.equipments.get(id)!.count, 'equipment-count')
+    for (const name of names) if ((roles.get(name)?.size ?? 0) > 1) throw new Error(`旗标不得复用：${name}`)
     const owners = deps.owners()
     for (const name of names) if (!owners.has(namespaceOf(name))) throw new Error(`旗标命名空间没有已装载的所有者：${namespaceOf(name)}`)
   }
@@ -174,7 +191,7 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
   }
 
   /** 在给定等级上求上限、属性与下一级消耗；只读，不写任何东西。 */
-  const at = (target: string, profile: GrowthProfile, table: GrowthTable, tableId: string, level: number): GrowthBase => {
+  const at = (target: string, profile: GrowthProfile, table: GrowthTable, tableId: string, level: number, worn?: readonly string[]): GrowthBase => {
     if (!Object.hasOwn(table.levels, String(level))) throw new Error(`当前等级 ${level} 在属性表 ${tableId} 中没有数据`)
     const capOut = deps.resolveCap({ target, level, table: structuredClone(table) })
     if (!object(capOut) || !Number.isSafeInteger(capOut.cap) || (capOut.cap as number) < 1) throw new Error('上限机制输出的 cap 须为正整数')
@@ -183,9 +200,10 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
     const formula = deps.formula()
     if (!formula) throw new Error('没有可用的养成公式实现')
     if (profile.formula !== undefined && profile.formula !== formula.name) throw new Error(`养成目标 ${target} 指定公式 ${profile.formula}，当前生效的是 ${formula.name}`)
-    const stats = formula.impl.calculate({ target, level, table: structuredClone(table) })
-    const statsProblem = validateStats(stats, '公式输出')
+    const base = formula.impl.calculate({ target, level, table: structuredClone(table) })
+    const statsProblem = validateStats(base, '公式输出')
     if (statsProblem) throw new Error(statsProblem)
+    const stats = addEquipment(base, worn ?? equipments.equipped(target), deps.equipments)
     let next: GrowthNext | undefined
     if (level < cap) {
       const costOut = deps.resolveCost({ target, level, nextLevel: level + 1, table: structuredClone(table) })
@@ -196,7 +214,7 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
     }
     return { target, level, cap, stats: structuredClone(stats), ...(next ? { next } : {}) }
   }
-  const state = (target: string): State => {
+  const state = (target: string, worn?: readonly string[]): State => {
     const profile = deps.profiles.get(target)
     if (!profile) throw new Error(`养成目标不存在：${target}`)
     const byTier = awakeningEntries(target)
@@ -204,7 +222,7 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
     const eff = effective(profile, byTier, tier)
     const table = deps.tables.get(eff.table)
     if (!table) throw new Error(`属性表不存在：${eff.table}`)
-    const read = at(target, profile, table, eff.table, levelOf(flags(), eff.levelFlag))
+    const read = at(target, profile, table, eff.table, levelOf(flags(), eff.levelFlag), worn)
     const nextEntry = byTier.get(tier + 1)
     const awaken = nextEntry
       ? { tier: nextEntry.tier, table: nextEntry.table, cost: structuredClone(nextEntry.cost) as readonly Cost[] }
@@ -219,6 +237,8 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
     }
   }
 
+  const equipments = createEquipments({ profiles: deps.profiles, definitions: deps.equipments, flags, owned,
+    preview: (target, worn) => { state(target, worn) } })
   const stats: GrowthStats = Object.freeze({
     read: (target: string) => structuredClone(state(target).read),
     enhance(target: string) {
@@ -306,5 +326,5 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
       return total
     },
   })
-  return { stats, items }
+  return { stats, items, equipments }
 }

@@ -1,3 +1,5 @@
+import type { GrowthEquipments } from './equipment'
+export type { GrowthEquipments } from './equipment'
 // Growth 根插件（设计文稿 §18 Growth，附录 D Q113、Q117）。
 // 素材 registry 与库存服务同名，只提供一次；显式外观保留装载器的分层写入与调用方授权（与 Explore 的道具同法）。
 import type { Context } from 'cordis'
@@ -5,7 +7,7 @@ import contract from './contract'
 import { ImplSlot, MechanismSlot, type CallerCtx, type WriteAuthorizer } from '../../shared/slots'
 import { Registry, type EntryPolicy, type LayerEntry } from '../../shared/registry'
 import { notify } from '../../shared/notify'
-import { validateAwakening, validateItem, validateProfile, validateTable, type Cost, type GrowthAwakening, type GrowthItem, type GrowthProfile, type GrowthTable } from './data'
+import { validateEquipment, type GrowthEquipment, validateAwakening, validateItem, validateProfile, validateTable, type Cost, type GrowthAwakening, type GrowthItem, type GrowthProfile, type GrowthTable } from './data'
 import { createGrowthLogic, defaultCap, defaultCost, tableFormula, type AwakenNotice, type CapInput, type CostInput, type EnhanceNotice, type Formula, type GrowthItems } from './logic'
 import { growthScreen, type GrowthScreenDeps } from './screen'
 import type { IrText, TextRun } from '../../shared/ir'
@@ -22,17 +24,17 @@ declare module 'cordis' {
 }
 
 const TRACKER = Symbol.for('cordis.tracker')
-class ItemService {
+class RegistryFacade<T> {
   declare ctx: CallerCtx
   readonly [TRACKER] = { property: 'ctx' }
-  constructor(private readonly registry: Registry<GrowthItem>, private readonly inventory: GrowthItems) {}
+  constructor(private readonly registry: Registry<T>) {}
   get name(): string { return this.registry.name }
-  get(id: string): GrowthItem | undefined { return this.registry.get(id) }
+  get(id: string): T | undefined { return this.registry.get(id) }
   ids(): string[] { return this.registry.ids() }
   policyOf(id: string): EntryPolicy | undefined { return this.registry.policyOf(id) }
   subscribe(listener: (changed: readonly string[]) => void): () => void { return this.registry.subscribe(listener) }
   mountLayer(unitId: string, entries: readonly LayerEntry[]): void {
-    const self = ((this as unknown as Record<symbol, unknown>)[Symbol.for('cordis.original')] as ItemService | undefined) ?? this
+    const self = ((this as unknown as Record<symbol, unknown>)[Symbol.for('cordis.original')] as RegistryFacade<T> | undefined) ?? this
     const caller = self.registry.ctx
     try {
       self.registry.ctx = this.ctx
@@ -42,7 +44,7 @@ class ItemService {
     }
   }
   removeLayer(unitId: string): void {
-    const self = ((this as unknown as Record<symbol, unknown>)[Symbol.for('cordis.original')] as ItemService | undefined) ?? this
+    const self = ((this as unknown as Record<symbol, unknown>)[Symbol.for('cordis.original')] as RegistryFacade<T> | undefined) ?? this
     const caller = self.registry.ctx
     try {
       self.registry.ctx = this.ctx
@@ -51,11 +53,23 @@ class ItemService {
       self.registry.ctx = caller
     }
   }
+}
+class ItemService extends RegistryFacade<GrowthItem> {
+  constructor(registry: Registry<GrowthItem>, private readonly inventory: GrowthItems) { super(registry) }
   list = (): ReturnType<GrowthItems['list']> => this.inventory.list()
   balance = (item: string): number => this.inventory.balance(item)
   grant = (item: string, count?: number): number => this.inventory.grant(item, count)
 }
 
+class EquipmentService extends RegistryFacade<GrowthEquipment> {
+  constructor(registry: Registry<GrowthEquipment>, private readonly service: GrowthEquipments) { super(registry) }
+  list = () => this.service.list()
+  balance = (item: string) => this.service.balance(item)
+  grant = (item: string, count?: number) => this.service.grant(item, count)
+  equipped = (target: string) => this.service.equipped(target)
+  equip = (target: string, item: string) => this.service.equip(target, item)
+  unequip = (target: string, item: string) => this.service.unequip(target, item)
+}
 export const name = 'growth'
 export const inject = ['kernel:loader']
 
@@ -77,12 +91,13 @@ export function apply(ctx: Context): void {
       return undefined
     },
   })
+  const equipments = new Registry<GrowthEquipment>(contract.registries[4]!, auth, { validate: validateEquipment })
   const cost = new MechanismSlot<CostInput, { cost: readonly Cost[] }>(contract.mechanismSlots[0]!, auth)
   const cap = new MechanismSlot<CapInput, { cap: number }>(contract.mechanismSlots[1]!, auth)
   const formula = new ImplSlot<Formula>(contract.implSlots[0]!, auth)
   formula.registerBuiltin('table', tableFormula)
   const services = createGrowthLogic({
-    profiles, tables, items,
+    profiles, tables, items, equipments,
     awakenings,
     flags: () => ctx.get('state:flags') as ReturnType<Parameters<typeof createGrowthLogic>[0]['flags']>,
     owners: () => {
@@ -95,6 +110,7 @@ export function apply(ctx: Context): void {
     enhanced: (payload) => notify(ctx, 'growth:on-enhance', payload),
     awakened: (payload) => notify(ctx, 'growth:on-awaken', payload),
   })
+  ctx.provide('growth:equipments', new EquipmentService(equipments, services.equipments))
   ctx.provide('growth:stats', services.stats)
   ctx.provide('growth:items', new ItemService(items, services.items))
   ctx.provide('growth:profiles', profiles)
@@ -107,6 +123,7 @@ export function apply(ctx: Context): void {
     const slot = sub.get('ui:screen@1') as { register(name: string, entry: unknown): () => void }
     slot.register('core:growth', growthScreen({
       stats: services.stats, items: services.items, definitions: items,
+      equipments: services.equipments, equipmentOptions: (target) => Object.keys(profiles.get(target)?.equipments ?? {}),
       flags: () => ctx.get('state:flags') as ReturnType<GrowthScreenDeps['flags']>,
       text: () => {
         const runtime = ctx.get('i18n:runtime') as { resolve(value: IrText): Promise<readonly TextRun[]> } | undefined

@@ -12,6 +12,7 @@ export interface GrowthLevel {
 }
 export interface GrowthTable { readonly levels: Readonly<Record<string, GrowthLevel>> }
 export interface GrowthProfile {
+  readonly equipments?: Readonly<Record<string, string>>
   /** growth:tables 的条目 ID。 */
   readonly table: string
   /** 当前等级的旗标名。 */
@@ -25,6 +26,7 @@ export interface GrowthItem {
   /** 库存数量的旗标名。 */
   readonly count: string
 }
+export interface GrowthEquipment extends GrowthItem { readonly stats: StatTable }
 export interface GrowthAwakening {
   /** growth:profiles 条目 ID。 */
   readonly profile: string
@@ -90,9 +92,17 @@ export function validateCost(value: unknown, label = '消耗'): Problem {
 
 export function validateProfile(value: unknown): Problem {
   if (!object(value)) return '养成目标须为对象'
-  const extra = only(value, ['table', 'level', 'formula'], '养成目标')
+  const extra = only(value, ['table', 'level', 'formula', 'equipments'], '养成目标')
   if (extra) return extra
   if (typeof value.table !== 'string' || !REF.test(value.table)) return 'table 须为属性表条目 ID（<ns>:<名>）'
+  if (value.equipments !== undefined) {
+    if (!object(value.equipments)) return 'equipments 须为对象'
+    for (const [item, flag] of Object.entries(value.equipments)) {
+      if (!REF.test(item)) return '装备须为条目 ID'
+      const problem = flagProblem(flag, '穿戴旗标')
+      if (problem) return problem
+    }
+  }
   const level = flagProblem(value.level, 'level')
   if (level) return level
   if (value.formula !== undefined && (typeof value.formula !== 'string' || !IMPL_NAME.test(value.formula))) return 'formula 须为实现名'
@@ -158,4 +168,12 @@ export function validateAwakening(value: unknown): Problem {
 /** 表中最大等级键；validateTable 已保证从 1 起连续。 */
 export function maxLevel(table: GrowthTable): number {
   return Object.keys(table.levels).length
+}
+
+export function validateEquipment(value: unknown): Problem {
+  if (!object(value)) return '装备须为对象'
+  const extra = only(value, ['name', 'description', 'stats', 'count'], '装备')
+  if (extra) return extra
+  const { stats, ...item } = value
+  return validateItem(item) ?? validateStats(stats)
 }

@@ -67,7 +67,6 @@ function setup(overrides: Partial<Fixture> = {}) {
   const profiles = new Map<string, GrowthProfile>([
     ['demo:hero', { table: 'demo:hero', level: 'demo:hero.level' }],
     ['demo:pinned', { table: 'demo:hero', level: 'demo:pinned.level', formula: 'other' }],
-    ['demo:clash', { table: 'demo:clash', level: 'demo:shard' }],
   ])
   const tables = new Map<string, GrowthTable>([
     ['demo:hero', table],
@@ -78,8 +77,9 @@ function setup(overrides: Partial<Fixture> = {}) {
     ['demo:core', { name: '核心', count: 'demo:core' }],
   ])
   const logic = createGrowthLogic({
+    equipments: { ids: () => [], get: () => undefined },
     awakenings: { ids: () => [], get: () => undefined }, awakened: () => {},
-    profiles, tables,
+    profiles: Object.assign(profiles, { ids: () => [...profiles.keys()] }), tables,
     items: Object.assign(items, { ids: () => [...items.keys()] }),
     flags: () => ({
       get: (name) => fx.store.get(name),
@@ -95,7 +95,7 @@ function setup(overrides: Partial<Fixture> = {}) {
     resolveCost: (input) => (fx.cost ?? defaultCost)(input),
     enhanced: (payload) => fx.notices.push(payload),
   })
-  return { fx, ...logic }
+  return { fx, profiles, ...logic }
 }
 
 describe('Growth 等级与素材服务', () => {
@@ -151,6 +151,7 @@ describe('Growth 等级与素材服务', () => {
       expect(s.fx.notices).toEqual([])
     }
     const clash = setup()
+    clash.profiles.set('demo:clash', { table: 'demo:clash', level: 'demo:shard' })
     clash.fx.store.set('demo:shard', 1) // 同一旗标既当等级（1 级）又当余额（1 件）
     expect(() => clash.stats.enhance('demo:clash')).toThrow('互不相同')
     expect(clash.fx.applied).toEqual([])

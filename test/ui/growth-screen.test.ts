@@ -29,13 +29,14 @@ const table: GrowthTable = {
 }
 const definitions: Record<string, GrowthItem> = { 'demo:shard': { name: { key: 'demo:shard-name' }, count: 'demo:shard' } }
 
-function setup(options: { delayedText?: boolean; navigation?: boolean; awakening?: boolean } = {}) {
+function setup(options: { delayedText?: boolean; navigation?: boolean; awakening?: boolean; equipment?: boolean } = {}) {
   const flags = createFlags()
-  const profiles = new Map<string, GrowthProfile>([['demo:hero', { table: 'demo:hero', level: 'demo:hero.level' }]])
+  const profiles = new Map<string, GrowthProfile>([['demo:hero', { table: 'demo:hero', level: 'demo:hero.level', ...(options.equipment ? { equipments: { 'demo:sword': 'demo:worn' } } : {}) }]])
   const notices: unknown[] = []
   const services = createGrowthLogic({
+    equipments: { ids: () => options.equipment ? ['demo:sword'] : [], get: () => ({ name: '剑', count: 'demo:sword-count', stats: { power: 5 } }) },
     awakenings: { ids: () => options.awakening ? ['demo:first'] : [], get: () => ({ profile: 'demo:hero', tier: 1, table: 'demo:next', level: 'demo:next-level', flag: 'demo:awakened', cost: [{ item: 'demo:shard', count: 2 }] }) }, awakened: () => {},
-    profiles,
+    profiles: Object.assign(profiles, { ids: () => [...profiles.keys()] }),
     tables: new Map([['demo:hero', table], ['demo:next', { levels: { 1: { stats: { power: 30 } } } }]]),
     items: Object.assign(new Map(Object.entries(definitions)), { ids: () => Object.keys(definitions) }),
     flags: () => flags,
@@ -50,7 +51,7 @@ function setup(options: { delayedText?: boolean; navigation?: boolean; awakening
   let enhanceCalls = 0
   const stats = { awaken: services.stats.awaken, read: services.stats.read, enhance: (target: string) => { enhanceCalls++; return services.stats.enhance(target) } }
   const entry = growthScreen({
-    stats, items: services.items,
+    stats, items: services.items, equipments: services.equipments, equipmentOptions: () => options.equipment ? ['demo:sword'] : [],
     definitions: { get: (id) => definitions[id] },
     flags: () => flags,
     text: () => async (text: IrText): Promise<readonly TextRun[]> => {
@@ -207,4 +208,21 @@ it('键盘觉醒换表，返回保留旧阶等级与觉醒旗标', async () => {
   expect(t.flags.has('demo:next-level')).toBe(false)
   expect(t.area.querySelector('[aria-live]')!.textContent).toContain('觉醒成功')
   expect(button(t.area, '觉醒').disabled).toBe(true)
+})
+
+it('装备区键盘穿戴、订阅刷新与卸下，不扣持有数量', async () => {
+  const t = setup({ equipment: true })
+  t.services.equipments.grant('demo:sword')
+  await tick()
+  button(t.area, '装备').focus()
+  await userEvent.keyboard('{Enter}')
+  expect(t.area.querySelector('.adv-growth-stats')!.textContent).toBe('power15')
+  expect(t.flags.get('demo:sword-count')).toBe(1)
+  expect(t.area.querySelector('[aria-live]')!.textContent).toContain('装备成功')
+  await userEvent.click(button(t.area, '卸下'))
+  expect(t.area.querySelector('.adv-growth-stats')!.textContent).toBe('power10')
+  t.dispose()
+  t.services.equipments.equip('demo:hero', 'demo:sword')
+  await tick()
+  expect(t.area.childElementCount).toBe(0)
 })
