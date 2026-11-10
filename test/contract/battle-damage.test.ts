@@ -119,7 +119,7 @@ describe('伤害实现位接入', () => {
     t.slot.select('fixture')
     expect(await h!.control.load(source(await mod('demo.formula-around', [
       { phase: 'before', body: 'i => ({...i, action:{kind:"immediate",action:{amount:23}}})' },
-      { phase: 'after', body: 'o => ({...o, events:o.events.map(e=>({...e, amount:e.amount+1}))})' },
+      { phase: 'after', body: 'o => { for (const e of o.events) e.amount++; return o }' },
     ])))).toMatchObject([{ status: 'loaded' }])
     const first = await t.turn()
     expect(first.log.filter(e => e.t === 'damage').every(e => e.amount === 24)).toBe(true)

@@ -95,7 +95,8 @@ export function createDamageResolver(current: () => Entry | undefined, formula: 
         const output = readDamageOutput(original, raw, expected)
         check()
         source = { kind: 'implementation', name: chosen!.name }
-        return output
+        // 校验副本可交给旧 after hook 原地改写；最终结果还会重新隔离并完整校验。
+        return structuredClone(output)
       })
       check()
       const output = readDamageOutput(original, result, expected)
