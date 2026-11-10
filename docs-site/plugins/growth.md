@@ -5,7 +5,7 @@ description: 等级与强化的数据表、显式进度旗标、可换公式、�
 
 # Growth（养成）
 
-Growth 提供等级读取、强化、素材数量和独立养成页，并可经 Battle 的显式关联在开局交接基础数值。觉醒、装备与技能强化不在当前实现范围内；数值交界的接口和限制见 [Battle 文档](/plugins/battle#growth-数值交界)。
+Growth 提供等级读取、强化、素材数量和独立养成页，并可经 Battle 的显式关联在开局交接基础数值。觉醒、装备与技能强化已接入，宿主验收记录见本页末尾；数值交界的接口和限制见 [Battle 文档](/plugins/battle#growth-数值交界)。
 
 契约版本为 `growth@1`，源码位于 `src/core/growth/`。
 
@@ -15,13 +15,15 @@ Growth 提供等级读取、强化、素材数量和独立养成页，并可经 
 | --- | --- | --- | --- |
 | `growth:stats` | 服务 | `trusted` | 读取目标当前等级、上限与属性，执行一次强化 |
 | `growth:items` | 服务 | `trusted` | 查询素材余额、列出持有素材、授予素材 |
+| `growth:equipments` | 服务＋registry | `trusted`／`public` | 装备库存、跨目标份额、穿戴与卸下 |
+| `growth:skill-ups` | 服务＋registry | `trusted`／`public` | 技能等级读取、逐级消耗与强化 |
 | `growth:resolve-cost` | 机制插槽 | `trusted` | 求得到达下一级的实际消耗 |
 | `growth:resolve-cap` | 机制插槽 | `trusted` | 求目标当前等级上限 |
 | `growth:on-enhance` | 通知 | — | 强化成功后广播实际变化 |
-| `growth:on-awaken` | 通知 | — | 当前只保留契约声明，不发出觉醒通知 |
+| `growth:on-awaken` | 通知 | — | 觉醒成功后广播阶数、属性表与实际消耗 |
 | `growth:formula@1` | 实现位（single） | `public` | 计算指定等级的属性；内置 `table`，卸载回落 |
 
-公共 registry 为 `growth:profiles`、`growth:tables`、`growth:items`。素材 registry 与库存服务同名，只提供一个入口；装载器的分层授权与库存操作分别按既有规则执行。
+公共 registry 为 `growth:profiles`、`growth:tables`、`growth:items`、`growth:awakenings`、`growth:equipments`、`growth:skill-ups`。素材 registry 与库存服务同名，只提供一个入口；装载器的分层授权与库存操作分别按既有规则执行。
 
 ## 数据与旗标
 
@@ -32,6 +34,7 @@ interface GrowthProfile {
   table: string    // growth:tables 的条目 ID
   level: string    // 当前等级旗标
   formula?: string // 可选的公式实现名
+  equipments?: Record<string, string> // 装备 ID → 已穿戴布尔旗标
 }
 
 interface GrowthTable {
@@ -59,6 +62,8 @@ interface GrowthItem {
 ```ts
 {
   target: string
+  tier: number
+  awaken?: { tier: number; table: string; cost: { item: string; count: number }[] }
   level: number
   cap: number
   stats: Record<string, number>
@@ -98,6 +103,22 @@ calculate({ target, level, table }): Record<string, number>
 
 没有 `reset`。页面关闭、插件撤销或剧本中止不会清除长期旗标；卸载数据包只撤销条目，不清除已保存的数值。
 
+## 觉醒、装备与技能强化
+
+例如角色在第 0 阶达到等级上限，持有两份觉醒素材。调用 `growth:stats.awaken(target)` 后扣除两份素材、将第 1 阶的已觉醒旗标写为 true；第 0 阶的等级旗标保持不变，第 1 阶从自己的等级旗标读取，未写时为 1。下次开战经已有显式交界取得新属性，已经开始的战斗保持原快照。
+
+觉醒条目位于 `data/growth/awakenings/`，形状为 `{ profile, tier, table, level, flag, cost }`。tier 从 1 起，同一目标不得重复；每阶指定自己的属性表、等级旗标和已觉醒布尔旗标，消耗非空。当前阶取连续已觉醒的最高阶。觉醒要求当前阶满级；缺少下一阶、余额不足或新阶求值失败时拒绝写入。成功通知为 `{ target, previousTier, tier, table, cost }`。
+
+装备条目位于 `data/growth/equipments/`，形状为 `{ name, description?, stats, count }`。`growth:equipments` 服务与 registry 共用入口，提供 `list()`、`balance(item)`、`grant(item, count = 1)`、`equipped(target)`、`equip(target, item)`、`unequip(target, item)`。前者列出正余额的 `{ item, count }`；穿戴查询与修改返回装备 ID 数组。目标通过 `equipments` 映射声明穿戴旗标。
+
+持有一件装备时，角色甲穿戴后角色乙不能同时穿戴；甲卸下后乙才可穿戴。穿戴不扣库存，只写布尔旗标。外部把持有数量写低不会撤销已成立的穿戴，只阻止新增穿戴。属性为公式结果加上各已穿戴装备的逐属性加算；合成溢出在写入前报错。
+
+技能强化条目位于 `data/growth/skill-ups/`，形状为 `{ target, skill, level, cap, costs }`。cap 是至少为 2 的安全整数；costs 按当前等级 1..cap−1 逐级给出非空消耗。skill 只校验 ID 形状，不解释战斗语义。`growth:skill-ups.read(target, skill)` 返回 `{ target, skill, level, cap, next? }`，next 为 `{ level, cost }`；`list(target)` 返回该目标全部技能读数；`enhance(target, skill)` 扣素材并升一级，返回新读数。没有新增技能通知或机制插槽。
+
+上述状态都只存在于显式旗标中。余额、所有者、旗标冲突和返回数值先校验，再按既有旗标接口逐项写入；不新增事务存储。装备和技能区通过旗标订阅刷新，按钮支持键盘，结果区使用 `aria-live`。
+
+运行中已识别的觉醒条目卸载后，读取明确报错并保留旗标。跨进程直接缺少觉醒定义时，仍由 Save 提示缺包；补齐跨重启保护的方向已确认，具体设计尚待审阅，不能将本次运行的条目记忆视为跨进程保护。
+
 ## 独立养成页
 
 `core:growth` 经 `ui:screen@1` 登记，只接收 `{ target }`。可经现有导航打开：
@@ -112,7 +133,7 @@ uiNavigator.open('core:growth', { target: 'demo:hero' })
 
 ## 边界与验证
 
-当前不包括觉醒、装备、技能强化、经验值、任务奖励、数值兑换或活动日程。`growth:on-awaken` 只保留契约声明，不产生实际通知。Growth 不自动改写 Battle 的单位或属性；需要交界时由 Battle 的公共 registry `battle:growth-links` 显式关联单位与养成目标，在开局只读调用 `growth:stats.read`，映射 HP／攻击／防御，并可选交接当前等级。缺服务、目标或属性时明确拒绝，不回落原值；当前战斗不随后续强化变化，序列仍按原规则继承当前值。具体写法见 [Battle 数值交界](/plugins/battle#growth-数值交界)。
+当前不包括经验值、任务奖励、数值兑换或活动日程。Growth 不自动改写 Battle 的单位或属性；需要交界时由 Battle 的公共 registry `battle:growth-links` 显式关联单位与养成目标，在开局只读调用 `growth:stats.read`，映射 HP／攻击／防御，并可选交接当前等级。缺服务、目标或属性时明确拒绝，不回落原值；当前战斗不随后续强化变化，序列仍按原规则继承当前值。具体写法见 [Battle 数值交界](/plugins/battle#growth-数值交界)。
 
 验证入口：
 
@@ -135,3 +156,5 @@ uiNavigator.open('core:growth', { target: 'demo:hero' })
 - [Save 大插件](/plugins/save)
 - [Phase 3 玩法与内容](/phases/phase-3)
 - [插槽与实现位](/concepts/slots)
+
+2026-11-10 验收：Node／系统 Edge 完整回归 1322 项通过、87 项跳过；Windows WebView2 158 与 MuMu Android 15／WebView 110 的共用契约各 468 项通过、2 项跳过，包含觉醒、装备、技能强化新增的 13 项。类型检查、前端调试构建与两端原生构建通过。键盘和页面交互在系统 Edge 验证，原生契约不代替原生页面逐项验收；跨重启缺定义保护仍待具体设计审阅。

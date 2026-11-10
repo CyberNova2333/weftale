@@ -9,7 +9,7 @@ This document was translated by an AI language model. In case of any discrepanci
 
 # Growth
 
-Growth provides level querying, enhancement operations, material balances, and a standalone growth UI screen, and can hand off base attributes at battle initialization via Battle's explicit link bindings. Awakening, equipment, and skill enhancements are not within the current implementation scope; for details on the attribute handoff interface and constraints, see [Battle Documentation](/en/plugins/battle#growth-stat-interfacing).
+Growth provides level querying, enhancement operations, material balances, and a standalone growth UI screen, and can hand off base attributes at battle initialization via Battle's explicit link bindings. Awakening, equipment, and skill enhancements are implemented; for details on the attribute handoff interface and constraints, see [Battle Documentation](/en/plugins/battle#growth-stat-interfacing).
 
 The contract version is `growth@1`, with source code located at `src/core/growth/`.
 
@@ -19,13 +19,15 @@ The contract version is `growth@1`, with source code located at `src/core/growth
 | --- | --- | --- | --- |
 | `growth:stats` | Service | `trusted` | Reads target current level, cap, and stats; executes enhancement |
 | `growth:items` | Service | `trusted` | Queries material balances, lists inventory, grants materials |
+| `growth:equipments` | Service + registry | `trusted` / `public` | Inventory, shared ownership, equip and unequip |
+| `growth:skill-ups` | Service + registry | `trusted` / `public` | Skill level reads and enhancements |
 | `growth:resolve-cost` | Mechanism slot | `trusted` | Calculates actual costs required to reach the next level |
 | `growth:resolve-cap` | Mechanism slot | `trusted` | Resolves current level cap for a target |
 | `growth:on-enhance` | Notification | — | Broadcasts attribute changes upon successful enhancement |
-| `growth:on-awaken` | Notification | — | Contract declaration only; does not emit awakening notifications |
+| `growth:on-awaken` | Notification | — | Emits tier, table and cost after successful awakening |
 | `growth:formula@1` | Implementation slot (single) | `public` | Calculates attributes for a specific level; built-in `table`, falls back on unmount |
 
-Public registries are `growth:profiles`, `growth:tables`, and `growth:items`. The material registry shares its name with the inventory service, exposing a single entry point; loader layered authorization and inventory operations execute independently under existing rules.
+Public registries are `growth:profiles`, `growth:tables`, `growth:items`, `growth:awakenings`, `growth:equipments`, and `growth:skill-ups`. The material registry shares its name with the inventory service, exposing a single entry point; loader layered authorization and inventory operations execute independently under existing rules.
 
 ## Data and Flags
 
@@ -36,6 +38,7 @@ interface GrowthProfile {
   table: string    // Entry ID in growth:tables
   level: string    // Active level flag
   formula?: string // Optional custom formula implementation name
+  equipments?: Record<string, string> // Equipment ID to worn flag
 }
 
 interface GrowthTable {
@@ -63,6 +66,8 @@ Progress fields have no implicit asset paths or in-memory clones. Unwritten leve
 ```ts
 {
   target: string
+  tier: number
+  awaken?: { tier: number; table: string; cost: { item: string; count: number }[] }
   level: number
   cap: number
   stats: Record<string, number>
@@ -116,7 +121,7 @@ The UI subscribes to `state:flags`, debouncing multiple changes within a frame i
 
 ## Boundaries and Verification
 
-The current scope does not include awakening, equipment, skill upgrades, EXP accumulation, quest rewards, currency exchanges, or liveops schedules. `growth:on-awaken` is declared in the contract only without emitting actual events. Growth does not mutate Battle units or attributes automatically; cross-plugin interfacing occurs when Battle's public registry `battle:growth-links` explicitly binds units to Growth profiles, performing read-only calls to `growth:stats.read` at battle initialization to map HP / ATK / DEF and optionally link level. Missing services, targets, or attributes explicitly abort initialization without fallback; active battles do not reflect mid-combat enhancements, and sequences inherit active values per original rules. See [Battle Stat Interfacing](/en/plugins/battle#growth-stat-interfacing).
+The current scope does not include EXP accumulation, quest rewards, currency exchanges, or liveops schedules. Awakening emits a single notification after success. Growth does not mutate Battle units or attributes automatically; cross-plugin interfacing occurs when Battle's public registry `battle:growth-links` explicitly binds units to Growth profiles, performing read-only calls to `growth:stats.read` at battle initialization to map HP / ATK / DEF and optionally link level. Missing services, targets, or attributes explicitly abort initialization without fallback; active battles do not reflect mid-combat enhancements, and sequences inherit active values per original rules. See [Battle Stat Interfacing](/en/plugins/battle#growth-stat-interfacing).
 
 Verification test entry points:
 
@@ -139,3 +144,15 @@ Current Status: Level, enhancement, and explicit attribute handoff scopes are co
 - [Save](/en/plugins/save)
 - [Phase 3 Gameplay and Content](/en/phases/phase-3)
 - [Slots and Implementation Slots](/en/concepts/slots)
+
+## Awakening, equipment and skills
+
+`growth:awakenings` entries are `{ profile, tier, table, level, flag, cost }`. `growth:stats.awaken(target)` requires the current tier to be at its level cap, validates the next tier and costs before writing, preserves old tier levels, and emits `{ target, previousTier, tier, table, cost }`. The next tier uses its own level flag, defaulting to 1 without writing that default.
+
+`growth:equipments` entries are `{ name, description?, stats, count }`. Profiles map equipment IDs to worn flags through `equipments`. The same-named service offers `list`, `balance`, `grant`, `equipped`, `equip`, and `unequip`. Equipment is shared across all profiles: existing uses plus the requested use must fit the owned count. Wearing does not consume inventory. Lowering inventory externally leaves existing uses intact. Attributes add equipment stats to the formula output, with finite-number validation before committing.
+
+`growth:skill-ups` entries are `{ target, skill, level, cap, costs }`; cap is at least 2 and costs covers every current level from 1 through cap−1. The service offers `read(target, skill)`, `enhance(target, skill)` and `list(target)`. Read results contain `{ target, skill, level, cap, next? }`, where next is `{ level, cost }`. Skill IDs are validated structurally; combat semantics are outside this contract.
+
+The screen has keyboard-accessible awakening, equipment and skill controls, live results and flag subscriptions. All progress uses existing flags and Save. Missing previously observed awakening definitions cause explicit errors within the running session. Across restart, missing packs still use Save warnings; cross-process protection has been selected, with its concrete design awaiting review.
+
+2026-11-10 verification: full Node/system Edge regression passed 1322 tests with 87 skips. Windows WebView2 158 and MuMu Android 15/WebView 110 each passed 468 shared contract tests with 2 skips, including the 13 awakening, equipment and skill cases. Type checking, frontend debug build and both native builds passed. Keyboard and screen behavior were tested in system Edge; native contract results do not imply a separate native screen acceptance run. Restart missing-definition protection remains pending design review.

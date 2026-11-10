@@ -36,7 +36,7 @@ Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建�
 | **Battle** | `battle@1` | 实现中（S5、AUTO、会话内序列、奖励领取与显式养成数值交界已验收；伤害管线及其他玩法出口未闭合） | `battle:host`、`battle:state`、`battle:rewards`、`battle:growth-links`、`battle:disc-policy@1`、`battle:ai@1`、`battle:damage-pipeline@1` | [/plugins/battle](/plugins/battle) |
 | **Author** | `author@1` | 实现中（`editor:doc` 已实现） | `editor:doc`、`editor:view@1`、`ops:console`、`telemetry:sink` | [/plugins/author](/plugins/author) |
 | **Explore** | `explore@1` | 已完成（地图、会话内道具与剧情导航范围） | `map:logic`、`explore:items`、`explore:resolve-hotspot`、`explore:resolve-trigger`、`explore:pathfinder@1` | [/plugins/explore](/plugins/explore) |
-| **Growth** | `growth@1` | 实现中（等级与强化范围已验收；觉醒、装备与技能强化未实现） | `growth:stats`、`growth:items`、`growth:resolve-cost`、`growth:resolve-cap`、`growth:formula@1` | [/plugins/growth](/plugins/growth) |
+| **Growth** | `growth@1` | 实现中（等级与强化范围已验收；觉醒、装备与技能强化已接入，跨进程缺包边界待讨论） | `growth:stats`、`growth:items`、`growth:equipments`、`growth:skill-ups`、`growth:resolve-cost`、`growth:resolve-cap`、`growth:formula@1` | [/plugins/growth](/plugins/growth) |
 | **Collection** | `collection@1` | 已完成（图鉴、任务、商店与购买事务范围） | `archive:gallery`、`quest:registry`、`vendor:shop`、`quest:resolve-completion`、`vendor:resolve-price`、`gallery:layout@1`、`quest:tracker@1` | [/plugins/collection](/plugins/collection) |
 | **Extra** | `extra@1` | 已完成（受控生命周期范围） | `extra:modules`、`extra:resolve-module`、`gameplay:module@1` | [/plugins/extra](/plugins/extra) |
 | **Online** | — | 未实现 | 文稿登记：`account:auth`、`update:hotfix`、`social:*`、`liveops:schedule`、`gacha:*`、`payment:*` | [/plugins/planned](/plugins/planned) |

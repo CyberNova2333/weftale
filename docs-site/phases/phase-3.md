@@ -5,11 +5,14 @@ description: 战斗、探索、养成、图鉴与玩法模块位的交付范围�
 
 # Phase 3 玩法与内容
 
+2026-11-10：Growth 已接入觉醒换表、装备份额与加算、技能强化及三个页面分区；进度通过既有 Save 往返。跨重启缺少觉醒定义的保护待具体设计审阅，Phase 3 保持实现中。验收结果见 [Growth 接口页](/plugins/growth)。
+
+
 Phase 3 把框架从「视觉小说播放器」推进到「可玩的 ADV」：战斗、地图与探索、养成、图鉴与商店，以及最重要的扩展落点——第三方小插件可挂载的 `gameplay:module@1`。本阶段也是四档扩展模型第一次接受真实玩法模块的检验。
 
 **状态：实现中。**
 
-当前已落地导航外壳、主页／独立设置／剧情界面、皮肤引擎与内置默认皮肤。Battle 的 S5 与策略替换生命周期已完成验收，奖励表、解析机制、显式领取旗标与结算进度也已接入；新增的 `battle:growth-links` 可在开局读取显式关联的养成数值。Extra 的 `gameplay:module@1`、受控挂载与卸载清理已落地，并通过签名外部插件夹具的契约与两种真实宿主验收。Explore 已完成地图逻辑与表现分离、四类热区动作、会话内道具、确定性寻路及地图与剧情往返。Growth 已完成等级与强化、显式旗标、可换公式、机制改写、存档往返与独立养成页。Collection 已完成图鉴、任务、商店与购买事务，长期状态使用显式旗标并经真实 Save 写入读回。觉醒、装备、技能强化、活动日程、兑换与持久续玩不在已闭合范围内，Phase 3 出口未全部闭合。
+当前已落地导航外壳、主页／独立设置／剧情界面、皮肤引擎与内置默认皮肤。Battle 的 S5 与策略替换生命周期已完成验收，奖励表、解析机制、显式领取旗标与结算进度也已接入；新增的 `battle:growth-links` 可在开局读取显式关联的养成数值。Extra 的 `gameplay:module@1`、受控挂载与卸载清理已落地，并通过签名外部插件夹具的契约与两种真实宿主验收。Explore 已完成地图逻辑与表现分离、四类热区动作、会话内道具、确定性寻路及地图与剧情往返。Growth 已完成等级与强化、显式旗标、可换公式、机制改写、存档往返与独立养成页。Collection 已完成图鉴、任务、商店与购买事务，长期状态使用显式旗标并经真实 Save 写入读回。活动日程、兑换、持久续玩与跨进程缺包读取策略不在已闭合范围内，Phase 3 出口未全部闭合。
 
 ## 目标与非目标
 
@@ -35,7 +38,7 @@ Phase 3 把框架从「视觉小说播放器」推进到「可玩的 ADV」：�
 | :--- | :--- | :---: |
 | Battle | 战斗宿主、运行载荷、状态机、规则管线与机制插槽 | 实现中（S5、AUTO、会话内序列与奖励领取本期范围已完成；伤害管线及其他玩法出口未闭合） |
 | Explore | 地图逻辑、热区、场景点击、道具 | 已完成（本期地图、会话内道具与剧情导航范围；无地图存档协议） |
-| Growth | 养成与强化、属性成长 | 实现中（等级与强化已落地；觉醒、装备与技能强化未实现） |
+| Growth | 养成与强化、属性成长 | 实现中（等级与强化已落地；觉醒、装备与技能强化已接入，跨进程缺包边界待讨论） |
 | Collection | 图鉴、成就、任务、商店 | 已完成（本期图鉴、任务与购买事务范围；奖励与活动日程未实现） |
 | Extra | `gameplay:module@1` 与第三方玩法模块范例 | 已完成（受控生命周期范围） |
 | Platform | 界面实现、导航栈、皮肤与数据包默认声明 | 实现中（已接入外壳；Phase 4 平台适配未实现） |
@@ -51,7 +54,7 @@ Phase 3 把框架从「视觉小说播放器」推进到「可玩的 ADV」：�
 | 战斗 AI 与伤害管线 | Battle | `battle:ai@1`、`battle:damage-pipeline@1` | 实现中（AI 有内置条目；伤害管线仍为 vacant） |
 | 具体战斗规则与奖励 | Battle | 默认回合推进、伤害、胜负／评价、`battle:rewards`、奖励解析与进度写入 | 实现中（S5 规则、统计与奖励领取本期范围已完成；伤害管线及其他玩法出口未闭合） |
 | 地图与探索 | Explore | `explore:maps`、`explore:presentations`、`explore:items`、`map:logic`、`core:explore`、`explore:map` | 已完成（地图、会话内道具与剧情导航范围；两种真实宿主契约通过） |
-| 等级与强化 | Growth | `growth:profiles`、`growth:tables`、`growth:items`、`growth:stats`、`growth:formula@1`、`core:growth` | 实现中（等级与强化本期范围已完成；觉醒、装备与技能强化未实现） |
+| 等级与强化 | Growth | `growth:profiles`、`growth:tables`、`growth:items`、`growth:stats`、`growth:formula@1`、`core:growth` | 实现中（等级与强化本期范围已完成；觉醒、装备与技能强化已接入，跨进程缺包边界待讨论） |
 | 养成与战斗数值交界 | Battle／Growth | `battle:growth-links`；只读调用 `growth:stats.read` | 已完成（本期显式属性、可选等级、序列与 Save 交界；不含觉醒、装备或技能强化） |
 | 图鉴、成就、任务与商店 | Collection | `archive:entries`、`quest:definitions`、`vendor:items`、`archive:gallery`、`quest:registry`、`vendor:shop`、`core:gallery`、`core:quests`、`core:shop` | 已完成（本期图鉴、任务与购买事务范围；奖励与活动日程未实现） |
 | 玩法模块位 | Extra | `gameplay:module@1` | 已完成（受控生命周期范围） |
@@ -87,6 +90,7 @@ Extra 生命周期、Mod 换公式、S5 完整范围、策略替换生命周期�
 | Battle 奖励与结算页 | `test/contract/battle-rewards.test.ts`、`test/ui/battle-reward.test.ts` | 覆盖条件、解析、幂等领取、预检失败、序列中止、Save 往返与结算区错误展示 |
 | Extra 生命周期 | `test/contract/extra.test.ts` | 原创签名外部插件夹具覆盖登记、真实 DOM、退出通知、异常清理与卸载；Extra 的 7 项在两种真实宿主均通过 |
 | Explore 地图与道具 | `test/contract/explore.test.ts`、`explore-command.test.ts`、`test/ui/explore-screen.test.ts` | 覆盖四类动作、机制与通知、库存扣减、寻路回落、真实图片、键盘、剧情往返和中止清理；不提供地图存档 |
+| Growth 觉醒、装备与技能强化 | `test/contract/growth-awaken.test.ts`、`growth-equipment.test.ts`、`growth-skills.test.ts`；页面键盘测试 | 13 项新增契约在两个原生宿主通过，含 Save 往返；跨重启缺定义保护待设计审阅 |
 | Growth 等级与强化 | `test/contract/growth.test.ts`、`test/ui/growth-screen.test.ts` | 覆盖数据表、显式旗标、公式与机制改写、存档往返、真实 DOM 与键盘；不覆盖觉醒、装备或技能强化 |
 | Growth／Battle 数值交界 | `test/unit/battle-growth.test.ts`、`test/contract/battle-growth.test.ts` | 覆盖显式关联、共享目标、公式替换、阵形顺序、快照、序列与 Save 后再次开局；本期双端与真实宿主验收通过 |
 | Collection 图鉴与购买 | `test/contract/collection.test.ts`、`test/ui/collection-screen.test.ts` | 覆盖解锁幂等、任务状态、价格与购买、存档往返、真实 DOM、键盘、图标和尺寸监听清理；奖励与活动日程不在范围内 |
@@ -98,7 +102,7 @@ Extra 生命周期、Mod 换公式、S5 完整范围、策略替换生命周期�
 | 项目 | 说明 |
 | :--- | :--- |
 | 具体战斗与奖励 | S5、策略替换生命周期与本期奖励范围已接入；战斗状态的跨进程续玩、伤害管线与其他玩法出口仍未闭合，不能用统计结果代替奖励或存档。 |
-| 探索持久化与后续养成 | Explore 的本期会话内范围已完成；地图与库存不自动写 Save。Growth 已完成等级与强化，Battle 的本期显式数值交界已完成；觉醒、装备与技能强化仍须另行登记。 |
+| 探索持久化与后续养成 | Explore 的本期会话内范围已完成；地图与库存不自动写 Save。Growth 已完成等级与强化，Battle 的本期显式数值交界已完成；觉醒、装备与技能强化已接入，跨进程缺包读取策略待讨论。 |
 | 图鉴与商店 | Collection 的图鉴、任务与购买已完成；奖励、活动日程与兑换不属于本期。 |
 | 玩法模块边界 | Extra 的受控生命周期已完成；异步工作由模块自己的作用域撤销，本期没有异步挂起协议。 |
 | 界面验证边界 | 导航、独立设置与皮肤已接入；尚不能用已有界面测试代替完整玩法出口或所有原生平台验证。 |
