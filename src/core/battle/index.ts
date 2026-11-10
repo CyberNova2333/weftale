@@ -32,7 +32,7 @@ import { encounterCommandSet, validateEncounter, type Encounter } from './comman
 import { sequenceCommandSet, validateSequence, type SequenceContext, type SequencePlan, type BattleSequence } from './sequence'
 import { battleScreen, waitFor } from './pack/screen'
 import { createRewards, validateReward, type RewardEntry, type RewardGrant, type RewardItem } from './rewards'
-import { resolveGrowthUnits, validateGrowthLink, type GrowthLink, type GrowthReader } from './pack/growth'
+import { resolveGrowthUnits, validateGrowthLink, type GrowthLink, type GrowthReader, type GrowthSkillReader } from './pack/growth'
 
 export { contract }
 export type { BattleAction, BattleData, BattleFrame, BattleResult, BattleSnapshot, BattleSpec, Encounter, BattleSequence, SequencePlan, SequenceContext }
@@ -150,7 +150,7 @@ export function apply(ctx: Context): void {
   const pack: PackDeps = {
     lookup: { unit: (id) => units.get(id), ruleset: (id) => rulesets.get(id), formation: (id) => formations.get(id) },
     encounter: (id) => encounters.get(id),
-    growth: (encounter) => resolveGrowthUnits(encounter, growthLinks, ctx.get('growth:stats') as GrowthReader | undefined, (id) => units.get(id)),
+    growth: (encounter) => resolveGrowthUnits(encounter, growthLinks, ctx.get('growth:stats') as GrowthReader | undefined, (id) => units.get(id), ctx.get('growth:skill-ups') as GrowthSkillReader | undefined),
     slots: {
       turnOrder: (input, impl) => resolveTurnOrder.run(input, impl as (i: TurnOrderInput) => TurnOrderOutput),
       targeting: (input, impl) => resolveTargeting.run(input, impl as (i: TargetingInput) => TargetingOutput),

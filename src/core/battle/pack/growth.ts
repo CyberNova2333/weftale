@@ -1,5 +1,5 @@
 // Growth 与 Battle 的显式数值交界（Q116）：只读当前养成结果，不写静态单位或长期旗标。
-import type { EncounterData, UnitData } from './data'
+import type { ActiveSkill, ActiveSkillGrowth, EncounterData, UnitData } from './data'
 import { validateUnit } from './data'
 
 export interface GrowthLink {
@@ -11,6 +11,10 @@ export interface GrowthLink {
 
 export interface GrowthReader {
   read(target: string): { readonly level: number; readonly stats: Readonly<Record<string, number>> }
+}
+/** 只声明 Battle 所需的技能读数，插件间不引用对方实现。 */
+export interface GrowthSkillReader {
+  read(target: string, skill: string): { readonly target: string; readonly skill: string; readonly level: number; readonly cap: number }
 }
 
 export interface GrowthLinkSource {
@@ -44,6 +48,7 @@ export function resolveGrowthUnits(
   links: GrowthLinkSource,
   growth: GrowthReader | undefined,
   unit: (id: string) => UnitData | undefined,
+  skills?: GrowthSkillReader,
 ): ReadonlyMap<string, UnitData> {
   const allies = new Set(encounter.allies.map((entry) => entry.unit))
   const resolved = new Map<string, UnitData>()
@@ -70,6 +75,45 @@ export function resolveGrowthUnits(
     const problem = validateUnit(projected)
     if (problem) throw new Error(`养成关联 ${id} 的单位数值不合格：${problem}`)
     resolved.set(link.unit, projected)
+  }
+  const skillReads = new Map<string, ReturnType<GrowthSkillReader['read']>>()
+  const patches: Array<{ unit: string; projected: UnitData; rows: Array<{ skill: ActiveSkill; row: ActiveSkillGrowth['levels'][string] }> }> = []
+  for (const id of allies) {
+    const base = resolved.get(id) ?? unit(id)
+    if (!base?.skills?.some(skill => skill.growth !== undefined)) continue
+    const problem = validateUnit(base)
+    if (problem) throw new Error(`技能养成单位不合格：${id}：${problem}`)
+    if (!skills || typeof skills.read !== 'function') throw new Error('技能养成服务不可用，不能解析主动技能')
+    const projected = structuredClone(base)
+    const rows: Array<{ skill: ActiveSkill; row: ActiveSkillGrowth['levels'][string] }> = []
+    for (const skill of projected.skills ?? []) {
+      const binding = skill.growth
+      if (!binding) continue
+      const pair = JSON.stringify([binding.target, binding.skill])
+      let read = skillReads.get(pair)
+      if (!read) {
+        read = structuredClone(skills.read(binding.target, binding.skill))
+        if (!object(read) || read.target !== binding.target || read.skill !== binding.skill
+          || !Number.isSafeInteger(read.cap) || read.cap < 2 || !Number.isSafeInteger(read.level) || read.level < 1 || read.level > read.cap) {
+          throw new Error(`技能养成读数不合格：${binding.target} / ${binding.skill}`)
+        }
+        skillReads.set(pair, read)
+      }
+      if (Object.keys(binding.levels).length !== read.cap) throw new Error(`主动技能 ${skill.id} 的等级表须完整覆盖 1..${read.cap}`)
+      rows.push({ skill, row: binding.levels[String(read.level)]! })
+    }
+    patches.push({ unit: id, projected, rows })
+  }
+  // 所有绑定和读数核对完成才组装结果；任何失败都只丢弃本地副本。
+  for (const { unit: id, projected, rows } of patches) {
+    const selected = new Map(rows.map(({ skill, row }) => [skill.id, row]))
+    const result = { ...projected, skills: projected.skills!.map(skill => {
+      const row = selected.get(skill.id)
+      return row ? { ...skill, cooldown: row.cooldown, effects: structuredClone(row.effects) } : skill
+    }) }
+    const problem = validateUnit(result)
+    if (problem) throw new Error(`技能养成单位数值不合格：${id}：${problem}`)
+    resolved.set(id, result)
   }
   return resolved
 }

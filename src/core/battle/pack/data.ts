@@ -38,6 +38,12 @@ export interface Finisher {
   readonly effects?: readonly Effect[]
 }
 
+export interface ActiveSkillGrowth {
+  readonly target: string
+  readonly skill: string
+  readonly levels: Readonly<Record<string, { readonly cooldown: number; readonly effects: readonly Effect[] }>>
+}
+
 export interface ActiveSkill {
   readonly id: string
   /** 显示名（Q105；不写时界面显示 id）。 */
@@ -48,6 +54,8 @@ export interface ActiveSkill {
   readonly opening?: 'ready' | 'ruleset'
   readonly target: SkillTarget
   readonly effects: readonly Effect[]
+  /** 我方开局按显式技能等级选表；敌方沿用静态字段（Q118）。 */
+  readonly growth?: ActiveSkillGrowth
 }
 
 export interface PassiveAbility {
@@ -266,7 +274,7 @@ function validateFinisher(v: unknown, label: string, withLevel: boolean): Proble
 
 function validateSkill(v: unknown, label: string): Problem {
   if (!isObject(v)) return `${label} 须为对象`
-  const bad = only(v, ['id', 'name', 'cooldown', 'opening', 'target', 'effects'], label)
+  const bad = only(v, ['id', 'name', 'cooldown', 'opening', 'target', 'effects', 'growth'], label)
   if (bad) return bad
   if (typeof v.id !== 'string' || !LOCAL_NAME.test(v.id)) return `${label}.id 须为小写本地标识`
   if (v.name !== undefined && !displayName(v.name)) return `${label}.name 须为 1–32 字的文本`
@@ -274,7 +282,25 @@ function validateSkill(v: unknown, label: string): Problem {
   if (v.opening !== undefined && v.opening !== 'ready' && v.opening !== 'ruleset') return `${label}.opening 只取 ready／ruleset`
   if (!SKILL_TARGETS.includes(v.target as SkillTarget)) return `${label}.target 只取 ${SKILL_TARGETS.join('／')}`
   const p = validateEffects(v.effects, `${label}.effects`, 'skill')
-  return p
+  if (p) return p
+  if (v.growth === undefined) return undefined
+  const growth = v.growth
+  if (!isObject(growth)) return `${label}.growth 须为对象`
+  const extra = only(growth, ['target', 'skill', 'levels'], `${label}.growth`)
+  if (extra) return extra
+  for (const key of ['target', 'skill']) if (typeof growth[key] !== 'string' || !REF.test(growth[key])) return `${label}.growth.${key} 须为带命名空间的 ID`
+  if (!isObject(growth.levels) || Object.keys(growth.levels).length === 0) return `${label}.growth.levels 须为非空等级表`
+  const rows = Object.entries(growth.levels)
+  for (const [level, row] of rows) {
+    if (!/^[1-9]\d*$/.test(level) || !Number.isSafeInteger(Number(level)) || Number(level) > rows.length) return `${label}.growth.levels 须从 1 起连续，使用规范的正整数键`
+    if (!isObject(row)) return `${label}.growth.levels.${level} 须为对象`
+    const problem = only(row, ['cooldown', 'effects'], `${label}.growth.levels.${level}`)
+    if (problem) return problem
+    if (!int(row.cooldown, 0, 99)) return `${label}.growth.levels.${level}.cooldown 须为 0–99 的整数`
+    const effects = validateEffects(row.effects, `${label}.growth.levels.${level}.effects`, 'skill')
+    if (effects) return effects
+  }
+  return undefined
 }
 
 function validatePassive(v: unknown, label: string): Problem {
