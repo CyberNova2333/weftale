@@ -3,6 +3,12 @@ import { describe, expect, it } from 'vitest'
 import { ImplSlot } from '../../src/shared/slots'
 import { createDamageResolver, readDamageOutput, type DamagePipeline } from '../../src/core/battle/damage'
 import type { FormulaInput, FormulaOutput } from '../../src/core/battle/mechanisms'
+import { ENCOUNTER, lookup } from '../helpers/battle-pack'
+import { setupState, unitOf, type PackState } from '../../src/core/battle/pack/state'
+import { resolveAttack, type Attack } from '../../src/core/battle/pack/strike'
+import { defaultFormula } from '../../src/core/battle/pack/defaults'
+import type { Engine, Slots } from '../../src/core/battle/pack/engine'
+import { searchAi } from '../../src/core/battle/pack/ai'
 
 const input = (): FormulaInput => ({ frame: { data: { hp: 10 }, random: { algorithm: 'mulberry32', state: 7 } }, action: { kind: 'immediate', action: {} }, actor: 'a', targets: ['b'] })
 const output = (amount = 3): FormulaOutput => ({ events: [{ type: 'damage', target: 'b', amount }] })
@@ -16,6 +22,34 @@ function setup(impl: DamagePipeline = { resolve: () => output() }, hook?: (i: Fo
 }
 
 describe('伤害实现提交边界', () => {
+  it('内置实现与原公式路径在各类攻击、多格、屏障及真实／期望模式下保持一致', () => {
+    const kinds = new Set<string>()
+    const t = setup({ resolve: (i) => {
+      kinds.add((i.frame.data as unknown as PackState).current!.kind)
+      return defaultFormula(i, i.expected)
+    } })
+    const slots: Slots = { turnOrder: (i, f) => f(i), targeting: (i, f) => f(i), formula: (i, f) => f(i) }
+    for (const expected of [false, true]) for (const kind of ['gather', 'pierce', 'build', 'finisher', 'avatar'] as const) {
+      const original = setupState({ ...ENCOUNTER, enemies: [{ unit: 'test:slime', cell: 4, cells: [1, 4, 5] }] }, lookup())
+      original.units = original.units.map(unit => ({ ...unit, hp: 1_000_000, maxHp: 1_000_000 }))
+      unitOf(original, 'e0')!.statuses.push({ effect: 'enhance', key: 'counter', value: 0.5, chance: 1, by: 'enemy', expires: 99 }, { effect: 'enhance', key: 'barrier', value: 100, by: 'enemy', expires: 99 })
+      unitOf(original, 'a1')!.statuses.push({ effect: 'enhance', key: 'chase', value: 0.5, chance: 1, by: 'ally', expires: 99 })
+      const engine = (custom: boolean): Engine => ({ state: structuredClone(original), random: 7, expected, slots: custom ? { ...slots, damage: t.resolver.resolve } : slots, ai: (i, f) => f(i), defaultAi: searchAi })
+      const base = engine(false), selected = engine(true)
+      const attack = (e: Engine): Attack => ({ actor: unitOf(e.state, 'a0')!, kind, direction: 'column', target: 'e0', targetCell: 4, position: 0, combo: 0, chain: -1, relayDamage: 0, leadGather: false })
+      resolveAttack(base, attack(base))
+      t.resolver.dispatch(() => resolveAttack(selected, attack(selected)))
+      expect(selected.state).toEqual(base.state)
+      expect(selected.random).toBe(base.random)
+      if (expected) {
+        expect(selected.state.log.some(e => e.t === 'formula')).toBe(false)
+        expect(selected.random).toBe(7)
+      } else {
+        expect(selected.state.log.some(e => e.t === 'formula')).toBe(true)
+      }
+    }
+    expect([...kinds].sort()).toEqual(['avatar', 'build', 'chase', 'counter', 'finisher', 'gather', 'pierce'])
+  })
   it('同一次提交固定选择；无关登记不打断；下一次提交重新读取选择', () => {
     const t = setup()
     t.resolver.dispatch(() => {

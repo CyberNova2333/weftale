@@ -68,6 +68,23 @@ async function playTurn(host: HTMLElement) {
 }
 
 describe('战斗界面', () => {
+  it('公式诊断记录不展示给玩家，伤害与屏障表现继续播放', async () => {
+    const t = setup(11, (s) => {
+      for (const u of s.units) u.statuses.push({ effect: 'enhance', key: 'barrier', value: 100, by: u.side, expires: 9 })
+    })
+    const notices: string[] = []
+    const observer = new MutationObserver((records) => {
+      for (const record of records) for (const node of record.addedNodes) if (node.textContent) notices.push(node.textContent)
+    })
+    observer.observe(t.host, { childList: true, subtree: true })
+    try { await playTurn(t.host) } finally { observer.disconnect() }
+    expect(t.state().log.some(e => e.t === 'formula' && e.source.kind === 'implementation')).toBe(true)
+    expect(t.state().log.some(e => e.t === 'damage' && (e.absorbed ?? 0) > 0)).toBe(true)
+    expect(notices.some(text => text.includes('屏障'))).toBe(true)
+    expect(notices.some(text => text.includes('builtin') || text.includes('battle:resolve-formula'))).toBe(false)
+    expect(t.host.querySelector('.adv-battle-info')!.textContent).toContain('第 2 回合')
+    t.dispose()
+  })
   it('打开即在独立场景里摆背景与立绘；手牌 5 张；默认目标是第一个敌方单位；控件都有皮肤名', () => {
     const t = setup()
     const shows = t.calls.filter((c) => c.startsWith('cast show'))

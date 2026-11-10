@@ -16,6 +16,16 @@ export interface DamageResolution {
   readonly source: FormulaSource
 }
 
+/** 最近一次真实成功提交的公式事实；不包含推演或外部插件的可变引用。 */
+export interface FormulaTrace {
+  readonly t: 'formula'
+  readonly slot: 'battle:resolve-formula'
+  readonly source: FormulaSource
+  readonly input: { readonly actor: string; readonly targets: readonly string[]; readonly actionKind: FormulaInput['action']['kind'] }
+  readonly events: FormulaOutput['events']
+  readonly random: { readonly before: number; readonly after: number }
+}
+
 type Entry = { readonly name: string; readonly impl: DamagePipeline }
 type FormulaRunner = (input: FormulaInput, fallback: (input: FormulaInput) => FormulaOutput) => unknown
 

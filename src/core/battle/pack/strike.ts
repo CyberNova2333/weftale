@@ -5,7 +5,7 @@
 // 再按概率合成（Q100 沿用 Q99 的期望值折算）；其余随机项按概率折算，不掷骰。
 import type { BattleEvent, FormulaInput, TargetingInput } from '../mechanisms'
 import { readTargets } from '../mechanisms'
-import { readDamageOutput } from '../damage'
+import { readDamageOutput, type FormulaSource } from '../damage'
 import { applyEffects, inflictOnHit } from './apply'
 import type { PierceDirection, Range } from './data'
 import type { Status } from './effects'
@@ -397,10 +397,18 @@ const damageStep: Step = (e, s) => {
   const rolls = rollsFor(e, attacker, ids, s.kind, s.hitCells)
   e.state.current = currentOf(e, s, rolls)
   const input: FormulaInput = { frame: snapshot(e), action: { kind: 'immediate', action: { actor: s.actor } }, actor: s.actor, targets: ids }
-  const out = e.slots.damage
-    ? e.slots.damage(input, e.expected).output
-    : readDamageOutput(input, e.slots.formula(structuredClone(input), (value) => defaultFormula(value, e.expected)), e.expected)
+  let source: FormulaSource = { kind: 'replace' }
+  const resolved = e.slots.damage?.(input, e.expected)
+  const out = resolved?.output ?? readDamageOutput(input, e.slots.formula(structuredClone(input), (value) => {
+    source = { kind: 'implementation', name: 'builtin' }
+    return defaultFormula(value, e.expected)
+  }), e.expected)
   adopt(e, out.random)
+  if (!e.expected) log(e, {
+    t: 'formula', slot: 'battle:resolve-formula', source: resolved?.source ?? source,
+    input: { actor: input.actor, targets: [...input.targets], actionKind: input.action.kind },
+    events: out.events, random: { before: input.frame.random.state, after: e.random },
+  })
   applyDamage(e, out.events, s)
   const involved = involvedIn(s)
   for (const id of ids) {

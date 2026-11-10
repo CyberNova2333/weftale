@@ -3,6 +3,7 @@
 import type { ActiveSkill, Card, CardKind, Element, EncounterData, FormationData, PassiveAbility, PierceDirection, Range, Ruleset, UnitData } from './data'
 import type { Effect, Status } from './effects'
 import type { SequenceCarry, SequenceParticipation } from '../sequence'
+import type { FormulaTrace } from '../damage'
 
 export type Side = 'ally' | 'enemy'
 
@@ -107,6 +108,7 @@ export interface CurrentAttack {
 
 /** 给界面播放的事实记录（只留最近一次提交的）。 */
 export type LogEntry =
+  | FormulaTrace
   | { readonly t: 'turn'; readonly turn: number }
   | { readonly t: 'deal'; readonly hand: readonly HandCard[] }
   | { readonly t: 'redraw'; readonly hand: readonly HandCard[] }
