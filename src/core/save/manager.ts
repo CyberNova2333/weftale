@@ -103,7 +103,7 @@ export class SaveManager {
       }
       const stage = deps.stage?.()
       const growth = this.syncGrowth()
-      if (!growth && this.#growthContext?.growth) throw new Error('觉醒依赖服务不可用，不能丢弃保护记录后保存')
+      if (!growth && this.#growthContext?.growth) throw new Error('养成依赖服务不可用，不能丢弃保护记录后保存')
       const record = copySaveRecord({ format: 1, slot, savedAt: at, ...state, units: [...keepUnits.values()],
         ...(growth ? { growth: growth.snapshot(structuredClone(state.flags)) } : {}), ...(stage ? { stage: copyStageSnapshot(stage.snapshot()) } : {}) })
       const codec = deps.codec()
@@ -175,7 +175,7 @@ export class SaveManager {
       if (data === undefined) throw new Error(`存档槽位不存在：${slot}`)
       const record = this.#read(slot, data)
       const growth = this.syncGrowth()
-      if (record.growth && !growth) throw new Error('觉醒依赖服务不可用，不能安全恢复该存档')
+      if (record.growth && !growth) throw new Error('养成依赖服务不可用，不能安全恢复该存档')
       const units = deps.units()
       const loaded = new Map(units.map((unit) => [unit.id, unit]))
       const missingUnits = record.units.filter((unit) => !loaded.has(unit.id)).map((unit) => ({ ...unit }))

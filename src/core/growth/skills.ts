@@ -17,6 +17,7 @@ export interface GrowthSkills {
 export interface SkillDeps {
   definitions: { ids(): string[]; get(id: string): GrowthSkillUp | undefined }
   checkTarget(target: string): void
+  checkProgress(target: string, skill?: string): void
   flags(): { get(name: string): FlagValue | undefined; apply(op: FlagOp): void }
   /** 校验素材、余额、所有者、与所有进度字段的冲突，并准备写入。 */
   prepare(cost: readonly Cost[], level: string, value: number): FlagOp[]
@@ -27,6 +28,7 @@ export function createSkills(deps: SkillDeps): GrowthSkills {
     return deps.definitions.ids().map(id => deps.definitions.get(id)!).filter(entry => entry.target === target)
   }
   const definition = (target: string, skill: string) => {
+    deps.checkProgress(target, skill)
     const matches = entries(target).filter(entry => entry.skill === skill)
     if (matches.length !== 1) throw new Error(`技能强化条目缺失或重复：${target} / ${skill}`)
     return matches[0]!
@@ -41,7 +43,7 @@ export function createSkills(deps: SkillDeps): GrowthSkills {
   const readEntry = (entry: GrowthSkillUp) => at(entry, (deps.flags().get(entry.level) ?? 1) as number)
   return Object.freeze({
     read: (target: string, skill: string) => readEntry(definition(target, skill)),
-    list: (target: string) => entries(target).map(readEntry),
+    list(target: string) { deps.checkProgress(target); return entries(target).map(readEntry) },
     enhance(target: string, skill: string) {
       const entry = definition(target, skill)
       const before = readEntry(entry)

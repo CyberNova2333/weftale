@@ -11,15 +11,16 @@ const slot = () => { const name = `growth-dependency-${crypto.randomUUID()}`; sl
 afterEach(async () => {
   if (f) { for (const name of slots.splice(0)) await f.slots.remove(name); await f.h.dispose(); f = undefined }
 })
-const active = { schema: 1 as const, awakenings: [awakeningDependency] }
+const active = { schema: 2 as const, awakenings: [awakeningDependency], skillUps: [] }
 async function restart(awakenings = false) { await f!.h.dispose(); f = await growthSaveHarness(awakenings) }
 async function saveAwakened(name: string) { f!.items.grant('demo:stone'); f!.stats.awaken('demo:hero'); await f!.slots.save(name) }
 
 it('觉醒依赖严格校验：坏身份、阶数、旗标、重复映射、稀疏数组与版本均拒绝', () => {
   expect(copyGrowthSnapshot(active)).toEqual(active)
+  expect(copyGrowthSnapshot({ schema: 1, awakenings: [awakeningDependency] })).toEqual({ schema: 1, awakenings: [awakeningDependency] })
   expect(copyGrowthSnapshot(active).awakenings[0]).not.toBe(awakeningDependency)
   for (const data of [
-    { ...active, schema: 2 }, { ...active, unexpected: true }, { ...active, awakenings: Array(1) },
+    { ...active, schema: 3 }, { ...active, unexpected: true }, { ...active, awakenings: Array(1) },
     ...[{ id: 'bad' }, { profile: 'bad' }, { tier: 0 }, { tier: Number.MAX_SAFE_INTEGER + 1 }, { flag: 'core:flag' }]
       .map(patch => ({ ...active, awakenings: [{ ...awakeningDependency, ...patch }] })),
     ...[{}, { id: 'demo:second' }, { id: 'demo:second', tier: 2 }].map(patch => ({ ...active, awakenings: [awakeningDependency, { ...awakeningDependency, ...patch }] })),
@@ -125,7 +126,7 @@ describe.skipIf(typeof indexedDB === 'undefined')('觉醒依赖真实存档', ()
     } finally { db.close() }
     f.vm.restore({ ...record, flags: { 'demo:sentinel': 7 }, rng: 99 })
     const before = f.vm.snapshot()
-    await expect(f.slots.load(name)).rejects.toThrow('存档觉醒依赖')
+    await expect(f.slots.load(name)).rejects.toThrow('存档养成依赖')
     expect(f.vm.snapshot()).toEqual(before)
   })
 

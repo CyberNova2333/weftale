@@ -2,12 +2,21 @@
 import type { FlagValue } from './ir'
 
 export interface GrowthDependency { id: string; profile: string; tier: number; flag: string }
+export interface GrowthSkillDependency { id: string; target: string; skill: string; flag: string }
 export interface GrowthSaveUnit { id: string; version: string }
-export interface GrowthSaveSnapshot {
+export interface GrowthSaveSnapshotV1 {
   schema: 1
   awakenings: GrowthDependency[]
   unresolvedUnits?: GrowthSaveUnit[]
 }
+export interface GrowthSaveSnapshotV2 {
+  schema: 2
+  awakenings: GrowthDependency[]
+  skillUps: GrowthSkillDependency[]
+  unresolvedUnits?: GrowthSaveUnit[]
+  unresolvedSkillUnits?: GrowthSaveUnit[]
+}
+export type GrowthSaveSnapshot = GrowthSaveSnapshotV1 | GrowthSaveSnapshotV2
 export interface GrowthRestore {
   growth?: GrowthSaveSnapshot
   flags: Record<string, FlagValue>
@@ -27,19 +36,21 @@ const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v ===
 const only = (v: Record<string, unknown>, keys: string[]) => Object.keys(v).every(key => keys.includes(key))
 
 export function copyGrowthUnits(input: unknown): GrowthSaveUnit[] {
-  if (!Array.isArray(input)) throw new Error('觉醒依赖的单元清单须为数组')
+  if (!Array.isArray(input)) throw new Error('养成依赖的单元清单须为数组')
   const seen = new Set<string>()
   return Array.from(input, item => {
     if (!object(item) || !only(item, ['id', 'version']) || typeof item.id !== 'string' || !unitId.test(item.id)
-      || typeof item.version !== 'string' || !version.test(item.version) || seen.has(item.id)) throw new Error('觉醒依赖的单元身份或版本不合法')
+      || typeof item.version !== 'string' || !version.test(item.version) || seen.has(item.id)) throw new Error('养成依赖的单元身份或版本不合法')
     seen.add(item.id)
     return { id: item.id, version: item.version }
   })
 }
 
 export function copyGrowthSnapshot(input: unknown): GrowthSaveSnapshot {
-  if (!object(input) || !only(input, ['schema', 'awakenings', 'unresolvedUnits']) || input.schema !== 1 || !Array.isArray(input.awakenings)) {
-    throw new Error('存档觉醒依赖损坏或版本不支持')
+  if (!object(input) || (input.schema !== 1 && input.schema !== 2)
+    || !only(input, input.schema === 1 ? ['schema', 'awakenings', 'unresolvedUnits'] : ['schema', 'awakenings', 'skillUps', 'unresolvedUnits', 'unresolvedSkillUnits'])
+    || !Array.isArray(input.awakenings) || (input.schema === 2 && !Array.isArray(input.skillUps))) {
+    throw new Error('存档养成依赖损坏或版本不支持')
   }
   const ids = new Set<string>(), tiers = new Set<string>(), flags = new Set<string>()
   const awakenings = Array.from(input.awakenings, item => {
@@ -52,5 +63,18 @@ export function copyGrowthSnapshot(input: unknown): GrowthSaveSnapshot {
     return { id: item.id, profile: item.profile, tier: item.tier as number, flag: item.flag }
   })
   const unresolvedUnits = input.unresolvedUnits === undefined ? undefined : copyGrowthUnits(input.unresolvedUnits)
-  return { schema: 1, awakenings, ...(unresolvedUnits?.length ? { unresolvedUnits } : {}) }
+  const common = { awakenings, ...(unresolvedUnits?.length ? { unresolvedUnits } : {}) }
+  if (input.schema === 1) return { schema: 1, ...common }
+  const skillIds = new Set<string>(), pairs = new Set<string>()
+  const skillUps = Array.from(input.skillUps as unknown[], item => {
+    if (!object(item) || !only(item, ['id', 'target', 'skill', 'flag']) || typeof item.id !== 'string' || !ref.test(item.id)
+      || typeof item.target !== 'string' || !ref.test(item.target) || typeof item.skill !== 'string' || !ref.test(item.skill)
+      || typeof item.flag !== 'string' || !flag.test(item.flag)) throw new Error('存档技能依赖条目不合法')
+    const pair = JSON.stringify([item.target, item.skill])
+    if (skillIds.has(item.id) || pairs.has(pair) || flags.has(item.flag)) throw new Error('存档技能依赖身份、技能或旗标重复')
+    skillIds.add(item.id); pairs.add(pair); flags.add(item.flag)
+    return { id: item.id, target: item.target, skill: item.skill, flag: item.flag }
+  })
+  const unresolvedSkillUnits = input.unresolvedSkillUnits === undefined ? undefined : copyGrowthUnits(input.unresolvedSkillUnits)
+  return { schema: 2, ...common, skillUps, ...(unresolvedSkillUnits?.length ? { unresolvedSkillUnits } : {}) }
 }

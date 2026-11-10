@@ -68,7 +68,7 @@ export interface GrowthLogicDeps {
   /** 觉醒条目（Q117）。 */
   awakenings: EntrySource<GrowthAwakening> & { ids(): string[]; subscribe?(listener: () => void): () => void }
   units(): readonly GrowthSaveUnit[]
-  skillUps: EntrySource<GrowthSkillUp> & { ids(): string[] }
+  skillUps: EntrySource<GrowthSkillUp> & { ids(): string[]; subscribe?(listener: () => void): () => void }
   equipments: EntrySource<GrowthEquipment> & { ids(): string[] }
   flags(): Flags | undefined
   /** 当前有已装载所有者的旗标命名空间。 */
@@ -178,7 +178,7 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
     for (const name of names) if (!owners.has(namespaceOf(name))) throw new Error(`旗标命名空间没有已装载的所有者：${namespaceOf(name)}`)
   }
   /** 同一目标的觉醒条目按阶归位；重复阶即拒绝（Q117）。 */
-  const progress = createGrowthProgress({ entries: deps.awakenings, flag: name => flags().get(name), units: deps.units })
+  const progress = createGrowthProgress({ entries: deps.awakenings, skills: deps.skillUps, flag: name => flags().get(name), units: deps.units })
   const awakeningEntries = (target: string): Map<number, GrowthAwakening> => {
     progress.check(target)
     const byTier = new Map<number, GrowthAwakening>()
@@ -329,6 +329,7 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
     },
   })
   const skills = createSkills({ definitions: deps.skillUps, flags,
+    checkProgress: progress.checkSkill,
     checkTarget(target) { if (!deps.profiles.get(target)) throw new Error(`养成目标不存在：${target}`) },
     prepare(cost, level, value) {
       const service = flags()

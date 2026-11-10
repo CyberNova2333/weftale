@@ -12,6 +12,7 @@ describe('Save 的觉醒依赖交界', () => {
     const f = fixture()
     const progress = createGrowthProgress({
       entries: { ids: () => ['demo:first'], get: () => ({ profile: 'demo:hero', tier: 1, table: 'demo:next', level: 'demo:level', flag: 'demo:awake', cost: [] }) },
+      skills: { ids: () => ['demo:training'], get: () => ({ target: 'demo:hero', skill: 'demo:focus', level: 'demo:skill-level', cap: 2, costs: { 1: [{ item: 'demo:stone', count: 1 }] } }) },
       units: () => [{ id: 'demo.story', version: '1.0.0' }], flag: name => f.state().flags[name],
     })
     f.dependencies.growth = () => progress.save
@@ -43,10 +44,30 @@ describe('Save 的觉醒依赖交界', () => {
     await f.manager.save('kept')
     const before = f.state()
     f.dependencies.growth = () => undefined
-    await expect(f.manager.load('kept')).rejects.toThrow('觉醒依赖服务不可用')
+    await expect(f.manager.load('kept')).rejects.toThrow('养成依赖服务不可用')
     await expect(f.manager.save('other')).rejects.toThrow('不能丢弃保护记录')
     expect(f.state()).toEqual(before)
     expect(f.slots.has('other')).toBe(false)
+  })
+  it('技能依赖以机制处理后的等级保存；剥离技能记录或非法等级不覆盖槽位', async () => {
+    const f = setup()
+    f.state().flags['demo:skill-level'] = 2
+    f.dependencies.resolveField = ({ name, value }) => name === 'demo:skill-level' ? 1 : value
+    await f.manager.save('skills')
+    expect(f.slots.get('skills')).toMatchObject({ flags: { 'demo:skill-level': 1 }, growth: { schema: 2,
+      skillUps: [{ id: 'demo:training', target: 'demo:hero', skill: 'demo:focus', flag: 'demo:skill-level' }] } })
+    expect(f.state().flags['demo:skill-level']).toBe(2)
+    const saved = structuredClone(f.slots.get('skills'))
+    f.dependencies.codec = () => ({ encode: jsonCodec.encode, decode(text) {
+      const record = jsonCodec.decode(text)
+      if (record.growth?.schema === 2) record.growth.skillUps = []
+      return record
+    } })
+    await expect(f.manager.save('skills')).rejects.toThrow('未保留完整状态')
+    f.dependencies.codec = () => jsonCodec
+    f.dependencies.resolveField = ({ name, value }) => name === 'demo:skill-level' ? false : value
+    await expect(f.manager.save('skills')).rejects.toThrow('技能等级旗标')
+    expect(f.slots.get('skills')).toEqual(saved)
   })
 })
 
