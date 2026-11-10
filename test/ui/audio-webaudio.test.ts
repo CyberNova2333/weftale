@@ -1,5 +1,5 @@
 // 内置输出 webaudio 的真实出声（设计文稿附录 D Q55 E2、Q59，doc-v1.48.0）：只在网页端跑。
-// 首次用户操作前不出声、bgm 记下；一次真实点击后解锁，记下的 bgm 补播，短音效播完发 on-track-end。
+// 显式挂起真实上下文，验证一次真实点击后恢复、bgm 补播和短音效结束通知。
 import { afterEach, describe, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import { startKernel, type Harness } from '../helpers/kernel-harness'
@@ -33,7 +33,7 @@ const until = async (f: () => boolean, ms = 3000) => {
 }
 
 describe('webaudio 输出', () => {
-  it('首次用户操作后解锁：记下的 bgm 补播，短音效播完发 on-track-end', async () => {
+  it('真实点击恢复挂起上下文：记下的 bgm 补播，短音效播完发 on-track-end', async () => {
     h = await startKernel({ audio: true })
     const files = await makeUnit({ ...baseManifest, id: 'demo.sound', kind: 'resourcepack', ir: '^1' }, {
       'assets/demo/sound/loop.wav': wav(8000, 8000),
@@ -45,9 +45,11 @@ describe('webaudio 输出', () => {
     const ended: string[] = []
     h.root.on('audio:on-track-end', (p) => void ended.push(`${p.channel}:${p.vpath}`))
 
+    // 浏览器自动播放策略可能允许初始运行，不能从 iframe 的激活标记推断上下文状态。
+    const output = (h.root.get('audio:output@1') as { current(): { impl: { context(): AudioContext } } }).current().impl
+    await output.context().suspend()
     await channel.play('bgm', 'assets/demo/sound/loop.wav')
-    // 浏览器可能继承同一顶层页面前序用例的用户激活；只有从未激活时才断言初始锁定。
-    if (!navigator.userActivation.hasBeenActive) expect(mixer.unlocked()).toBe(false)
+    expect(mixer.unlocked()).toBe(false)
 
     const target = document.createElement('button')
     target.textContent = '解锁'
