@@ -46,7 +46,8 @@ describe('webaudio 输出', () => {
     h.root.on('audio:on-track-end', (p) => void ended.push(`${p.channel}:${p.vpath}`))
 
     await channel.play('bgm', 'assets/demo/sound/loop.wav')
-    expect(mixer.unlocked()).toBe(false)
+    // 浏览器可能继承同一顶层页面前序用例的用户激活；只有从未激活时才断言初始锁定。
+    if (!navigator.userActivation.hasBeenActive) expect(mixer.unlocked()).toBe(false)
 
     const target = document.createElement('button')
     target.textContent = '解锁'
