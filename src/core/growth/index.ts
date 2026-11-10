@@ -118,6 +118,7 @@ export function apply(ctx: Context): void {
   const formula = new ImplSlot<Formula>(contract.implSlots[0]!, auth)
   formula.registerBuiltin('table', tableFormula)
   const services = createGrowthLogic({
+    units: () => (ctx.get('kernel:loader') as { units(): Array<{ id: string; version: string }> }).units(),
     profiles, tables, items, equipments, skillUps,
     awakenings,
     flags: () => ctx.get('state:flags') as ReturnType<Parameters<typeof createGrowthLogic>[0]['flags']>,
@@ -134,6 +135,8 @@ export function apply(ctx: Context): void {
   ctx.provide('growth:equipments', new EquipmentService(equipments, services.equipments))
   ctx.provide('growth:skill-ups', new SkillService(skillUps, services.skills))
   ctx.provide('growth:stats', services.stats)
+  ctx.provide('growth:save', services.save)
+  ctx.effect(() => services.dispose)
   ctx.provide('growth:items', new ItemService(items, services.items))
   ctx.provide('growth:profiles', profiles)
   ctx.provide('growth:tables', tables)

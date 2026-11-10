@@ -34,6 +34,7 @@ function setup(options: { delayedText?: boolean; navigation?: boolean; awakening
   const profiles = new Map<string, GrowthProfile>([['demo:hero', { table: 'demo:hero', level: 'demo:hero.level', ...(options.equipment ? { equipments: { 'demo:sword': 'demo:worn' } } : {}) }]])
   const notices: unknown[] = []
   const services = createGrowthLogic({
+    units: () => [],
     skillUps: { ids: () => options.skills ? ['demo:strike'] : [], get: () => ({ target: 'demo:hero', skill: 'demo:strike', level: 'demo:skill-level', cap: 2, costs: { 1: [{ item: 'demo:shard', count: 2 }] } }) },
     equipments: { ids: () => options.equipment ? ['demo:sword'] : [], get: () => ({ name: '剑', count: 'demo:sword-count', stats: { power: 5 } }) },
     awakenings: { ids: () => options.awakening ? ['demo:first'] : [], get: () => ({ profile: 'demo:hero', tier: 1, table: 'demo:next', level: 'demo:next-level', flag: 'demo:awakened', cost: [{ item: 'demo:shard', count: 2 }] }) }, awakened: () => {},

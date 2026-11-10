@@ -1,6 +1,6 @@
 # Growth（养成）
 
-依据设计文稿 §18 Growth、§27 Phase 3、附录 D Q113 与 Q116。契约版本 `growth@1`。本插件实现等级、强化与只读数值出口；觉醒、装备、技能强化、经验值、任务奖励与数值兑换不在范围内。与 Battle 的显式关联由对方登记，见下文章节。
+依据设计文稿 §18 Growth、§27 Phase 3、附录 D Q113、Q116 与 Q117。契约版本 `growth@1`。本插件实现等级、强化、觉醒、装备、技能强化与只读数值出口；经验值、任务奖励与数值兑换不在范围内。与 Battle 的显式关联由对方登记，见下文章节。
 
 ## 对外接口
 
@@ -9,11 +9,12 @@
 | `growth:profiles` | registry | `public` | 养成目标 `{ table, level, formula? }`：属性表 ID、当前等级的旗标名、可选的公式实现名 |
 | `growth:tables` | registry | `public` | 属性表 `{ levels: { [等级]: { stats, cost? } } }` |
 | `growth:items` | registry + 服务 | `public`／`trusted` | 素材 `{ name, description?, count }`，`count` 为数量旗标名；同名服务提供 `list()`、`balance(item)`、`grant(item, count = 1)` |
-| `growth:stats` | 服务 | `trusted` | `read(target)` 与 `enhance(target)`，都返回 `{ target, level, cap, stats, next? }` |
+| `growth:stats` | 服务 | `trusted` | `read(target)`、`enhance(target)` 与 `awaken(target)`，返回 `{ target, tier, level, cap, stats, next?, awaken? }` |
+| `growth:save` | 服务 | `closed` | `snapshot(flags)` 与 `restore({ growth?, flags, units })`，只保存和恢复觉醒依赖诊断，不改进度 |
 | `growth:resolve-cap` | 机制插槽 | `trusted` | 输入 `{ target, level, table }`，输出 `{ cap }`；缺省取表中最大等级 |
 | `growth:resolve-cost` | 机制插槽 | `trusted` | 输入 `{ target, level, nextLevel, table }`，输出 `{ cost }`；缺省取下一级的 `cost` |
 | `growth:on-enhance` | 通知 | — | 强化成功后广播 `{ target, previous, level, stats, cost }` |
-| `growth:on-awaken` | 通知 | — | 只声明，本期不发出 |
+| `growth:on-awaken` | 通知 | — | 觉醒成功后一次广播 `{ target, previousTier, tier, table, cost }` |
 | `growth:formula@1` | 实现位（single） | `public` | 条目 `{ calculate({ target, level, table }) → 属性表 }`；内置 `table`，卸载回落 |
 | `core:growth` | 界面（`ui:screen@1`） | — | 独立养成页，参数 `{ target }` |
 
@@ -66,3 +67,14 @@
 2026-11-10 技能批次：类型检查通过，完整回归 1322 项通过、87 项跳过；包含坏 cap、缺级消耗、上限、余额不足、旗标冲突、真实 Save 往返与键盘操作。真实宿主结果另记。
 
 2026-11-10 三批原生复验：Windows WebView2 158 与 MuMu Android 15／WebView 110 共用契约各 468 项通过、2 项跳过，包含本次新增 13 项；前端调试构建、Windows 原生编译和 Android 调试 APK 构建通过。页面键盘证据来自系统 Edge。跨重启缺少觉醒定义的保护正在拟定设计，尚未实现，不以同次运行撤层测试替代。
+
+
+## 缺定义与跨重启保护
+
+存档可带 `growth: { schema: 1, awakenings: [{ id, profile, tier, flag }], unresolvedUnits? }`。它保存已觉醒旗标的解释关系，等级、素材和觉醒事实仍只读既有旗标。Growth 在条目装载时记录关系，缺包另存仍保留依赖；读入另一槽位替换诊断上下文。
+
+例如目标已觉醒，重启时只装入基础包而没有觉醒定义包：读档仍恢复旗标并提示缺包，但目标属性读取、强化、觉醒和关联 Battle 开局明确拒绝，不回落阶 0；其他目标可正常使用。装回相容定义后恢复求值，不扣款、不重复通知。
+
+没有依赖字段的旧档须核对原单元身份与版本。缺包或版本不一致时暂时阻止全部 Growth 数值计算，并把未解决清单带入后续存档；补齐原身份与版本后重建关系。损坏元数据在恢复 VM 和旗标之前拒绝，编解码器丢字段时拒绝保存。
+
+验证入口为 `test/contract/growth-save.test.ts`、`test/contract/save.test.ts` 和 `test/contract/growth-restart.test.ts`。最后一个用例只有显式设置 `VITE_GROWTH_RESTART_PHASE=prepare|missing|recover` 和唯一的 `VITE_GROWTH_RESTART_ID` 才执行，三阶段之间须关闭并重启宿主进程；普通回归跳过，不把内核重建当作实际进程重启。

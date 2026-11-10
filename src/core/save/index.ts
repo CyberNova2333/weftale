@@ -8,6 +8,7 @@ import { SaveManager, type LoadResult, type OrphanRecord, type SaveDependencies,
 import { indexedDbReadMarks, indexedDbSaveStorage } from './storage'
 import { ProgressStats } from './progress'
 import { notify } from '../../shared/notify'
+import type { GrowthSaveService } from '../../shared/growth-save'
 
 export { contract }
 export type { SaveRecord, SaveBackend, SaveCodec, Provenance } from './data'
@@ -95,11 +96,16 @@ export function apply(ctx: Context): void {
     units: () => loader().units(),
     vm: () => ctx.get('script:vm') as ReturnType<SaveDependencies['vm']>,
     stage: () => stageServices(ctx),
+    growth: () => ctx.get('growth:save') as GrowthSaveService | undefined,
     resolveField: (input) => resolveField.run(input, (field) => field.value),
     emit: (event, payload) => {
       if (event === 'save:on-save') notify(ctx, event, payload as SlotSummary)
       else notify(ctx, event, payload as LoadResult)
     },
+  })
+  ctx.inject(['growth:save'], (sub) => {
+    manager.syncGrowth()
+    sub.effect(() => () => manager.retainGrowth())
   })
   backends.registerBuiltin('indexeddb', Object.freeze({
     ...storage.backend,

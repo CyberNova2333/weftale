@@ -54,5 +54,6 @@ describe('RPM 生成', () => {
     expect(await computeManifestHash(rpm)).toBe(rpm.manifestHash)
     expect(rpm.slots.find((s) => s.id === 'kernel:pack-reader@1')).toEqual({ owner: 'kernel', id: 'kernel:pack-reader@1', policy: 'public', kind: 'registry' })
     expect(rpm.services.find((s) => s.id === 'guard:report')?.policy).toBe('closed')
+    expect(rpm.services.find((s) => s.id === 'growth:save')).toEqual({ owner: 'growth', id: 'growth:save', policy: 'closed' })
   })
 })

@@ -1,4 +1,5 @@
 import { copySaveState, type SaveState } from '../../shared/save-state'
+import { copyGrowthSnapshot, type GrowthSaveSnapshot } from '../../shared/growth-save'
 
 /** 舞台快照（Q56／Q61：stage:compose.snapshot() 随存档保存为可选字段 stage；立绘可带 params，Q68）；Save 不 import Stage，按其形状在此声明。 */
 export interface StageSnapshotData {
@@ -13,6 +14,7 @@ export interface SaveRecord extends SaveState {
   savedAt: number
   units: Array<{ id: string; version: string }>
   stage?: StageSnapshotData
+  growth?: GrowthSaveSnapshot
 }
 
 export interface Provenance {
@@ -79,6 +81,7 @@ export function copySaveRecord(input: unknown): SaveRecord {
   return {
     format: 1, slot: record.slot, savedAt: record.savedAt, ...copySaveState(record), units: record.units.map((unit) => ({ id: unit.id, version: unit.version })),
     ...(record.stage !== undefined ? { stage: copyStageSnapshot(record.stage) } : {}),
+    ...(record.growth !== undefined ? { growth: copyGrowthSnapshot(record.growth) } : {}),
   }
 }
 

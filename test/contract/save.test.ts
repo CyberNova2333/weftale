@@ -3,8 +3,52 @@ import { copySaveRecord, copyProvenance, jsonCodec, blockLocation, type Provenan
 import { SaveManager, type SaveDependencies, type SaveUnit } from '../../src/core/save/manager'
 import type { SaveStorage } from '../../src/core/save/storage'
 import { copySaveState, VISITED_ENTRY_BYTES, VISITED_LIMIT, type SaveState } from '../../src/shared/save-state'
+import { createGrowthProgress } from '../../src/core/growth/progress'
 
 afterEach(() => vi.restoreAllMocks())
+
+describe('Save 的觉醒依赖交界', () => {
+  function setup() {
+    const f = fixture()
+    const progress = createGrowthProgress({
+      entries: { ids: () => ['demo:first'], get: () => ({ profile: 'demo:hero', tier: 1, table: 'demo:next', level: 'demo:level', flag: 'demo:awake', cost: [] }) },
+      units: () => [{ id: 'demo.story', version: '1.0.0' }], flag: name => f.state().flags[name],
+    })
+    f.dependencies.growth = () => progress.save
+    return { ...f, progress }
+  }
+  it('依赖快照依据字段机制处理后的保存值，不修改运行中的旗标', async () => {
+    const f = setup()
+    f.state().flags['demo:awake'] = false
+    f.dependencies.resolveField = ({ name, value }) => name === 'demo:awake' ? true : value
+    await f.manager.save('filtered')
+    expect(f.slots.get('filtered')!.growth!.awakenings).toEqual([{ id: 'demo:first', profile: 'demo:hero', tier: 1, flag: 'demo:awake' }])
+    expect(f.state().flags['demo:awake']).toBe(false)
+    f.dependencies.resolveField = () => 123
+    await expect(f.manager.save('bad-flag')).rejects.toThrow('觉醒旗标')
+    expect(f.slots.has('bad-flag')).toBe(false)
+  })
+  it('编解码器剥离依赖字段时拒绝写盘，不覆盖原槽位', async () => {
+    const f = setup()
+    f.state().flags['demo:awake'] = true
+    await f.manager.save('kept')
+    const before = structuredClone(f.slots.get('kept'))
+    f.dependencies.codec = () => ({ encode: jsonCodec.encode, decode: text => { const record = jsonCodec.decode(text); delete record.growth; return record } })
+    await expect(f.manager.save('kept')).rejects.toThrow('未保留完整状态')
+    expect(f.slots.get('kept')).toEqual(before)
+  })
+  it('已知依赖存在时服务缺失拒绝读取与另存，保留当前 VM', async () => {
+    const f = setup()
+    f.state().flags['demo:awake'] = true
+    await f.manager.save('kept')
+    const before = f.state()
+    f.dependencies.growth = () => undefined
+    await expect(f.manager.load('kept')).rejects.toThrow('觉醒依赖服务不可用')
+    await expect(f.manager.save('other')).rejects.toThrow('不能丢弃保护记录')
+    expect(f.state()).toEqual(before)
+    expect(f.slots.has('other')).toBe(false)
+  })
+})
 
 function fixture() {
   let state: SaveState = { position: { graph: 'demo:story', node: 'start', pc: 2 }, flags: { 'demo:route': 'left' }, rng: 123, visited: ['demo:story#left'] }

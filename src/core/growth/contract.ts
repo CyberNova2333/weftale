@@ -9,6 +9,7 @@ export default defineContract({
     { name: 'growth:items', policy: 'trusted' },
     { name: 'growth:equipments', policy: 'trusted' },
     { name: 'growth:skill-ups', policy: 'trusted' },
+    { name: 'growth:save', policy: 'closed' },
   ],
   mechanismSlots: [
     { name: 'growth:resolve-cost', policy: 'trusted' },

@@ -3,6 +3,7 @@ import { canonicalize } from '../../shared/jcs'
 import { copySaveState, type SaveState } from '../../shared/save-state'
 import { blockId, blockLocation, checkSlot, copySaveRecord, copyStageSnapshot, type Provenance, type SaveBackend, type SaveCodec, type SaveRecord, type StageSnapshotData } from './data'
 import type { SaveStorage } from './storage'
+import type { GrowthRestore, GrowthSaveService } from '../../shared/growth-save'
 
 export interface SaveUnit {
   id: string
@@ -29,6 +30,7 @@ export interface SaveDependencies {
   vm(): { snapshot(): SaveState | undefined; restore(snapshot: SaveState): void; stop(): Promise<void> }
   /** 舞台（Q56／Q61）：Stage 未装载时为 undefined，存档不带 stage 字段、读档不还原舞台。 */
   stage?(): { snapshot(): unknown; restore(snapshot: StageSnapshotData): Promise<void> } | undefined
+  growth?(): GrowthSaveService | undefined
   resolveField(input: { name: string; value: FlagValue }): FlagValue
   emit(event: 'save:on-save' | 'save:on-load', payload: SlotSummary | LoadResult): void
 }
@@ -36,8 +38,26 @@ export interface SaveDependencies {
 export class SaveManager {
   #pending: Promise<unknown> = Promise.resolve()
   #retained: { flags: Record<string, FlagValue>; units: SaveRecord['units']; records: Provenance[] } | undefined
+  #growthContext: GrowthRestore | undefined
+  #growthService: GrowthSaveService | undefined
 
   constructor(private readonly dependencies: SaveDependencies) {}
+
+  /** Growth 在 Save 之后装载，或重新挂载时，接回当前存档的诊断上下文。 */
+  syncGrowth(): GrowthSaveService | undefined {
+    const service = this.dependencies.growth?.()
+    if (service && service !== this.#growthService && this.#growthContext) service.restore(structuredClone(this.#growthContext))
+    this.#growthService = service
+    return service
+  }
+
+  /** 撤下前保留当前旗标的依赖关系，不把旧槽位记录当作最新运行状态。 */
+  retainGrowth(): void {
+    const flags = this.dependencies.vm().snapshot()?.flags
+    if (this.#growthService && flags) this.#growthContext = { growth: this.#growthService.snapshot(flags), flags: structuredClone(flags),
+      units: this.dependencies.units().map(({ id, version }) => ({ id, version })) }
+    this.#growthService = undefined
+  }
 
   #serial<Result>(operation: () => Promise<Result>): Promise<Result> {
     const result = this.#pending.then(operation)
@@ -82,7 +102,10 @@ export class SaveManager {
         }
       }
       const stage = deps.stage?.()
-      const record = copySaveRecord({ format: 1, slot, savedAt: at, ...state, units: [...keepUnits.values()], ...(stage ? { stage: copyStageSnapshot(stage.snapshot()) } : {}) })
+      const growth = this.syncGrowth()
+      if (!growth && this.#growthContext?.growth) throw new Error('觉醒依赖服务不可用，不能丢弃保护记录后保存')
+      const record = copySaveRecord({ format: 1, slot, savedAt: at, ...state, units: [...keepUnits.values()],
+        ...(growth ? { growth: growth.snapshot(structuredClone(state.flags)) } : {}), ...(stage ? { stage: copyStageSnapshot(stage.snapshot()) } : {}) })
       const codec = deps.codec()
       const encoded = codec.encode(copySaveRecord(record))
       const roundTrip = copySaveRecord(codec.decode(encoded))
@@ -94,6 +117,7 @@ export class SaveManager {
         await backend.impl.write(slot, copySaveRecord(record))
         await deps.storage.replaceRecords(backend.name, slot, metadata)
       }
+      this.#growthContext = { growth: record.growth, flags: structuredClone(record.flags), units: structuredClone(record.units) }
       const summary = this.#summary(record)
       deps.emit('save:on-save', structuredClone(summary))
       return summary
@@ -150,6 +174,8 @@ export class SaveManager {
       const data = await backend.impl.read(slot)
       if (data === undefined) throw new Error(`存档槽位不存在：${slot}`)
       const record = this.#read(slot, data)
+      const growth = this.syncGrowth()
+      if (record.growth && !growth) throw new Error('觉醒依赖服务不可用，不能安全恢复该存档')
       const units = deps.units()
       const loaded = new Map(units.map((unit) => [unit.id, unit]))
       const missingUnits = record.units.filter((unit) => !loaded.has(unit.id)).map((unit) => ({ ...unit }))
@@ -164,7 +190,10 @@ export class SaveManager {
       await deps.storage.record(claims)
       const vm = deps.vm()
       await vm.stop()
+      const context: GrowthRestore = { growth: record.growth, flags: structuredClone(record.flags), units: structuredClone(record.units) }
+      growth?.restore(context)
       vm.restore(copySaveState(record))
+      this.#growthContext = structuredClone(context)
       // 依快照还原舞台（Q61：依次调用 stage:bg.set、stage:cast.apply、stage:camera.apply，ms 一律 0）；还原失败不影响读档本身
       const stage = record.stage ? deps.stage?.() : undefined
       if (stage && record.stage) await stage.restore(copyStageSnapshot(record.stage)).catch((error) => console.warn('[save] 舞台还原失败', error))

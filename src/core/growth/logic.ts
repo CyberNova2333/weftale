@@ -1,5 +1,7 @@
 import { createSkills, type GrowthSkills } from './skills'
 import { createEquipments, addEquipment, type GrowthEquipments } from './equipment'
+import { createGrowthProgress } from './progress'
+import type { GrowthSaveService, GrowthSaveUnit } from '../../shared/growth-save'
 // Growth 等级与素材服务（Q113 等级；Q117 觉醒）：长期状态只在条目写明的旗标里；任一检查或机制异常都不写旗标、不发通知。
 import type { FlagOp, FlagValue } from '../../shared/ir'
 import type { Cost, GrowthSkillUp, GrowthEquipment, GrowthAwakening, GrowthItem, GrowthProfile, GrowthTable, StatTable } from './data'
@@ -64,7 +66,8 @@ export interface GrowthLogicDeps {
   tables: EntrySource<GrowthTable>
   items: EntrySource<GrowthItem> & { ids(): string[] }
   /** 觉醒条目（Q117）。 */
-  awakenings: EntrySource<GrowthAwakening> & { ids(): string[] }
+  awakenings: EntrySource<GrowthAwakening> & { ids(): string[]; subscribe?(listener: () => void): () => void }
+  units(): readonly GrowthSaveUnit[]
   skillUps: EntrySource<GrowthSkillUp> & { ids(): string[] }
   equipments: EntrySource<GrowthEquipment> & { ids(): string[] }
   flags(): Flags | undefined
@@ -131,7 +134,7 @@ const awakenClash = (names: readonly string[], levelFlags: readonly string[]): v
   for (const name of names) for (const flag of levelFlags) if (name === flag) throw new Error(`觉醒写入旗标 ${name} 不得与等级旗标复用`)
 }
 
-export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; items: GrowthItems; equipments: GrowthEquipments; skills: GrowthSkills } {
+export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; items: GrowthItems; equipments: GrowthEquipments; skills: GrowthSkills; save: GrowthSaveService; dispose(): void } {
   const flags = (): Flags => {
     const service = deps.flags()
     if (!service) throw new Error('旗标服务不可用，不能读写养成进度')
@@ -175,20 +178,16 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
     for (const name of names) if (!owners.has(namespaceOf(name))) throw new Error(`旗标命名空间没有已装载的所有者：${namespaceOf(name)}`)
   }
   /** 同一目标的觉醒条目按阶归位；重复阶即拒绝（Q117）。 */
-  // 只记住本次运行见过的条目身份与旗标，用于撤层诊断；进度仍只读 state:flags。
-  const knownAwakenings = new Map<string, GrowthAwakening>()
+  const progress = createGrowthProgress({ entries: deps.awakenings, flag: name => flags().get(name), units: deps.units })
   const awakeningEntries = (target: string): Map<number, GrowthAwakening> => {
+    progress.check(target)
     const byTier = new Map<number, GrowthAwakening>()
     for (const id of deps.awakenings.ids()) {
       const entry = deps.awakenings.get(id)
       if (!entry) continue
-      knownAwakenings.set(id, entry)
       if (entry.profile !== target) continue
       if (byTier.has(entry.tier)) throw new Error(`觉醒条目 ${id} 的阶 ${entry.tier} 与其他条目重复`)
       byTier.set(entry.tier, entry)
-    }
-    for (const [id, entry] of knownAwakenings) {
-      if (entry.profile === target && flags().get(entry.flag) === true && !deps.awakenings.get(id)) throw new Error(`已觉醒条目缺失：${id}`)
     }
     return byTier
   }
@@ -346,5 +345,5 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
       return writes
     },
   })
-  return { stats, items, equipments, skills }
+  return { stats, items, equipments, skills, save: progress.save, dispose: progress.dispose }
 }
