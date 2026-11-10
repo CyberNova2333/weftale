@@ -1,4 +1,4 @@
-// Growth 独立养成页 core:growth（Q113）：普通 DOM，不建 Stage 场景；强化是真实按钮，结果区用 aria-live。
+// Growth 独立养成页 core:growth（Q113 等级；Q117 觉醒）：普通 DOM，不建 Stage 场景；强化与觉醒是真实按钮，结果区用 aria-live。
 // 旗标变化经 state:flags.subscribe 刷新；撤下后退订，迟到的文本解析不写已撤下的页面。
 import type { IrText, TextRun } from '../../shared/ir'
 import type { GrowthItem } from './data'
@@ -45,14 +45,16 @@ export function growthScreen(deps: GrowthScreenDeps) {
       const level = el(doc, 'p', { class: 'adv-growth-level' })
       const stats = el(doc, 'dl', { class: 'adv-growth-stats', 'aria-label': '当前属性' })
       const next = el(doc, 'div', { class: 'adv-growth-next', role: 'group', 'aria-label': '下一等级' })
+      const awakenArea = el(doc, 'div', { class: 'adv-growth-awaken', role: 'group', 'aria-label': '觉醒' })
       const owned = el(doc, 'div', { class: 'adv-growth-owned', role: 'group', 'aria-label': '素材余额' })
       const status = el(doc, 'div', { class: 'adv-growth-status', role: 'status', 'aria-live': 'polite' })
       const enhance = el(doc, 'button', { class: 'btn primary', type: 'button', onclick: () => run() }, '强化')
+      const awakenButton = el(doc, 'button', { class: 'btn', type: 'button', onclick: () => runAwaken() }, '觉醒')
       const leave = el(doc, 'button', { class: 'btn', type: 'button', onclick: () => { options.back() } }, '返回')
       const root = el(doc, 'section', { class: 'adv-growth', 'aria-label': `养成：${target}` },
         el(doc, 'header', { class: 'adv-growth-head' }, el(doc, 'h2', {}, '养成'), el(doc, 'code', { class: 'adv-growth-target' }, target)),
-        level, stats, next, owned, status,
-        el(doc, 'div', { class: 'adv-growth-controls' }, enhance, leave))
+        level, stats, next, awakenArea, owned, status,
+        el(doc, 'div', { class: 'adv-growth-controls' }, enhance, awakenButton, leave))
       host.append(root)
 
       const textEpoch = new WeakMap<Element, object>()
@@ -84,7 +86,7 @@ export function growthScreen(deps: GrowthScreenDeps) {
       }
       const paint = (read: GrowthRead) => {
         shown = read
-        level.textContent = `等级 ${read.level} / ${read.cap}`
+        level.textContent = `等级 ${read.level} / ${read.cap}（觉醒 ${read.tier}）`
         stats.replaceChildren(...Object.entries(read.stats).flatMap(([name, value]) => [el(doc, 'dt', {}, name), el(doc, 'dd', {}, String(value))]))
         if (Object.keys(read.stats).length === 0) stats.append(el(doc, 'dt', {}, '（没有属性）'))
         if (!read.next) {
@@ -98,6 +100,21 @@ export function growthScreen(deps: GrowthScreenDeps) {
           })
           next.replaceChildren(el(doc, 'p', {}, `下一级：${read.next.level}`), el(doc, 'ul', { class: 'adv-growth-cost' }, ...rows))
           enhance.disabled = false
+        }
+        if (!read.awaken) {
+          awakenArea.replaceChildren(el(doc, 'p', {}, '已达觉醒上限。'))
+          awakenButton.disabled = true
+        } else {
+          const rows = read.awaken.cost.map(({ item, count }) => {
+            let have: string
+            try { have = String(deps.items.balance(item)) } catch (error) { have = `读取失败（${errorText(error)}）` }
+            return el(doc, 'li', { 'data-item': item }, itemName(item), ` 需要 ${count}，持有 ${have}`)
+          })
+          const maxed = read.level >= read.cap
+          awakenArea.replaceChildren(
+            el(doc, 'p', {}, `下一阶：第 ${read.awaken.tier} 阶${maxed ? '' : '（需先达到等级上限）'}`),
+            el(doc, 'ul', { class: 'adv-growth-cost' }, ...rows))
+          awakenButton.disabled = !maxed
         }
         const balances = deps.items.list()
         owned.replaceChildren(el(doc, 'p', { class: 'adv-growth-owned-title' }, '持有素材'),
@@ -118,6 +135,7 @@ export function growthScreen(deps: GrowthScreenDeps) {
           shown = undefined
           drawFailed = true
           enhance.disabled = true
+          awakenButton.disabled = true
           showError(error)
         }
       }
@@ -129,6 +147,18 @@ export function growthScreen(deps: GrowthScreenDeps) {
           draw()
           status.setAttribute('role', 'status')
           status.textContent = before === undefined ? `强化成功：等级 ${after.level}` : `强化成功：等级 ${before} → ${after.level}`
+        } catch (error) {
+          showError(error)
+        }
+      }
+      const runAwaken = () => {
+        if (!live()) return
+        const before = shown?.tier
+        try {
+          const after = deps.stats.awaken(target)
+          draw()
+          status.setAttribute('role', 'status')
+          status.textContent = before === undefined ? `觉醒成功：第 ${after.tier} 阶` : `觉醒成功：第 ${before} 阶 → 第 ${after.tier} 阶`
         } catch (error) {
           showError(error)
         }

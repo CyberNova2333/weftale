@@ -78,6 +78,7 @@ function setup(overrides: Partial<Fixture> = {}) {
     ['demo:core', { name: '核心', count: 'demo:core' }],
   ])
   const logic = createGrowthLogic({
+    awakenings: { ids: () => [], get: () => undefined }, awakened: () => {},
     profiles, tables,
     items: Object.assign(items, { ids: () => [...items.keys()] }),
     flags: () => ({
@@ -101,7 +102,7 @@ describe('Growth 等级与素材服务', () => {
   it('默认精确读表：缺省一级、按最大键封顶，并给出下一级的实际消耗', () => {
     const { stats } = setup()
     expect(stats.read('demo:hero')).toEqual({
-      target: 'demo:hero', level: 1, cap: 3, stats: { power: 10, guard: 4 },
+      target: 'demo:hero', tier: 0, level: 1, cap: 3, stats: { power: 10, guard: 4 },
       next: { level: 2, cost: [{ item: 'demo:shard', count: 2 }] },
     })
     const copy = stats.read('demo:hero') as { stats: Record<string, number> }

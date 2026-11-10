@@ -1,22 +1,23 @@
-// Growth 根插件（设计文稿 §18 Growth，附录 D Q113）。
+// Growth 根插件（设计文稿 §18 Growth，附录 D Q113、Q117）。
 // 素材 registry 与库存服务同名，只提供一次；显式外观保留装载器的分层写入与调用方授权（与 Explore 的道具同法）。
 import type { Context } from 'cordis'
 import contract from './contract'
 import { ImplSlot, MechanismSlot, type CallerCtx, type WriteAuthorizer } from '../../shared/slots'
 import { Registry, type EntryPolicy, type LayerEntry } from '../../shared/registry'
 import { notify } from '../../shared/notify'
-import { validateItem, validateProfile, validateTable, type Cost, type GrowthItem, type GrowthProfile, type GrowthTable } from './data'
-import { createGrowthLogic, defaultCap, defaultCost, tableFormula, type CapInput, type CostInput, type EnhanceNotice, type Formula, type GrowthItems } from './logic'
+import { validateAwakening, validateItem, validateProfile, validateTable, type Cost, type GrowthAwakening, type GrowthItem, type GrowthProfile, type GrowthTable } from './data'
+import { createGrowthLogic, defaultCap, defaultCost, tableFormula, type AwakenNotice, type CapInput, type CostInput, type EnhanceNotice, type Formula, type GrowthItems } from './logic'
 import { growthScreen, type GrowthScreenDeps } from './screen'
 import type { IrText, TextRun } from '../../shared/ir'
 
 export { contract }
-export type { Cost, GrowthItem, GrowthLevel, GrowthProfile, GrowthTable, StatTable } from './data'
-export type { CapInput, CostInput, EnhanceNotice, Formula, GrowthItems, GrowthNext, GrowthRead, GrowthStats, ItemBalance } from './logic'
+export type { Cost, GrowthAwakening, GrowthItem, GrowthLevel, GrowthProfile, GrowthTable, StatTable } from './data'
+export type { AwakenNotice, CapInput, CostInput, EnhanceNotice, Formula, GrowthItems, GrowthNext, GrowthRead, GrowthStats, ItemBalance } from './logic'
 
 declare module 'cordis' {
   interface Events {
     'growth:on-enhance'(payload: EnhanceNotice): void
+    'growth:on-awaken'(payload: AwakenNotice): void
   }
 }
 
@@ -63,12 +64,26 @@ export function apply(ctx: Context): void {
   const profiles = new Registry<GrowthProfile>(contract.registries[0]!, auth, { validate: validateProfile })
   const tables = new Registry<GrowthTable>(contract.registries[1]!, auth, { validate: validateTable })
   const items = new Registry<GrowthItem>(contract.registries[2]!, auth, { validate: validateItem })
+  const awakenings = new Registry<GrowthAwakening>(contract.registries[3]!, auth, {
+    validate: validateAwakening,
+    crossCheck(entries) {
+      const seen = new Set<string>()
+      for (const value of entries.values()) {
+        const entry = value as GrowthAwakening
+        const key = `${entry.profile}#${entry.tier}`
+        if (seen.has(key)) return 'LOADER_MANIFEST_INVALID'
+        seen.add(key)
+      }
+      return undefined
+    },
+  })
   const cost = new MechanismSlot<CostInput, { cost: readonly Cost[] }>(contract.mechanismSlots[0]!, auth)
   const cap = new MechanismSlot<CapInput, { cap: number }>(contract.mechanismSlots[1]!, auth)
   const formula = new ImplSlot<Formula>(contract.implSlots[0]!, auth)
   formula.registerBuiltin('table', tableFormula)
   const services = createGrowthLogic({
     profiles, tables, items,
+    awakenings,
     flags: () => ctx.get('state:flags') as ReturnType<Parameters<typeof createGrowthLogic>[0]['flags']>,
     owners: () => {
       const loader = ctx.get('kernel:loader') as { units(): Array<{ flagNamespaces?: readonly string[] }> }
@@ -78,11 +93,13 @@ export function apply(ctx: Context): void {
     resolveCap: (input) => cap.run(input, defaultCap),
     resolveCost: (input) => cost.run(input, defaultCost),
     enhanced: (payload) => notify(ctx, 'growth:on-enhance', payload),
+    awakened: (payload) => notify(ctx, 'growth:on-awaken', payload),
   })
   ctx.provide('growth:stats', services.stats)
   ctx.provide('growth:items', new ItemService(items, services.items))
   ctx.provide('growth:profiles', profiles)
   ctx.provide('growth:tables', tables)
+  ctx.provide('growth:awakenings', awakenings)
   ctx.provide('growth:resolve-cost', cost)
   ctx.provide('growth:resolve-cap', cap)
   ctx.provide('growth:formula@1', formula)

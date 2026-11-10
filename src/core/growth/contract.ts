@@ -1,4 +1,4 @@
-// Growth 大插件契约（设计文稿 §18 Growth、§27 Phase 3，附录 D Q113）。
+// Growth 大插件契约（设计文稿 §18 Growth、§27 Phase 3，附录 D Q113、Q117）。
 import { defineContract } from '../../shared/contract-decl'
 
 export default defineContract({
@@ -23,5 +23,6 @@ export default defineContract({
     { name: 'growth:profiles', policy: 'public' },
     { name: 'growth:tables', policy: 'public' },
     { name: 'growth:items', policy: 'public' },
+    { name: 'growth:awakenings', policy: 'public' },
   ],
 })

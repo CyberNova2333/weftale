@@ -1,19 +1,28 @@
-// Growth 等级与素材服务（Q113）：长期状态只在条目写明的旗标里；任一检查或机制异常都不写旗标、不发通知。
+// Growth 等级与素材服务（Q113 等级；Q117 觉醒）：长期状态只在条目写明的旗标里；任一检查或机制异常都不写旗标、不发通知。
 import type { FlagOp, FlagValue } from '../../shared/ir'
-import type { Cost, GrowthItem, GrowthProfile, GrowthTable, StatTable } from './data'
+import type { Cost, GrowthAwakening, GrowthItem, GrowthProfile, GrowthTable, StatTable } from './data'
 import { maxLevel, validateCost, validateStats } from './data'
 
 export interface GrowthNext { readonly level: number; readonly cost: readonly Cost[] }
-export interface GrowthRead {
+/** 等级读取的基底：觉醒阶与下一阶觉醒信息由 state() 组合（Q117）。 */
+export interface GrowthBase {
   readonly target: string
   readonly level: number
   readonly cap: number
   readonly stats: StatTable
   readonly next?: GrowthNext
 }
+export interface GrowthRead extends GrowthBase {
+  /** 当前觉醒阶；0 表示未觉醒（Q117）。 */
+  readonly tier: number
+  /** 下一阶觉醒条目；已达觉醒上限时缺省。 */
+  readonly awaken?: { readonly tier: number; readonly table: string; readonly cost: readonly Cost[] }
+}
 export interface GrowthStats {
   read(target: string): GrowthRead
   enhance(target: string): GrowthRead
+  /** 觉醒到下一阶（Q117）：当前阶须满级，消耗核验后一次提交。 */
+  awaken(target: string): GrowthRead
 }
 export interface ItemBalance { readonly item: string; readonly count: number }
 export interface GrowthItems {
@@ -33,6 +42,14 @@ export interface EnhanceNotice {
   readonly stats: StatTable
   readonly cost: readonly Cost[]
 }
+export interface AwakenNotice {
+  readonly target: string
+  readonly previousTier: number
+  readonly tier: number
+  /** 新阶生效属性表 ID。 */
+  readonly table: string
+  readonly cost: readonly Cost[]
+}
 
 interface EntrySource<T> { get(id: string): T | undefined }
 interface Flags {
@@ -44,6 +61,8 @@ export interface GrowthLogicDeps {
   profiles: EntrySource<GrowthProfile>
   tables: EntrySource<GrowthTable>
   items: EntrySource<GrowthItem> & { ids(): string[] }
+  /** 觉醒条目（Q117）。 */
+  awakenings: EntrySource<GrowthAwakening> & { ids(): string[] }
   flags(): Flags | undefined
   /** 当前有已装载所有者的旗标命名空间。 */
   owners(): ReadonlySet<string>
@@ -51,6 +70,7 @@ export interface GrowthLogicDeps {
   resolveCap(input: CapInput): unknown
   resolveCost(input: CostInput): unknown
   enhanced(payload: EnhanceNotice): void
+  awakened(payload: AwakenNotice): void
 }
 
 /** 内置公式 table：只读当前等级那一行的属性，不插值、不用随机数。 */
@@ -76,7 +96,35 @@ const namespaceOf = (flag: string) => flag.slice(0, flag.indexOf(':'))
 interface State {
   readonly profile: GrowthProfile
   readonly table: GrowthTable
+  readonly tableId: string
+  readonly tier: number
+  readonly levelFlag: string
   readonly read: GrowthRead
+}
+
+/** 当前阶：从 1 起连续已觉醒（flag 为 true）的最高阶。 */
+const currentTier = (service: Flags, byTier: Map<number, GrowthAwakening>): number => {
+  let tier = 0
+  for (;;) {
+    const entry = byTier.get(tier + 1)
+    if (!entry) break
+    const value = service.get(entry.flag)
+    if (value === undefined || value === false) break
+    if (value !== true) throw new Error(`觉醒旗标 ${entry.flag} 的值须为布尔：${String(value)}`)
+    tier += 1
+  }
+  return tier
+}
+
+const effective = (profile: GrowthProfile, byTier: Map<number, GrowthAwakening>, tier: number): { table: string; levelFlag: string } =>
+  tier === 0
+    ? { table: profile.table, levelFlag: profile.level }
+    : { table: byTier.get(tier)!.table, levelFlag: byTier.get(tier)!.level }
+
+/** 觉醒写入的旗标不得触碰任何仍在使用的等级旗标（Q117：一次提交内的旗标互不复用）。 */
+const awakenClash = (names: readonly string[], levelFlags: readonly string[]): void => {
+  if (new Set(names).size !== names.length) throw new Error('一次觉醒涉及的消耗旗标与觉醒旗标须互不相同')
+  for (const name of names) for (const flag of levelFlags) if (name === flag) throw new Error(`觉醒写入旗标 ${name} 不得与等级旗标复用`)
 }
 
 export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; items: GrowthItems } {
@@ -90,10 +138,10 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
     if (!found) throw new Error(`素材不存在：${item}`)
     return found
   }
-  const levelOf = (service: Flags, profile: GrowthProfile): number => {
-    const value = service.get(profile.level)
+  const levelOf = (service: Flags, flagName: string): number => {
+    const value = service.get(flagName)
     if (value === undefined) return 1
-    if (!Number.isSafeInteger(value) || (value as number) < 1) throw new Error(`等级旗标 ${profile.level} 的值须为正整数：${String(value)}`)
+    if (!Number.isSafeInteger(value) || (value as number) < 1) throw new Error(`等级旗标 ${flagName} 的值须为正整数：${String(value)}`)
     return value as number
   }
   const countOf = (service: Flags, item: GrowthItem): number => {
@@ -106,10 +154,28 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
     const owners = deps.owners()
     for (const name of names) if (!owners.has(namespaceOf(name))) throw new Error(`旗标命名空间没有已装载的所有者：${namespaceOf(name)}`)
   }
+  /** 同一目标的觉醒条目按阶归位；重复阶即拒绝（Q117）。 */
+  // 只记住本次运行见过的条目身份与旗标，用于撤层诊断；进度仍只读 state:flags。
+  const knownAwakenings = new Map<string, GrowthAwakening>()
+  const awakeningEntries = (target: string): Map<number, GrowthAwakening> => {
+    const byTier = new Map<number, GrowthAwakening>()
+    for (const id of deps.awakenings.ids()) {
+      const entry = deps.awakenings.get(id)
+      if (!entry) continue
+      knownAwakenings.set(id, entry)
+      if (entry.profile !== target) continue
+      if (byTier.has(entry.tier)) throw new Error(`觉醒条目 ${id} 的阶 ${entry.tier} 与其他条目重复`)
+      byTier.set(entry.tier, entry)
+    }
+    for (const [id, entry] of knownAwakenings) {
+      if (entry.profile === target && flags().get(entry.flag) === true && !deps.awakenings.get(id)) throw new Error(`已觉醒条目缺失：${id}`)
+    }
+    return byTier
+  }
 
   /** 在给定等级上求上限、属性与下一级消耗；只读，不写任何东西。 */
-  const at = (target: string, profile: GrowthProfile, table: GrowthTable, level: number): GrowthRead => {
-    if (!Object.hasOwn(table.levels, String(level))) throw new Error(`当前等级 ${level} 在属性表 ${profile.table} 中没有数据`)
+  const at = (target: string, profile: GrowthProfile, table: GrowthTable, tableId: string, level: number): GrowthBase => {
+    if (!Object.hasOwn(table.levels, String(level))) throw new Error(`当前等级 ${level} 在属性表 ${tableId} 中没有数据`)
     const capOut = deps.resolveCap({ target, level, table: structuredClone(table) })
     if (!object(capOut) || !Number.isSafeInteger(capOut.cap) || (capOut.cap as number) < 1) throw new Error('上限机制输出的 cap 须为正整数')
     const cap = capOut.cap as number
@@ -133,16 +199,31 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
   const state = (target: string): State => {
     const profile = deps.profiles.get(target)
     if (!profile) throw new Error(`养成目标不存在：${target}`)
-    const table = deps.tables.get(profile.table)
-    if (!table) throw new Error(`属性表不存在：${profile.table}`)
-    return { profile, table, read: at(target, profile, table, levelOf(flags(), profile)) }
+    const byTier = awakeningEntries(target)
+    const tier = currentTier(flags(), byTier)
+    const eff = effective(profile, byTier, tier)
+    const table = deps.tables.get(eff.table)
+    if (!table) throw new Error(`属性表不存在：${eff.table}`)
+    const read = at(target, profile, table, eff.table, levelOf(flags(), eff.levelFlag))
+    const nextEntry = byTier.get(tier + 1)
+    const awaken = nextEntry
+      ? { tier: nextEntry.tier, table: nextEntry.table, cost: structuredClone(nextEntry.cost) as readonly Cost[] }
+      : undefined
+    return {
+      profile,
+      table,
+      tableId: eff.table,
+      tier,
+      levelFlag: eff.levelFlag,
+      read: { ...read, tier, ...(awaken ? { awaken } : {}) },
+    }
   }
 
   const stats: GrowthStats = Object.freeze({
     read: (target: string) => structuredClone(state(target).read),
     enhance(target: string) {
       const service = flags()
-      const { profile, table, read: before } = state(target)
+      const { profile, table, tableId, levelFlag, read: before } = state(target)
       if (!before.next) throw new Error(`已达等级上限：${target}`)
       const { level, cost } = before.next
       const writes: FlagOp[] = []
@@ -152,14 +233,51 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
         if (have < count) throw new Error(`素材不足：${item} 需要 ${count}，持有 ${have}`)
         writes.push({ flag: entry.count, op: 'set', value: have - count })
       }
-      writes.push({ flag: profile.level, op: 'set', value: level })
+      writes.push({ flag: levelFlag, op: 'set', value: level })
       const names = writes.map((op) => op.flag)
       if (new Set(names).size !== names.length) throw new Error('一次强化涉及的等级旗标与素材数量旗标须互不相同')
       owned(names)
       // 新等级的上限、属性与再下一级先算好：机制或公式出错时一项也不写
-      const after = at(target, profile, table, level)
+      const after = { ...before, ...at(target, profile, table, tableId, level) }
       for (const op of writes) service.apply(op)
       deps.enhanced({ target, previous: before.level, level, stats: structuredClone(after.stats), cost: structuredClone(cost) })
+      return structuredClone(after)
+    },
+    awaken(target: string) {
+      const service = flags()
+      const { profile, tier, read: current } = state(target)
+      // 前置（Q117 裁定五）：当前阶满级才能觉醒
+      if (current.level < current.cap) throw new Error(`当前阶未满级：等级 ${current.level} / ${current.cap}`)
+      const byTier = awakeningEntries(target)
+      const next = byTier.get(tier + 1)
+      if (!next) throw new Error('已达觉醒上限')
+      const nextTable = deps.tables.get(next.table)
+      if (!nextTable) throw new Error(`属性表不存在：${next.table}`)
+      const writes: FlagOp[] = []
+      for (const { item, count } of next.cost) {
+        const entry = definition(item)
+        const have = countOf(service, entry)
+        if (have < count) throw new Error(`素材不足：${item} 需要 ${count}，持有 ${have}`)
+        writes.push({ flag: entry.count, op: 'set', value: have - count })
+      }
+      writes.push({ flag: next.flag, op: 'set', value: true })
+      awakenClash(writes.map((op) => op.flag), [profile.level, ...[...byTier.values()].map((entry) => entry.level)])
+      owned(writes.map((op) => op.flag))
+      // 新阶第 1 级的属性先算好：机制或公式在新阶表出错时一项也不写
+      const newLevel = levelOf(service, next.level)
+      const computed = at(target, profile, nextTable, next.table, newLevel)
+      const following = byTier.get(next.tier + 1)
+      const after: GrowthRead = { ...computed, tier: next.tier,
+        ...(following ? { awaken: { tier: following.tier, table: following.table, cost: structuredClone(following.cost) } } : {}) }
+      if (service.get(next.flag) === true) throw new Error('该阶已觉醒')
+      for (const op of writes) service.apply(op)
+      deps.awakened({
+        target,
+        previousTier: tier,
+        tier: next.tier,
+        table: next.table,
+        cost: structuredClone(next.cost) as readonly Cost[],
+      })
       return structuredClone(after)
     },
   })

@@ -33,6 +33,7 @@ describe('RPM 生成', () => {
       { owner: 'growth', id: 'growth:profiles', policy: 'public' },
       { owner: 'growth', id: 'growth:tables', policy: 'public' },
       { owner: 'growth', id: 'growth:items', policy: 'public' },
+      { owner: 'growth', id: 'growth:awakenings', policy: 'public' },
       { owner: 'platform', id: 'ui:skins', policy: 'public' },
       { owner: 'platform', id: 'ui:screen-defaults', policy: 'public' },
       { owner: 'scriptplay', id: 'script:graphs', policy: 'public' },

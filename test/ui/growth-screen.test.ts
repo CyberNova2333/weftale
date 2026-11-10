@@ -29,13 +29,14 @@ const table: GrowthTable = {
 }
 const definitions: Record<string, GrowthItem> = { 'demo:shard': { name: { key: 'demo:shard-name' }, count: 'demo:shard' } }
 
-function setup(options: { delayedText?: boolean; navigation?: boolean } = {}) {
+function setup(options: { delayedText?: boolean; navigation?: boolean; awakening?: boolean } = {}) {
   const flags = createFlags()
   const profiles = new Map<string, GrowthProfile>([['demo:hero', { table: 'demo:hero', level: 'demo:hero.level' }]])
   const notices: unknown[] = []
   const services = createGrowthLogic({
+    awakenings: { ids: () => options.awakening ? ['demo:first'] : [], get: () => ({ profile: 'demo:hero', tier: 1, table: 'demo:next', level: 'demo:next-level', flag: 'demo:awakened', cost: [{ item: 'demo:shard', count: 2 }] }) }, awakened: () => {},
     profiles,
-    tables: new Map([['demo:hero', table]]),
+    tables: new Map([['demo:hero', table], ['demo:next', { levels: { 1: { stats: { power: 30 } } } }]]),
     items: Object.assign(new Map(Object.entries(definitions)), { ids: () => Object.keys(definitions) }),
     flags: () => flags,
     owners: () => new Set(['demo']),
@@ -47,7 +48,7 @@ function setup(options: { delayedText?: boolean; navigation?: boolean } = {}) {
   const pending: Array<(runs: readonly TextRun[]) => void> = []
   const warnings: string[] = []
   let enhanceCalls = 0
-  const stats = { read: services.stats.read, enhance: (target: string) => { enhanceCalls++; return services.stats.enhance(target) } }
+  const stats = { awaken: services.stats.awaken, read: services.stats.read, enhance: (target: string) => { enhanceCalls++; return services.stats.enhance(target) } }
   const entry = growthScreen({
     stats, items: services.items,
     definitions: { get: (id) => definitions[id] },
@@ -86,7 +87,7 @@ describe('Growth 养成页', () => {
     const t = setup()
     await tick()
     expect(t.area.querySelector('.adv-growth-target')!.textContent).toBe('demo:hero')
-    expect(t.area.querySelector('.adv-growth-level')!.textContent).toBe('等级 1 / 2')
+    expect(t.area.querySelector('.adv-growth-level')!.textContent).toBe('等级 1 / 2（觉醒 0）')
     expect(t.area.querySelector('.adv-growth-stats')!.textContent).toBe('power10')
     expect(t.area.querySelector('.adv-growth-cost')!.textContent).toBe('碎片 需要 2，持有 0')
     expect(t.area.querySelector('.adv-growth-owned')!.textContent).toContain('还没有素材')
@@ -111,7 +112,7 @@ describe('Growth 养成页', () => {
     expect(status.getAttribute('role')).toBe('status')
     expect(status.textContent).toBe('强化成功：等级 1 → 2')
     expect(t.notices).toHaveLength(1)
-    expect(t.area.querySelector('.adv-growth-level')!.textContent).toBe('等级 2 / 2')
+    expect(t.area.querySelector('.adv-growth-level')!.textContent).toBe('等级 2 / 2（觉醒 0）')
     expect(t.area.querySelector('.adv-growth-next')!.textContent).toBe('已达等级上限。')
     expect(enhance.disabled).toBe(true)
     expect(t.flags.snapshot()).toEqual({ 'demo:shard': 1, 'demo:hero.level': 2 })
@@ -147,7 +148,7 @@ describe('Growth 养成页', () => {
   })
 
   it('参数只收 target；返回只退栈，不清等级或素材', async () => {
-    const entry = growthScreen({ stats: { read: () => { throw new Error('不该调用') }, enhance: () => { throw new Error('不该调用') } }, items: { list: () => [], balance: () => 0, grant: () => 0 }, definitions: { get: () => undefined }, flags: () => undefined, text: () => undefined, warn: () => {} })
+    const entry = growthScreen({ stats: { awaken: () => { throw new Error('不该调用') }, read: () => { throw new Error('不该调用') }, enhance: () => { throw new Error('不该调用') } }, items: { list: () => [], balance: () => 0, grant: () => 0 }, definitions: { get: () => undefined }, flags: () => undefined, text: () => undefined, warn: () => {} })
     const host = document.createElement('div')
     expect(() => entry.render(host, { params: {}, navigate: () => {}, back: () => true })).toThrow('target')
     expect(() => entry.render(host, { params: { target: 'demo:hero', extra: 1 }, navigate: () => {}, back: () => true })).toThrow('不认识的参数')
@@ -185,11 +186,25 @@ describe('Growth 养成页经真实根插件登记', () => {
     nodes.push(host)
     const dispose = entry.render(host, { params: { target: 'demo:hero' }, navigate: () => {}, back: () => true })
     cleanups.unshift(dispose)
-    expect(host.querySelector('.adv-growth-level')!.textContent).toBe('等级 1 / 2')
+    expect(host.querySelector('.adv-growth-level')!.textContent).toBe('等级 1 / 2（觉醒 0）')
     ;(h.root.get('growth:items') as { grant(item: string, count?: number): number }).grant('demo:shard', 2)
     await tick()
     await userEvent.click([...host.querySelectorAll('button')].find((b) => b.textContent === '强化')!)
-    expect(host.querySelector('.adv-growth-level')!.textContent).toBe('等级 2 / 2')
+    expect(host.querySelector('.adv-growth-level')!.textContent).toBe('等级 2 / 2（觉醒 0）')
     expect((h.root.get('state:flags') as { get(name: string): unknown }).get('demo:hero.level')).toBe(2)
   })
+})
+
+it('键盘觉醒换表，返回保留旧阶等级与觉醒旗标', async () => {
+  const t = setup({ awakening: true })
+  expect(button(t.area, '觉醒').disabled).toBe(true)
+  t.services.items.grant('demo:shard', 4)
+  await userEvent.click(button(t.area, '强化'))
+  button(t.area, '觉醒').focus()
+  await userEvent.keyboard('{Enter}')
+  expect(t.area.querySelector('.adv-growth-level')!.textContent).toBe('等级 1 / 1（觉醒 1）')
+  expect(t.flags.get('demo:hero.level')).toBe(2)
+  expect(t.flags.has('demo:next-level')).toBe(false)
+  expect(t.area.querySelector('[aria-live]')!.textContent).toContain('觉醒成功')
+  expect(button(t.area, '觉醒').disabled).toBe(true)
 })

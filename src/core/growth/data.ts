@@ -1,4 +1,4 @@
-// Growth 数据与校验（Q113）：属性表按等级逐级给出，等级与素材数量只认条目里写明的旗标。
+// Growth 数据与校验（Q113 等级；Q117 觉醒）：属性表按等级逐级给出，等级与素材数量只认条目里写明的旗标。
 import type { IrText } from '../../shared/ir'
 import { IR_V1_SCHEMA } from '../../shared/ir'
 import { validateSchema, type Schema } from '../../shared/json-schema'
@@ -24,6 +24,20 @@ export interface GrowthItem {
   readonly description?: IrText
   /** 库存数量的旗标名。 */
   readonly count: string
+}
+export interface GrowthAwakening {
+  /** growth:profiles 条目 ID。 */
+  readonly profile: string
+  /** 觉醒阶；正整数，从 1 起。 */
+  readonly tier: number
+  /** 本阶生效属性表（growth:tables 条目 ID）。 */
+  readonly table: string
+  /** 本阶独立等级旗标；未写时读作 1。 */
+  readonly level: string
+  /** 本阶已觉醒布尔旗标。 */
+  readonly flag: string
+  /** 觉醒消耗；非空。 */
+  readonly cost: readonly Cost[]
 }
 
 export type Problem = string | undefined
@@ -123,6 +137,22 @@ export function validateItem(value: unknown): Problem {
     if (description) return `description：${description}`
   }
   return flagProblem(value.count, 'count')
+}
+
+/** 觉醒条目（Q117）：阶为正整数，等级与已觉醒旗标不得复用同一字段。 */
+export function validateAwakening(value: unknown): Problem {
+  if (!object(value)) return '觉醒条目须为对象'
+  const extra = only(value, ['profile', 'tier', 'table', 'level', 'flag', 'cost'], '觉醒条目')
+  if (extra) return extra
+  if (typeof value.profile !== 'string' || !REF.test(value.profile)) return 'profile 须为养成目标条目 ID（<ns>:<名>）'
+  if (typeof value.tier !== 'number' || !Number.isSafeInteger(value.tier) || (value.tier as number) < 1) return 'tier 须为正整数'
+  if (typeof value.table !== 'string' || !REF.test(value.table)) return 'table 须为属性表条目 ID（<ns>:<名>）'
+  const level = flagProblem(value.level, 'level')
+  if (level) return level
+  const flag = flagProblem(value.flag, 'flag')
+  if (flag) return flag
+  if (value.level === value.flag) return 'level 与 flag 不得使用同一旗标'
+  return validateCost(value.cost, 'cost')
 }
 
 /** 表中最大等级键；validateTable 已保证从 1 起连续。 */

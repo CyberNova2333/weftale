@@ -53,7 +53,7 @@ describe('Growth 等级与强化', () => {
     const registry = h!.root.get('growth:items') as unknown as Registry<unknown>
     expect(registry.ids()).toEqual(['demo:shard', 'demo:core'])
     expect(registry.policyOf('demo:shard')).toBe('public')
-    expect(stats.read('demo:hero')).toEqual({ target: 'demo:hero', level: 1, cap: 3, stats: { power: 10, guard: 4 }, next: { level: 2, cost: [{ item: 'demo:shard', count: 2 }] } })
+    expect(stats.read('demo:hero')).toEqual({ target: 'demo:hero', tier: 0, level: 1, cap: 3, stats: { power: 10, guard: 4 }, next: { level: 2, cost: [{ item: 'demo:shard', count: 2 }] } })
     expect(flags.has('demo:hero.level')).toBe(false)
     expect(() => stats.enhance('demo:hero')).toThrow('素材不足')
     expect(items.grant('demo:shard', 5)).toBe(5)
