@@ -1,0 +1,65 @@
+{
+  "$schema": "https://raw.githubusercontent.com/CyberNova2333/cybernova-homepage/main/public/schemas/repo-meta.v1.json",
+  "schemaVersion": 1,
+  "slug": "weftale",
+  "name": "Weftale · 织叙",
+  "title": {
+    "zh": "Weftale · 织叙 — 基于网页与 Tauri 2 的视觉小说（ADV）框架",
+    "en": "Weftale · Web & Tauri 2 Visual Novel (ADV) Framework"
+  },
+  "visibility": "upcoming",
+  "status": "active",
+  "category": "media-engine",
+  "featured": true,
+  "order": 2,
+  "repository": "https://github.com/CyberNova2333/weftale",
+  "homepage": "https://weftale.cbnv.me",
+  "docsUrl": "https://weftale.cbnv.me/",
+  "license": "AGPL-3.0-only",
+  "primaryLanguage": "TypeScript",
+  "techStack": [
+    "Tauri v2",
+    "Rust",
+    "Cordis",
+    "PixiJS 8",
+    "TypeScript",
+    "WebAssembly"
+  ],
+  "tags": [
+    "visual-novel",
+    "adv-engine",
+    "tauri",
+    "pixijs",
+    "cordis"
+  ],
+  "summary": {
+    "zh": "用 Cordis 做插件管理的视觉小说（ADV）开发框架，同一套前端代码可以直接在浏览器里跑，也可以用 Tauri 2 打包成桌面或移动端应用。",
+    "en": "Visual novel (ADV) framework built around a Cordis plugin kernel, running the same codebase in web browsers and Tauri v2 desktop/mobile apps."
+  },
+  "highlights": {
+    "zh": [
+      "各个功能模块拆分为 16 个根插件，通过 Cordis 插件内核通信，启动时校验根插件清单哈希",
+      "将外部内容按数据包、资源包、Plugin 与 Mod 四类区分管理，导入可执行脚本前需在独立页面手动确认",
+      "自带短篇示例剧本《一封晚到的信》，可直接测试对话、立绘、分支选项与存档读档"
+    ],
+    "en": [
+      "16 root plugins communicating through the Cordis kernel with manifest hash checks on startup",
+      "Separates external content into Data, Asset, Plugin, and Mod tiers with user confirmation for executable mods",
+      "Includes a playable short demo script for testing dialogue, sprites, branching choices, and save states"
+    ]
+  },
+  "quickStart": [
+    "pnpm install --frozen-lockfile",
+    "pnpm run typecheck",
+    "pnpm test"
+  ],
+  "roadmap": {
+    "stage": "整理中 · 待公开",
+    "stageEn": "Upcoming · Cleaning Up",
+    "milestone": {
+      "zh": "核心插件、扩展检查与文档站已基本写完，正在做公开前的代码与资源整理。",
+      "en": "Core plugins, extension checks, and docs are in place; finishing repository cleanup before public release."
+    }
+  },
+  "updatedAt": "2026-11-11"
+}

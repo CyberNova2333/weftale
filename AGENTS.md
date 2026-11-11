@@ -122,3 +122,10 @@ Choose `none`, `answer-only`, `foreground patch`, or `background sync`. Patch th
 Update the walkthrough for input/output or boundary changes and the code map for responsibility changes. Record meaningful guide changes and actual verification in `repo-docs/change-log.md` with `Synced through <sha>`; do not imply unrun tests passed.
 
 文档站以 VitePress 默认主题为基座，可使用 `.vitepress/theme/` 内的项目定制样式、字体与动效；须保留原生导航、搜索和交互语义，支持深浅色与减少动态效果，第三方资源随附许可，构建输出独立于业务界面。
+
+## 项目简介与主页元数据 (meta.json)
+
+- **项目名称**：Weftale · 织叙 — 基于网页与 Tauri 2 的视觉小说（ADV）框架
+- **项目简介**：用 Cordis 做插件管理的视觉小说（ADV）开发框架，同一套前端代码可以直接在浏览器里跑，也可以用 Tauri 2 打包成桌面或移动端应用。
+- **公开状态**：整理中 (upcoming) · 分类：`media-engine` · 主语言：`TypeScript`
+- **元数据说明**：仓库根目录的 [`meta.json`](meta.json) 供个人主页（[`cybernova-homepage`](https://github.com/CyberNova2333/cybernova-homepage)）读取项目简介、功能说明、技术栈和常用命令。修改项目主要功能、技术栈或文档站链接时请同步更新 `meta.json`。
