@@ -1,0 +1,48 @@
+# 分层守卫、双端宿主与独立信任通道
+
+**为什么信任页不能和主界面放在同一个页面源**：在浏览器或 WebView 模型里，只要两个视图共享同一个源（Origin），外壳中挂载的第三方扩展或异常脚本原则上就有机会触碰同一作用域下的 IndexedDB 或本地存储。Weftale 将「环境判定」、「核心业务逻辑」与「用户信任存储」拆到三条相互正交的边界上，并通过机械测试持续守卫。
+
+## 机械强制的四层依赖边界
+
+仓库通过 `test/unit/layering.test.ts` 对 `src/core/` 与 `src/shared/` 下的所有 TypeScript 源码执行静态导入检查，确保底层代码不渗入宿主实现细节：
+
+| 检查规则 | 源码路径约束 | 允许的交互方式 |
+| --- | --- | --- |
+| 核心与共享层不依赖具体宿主或运行环境 | `src/core/` 与 `src/shared/` 禁止导入 `node:*`、`@tauri-apps/*`、`src/host/`、`src/boot/` | 仅通过依赖注入接收 `HostBackend` 与 `TrustBinding` |
+| 根插件之间完全解耦 | `src/core/<A>/` 禁止直接导入 `src/core/<B>/` | 经由 Cordis 服务、事件与插槽通信 |
+| 根插件仅在类型层引用容器 | `src/core/` 中导入 `cordis` 必须为 `import type` | 运行期上下文由 `boot` 与 `kernel` 装配注入 |
+| 共享基础工具不反向依赖核心 | `src/shared/` 禁止导入 `src/core/` 或 `src/shared/dom` | 保持纯数据结构、编解码、校验与协议定义 |
+
+## 唯一的环境分叉点：`src/boot/`
+
+整套前端架构把「当前运行在 Tauri 原生 WebView 还是纯浏览器」的判断收敛在 `src/boot/` 两个入口文档中：
+
+- **主界面入口（`src/boot/main.ts`）**：调用宿主判定选择 `host/tauri` 适配器或 `host/web` 适配器，读取运行通道后挂载 Cordis 根上下文与 RPM 中的根插件。
+- **信任页入口（`src/boot/trust.ts`）**：作为独立 HTML 文档的入口运行在单独源上，通过 `hasTauri()` 选择 `tauriTrustStorage()`（Rust 侧应用数据文件）或 `indexedDbTrustStorage()`（独立源下的 IndexedDB），调用 `serveTrustPage(...)` 渲染决策界面、已签名发布者列表管理与主题同步。
+
+## 独立双源与调试隔离
+
+在 `vite.config.ts` 中，开发模式默认启动两个彼此隔离的源：
+
+- **外壳源（Shell Origin）**：默认 `http://localhost:5173`，承载游戏与编辑器外壳、PixiJS 渲染与用户扩展作用域。
+- **信任源（Trust Origin）**：默认 `http://localhost:5174`，专用于承载信任决策与本地签名信任存储；生产 Web 构建可通过 `ADV_WEB_SHELL_ORIGIN` 与 `ADV_WEB_TRUST_ORIGIN` 指定独立部署域，Tauri 宿主则使用各自的自定义协议源并辅以握手建表校验（调试通道仅在 `debug` 构建开启 9437 CDP 端口，`release` 构建不注册任何调试路由）。
+
+### 代表性允许 vs 拒绝交互场景
+
+- **允许通道（待用户裁决回流）**：当未签名插件触发 `judge` 返回 `pending` 时，装载器挂起当前单元并通知界面打开独立源的信任页；用户点击确认信任后，信任页写入独立存储，`loader.ts` 重新向 `TrustBinding` 拉取最新 `TrustSnapshot` 并重跑 `judge`，只有新快照满足授权才继续进入挂载步骤。
+- **拒绝通道（跨层越权访问）**：若任意插件模块尝试在 `src/core/` 内直接引入 `@tauri-apps/api`、`src/host/tauri`、或直接跨插件静态引用其他核心子目录，在编码提交前的 `pnpm run test:node -- layering` 即直接红灯失败；若外壳与扩展代码尝试在浏览器中直读信任存储，因处于不同源而被浏览器同源策略物理隔离。
+
+## 关键源码与验证入口
+
+- 机械分层测试：`test/unit/layering.test.ts`
+- 主应用与信任页入口：`src/boot/main.ts`、`src/boot/trust.ts`
+- 双源开发配置与环境变量：`vite.config.ts`（`5173` / `5174`、CSP 与构建宏）
+- 宿主原生与网页适配器：`src/host/tauri/`、`src/host/web/`、`src/trust/`
+- 自动化验证：`pnpm run test:node -- layering` 与 `pnpm run test:node -- web-origins`
+
+## 继续阅读
+
+- 追踪单元如何过审并进入裁剪后的 Cordis 上下文：[七步单元装载管线与三态 guard 裁决](./loader-and-guard.md)
+- 回顾从启动命令到挂载完成的全局时序：[从构建启动到内核挂载的单次运行走查](../walkthroughs/one-real-run.md)
+
+证据状态：除特别标注外，本页基于当前源码已确认。

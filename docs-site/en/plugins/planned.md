@@ -9,7 +9,7 @@ This document was translated by an AI language model. In case of any discrepanci
 
 # Planned Large Plugins
 
-This page summarizes Online, the sole large plugin that has not yet entered the codebase. It exists strictly as an interface registration in design documents; no corresponding `contract.ts` exists in the repository, and it is excluded from the Root Plugin Manifest (RPM). For already landed Gallery, Quests, and Shop features, see [Collection](/en/plugins/collection).
+This page summarizes Online, the sole large plugin that has not yet entered the codebase. It currently belongs strictly to planned Phase 5 roadmap scope; no corresponding `contract.ts` exists in the repository, and it is excluded from the Root Plugin Manifest (RPM). For already landed Gallery, Quests, and Shop features, see [Collection](/en/plugins/collection).
 
 ## Summary Table
 
@@ -17,7 +17,7 @@ This page summarizes Online, the sole large plugin that has not yet entered the 
 | --- | :---: | :---: | :---: | --- |
 | **Online** | Phase 5 | — | Unimplemented | Not established |
 
-Online does not yet possess a `contract.ts` and is excluded from the RPM, meaning it has no active contract version. The table below reproduces the services, notifications, mechanism slots, and implementation slots registered in design specifications; specific fields, invocation sequences, error behaviors, and write edge rules are not yet specified and are not speculated upon here.
+Online does not yet possess a `contract.ts` and is excluded from the RPM, meaning it has no active contract version. The table below outlines the planned services, notifications, mechanism slots, and implementation slots; specific fields, invocation sequences, error behaviors, and write edge rules are not yet specified and are not speculated upon here.
 
 ## Common Boundaries
 
@@ -36,19 +36,19 @@ Responsible for user accounts and authentication, distribution and hotfixes, soc
 
 | Name | Category | Policy | Description |
 | --- | --- | --- | --- |
-| `account:auth` | Service | Unspecified in design doc | User accounts and authentication |
-| `update:hotfix` | Service | Unspecified in design doc | Dynamic hotfixes |
-| `social:*` | Service family | Unspecified in design doc | Social and friends features |
-| `liveops:schedule` | Service | Unspecified in design doc | Events and operational schedules |
-| `gacha:*` | Service family | Unspecified in design doc | Gacha lottery mechanisms |
-| `payment:*` | Service family | Unspecified in design doc | Payment transactions |
+| `account:auth` | Service | Pending specification | User accounts and authentication |
+| `update:hotfix` | Service | Pending specification | Dynamic hotfixes |
+| `social:*` | Service family | Pending specification | Social and friends features |
+| `liveops:schedule` | Service | Pending specification | Events and operational schedules |
+| `gacha:*` | Service family | Pending specification | Gacha lottery mechanisms |
+| `payment:*` | Service family | Pending specification | Payment transactions |
 | `online:resolve-endpoint` | Mechanism slot | `trusted` | Endpoint resolution |
 | `gacha:resolve-pool` | Mechanism slot | `trusted` | Gacha pool item resolution |
 | `liveops:on-event` | Notification | — | Live operations event notification |
 | `account:on-login` | Notification | — | User authentication event notification |
-| `net:transport@1` | Implementation slot | Unspecified in design doc | Network transport adapter |
-| `gacha:rng@1` | Implementation slot | Unspecified in design doc | Gacha randomness generator |
-| `payment:provider@1` | Implementation slot | Unspecified in design doc | Payment gateway provider |
+| `net:transport@1` | Implementation slot | Pending specification | Network transport adapter |
+| `gacha:rng@1` | Implementation slot | Pending specification | Gacha randomness generator |
+| `payment:provider@1` | Implementation slot | Pending specification | Payment gateway provider |
 
 ### Key Semantics and Boundaries
 

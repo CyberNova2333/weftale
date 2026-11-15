@@ -9,7 +9,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 
 **状态：Phase 4、Phase 5、Phase 6 均为未实现。**
 
-已有可用的基础接口包括：Save 的槽位、旗标归属与 `progress:stats` 已读集合（Phase 1），Platform 的 `host:backend@1` 宿主后端实现位（Phase 0），以及 Author 的 `editor:doc` 文档模型（Phase 1）。本阶段新增的是云存档实现、周目继承、孤儿 GC 完整版、输入路由、性能分级与无障碍等扩展能力；`input:route`、`perf:tier`、`a11y:*` 目前只在设计文稿中登记，仓库尚未登记对应契约。这些基础接口不构成后续阶段的完成证据。
+已有可用的基础接口包括：Save 的槽位、旗标归属与 `progress:stats` 已读集合（Phase 1），Platform 的 `host:backend@1` 宿主后端实现位（Phase 0），以及 Author 的 `editor:doc` 文档模型（Phase 1）。本阶段新增的是云存档实现、周目继承、孤儿 GC 完整版、输入路由、性能分级与无障碍等扩展能力；`input:route`、`perf:tier`、`a11y:*` 目前仅列于远期规划，仓库尚未建立对应 `contract.ts` 契约。这些基础接口不构成后续阶段的完成证据。
 
 ## Phase 4：进度进阶与平台适配
 

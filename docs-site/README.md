@@ -1,92 +1,50 @@
 # Weftale 文档站
 
-以 VitePress 构建的 **Weftale · 织叙** 文档站，发布地址为 <https://weftale.cbnv.me/>，由 GitHub Pages 托管。
+以 VitePress 构建的 **Weftale · 织叙** 文档站，线上发布域名为 <https://weftale.cbnv.me/>，由 GitHub Pages 托管。
 
-## 本地开发
+## 本地开发与构建
 
 ```bash
 cd docs-site
-pnpm install
+pnpm install --frozen-lockfile
 pnpm run docs:dev        # http://localhost:5175
+pnpm run docs:build      # 输出至 docs-site/.vitepress/dist/
+pnpm run docs:preview    # 本地预览静态构建产物
 ```
 
-框架本体的开发服务器占用 5173（外壳）与 5174（信任页），文档站固定使用 5175，避免端口冲突。
-
-## 构建与预览
+框架本体开发服务器默认占用 `5173`（外壳）与 `5174`（信任页），文档站固定使用 `5175` 以免端口冲突。若从仓库根临时输出构建产物用于排查，请指定独立目录，例如：
 
 ```bash
-pnpm run docs:build      # 产物在 docs-site/.vitepress/dist/
-pnpm run docs:preview    # 本地预览构建产物
+pnpm --dir docs-site run docs:build -- --outDir /tmp/weftale-docs-preview
 ```
-
-当前构建不生成站点地图；自定义域名写入 `public/CNAME`，构建时随静态产物一起发布。
 
 ## 持续构建与发布
 
-仓库的 `.github/workflows/docs.yml` 负责构建检查，`.github/workflows/docs-pages.yml` 负责将静态产物部署到 GitHub Pages：
+仓库的 `.github/workflows/docs.yml` 负责文档构建检查，`.github/workflows/docs-pages.yml` 负责静态部署：
 
-- 推 `main` 且 `docs-site/**` 有改动时，自动触发构建检查；文档或 Pages 工作流变化还会触发 GitHub Pages 发布；
-- GitHub 可手动运行「文档站构建」或「文档站 GitHub Pages」工作流；
-- 各流水线均使用锁文件安装依赖，生成 `.vitepress/dist/`；Pages 工作流还会核对首页和 `CNAME`，补充 `.nojekyll` 后上传并部署。
+- 推 `main` 且 `docs-site/**` 变更时自动执行构建与链路验证；
+- Pages 工作流会保留 `public/CNAME`（`weftale.cbnv.me`）与 `.nojekyll` 并发布到 GitHub Pages。
 
-构建成功且 GitHub Pages 工作流的部署阶段成功后，页面才会发布到上述线上地址。
+## 主题与交互图表
 
-## 主题与前端资源
+- `.vitepress/theme/` 基于 VitePress 默认主题扩展项目配色、字体与插画昼夜开关，随站点本地分发 Anime.js 4.5.0 ESM 与 IBM Plex Sans / JetBrains Mono 字体（无外部 CDN 依赖），严格尊重系统 `prefers-reduced-motion` 并支持无 JS 回退渲染。
+- `public/diagrams/` 存放 13 张独立交互式 HTML 架构图（RPM、装载管线、四档扩展、双端宿主、剧本 IR、战斗生命周期等），嵌入于概念、架构与插件页。
 
-`.vitepress/theme/` 以 VitePress 默认主题为基座，增加项目配色、排版、装饰层、入场与滚动动效，以及插画式昼夜开关。原生导航、搜索、键盘操作和深浅色偏好仍由 VitePress 承担。
+## 四阶段文档目录
 
-- Anime.js 4.5.0 只经本地 ESM 文件按需加载，不使用 CDN；加载失败时正文和外观切换仍可用。
-- 动效在路由切换时撤销旧场景，并尊重系统的减少动态效果设置；无 JavaScript 时不预隐藏正文。
-- IBM Plex Sans 与 JetBrains Mono 字体随站点本地分发。Anime.js、字体及其许可分别放在 `theme/vendor/` 与 `theme/fonts/`。
-- 修改主题后须分别验证文档构建、内容检查、桌面与移动视口、深浅色切换、搜索、键盘操作和减少动态效果。
+| 阶段 | 对应目录 | 核心内容 |
+| :--- | :--- | :--- |
+| **1. 起步与部署** | `guide/`、`architecture/platform.md` | 环境依赖、安装运行、首次运行、网页/Tauri 双端矩阵、FAQ 与排错 |
+| **2. 契约与扩展** | `concepts/`、`plugins/`、`reference/` | 四档模型、policy 与写边、插槽、信任、翻译层、剧本 IR、15+1 大插件接口与字典 |
+| **3. 架构与内核原理** | `architecture/`、`repo-guide/` | 系统架构、RPM、装载管线、资源与隔离运行，以及通过 `@include` 嵌入的 `repo-docs/` Standard 工程导读 |
+| **4. 版本变更与迁移** | `project/`、`phases/`、`reference/decisions.md` | 更新记录、架构决策摘要、Phase 0–6 路线与测试状态、参与贡献与许可 |
 
-## 内容分层
+## 校验命令
 
-| 目录 | 内容 |
-| --- | --- |
-| `guide/` | 快速开始、环境、安装运行、首次运行、FAQ、故障排查 |
-| `concepts/` | 判据、四档模型、policy 与写边、插槽、信任、翻译层、剧本 IR、包结构 |
-| `architecture/` | 大插件模型、RPM、装载与 guard、资源管线、孤儿数据、命名、双端矩阵、隔离 |
-| `plugins/` | 15 个已实现大插件的接口参考与 1 个规划中大插件 |
-| `phases/` | Phase 0–6 的交付范围与当前状态 |
-| `reference/` | IR Schema、装载原因码、包清单、术语、架构决策摘要 |
-| `project/` | 贡献、反馈、许可、更新记录、关于本站 |
-
-## 内容维护约定
-
-- 文档以 **框架代码与公开设计约定** 为准；设计文稿是开发者的最高指示，但它只在本机保留，**不随本站发布**。
-- 本站不收录规则指纹索引、内部审计记录、运行时端点或服务器配置。
-- 文档、注释与提交正文一律使用中文；代码标识符保持英文。
-- 涉及实现状态时只使用「已完成／测试中／实现中／未实现」，且「已完成」指网页与宿主两端的契约测试都通过。
-- 不使用可识别到特定外部作品的名称、专有名词、简称、译名、拼写变体或代称；规范、示例与检查说明同样遵守，机器检查名单不进仓库。统一使用「输入源」「翻译层」「数据包」「资源包」等中性说法。
-
-
-## 增量维护基线
-
-2026-11-02 的局部维护只覆盖品牌、技术命名、存储边界与构建部署说明；保留既有 `.vitepress/content-baseline.json`。本轮检查结果记在根指南的 `repo-docs/change-log.md`，不作为整站历史或实现验收完成的证明。
-
-历史清理后，基线与源码指南中的提交编号按逐条文件树和元数据核验结果映射到等价提交；审核日期、范围和验证记录保持原值，不代表新增内容已经完成整站审核。
-
-每次写文档前先读取 `.vitepress/content-baseline.json`。`reviewedThrough` 是上次逐项核对完成的代码提交，不是最近一次构建日期，也不是任意一个文档提交。首次建立台账前，已按站点最后内容提交重建范围。
-
-1. 核对 `git status --short` 与当前 `HEAD`，再用 `git merge-base --is-ancestor <旧基线> HEAD` 确认历史连续。旧基线缺失或历史被改写时，先重建证据，不猜测起点。
-2. 固定本轮目标提交，逐条检查 `git log --reverse <旧基线>..<目标>` 与 `git diff <旧基线>..<目标>`；提交标题只用来定位，接口与状态须再查目标提交的代码、契约和测试记录。
-3. 设计文稿、设计草稿及界面稿在本机核对；版本、哈希、快照和待核对问题只保存在工作区根的 `.docs-maintenance/`，不进仓库或站点。工作区的 `tools/check-docs-baseline.py` 可只读列出提交、工作树与设计文件差异；该脚本不会生成文案或发布站点。
-4. 未提交修改单列待核对；文件修改时间不能代替提交证据。相同改动已写入公开记录时只修正说明，不重复追加。旧测试记录保留日期与适用范围，不当成本轮重跑。
-5. 更新所有受影响的指南、插件、参考、阶段与更新记录，执行文档构建、链接和内容卫生检查；全部通过后才推进 `reviewedThrough`。中断或失败保留旧基线。
-6. 发布前再次核对 `HEAD`、设计文件与工作树。维护期间新增的提交另起增量轮次，不静默纳入已审范围；只提交文档文件，不捎带其他工作。
-7. 内容基线与部署记录分开：本机台账分别保存文档提交、流水线结果、线上内容核对与浏览器验证。流水线整体显示成功但部署阶段跳过时，不记作已发布。
-
-浏览器页面实测和兼容性测试统一使用 Playwright（用户于 2026-10-19 更新约定）。保留既有回归脚本；页面实测、框架回归、HTTP 内容检查和静态构建分别记录，不能互相代替。
-
-## 源码指南接入
-
-`repo-guide/` 是对根 `repo-docs/` 的 VitePress include 包装，正文只在根指南维护，内部阅读路径保持相同目录层级。导航按阅读路径、启动流程、代码地图、源码证据、质量复核、同步记录排列；不会把本机设计文稿或原始源码复制到站点。
-
-从仓库根验证时，把输出定到独立绝对目录，避免替换正在预览的 .vitepress/dist：
-
-```sh
-pnpm --dir docs-site run docs:build -- --outDir D:/Projects/CyberNova2333/temp/weftale-docs-20261102
+```bash
+node docs-site/tools/check-content.mjs
+node docs-site/tools/check-links.mjs
+pnpm --dir docs-site run docs:build
 ```
 
-其他克隆替换为自己的临时目录。新指南范围仅为公开启动链；本次不推进既有 content-baseline.json，不表示已逐条完成整站历史或双端实现验收。文档构建和部署分开记录。
+维护文档时务必遵守仓库内容与隐私边界：禁止写入未公开草稿内容、规则指纹索引、内部审计记录、私有端点或本机绝对路径；状态词统一限定为「已完成／测试中／实现中／未实现」。

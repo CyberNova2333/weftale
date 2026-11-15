@@ -13,7 +13,7 @@ Phases 4–6 cover the subsequent capabilities moving the framework from a stand
 
 **Status: Phase 4, Phase 5, and Phase 6 are all Planned.**
 
-Foundational interfaces currently landed include: Save slots, flag ownership, and the `progress:stats` visited set (Phase 1); Platform's `host:backend@1` host backend implementation position (Phase 0); and Author's `editor:doc` document model (Phase 1). New capabilities introduced across these phases include cloud save implementations, New Game+ inheritance, complete orphan GC, input routing, performance tiering, and accessibility; `input:route`, `perf:tier`, and `a11y:*` are currently tracked in design drafts only, without corresponding registered contracts in the repository. These foundational interfaces do not constitute evidence of completion for subsequent phases.
+Foundational interfaces currently landed include: Save slots, flag ownership, and the `progress:stats` visited set (Phase 1); Platform's `host:backend@1` host backend implementation position (Phase 0); and Author's `editor:doc` document model (Phase 1). New capabilities introduced across these phases include cloud save implementations, New Game+ inheritance, complete orphan GC, input routing, performance tiering, and accessibility; `input:route`, `perf:tier`, and `a11y:*` remain planned items without registered `contract.ts` contracts in the repository yet. These foundational interfaces do not constitute evidence of completion for subsequent phases.
 
 ## Phase 4: Advanced Progression & Platform Adaptation
 

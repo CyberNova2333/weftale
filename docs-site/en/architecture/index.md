@@ -41,7 +41,7 @@ Host differences do not lie across this main spine; rather, they are detected by
   <iframe src="/diagrams/host-architecture.html" width="100%" height="480px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
 </div>
 
-There are 16 Large Plugins by design; currently 11 have concrete implementations: Kernel, Save, and Translate are completed; Platform, Battle, and Author are in development; Asset, ScriptPlay, Stage, Audio, and Text are in contract testing. Among them, Author enters the RPM for the `editor` target only, while the `runtime` target registers the other 10; 5 remain in planning and do not enter the RPM. For individual contracts, see [Large Plugins Summary](/en/plugins/).
+There are 16 Large Plugins by design; currently **15 have concrete `contract.ts` implementations**: Kernel, Asset, ScriptPlay, Stage, Audio, Text, Save, Translate, Explore, Collection, and Extra are completed; Platform, Battle, Author, and Growth are in development. Among them, Author enters the RPM for the `editor` target only (15 root plugins), while the `runtime` target registers the other 14; only Online remains planned without entering the RPM. For individual contracts, see [Large Plugins Summary](/en/plugins/).
 
 ## Layer Responsibilities
 

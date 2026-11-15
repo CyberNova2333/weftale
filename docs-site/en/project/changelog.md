@@ -11,6 +11,15 @@ This document was translated by an AI language model. In case of any discrepanci
 
 This page records only publicly verifiable modifications: documentation content, implementation states, merged bug fixes, and completed test results. The project does not currently publish semantic version tags, ordering records by date; internal tracking numbers, commit hashes, or private audit logs are omitted.
 
+## 2026-11-15
+
+### Four-Stage Documentation Hierarchy & Engineering Guide Integration
+
+- Reorganized navigation, sidebars, and bilingual homepages into four progressive stages (**1. Getting Started & Deployment -> 2. Contracts & Extensions -> 3. Architecture & Internals -> 4. Changelog & Migration**) with role-based quick-entry routing while preserving all 13 interactive HTML diagrams and custom theme behavior.
+- Connected `/repo-guide/` to the Standard-mode `repo-docs/` engineering guide via VitePress `@include`, surfacing the boot walkthrough, RPM/deadline internals, 7-step loader/guard rules, host/trust isolation modules, and code map.
+- Calibrated plugin counts (15 implemented `contract.ts` plugins; `Online` planned), standardized `pnpm` command instructions, and aligned custom domain documentation with `docs-site/public/CNAME` (`weftale.cbnv.me`).
+- Focused strictly on documentation restructuring and committed source verification; historical dual-host test metrics remain attributed to their original dated batches.
+
 ## 2026-11-07
 
 ### Growth and Battle Numeric Interface

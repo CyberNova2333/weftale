@@ -213,7 +213,7 @@ pnpm run docs:build
 pnpm run docs:preview
 ```
 
-Artifacts reside in `.vitepress/dist/`. The repository CI builds documentation without binding release domains; domain configuration and deployment are handled externally.
+Artifacts reside in `.vitepress/dist/`. Custom domain configuration lives in `docs-site/public/CNAME` (`weftale.cbnv.me`) for static Pages deployment, or you can host the built directory on any static server.
 
 ## Trust Page and Audio
 

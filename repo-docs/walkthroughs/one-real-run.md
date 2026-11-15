@@ -1,56 +1,56 @@
 # Weftale：一次真实主流程
 
-用户打开外壳后，框架必须确认运行的插件与构建清单一致，才能交出可操作界面。本指南跟随一次启动校验，解释校验、宿主选择、根插件装载和失败清理之间的关系。
+用户打开外壳后，框架必须确认实际加载的根插件与构建期清单完全一致，并在独立源完成信任通道初始化后，才能交出可操作界面。本页跟踪一次从应用入口到界面就绪的完整运行，说明各阶段交接以及出错时如何逆序退场。
 
-下面的 case 是依据源码分支整理的代表性输入与结果，不是本轮线上观测。
+下面的分支表依据源码逻辑整理，代表一次启动在不同边界条件下的确定行为：
 
 | 输入或状态 | 动作与结果 |
 | --- | --- |
-| 清单、入口和内置包全部核验通过 | 外壳进入 ready |
-| 清单哈希与构建常量不一致 | 拒绝启动，不进入可用态 |
-| 网页构建缺少信任页来源 | 拒绝，提示使用网页构建入口 |
-| 异步步骤超过 60 秒 | 拒绝并逆序清理；迟到的撤销项立即执行 |
+| RPM、入口哈希和内置包全部核验通过 | 外壳进入 ready，控制面正式移交 |
+| `manifestHash` 与构建常量不一致 | 在启动期限内直接拒绝启动，不进入可用态 |
+| 网页构建缺少独立信任页来源配置 | 启动层立即拒绝并提示检查网页构建入口配置 |
+| 任一异步初始化步骤超过 60 秒 | 按 `BootRun` 逆序清理已建资源并拒绝启动；超时后才到达的撤销项就地执行 |
 
-## Step 1: 先显示外壳，再检查清单
+## Step 1: 先挂外壳，再校清单
 
-外壳最先挂载，因此校验失败也能显示拒绝原因。启动读取根插件名单，检查形状、构建渠道和清单哈希，再核验 Kernel 入口字节。任一不符都进入拒绝态，不能先执行未核验的根代码再补检查。
+外壳最先挂载到页面上，因此即使后续任何校验失败，用户界面也能稳定展示明确的原因码。启动过程读取内嵌于构建产物的根插件名单（RPM），用纯数据结构校验器逐字段检查形状、核验构建渠道，并对除 `manifestHash` 外的主体计算 JCS + SHA-256，要求与 `rpm.manifestHash` 完全一致后再核对 Kernel 入口字节。
 
-对应实现（`src/boot/main.ts`），定位 `bootSteps、isRpmShape、computeManifestHash、BootRefused`。
+对应实现（`src/boot/main.ts`、`src/shared/rpm.ts`），定位 `bootSteps`、`isRpmShape`、`computeManifestHash`、`BootRefused`；机制拆解见[构建期 RPM 与 60 秒启动期限](../modules/rpm-and-boot.md)。
 
-## Step 2: 一次选择宿主并建立信任通道
+## Step 2: 单点选择宿主并建立独立信任通道
 
-启动层统一决定使用网页还是 Tauri 宿主。Tauri 握手核对构建身份；网页构建必须提供独立信任页的来源配置。建立通道后立即登记撤销操作，再读取签名清单；不能因信任信息读取失败而带着空名单继续。
+应用是否在 Tauri 原生宿主中运行，只在启动层做一次判定。在网页环境下，必须预先配置独立的信任页来源（开发模式默认壳 `5173`、信任页 `5174`）；在 Tauri 环境下，通过宿主握手核对构建标识与清单摘要。建立独立源信任通道后立刻登记 `frame.dispose` 撤销回调，随后读取已签名发布者列表——绝不能在读取失败时用空名单降级继续。
 
-信任页的就绪握手有独立的 10 秒期限。内置安全字体在页面完成加载后开始请求，通道可先完成握手；字体全部加载且校验通过后，裁决与信任管理界面才允许批准或撤销。字体仍在等待或加载失败时，写操作保持锁定，拒绝与关闭仍可用。
+信任页的就绪握手有独立的 10 秒期限；内置安全字体在页面加载完成后异步校验，全部通过前批准与撤销按钮维持锁定，拒绝与关闭操作保持可用。
 
-对应实现（`src/boot/main.ts`），定位 `selectHost、frame.dispose、trust.signingList`；握手期限见 `src/host/shared/trust-frame.ts`，字体与写入锁定见 `src/trust/ui/app.ts`。
+对应实现（`src/boot/main.ts`、`src/boot/trust.ts`），定位 `selectHost`、`frame.dispose`、`trust.signingList` 与 `serveTrustPage`；物理隔离细节见[分层守卫、双端宿主与独立信任通道](../modules/host-and-trust.md)。
 
-## Step 3: 让内核核验其余根插件
+## Step 3: 交给 Kernel 核验其余根插件并挂载
 
-启动层创建唯一 Cordis 上下文并把宿主、信任绑定和根模块引用交给 Kernel。Kernel 对其余根插件逐个核验契约与入口，再进入装载。根插件通过能力提供和注入协作，核心层不自行判断宿主。
+启动层创建唯一的 Cordis 根上下文，并将宿主后端、信任绑定和根模块引用递交给 Kernel。Kernel 使用无状态纯函数 `judge` 对清单中的其余根插件逐一核验契约兼容与入口字节哈希（`runtime` 含 14 个根插件，`editor` 额外含 `author` 共 15 个），通过后逐个挂载并以 `ctx.provide` 暴露受 Policy 约束的服务。核心层插件彼此禁止静态互导，只通过容器交互。
 
-对应实现（`src/core/kernel/index.ts`），定位 `judge、RootModuleRef、ctx.provide`。
+对应实现（`src/core/kernel/index.ts`、`src/core/kernel/guard/judge.ts`），定位 `judge`、`RootModuleRef`、`ctx.provide`；裁决与取证规则见[七步单元装载管线与三态 guard 裁决](../modules/loader-and-guard.md)。
 
-## Step 4: 装入内置包并交出控制面
+## Step 4: 装载内置包并移交外壳控制面
 
-根结构就绪后，内置包仍通过控制面的装载流程核验。任一内置包未加载成功都会拒绝启动；全部通过后才把控制面交给内置外壳，并报告 ready。这里的 ready 只表示启动链完成，不代表每个业务插件都做过本轮双端验收。
+全部根插件就绪后，系统对随产物分发的内置包同样执行装载控制流程（逐一验证清单与归档哈希）；任一内置包未能加载都会触发整条启动回滚。全部内置包就绪后，内核向内置外壳移交有限控制面并切换为 `ready` 状态。
 
-对应实现（`src/boot/main.ts`），定位 `control.loadBuiltin、shell.attach、setState`。
+对应实现（`src/boot/main.ts`、`src/core/kernel/loader.ts`），定位 `control.loadBuiltin`、`shell.attach`、`setState`。
 
-## Step 5: 失败或超时撤销已建立资源
+## Step 5: 失败或超时按逆序撤销全部资源
 
-启动全程有 60 秒期限。失败或超时会逆序撤销已登记的通道和根插件；超时后才返回的异步步骤在检查点停止，之后新增的撤销项立即执行，避免留下半启动资源。
+整条启动链共享 `BOOT_DEADLINE_MS`（60,000 毫秒）总预算，由 `withDeadline` 封装为 `BootRun` 事务。无论某一步抛出异常还是定时器到期，已登记的信任通道、定时器与上下文都会严格按后进先出顺序撤销；若某异步协程在超时后才继续执行到登记点，新登记的撤销回调立即就地执行并在 `run.live()` 阻断后续逻辑。
 
-对应实现（`src/boot/deadline.ts`），定位 `BootRun.add / live / abort、withDeadline`。
+对应实现（`src/boot/deadline.ts`），定位 `BootRun.add`、`BootRun.live`、`BootRun.abort`、`withDeadline`。
 
-## 检查这条解释
+## 验证这条行为模型
 
 ```sh
-pnpm run test:node -- test/unit/boot-deadline.test.ts test/unit/rpm.test.ts
+pnpm run test:node -- test/unit/boot-deadline.test.ts test/unit/rpm.test.ts test/unit/layering.test.ts
 ```
 
-启动期限和 RPM 测试可反证该模型；本轮只检查源码与测试，业务测试未执行。文档构建成功不能代替网页/Tauri 两端契约测试、编译或真机验证，因此这里不使用项目进度中的“已完成”状态。
+以上 Node 侧单元与结构测试可直接验证期限逆序撤销、RPM 双端同算哈希、双构建目标差异以及核心层静态隔离边界。实际双端集成与页面交互需另行执行 `pnpm run test:web` 与 `pnpm run test:tauri`。
 
-理解这条交接后，用[代码地图定位下一次修改](../code-map.md)；需要反查依据时查看[源码调查与边界证据](../references/source-evidence.md)。
+理解单次启动主链后，可按职责前往[全仓代码地图](../code-map.md)定位各模块目录，或查看[源码调查与边界证据](../references/source-evidence.md)核对调查依据。
 
 证据状态：除特别标注外，本页基于当前源码已确认。

@@ -1,34 +1,32 @@
 # Weftale 源码证据
 
-这是调查台账：解释主流程的依据与边界，不能替代运行日志。源码锚点为 `3f8b720c1d3ce1faab71f60498a77efe21d22550`；本轮还读取了当前工作树，未提交内容不等于已交付版本。
+这是调查台账：记录本指南中启动主链与核心机制解释所依赖的源码依据与核对边界，不能替代真实运行或双端验收日志。本次复核锚点为 `8b873eecf44eec29b9971823ea70d23019664a6a`（主分支当前提交）。
 
-## Evidence Traversal Log
+## 两遍源码调查日志（Evidence Traversal Log）
 
-| Pass | Purpose | Inspected evidence | What changed in the model |
+| 轮次 | 目的 | 已核查源码与配置证据 | 对行为模型的修正与确认 |
 | --- | --- | --- | --- |
-| Pass 1 | 建立输入、状态和输出路径 | `src/boot/main.ts`, `src/boot/main.ts`, `src/core/kernel/index.ts`；根 README、package 或构建入口、Agent 规则 | 固定 walkthrough 的代表性行为，并列出交接位置。 |
-| Pass 2 | 反查失败与遗漏依赖 | `test/unit/boot-deadline.test.ts`, `test/unit/rpm.test.ts`, `test/contract/`；配置、已有文档与范围内目录 | 复查未配置网页信任源、签名清单读取失败、内置包装载拒绝和超时后迟到清理；检查 docs-site 旧基线是 HEAD 祖先，但不推进其全站审核状态。 |
+| 第 1 轮（Pass 1） | 建立输入、状态转移与主输出路径 | `package.json`、`vite.config.ts`、`build/rpm-plugin.ts`、`src/boot/main.ts`、`src/boot/trust.ts`、`src/core/kernel/index.ts` | 确认 `runtime`（14 根插件）与 `editor`（15 根插件含 `author`）构建清单差异；确认单点宿主判定位于 `src/boot/` |
+| 第 2 轮（Pass 2） | 反查异常分支、孤儿依赖与核心不变式 | `src/boot/deadline.ts`、`src/shared/rpm.ts`、`src/core/kernel/manifest.ts`、`src/core/kernel/inspect.ts`、`src/core/kernel/guard/judge.ts`、`src/core/kernel/loader.ts`、`test/unit/layering.test.ts`、`test/unit/rpm.test.ts`、`test/unit/boot-deadline.test.ts` | 确认 `BootRun` 对超时后滞后登记撤销的就地阻断机制；确认 `inspect` 与无状态 `judge` 的职责拆解及 `test/unit/layering.test.ts` 机械守卫 |
 
 ## 证据表
 
 | Claim | Evidence | Confidence | Caveat | Used by |
 | --- | --- | --- | --- | --- |
-| 先显示外壳，再检查清单 | 源码定位（`src/boot/main.ts`）：`bootSteps、isRpmShape、computeManifestHash、BootRefused` | Confirmed | 源码静态确认；本轮未运行业务路径 | [主流程](../walkthroughs/one-real-run.md)、[代码地图](../code-map.md) |
-| 一次选择宿主并建立信任通道 | 源码定位（`src/boot/main.ts`）：`selectHost、frame.dispose、trust.signingList` | Confirmed | 源码静态确认；本轮未运行业务路径 | [主流程](../walkthroughs/one-real-run.md)、[代码地图](../code-map.md) |
-| 让内核核验其余根插件 | 源码定位（`src/core/kernel/index.ts`）：`judge、RootModuleRef、ctx.provide` | Confirmed | 源码静态确认；本轮未运行业务路径 | [主流程](../walkthroughs/one-real-run.md)、[代码地图](../code-map.md) |
-| 装入内置包并交出控制面 | 源码定位（`src/boot/main.ts`）：`control.loadBuiltin、shell.attach、setState` | Confirmed | 源码静态确认；本轮未运行业务路径 | [主流程](../walkthroughs/one-real-run.md)、[代码地图](../code-map.md) |
-| 失败或超时撤销已建立资源 | 源码定位（`src/boot/deadline.ts`）：`BootRun.add / live / abort、withDeadline` | Confirmed | 源码静态确认；本轮未运行业务路径 | [主流程](../walkthroughs/one-real-run.md)、[代码地图](../code-map.md) |
+| `runtime` 含 14 个根插件，`editor` 额外含 `author` 共 15 个 | `build/rpm-plugin.ts` 与 `test/unit/rpm.test.ts`（`loadContracts('runtime')` / `loadContracts('editor')`） | Confirmed | 当前代码实际清单；`Online` 尚无源码目录，不进 RPM | [构建期 RPM 与 60 秒启动期限](../modules/rpm-and-boot.md) |
+| 构建期与运行期对 RPM 计算同一 JCS + SHA-256 摘要 | `src/shared/rpm.ts`（`computeManifestHash`、`hashedRpmFields`、`isRpmShape`） | Confirmed | 形状中出现任何未知字段即 fail-closed 拒绝 | [构建期 RPM 与 60 秒启动期限](../modules/rpm-and-boot.md) |
+| 全启动共享 60 秒时限且按 LIFO 逆序清理，滞后登记立即撤销 | `src/boot/deadline.ts`（`BOOT_DEADLINE_MS`、`withDeadline`）及 `test/unit/boot-deadline.test.ts` | Confirmed | 仅约束启动交接链；就绪后各插件运行时另受生命周期管理 | [主流程](../walkthroughs/one-real-run.md)、[构建期 RPM 与 60 秒启动期限](../modules/rpm-and-boot.md) |
+| 单元装载拆为清单校验、逐文件取证、无状态三态裁决与裁剪挂载 | `src/core/kernel/{manifest,inspect,guard/judge,loader}.ts` | Confirmed | 代码单元缺失 `persistence` 或隔离插槽缺 `formats` 均直接拒绝 | [七步单元装载管线与三态 guard 裁决](../modules/loader-and-guard.md) |
+| 壳（5173）与信任页（5174）在浏览器和 Tauri 均保持独立源隔离，核心层禁止跨插件与宿主静态导入 | `vite.config.ts`、`src/boot/trust.ts` 与 `test/unit/layering.test.ts` | Confirmed | 浏览器端同源策略与 `test/unit/layering.test.ts` 机械断言共同守卫 | [分层守卫、双端宿主与独立信任通道](../modules/host-and-trust.md) |
 
 ## 反证与后续问题
 
-反证检查（Falsifying check）：若 RPM 不匹配仍报告 ready，或超时后未撤销信任通道及根插件，启动模型需要重新调查。
+- **反证检查（Falsifying check）**：如果在 `isRpmShape`、`computeManifestHash` 或根入口字节哈希校验失败后界面仍报告 `ready`，或启动超时后已登记的信任通道/上下文未被逆序清理，或新增核心文件跳过 `layering.test.ts` 直接引入 `@tauri-apps/*`，则本文档描述的安全与架构不变式即告失守。
+- **下一位读者可能问（Next reader question）**：外部单元挂载后，剧本 IR 虚拟机、PixiJS 舞台演出、战斗与存档之间的数据流与接口契约是什么？这部分内容已按分层由[官方文档站](../../docs-site/index.md)的契约与架构章节承接。
 
-下一位读者可能问（Next reader question）：业务扩展如何受信任和写边约束？既有文档站的信任、装载与四档扩展章节承接；本包只解释启动交接。
+## 覆盖与未追踪范围
 
-## 范围与未验证事项
+- **已覆盖**：构建期 RPM 冻结与双目标差异、60 秒 `BootRun` 启动流水线、Kernel 七步单元装载与 `guard` 三态裁决、`src/boot/` 单点宿主判断、独立源信任通道及机械分层约束。
+- **未在本轮重新实跑/未完整拆解**：其余 14 个业务大插件内部完整状态机与 `src-tauri/` 全部 Rust 业务路由仅保留高层职责索引；本次文档体系整修未触发全量 Playwright 浏览器套件或真机/模拟器原生编译验收（历史原生测试归属仍在 `change-log.md` 按原批次区分记账）。
 
-仅覆盖公开源码中的启动与根插件交接：boot、RPM 形状与哈希、Kernel 入口和撤销机制。其余大插件、战斗、剧本、翻译隔离、资源、编辑器、存档与完整信任交互留给既有文档站。不引用本机设计原文、内部编号、指纹或快照；未提交界面变更不写成已交付。旧文档站内容基线保留，本次不宣称完成全站增量审核或双端验收。
-
-启动期限和 RPM 测试可反证该模型；本轮只检查源码与测试，业务测试未执行。文档构建成功不能代替网页/Tauri 两端契约测试、编译或真机验证，因此这里不使用项目进度中的“已完成”状态。
-
-本轮文档结构校验与站点构建结果记在[同步记录](../change-log.md)。源码链接在仓库阅读时指向真实文件；独立站点只发布指南；文档目录之外的仓库源码链接在网页中显示为精确路径，源码不随站点打包。原始 Markdown 保留本地可核对链接。已有 VitePress 使用原文包含，正文只维护一份。
+证据状态：除特别标注外，本页基于当前源码已确认。

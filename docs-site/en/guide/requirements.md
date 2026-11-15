@@ -38,7 +38,7 @@ pnpm --version
 
 If your Node.js version is below 24, `pnpm install` may still succeed, but build and test results are unsupported, and any encountered issues cannot be reproduced against the documented baseline. Switch to 24.x using a version manager before reinstalling dependencies.
 
-All repository scripts are executed through npm; do not invoke global versions of `vite`, `vitest`, or `tsc` directly, as they may resolve to mismatched major versions.
+All repository scripts are executed through pnpm; do not invoke global versions of `vite`, `vitest`, or `tsc` directly, as they may resolve to mismatched major versions.
 
 ## Rust and wasm32
 

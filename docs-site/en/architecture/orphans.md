@@ -180,9 +180,9 @@ Flag ownership operates under a parallel rule: packages declare owned flag names
 | Setting | Default | User Configurable | Unit Overridable |
 | --- | --- | --- | --- |
 | Master Switch | **Enabled** | Yes | No (`closed`) |
-| Dormancy Threshold | TBD | Yes | No |
-| Storage Quota Threshold | TBD | Yes | No |
-| Prompt Frequency | TBD | Yes | No |
+| Dormancy Threshold | Pending specification | Yes | No |
+| Storage Quota Threshold | Pending specification | Yes | No |
+| Prompt Frequency | Pending specification | Yes | No |
 
 - **When Disabled**: Prompts and purging cease, but orphan tracking continues in background.
 - Consequences of disabling must be stated transparently: orphan data will **accumulate indefinitely**.

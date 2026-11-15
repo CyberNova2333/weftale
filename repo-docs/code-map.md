@@ -1,58 +1,74 @@
 # Weftale 代码地图
 
-先读[主流程的输入与交接](walkthroughs/one-real-run.md)，再按责任定位修改。本页只覆盖已声明主流程，不把目录出现过当作完整模块调查。
+请先阅读[一次真实启动主流程](walkthroughs/one-real-run.md)建立端到端行为模型，再结合下表按职责快速定位源码、契约与自动化验证位置。
 
 | 路径 | 职责 | 关键代码 | 与主流程的关系 |
 | --- | --- | --- | --- |
-| `src/boot/` | 从外壳进入核验与装载，并统一选择宿主 | `src/boot/main.ts` | 应用入口 |
-| `src/shared/` | 提供 RPM 数据形状和通用哈希能力 | `src/shared/rpm.ts` | boot 与 Kernel 共同使用 |
-| `src/core/kernel/` | 核验并装载根结构，交出有限控制面 | `src/core/kernel/index.ts` | boot 创建的 Cordis 上下文 |
-| `test/unit/` | 约束期限、撤销及清单契约 | `test/unit/boot-deadline.test.ts` | Vitest node 项目 |
+| `src/boot/` | 外壳挂载、唯一宿主环境判定、60 秒总时限与信任页入口 | `src/boot/main.ts` | 应用主入口与事务回滚统筹 |
+| `src/shared/` | 提供跨层共享的 RPM 结构、JCS+SHA-256、契约兼容与安全路径校验 | `src/shared/rpm.ts` | 构建期（含 `build/rpm-plugin.ts`）与运行期共用纯工具 |
+| `src/core/` | 内核七步装载/三态裁决与 15 个已实现大插件契约实现 | `src/core/kernel/loader.ts` | 受控挂载在 Cordis 根上下文的核心与业务插件 |
+| `src-tauri/` | Tauri 2 桌面与 Android 原生外壳、静态路由表与文件守卫 | `src-tauri/tauri.conf.json` | 原生宿主能力提供方 |
+| `test/unit/` | 约束 60 秒期限回滚、RPM 摘要与四层依赖边界的单元测试 | `test/unit/layering.test.ts` | Vitest Node 侧机械防退化守卫 |
 
 ## `src/boot/`
 
-从外壳进入核验与装载，并统一选择宿主。范围仅为下表入口及主流程直接使用的契约，其余文件没有逐一审核。
+从外壳挂载开始接管启动校验、宿主一次性判定、60 秒 `BootRun` 期限以及独立源信任页面初始化。
 
 | 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
 | --- | --- | --- | --- |
-| 职责入口（`src/boot/main.ts`） | 从外壳进入核验与装载，并统一选择宿主 | `boot / bootSteps / selectHost` | 应用入口 |
+| `src/boot/main.ts` | 串联 RPM 检验、宿主建立、Kernel 挂载与内置包装载 | `bootSteps / selectHost / setState` | 前端应用入口 HTML |
+| `src/boot/deadline.ts` | 维护启动总时限与后进先出逆序清理栈 | `BOOT_DEADLINE_MS / withDeadline / BootRun` | `src/boot/main.ts`、`test/unit/boot-deadline.test.ts` |
+| `src/boot/trust.ts` | 独立信任源入口，按宿主选择存储并挂载授权 UI | `hasTauri / serveTrustPage / startTrustUi` | 独立信任页入口 HTML |
 
-相关验证：`test/unit/boot-deadline.test.ts`。本轮只检查可读证据，业务测试没有执行。
+相关专题：[构建期 RPM 与 60 秒启动期限](modules/rpm-and-boot.md)、[分层守卫、双端宿主与独立信任通道](modules/host-and-trust.md)。
 
 ## `src/shared/`
 
-提供 RPM 数据形状和通用哈希能力。范围仅为下表入口及主流程直接使用的契约，其余文件没有逐一审核。
+存放零宿主耦合、零业务插件耦合的基础契约校验、哈希计算、规范化（JCS）、字节编码与状态码定义，与构建脚本 `build/rpm-plugin.ts`（`loadContracts`、`rpmBody`、`finishRpm`）及 `build/scan-release.mjs` 协同冻结清单基线。
 
 | 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
 | --- | --- | --- | --- |
-| 职责入口（`src/shared/rpm.ts`） | 提供 RPM 数据形状和通用哈希能力 | `isRpmShape / computeManifestHash` | boot 与 Kernel 共同使用 |
+| `src/shared/rpm.ts` | RPM 形状防篡改校验与 JCS+SHA-256 哈希同算实现 | `isRpmShape / computeManifestHash / hashedRpmFields` | `build/rpm-plugin.ts`、`src/boot/main.ts` |
 
-相关验证：`test/unit/rpm.test.ts`。本轮只检查可读证据，业务测试没有执行。
+相关验证：`test/unit/rpm.test.ts`、`test/unit/layering.test.ts`。
 
-## `src/core/kernel/`
+## `src/core/`
 
-核验并装载根结构，交出有限控制面。范围仅为下表入口及主流程直接使用的契约，其余文件没有逐一审核。
+承担除内置宿主以外的全部扩展单元与根结构安全准入，将「只读取证」与「无状态三态裁决」严格隔离；其余 14 个业务大插件同样位于 `src/core/*/contract.ts` 并彼此禁止直接导入，仅通过容器交互。
 
 | 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
 | --- | --- | --- | --- |
-| 职责入口（`src/core/kernel/index.ts`） | 核验并装载根结构，交出有限控制面 | `judge / KernelControl` | boot 创建的 Cordis 上下文 |
+| `src/core/kernel/index.ts` | Kernel 根插件入口，校验其余根插件并对外注册受控服务 | `KernelControl / RootModuleRef` | `src/boot/main.ts` |
+| `src/core/kernel/manifest.ts` | 对 `pack.json` 进行形状、持久化级别与特定实现位格式校检 | `parseManifest / CONTENT_ROOTS / CODEC_SLOT` | `src/core/kernel/inspect.ts` |
+| `src/core/kernel/inspect.ts` | 读取 ZIP/目录内容、逐文件校验哈希与 Ed25519 签名并提取事实 | `inspect / InspectedUnit` | `src/core/kernel/loader.ts` |
+| `src/core/kernel/guard/judge.ts` | 无状态 `fail-closed` 判定纯函数，输出 `allow` / `reject` / `pending` | `judge / DEFAULT_BUDGET / GuardInput / Verdict` | `src/core/kernel/loader.ts`、`src/core/kernel/index.ts` |
+| `src/core/kernel/loader.ts` | 编排七步单元装载、作用域注入、数据挂载与卸载回滚 | `LoaderConfig / LoadOutcome / ReportEntry` | Kernel 内部与外壳有限控制面 |
+| `src/core/*/contract.ts` | 声明 15 个已实现大插件（`runtime` 14、`editor` 15）的服务与插槽 | 各根插件契约导出 | `build/rpm-plugin.ts` 与 `Kernel` |
 
-相关验证：`test/contract/`。本轮只检查可读证据，业务测试没有执行。
+相关专题：[七步单元装载管线与三态 guard 裁决](modules/loader-and-guard.md)；相关验证：`pnpm run test:node -- rpm`、`pnpm run test:node -- layering`。
+
+## `src-tauri/`
+
+提供桌面与 Android 原生外壳、自定义协议源隔离、文件守卫与静态原生路由表。
+
+| 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
+| --- | --- | --- | --- |
+| `src-tauri/tauri.conf.json` | 声明原生应用标识、标题与调试端口等宿主配置 | `io.weftale.app` / `Weftale` | Tauri 2 构建与运行宿主 |
+
+相关验证：本轮仅检查配置文件与静态路由约定；完整原生宿主契约需结合调试版宿主运行 `pnpm run test:tauri`。
 
 ## `test/unit/`
 
-约束期限、撤销及清单契约。范围仅为下表入口及主流程直接使用的契约，其余文件没有逐一审核。
+通过静态导入扫描与内存单元契约，守卫分层解耦边界、RPM 摘要一致性及超时清理等核心不变式。
 
 | 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
 | --- | --- | --- | --- |
-| 职责入口（`test/unit/boot-deadline.test.ts`） | 约束期限、撤销及清单契约 | `withDeadline 的成功/失败/迟到用例` | Vitest node 项目 |
-
-相关验证：`test/unit/rpm.test.ts`。本轮只检查可读证据，业务测试没有执行。
+| `test/unit/layering.test.ts` | 静态扫描源码禁止跨根插件互导、禁止核心层直接引用宿主或 `cordis` 运行时 | 五项分层依赖断言 | `pnpm run test:node` |
+| `test/unit/rpm.test.ts` | 验证 `runtime`/`editor` 目标插件集差异与前后端哈希等价性 | `loadContracts / computeManifestHash` | `pnpm run test:node` |
+| `test/unit/boot-deadline.test.ts` | 覆盖按时返回、异常逆序回滚与超时后滞后协程拦截 | `withDeadline / BOOT_DEADLINE_MS` | `pnpm run test:node` |
 
 ## 覆盖范围
 
-仅覆盖公开源码中的启动与根插件交接：boot、RPM 形状与哈希、Kernel 入口和撤销机制。其余大插件、战斗、剧本、翻译隔离、资源、编辑器、存档与完整信任交互留给既有文档站。不引用本机设计原文、内部编号、指纹或快照；未提交界面变更不写成已交付。旧文档站内容基线保留，本次不宣称完成全站增量审核或双端验收。
-
-生成物、依赖安装目录、临时日志及第三方供应商源码不作为本次第一方模块地图。修改范围外机制前应重新调查，不能从本页推断兼容性。
+本代码地图覆盖 `build/`、`src/boot/`、`src/shared/`、`src/core/kernel/`、`src/host/`、`src/trust/` 及 `test/unit/` 中的启动主链与核心准入模块，并标明其余 14 个已落地业务根插件（`asset`、`audio`、`author`、`battle`、`collection`、`explore`、`extra`、`growth`、`platform`、`save`、`scriptplay`、`stage`、`text`、`translate`）与 1 个规划中模块（`Online`）的所在位置。其余业务大插件的细节契约、剧本 IR 格式与阶段进度见文档站；构建生成目录（`dist/`、`dist-editor/`）、依赖安装目录（`node_modules/`）与文档站（`docs-site/`）不在第一方内核代码地图展开。
 
 证据状态：除特别标注外，本页基于当前源码已确认。

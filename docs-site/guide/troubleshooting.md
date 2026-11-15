@@ -209,7 +209,7 @@ pnpm run docs:build
 pnpm run docs:preview
 ```
 
-产物在 `.vitepress/dist/`。仓库流水线只构建文档，尚未绑定发布域名；域名与发布由部署方另行配置。
+产物在 `.vitepress/dist/`。静态域名配置见 `docs-site/public/CNAME`（`weftale.cbnv.me`），由 Pages 工作流发布；也可将该目录单独托管到任意静态站点服务。
 
 ## 信任页与音频
 

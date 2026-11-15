@@ -12,7 +12,7 @@ This document was translated by an AI language model. In case of any discrepanci
 The functional scope of Weftale is carried by **16 large plugins**. The set of large plugins is pinned immutably at build time by the Root Plugin Manifest (RPM); third parties cannot add large plugins. What can be swapped are the implementation slots registered by each plugin, and what can be intercepted are mechanism slots and write edges.
 
 - **15 Landed**: Present in the repository with `src/core/<id>/contract.ts` and concrete implementations, participating in RPM generation and boot verification.
-- **1 Planned**: Registered only in design documentation, with no directory, contract, or implementation yet; the framework does not allocate empty stub services for "features that might exist in the future".
+- **1 Planned**: Scheduled only for future milestones with no `src/core/online/` directory, contract, or implementation yet; the framework does not allocate empty stub services for "features that might exist in the future".
 
 ## Status Distribution
 
@@ -43,7 +43,7 @@ Status values are strictly "Completed / In Testing / In Progress / Unimplemented
 | **Growth** | `growth@1` | In Progress (Level, awakening, equipment and skill enhancement implemented; restart protection implemented) | `growth:stats`, `growth:items`, `growth:equipments`, `growth:skill-ups`, `growth:resolve-cost`, `growth:resolve-cap`, `growth:formula@1` | [/en/plugins/growth](/en/plugins/growth) |
 | **Collection** | `collection@1` | Completed (Gallery, quests, shop, and purchase transaction scope) | `archive:gallery`, `quest:registry`, `vendor:shop`, `quest:resolve-completion`, `vendor:resolve-price`, `gallery:layout@1`, `quest:tracker@1` | [/en/plugins/collection](/en/plugins/collection) |
 | **Extra** | `extra@1` | Completed (Controlled lifecycle scope) | `extra:modules`, `extra:resolve-module`, `gameplay:module@1` | [/en/plugins/extra](/en/plugins/extra) |
-| **Online** | — | Unimplemented | Design doc registry: `account:auth`, `update:hotfix`, `social:*`, `liveops:schedule`, `gacha:*`, `payment:*` | [/en/plugins/planned](/en/plugins/planned) |
+| **Online** | — | Unimplemented | Planned milestone scope: `account:auth`, `update:hotfix`, `social:*`, `liveops:schedule`, `gacha:*`, `payment:*` | [/en/plugins/planned](/en/plugins/planned) |
 
 ## How to Read Contract Fields
 

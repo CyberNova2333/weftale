@@ -12,7 +12,7 @@ This document was translated by an AI language model. In case of any discrepanci
 This page is written for individuals modifying framework code, test fixtures, or this documentation site. If you only intend to author extension packages, start with [Four-Tier Extension Model](/en/concepts/four-tiers) and [Packages & Structure](/en/concepts/packaging); if you simply want to run the project, see [Quick Start](/en/guide/).
 
 ::: tip Before Getting Started
-Design drafts represent the internal highest design authority of the project, retained exclusively on the developer's local machine and **never committed to the repository or published on this site**. Any modification to interfaces, criteria, or terminology must be authorized and registered within design agreements before code changes begin; code cannot precede its phase registration in design agreements.
+Authoritative specifications follow committed `contract.ts` files and documented phase gates; unpublished internal drafts and uncommitted workspace changes do not represent delivered APIs. Changes to interfaces, criteria, or terminology must align with phase specifications before code implementation.
 :::
 
 ## Repository and Local Environment

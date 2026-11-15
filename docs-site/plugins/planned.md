@@ -5,7 +5,7 @@ description: Online 大插件的登记接口、所属阶段与当前状态。
 
 # 规划中的大插件
 
-本页只汇总尚未进入代码的 Online。它只有设计文稿层面的接口登记，仓库内没有对应的 `contract.ts`，也没有进入根插件名单。已落地的图鉴、任务与商店见 [Collection 大插件](/plugins/collection)。
+本页只汇总尚未进入代码的 Online。它目前仅属于 Phase 5 远期规划范围，仓库内没有对应的 `contract.ts`，也没有进入根插件名单。已落地的图鉴、任务与商店见 [Collection 大插件](/plugins/collection)。
 
 ## 顶部信息表
 
@@ -13,7 +13,7 @@ description: Online 大插件的登记接口、所属阶段与当前状态。
 | --- | :---: | :---: | :---: | --- |
 | **Online** | Phase 5 | — | 未实现 | 未建立 |
 
-Online 尚无 `contract.ts`，未进入根插件名单，因此没有可用的契约版本。下表复述文稿登记的服务、通知、机制插槽与实现位；具体字段、调用顺序、错误行为与写边规则尚未登记，本页不推测。
+Online 尚无 `contract.ts`，未进入根插件名单，因此没有可用的契约版本。下表汇总规划中的服务、通知、机制插槽与实现位；具体字段、调用顺序、错误行为与写边规则尚未定稿，本页不推测。
 
 ## 共同边界
 
@@ -32,19 +32,19 @@ Online 尚无 `contract.ts`，未进入根插件名单，因此没有可用的�
 
 | 名称 | 类别 | policy | 说明 |
 | --- | --- | --- | --- |
-| `account:auth` | 服务 | 文稿未标注 | 账号与登录 |
-| `update:hotfix` | 服务 | 文稿未标注 | 热更新 |
-| `social:*` | 服务族 | 文稿未标注 | 社交 |
-| `liveops:schedule` | 服务 | 文稿未标注 | 活动与日程 |
-| `gacha:*` | 服务族 | 文稿未标注 | 扭蛋 |
-| `payment:*` | 服务族 | 文稿未标注 | 支付 |
+| `account:auth` | 服务 | 尚未确定 | 账号与登录 |
+| `update:hotfix` | 服务 | 尚未确定 | 热更新 |
+| `social:*` | 服务族 | 尚未确定 | 社交 |
+| `liveops:schedule` | 服务 | 尚未确定 | 活动与日程 |
+| `gacha:*` | 服务族 | 尚未确定 | 扭蛋 |
+| `payment:*` | 服务族 | 尚未确定 | 支付 |
 | `online:resolve-endpoint` | 机制插槽 | `trusted` | 端点解析 |
 | `gacha:resolve-pool` | 机制插槽 | `trusted` | 卡池解析 |
 | `liveops:on-event` | 通知 | — | 活动事件 |
 | `account:on-login` | 通知 | — | 登录 |
-| `net:transport@1` | 实现位 | 文稿未标注 | 网络传输 |
-| `gacha:rng@1` | 实现位 | 文稿未标注 | 扭蛋随机 |
-| `payment:provider@1` | 实现位 | 文稿未标注 | 支付提供方 |
+| `net:transport@1` | 实现位 | 尚未确定 | 网络传输 |
+| `gacha:rng@1` | 实现位 | 尚未确定 | 扭蛋随机 |
+| `payment:provider@1` | 实现位 | 尚未确定 | 支付提供方 |
 
 ### 关键语义与边界
 

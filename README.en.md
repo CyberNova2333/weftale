@@ -1,66 +1,81 @@
-# Weftale · 织叙
+# Weftale
 
-[简体中文](README.md) | **English**
+[![License: AGPLv3](https://img.shields.io/badge/License-AGPLv3-blue.svg)](LICENSE) [![Docs](https://img.shields.io/badge/Docs-weftale.cbnv.me-0ea5e9.svg)](https://weftale.cbnv.me/)
 
-**Weftale · 织叙** is a general ADV framework with a Cordis plugin kernel and separate browser/Tauri host adapters. The shell starts by verifying a build manifest and root-plugin entrypoints, then loads the root structure and built-in packages through the kernel.
+[简体中文](README.md) · [Documentation Site](https://weftale.cbnv.me/) · [Engineering Guide (ZH)](repo-docs/README.md)
 
-## Main capabilities
+Weftale is an isomorphic ADV (visual novel) framework built on the **Cordis 4** plugin kernel, running the same TypeScript core across modern browsers and **Tauri 2** native hosts with **PixiJS 8** and WebAudio presentation. Its root plugin collection is sealed at build time, while third parties extend stories, assets, and mechanics via a four-tier unit model.
 
-- Explicit root-plugin contracts, capability injection and lifecycle cleanup.
-- Verified package loading, trust decisions, signatures and controlled extension boundaries.
-- Script playback, stage/text/audio presentation, saves, translation, battle and authoring areas.
-- A shared Web API core with host-specific capabilities behind adapters; unsupported browser features must be reported explicitly.
+## Core Capabilities & Runtime Flow
 
-The Chinese README and existing documentation site contain detailed plugin contracts and dated test records. A plugin appearing in the source does not mean that all platforms or every feature have been validated in this pass. The new source guide follows startup only.
+- **Build-Sealed Root Plugin Manifest (RPM)**: 15 root plugins currently implement `contract.ts` (`14` in `runtime`, `15` including `Author` in `editor`; `Online` stays planned), verified via JCS + SHA-256 within a 60-second boot deadline.
+- **Four-Tier Units & Fail-Closed Guard**: Data packs, asset packs, plugins, and mods pass manifest shape validation, per-file SHA-256 and Ed25519 inspection, and stateless `judge` checks before mounting into trimmed Cordis scopes.
+- **Sandboxed Translation to Neutral IR v1**: External story formats and archives decode inside isolated Web Workers and offline-compiled Rust/WASM (`acgcore`) so core subsystems remain format-agnostic.
+- **Isomorphic Core & Split-Origin Trust**: Automated layering tests forbid Node, Tauri, or cross-plugin imports in `src/core/`; browsers separate shell (`5173`) and trust (`5174`) origins, while Tauri isolates trust via custom protocol origins.
 
-Phase 2 is complete. The private image and l2d units passed bidirectional cast-renderer switching in system Edge, Windows WebView2 and Android WebView, with 86 checks in each environment. Full real-chapter audits passed 409 checks on each native host, covering both branches, six real trust-page approvals, native disk output and readback, five models, sixteen voice paths and non-silent PCM scheduling. Per Q70, bilingual evidence comes from the two 451-entry frontend language tables, not bilingual chapter text. A device-display screenshot on Android 13/WebView 109 shows the real background and model even though CDP screenshots omit the WebGL layer; this is recorded as a capture limitation, not a rendering failure. Live model resources are not automatically refetched after an in-place invalidation; this is not counted as completed hot replacement.
+```mermaid
+flowchart LR
+  A["Input Sources & Packs (ZIP / Dir)"] --> B["Isolated Translation & Inspect (Worker / acgcore)"]
+  B --> C["Stateless Guard Judge (allow / pending / reject)"]
+  C --> D["Separate-Origin Trust UI (5174 / Tauri Origin)"]
+  C --> E["Cordis Root Mount (14 runtime / 15 editor)"]
+  E --> F["Presentation & Save Output (PixiJS 8 / Web / Tauri 2)"]
+  D --> C
+```
 
-Phase 3 remains in progress. Battle implements S5, AUTO, session-scoped sequences, explicit Growth stat and active-skill handoffs, and idempotent reward claims. Its damage implementation slot now supports explicit selection and unload fallback inside the formula mechanism; execution and AI previews use the same implementation, and successful submissions retain formula records. Extra provides controlled gameplay-module lifecycles. Explore covers maps, hotspot actions, session inventory, deterministic pathfinding and story navigation. Growth provides levels, awakening, equipment and skill enhancement through explicit flags; Collection provides gallery, quests and purchase transactions. Full regression: 1392 passed, 101 environment-specific skips. Windows WebView2 158 and MuMu Android 15/WebView 110 each passed 499 shared contracts with 4 conditional skips, including all 9 damage-implementation contracts. Type checking, frontend and both native builds passed. Screen checks ran in system Edge; Android validation used an emulator. Earlier skill-dependency validation on November 10 separately passed three actual process-restart stages on each host; this damage batch adds no save format. Growth schema 2 preserves awakening and skill dependencies, reads legacy saves and rejects missing or incompatible definitions; older programs reject schema 2. Phase-wide acceptance still needs a consolidated check against current deliverables. Activity schedules belong to Phase 5; exchanges and persistent continuation are outside the current scope and are not additional Phase 3 exit requirements. See the [Battle reference](src/core/battle/README.md) and the [phase overview](docs-site/phases/phase-3.md).
+## Quick Start
 
-## Development
+Prerequisites: **Node.js 24.x**, `pnpm`, and **Rust 1.82+** (run `rustup target add wasm32-unknown-unknown` for offline `acgcore` WASM builds).
 
-Weftale uses the application ID `io.weftale.app` and new application/browser storage namespaces. Existing application directories, saves, trust records and browser data remain in their original locations. They are not automatically migrated or deleted, and the new build does not automatically resume the old state.
-
-Install the locked dependencies and use the existing development entrypoint:
-
-```sh
+```bash
 pnpm install --frozen-lockfile
 pnpm run dev
 ```
 
-Desktop development also requires the Rust/Tauri platform prerequisites described in the Chinese README. Browser release builds use `pnpm run build:web`; `pnpm run build:release` is the desktop-oriented build and cannot stand in for a browser deployment. Follow the existing build/signing instructions and provide your own configuration. Never publish private keys or local design documents.
+This starts the dual-origin web dev environment (`http://localhost:5173` shell + `http://localhost:5174` trust UI). Other workflows and build targets are indexed below:
 
-## Verification
+| Mode / Target | Command | Reference |
+| :--- | :--- | :--- |
+| Editor target (15 root plugins incl. `Author`) | `pnpm run dev:editor` | [Installation & Build](docs-site/en/guide/install.md) |
+| Tauri 2 native host dev (incl. 9437 debug port) | `pnpm tauri dev` | [Web & Tauri Platforms](docs-site/en/architecture/platform.md) |
+| Production web bundle with split HTTPS origins | `pnpm run build:web` | [Web Build Origins](docs-site/en/guide/install.md) |
+| Release build & marker scan | `pnpm run build:release` | Pair with `pnpm run scan:release -- dist/`, see [Troubleshooting](docs-site/en/guide/troubleshooting.md) |
+| Typecheck & Node unit suite | `pnpm run test:node` | Pair with `pnpm run typecheck` to verify RPM & layering guards, see [Engineering Guide](repo-docs/README.md) |
+| VitePress docs dev & static build (`5175`) | `pnpm --dir docs-site run docs:dev` | [Docs Site Guide](docs-site/README.md) |
 
-```sh
-pnpm run typecheck
-pnpm run test:node -- test/unit/boot-deadline.test.ts test/unit/rpm.test.ts
-pnpm run test:web
-pnpm run test:tauri
-```
+## Pre-Adoption FAQ
 
-The last two commands have different browser/native-host requirements. The complete project test entrypoint is `pnpm test`; native changes also require native compilation. Static builds, Node tests, browser contracts, native contracts and real-device checks are separate evidence. See the dated verification records in the Chinese README for the environments and results of each run.
+### Why does web-only development still require Rust and `wasm32-unknown-unknown`?
 
-## Constraints
+Vite compiles the `acgcore` crate offline into WebAssembly during builds so the browser translation worker can parse archives locally without external compilation services.
 
-The developer's local design manuscript governs implementation and terminology. It stays outside the repository and all online locations. Design changes require explicit authorization before implementation; this README does not reproduce it. Plugins communicate through the kernel, while sensitive capabilities remain on the Rust side. Third-party scripts, media and content packages do not belong in this repository; use minimal original fixtures for tests.
+### Can third-party packs register new root plugins or suppress trust dialogs?
 
-## Documentation
+No. Root plugins are sealed into `rpm.json` at build time, and external units pass signature/hash inspection, stateless guard rules, and separate-origin user approval with fail-closed rollback on errors.
 
-Start with the [Chinese source-reading path](repo-docs/README.md), follow [verified startup and cleanup](repo-docs/walkthroughs/one-real-run.md), then open the [code map](repo-docs/code-map.md). Existing VitePress documentation remains the detailed plugin/concept reference, with the same source guide included in its navigation. Documentation maintenance/build commands are described below and in `docs-site/README.md`.
+### Why do different pages mention 14, 15, and 16 plugins?
 
-## License
+16 large plugins appear on the architectural roadmap: `15` currently have `contract.ts` implementations (`runtime` ships 14, `editor` adds `Author` to reach 15), while `Online` remains planned for Phase 5.
 
-Framework code and the original Weftale logo and application icons use [AGPLv3](LICENSE). See the [icon notice](src-tauri/icons/README.md) for their source and generation process. Preserve the separate licenses and notices for third-party components and fonts.
+### Does this repository bundle third-party scripts, assets, or automatic legacy migration?
 
-## Documentation site
+No. Only framework code and minimal original fixtures are hosted here; legacy directories remain untouched without migration, and users bear compliance responsibility for external input sources.
 
-The existing VitePress site includes the source guide without duplicating its body. From the repository root:
+## Reading Paths
 
-```sh
-pnpm --dir docs-site install --frozen-lockfile
-pnpm --dir docs-site run docs:dev
-pnpm --dir docs-site run docs:build -- --outDir D:/Projects/CyberNova2333/temp/weftale-docs-20261102
-```
+Documentation separates user/extender guides (`docs-site/`) from source-grounded engineering internals (`repo-docs/`):
 
-For another checkout, replace the output argument with your own isolated absolute directory. The site uses the default VitePress theme. Documentation builds, local preview refreshes, whole-site content review and deployment are recorded separately.
+| Goal | Documentation Site (`docs-site/`) | Engineering Docs (`repo-docs/`, ZH) |
+| :--- | :--- | :--- |
+| Configure toolchain, launch Web/Tauri, debug ports | [1. Getting Started & Deployment](docs-site/en/guide/index.md) · [Troubleshooting](docs-site/en/guide/troubleshooting.md) | [Docs Site Maintenance](docs-site/README.md) |
+| Author four-tier units, write edges & Script IR v1 | [2. Contracts & Extensions](docs-site/en/concepts/index.md) · [Plugins Summary](docs-site/en/plugins/index.md) | [IR Schema & Reason Codes](docs-site/en/reference/index.md) |
+| Trace startup checks, 60s deadline & control handoff | [3. Architecture & Internals](docs-site/en/architecture/index.md) | [Engineering Guide](repo-docs/README.md) · [One Real Run](repo-docs/walkthroughs/one-real-run.md) |
+| Understand RPM sealing, 7-step loader & origin split | [Loader Pipeline & Guard](docs-site/en/architecture/loader-guard.md) | [RPM & Boot](repo-docs/modules/rpm-and-boot.md) · [Loader & Guard](repo-docs/modules/loader-and-guard.md) |
+| Locate kernel, host, trust & layering test modules | [Interactive Diagrams](docs-site/en/architecture/index.md) | [Code Map](repo-docs/code-map.md) · [Glossary](repo-docs/glossary.md) |
+| Review phase gates, ADRs & release history | [4. Changelog & Migration](docs-site/en/project/changelog.md) · [Phase Status](docs-site/en/phases/status.md) | [Source Evidence](repo-docs/references/source-evidence.md) · [Sync Log](repo-docs/change-log.md) |
+
+## License & Acknowledgements
+
+- Framework source code and original Weftale branding are licensed under **[GNU Affero General Public License v3.0](LICENSE)**; full license notices and disclosure rules live in [License Notice](docs-site/en/project/license.md), [Contributing](CONTRIBUTING.md), and [Security Policy](SECURITY.md).
+- Core ecosystem acknowledgements: [Cordis](https://github.com/cordisjs/cordis), [Tauri](https://tauri.app/), [PixiJS](https://pixijs.com/), `@noble/ed25519`, `miniz_oxide`, `Anime.js`, and bundled open fonts (IBM Plex Sans & JetBrains Mono).
+- Independent open-source framework with no affiliation to any commercial game or title.

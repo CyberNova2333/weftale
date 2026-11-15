@@ -37,7 +37,7 @@ Weftale 的架构可以压缩成一句话：**构建期焊死的根骨架，加�
   <iframe src="/diagrams/host-architecture.html" width="100%" height="480px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
 </div>
 
-设计上共 16 个大插件；当前 11 个已有实现：Kernel、Save、Translate 为已完成，Platform、Battle、Author 为实现中，Asset、ScriptPlay、Stage、Audio、Text 为测试中。其中 Author 只进入 editor 目标的 RPM，runtime 目标登记其余 10 个；5 个仍在规划中、不进入 RPM。逐个契约见[大插件总表](/plugins/)。
+设计上共 16 个大插件；当前 **15 个已落地** `src/core/<id>/contract.ts`：Kernel、Asset、ScriptPlay、Stage、Audio、Text、Save、Translate、Explore、Collection、Extra 为已完成，Platform、Battle、Author、Growth 为实现中。其中 Author 只进入 `editor` 目标的 RPM（共 15 个根插件），`runtime` 目标登记其余 14 个；仅 Online 尚在规划中、不进入 RPM。逐个契约见[大插件总表](/plugins/)，核心启动与装载源码拆解见[源码导读总览](/repo-guide/)。
 
 ## 各层职责
 
