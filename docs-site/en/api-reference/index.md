@@ -1,0 +1,46 @@
+---
+layout: page
+sidebar: false
+title: API & Component Reference
+description: Apifox-style interactive contract reference for Weftale RPM (15+1 root plugins), slots and Mod write edges, pack.json and stateless guard adjudicator, sandboxed translation codecs, and Script IR v1.
+---
+
+<script setup lang="ts">
+import { apiSpecEn } from '../../.vitepress/data/api-spec'
+</script>
+
+<ApiExplorer :spec="apiSpecEn">
+
+### Build-Sealed Root Plugin Manifest (`rpm.json`) {#rpm-root-plugins}
+
+Locks 14 root plugins in `runtime` and 15 in `editor` (`author@1`), verified within 60 seconds via JCS SHA-256 while `online` stays planned in Phase 5.
+
+### Host Capability Model (`caps:*`) {#rpm-caps-model}
+
+Exposes `caps:raw-bytes` and `caps:fs-read` across Web and Tauri while keeping `caps:net-fetch` unavailable and never handing raw capability handles to extension scripts.
+
+### Slots, Implementation Positions & Write Edges (`writes` / `registers`) {#slots-policy-writes}
+
+Coordinates mechanism hooks (`before`/`after`/`replace`), registries, and revocable Mod writes verified by post-load `#postCheck`.
+
+### Sandboxed Translation Codec (`translate@1` / `translate:codec@1`) {#plugin-translate-codec}
+
+Isolates external format detection and decoding inside Web Workers and offline-compiled `acgcore` WASM without exposing the main realm.
+
+### Package Manifest & Ed25519 Signature (`pack.json`) {#schema-pack-manifest}
+
+Allows strictly single-file bundled ESM entries, prohibits data/resource mixing or `assets/sui/` overrides, and checks deterministic JCS archive hashes.
+
+### 7-Step Loader Pipeline & Stateless Guard Judge (`judge`) {#guard-judge-pipeline}
+
+Runs stateless `allow` / `pending` / `reject` decisions solely at admission boundaries, blocking unsigned code in release builds.
+
+### Neutral Script IR v1 Schema (`script:graphs`) {#schema-script-ir-v1}
+
+Defines linear `body` command lists and directed `edges` across nodes for core dialogue, choice, flag, stage, audio, and camera operations.
+
+### Isomorphic Hosts & Split-Origin Trust Boundary (`5173` / `5174` / Tauri) {#host-dual-origin-trust}
+
+Separates shell execution from trust storage across independent Web origins and Tauri custom protocol origins with 64 MiB chunked reads.
+
+</ApiExplorer>

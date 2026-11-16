@@ -13,6 +13,15 @@ Weftale 是一个基于 **Cordis 4** 插件内核、在现代浏览器与 **Taur
 - **隔离翻译层与中立剧本 IR v1**：外部输入源在独立 Web Worker 与离线编译的 Rust/WASM（`acgcore`）中解码转译，框架核心保持中立、不依赖特定外部格式。
 - **双端同构与独立源信任通道**：自动化分层测试守卫 `src/core/` 与 `src/shared/` 零宿主、零跨插件静态引用；浏览器端拆分外壳源（`5173`）与信任源（`5174`），Tauri 使用独立自定义协议源与文件守卫。
 
+## 能力定位与明确不能做什么
+
+| 维度 | 能做到什么程度（已实现能力） | 明确不能做什么（非目标与硬限制） |
+| :--- | :--- | :--- |
+| 大插件与阶段覆盖 | 已落地 `15` 个 `contract.ts` 大插件（`runtime` 14 个、`editor` 含 `Author` 15 个），60 秒内完成 RPM JCS + SHA-256 核验 | **不提供** `Online` 联机服务（Phase 5）、Save 完整孤儿 GC（Phase 4）与 Author 完整工作室（Phase 6）；第三方**不可新增大插件** |
+| 宿主权限 (`caps:*`) | 双端开放 `caps:raw-bytes`（T3）与 `caps:fs-read`（T2），隔离翻译与字节读写由主 realm 代理并二次校验 | `caps:net-fetch` **当前不可用**；宿主**绝不交出原生能力句柄**（`createCap` 直接报错） |
+| 准入与信任边界 | 四档单元经 7 步装载、Ed25519 签名 + `judge` 无状态三态裁决与独立源（`5174` / Tauri 独立源）授权 | `release` 通道无条件拒收未签名代码单元；严禁皮肤或扩展触碰 `assets/sui/` 安全关键界面 |
+| 内容与迁移策略 | 隔离 Worker + `acgcore` 转译外部源为中立 IR v1，内置原创示例「一封晚到的信」 | 仓库**不含**任何第三方剧本/音画素材，也不附带旧版数据目录自动迁移脚本 |
+
 ```mermaid
 flowchart LR
   A["输入源与外部单元 (ZIP / 目录)"] --> B["隔离翻译与取证 (Worker / acgcore / inspect)"]
@@ -68,7 +77,7 @@ pnpm run dev
 | 你的目标 | 文档站入口（`docs-site/`） | 工程指南 / 源码入口（`repo-docs/`） |
 | :--- | :--- | :--- |
 | 配置环境、启动 Web / Tauri 与排查构建异常 | [起步与部署指南](docs-site/guide/index.md) · [排错手册](docs-site/guide/troubleshooting.md) | [文档站维护说明](docs-site/README.md) |
-| 编写四档扩展包、遵循 Policy 写边与剧本 IR | [契约与扩展模型](docs-site/concepts/index.md) · [大插件总表](docs-site/plugins/index.md) | [IR Schema 与原因码](docs-site/reference/index.md) |
+| 编写四档扩展包、遵循 Policy 写边与剧本 IR | [契约与扩展模型](docs-site/concepts/index.md) · [大插件总表](docs-site/plugins/index.md) · [API 与组件参考](docs-site/api-reference/index.md) | [IR Schema 与原因码](docs-site/reference/index.md) |
 | 追踪单次启动校验、60 秒期限与控制面交接 | [系统架构与内核原理](docs-site/architecture/index.md) | [源码导读总览](repo-docs/README.md) · [单次运行走查](repo-docs/walkthroughs/one-real-run.md) |
 | 理解 RPM 冻结、三态 guard 与双端源隔离 | [RPM 与装载管线](docs-site/architecture/loader-guard.md) | [RPM 与期限](repo-docs/modules/rpm-and-boot.md) · [装载与准入](repo-docs/modules/loader-and-guard.md) |
 | 定位核心目录文件、分层守卫与专业术语 | [系统架构图表集](docs-site/architecture/index.md) | [全仓代码地图](repo-docs/code-map.md) · [工程术语表](repo-docs/glossary.md) |

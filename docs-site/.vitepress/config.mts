@@ -37,6 +37,7 @@ const zhSidebar = [
       { text: '四档扩展模型', link: '/concepts/four-tiers' },
       { text: 'policy 与写边', link: '/concepts/policy-and-writes' },
       { text: '插槽与实现位', link: '/concepts/slots' },
+      { text: 'API 与组件参考', link: '/api-reference/' },
       { text: '翻译层', link: '/concepts/translation' },
       { text: '剧本 IR', link: '/concepts/ir' },
       { text: '分发包与包结构', link: '/concepts/packaging' },
@@ -155,6 +156,7 @@ const enSidebar = [
       { text: 'Four-Tier Extension Model', link: '/en/concepts/four-tiers' },
       { text: 'Policy & Write Edges', link: '/en/concepts/policy-and-writes' },
       { text: 'Slots & Implementation Positions', link: '/en/concepts/slots' },
+      { text: 'API & Component Reference', link: '/en/api-reference/' },
       { text: 'Translation Layer', link: '/en/concepts/translation' },
       { text: 'Script IR', link: '/en/concepts/ir' },
       { text: 'Distribution & Packaging', link: '/en/concepts/packaging' },
@@ -323,8 +325,8 @@ export default defineConfig({
           { text: '首页', link: '/' },
           { text: '起步与部署', link: '/guide/' },
           { text: '契约与边界', link: '/concepts/' },
-          { text: '架构与内核', link: '/architecture/' },
-          { text: '版本与迁移', link: '/project/changelog' },
+          { text: 'API 与组件', link: '/api-reference/' },
+          { text: '架构与变更', link: '/architecture/' },
         ],
         sidebar: {
           '/guide/': zhSidebar,
@@ -359,10 +361,10 @@ export default defineConfig({
       themeConfig: {
         nav: [
           { text: 'Home', link: '/en/' },
-          { text: 'Getting Started', link: '/en/guide/' },
-          { text: 'Contracts & Boundaries', link: '/en/concepts/' },
+          { text: 'Guide', link: '/en/guide/' },
+          { text: 'Contracts', link: '/en/concepts/' },
+          { text: 'API & Specs', link: '/en/api-reference/' },
           { text: 'Architecture', link: '/en/architecture/' },
-          { text: 'Releases', link: '/en/project/changelog' },
         ],
         sidebar: {
           '/en/guide/': enSidebar,

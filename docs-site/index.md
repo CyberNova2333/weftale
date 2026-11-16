@@ -16,11 +16,11 @@ hero:
       text: 能力与信任边界
       link: /concepts/
     - theme: alt
+      text: API 与组件参考
+      link: /api-reference/
+    - theme: alt
       text: 架构与内核
       link: /architecture/
-    - theme: alt
-      text: GitHub 仓库
-      link: https://github.com/CyberNova2333/weftale
 
 features:
   - title: Cordis 是唯一通道

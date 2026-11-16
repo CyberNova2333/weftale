@@ -13,6 +13,15 @@ Weftale is an isomorphic ADV (visual novel) framework built on the **Cordis 4** 
 - **Sandboxed Translation to Neutral IR v1**: External story formats and archives decode inside isolated Web Workers and offline-compiled Rust/WASM (`acgcore`) so core subsystems remain format-agnostic.
 - **Isomorphic Core & Split-Origin Trust**: Automated layering tests forbid Node, Tauri, or cross-plugin imports in `src/core/`; browsers separate shell (`5173`) and trust (`5174`) origins, while Tauri isolates trust via custom protocol origins.
 
+## Capabilities & Explicit Non-Goals
+
+| Area | What Weftale Delivers | Explicit Non-Goals & Hard Bounds |
+| :--- | :--- | :--- |
+| Large Plugins & Phases | `15` implemented root plugins (`14` runtime, `15` editor incl. `Author`) sealed in `rpm.json` and SHA-256 verified within 60s | **Omits** `Online` (Phase 5), full Save orphan GC (Phase 4), and full `Author` studio (Phase 6); third parties **cannot add root plugins** |
+| Host Capabilities | Exposes `caps:raw-bytes` (T3) and `caps:fs-read` (T2) via host-proxied reads with SHA-256 snapshot checks | `caps:net-fetch` is **currently unavailable**; hosts **never hand raw capability handles** to extensions (`createCap` throws) |
+| Admission & Trust Split | 7-step loader + Ed25519 + stateless `judge` with isolated trust origin (`5174` / Tauri origin) & TOFU consent | `release` builds reject unsigned code unconditionally; `assets/sui/` security-critical UI refuses custom overrides |
+| Content & Migration | Isolated Worker + offline `acgcore` decode external inputs to neutral Script IR v1 alongside original sample story | Repositories bundle **zero** third-party assets/scripts and zero automatic legacy data migration scripts |
+
 ```mermaid
 flowchart LR
   A["Input Sources & Packs (ZIP / Dir)"] --> B["Isolated Translation & Inspect (Worker / acgcore)"]
@@ -68,7 +77,7 @@ Documentation separates user/extender guides (`docs-site/`) from source-grounded
 | Goal | Documentation Site (`docs-site/`) | Engineering Docs (`repo-docs/`, ZH) |
 | :--- | :--- | :--- |
 | Configure toolchain, launch Web/Tauri, debug ports | [Getting Started & Deployment](docs-site/en/guide/index.md) · [Troubleshooting](docs-site/en/guide/troubleshooting.md) | [Docs Site Maintenance](docs-site/README.md) |
-| Author four-tier units, write edges & Script IR v1 | [Contracts & Extensions](docs-site/en/concepts/index.md) · [Plugins Summary](docs-site/en/plugins/index.md) | [IR Schema & Reason Codes](docs-site/en/reference/index.md) |
+| Author four-tier units, write edges & Script IR v1 | [Contracts & Extensions](docs-site/en/concepts/index.md) · [Plugins Summary](docs-site/en/plugins/index.md) · [API & Component Reference](docs-site/en/api-reference/index.md) | [IR Schema & Reason Codes](docs-site/en/reference/index.md) |
 | Trace startup checks, 60s deadline & control handoff | [Architecture & Internals](docs-site/en/architecture/index.md) | [Engineering Guide](repo-docs/README.md) · [One Real Run](repo-docs/walkthroughs/one-real-run.md) |
 | Understand RPM sealing, 7-step loader & origin split | [Loader Pipeline & Guard](docs-site/en/architecture/loader-guard.md) | [RPM & Boot](repo-docs/modules/rpm-and-boot.md) · [Loader & Guard](repo-docs/modules/loader-and-guard.md) |
 | Locate kernel, host, trust & layering test modules | [Interactive Diagrams](docs-site/en/architecture/index.md) | [Code Map](repo-docs/code-map.md) · [Glossary](repo-docs/glossary.md) |

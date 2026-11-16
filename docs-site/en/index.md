@@ -16,11 +16,11 @@ hero:
       text: Capability & Trust Boundaries
       link: /en/concepts/
     - theme: alt
+      text: API & Component Reference
+      link: /en/api-reference/
+    - theme: alt
       text: Architecture & Internals
       link: /en/architecture/
-    - theme: alt
-      text: GitHub Repo
-      link: https://github.com/CyberNova2333/weftale
 
 features:
   - title: Cordis as the Sole Channel

@@ -26,6 +26,16 @@ This page answers three main questions: what this is, what is required, and how 
 
 The most fundamental architectural tradeoff of the framework is "Large Plugins immutably sealed, Small Plugins swappable": the collection of Large Plugins is fixed at build time by the Root Plugin Manifest (RPM), with manifest and entry hashes validated during startup; third parties cannot inject new Large Plugins and can only extend capabilities via Data Packs, Asset Packs, Plugins, and Mods. For details, see [Root Plugin Manifest (RPM)](/en/architecture/rpm) and [Large & Small Plugins](/en/architecture/large-plugins).
 
+## Capabilities & Explicit Limits
+
+| Dimension | What Weftale Delivers | Explicit Non-Goals & Hard Bounds |
+| :--- | :--- | :--- |
+| Kernel & RPM | 15 implemented root plugins (`14` in `runtime`, `15` in `editor` with `Author`) verified via JCS + SHA-256 within 60s | Third-party units cannot register new large plugins or modify `closed` contracts; no cross-plugin static imports |
+| Four-Tier Units & Caps | Data Packs / Asset Packs / Plugins / Mods via 7-step loader + stateless `judge`; provides `caps:raw-bytes` and `caps:fs-read` | `caps:net-fetch` is **currently unavailable**; `Online` (Phase 5), full Save orphan GC (Phase 4), and full studio (Phase 6) stay planned; never hands raw capability handles |
+| Isolation & Trust Origin | Worker + `acgcore` sandboxed codec translation; split Web origins (`5173` shell / `5174` trust) and Tauri `64 MiB` chunk guard | Blocks `assets/sui/` overrides; `release` rejects unsigned code unconditionally; bundles zero external assets or legacy auto-migration |
+
+> Want interactive schemas, slot rules, `pack.json` specs, and guard reason codes? Jump directly to the [API & Component Reference](/en/api-reference/).
+
 ## Running in Five Minutes
 
 ::: tip Prerequisites
