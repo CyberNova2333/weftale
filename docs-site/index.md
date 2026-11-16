@@ -13,8 +13,8 @@ hero:
       text: 快速开始
       link: /guide/
     - theme: alt
-      text: 信任边界与契约
-      link: /concepts/trust
+      text: 能力与信任边界
+      link: /concepts/
     - theme: alt
       text: 架构与内核
       link: /architecture/
@@ -37,7 +37,7 @@ features:
     details: Ed25519 签名清单、单调序号防回滚、独立源信任页（开发默认 5174 / 外壳 5173）与 TOFU 裁决；扩展代码与用户信任存储物理隔离。
 ---
 
-## 架构全景与信任边界
+## 架构全景、能力边界与信任边界
 
 <div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
   <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
@@ -51,7 +51,14 @@ features:
   <iframe src="/diagrams/four-tiers-architecture.html" width="100%" height="520px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
 </div>
 
-::: warning 核心安全与信任边界（Guard ≠ 通用代码沙箱）
+::: info 核心能力边界（做什么 / 不做什么 / `caps:*` 与扩展上限）
+- **大插件与阶段能力边界（15 已落地 + 1 规划中）**：架构共定义 16 个大插件，当前 15 个已落地 `contract.ts`（`runtime` 含 14 个、`editor` 纳入 `Author` 共 15 个；其中 11 个已完成双端契约测试，`Platform` / `Battle` / `Growth` / `Author` 处于 Phase 3 实现中）；`Online`（Phase 5）、Save 孤儿 GC 完整版（Phase 4）与 Author 完整工作室（Phase 6）尚未实现，界面中的下载线路与账号入口保持置灰。详见[概念地图与能力边界](/concepts/#核心能力边界)与[大插件总表](/plugins/)。
+- **四档扩展单元能力上限**：第三方**不能新增大插件或修改 `closed` 契约**。数据包只能写入 `public` registry；资源包只能按虚拟路径覆盖非安全 UI 资产；小插件只能在 `open` 实现位登记实现并只读调用服务；Mod 只能在 `open`/`trusted` 插槽产生可撤销写边。详见[四档扩展模型](/concepts/four-tiers)与[policy 与写边](/concepts/policy-and-writes)。
+- **宿主 Capability（`caps:*`）边界与不移交原则**：网页版是功能基线，Tauri 仅补原生差异；两端当前仅开放 `caps:raw-bytes`（T3，可用）与 `caps:fs-read`（T2，可用），`caps:net-fetch`（T2）**当前不可用**。两端宿主**均不向扩展单元交出能力对象**（`createCap` 明确报错，能力仅作授权记录并由框架代隔离单元读取）。详见[网页与 Tauri 双端矩阵](/architecture/platform#能力与降级)。
+- **内容中立与安全关键 UI 边界**：仓库不内置任何商业/第三方剧本、资源或旧版自动迁移脚本；`assets/sui/` 命名空间受硬门禁保护（越界即报 `GUARD_SECURE_UI_OVERRIDE` 拒绝），信任页、裁决界面与舞台合成器画面不开放换皮，皮肤 JSON 仅解释白名单样式属性、不执行行为脚本。
+:::
+
+::: warning 核心信任边界（Guard ≠ 通用代码沙箱）
 Weftale 严格区分**同 Realm 声明准入约束**与**跨源/跨线程硬隔离边界**，拒绝用「通过准入检查」冒充代码沙箱：
 
 - **同 Realm 边界（Kernel / 大插件 / 小插件 / Mod）**：除隔离运行的翻译器外，已获准挂载的代码单元运行在**同一个 JavaScript realm** 内。RPM、三态 `judge`、slot 白名单与写边裁剪负责机械核验「声明了什么、是否越权写边」，但**不提供同 realm 内的内存或原型链沙箱**；因此 `release` 构建强制代码单元具备有效 Ed25519 签名。详见[架构总览 · 同 realm 的实际边界](/architecture/#同-realm-的实际边界)。
@@ -91,7 +98,7 @@ pnpm tauri dev
 
 ::: tip 按照读者需求快速跳转
 - **第一次接触项目**：从[快速开始](/guide/)读起，先在本机跑起 `5173` / `5174` 双源开发服，再查看[网页与 Tauri 双端矩阵](/architecture/platform)与[故障排查](/guide/troubleshooting)。
-- **审阅信任边界与安全模型**：直接阅读[信任边界与签名](/concepts/trust)、[隔离运行与沙箱边界](/architecture/isolation)、[装载管线与 guard](/architecture/loader-guard)与[双端宿主与信任源隔离](/repo-guide/modules/host-and-trust)。
+- **审阅能力边界与信任边界**：直接阅读[概念地图与能力边界](/concepts/)、[信任边界与签名](/concepts/trust)、[隔离运行与沙箱边界](/architecture/isolation)与[双端宿主与信任源隔离](/repo-guide/modules/host-and-trust)。
 - **编写四档扩展包**：先读[四档扩展模型](/concepts/four-tiers)与[分发包与包结构](/concepts/packaging)，再查[剧本 IR](/concepts/ir)、[大插件契约总表](/plugins/)与[包清单](/reference/manifest)。
 - **研读内核源码与版本演进**：从[架构总览](/architecture/)与[源码导读总览](/repo-guide/)进入，结合[单次真实启动走查](/repo-guide/walkthroughs/one-real-run)、[全仓代码地图](/repo-guide/code-map)与[更新记录](/project/changelog)定位实现。
 :::

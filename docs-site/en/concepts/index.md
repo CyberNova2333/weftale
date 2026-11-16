@@ -1,17 +1,28 @@
 ---
-title: "Concept Map"
-description: "Reading order from classification criteria to implementation anchors: determine the tier first, then understand write edges, slots, and package structures."
+title: "Concept Map & Capability Boundaries"
+description: "Reading order from classification criteria and capability boundaries to implementation anchors: tier limits, host capabilities, write edges, slots, and packaging."
 ---
 
 ::: warning AI Translation Notice
 This document was translated by an AI language model. In case of any discrepancies or ambiguities, please refer to the [original Chinese documentation](/concepts/index) as the authoritative reference.
 :::
 
-# Concept Map
+# Concept Map & Capability Boundaries
 
-Weftale's extension architecture is built on a set of objective criteria rather than naming habits. Whether a unit is called a "plugin" or a "data pack" is not decided by the author's self-declaration, but by whether it contains executable code, whether it produces write edges, and whether it acts upon content or presentation. Only after the criteria are established does the architecture become meaningful; and only after the architecture is settled do specific interfaces and package formats find their concrete anchor points.
+Weftale's extension architecture is built on objective criteria and hard capability boundaries rather than naming habits. Whether a unit is called a "plugin" or a "data pack" is not decided by author self-declaration, but by whether it contains executable code, whether it produces write edges, and whether it acts upon content or presentation.
 
-This page provides a reading map: examine criteria first, inspect architecture next, and conclude with implementation. Each section points to its corresponding concept page.
+## Core Capability Boundaries
+
+Before diving into individual contracts, distinguish what Weftale and each extension tier **can and cannot do**:
+
+| Boundary Dimension | Permitted / Supported Scope | Explicit Limits & Non-Goals | Reference |
+| :--- | :--- | :--- | :--- |
+| **Large Plugins & Phase Scope** | **15 of 16** large plugins implemented (`14` runtime / `15` editor); Phase 0–2 verified on Web & Tauri | `Online` (Phase 5) planned only; full Save GC (Phase 4) & full `Author` studio (Phase 6) unimplemented; download route & account controls stay disabled | [Plugins Summary](/en/plugins/) · [Status](/en/phases/status) |
+| **Four-Tier Extension Ceiling** | Data Packs populate `public` registries; Asset Packs override non-SUI paths; Plugins register `open` positions; Mods write `open`/`trusted` slots | Third parties **cannot add large plugins** or mutate `closed` contracts; Data/Asset Packs carry **zero code** | [Four-Tier Model](/en/concepts/four-tiers) · [Policy & Writes](/en/concepts/policy-and-writes) |
+| **Host Capabilities (`caps:*`)** | `caps:raw-bytes` (T3) & `caps:fs-read` (T2) active; Tauri fills only native FS & storage gaps over the web baseline | `caps:net-fetch` (T2) **currently unavailable**; **no live capability handles passed to units** (`createCap` throws; framework proxies reads) | [Web & Tauri](/en/architecture/platform#capabilities-and-degradation) |
+| **Content & Security-Critical UI** | Original built-in sample runs out of the box; allowlisted skin tokens & 9-slice props; isolated `translate:codec@1` | **No third-party scripts/assets or legacy auto-migration**; `assets/sui/` forbidden (`GUARD_SECURE_UI_OVERRIDE`); trust UI & compositor non-skinnable | [Trust Boundaries](/en/concepts/trust) · [Isolated Execution](/en/architecture/isolation) |
+
+This page provides a reading map: examine criteria and boundaries first, inspect architecture next, and conclude with implementation. Each section points to its corresponding concept page.
 
 ## Single Mainline: Criteria → Architecture → Implementation
 

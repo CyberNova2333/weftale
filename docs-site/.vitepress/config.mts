@@ -29,10 +29,10 @@ const zhSidebar = [
     ],
   },
   {
-    text: '契约与信任边界',
+    text: '契约与边界',
     collapsed: false,
     items: [
-      { text: '概念地图', link: '/concepts/' },
+      { text: '概念地图与能力边界', link: '/concepts/' },
       { text: '信任边界与签名', link: '/concepts/trust' },
       { text: '四档扩展模型', link: '/concepts/four-tiers' },
       { text: 'policy 与写边', link: '/concepts/policy-and-writes' },
@@ -147,10 +147,10 @@ const enSidebar = [
     ],
   },
   {
-    text: 'Contracts & Trust Boundaries',
+    text: 'Contracts & Boundaries',
     collapsed: false,
     items: [
-      { text: 'Concept Map', link: '/en/concepts/' },
+      { text: 'Concept Map & Capability Boundaries', link: '/en/concepts/' },
       { text: 'Trust Boundaries & Signatures', link: '/en/concepts/trust' },
       { text: 'Four-Tier Extension Model', link: '/en/concepts/four-tiers' },
       { text: 'Policy & Write Edges', link: '/en/concepts/policy-and-writes' },
@@ -322,7 +322,7 @@ export default defineConfig({
         nav: [
           { text: '首页', link: '/' },
           { text: '起步与部署', link: '/guide/' },
-          { text: '契约与信任边界', link: '/concepts/' },
+          { text: '契约与边界', link: '/concepts/' },
           { text: '架构与内核', link: '/architecture/' },
           { text: '版本与迁移', link: '/project/changelog' },
         ],
@@ -360,7 +360,7 @@ export default defineConfig({
         nav: [
           { text: 'Home', link: '/en/' },
           { text: 'Getting Started', link: '/en/guide/' },
-          { text: 'Contracts & Trust', link: '/en/concepts/' },
+          { text: 'Contracts & Boundaries', link: '/en/concepts/' },
           { text: 'Architecture', link: '/en/architecture/' },
           { text: 'Releases', link: '/en/project/changelog' },
         ],

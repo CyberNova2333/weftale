@@ -13,8 +13,8 @@ hero:
       text: Quick Start
       link: /en/guide/
     - theme: alt
-      text: Trust Boundaries & Contracts
-      link: /en/concepts/trust
+      text: Capability & Trust Boundaries
+      link: /en/concepts/
     - theme: alt
       text: Architecture & Internals
       link: /en/architecture/
@@ -41,7 +41,7 @@ features:
 This page is translated from the authoritative Chinese documentation. In case of any discrepancies, please refer to the [Chinese homepage](/) as the source of truth.
 :::
 
-## Architecture Overview & Trust Boundaries
+## Architecture, Capability & Trust Boundaries
 
 <div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
   <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
@@ -55,10 +55,17 @@ This page is translated from the authoritative Chinese documentation. In case of
   <iframe src="/diagrams/four-tiers-architecture.html" width="100%" height="520px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
 </div>
 
-::: warning Core Security & Trust Boundaries (Guard ≠ General Code Sandbox)
+::: info Core Capability Boundaries (What Weftale Does / Does Not Do / `caps:*` & Extension Limits)
+- **Large Plugin & Phase Capability Boundaries (15 Implemented + 1 Planned)**: Out of 16 architectural large plugins, 15 have `contract.ts` implementations (`runtime` ships 14, `editor` adds `Author` to reach 15; 11 have completed dual-host contract verification while `Platform`, `Battle`, `Growth`, and `Author` are In Progress under Phase 3). `Online` (Phase 5), full Save orphan GC (Phase 4), and full `Author` studio (Phase 6) are not yet implemented; download route and account settings remain disabled placeholders. See [Concept Map & Capability Boundaries](/en/concepts/#core-capability-boundaries) and [Plugins Summary](/en/plugins/).
+- **Four-Tier Extension Capability Ceiling**: Third-party packages **cannot add new large plugins or mutate `closed` contracts**. Data Packs only populate `public` registries; Asset Packs only override non-SUI virtual paths; Small Plugins only register at `open` implementation positions and invoke read-only services; Mods only introduce revocable write edges on `open`/`trusted` slots. See [Four-Tier Extension Model](/en/concepts/four-tiers) and [Policy & Write Edges](/en/concepts/policy-and-writes).
+- **Host Capability (`caps:*`) Boundaries & No-Handoff Rule**: The browser build is the functional baseline and Tauri only fills native gaps. Only `caps:raw-bytes` (T3, available) and `caps:fs-read` (T2, available) are active; `caps:net-fetch` (T2) is **currently unavailable**. Neither host hands capability objects to extension units (`createCap` throws; capabilities act strictly as authorization records proxied by the framework). See [Web & Tauri Platforms](/en/architecture/platform#capabilities-and-degradation).
+- **Content Neutrality & Security-Critical UI Boundaries**: The repository ships zero commercial/third-party scripts, assets, or automated legacy migration scripts. `assets/sui/` is reserved (`GUARD_SECURE_UI_OVERRIDE`), trust/adjudication views and the stage compositor cannot be skinned, and skin JSON only applies allowlisted layout/style properties without behavioral scripts.
+:::
+
+::: warning Core Trust Boundaries (Guard ≠ General Code Sandbox)
 Weftale strictly separates **same-realm declarative admission checks** from **cross-origin / cross-worker hard isolation boundaries**:
 
-- **Same-Realm Boundary (Kernel / Large Plugins / Small Plugins / Mods)**: Except for isolated translators/codecs, admitted code units execute in the **same JavaScript realm**. RPM, the stateless `judge`, slot allowlists, and write-edge pruning enforce declarative contracts and post-load checks, **not a memory or prototype sandbox**—which is why `release` builds require valid Ed25519 signatures for code units. See [Architecture Overview · Same-Realm Boundaries](/en/architecture/#practical-boundaries-of-a-shared-realm).
+- **Same-Realm Boundary (Kernel / Large Plugins / Small Plugins / Mods)**: Except for isolated translators/codecs, admitted code units execute in the **same JavaScript realm**. RPM, the stateless `judge`, slot allowlists, and write-edge pruning enforce declarative contracts and post-load checks, **not a memory or prototype sandbox**—which is why `release` builds require valid Ed25519 signatures for code units. See [Architecture Overview · Same-Realm Boundaries](/en/architecture/#practical-realities-of-same-realm-execution).
 - **Isolated Trust Origin & TOFU Storage Boundary (Shell `5173` vs Trust `5174` / Tauri Custom Origin)**: The trust UI and publisher key/consent records run on a separate origin (browser cross-origin IndexedDB isolation / Tauri dedicated custom protocol origin with handshake verification) so the shell and extensions cannot read or silently mutate the trust store. See [Trust Boundaries & Signatures](/en/concepts/trust).
 - **Untrusted Input Isolation Boundary (Opaque-Origin iframe + Dedicated Worker + `acgcore` WASM)**: `translate:codec@1` runs inside a `sandbox="allow-scripts"` iframe (no `allow-same-origin`, network blocked by CSP) and dedicated Worker with **zero capability objects or file handles**; the main page proxies reads against an approved snapshot under strict wall-clock (30m default), input (1 GiB), and output (1 GiB) budgets. See [Isolated Execution](/en/architecture/isolation).
 - **Build-Sealed RPM & Host Capability Boundary**: `rpm.json` (JCS + SHA-256) and root plugin `entryHash` digests are verified within the 60s boot deadline; Tauri verifies `buildId` and `manifestHash` on handshake (disabling all native routes on mismatch) and strips port `9437` debug routes in `release` builds. See [Root Plugin Manifest (RPM)](/en/architecture/rpm) and [Loading Pipeline & Guard](/en/architecture/loader-guard).
@@ -95,7 +102,7 @@ For detailed exit criteria and dual-host regression records, see [Phases Overvie
 
 ::: tip Quick Navigation by Role & Goal
 - **First-Time Users**: Start with [Quick Start](/en/guide/) to run the dual-origin (`5173` / `5174`) dev server, then review [Web & Tauri Platforms](/en/architecture/platform) and [Troubleshooting](/en/guide/troubleshooting).
-- **Reviewing Trust & Security Boundaries**: Read [Trust Boundaries & Signatures](/en/concepts/trust), [Isolated Execution](/en/architecture/isolation), and [Loading Pipeline & Guard](/en/architecture/loader-guard).
+- **Reviewing Capability & Trust Boundaries**: Read [Concept Map & Capability Boundaries](/en/concepts/), [Trust Boundaries & Signatures](/en/concepts/trust), [Isolated Execution](/en/architecture/isolation), and [Loading Pipeline & Guard](/en/architecture/loader-guard).
 - **Authoring Extension Packs**: Read [Four-Tier Extension Model](/en/concepts/four-tiers) and [Distribution & Packaging](/en/concepts/packaging), then check [Script IR](/en/concepts/ir), [Plugins Summary](/en/plugins/), and [Package Manifest](/en/reference/manifest).
 - **Reading or Modifying Framework Code**: Enter via [Architecture Overview](/en/architecture/) and the [Engineering Source Guide (ZH)](/repo-guide/), then check [Changelog](/en/project/changelog).
 :::
