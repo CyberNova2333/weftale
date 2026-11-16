@@ -11,31 +11,21 @@ Weftale 的架构可以压缩成一句话：**构建期焊死的根骨架，加�
 
 ## 分层总览
 
-<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
-  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
-    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
-      <span style="font-size: 16px;">📐</span> Weftale 四层架构全景图（交互式图表，支持平移 / 缩放 / 点击探查）
-    </span>
-    <a href="/diagrams/four-tiers-architecture.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
-      在新窗口全屏打开 ↗
-    </a>
-  </div>
-  <iframe src="/diagrams/four-tiers-architecture.html" width="100%" height="520px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
-</div>
+<DiagramFrame
+  src="/diagrams/four-tiers-architecture.html"
+  title="Weftale 四层架构全景图（交互式图表，支持平移 / 缩放 / 点击探查）"
+  aspect="950 / 472"
+  new-tab-label="在新窗口全屏打开 ↗"
+/>
 
 宿主差异不在这条主链上，而是被启动层选中后注入：
 
-<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
-  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
-    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
-      <span style="font-size: 16px;">📐</span> 宿主环境双轨分流架构（交互式动态图表）
-    </span>
-    <a href="/diagrams/host-architecture.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
-      在新窗口全屏打开 ↗
-    </a>
-  </div>
-  <iframe src="/diagrams/host-architecture.html" width="100%" height="480px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
-</div>
+<DiagramFrame
+  src="/diagrams/host-architecture.html"
+  title="宿主环境双轨分流架构（交互式动态图表）"
+  aspect="770 / 448"
+  new-tab-label="在新窗口全屏打开 ↗"
+/>
 
 设计上共 16 个大插件；当前 **15 个已落地** `src/core/<id>/contract.ts`：Kernel、Asset、ScriptPlay、Stage、Audio、Text、Save、Translate、Explore、Collection、Extra 为已完成，Platform、Battle、Author、Growth 为实现中。其中 Author 只进入 `editor` 目标的 RPM（共 15 个根插件），`runtime` 目标登记其余 14 个；仅 Online 尚在规划中、不进入 RPM。逐个契约见[大插件总表](/plugins/)，核心启动与装载源码拆解见[源码导读总览](/repo-guide/)。
 

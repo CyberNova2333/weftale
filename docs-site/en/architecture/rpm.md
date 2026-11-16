@@ -17,17 +17,12 @@ Related pages: [Architecture Overview](/en/architecture/), [Large & Small Plugin
 
 ## Generation Pipeline
 
-<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
-  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
-    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
-      <span style="font-size: 16px;">📐</span> Weftale Root Plugin Manifest (RPM) Build Pipeline (Interactive Dynamic Diagram)
-    </span>
-    <a href="/diagrams/rpm-pipeline.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
-      Open in Fullscreen ↗
-    </a>
-  </div>
-  <iframe src="/diagrams/rpm-pipeline.html" width="100%" height="520px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
-</div>
+<DiagramFrame
+  src="/diagrams/rpm-pipeline.html"
+  title="Weftale Root Plugin Manifest (RPM) Build Pipeline (Interactive Dynamic Diagram)"
+  aspect="720 / 652"
+  new-tab-label="Open in Fullscreen ↗"
+/>
 
 1. The build plugin scans `src/core/` directories; every directory must contain `contract.ts` and `index.ts`, failing the build if either is missing.
 2. `contract.ts` must be a pure literal `defineContract` declaration. The build plugin evaluates declarations to verify that `id` matches directory names, validating naming and policies for services, slots, and registries; Kernel is a mandatory root plugin.

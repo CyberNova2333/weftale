@@ -43,17 +43,12 @@ This page is translated from the authoritative Chinese documentation. In case of
 
 ## Architecture, Capability & Trust Boundaries
 
-<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
-  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
-    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
-      <span style="font-size: 16px;">📐</span> Weftale Four-Layer Architecture & Admission Guard (Interactive diagram; pan / zoom / inspect)
-    </span>
-    <a href="/diagrams/four-tiers-architecture.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
-      Open Fullscreen ↗
-    </a>
-  </div>
-  <iframe src="/diagrams/four-tiers-architecture.html" width="100%" height="520px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
-</div>
+<DiagramFrame
+  src="/diagrams/four-tiers-architecture.html"
+  title="Weftale Four-Layer Architecture & Admission Guard (Interactive diagram; pan / zoom / inspect)"
+  aspect="950 / 472"
+  new-tab-label="Open Fullscreen ↗"
+/>
 
 ::: info Core Capability Boundaries (What Weftale Does / Does Not Do / `caps:*` & Extension Limits)
 - **Large Plugin & Phase Capability Boundaries (15 Implemented + 1 Planned)**: Out of 16 architectural large plugins, 15 have `contract.ts` implementations (`runtime` ships 14, `editor` adds `Author` to reach 15; 11 have completed dual-host contract verification while `Platform`, `Battle`, `Growth`, and `Author` are In Progress under Phase 3). `Online` (Phase 5), full Save orphan GC (Phase 4), and full `Author` studio (Phase 6) are not yet implemented; download route and account settings remain disabled placeholders. See [Concept Map & Capability Boundaries](/en/concepts/#core-capability-boundaries) and [Plugins Summary](/en/plugins/).

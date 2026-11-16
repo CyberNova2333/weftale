@@ -27,17 +27,12 @@ Status strictly follows four values: **Completed / Testing / In Progress / Plann
 
 ## Dependency Order
 
-<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
-  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
-    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
-      <span style="font-size: 16px;">📐</span> Weftale Phase 0–5 Delivery Evolution Roadmap (Interactive Diagram)
-    </span>
-    <a href="/diagrams/phases-roadmap.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
-      Open Fullscreen ↗
-    </a>
-  </div>
-  <iframe src="/diagrams/phases-roadmap.html" width="100%" height="480px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
-</div>
+<DiagramFrame
+  src="/diagrams/phases-roadmap.html"
+  title="Weftale Phase 0–5 Delivery Evolution Roadmap (Interactive Diagram)"
+  aspect="1382 / 170"
+  new-tab-label="Open Fullscreen ↗"
+/>
 
 Dependencies represent **functional prerequisites**, not serialization barriers to parallel work. For instance, Phase 2 presentation interfaces can be stabilized near the end of Phase 1; however, no interface appears in public documentation until it is registered and implemented within its owning phase.
 

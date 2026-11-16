@@ -23,17 +23,12 @@ description: Weftale 的 Phase 0–6 路线图：目标、覆盖大插件、实�
 
 ## 依赖顺序
 
-<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
-  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
-    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
-      <span style="font-size: 16px;">📐</span> Weftale Phase 0–5 交付演进路线（交互式动态图表）
-    </span>
-    <a href="/diagrams/phases-roadmap.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
-      在新窗口全屏打开 ↗
-    </a>
-  </div>
-  <iframe src="/diagrams/phases-roadmap.html" width="100%" height="480px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
-</div>
+<DiagramFrame
+  src="/diagrams/phases-roadmap.html"
+  title="Weftale Phase 0–5 交付演进路线（交互式动态图表）"
+  aspect="1382 / 170"
+  new-tab-label="在新窗口全屏打开 ↗"
+/>
 
 依赖是**功能依赖**，不是禁止并行。例如 Phase 2 的表现层接口可以在 Phase 1 末期先定型；但任何接口只有在所属阶段登记并实现后，才会出现在公开文档里。
 

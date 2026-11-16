@@ -15,17 +15,12 @@ Related pages: [ScriptPlay Large Plugin](/en/plugins/scriptplay), [Script IR v1 
 
 ## Two-Layer Architecture
 
-<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
-  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
-    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
-      <span style="font-size: 16px;">📐</span> Weftale Script IR Two-Layer Hybrid Model (Interactive Dynamic Diagram)
-    </span>
-    <a href="/diagrams/script-ir-model.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
-      Open in Fullscreen ↗
-    </a>
-  </div>
-  <iframe src="/diagrams/script-ir-model.html" width="100%" height="480px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
-</div>
+<DiagramFrame
+  src="/diagrams/script-ir-model.html"
+  title="Weftale Script IR Two-Layer Hybrid Model (Interactive Dynamic Diagram)"
+  aspect="852 / 596"
+  new-tab-label="Open in Fullscreen ↗"
+/>
 
 | Layer | Responsibility | Primary Consumer |
 | :--- | :--- | :--- |

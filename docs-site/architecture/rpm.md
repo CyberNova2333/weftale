@@ -13,17 +13,12 @@ description: RPM 如何从源码生成、包含哪些字段、启动与 Tauri �
 
 ## 生成链路
 
-<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
-  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
-    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
-      <span style="font-size: 16px;">📐</span> Weftale RPM 根插件名单构建管线（交互式动态图表）
-    </span>
-    <a href="/diagrams/rpm-pipeline.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
-      在新窗口全屏打开 ↗
-    </a>
-  </div>
-  <iframe src="/diagrams/rpm-pipeline.html" width="100%" height="520px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
-</div>
+<DiagramFrame
+  src="/diagrams/rpm-pipeline.html"
+  title="Weftale RPM 根插件名单构建管线（交互式动态图表）"
+  aspect="720 / 652"
+  new-tab-label="在新窗口全屏打开 ↗"
+/>
 
 1. 构建插件扫描 `src/core/` 下的目录，每个目录必须有 `contract.ts` 与 `index.ts`；缺任一即构建失败。
 2. `contract.ts` 必须是纯字面量的 `defineContract` 声明。构建插件求值后核对 `id` 与目录名一致，并校验服务、插槽、registry 的命名与 policy；Kernel 是必需的根插件。

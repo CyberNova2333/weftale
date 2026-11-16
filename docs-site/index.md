@@ -39,17 +39,12 @@ features:
 
 ## 架构全景、能力边界与信任边界
 
-<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
-  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
-    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
-      <span style="font-size: 16px;">📐</span> Weftale 四层架构与准入守卫全景（交互式图表，支持平移 / 缩放 / 节点探查）
-    </span>
-    <a href="/diagrams/four-tiers-architecture.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
-      在新窗口全屏打开 ↗
-    </a>
-  </div>
-  <iframe src="/diagrams/four-tiers-architecture.html" width="100%" height="520px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
-</div>
+<DiagramFrame
+  src="/diagrams/four-tiers-architecture.html"
+  title="Weftale 四层架构与准入守卫全景（交互式图表，支持平移 / 缩放 / 节点探查）"
+  aspect="950 / 472"
+  new-tab-label="在新窗口全屏打开 ↗"
+/>
 
 ::: info 核心能力边界（做什么 / 不做什么 / `caps:*` 与扩展上限）
 - **大插件与阶段能力边界（15 已落地 + 1 规划中）**：架构共定义 16 个大插件，当前 15 个已落地 `contract.ts`（`runtime` 含 14 个、`editor` 纳入 `Author` 共 15 个；其中 11 个已完成双端契约测试，`Platform` / `Battle` / `Growth` / `Author` 处于 Phase 3 实现中）；`Online`（Phase 5）、Save 孤儿 GC 完整版（Phase 4）与 Author 完整工作室（Phase 6）尚未实现，界面中的下载线路与账号入口保持置灰。详见[概念地图与能力边界](/concepts/#核心能力边界)与[大插件总表](/plugins/)。

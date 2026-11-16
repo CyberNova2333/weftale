@@ -15,31 +15,21 @@ Related pages: [Large & Small Plugins](/en/architecture/large-plugins), [Root Pl
 
 ## Layering Overview
 
-<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
-  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
-    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
-      <span style="font-size: 16px;">📐</span> Weftale Four-Tier Architecture Panorama (Interactive Diagram: Pan / Zoom / Inspect)
-    </span>
-    <a href="/diagrams/four-tiers-architecture.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
-      Open in Fullscreen ↗
-    </a>
-  </div>
-  <iframe src="/diagrams/four-tiers-architecture.html" width="100%" height="520px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
-</div>
+<DiagramFrame
+  src="/diagrams/four-tiers-architecture.html"
+  title="Weftale Four-Tier Architecture Panorama (Interactive Diagram: Pan / Zoom / Inspect)"
+  aspect="950 / 472"
+  new-tab-label="Open in Fullscreen ↗"
+/>
 
 Host differences do not lie across this main spine; rather, they are detected by the boot layer and injected:
 
-<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
-  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
-    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
-      <span style="font-size: 16px;">📐</span> Host Environment Dual-Track Routing Architecture (Interactive Dynamic Diagram)
-    </span>
-    <a href="/diagrams/host-architecture.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
-      Open in Fullscreen ↗
-    </a>
-  </div>
-  <iframe src="/diagrams/host-architecture.html" width="100%" height="480px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
-</div>
+<DiagramFrame
+  src="/diagrams/host-architecture.html"
+  title="Host Environment Dual-Track Routing Architecture (Interactive Dynamic Diagram)"
+  aspect="770 / 448"
+  new-tab-label="Open in Fullscreen ↗"
+/>
 
 There are 16 Large Plugins by design; currently **15 have concrete `contract.ts` implementations**: Kernel, Asset, ScriptPlay, Stage, Audio, Text, Save, Translate, Explore, Collection, and Extra are completed; Platform, Battle, Author, and Growth are in development. Among them, Author enters the RPM for the `editor` target only (15 root plugins), while the `runtime` target registers the other 14; only Online remains planned without entering the RPM. For individual contracts, see [Large Plugins Summary](/en/plugins/).
 

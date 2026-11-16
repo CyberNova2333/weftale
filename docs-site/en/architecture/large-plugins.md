@@ -29,17 +29,12 @@ Related pages: [Root Plugin Manifest (RPM)](/en/architecture/rpm), [Slots & Impl
 
 ## The Subtree Model
 
-<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
-  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
-    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
-      <span style="font-size: 16px;">📐</span> Weftale Large Plugins and Slot Subtree Model (Interactive Dynamic Diagram)
-    </span>
-    <a href="/diagrams/large-plugins-tree.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
-      Open in Fullscreen ↗
-    </a>
-  </div>
-  <iframe src="/diagrams/large-plugins-tree.html" width="100%" height="480px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
-</div>
+<DiagramFrame
+  src="/diagrams/large-plugins-tree.html"
+  title="Weftale Large Plugins and Slot Subtree Model (Interactive Dynamic Diagram)"
+  aspect="1409 / 647"
+  new-tab-label="Open in Fullscreen ↗"
+/>
 
 Refer to `src/core/scriptplay/contract.ts` as an authoritative example. Immutable structure dictates that the count and names of implementation positions, service names, and mechanism slot names are locked by the Large Plugin; Plugins can only register entries into existing positions, and Mods can only stack hooks on existing mechanism slots.
 

@@ -76,17 +76,12 @@ Third parties may add readers under new format names by invoking `register` via 
 
 ### Sequence of a Load Operation
 
-<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
-  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
-    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
-      <span style="font-size: 16px;">📐</span> Kernel Unit Loader Pipeline (Interactive Diagram)
-    </span>
-    <a href="/diagrams/admission-workflow.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
-      Open Fullscreen in New Window ↗
-    </a>
-  </div>
-  <iframe src="/diagrams/admission-workflow.html" width="100%" height="480px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
-</div>
+<DiagramFrame
+  src="/diagrams/admission-workflow.html"
+  title="Kernel Unit Loader Pipeline (Interactive Diagram)"
+  aspect="998 / 776"
+  new-tab-label="Open Fullscreen in New Window ↗"
+/>
 
 Execution steps during load:
 1. Reads `host:backend@1` via Cordis, fixing the loader backend for the current run;
