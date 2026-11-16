@@ -101,21 +101,20 @@ export default defineConfig({
         nav: [
           { text: '首页', link: '/' },
           {
-            text: '1. 起步与部署',
+            text: '指南',
             items: [
               { text: '快速开始', link: '/guide/' },
               { text: '环境与依赖', link: '/guide/requirements' },
               { text: '安装、运行与构建', link: '/guide/install' },
               { text: '首次运行', link: '/guide/first-run' },
-              { text: '双端部署与环境矩阵', link: '/architecture/platform' },
               { text: '常见问题', link: '/guide/faq' },
-              { text: '部署与运行排错', link: '/guide/troubleshooting' },
+              { text: '故障排查', link: '/guide/troubleshooting' },
             ],
           },
           {
-            text: '2. 契约与扩展',
+            text: '概念',
             items: [
-              { text: '概念地图与能力边界', link: '/concepts/' },
+              { text: '概念地图', link: '/concepts/' },
               { text: '四档扩展模型', link: '/concepts/four-tiers' },
               { text: 'policy 与写边', link: '/concepts/policy-and-writes' },
               { text: '插槽与实现位', link: '/concepts/slots' },
@@ -123,39 +122,75 @@ export default defineConfig({
               { text: '翻译层', link: '/concepts/translation' },
               { text: '剧本 IR', link: '/concepts/ir' },
               { text: '分发包与包结构', link: '/concepts/packaging' },
-              { text: '大插件契约总表', link: '/plugins/' },
-              { text: '参考与 Schema', link: '/reference/' },
             ],
           },
           {
-            text: '3. 架构与内核原理',
+            text: '架构',
             items: [
               { text: '架构总览', link: '/architecture/' },
-              { text: '源码导读总览', link: '/repo-guide/' },
-              { text: '一次真实运行走查', link: '/repo-guide/walkthroughs/one-real-run' },
-              { text: 'RPM 与 60 秒期限', link: '/repo-guide/modules/rpm-and-boot' },
-              { text: '七步装载与 guard 裁决', link: '/repo-guide/modules/loader-and-guard' },
-              { text: '双端宿主与信任隔离', link: '/repo-guide/modules/host-and-trust' },
-              { text: '全仓代码地图', link: '/repo-guide/code-map' },
+              { text: '大插件与小插件', link: '/architecture/large-plugins' },
               { text: '根插件名单（RPM）', link: '/architecture/rpm' },
               { text: '装载管线与 guard', link: '/architecture/loader-guard' },
-              { text: '资源管线与孤儿清理', link: '/architecture/asset' },
-              { text: '隔离运行', link: '/architecture/isolation' },
-              { text: '大插件与小插件', link: '/architecture/large-plugins' },
+              { text: '资源管线', link: '/architecture/asset' },
+              { text: '孤儿标记与清理', link: '/architecture/orphans' },
               { text: '接口命名规范', link: '/architecture/naming' },
+              { text: '网页与 Tauri', link: '/architecture/platform' },
+              { text: '隔离运行', link: '/architecture/isolation' },
+              { text: '工程源码指南', link: '/repo-guide/' },
+            ],
+          },
+          {
+            text: '插件',
+            items: [
+              { text: '大插件总表', link: '/plugins/' },
+              { text: 'Kernel', link: '/plugins/kernel' },
+              { text: 'Platform', link: '/plugins/platform' },
+              { text: 'Asset', link: '/plugins/asset' },
+              { text: 'ScriptPlay', link: '/plugins/scriptplay' },
+              { text: 'Stage', link: '/plugins/stage' },
+              { text: 'Audio', link: '/plugins/audio' },
+              { text: 'Text', link: '/plugins/text' },
+              { text: 'Save', link: '/plugins/save' },
+              { text: 'Translate', link: '/plugins/translate' },
+              { text: 'Battle', link: '/plugins/battle' },
+              { text: 'Author', link: '/plugins/author' },
+              { text: 'Extra', link: '/plugins/extra' },
+              { text: 'Explore', link: '/plugins/explore' },
+              { text: 'Growth', link: '/plugins/growth' },
+              { text: 'Collection', link: '/plugins/collection' },
+              { text: '规划中的大插件', link: '/plugins/planned' },
+            ],
+          },
+          {
+            text: '路线图',
+            items: [
+              { text: '阶段总览', link: '/phases/' },
+              { text: 'Phase 0 内核与契约', link: '/phases/phase-0' },
+              { text: 'Phase 1 翻译层与剧本播放', link: '/phases/phase-1' },
+              { text: 'Phase 2 演出与音频', link: '/phases/phase-2' },
+              { text: 'Phase 3 玩法与内容', link: '/phases/phase-3' },
+              { text: 'Phase 4–6 平台、在线与创作', link: '/phases/phase-4-6' },
               { text: '当前状态与测试', link: '/phases/status' },
             ],
           },
           {
-            text: '4. 版本变更与迁移',
+            text: '参考',
             items: [
-              { text: '更新记录', link: '/project/changelog' },
+              { text: '参考总览', link: '/reference/' },
+              { text: '剧本 IR v1 Schema', link: '/reference/ir-schema' },
+              { text: '装载原因码', link: '/reference/error-codes' },
+              { text: '包清单与目录', link: '/reference/manifest' },
+              { text: '术语速查', link: '/reference/glossary' },
               { text: '架构决策摘要', link: '/reference/decisions' },
-              { text: '阶段路线总览', link: '/phases/' },
-              { text: 'Phase 4–6 演进规划', link: '/phases/phase-4-6' },
+            ],
+          },
+          {
+            text: '项目',
+            items: [
               { text: '参与贡献', link: '/project/contributing' },
               { text: '反馈渠道', link: '/project/feedback' },
               { text: '许可协议', link: '/project/license' },
+              { text: '更新记录', link: '/project/changelog' },
               { text: '关于本站', link: '/project/about' },
             ],
           },
@@ -163,23 +198,22 @@ export default defineConfig({
         sidebar: {
           '/guide/': [
             {
-              text: '1. 起步与部署',
+              text: '指南',
               items: [
                 { text: '快速开始', link: '/guide/' },
                 { text: '环境与依赖', link: '/guide/requirements' },
                 { text: '安装、运行与构建', link: '/guide/install' },
                 { text: '首次运行', link: '/guide/first-run' },
-                { text: '双端部署与环境矩阵', link: '/architecture/platform' },
                 { text: '常见问题', link: '/guide/faq' },
-                { text: '部署与运行排错', link: '/guide/troubleshooting' },
+                { text: '故障排查', link: '/guide/troubleshooting' },
               ],
             },
           ],
           '/concepts/': [
             {
-              text: '2. 契约与扩展 · 模型与规范',
+              text: '概念与规范',
               items: [
-                { text: '概念地图与能力边界', link: '/concepts/' },
+                { text: '概念地图', link: '/concepts/' },
                 { text: '四档扩展模型', link: '/concepts/four-tiers' },
                 { text: 'policy 与写边', link: '/concepts/policy-and-writes' },
                 { text: '插槽与实现位', link: '/concepts/slots' },
@@ -190,9 +224,50 @@ export default defineConfig({
               ],
             },
           ],
+          '/architecture/': [
+            {
+              text: '系统架构',
+              items: [
+                { text: '架构总览', link: '/architecture/' },
+                { text: '大插件与小插件', link: '/architecture/large-plugins' },
+                { text: '根插件名单（RPM）', link: '/architecture/rpm' },
+                { text: '装载管线与 guard', link: '/architecture/loader-guard' },
+                { text: '资源管线', link: '/architecture/asset' },
+                { text: '孤儿标记与清理', link: '/architecture/orphans' },
+                { text: '接口命名规范', link: '/architecture/naming' },
+                { text: '网页与 Tauri', link: '/architecture/platform' },
+                { text: '隔离运行', link: '/architecture/isolation' },
+              ],
+            },
+            {
+              text: '源码导读',
+              items: [
+                { text: '源码导读总览', link: '/repo-guide/' },
+                { text: '一次真实启动主流程', link: '/repo-guide/walkthroughs/one-real-run' },
+                { text: '全仓代码地图', link: '/repo-guide/code-map' },
+              ],
+            },
+          ],
+          '/repo-guide/': [
+            {
+              text: '源码导读',
+              items: [
+                { text: '源码导读总览', link: '/repo-guide/' },
+                { text: '一次真实启动主流程', link: '/repo-guide/walkthroughs/one-real-run' },
+                { text: '构建期 RPM 与 60 秒期限', link: '/repo-guide/modules/rpm-and-boot' },
+                { text: '七步装载与三态 guard 裁决', link: '/repo-guide/modules/loader-and-guard' },
+                { text: '分层守卫与双端信任隔离', link: '/repo-guide/modules/host-and-trust' },
+                { text: '全仓代码地图', link: '/repo-guide/code-map' },
+                { text: '工程术语表', link: '/repo-guide/glossary' },
+                { text: '源码证据与两遍调查', link: '/repo-guide/references/source-evidence' },
+                { text: '文档质量复核', link: '/repo-guide/references/quality-review' },
+                { text: '指南变更记录', link: '/repo-guide/change-log' },
+              ],
+            },
+          ],
           '/plugins/': [
             {
-              text: '2. 契约与扩展 · 大插件接口',
+              text: '大插件参考',
               items: [
                 { text: '大插件总表', link: '/plugins/' },
                 { text: 'Kernel（内核）', link: '/plugins/kernel' },
@@ -214,63 +289,9 @@ export default defineConfig({
               ],
             },
           ],
-          '/reference/': [
-            {
-              text: '2. 契约与扩展 · 协议与字典',
-              items: [
-                { text: '参考总览', link: '/reference/' },
-                { text: '剧本 IR v1 Schema', link: '/reference/ir-schema' },
-                { text: '装载原因码', link: '/reference/error-codes' },
-                { text: '包清单与目录', link: '/reference/manifest' },
-                { text: '术语速查', link: '/reference/glossary' },
-                { text: '架构决策摘要（含阶段迁移）', link: '/reference/decisions' },
-              ],
-            },
-          ],
-          '/architecture/': [
-            {
-              text: '3. 架构与内核原理 · 机制解析',
-              items: [
-                { text: '架构总览', link: '/architecture/' },
-                { text: '大插件与小插件', link: '/architecture/large-plugins' },
-                { text: '根插件名单（RPM）', link: '/architecture/rpm' },
-                { text: '装载管线与 guard', link: '/architecture/loader-guard' },
-                { text: '资源管线', link: '/architecture/asset' },
-                { text: '孤儿标记与清理', link: '/architecture/orphans' },
-                { text: '接口命名规范', link: '/architecture/naming' },
-                { text: '网页与 Tauri', link: '/architecture/platform' },
-                { text: '隔离运行', link: '/architecture/isolation' },
-              ],
-            },
-            {
-              text: '3. 架构与内核原理 · 源码导读',
-              items: [
-                { text: '源码导读总览', link: '/repo-guide/' },
-                { text: '一次真实启动主流程', link: '/repo-guide/walkthroughs/one-real-run' },
-                { text: '全仓代码地图', link: '/repo-guide/code-map' },
-              ],
-            },
-          ],
-          '/repo-guide/': [
-            {
-              text: '3. 架构与内核原理 · 源码导读',
-              items: [
-                { text: '源码导读总览', link: '/repo-guide/' },
-                { text: '一次真实启动主流程', link: '/repo-guide/walkthroughs/one-real-run' },
-                { text: '构建期 RPM 与 60 秒期限', link: '/repo-guide/modules/rpm-and-boot' },
-                { text: '七步装载与三态 guard 裁决', link: '/repo-guide/modules/loader-and-guard' },
-                { text: '分层守卫与双端信任隔离', link: '/repo-guide/modules/host-and-trust' },
-                { text: '全仓代码地图', link: '/repo-guide/code-map' },
-                { text: '工程术语表', link: '/repo-guide/glossary' },
-                { text: '源码证据与两遍调查', link: '/repo-guide/references/source-evidence' },
-                { text: '文档质量复核', link: '/repo-guide/references/quality-review' },
-                { text: '指南变更记录', link: '/repo-guide/change-log' },
-              ],
-            },
-          ],
           '/phases/': [
             {
-              text: '4. 版本变更与迁移 · 阶段与测试',
+              text: '路线图',
               items: [
                 { text: '阶段总览', link: '/phases/' },
                 { text: 'Phase 0 内核与契约', link: '/phases/phase-0' },
@@ -282,14 +303,27 @@ export default defineConfig({
               ],
             },
           ],
+          '/reference/': [
+            {
+              text: '参考',
+              items: [
+                { text: '参考总览', link: '/reference/' },
+                { text: '剧本 IR v1 Schema', link: '/reference/ir-schema' },
+                { text: '装载原因码', link: '/reference/error-codes' },
+                { text: '包清单与目录', link: '/reference/manifest' },
+                { text: '术语速查', link: '/reference/glossary' },
+                { text: '架构决策摘要', link: '/reference/decisions' },
+              ],
+            },
+          ],
           '/project/': [
             {
-              text: '4. 版本变更与迁移 · 发布与协作',
+              text: '项目',
               items: [
-                { text: '更新记录', link: '/project/changelog' },
                 { text: '参与贡献', link: '/project/contributing' },
                 { text: '反馈渠道', link: '/project/feedback' },
                 { text: '许可协议', link: '/project/license' },
+                { text: '更新记录', link: '/project/changelog' },
                 { text: '关于本站', link: '/project/about' },
               ],
             },
@@ -320,21 +354,20 @@ export default defineConfig({
         nav: [
           { text: 'Home', link: '/en/' },
           {
-            text: '1. Getting Started & Deployment',
+            text: 'Guide',
             items: [
               { text: 'Quick Start', link: '/en/guide/' },
               { text: 'Requirements', link: '/en/guide/requirements' },
               { text: 'Installation & Build', link: '/en/guide/install' },
               { text: 'First Run', link: '/en/guide/first-run' },
-              { text: 'Web & Tauri Deployment Matrix', link: '/en/architecture/platform' },
               { text: 'FAQ', link: '/en/guide/faq' },
-              { text: 'Deployment & Runtime Troubleshooting', link: '/en/guide/troubleshooting' },
+              { text: 'Troubleshooting', link: '/en/guide/troubleshooting' },
             ],
           },
           {
-            text: '2. Contracts & Extensions',
+            text: 'Concepts',
             items: [
-              { text: 'Concept Map & Boundaries', link: '/en/concepts/' },
+              { text: 'Concept Map', link: '/en/concepts/' },
               { text: 'Four-Tier Extension Model', link: '/en/concepts/four-tiers' },
               { text: 'Policy & Write Edges', link: '/en/concepts/policy-and-writes' },
               { text: 'Slots & Implementation Positions', link: '/en/concepts/slots' },
@@ -342,35 +375,75 @@ export default defineConfig({
               { text: 'Translation Layer', link: '/en/concepts/translation' },
               { text: 'Script IR', link: '/en/concepts/ir' },
               { text: 'Packages & Structure', link: '/en/concepts/packaging' },
-              { text: 'Large Plugins Summary', link: '/en/plugins/' },
-              { text: 'Reference & Schemas', link: '/en/reference/' },
             ],
           },
           {
-            text: '3. Architecture & Internals',
+            text: 'Architecture',
             items: [
               { text: 'Architecture Overview', link: '/en/architecture/' },
+              { text: 'Large & Small Plugins', link: '/en/architecture/large-plugins' },
               { text: 'Root Plugin Manifest (RPM)', link: '/en/architecture/rpm' },
               { text: 'Loading Pipeline & Guard', link: '/en/architecture/loader-guard' },
               { text: 'Asset Pipeline', link: '/en/architecture/asset' },
-              { text: 'Isolated Execution', link: '/en/architecture/isolation' },
               { text: 'Orphan Marking & GC', link: '/en/architecture/orphans' },
-              { text: 'Large & Small Plugins', link: '/en/architecture/large-plugins' },
               { text: 'Interface Naming Conventions', link: '/en/architecture/naming' },
-              { text: 'Source Walkthrough (ZH)', link: '/repo-guide/' },
+              { text: 'Web & Tauri Platforms', link: '/en/architecture/platform' },
+              { text: 'Isolated Execution', link: '/en/architecture/isolation' },
+              { text: 'Source Guide (ZH)', link: '/repo-guide/' },
+            ],
+          },
+          {
+            text: 'Plugins',
+            items: [
+              { text: 'Large Plugins Summary', link: '/en/plugins/' },
+              { text: 'Kernel', link: '/en/plugins/kernel' },
+              { text: 'Platform', link: '/en/plugins/platform' },
+              { text: 'Asset', link: '/en/plugins/asset' },
+              { text: 'ScriptPlay', link: '/en/plugins/scriptplay' },
+              { text: 'Stage', link: '/en/plugins/stage' },
+              { text: 'Audio', link: '/en/plugins/audio' },
+              { text: 'Text', link: '/en/plugins/text' },
+              { text: 'Save', link: '/en/plugins/save' },
+              { text: 'Translate', link: '/en/plugins/translate' },
+              { text: 'Battle', link: '/en/plugins/battle' },
+              { text: 'Author', link: '/en/plugins/author' },
+              { text: 'Extra', link: '/en/plugins/extra' },
+              { text: 'Explore', link: '/en/plugins/explore' },
+              { text: 'Growth', link: '/en/plugins/growth' },
+              { text: 'Collection', link: '/en/plugins/collection' },
+              { text: 'Planned Plugins', link: '/en/plugins/planned' },
+            ],
+          },
+          {
+            text: 'Roadmap',
+            items: [
+              { text: 'Phases Overview', link: '/en/phases/' },
+              { text: 'Phase 0 Kernel & Contracts', link: '/en/phases/phase-0' },
+              { text: 'Phase 1 Translation & Script Play', link: '/en/phases/phase-1' },
+              { text: 'Phase 2 Staging & Audio', link: '/en/phases/phase-2' },
+              { text: 'Phase 3 Gameplay & Content', link: '/en/phases/phase-3' },
+              { text: 'Phase 4–6 Platform, Online & Creation', link: '/en/phases/phase-4-6' },
               { text: 'Current Status & Tests', link: '/en/phases/status' },
             ],
           },
           {
-            text: '4. Changelog & Migration',
+            text: 'Reference',
             items: [
-              { text: 'Changelog', link: '/en/project/changelog' },
+              { text: 'Reference Overview', link: '/en/reference/' },
+              { text: 'Script IR v1 Schema', link: '/en/reference/ir-schema' },
+              { text: 'Error Reason Codes', link: '/en/reference/error-codes' },
+              { text: 'Package Manifest', link: '/en/reference/manifest' },
+              { text: 'Glossary', link: '/en/reference/glossary' },
               { text: 'Architecture Decisions', link: '/en/reference/decisions' },
-              { text: 'Phases Overview', link: '/en/phases/' },
-              { text: 'Phase 4–6 Roadmap', link: '/en/phases/phase-4-6' },
+            ],
+          },
+          {
+            text: 'Project',
+            items: [
               { text: 'Contributing', link: '/en/project/contributing' },
               { text: 'Feedback', link: '/en/project/feedback' },
               { text: 'License', link: '/en/project/license' },
+              { text: 'Changelog', link: '/en/project/changelog' },
               { text: 'About', link: '/en/project/about' },
             ],
           },
@@ -378,13 +451,12 @@ export default defineConfig({
         sidebar: {
           '/en/guide/': [
             {
-              text: '1. Getting Started & Deployment',
+              text: 'Guide',
               items: [
                 { text: 'Quick Start', link: '/en/guide/' },
                 { text: 'Requirements', link: '/en/guide/requirements' },
                 { text: 'Installation & Build', link: '/en/guide/install' },
                 { text: 'First Run', link: '/en/guide/first-run' },
-                { text: 'Web & Tauri Platform Matrix', link: '/en/architecture/platform' },
                 { text: 'FAQ', link: '/en/guide/faq' },
                 { text: 'Troubleshooting', link: '/en/guide/troubleshooting' },
               ],
@@ -392,7 +464,7 @@ export default defineConfig({
           ],
           '/en/concepts/': [
             {
-              text: '2. Contracts & Extensions · Model',
+              text: 'Concepts & Specifications',
               items: [
                 { text: 'Concept Map', link: '/en/concepts/' },
                 { text: 'Four-Tier Extension Model', link: '/en/concepts/four-tiers' },
@@ -405,9 +477,26 @@ export default defineConfig({
               ],
             },
           ],
+          '/en/architecture/': [
+            {
+              text: 'System Architecture',
+              items: [
+                { text: 'Architecture Overview', link: '/en/architecture/' },
+                { text: 'Large & Small Plugins', link: '/en/architecture/large-plugins' },
+                { text: 'Root Plugin Manifest (RPM)', link: '/en/architecture/rpm' },
+                { text: 'Loading Pipeline & Guard', link: '/en/architecture/loader-guard' },
+                { text: 'Asset Pipeline', link: '/en/architecture/asset' },
+                { text: 'Orphan Marking & GC', link: '/en/architecture/orphans' },
+                { text: 'Interface Naming Conventions', link: '/en/architecture/naming' },
+                { text: 'Web & Tauri Platforms', link: '/en/architecture/platform' },
+                { text: 'Isolated Execution', link: '/en/architecture/isolation' },
+                { text: 'Source Guide (ZH)', link: '/repo-guide/' },
+              ],
+            },
+          ],
           '/en/plugins/': [
             {
-              text: '2. Contracts & Extensions · Plugins',
+              text: 'Large Plugins Reference',
               items: [
                 { text: 'Large Plugins Summary', link: '/en/plugins/' },
                 { text: 'Kernel', link: '/en/plugins/kernel' },
@@ -429,39 +518,9 @@ export default defineConfig({
               ],
             },
           ],
-          '/en/reference/': [
-            {
-              text: '2. Contracts & Extensions · Reference',
-              items: [
-                { text: 'Reference Overview', link: '/en/reference/' },
-                { text: 'Script IR v1 Schema', link: '/en/reference/ir-schema' },
-                { text: 'Error Reason Codes', link: '/en/reference/error-codes' },
-                { text: 'Package Manifest', link: '/en/reference/manifest' },
-                { text: 'Glossary', link: '/en/reference/glossary' },
-                { text: 'Architecture Decisions', link: '/en/reference/decisions' },
-              ],
-            },
-          ],
-          '/en/architecture/': [
-            {
-              text: '3. Architecture & Internals',
-              items: [
-                { text: 'Architecture Overview', link: '/en/architecture/' },
-                { text: 'Large & Small Plugins', link: '/en/architecture/large-plugins' },
-                { text: 'Root Plugin Manifest (RPM)', link: '/en/architecture/rpm' },
-                { text: 'Loading Pipeline & Guard', link: '/en/architecture/loader-guard' },
-                { text: 'Asset Pipeline', link: '/en/architecture/asset' },
-                { text: 'Orphan Marking & GC', link: '/en/architecture/orphans' },
-                { text: 'Interface Naming Conventions', link: '/en/architecture/naming' },
-                { text: 'Web & Tauri Platforms', link: '/en/architecture/platform' },
-                { text: 'Isolated Execution', link: '/en/architecture/isolation' },
-                { text: 'Engineering Source Guide (ZH)', link: '/repo-guide/' },
-              ],
-            },
-          ],
           '/en/phases/': [
             {
-              text: '4. Changelog & Migration · Phases',
+              text: 'Roadmap',
               items: [
                 { text: 'Phases Overview', link: '/en/phases/' },
                 { text: 'Phase 0 Kernel & Contracts', link: '/en/phases/phase-0' },
@@ -473,14 +532,27 @@ export default defineConfig({
               ],
             },
           ],
+          '/en/reference/': [
+            {
+              text: 'Reference',
+              items: [
+                { text: 'Reference Overview', link: '/en/reference/' },
+                { text: 'Script IR v1 Schema', link: '/en/reference/ir-schema' },
+                { text: 'Error Reason Codes', link: '/en/reference/error-codes' },
+                { text: 'Package Manifest', link: '/en/reference/manifest' },
+                { text: 'Glossary', link: '/en/reference/glossary' },
+                { text: 'Architecture Decisions', link: '/en/reference/decisions' },
+              ],
+            },
+          ],
           '/en/project/': [
             {
-              text: '4. Changelog & Migration · Project',
+              text: 'Project',
               items: [
-                { text: 'Changelog', link: '/en/project/changelog' },
                 { text: 'Contributing', link: '/en/project/contributing' },
                 { text: 'Feedback', link: '/en/project/feedback' },
                 { text: 'License', link: '/en/project/license' },
+                { text: 'Changelog', link: '/en/project/changelog' },
                 { text: 'About', link: '/en/project/about' },
               ],
             },

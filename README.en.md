@@ -67,12 +67,12 @@ Documentation separates user/extender guides (`docs-site/`) from source-grounded
 
 | Goal | Documentation Site (`docs-site/`) | Engineering Docs (`repo-docs/`, ZH) |
 | :--- | :--- | :--- |
-| Configure toolchain, launch Web/Tauri, debug ports | [1. Getting Started & Deployment](docs-site/en/guide/index.md) · [Troubleshooting](docs-site/en/guide/troubleshooting.md) | [Docs Site Maintenance](docs-site/README.md) |
-| Author four-tier units, write edges & Script IR v1 | [2. Contracts & Extensions](docs-site/en/concepts/index.md) · [Plugins Summary](docs-site/en/plugins/index.md) | [IR Schema & Reason Codes](docs-site/en/reference/index.md) |
-| Trace startup checks, 60s deadline & control handoff | [3. Architecture & Internals](docs-site/en/architecture/index.md) | [Engineering Guide](repo-docs/README.md) · [One Real Run](repo-docs/walkthroughs/one-real-run.md) |
+| Configure toolchain, launch Web/Tauri, debug ports | [Getting Started & Deployment](docs-site/en/guide/index.md) · [Troubleshooting](docs-site/en/guide/troubleshooting.md) | [Docs Site Maintenance](docs-site/README.md) |
+| Author four-tier units, write edges & Script IR v1 | [Contracts & Extensions](docs-site/en/concepts/index.md) · [Plugins Summary](docs-site/en/plugins/index.md) | [IR Schema & Reason Codes](docs-site/en/reference/index.md) |
+| Trace startup checks, 60s deadline & control handoff | [Architecture & Internals](docs-site/en/architecture/index.md) | [Engineering Guide](repo-docs/README.md) · [One Real Run](repo-docs/walkthroughs/one-real-run.md) |
 | Understand RPM sealing, 7-step loader & origin split | [Loader Pipeline & Guard](docs-site/en/architecture/loader-guard.md) | [RPM & Boot](repo-docs/modules/rpm-and-boot.md) · [Loader & Guard](repo-docs/modules/loader-and-guard.md) |
 | Locate kernel, host, trust & layering test modules | [Interactive Diagrams](docs-site/en/architecture/index.md) | [Code Map](repo-docs/code-map.md) · [Glossary](repo-docs/glossary.md) |
-| Review phase gates, ADRs & release history | [4. Changelog & Migration](docs-site/en/project/changelog.md) · [Phase Status](docs-site/en/phases/status.md) | [Source Evidence](repo-docs/references/source-evidence.md) · [Sync Log](repo-docs/change-log.md) |
+| Review phase gates, ADRs & release history | [Changelog & Migration](docs-site/en/project/changelog.md) · [Phase Status](docs-site/en/phases/status.md) | [Source Evidence](repo-docs/references/source-evidence.md) · [Sync Log](repo-docs/change-log.md) |
 
 ## License & Acknowledgements
 

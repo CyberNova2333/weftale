@@ -67,12 +67,12 @@ pnpm run dev
 
 | 你的目标 | 文档站入口（`docs-site/`） | 工程指南 / 源码入口（`repo-docs/`） |
 | :--- | :--- | :--- |
-| 配置环境、启动 Web / Tauri 与排查构建异常 | [1. 起步与部署](docs-site/guide/index.md) · [排错手册](docs-site/guide/troubleshooting.md) | [文档站维护说明](docs-site/README.md) |
-| 编写四档扩展包、遵循 Policy 写边与剧本 IR | [2. 契约与扩展](docs-site/concepts/index.md) · [大插件总表](docs-site/plugins/index.md) | [IR Schema 与原因码](docs-site/reference/index.md) |
-| 追踪单次启动校验、60 秒期限与控制面交接 | [3. 架构与内核原理](docs-site/architecture/index.md) | [源码导读总览](repo-docs/README.md) · [单次运行走查](repo-docs/walkthroughs/one-real-run.md) |
+| 配置环境、启动 Web / Tauri 与排查构建异常 | [起步与部署指南](docs-site/guide/index.md) · [排错手册](docs-site/guide/troubleshooting.md) | [文档站维护说明](docs-site/README.md) |
+| 编写四档扩展包、遵循 Policy 写边与剧本 IR | [契约与扩展模型](docs-site/concepts/index.md) · [大插件总表](docs-site/plugins/index.md) | [IR Schema 与原因码](docs-site/reference/index.md) |
+| 追踪单次启动校验、60 秒期限与控制面交接 | [系统架构与内核原理](docs-site/architecture/index.md) | [源码导读总览](repo-docs/README.md) · [单次运行走查](repo-docs/walkthroughs/one-real-run.md) |
 | 理解 RPM 冻结、三态 guard 与双端源隔离 | [RPM 与装载管线](docs-site/architecture/loader-guard.md) | [RPM 与期限](repo-docs/modules/rpm-and-boot.md) · [装载与准入](repo-docs/modules/loader-and-guard.md) |
 | 定位核心目录文件、分层守卫与专业术语 | [系统架构图表集](docs-site/architecture/index.md) | [全仓代码地图](repo-docs/code-map.md) · [工程术语表](repo-docs/glossary.md) |
-| 查阅阶段验收状态、架构决策与演进历史 | [4. 版本变更与迁移](docs-site/project/changelog.md) · [阶段状态](docs-site/phases/status.md) | [源码证据台账](repo-docs/references/source-evidence.md) · [同步记录](repo-docs/change-log.md) |
+| 查阅阶段验收状态、架构决策与演进历史 | [版本变更记录](docs-site/project/changelog.md) · [阶段状态](docs-site/phases/status.md) | [源码证据台账](repo-docs/references/source-evidence.md) · [同步记录](repo-docs/change-log.md) |
 
 ## 许可协议与第三方致谢
 

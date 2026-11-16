@@ -15,7 +15,7 @@ This page records only publicly verifiable modifications: documentation content,
 
 ### Four-Stage Documentation Hierarchy & Engineering Guide Integration
 
-- Reorganized navigation, sidebars, and bilingual homepages into four progressive stages (**1. Getting Started & Deployment -> 2. Contracts & Extensions -> 3. Architecture & Internals -> 4. Changelog & Migration**) with role-based quick-entry routing while preserving all 13 interactive HTML diagrams and custom theme behavior.
+- Reorganized navigation, sidebars, and bilingual homepages into four progressive stages (**Getting Started & Deployment -> Contracts & Extensions -> Architecture & Internals -> Changelog & Migration**) with role-based quick-entry routing while preserving all 13 interactive HTML diagrams and custom theme behavior.
 - Connected `/repo-guide/` to the Standard-mode `repo-docs/` engineering guide via VitePress `@include`, surfacing the boot walkthrough, RPM/deadline internals, 7-step loader/guard rules, host/trust isolation modules, and code map.
 - Calibrated plugin counts (15 implemented `contract.ts` plugins; `Online` planned), standardized `pnpm` command instructions, and aligned custom domain documentation with `docs-site/public/CNAME` (`weftale.cbnv.me`).
 - Focused strictly on documentation restructuring and committed source verification; historical dual-host test metrics remain attributed to their original dated batches.

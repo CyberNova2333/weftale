@@ -27,10 +27,10 @@ All published pages are grounded strictly in committed source code, `contract.ts
 The documentation progresses across four stages:
 
 ```text
-1. Getting Started & Deployment   Requirements, install/build, first run, Web & Tauri matrix, FAQ, troubleshooting
-2. Contracts & Extensions         Four-tier model, policy & write edges, slots, trust, Script IR, 15+1 plugin APIs, schemas
-3. Architecture & Internals       Kernel subsystems, RPM, loader/guard, interactive diagrams, embedded walkthrough & code map
-4. Changelog & Migration          Public changelog, architecture decisions (ADRs), Phase 0–6 status, contributing & license
+Getting Started & Deployment   Requirements, install/build, first run, Web & Tauri matrix, FAQ, troubleshooting
+Contracts & Extensions         Four-tier model, policy & write edges, slots, trust, Script IR, 15+1 plugin APIs, schemas
+Architecture & Internals       Kernel subsystems, RPM, loader/guard, interactive diagrams, embedded walkthrough & code map
+Changelog & Migration          Public changelog, architecture decisions (ADRs), Phase 0–6 status, contributing & license
 ```
 
 ## Content Provenance
