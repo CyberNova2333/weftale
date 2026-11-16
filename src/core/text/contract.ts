@@ -11,7 +11,7 @@ export default defineContract({
     { name: 'i18n:runtime', policy: 'trusted' },
   ],
   mechanismSlots: [
-    { name: 'text:resolve-style', policy: 'public' },
+    { name: 'text:resolve-style', policy: 'public', phasePolicies: { before: 'public', after: 'public', replace: 'trusted' } },
     { name: 'text:compute-measure', policy: 'trusted' },
   ],
   notifySlots: [

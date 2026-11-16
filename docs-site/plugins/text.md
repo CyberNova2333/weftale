@@ -42,7 +42,7 @@ Text 把剧本中的文本按当前语言解析成可显示的文本段，并负
 | `text:view` | 服务 | `trusted` | 渲染台词、控制逐字速度 |
 | `text:style` | 服务 | `trusted` | 只声明，当前不提供 |
 | `i18n:runtime` | 服务 | `trusted` | 语言、查表、台词解析与缺失词条通知 |
-| `text:resolve-style` | 机制插槽 | `public` | 只声明，当前不提供 |
+| `text:resolve-style` | 机制插槽 | `public`（`@before`/`@after` `public`，`@replace` `trusted`） | 只声明，按阶段细粒度授权 |
 | `text:compute-measure` | 机制插槽 | `trusted` | 只声明，当前不提供 |
 | `text:on-advance` | 通知 | — | 只声明 |
 | `text:on-history-push` | 通知 | — | 只声明 |

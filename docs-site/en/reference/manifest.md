@@ -116,19 +116,20 @@ Built-in default skins are registered via a `ui:skins` entry with local name `de
 | `caps` | array | All units | `{ name, optional? }`; capability names follow `caps:...`; missing required cap rejects, missing optional cap emits degradation notice |
 | `budget` | object | Mandatory for Code | Can declare `archiveBytes`, `fileCount`, `fileBytes`, `ratio`, must be positive numbers; cannot exceed default framework limits |
 | `registers` | array | Code units | `{ slot, name, formats? }`; `formats` is allowed only for `translate:codec@1` entries, requiring a non-empty deduplicated array; when slot is `script:presentation@1`, implementation name corresponds to instruction name |
-| `writes` | object | Code units | `{ hooks, intercepts, isolateProvides }`, each defaulting to empty array |
+| `writes` | object | Code units | `{ hooks, intercepts, isolateProvides, invokes? }`, write edges defaulting to empty arrays; optional `invokes` declares controlled service/method calls |
 | `persistence` | string | Mandatory for Code | `none` / `closed` / `public`; missing declaration is rejected by guard with `GUARD_PERSISTENCE_UNDECLARED` |
 | `flagNamespaces` | string[] | Optional | Flag namespaces owned by unit, must not duplicate; `core` and `sui` reserved; only one loaded unit per namespace |
 
-Three types of write edges under `writes`:
+Fields under `writes`:
 
 | Field | Shape | Meaning |
 | :--- | :--- | :--- |
-| `hooks` | `[{ slot, phase }]` | Mounts hook on mechanism slot; `phase` takes `before` / `after` / `replace` |
+| `hooks` | `[{ slot, phase }]` | Mounts hook on mechanism slot; `phase` takes `before` / `after` / `replace` (independently scoped if `phasePolicies` declared) |
 | `intercepts` | string[] | Mutates resolved config of target service |
 | `isolateProvides` | string[] | Supplies replacement service implementation inside isolate scope |
+| `invokes` | string[] (optional) | Pre-declares controlled service or method calls (`<service>` or `<service>#<method>`); does not change `Plugin` classification |
 
-If at least one write edge exists, the code unit is classified as a Mod; otherwise, it is a Plugin. Declared `kind` in the manifest must match the computed classification, or load fails with `GUARD_CLASSIFICATION_MISMATCH`.
+If at least one write edge exists among `hooks`, `intercepts`, or `isolateProvides`, the code unit is classified as a Mod; declarations with only `invokes` remain Plugins. Declared `kind` in the manifest must match the computed classification, or load fails with `GUARD_CLASSIFICATION_MISMATCH`.
 
 `targets` imposes additional requirements on Mods: every large plugin owning a target affected by `hooks`, `intercepts`, or `isolateProvides` must have an explicit contract range listed under `targets`.
 

@@ -47,7 +47,7 @@ Translate 把外部输入源转换成框架内部的数据包与资源包。框�
 | `translate:resolve-pipeline` | 机制插槽 | `trusted` | 选择作业使用的 codec 实现 |
 | `translate:on-progress` | 通知 | — | 作业阶段进度 |
 | `translate:on-failed` | 通知 | — | 作业失败信息 |
-| `translate:codec@1` | 实现位（multi） | `public` | 强制隔离运行，只能由装载器代理登记 |
+| `translate:codec@1` | 实现位（multi） | `public`（`isolatedOnly` + `exclusiveUnit` + `selectPolicy: 'never'`） | 契约驱动强制隔离与独占运行，只能由装载器代理登记 |
 | `translate:emitter@1` | 实现位（single） | `trusted` | 默认 `directory`，写标准目录树 |
 
 ### 服务方法

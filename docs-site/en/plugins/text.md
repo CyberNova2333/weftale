@@ -46,7 +46,7 @@ Names and policies strictly follow `src/core/text/contract.ts`.
 | `text:view` | Service | `trusted` | Renders dialogue text, controls typewriter speed |
 | `text:style` | Service | `trusted` | Declared in contract only; currently unavailable |
 | `i18n:runtime` | Service | `trusted` | Locales, dictionary lookups, dialogue parsing, and missing string notifications |
-| `text:resolve-style` | Mechanism slot | `public` | Declared in contract only; currently unavailable |
+| `text:resolve-style` | Mechanism slot | `public` (`before`/`after`: `public`; `replace`: `trusted`) | Declared in contract with phase-differentiated admission |
 | `text:compute-measure` | Mechanism slot | `trusted` | Declared in contract only; currently unavailable |
 | `text:on-advance` | Notification | — | Declared in contract only |
 | `text:on-history-push` | Notification | — | Declared in contract only |

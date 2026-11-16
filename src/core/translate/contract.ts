@@ -21,8 +21,8 @@ export default defineContract({
   ],
   implSlots: [
     // 强制隔离运行：登记只能由装载器以代理条目的形式完成（Q48／Q52）
-    { name: 'translate:codec@1', policy: 'public', cardinality: 'multi', onUnload: 'vacant' },
-    { name: 'translate:emitter@1', policy: 'trusted', cardinality: 'single', onUnload: 'fallback', default: 'directory' },
+    { name: 'translate:codec@1', policy: 'public', cardinality: 'multi', onUnload: 'vacant', isolatedOnly: true, exclusiveUnit: true, selectPolicy: 'never' },
+    { name: 'translate:emitter@1', policy: 'trusted', cardinality: 'single', onUnload: 'fallback', default: 'directory', selectPolicy: 'never' },
   ],
   registries: [
     { name: 'translate:rules', policy: 'public', schema: 'rule-1' },

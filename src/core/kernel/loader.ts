@@ -14,8 +14,21 @@ import type { HostBackend } from '../../shared/host-types'
 import type { TrustBinding } from '../../shared/trust-types'
 import { checkPublisherName } from '../../shared/names'
 import type { TaggedHash } from '../../shared/hash'
-import { judge, type Notice, type SigningListView, type TrustSnapshot, type Verdict } from './guard/judge'
+import {
+  createGuardPipeline,
+  evaluateGuard,
+  type GuardEvaluation,
+  type GuardRule,
+  type Notice,
+  type PendingRequest,
+  type SigningListView,
+  type TrustSnapshot,
+  type UnitPolicyGrant,
+  type Verdict,
+} from './guard/judge'
+import { createGuardedUnitState, KernelGuard, type GuardedUnitState } from './guard/proxy'
 import type { AuditCode, PendingCode, RejectCode } from '../../shared/codes'
+import type { ConsentActionDetail } from '../../shared/guard-types'
 import { inspect, type InspectedUnit, type InspectResult } from './inspect'
 import { CODEC_SLOT, type UnitManifest } from './manifest'
 import { createCodecProxy } from './codec-proxy'
@@ -42,6 +55,8 @@ export interface LoaderConfig {
   readers: () => ImplSlot<PackReaderEntry>
   /** 已装载的根插件 fiber（含 Kernel 自己），用于判定写边调用方是否为框架本体。 */
   rootFibers: () => ReadonlySet<Fiber>
+  /** 可选扩展守卫规则，合并入 Guard 规则管线。 */
+  guardRules?: readonly GuardRule[]
 }
 
 export interface PackSourceRef {
@@ -70,6 +85,8 @@ export interface ReportEntry {
   at: number
   /** 审计记录（Q98）：被写的插槽或服务名。 */
   target?: string
+  /** 审计记录动作节点（如 mechanism.replace:... 或 service.invoke.write:save:slots#save）。 */
+  action?: string
 }
 
 /**
@@ -98,46 +115,17 @@ interface UnitRecord {
   registries?: string[]
   /** 数据包写入的条目：registry 名 → 条目 ID 集合，供外壳经控制面查询规则来源（附录 D Q53）。 */
   entries?: ReadonlyMap<string, ReadonlySet<string>>
-  /** 已生效、尚未摘除的 trusted 写边（Q98）：卸载时逐条记摘除。 */
-  audited?: Array<{ key: string; target: string }>
+  /** 已生效、尚未摘除的 trusted / ask-on-use 写边（Q98）：卸载时逐条记摘除。 */
+  audited?: Array<{ key: string; target: string; action?: string }>
+  grant?: UnitPolicyGrant
+  state?: GuardedUnitState
 }
 
-/** 清单可声明的写边：插槽上的登记与 hook 经 WriteAuthorizer 核对；intercept 与 isolate 域内 provide 经单元上下文的裁剪包装核对（Q75）。 */
+/** 清单可声明的写边（用于装载后核验 performed 与 declared）。 */
 type DeclaredWrite = Exclude<WriteRequest, { kind: 'registry' | 'select' }> | { kind: 'intercept' | 'isolate-provide'; service: string }
 
 const key = (r: DeclaredWrite) =>
   r.kind === 'register' ? `register:${r.slot}#${r.name}` : r.kind === 'hook' ? `hook:${r.slot}@${r.phase}` : `${r.kind}:${r.service}`
-
-const ISOLATE = Symbol.for('cordis.isolate')
-const isolateOf = (ctx: Context) => (ctx as unknown as Record<symbol, Record<string, symbol | undefined>>)[ISOLATE]!
-
-/**
- * 按清单裁剪的单元上下文（§1 铁律一修订、附录 D Q75）：intercept 与 isolate 域内 provide 须已在 writes 中声明，
- * isolate 域之外 provide 一律报错；发生的写边记入 record，供装载后核验比对。
- * 覆盖写在派生上下文上：子插件以及 isolate／intercept 派生出的上下文都沿原型链继承。
- * 按 §8.9，这是流程约束的辅助，不是安全边界：经 ctx.root 等途径绕开包装的调用不在此列。
- */
-function trimContext(ctx: Context, base: Context, record: UnitRecord, audit: (record: UnitRecord, key: string, service: string) => void): Context {
-  const write = <T>(caller: Context, k: string, method: string, args: unknown[], service: string): T => {
-    if (!record.declared.has(k)) throw new SlotError(`单元 ${record.info.id} 未在清单中声明该写边：${k}`)
-    // 跳过本层覆盖，取 Cordis 原有的实现，以调用方上下文为接收者
-    const original = Reflect.get(Object.getPrototypeOf(trimmed) as object, method, caller) as (...a: unknown[]) => T
-    const out = original.apply(caller, args)
-    record.performed.add(k)
-    audit(record, k, service)
-    return out
-  }
-  const trimmed: Context = ctx.extend({
-    intercept(this: Context, name: string, config: unknown) {
-      return write<Context>(this, key({ kind: 'intercept', service: name }), 'intercept', [name, config], name)
-    },
-    provide(this: Context, name: string, value: unknown, check?: unknown) {
-      if (isolateOf(this)[name] === isolateOf(base)[name]) throw new SlotError(`单元 ${record.info.id} 不得在 isolate 域之外 provide：${name}`)
-      return write<unknown>(this, key({ kind: 'isolate-provide', service: name }), 'provide', [name, value, check], name)
-    },
-  })
-  return trimmed
-}
 
 export class Loader implements WriteAuthorizer {
   readonly #units = new Map<string, UnitRecord>()
@@ -148,8 +136,13 @@ export class Loader implements WriteAuthorizer {
   readonly #report: ReportEntry[] = []
   readonly #observations: Observation[] = []
   readonly #listeners = new Set<() => void>()
+  readonly #guard = new KernelGuard()
+  readonly #pipeline: readonly GuardRule[]
 
   constructor(private readonly config: LoaderConfig) {
+    this.#pipeline = createGuardPipeline(config.guardRules)
+    // 统一在 Kernel 作用域注册 Cordis internal/get 代理拦截器
+    config.ctx.effect(() => this.#guard.installGetHook(config.ctx.root), 'kernel:guard-get')
     // 观测：直接挂在根上、却既非根插件也非单元作用域的子树（ctx.plugin 绕过装载器的痕迹）
     config.ctx.effect(() => config.ctx.root.on('internal/plugin', (fiber: Fiber) => {
       if (fiber.uid === null || fiber.parent?.fiber !== config.ctx.root.fiber) return
@@ -201,7 +194,7 @@ export class Loader implements WriteAuthorizer {
     }
   }
 
-  // —— 写边授权（插槽在每次登记时调用） ——
+  // —— 写边授权（统一交 KernelGuard 与 UnitPolicyGrant 核对） ——
 
   authorize(caller: CallerCtx, request: WriteRequest): void {
     // 代用户选择属控制面：外壳与 boot 经根上下文调用（L11）
@@ -209,12 +202,12 @@ export class Loader implements WriteAuthorizer {
     const record = this.#recordOf(caller as unknown as Context)
     if (record === 'framework') return
     if (!record) throw new SlotError('写边调用方不属于框架本体或任何已装载单元')
+    if (record.state) {
+      this.#guard.authorize(caller, request, (k) => record.performed.add(k))
+      return
+    }
     if (request.kind === 'registry') throw new SlotError(`单元 ${record.info.id} 不得直接写 registry ${request.registry}；数据只经数据包写入`)
     if (request.kind === 'select') throw new SlotError(`单元 ${record.info.id} 不得代用户选择实现位 ${request.slot} 的实现；选择只经设置界面`)
-    const k = key(request)
-    if (!record.declared.has(k)) throw new SlotError(`单元 ${record.info.id} 未在清单中声明该写边：${k}`)
-    record.performed.add(k)
-    if (request.kind === 'hook' && this.#trusted('mechanism', request.slot)) this.#auditOn(record, k, request.slot)
   }
 
   /** hook 撤销（Q98）：记一条摘除。卸载时调用方已解除登记，由 unload 统一补记。 */
@@ -222,18 +215,16 @@ export class Loader implements WriteAuthorizer {
     if (request.kind !== 'hook') return
     const record = this.#recordOf(caller as unknown as Context)
     if (!record || record === 'framework') return
+    if (record.state) {
+      this.#guard.released(caller, request)
+      return
+    }
     this.#auditOff(record, key(request))
   }
 
-  /** 目标是否为 trusted（按 RPM 声明的 policy）。 */
-  #trusted(kind: 'mechanism' | 'service', id: string): boolean {
-    if (kind === 'service') return this.config.rpm.services.find((s) => s.id === id)?.policy === 'trusted'
-    return this.config.rpm.slots.find((s) => s.id === id && s.kind === 'mechanism')?.policy === 'trusted'
-  }
-
-  #auditOn(record: UnitRecord, k: string, target: string): void {
-    ;(record.audited ??= []).push({ key: k, target })
-    pushBounded(this.#report, { unitId: record.info.id, code: 'AUDIT_TRUSTED_WRITE_ON', at: Date.now(), target })
+  #auditOn(record: UnitRecord, k: string, target: string, action?: string): void {
+    ;(record.audited ??= []).push({ key: k, target, ...(action ? { action } : {}) })
+    pushBounded(this.#report, { unitId: record.info.id, code: 'AUDIT_TRUSTED_WRITE_ON', at: Date.now(), target, ...(action ? { action } : {}) })
     this.#changed()
   }
 
@@ -241,7 +232,13 @@ export class Loader implements WriteAuthorizer {
     const i = record.audited?.findIndex((a) => a.key === k) ?? -1
     if (i < 0) return
     const [entry] = record.audited!.splice(i, 1)
-    pushBounded(this.#report, { unitId: record.info.id, code: 'AUDIT_TRUSTED_WRITE_OFF', at: Date.now(), target: entry!.target })
+    pushBounded(this.#report, {
+      unitId: record.info.id,
+      code: 'AUDIT_TRUSTED_WRITE_OFF',
+      at: Date.now(),
+      target: entry!.target,
+      ...(entry!.action ? { action: entry!.action } : {}),
+    })
     this.#changed()
   }
 
@@ -312,9 +309,10 @@ export class Loader implements WriteAuthorizer {
     const record = this.#units.get(id)
     if (!record) return
     this.#units.delete(id)
+    this.#guard.unregisterUnit(id)
     for (const [f, r] of this.#byFiber) if (r === record) this.#byFiber.delete(f)
     if (record.disposeGuard) await record.disposeGuard()
-    // 单元作用域撤下即摘除它的全部写边：仍记着的 trusted 写边逐条记摘除（Q98）
+    // 单元作用域撤下即摘除它的全部写边与运行期提权审计：仍记着的逐条记摘除（Q98）
     while (record.audited?.length) this.#auditOff(record, record.audited[0]!.key)
     for (const name of record.registries ?? []) this.#registry(name)?.removeLayer(id)
     notify(this.config.ctx, 'kernel:on-unit-unloaded', this.#copyInfo(record.info))
@@ -375,18 +373,19 @@ export class Loader implements WriteAuthorizer {
     this.#pending.set(m.id, m.flagNamespaces ?? [])
     this.#changed()
     try {
-      let verdict: Verdict
+      let evaluation: GuardEvaluation
       try {
-        verdict = await this.#judge(unit, host, builtin)
+        evaluation = await this.#judge(unit, host, builtin)
       } catch {
         return this.#reject(m.id, 'GUARD_INDETERMINATE')
       }
-      if (verdict.decision === 'pending') {
+      const sourceInfo = await unit.reader.sourceInfo?.().catch(() => undefined)
+      if (evaluation.verdict.decision === 'pending') {
+        const verdict = evaluation.verdict
         // 挂起新来者，由信任页向用户展示；写入只发生在信任页内（TBD 16）
         const name = checkPublisherName(m.publisher)
         let answer: 'approved' | 'declined'
         try {
-          const sourceInfo = await unit.reader.sourceInfo?.()
           const hostCaps = host.capabilities()
           answer = await this.config.trust.decide({
             codes: verdict.codes,
@@ -407,16 +406,16 @@ export class Loader implements WriteAuthorizer {
         if (this.#cancelled.has(m.id)) return this.#reject(m.id, 'LOADER_UNLOADED')
         if (answer !== 'approved') return this.#reject(m.id, 'LOADER_USER_DECLINED')
         try {
-          verdict = await this.#judge(unit, host, builtin)
+          evaluation = await this.#judge(unit, host, builtin)
         } catch {
           return this.#reject(m.id, 'GUARD_INDETERMINATE')
         }
         // 用户已裁决却仍判为待裁决：参照不完整，fail-closed（G4）
-        if (verdict.decision === 'pending') return this.#reject(m.id, 'GUARD_INDETERMINATE')
+        if (evaluation.verdict.decision === 'pending') return this.#reject(m.id, 'GUARD_INDETERMINATE')
       }
       if (this.#cancelled.has(m.id)) return this.#reject(m.id, 'LOADER_UNLOADED')
-      if (verdict.decision === 'reject') return this.#reject(m.id, verdict.code)
-      return await this.#mount(unit, verdict, host)
+      if (evaluation.verdict.decision === 'reject') return this.#reject(m.id, evaluation.verdict.code)
+      return await this.#mount(unit, evaluation, host, sourceInfo)
     } finally {
       this.#pending.delete(m.id)
       this.#cancelled.delete(m.id)
@@ -424,7 +423,7 @@ export class Loader implements WriteAuthorizer {
     }
   }
 
-  async #judge(unit: InspectedUnit, host: HostBackend, builtin = false): Promise<Verdict> {
+  async #judge(unit: InspectedUnit, host: HostBackend, builtin = false): Promise<GuardEvaluation> {
     const m = unit.manifest
     const name = checkPublisherName(m.publisher)
     // 信任快照：每次判定前经宿主绑定读取一次，只含与待判单元相关的记录（G3、TBD 16）
@@ -448,20 +447,31 @@ export class Loader implements WriteAuthorizer {
       const policy = this.#registry(w.registry)?.policyOf(w.entry.id)
       if (policy) registryPolicies.set(`${w.registry}#${w.entry.id}`, policy)
     }
-    return judge({
+    return evaluateGuard({
       target: 'unit', rpm: this.config.rpm, channel: this.config.channel, manifest: m,
       content: unit.content, signature: unit.signature, archiveHash: unit.archiveHash,
       // 落点为 translate:codec@1 的单元判为隔离运行；其余约束（只登记该位、无写边）由 judge 检查（Q48／Q52）
       isolated: m.registers.some((r) => r.slot === CODEC_SLOT),
-      dataWrites: unit.dataWrites.map((w) => ({ registry: w.registry, id: w.entry.id, reservedNs: w.reservedNs })),
+      dataWrites: unit.dataWrites.map((w) => {
+        const colon = w.entry.id.indexOf(':')
+        const namespace = colon > 0 ? w.entry.id.slice(0, colon) : undefined
+        return { registry: w.registry, id: w.entry.id, reservedNs: w.reservedNs, ...(namespace ? { namespace } : {}) }
+      }),
       builtinPack: builtin,
       runtime: { hostCaps: host.capabilities(), takenImplNames, takenReplace, registryPolicies, takenFlagNamespaces: this.#takenFlagNamespaces(m.id) },
       signingList: await this.config.signingList(),
       trust,
-    })
+    }, { pipeline: this.#pipeline })
   }
 
-  async #mount(unit: InspectedUnit, verdict: Extract<Verdict, { decision: 'allow' }>, host: HostBackend): Promise<LoadOutcome> {
+  async #mount(
+    unit: InspectedUnit,
+    evaluation: GuardEvaluation,
+    host: HostBackend,
+    sourceInfo?: Awaited<ReturnType<NonNullable<PackReader['sourceInfo']>>>,
+  ): Promise<LoadOutcome> {
+    const verdict = evaluation.verdict as Extract<Verdict, { decision: 'allow' }>
+    const grant = evaluation.grant!
     const m = unit.manifest
     const record: UnitRecord = {
       info: { id: m.id, version: m.version, name: m.name, publisher: m.publisher, kind: m.kind, signed: unit.signature.state === 'valid',
@@ -476,6 +486,7 @@ export class Loader implements WriteAuthorizer {
         ...m.writes.isolateProvides.map((service) => key({ kind: 'isolate-provide', service })),
       ]),
       performed: new Set(),
+      grant,
     }
     const loaded = (): LoadOutcome => {
       notify(this.config.ctx, 'kernel:on-unit-loaded', this.#copyInfo(record.info))
@@ -550,6 +561,60 @@ export class Loader implements WriteAuthorizer {
     const root = this.config.ctx.root
     let scopeCtx = root
     for (const cap of providedCaps) scopeCtx = scopeCtx.isolate(cap)
+    const pubName = checkPublisherName(m.publisher)
+    const fallbackPub: PendingRequest['publisher'] = {
+      name: m.publisher,
+      normalized: pubName.ok ? pubName.normalized : m.publisher,
+      ascii: pubName.ok ? pubName.ascii : true,
+      listed: evaluation.subject?.verifiedBy === 'official',
+      ...(unit.signature.fingerprint ? { fingerprint: unit.signature.fingerprint } : {}),
+    }
+    const state = createGuardedUnitState({
+      manifest: m,
+      grant,
+      signatureState: unit.signature.state,
+      inOfficialList: evaluation.subject?.verifiedBy === 'official',
+      hasPersonalTrust: evaluation.subject?.verifiedBy === 'personal',
+      isolated: isolatedCodec,
+      grantedCaps: verdict.grantedCaps,
+      onAudit: (code, target, action, auditKey) => {
+        const k = auditKey ?? action ?? target
+        if (code === 'AUDIT_TRUSTED_WRITE_ON') this.#auditOn(record, k, target, action)
+        else this.#auditOff(record, k)
+      },
+      escalateRuntime: async (detail: ConsentActionDetail) => {
+        if (!this.#units.has(m.id)) return false
+        const snap: TrustSnapshot = pubName.ok
+          ? await this.config.trust.snapshot({ publisher: { normalized: pubName.normalized, skeleton: pubName.skeleton }, stableId: m.id })
+          : { publishers: [] }
+        if (snap.consent?.archiveHash === unit.archiveHash && snap.consent.approvedActions?.includes(detail.node)) {
+          return true
+        }
+        const request: PendingRequest = {
+          publisher: evaluation.publisher ?? fallbackPub,
+          consent: {
+            caps: [],
+            trustedTargets: [detail.target],
+            actions: [detail],
+            runtime: true,
+          },
+        }
+        const answer = await this.config.trust.decide({
+          codes: ['GUARD_CONSENT_REQUIRED'],
+          unit: { id: m.id, version: m.version, name: m.name, kind: m.kind, signed: unit.signature.state === 'valid' },
+          request,
+          capabilities: [],
+          archiveHash: unit.archiveHash,
+          fileTable: unit.fileTable,
+          ...(sourceInfo === undefined ? {} : { sourceInfo: copySourceInfo(sourceInfo) }),
+          publisherSkeleton: pubName.ok ? pubName.skeleton : '',
+        })
+        return answer === 'approved'
+      },
+    })
+    record.state = state
+    this.#guard.registerUnit(state)
+
     const self = this
     let unitFiber: Fiber | undefined
     this.#units.set(m.id, record)
@@ -559,8 +624,15 @@ export class Loader implements WriteAuthorizer {
         // 先登记作用域 fiber：单元的 apply 可能在 plugin() 返回前就执行，授权要能从调用方往上找到本单元
         self.#byFiber.set(sctx.fiber, record)
         for (const cap of providedCaps) sctx.provide(cap, host.createCap(cap, { id: m.id }))
-        // 单元拿到的是按清单裁剪过的上下文（Q75）
-        unitFiber = sctx.plugin({ name: m.id, inject, apply: (uctx: Context, config: unknown) => unitApply(trimContext(uctx, scopeCtx, record, (r, k, service) => { if (self.#trusted('service', service)) self.#auditOn(r, k, service) }), config) })
+        // 单元拿到的是统一的 Cordis Guard 代理上下文（拦截 ctx.get / ctx[prop] / intercept / provide / 方法调用）
+        unitFiber = sctx.plugin({
+          name: m.id,
+          inject,
+          apply: (uctx: Context, config: unknown) => unitApply(
+            self.#guard.createUnitContext(uctx, scopeCtx, state, { onPerformed: (_rec, k) => record.performed.add(k) }),
+            config,
+          ),
+        })
         record.unit = unitFiber.ctx.fiber
       },
     })

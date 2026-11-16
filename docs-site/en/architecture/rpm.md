@@ -52,9 +52,9 @@ Both targets generate manifests from the identical core codebase, differing only
 | `buildId` | string | Unique framework build identifier; verified during Tauri handshake |
 | `buildChannel` | `release` / `debug` | Injected at compile time, determining available capabilities; not a runtime environment variable |
 | `rootPlugins[]` | `{ id, contract, entryHash }` | Root plugin set; contract is compatibility guarantee, entry hash is code identity |
-| `services[]` | `{ owner, id, policy }` | Outward services and their policies, used to audit `intercept` and isolate-domain `provide` |
-| `slots[]` | `{ owner, id, policy, kind }` | Whitelist of implementation positions and mechanism slots; `kind` is `registry` or `mechanism` |
-| `registries[]` | `{ owner, id, policy }` | Registries accepting data pack writes; `policy` defines default for new entries (`closed` / `public`) |
+| `services[]` | `{ owner, id, policy, writePolicies?, invokePolicy?, methods? }` | Outward services and fine-grained policies governing `intercept`, isolate-domain `provide`, method read/write/admin access, and async `ask-on-use` gating |
+| `slots[]` | `{ owner, id, policy, kind, phasePolicies?, decodePath?, isolatedOnly?, exclusiveUnit?, selectPolicy? }` | Whitelist of implementation positions and mechanism slots; `kind` is `registry` or `mechanism`, optionally carrying phase, decode-path, isolation, and exclusivity metadata |
+| `registries[]` | `{ owner, id, policy, overridePolicy?, protectedNamespaces? }` | Registries accepting data pack writes; `policy` defines default for new entries, optionally declaring override policy and protected namespace prefixes |
 | `builtinPacks[]` | `{ id, archiveHash }` | Built-in packages distributed with the build and their archive hashes |
 | `manifestHash` | `sha256:...` | Holistic digest covering all fields except itself |
 

@@ -6,17 +6,23 @@ export default defineContract({
   id: 'asset',
   contract: 'asset@1',
   services: [
-    { name: 'asset:acquire', policy: 'trusted' },
-    { name: 'asset:release', policy: 'trusted' },
-    { name: 'asset:exists', policy: 'trusted' },
-    { name: 'asset:list', policy: 'trusted' },
-    { name: 'asset:fingerprint', policy: 'trusted' },
-    { name: 'asset:invalidate', policy: 'trusted' },
+    {
+      name: 'asset:acquire',
+      policy: 'trusted',
+      writePolicies: { intercept: 'trusted', 'isolate-provide': 'trusted' },
+      invokePolicy: 'public',
+      methods: [{ name: '$', mode: 'read', policy: 'public', async: true }],
+    },
+    { name: 'asset:release', policy: 'trusted', methods: [{ name: '$', mode: 'read', policy: 'public' }] },
+    { name: 'asset:exists', policy: 'trusted', methods: [{ name: '$', mode: 'read', policy: 'public', async: true }] },
+    { name: 'asset:list', policy: 'trusted', methods: [{ name: '$', mode: 'read', policy: 'public', async: true }] },
+    { name: 'asset:fingerprint', policy: 'trusted', methods: [{ name: '$', mode: 'read', policy: 'public', async: true }] },
+    { name: 'asset:invalidate', policy: 'trusted', methods: [{ name: '$', mode: 'admin', policy: 'trusted' }] },
   ],
   mechanismSlots: [
     { name: 'asset:resolve-path', policy: 'trusted' },
     { name: 'asset:resolve-source-order', policy: 'trusted' },
-    { name: 'asset:resolve-decoding', policy: 'trusted' },
+    { name: 'asset:resolve-decoding', policy: 'trusted', decodePath: true },
   ],
   notifySlots: [{ name: 'asset:on-invalidate' }],
   implSlots: [
@@ -27,10 +33,10 @@ export default defineContract({
     // ③ 预算：内置 builtin（单文件 256 MiB、解码后单个资源 512 MiB，Q56／Q57）
     { name: 'asset:budget-policy@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin' },
     // ④ 解码：按格式分派；内置 bytes／text／json／image／font／audio（Q35、Q56、Q57）
-    { name: 'asset:decoder@1', policy: 'trusted', cardinality: 'multi', onUnload: 'vacant' },
+    { name: 'asset:decoder@1', policy: 'trusted', cardinality: 'multi', onUnload: 'vacant', decodePath: true },
     // ⑤ 缓存：内置 builtin，引用归零后按最近最少使用保留、空闲总量 512 MiB（Q56／Q57）
     { name: 'asset:cache-policy@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin' },
     // 旁路：派生资源；内置 hca-pcm／font-subset 随 acgcore 落地（Q56、Q57）
-    { name: 'asset:variant-producer@1', policy: 'trusted', cardinality: 'multi', onUnload: 'vacant' },
+    { name: 'asset:variant-producer@1', policy: 'trusted', cardinality: 'multi', onUnload: 'vacant', decodePath: true },
   ],
 })

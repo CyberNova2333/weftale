@@ -53,8 +53,14 @@ export interface TrustSnapshot {
   publishers: readonly PublisherRecord[]
   /** 该稳定 ID 的未签名批准记录（TS5）。 */
   approval?: { archiveHash: TaggedHash; approvedAt: number }
-  /** 该稳定 ID 的按单元同意记录（TS5，doc-v1.3.0）。 */
-  consent?: { archiveHash: TaggedHash; caps: readonly string[]; trustedTargets: readonly string[]; at: number }
+/** 该稳定 ID 的按单元同意记录（TS5，doc-v1.3.0；扩展运行期按动作批准集合）。 */
+  consent?: {
+    archiveHash: TaggedHash
+    caps: readonly string[]
+    trustedTargets: readonly string[]
+    approvedActions?: readonly string[]
+    at: number
+  }
 }
 
 export type Notice =
@@ -62,12 +68,103 @@ export type Notice =
   | { kind: 'signing-list-expired' }
   | { kind: 'unsigned-name-unverified' }
 
+export type ServiceAccessMode = 'read' | 'write' | 'admin'
+export type ServiceMethodPolicy = 'closed' | 'public' | 'trusted' | 'ask-on-use'
+export type MechanismPhase = 'before' | 'after' | 'replace'
+export type ServiceWriteEdge = 'intercept' | 'isolate-provide'
+export type PermissionEffect = 'allow' | 'deny' | 'escalate'
+
+export type ActionKind =
+  | 'mechanism.hook.before'
+  | 'mechanism.hook.after'
+  | 'mechanism.hook.replace'
+  | 'impl.register'
+  | 'impl.select'
+  | 'registry.create'
+  | 'registry.override'
+  | 'service.intercept'
+  | 'service.isolate-provide'
+  | 'service.invoke.read'
+  | 'service.invoke.write'
+  | 'service.invoke.admin'
+  | 'event.emit'
+  | 'pack.claim'
+
+export interface PermissionCondition {
+  readonly signedOnly?: boolean
+  readonly officialOnly?: boolean
+  readonly isolatedOnly?: boolean
+  readonly asyncOnly?: boolean
+  readonly namespaces?: readonly string[]
+}
+
+export interface PermissionNode {
+  readonly node: string
+  readonly effect: PermissionEffect
+  readonly condition?: PermissionCondition
+}
+
+export interface PermissionSubject {
+  readonly unitId: string
+  readonly kind: 'datapack' | 'resourcepack' | 'plugin' | 'mod' | 'codec'
+  readonly tier: 'community' | 'creator'
+  readonly signed: boolean
+  readonly verifiedBy?: 'official' | 'personal'
+  readonly trustLevel: 'unsigned' | 'community-signed' | 'personal-trusted' | 'official'
+  readonly isolated: boolean
+}
+
+export interface PermissionActionRequest {
+  readonly kind: ActionKind
+  readonly target: string
+  readonly method?: string
+  readonly phase?: MechanismPhase
+  readonly mode?: ServiceAccessMode
+  readonly namespace?: string
+  readonly async?: boolean
+  readonly isOverride?: boolean
+}
+
+export interface ConsentActionDetail {
+  readonly node: string
+  readonly kind: ActionKind
+  readonly target: string
+  readonly method?: string
+  readonly phase?: MechanismPhase
+  readonly mode?: ServiceAccessMode
+}
+
+export interface ServiceMethodPolicyRule {
+  readonly policy: ServiceMethodPolicy
+  readonly mode: ServiceAccessMode
+  readonly async?: boolean
+}
+
+export interface UnitPolicyGrant {
+  readonly unitId: string
+  readonly trustLevel: PermissionSubject['trustLevel']
+  readonly isolated: boolean
+  readonly tree: readonly PermissionNode[]
+  readonly allowedWriteTargets: readonly string[]
+  readonly trustedTargets: readonly string[]
+  readonly trustedActionNodes: readonly string[]
+  readonly targetActions: Readonly<Record<string, readonly ActionKind[]>>
+  readonly serviceMethods: Readonly<Record<string, Readonly<Record<string, ServiceMethodPolicyRule>>>>
+  readonly approvedActions: readonly string[]
+  readonly deniedActions: readonly string[]
+}
+
 export interface PendingRequest {
   publisher: { name: string; normalized: string; ascii: boolean; fingerprint?: TaggedHash; listed: boolean }
   /** 同名异钥时的既有记录（含是否来自官方清单）。 */
   conflict?: { fingerprint: TaggedHash; recordedAt?: number; listed: boolean }
-  /** 需要同意的 T2 能力与 trusted 写入目标。 */
-  consent?: { caps: string[]; trustedTargets: string[] }
+  /** 需要同意的 T2 能力与 trusted 写入目标（可选附带动作细粒度详情与运行期标记）。 */
+  consent?: {
+    caps: string[]
+    trustedTargets: string[]
+    actions?: readonly ConsentActionDetail[]
+    runtime?: boolean
+  }
   /** 未签名单元的批准：旧批准的归档 hash（无则为首次）。 */
   approval?: { previousArchiveHash?: TaggedHash; archiveHash: TaggedHash }
 }

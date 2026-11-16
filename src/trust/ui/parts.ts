@@ -98,10 +98,22 @@ export function capabilityCard(req: DecisionRequest): HTMLElement | undefined {
   return h('section', { class: 'sui-card' }, h('h3', { class: 'sui-card-title' }, '申请的能力'), h('ul', { class: 'cap-list' }, ...items))
 }
 
-/** Mod 申请写入的 trusted 目标（§5、TS5）。 */
+/** Mod 申请写入的 trusted 目标或运行期细粒度动作（§5、TS5）。 */
 export function trustedTargetCard(req: DecisionRequest): HTMLElement | undefined {
-  const targets = req.request.consent?.trustedTargets ?? []
-  if (targets.length === 0) return undefined
+  const consent = req.request.consent
+  const targets = consent?.trustedTargets ?? []
+  const actions = consent?.actions ?? []
+  if (targets.length === 0 && actions.length === 0) return undefined
+  if (actions.length > 0) {
+    return h('section', { class: 'sui-card' },
+      h('h3', { class: 'sui-card-title' }, consent?.runtime ? '运行期敏感操作申请' : '申请改写或调用的受控操作'),
+      h('p', { class: 'sui-banner warning' }, consent?.runtime
+        ? '该单元正在调用需要按需确认的敏感异步操作，请核对具体动作节点：'
+        : '该单元声明改写或调用以下受控能力，同意后生效：'),
+      h('ul', { class: 'target-list' }, ...actions.map((a) => h('li', {},
+        h('span', { class: 'mono' }, a.method ? `${a.target}#${a.method}` : a.phase ? `${a.target}@${a.phase}` : a.target),
+        h('span', { class: 'cap-note' }, `（${a.mode ?? a.kind}）`)))))
+  }
   return h('section', { class: 'sui-card' },
     h('h3', { class: 'sui-card-title' }, '申请改写的机制（trusted 目标）'),
     h('p', { class: 'sui-banner warning' }, '该单元声明改写以下框架机制，同意后它能改变这些机制的运行结果。'),

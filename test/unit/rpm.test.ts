@@ -56,4 +56,22 @@ describe('RPM 生成', () => {
     expect(rpm.services.find((s) => s.id === 'guard:report')?.policy).toBe('closed')
     expect(rpm.services.find((s) => s.id === 'growth:save')).toEqual({ owner: 'growth', id: 'growth:save', policy: 'closed' })
   })
+
+  it('构建期 RPM 携带细粒度策略元数据：phasePolicies / methods / isolatedOnly / decodePath / selectPolicy', async () => {
+    const contracts = await loadContracts()
+    const hashes = Object.fromEntries(contracts.map((c) => [c.id, `sha256:${'0'.repeat(64)}`]))
+    const rpm = finishRpm(rpmBody(contracts, 'debug', '2026.11.17-test', hashes))
+    expect(isRpmShape(rpm)).toBe(true)
+    expect(rpm.slots.find((s) => s.id === 'text:resolve-style')?.phasePolicies).toEqual({ before: 'public', after: 'public', replace: 'trusted' })
+    expect(rpm.slots.find((s) => s.id === 'translate:codec@1')).toMatchObject({ isolatedOnly: true, exclusiveUnit: true, selectPolicy: 'never' })
+    expect(rpm.slots.find((s) => s.id === 'asset:decoder@1')?.decodePath).toBe(true)
+    expect(rpm.slots.find((s) => s.id === 'asset:resolve-decoding')?.decodePath).toBe(true)
+    expect(rpm.services.find((s) => s.id === 'save:slots')?.methods).toEqual([
+      { name: 'list', mode: 'read', policy: 'public', async: true },
+      { name: 'save', mode: 'write', policy: 'ask-on-use', async: true },
+      { name: 'load', mode: 'write', policy: 'ask-on-use', async: true },
+      { name: 'remove', mode: 'admin', policy: 'trusted', async: true },
+    ])
+    expect(rpm.services.find((s) => s.id === 'platform:host')?.methods?.find((m) => m.name === 'select')).toEqual({ name: 'select', mode: 'admin', policy: 'closed' })
+  })
 })

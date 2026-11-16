@@ -40,7 +40,7 @@ Platform consolidates disparities between standard web browsers and Tauri deskto
 
 | Name | Policy | Description |
 | :--- | :---: | :--- |
-| `platform:host` | `closed` | `info()` queries host snapshot; `select(name)` (control plane only) chooses backend for subsequent loads; `surface()` returns read-only viewport DOM; `language()` returns UI locale; `fonts()` (optional) installs chapter fonts; `resolveAssetUrl({ vpath, as, source })` executes path redirection, returning source verbatim by default |
+| `platform:host` | Write edges `closed`; read methods `public`; `select` `closed` | `info()`, `surface()`, `language()`, `fonts()`, and `resolveAssetUrl()` permit read-only invocations; `select(name)` is restricted to control plane and blocked by Guard Proxy for extensions |
 | `ui:navigator` | `trusted` | `open(name, params?)` pushes screen; `back()` pops screen, returning `false` at root; `current()`; `subscribe(listener)` |
 
 ### Mechanism Slots

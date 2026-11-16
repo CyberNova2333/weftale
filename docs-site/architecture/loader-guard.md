@@ -91,7 +91,10 @@ guard 是装载器的一部分，是装载流程中的一个**阶段**，不是�
 
 ### ⑥ 装载
 
-代码单元拿到的是按清单裁剪过的上下文：`intercept` 的名字须在 `writes.intercepts` 内；isolate 域内 `provide` 的名字须在 `writes.isolateProvides` 内；isolate 域之外的 `provide` 一律报错。未声明的调用抛出 `SlotError`。
+代码单元拿到的是由 `KernelGuard`（`src/core/kernel/guard/proxy.ts`）构建的统一 Cordis 代理上下文，并绑定 Phase A 编译出的不可变 `UnitPolicyGrant`：
+
+- **写边与插槽细粒度拦截**：`ctx.get` / `ctx[prop]` / `ctx.intercept` / isolate 域内 `provide` / 实现位与机制插槽写入在调用瞬间完成 O(1) 同步查表；`phasePolicies`（`@before` / `@after` / `@replace`）与 `writePolicies`（`intercept` / `isolate-provide`）按动作节点独立生效。
+- **方法级 Proxy 与混合按需提权**：带 `methods[]` 或 `invokePolicy` 的服务返回代理包装（覆盖对象方法与 `callableService`），未声明的 `closed` / `trusted` 方法立即拒绝或返回失败 `Promise`；**仅契约显式声明 `async: true` 的 `ask-on-use` 方法**可在运行期首次调用时悬停 `Promise`、合并并发请求并经独立信任页请求确认（确认期若单元卸载则安全中止）。
 
 获准能力只在单元自己的 isolate 域里提供，未获准的能力在该域里不存在。数据包的 registry 层按单元整体挂载，任一层失败即回滚已挂的层。隔离 codec 的入口字节只作 Worker 源码，主 realm 不执行；装载器以该单元身份登记代理条目。
 
@@ -129,24 +132,24 @@ guard 是装载器的一部分，是装载流程中的一个**阶段**，不是�
 | 编号 | 约束 |
 | :--- | :--- |
 | G1 | guard 位于 Kernel 内，属于焊死根集合，其哈希登记于 RPM |
-| G2 | 没有机制插槽；服务 policy 全为 `closed`——安检器不可被扩展 |
-| G3 | 判定是纯函数：输入 RPM、待装载单元、运行时状态与信任快照，输出裁决；不持有状态副本 |
+| G2 | 没有机制插槽；服务 policy 全为 `closed`——安检器核心状态不可被扩展；准入规则管线支持在内核初始化时通过 `KernelConfig.guardRules` 静态组合 |
+| G3 | Phase A 判定是纯函数（`guard/rules.ts` + `guard/policy-tree.ts`）：输入 RPM、待装载单元、运行时状态与信任快照，输出裁决与不可变 `UnitPolicyGrant`；策略引擎不持有状态副本 |
 | G4 | fail-closed：判定不确定、参照缺失、哈希读不到，一律拒绝 |
 | G5 | 只暴露只读的 `guard:report`；仅装载器与本框架内置 UI 可见，不对四类可变单元 `provide` 或 `inject` |
 | G6 | 拒绝必须给出原因码，但不得向被拒单元泄露比对参照细节 |
 | G7 | 裁决为三态：`允许` / `拒绝` / `待用户裁决` |
-| G8 | 「待用户裁决」由装载器挂起并驱动 UI；挂起状态归属装载器，不归属 guard |
+| G8 | 「待用户裁决」由装载器挂起并驱动 UI；挂起状态归属装载器，不归属纯策略引擎 |
 
-**guard 只返回裁决，不写审计。** 原因码记录、报告与通知由装载器写入；`guard:report` 是只读视图，条目只含单元 ID、原因码与时间，不含信任参照值。
+**纯策略引擎只返回裁决，不写审计；审计由 `Loader` / `KernelGuard` 写入。** `guard:report` 是只读视图，条目含单元 ID、原因码、时间，以及 `AUDIT_TRUSTED_WRITE_ON` / `AUDIT_TRUSTED_WRITE_OFF` 对应的 `target` 与可选动作节点 `action`，不含信任参照值。
 
 ## guard 不做什么
 
 | 不做 | 原因 |
 | :--- | :--- |
-| 运行期接口拒绝（IPC、端口、调试路由） | 不是扩展单元装载，属于宿主边界 |
-| 缓存判定结果 | 会退化为状态副本 |
-| 维护依赖账本 | 禁止集中式依赖管理器 |
-| 参与操作热路径 | 会成为扼流点 |
+| 运行期接口拒绝（IPC、端口、调试路由） | 不是扩展单元控制面，属于宿主边界 |
+| 轮询扫描既有状态或依赖关系 | 会卡死事件循环且防不住同步写入；运行期拦截完全依靠 Cordis 入口 Proxy 同步查表 |
+| 对同步 API 挂起等待或 `queueMicrotask` 延迟重放 | 会破坏同步契约语义；只有显式声明 `async: true` 的 `ask-on-use` 方法允许延迟异步提权 |
+| 维护集中式依赖账本 | 禁止集中式依赖管理器 |
 | 卸载后的残留处置 | 由孤儿机制承担 |
 | 自证其自身 | 由宿主侧产物校验与 RPM 覆盖 |
 | 负责调试接口本身 | 调试接口存在与否由宿主决定；guard 只负责装载期的调试类单元判定 |

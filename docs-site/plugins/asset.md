@@ -38,12 +38,12 @@ description: Asset 大插件 asset@1：五段资源管线、六种交付形态�
 
 | 名称 | policy | 说明 |
 | :--- | :---: | :--- |
-| `asset:acquire(vpath, { as, variant?, priority?, cache? })` | `trusted` | 取句柄 `{ vpath, as, value }`（冻结）；调用方 effect 结束时自动释放 |
-| `asset:release(handle)` | `trusted` | 释放句柄；重复释放无效果；`texture` 的副本随即 `close()` |
-| `asset:exists(vpath)` | `trusted` | 当前是否有来源提供该路径 |
-| `asset:list(prefix)` | `trusted` | 前缀下可取到的路径，去重、按字典序；前缀须以 `assets/` 开头 |
-| `asset:fingerprint(vpath)` | `trusted` | 生效来源文件内容的 sha256 |
-| `asset:invalidate(target)` | `trusted` | 让一个路径或以 `/` 结尾的前缀下已缓存内容失效 |
+| `asset:acquire(vpath, { as, variant?, priority?, cache? })` | 写边 `trusted`，调用 `public`（async read） | 取句柄 `{ vpath, as, value }`（冻结）；调用方 effect 结束时自动释放 |
+| `asset:release(handle)` | 写边 `trusted`，调用 `public`（read） | 释放句柄；重复释放无效果；`texture` 的副本随即 `close()` |
+| `asset:exists(vpath)` | 写边 `trusted`，调用 `public`（async read） | 当前是否有来源提供该路径 |
+| `asset:list(prefix)` | 写边 `trusted`，调用 `public`（async read） | 前缀下可取到的路径，去重、按字典序；前缀须以 `assets/` 开头 |
+| `asset:fingerprint(vpath)` | 写边 `trusted`，调用 `public`（async read） | 生效来源文件内容的 sha256 |
+| `asset:invalidate(target)` | 写边 `trusted`，调用 `trusted`（admin） | 让一个路径或以 `/` 结尾的前缀下已缓存内容失效；扩展调用须在 `writes.invokes` 声明 |
 
 `priority` 与 `cache` 目前接收但暂不生效。
 

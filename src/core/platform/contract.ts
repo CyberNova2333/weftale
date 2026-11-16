@@ -8,7 +8,19 @@ export default defineContract({
   id: 'platform',
   contract: 'platform@1',
   services: [
-    { name: 'platform:host', policy: 'closed' },
+    {
+      name: 'platform:host',
+      policy: 'closed',
+      invokePolicy: 'public',
+      methods: [
+        { name: 'info', mode: 'read', policy: 'public' },
+        { name: 'surface', mode: 'read', policy: 'public' },
+        { name: 'language', mode: 'read', policy: 'public' },
+        { name: 'fonts', mode: 'read', policy: 'public' },
+        { name: 'resolveAssetUrl', mode: 'read', policy: 'public' },
+        { name: 'select', mode: 'admin', policy: 'closed' },
+      ],
+    },
     { name: 'ui:navigator', policy: 'trusted' },
   ],
   mechanismSlots: [{ name: 'platform:resolve-asset-url', policy: 'trusted' }],

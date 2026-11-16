@@ -26,11 +26,12 @@ description: 读边与写边的区别、三种 policy 的结果、Mod 白名单�
 
 | 字段 | 对应行为 |
 | :--- | :--- |
-| `writes.hooks` | 改写型插槽及其阶段 `before` / `after` / `replace` |
-| `writes.intercepts` | 要 `intercept` 的服务名 |
-| `writes.isolateProvides` | 在 isolate 域内要 `provide` 的服务名 |
+| `writes.hooks` | 改写型插槽及其阶段 `before` / `after` / `replace`（可由插槽 `phasePolicies` 按阶段细分策略） |
+| `writes.intercepts` | 要 `intercept` 的服务名（可由服务 `writePolicies.intercept` 单独设档） |
+| `writes.isolateProvides` | 在 isolate 域内要 `provide` 的服务名（可由服务 `writePolicies['isolate-provide']` 单独设档） |
+| `writes.invokes` | 可选：预先声明要调用的服务方法（如 `save:slots#remove`），供 `trusted` 方法在装载阶段一次完成同意；仅声明 `invokes` 不改变 `plugin` 分类 |
 
-`writes` 非空即 Mod，为空即插件。装载器据此计算档位，与 `kind` 不符时以 `GUARD_CLASSIFICATION_MISMATCH` 拒绝。
+只要 `hooks` / `intercepts` / `isolateProvides` 三类写边之一非空即 Mod，全为空即插件。装载器据此计算档位，与 `kind` 不符时以 `GUARD_CLASSIFICATION_MISMATCH` 拒绝。
 
 ## policy 由谁声明
 
@@ -51,7 +52,8 @@ policy 是**被写目标自身声明的、静态的开放度**，不是发起者
 | :--- | :--- | :--- | :--- |
 | `closed` | 目标独占 | 拒绝，保留原值；`GUARD_POLICY_CLOSED` | 内核查询服务、能力服务、审计报告、敏感存储 |
 | `public` | 预授权覆盖 | 放行；普通 Mod | 多数实现位、开放给内容扩展的机制插槽 |
-| `trusted` | 允许，但需要更高信任 | 放行；特殊 Mod；需签名清单内的发布者，或逐条用户同意；同意会写入信任存储留痕，hook 生效／摘除的审计当前未实现 | 剧本流程、舞台合成、存档后端等关键机制 |
+| `trusted` | 允许，但需要更高信任 | 放行；特殊 Mod / 受控方法调用；需签名清单内的发布者，或逐条用户同意；同意会写入信任存储留痕，生效／摘除时在 `guard:report` 记 `AUDIT_TRUSTED_WRITE_ON` / `AUDIT_TRUSTED_WRITE_OFF`（含 `target` 与动作节点 `action`） | 剧本流程、舞台合成、存档删除与核心机制 `@replace` |
+| `ask-on-use`（仅异步方法） | 运行期按需提权 | 仅允许在显式声明 `async: true` 的服务方法上使用；装载阶段免弹窗，首次实际调用时悬停 `Promise` 并弹出独立信任页确认，同意后记入 `approvedActions` 复用 | `save:slots#save`、`save:slots#load` |
 
 几条容易忽略的边界：
 
@@ -108,7 +110,7 @@ Mod 只能通过三条入口产生写边：
 - **未声明却调用**：在调用点直接失败，不会静默生效。
 - **声明了却没发生**：同样判为不符，装载后卸载。声明因此是承诺，不是许可清单。
 
-代码单元拿到的 `ctx` 是按清单裁剪过的：`intercept` 的服务名、isolate 域内 `provide` 的服务名都受 `writes` 限制；isolate 域之外的 `provide` 直接报错。通过 `ctx.root` 等途径绕开的调用不在这层裁剪内，这也是下一节要说明的边界。
+代码单元拿到的 `ctx` 由内核 `KernelGuard` 统一包装：结合根级 `internal/get` 瀑布钩子与扩展单元上下文代理层，在 `ctx.get`、`ctx[prop]`、`intercept`、`provide` 与受控服务方法调用入口按 Phase A 编译的不可变 `UnitPolicyGrant` 执行零轮询同步拦截（及声明 `async: true` 的 `ask-on-use` 按需提权）。通过 `ctx.root` 等途径绕开的同 realm 调用仍属于下一节说明的流程边界。
 
 ## 这不是安全边界
 

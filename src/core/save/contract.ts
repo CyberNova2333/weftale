@@ -4,7 +4,18 @@ export default defineContract({
   id: 'save',
   contract: 'save@1',
   services: [
-    { name: 'save:slots', policy: 'trusted' },
+    {
+      name: 'save:slots',
+      policy: 'trusted',
+      writePolicies: { intercept: 'trusted', 'isolate-provide': 'trusted' },
+      invokePolicy: 'public',
+      methods: [
+        { name: 'list', mode: 'read', policy: 'public', async: true },
+        { name: 'save', mode: 'write', policy: 'ask-on-use', async: true },
+        { name: 'load', mode: 'write', policy: 'ask-on-use', async: true },
+        { name: 'remove', mode: 'admin', policy: 'trusted', async: true },
+      ],
+    },
     { name: 'save:codec', policy: 'trusted' },
     { name: 'save:orphans', policy: 'closed' },
     { name: 'progress:stats', policy: 'trusted' },

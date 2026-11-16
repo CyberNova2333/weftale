@@ -25,8 +25,8 @@ export type WriteRequest =
   | { kind: 'hook'; slot: string; phase: 'before' | 'after' | 'replace' }
   /** 代用户选择实现（TBD 6 第 ① 优先级）：只属控制面，框架本体与外壳可以，单元一律拒绝。 */
   | { kind: 'select'; slot: string }
-  /** registry 写入只经装载器（附录 D Q43）：单元无从声明这类写边，直接写一律拒绝。 */
-  | { kind: 'registry'; registry: string }
+  /** registry 写入（附录 D Q43）：单元无从声明这类写边；可携带命名空间与覆盖标志供策略审计。 */
+  | { kind: 'registry'; registry: string; namespace?: string; isOverride?: boolean }
 
 /** 由装载器实现：核对调用方是否在清单里声明过该写边；未声明即抛错，并记下已发生的写边供装载后核验。 */
 export interface WriteAuthorizer {

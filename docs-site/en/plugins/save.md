@@ -43,7 +43,7 @@ Names and policies strictly follow `src/core/save/contract.ts`.
 
 | Name | Category | Policy | Description |
 | --- | --- | --- | --- |
-| `save:slots` | Service | `trusted` | Slot listing, saving, loading, and deletion |
+| `save:slots` | Service | Write edges `trusted`; method-gated (below) | Slot listing (`list`: `public`), saving/loading (`save`/`load`: async `ask-on-use`), deletion (`remove`: `trusted`) |
 | `save:codec` | Service | `trusted` | Bidirectional conversion between save objects and JSON strings |
 | `save:orphans` | Service | `closed` | Read-only ownership records; registration or mutation not exposed |
 | `progress:stats` | Service | `trusted` | Querying and recording read dialogue keys |

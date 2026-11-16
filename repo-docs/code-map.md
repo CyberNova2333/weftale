@@ -38,12 +38,15 @@
 
 | 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
 | --- | --- | --- | --- |
-| `src/core/kernel/index.ts` | Kernel 根插件入口，校验其余根插件并对外注册受控服务 | `KernelControl / RootModuleRef` | `src/boot/main.ts` |
-| `src/core/kernel/manifest.ts` | 对 `pack.json` 进行形状、持久化级别与特定实现位格式校检 | `parseManifest / CONTENT_ROOTS / CODEC_SLOT` | `src/core/kernel/inspect.ts` |
+| `src/core/kernel/index.ts` | Kernel 根插件入口，校验其余根插件并对外注册受控服务（支持注入扩展 `guardRules`） | `KernelControl / RootModuleRef / KernelConfig` | `src/boot/main.ts` |
+| `src/core/kernel/manifest.ts` | 对 `pack.json` 进行形状、持久化级别、可选 `invokes` 与特定实现位格式校检 | `parseManifest / CONTENT_ROOTS / CODEC_SLOT` | `src/core/kernel/inspect.ts` |
 | `src/core/kernel/inspect.ts` | 读取 ZIP/目录内容、逐文件校验哈希与 Ed25519 签名并提取事实 | `inspect / InspectedUnit` | `src/core/kernel/loader.ts` |
-| `src/core/kernel/guard/judge.ts` | 无状态 `fail-closed` 判定纯函数，输出 `allow` / `reject` / `pending` | `judge / DEFAULT_BUDGET / GuardInput / Verdict` | `src/core/kernel/loader.ts`、`src/core/kernel/index.ts` |
-| `src/core/kernel/loader.ts` | 编排七步单元装载、作用域注入、数据挂载与卸载回滚 | `LoaderConfig / LoadOutcome / ReportEntry` | Kernel 内部与外壳有限控制面 |
-| `src/core/*/contract.ts` | 声明 15 个已实现大插件（`runtime` 14、`editor` 15）的服务与插槽 | 各根插件契约导出 | `build/rpm-plugin.ts` 与 `Kernel` |
+| `src/core/kernel/guard/policy-tree.ts` | 策略节点树匹配求值与不可变 `UnitPolicyGrant` 编译 | `compileUnitGrant / evaluatePermissionTree` | `src/core/kernel/guard/judge.ts`、`src/core/kernel/guard/proxy.ts` |
+| `src/core/kernel/guard/rules.ts` | 拆分 `GuardRule[]` 可组合规则管线，消除硬编码列表并支持拓展规则 | `BUILTIN_GUARD_RULES / createGuardPipeline` | `src/core/kernel/guard/judge.ts` |
+| `src/core/kernel/guard/judge.ts` | 无状态 `fail-closed` 判定纯函数，输出三态 `Verdict` 与 `UnitPolicyGrant` | `evaluateGuard / judge / DEFAULT_BUDGET / Verdict` | `src/core/kernel/loader.ts`、`src/core/kernel/index.ts` |
+| `src/core/kernel/guard/proxy.ts` | 统一 Cordis 内核级 AOP 代理拦截层与 `ask-on-use` 混合异步提权 | `KernelGuard / createGuardedUnitState` | `src/core/kernel/loader.ts` |
+| `src/core/kernel/loader.ts` | 编排七步单元装载、作用域注入、数据挂载、审计报告与卸载回滚 | `LoaderConfig / LoadOutcome / ReportEntry` | Kernel 内部与外壳有限控制面 |
+| `src/core/*/contract.ts` | 声明 15 个已实现大插件（`runtime` 14、`editor` 15）的服务方法、阶段策略与插槽 | 各根插件契约导出 | `build/rpm-plugin.ts` 与 `Kernel` |
 
 相关专题：[七步单元装载管线与三态 guard 裁决](modules/loader-and-guard.md)；相关验证：`pnpm run test:node -- rpm`、`pnpm run test:node -- layering`。
 
@@ -66,6 +69,8 @@
 | `test/unit/layering.test.ts` | 静态扫描源码禁止跨根插件互导、禁止核心层直接引用宿主或 `cordis` 运行时 | 五项分层依赖断言 | `pnpm run test:node` |
 | `test/unit/rpm.test.ts` | 验证 `runtime`/`editor` 目标插件集差异与前后端哈希等价性 | `loadContracts / computeManifestHash` | `pnpm run test:node` |
 | `test/unit/boot-deadline.test.ts` | 覆盖按时返回、异常逆序回滚与超时后滞后协程拦截 | `withDeadline / BOOT_DEADLINE_MS` | `pnpm run test:node` |
+| `test/unit/guard-policy-tree.test.ts` | 验证策略树匹配、可拓展 `GuardRule` 管线与细粒度契约/RPM 校验 | `evaluateGuard / validateContractDecl / isRpmShape` | `pnpm exec vitest run --project node` |
+| `test/contract/guard-proxy-runtime.test.ts` | 验证真实 Cordis 内核下的 Guard Proxy 同步拦截与 `ask-on-use` 混合提权 | `KernelGuard / applyApproval / querySnapshot` | `pnpm exec vitest run --project node` |
 
 ## 覆盖范围
 

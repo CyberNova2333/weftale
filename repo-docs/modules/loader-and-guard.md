@@ -1,6 +1,6 @@
-# 七步单元装载管线与三态 guard 裁决
+# 七步单元装载管线与细粒度 Guard 守卫架构
 
-**为什么拆成「取证」和「裁决」两半**：如果同一个函数既负责解压文件、又边读边写权限状态，一旦半途出错就很难保证不留脏状态或绕过授权。内核把外部单元（数据包、资源包、插件、Mod 与分发包）的装载拆成先只读取证、再交由无状态纯函数判定、最后按最小裁剪权限挂载的三段边界。
+**为什么拆成「取证」「纯函数策略树裁决」与「Cordis AOP 代理拦截」三层**：如果同一个函数既负责解压文件、又边读边改写权限状态，或依靠定时轮询拦阻写边，不仅难以防止同步篡改，还会引入性能与竞态问题。内核把外部单元（数据包、资源包、插件、Mod 与分发包）的准入拆为「只读取证 → 规则管线与策略树纯函数判定 → 基于 `UnitPolicyGrant` 的 Cordis 内核级 Proxy 拦截与混合按需提权」三个职责边界。
 
 ## 装载七步流水线
 
@@ -8,14 +8,14 @@
 
 ```text
 包来源（PackReader）
-  └─> ① parseManifest (pack.json 形状校验)
+  └─> ① parseManifest (pack.json 形状校验，支持可选 writes.invokes)
         └─> ② 版本与目标兼容检查 (format=1 / ir / targets)
               └─> ③ inspect (逐文件 SHA-256、Ed25519 验签、archiveHash、dataWrites 取证)
-                    └─> ④ judge (无状态纯函数裁决)
+                    └─> ④ evaluateGuard (Rule Pipeline + PolicyTree 纯函数裁决，生成 UnitPolicyGrant)
                           ├─> reject  ──> 记录 guard:report，广播 kernel:on-unit-rejected
                           ├─> pending ──> 挂起并交由独立信任页请用户裁决，重读信任快照后再判
                           └─> allow   ──> ⑤ 建作用域并注入已批 caps:*
-                                            └─> ⑥ 挂载裁剪后的 Cordis ctx
+                                            └─> ⑥ KernelGuard 挂载统一 Cordis 代理上下文 (`src/core/kernel/guard/proxy.ts`)
                                                   └─> ⑦ 装载后核验（异常即卸载）
 ```
 
@@ -23,31 +23,45 @@
 
 - **顶层目录白名单**：`parseManifest` 强制要求 `format: 1`；除 `bundle`（分发包，且禁止嵌套 `bundle`）外，单元包根目录仅允许 `pack.json`、`signature.json` 与 `CONTENT_ROOTS`（`data/`、`assets/`、`code/`）。
 - **代码单元持久化强制声明**：`plugin` 与 `mod` 必须在清单中显式声明 `persistence`（`'none' | 'closed' | 'public'`）；缺失时由后续判定以 `GUARD_PERSISTENCE_UNDECLARED` 拒绝，防止插件静默写入无法清理或边界不明的持久数据。
+- **可选运行调用预声明（`writes.invokes`）**：除写边 `hooks` / `intercepts` / `isolateProvides` 外，代码单元可在 `writes.invokes` 中声明拟调用的受控服务或方法（格式 `<service>` 或 `<service>#<method>`），以在装载 Phase A 一次性完成 `trusted` 方法授权；仅包含 `invokes` 不改变 `plugin` 分类。
 - **翻译编解码强制隔离位**：登记到 `translate:codec@1`（`CODEC_SLOT`）的实现位必须声明非空且去重的 `formats` 数组，且装载器必须将其放入隔离域运行（`isolated: true`）。
 
-### 无状态纯函数裁决（`src/core/kernel/guard/judge.ts`）
+### 可组合规则管线与策略节点树（`src/core/kernel/guard/rules.ts`、`src/core/kernel/guard/policy-tree.ts`、`src/core/kernel/guard/judge.ts`）
 
-`judge(input: GuardInput)` 不持有内部状态，也不直接读取持久化存储；每次判定由装载器注入以下四类完整输入后产出 `Verdict`：
+`evaluateGuard(input, options)` 与兼容入口 `judge(input)` 均为纯函数，不持有或缓存跨次状态，直接将单体检查拆解为有序 `GuardRule[]` 管线（`BUILTIN_GUARD_RULES` + 可选外部注入 `LoaderConfig.guardRules`）：
+
+- **契约与 RPM 驱动元数据**：解码路径约束（`decodePath`）、隔离独占约束（`isolatedOnly` / `exclusiveUnit`）、机制阶段策略（`phasePolicies` 区分 `before` / `after` / `replace`）、服务写边策略（`writePolicies` 区分 `intercept` / `isolate-provide`）、服务方法策略（`methods[]` 区分 `read` / `write` / `admin` 与 `ask-on-use`）以及注册表覆盖/保护前缀策略（`overridePolicy` / `protectedNamespaces`）直接由 `ContractDecl` 与 RPM 驱动（对未附带扩展字段的旧式精简夹具 RPM 保留只读默认回退）。
+- **LuckPerms 风格策略节点树（Subject × Action × Resource × Condition）**：`compileUnitGrant()` 在 Phase A 放行时将主体身份（`unsigned` / `community-signed` / `personal-trusted` / `official`）与各资源动作规则编译为不可变 `UnitPolicyGrant`，支持通配符匹配、更高精确度优先与同精确度下 `deny > escalate > allow` 收敛。
 
 | 输入对象 / 场景 | 裁决分支 | 关键行为与约束 |
 | --- | --- | --- |
-| 清单、签名与策略均合法的已信任包 | `allow` | 产出已授权的 `grantedCaps` 与提醒 `notices`，进入第 ⑤ 步建域挂载 |
-| 未签名包、未知发布者或首次请求敏感能力 | `pending` | 携带 `PendingCode[]` 与 `PendingRequest` 挂起；用户在独立信任页确认后，装载器重读 `TrustSnapshot` 并重跑 `judge` |
+| 清单、签名与策略均合法的已信任包 | `allow` | 输出 `Verdict` 与不可变 `UnitPolicyGrant`，进入第 ⑤ 步建域挂载 |
+| 未签名包、未知发布者、密钥冲突或声明请求 `trusted` 目标 | `pending` | 携带 `PendingCode[]` 与 `PendingRequest` 挂起；用户在独立信任页确认后，装载器重读 `TrustSnapshot` 并重跑 `evaluateGuard` |
 | 签名篡改、文件哈希不符、写边越权或策略冲突 | `reject` | 返回明确 `RejectCode`（如 `GUARD_SIGNATURE_INVALID`、`GUARD_BUDGET_EXCEEDED`），写入 `guard:report` 审计 |
 | 任何参照缺失或意外状态 | `reject` | 统一遵循 `fail-closed`，返回 `GUARD_INDETERMINATE`（绝不降级放行） |
+
+### 统一 Cordis AOP 代理拦截与混合按需提权（`src/core/kernel/guard/proxy.ts`）
+
+`KernelGuard` 统一了旧版 `trimContext` 与 `WriteAuthorizer` 逻辑，在方法调用瞬间直接依据 `UnitPolicyGrant` 做同步策略判定（零轮询）：
+
+- **全局与派生上下文双通道拦截**：通过根上下文 `internal/get` 瀑布钩子与扩展单元上下文包装层（拦截 `get`、`intercept`、`provide`，并经 `GUARD_UNIT_STATE` 原型链继承至子上下文/子 Fiber），同时约束实现位、机制插槽各阶段（如 `@before` 放行而未声明 `@replace` 抛出 `SlotError`）、`registry` 运行期直写以及带策略声明的服务方法（含 `callableService` 的 `'$'` 调用）。
+- **混合模式按需异步提权（Hybrid Option 2）**：同步 API 永不阻塞或使用 `queueMicrotask` 延迟；**只有契约中显式声明 `async: true` 的方法允许设为 `'ask-on-use'`**（非 `async: true` 方法或服务级 `invokePolicy` 设为 `'ask-on-use'` 在 `validateContractDecl()` 阶段即被拒绝）。运行期首次调用时，Guard Proxy 悬停返回的 `Promise`、在同单元同动作节点上去重合并并发请求，经独立信任页 `trust.decide()` 请求用户确认（`request.consent.runtime = true`）；确认期间若单元被 `unload()`，兑现时安全中止且不触发真实执行；获批后将节点合并写入信任存储 `approvedActions` 并在内存升级生效，重装同 `archiveHash` 不再重复弹窗。
+- **细粒度审计留痕**：对 `trusted` 的 `hook` / `intercept` / isolate 域内 `provide` 与运行期按需提权生效，统一在 `guard:report` 写入携带 `target` 与规范化 `action` 节点的 `AUDIT_TRUSTED_WRITE_ON` / `AUDIT_TRUSTED_WRITE_OFF` 记录。
 
 ## 边界限制与卸载清理
 
 - **默认预算上限**：`DEFAULT_BUDGET` 限定单包默认归档体积不超过 1 GiB、文件数不超过 `LISTING_LIMIT`、单文件不超过 256 MiB、解压膨胀比不超过 100；单元可在 `pack.json` 声明更小预算，但不可超出默认上限。
-- **双读一致性保护**：数据包与资源包只读打开时，已核验的 `dataReader` 在每次按文件读取时复核 SHA-256；卸载单元时，装载器会逐个从已挂层的 `Registry` 移除其写入条目，保证运行时不残留悬空数据。
+- **双读一致性保护**：数据包与资源包只读打开时，已核验的 `dataReader` 在每次按文件读取时复核 SHA-256；卸载单元时，装载器先注销 `KernelGuard` 活跃标记以中止挂起中的运行期提权，随后撤除 `scope` 与各 `Registry` 图层并补齐审计摘除。
 
 ## 关键源码与验证入口
 
-- 清单形状校验：`src/core/kernel/manifest.ts`（`parseManifest`、`UnitManifest`、`CONTENT_ROOTS`、`CODEC_SLOT`）
+- 清单形状校验：`src/core/kernel/manifest.ts`（`parseManifest`、`UnitManifest`、`Writes`、`CONTENT_ROOTS`、`CODEC_SLOT`）
 - 签名与归档取证：`src/core/kernel/inspect.ts`（`inspect`、`InspectedUnit`、`InspectResult`）
-- 纯函数裁决引擎：`src/core/kernel/guard/judge.ts`（`judge`、`DEFAULT_BUDGET`、`GuardInput`、`Verdict`）
+- 策略节点树与规则管线：`src/core/kernel/guard/policy-tree.ts`（`compileUnitGrant`、`evaluatePermissionTree`、`formatActionNode`）与 `src/core/kernel/guard/rules.ts`（`BUILTIN_GUARD_RULES`、`createGuardPipeline`、`GuardRule`）
+- 纯函数裁决入口：`src/core/kernel/guard/judge.ts`（`evaluateGuard`、`judge`、`DEFAULT_BUDGET`、`GuardInput`、`Verdict`）
+- Cordis 内核代理拦截层：`src/core/kernel/guard/proxy.ts`（`KernelGuard`、`createGuardedUnitState`、`GUARD_UNIT_STATE`）
 - 装载生命周期编排：`src/core/kernel/loader.ts`（`LoaderConfig`、`LoadOutcome`、`ReportEntry`）
-- 自动化验证：`pnpm run test:node -- layering`、`pnpm run test:node -- rpm` 以及 `test/unit/registry-combine.test.ts`、`test/unit/signing-build.test.ts`、`test/unit/rule-pipeline.test.ts`
+- 自动化验证：`test/unit/guard-policy-tree.test.ts`、`test/contract/guard-proxy-runtime.test.ts`、`test/contract/guard.test.ts`、`test/contract/manifest.test.ts`、`test/unit/rpm.test.ts`、`test/unit/layering.test.ts`
 
 ## 继续阅读
 

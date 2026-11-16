@@ -36,7 +36,7 @@ Platform 把「网页」与「Tauri 宿主」的差异收在一个抽象后面�
 
 | 名称 | policy | 说明 |
 | :--- | :---: | :--- |
-| `platform:host` | `closed` | `info()` 查询宿主快照；`select(name)` 仅控制面可用，选择后续装载使用的后端；`surface()` 只读返回外壳播放区；`language()` 返回界面语言；`fonts()`（可选）安装章节字体；`resolveAssetUrl({ vpath, as, source })` 执行包内地址重定向，默认原样返回 |
+| `platform:host` | 写边 `closed`；只读方法 `public`、`select` 为 `closed` | `info()` / `surface()` / `language()` / `fonts()` / `resolveAssetUrl()` 开放只读调用；`select(name)` 仅控制面可用，扩展调用由 Guard Proxy 拒绝 |
 | `ui:navigator` | `trusted` | `open(name, params?)` 压栈；`back()` 弹栈，栈底返回 `false`；`current()`；`subscribe(listener)` |
 
 ### 机制插槽

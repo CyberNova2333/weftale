@@ -36,6 +36,8 @@ export interface Writes {
   hooks: HookDecl[]
   intercepts: string[]
   isolateProvides: string[]
+  /** 可选预声明的服务或方法调用（格式 `<service>` 或 `<service>#<method>`）。 */
+  invokes?: string[]
 }
 
 interface ManifestCommon {
@@ -186,6 +188,8 @@ export function parseManifest(value: unknown): ManifestResult {
     const w = v.writes as Record<string, unknown>
     const hooksRaw = optionalArray(w.hooks), intercepts = optionalArray(w.intercepts), isolateProvides = optionalArray(w.isolateProvides)
     if (!hooksRaw || !intercepts || !isolateProvides) return bad('writes 的各项须为数组')
+    const invokesRaw = w.invokes === undefined ? undefined : optionalArray(w.invokes)
+    if (w.invokes !== undefined && !invokesRaw) return bad('writes.invokes 须为数组')
     const hooks: HookDecl[] = []
     for (const h of hooksRaw) {
       if (!isObject(h)) return bad('writes.hooks 的每一项须为对象')
@@ -194,7 +198,13 @@ export function parseManifest(value: unknown): ManifestResult {
       hooks.push({ slot: hh.slot, phase: hh.phase as HookDecl['phase'] })
     }
     if (!intercepts.every((s) => typeof s === 'string') || !isolateProvides.every((s) => typeof s === 'string')) return bad('writes 的服务名须为字符串')
-    writes = { hooks, intercepts: intercepts as string[], isolateProvides: isolateProvides as string[] }
+    if (invokesRaw && !invokesRaw.every((s) => typeof s === 'string' && s.length > 0)) return bad('writes.invokes 的每一项须为非空字符串')
+    writes = {
+      hooks,
+      intercepts: intercepts as string[],
+      isolateProvides: isolateProvides as string[],
+      ...(invokesRaw ? { invokes: invokesRaw as string[] } : {}),
+    }
   }
 
   if (v.persistence !== undefined && !['none', 'closed', 'public'].includes(v.persistence as string)) return bad('persistence 只能取 none／closed／public')

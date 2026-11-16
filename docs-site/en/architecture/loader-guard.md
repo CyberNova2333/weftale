@@ -95,7 +95,10 @@ Implementation positions must be declared in `slots` with policies other than `c
 
 ### ⑥ Mount
 
-Code units receive a context pruned strictly to manifest declarations: `intercept` names must appear in `writes.intercepts`; isolate-domain `provide` names must appear in `writes.isolateProvides`; `provide` outside isolate domains throws an error. Undeclared invocations throw `SlotError`.
+Code units receive a unified Cordis proxy context managed by `KernelGuard` (`src/core/kernel/guard/proxy.ts`), backed by the immutable `UnitPolicyGrant` compiled in Phase A:
+
+- **Granular Write-Edge & Slot Enforcement**: `ctx.get`, `ctx[prop]`, `ctx.intercept`, isolate-domain `provide`, implementation positions, and mechanism slot hooks are verified synchronously via O(1) lookups at call time; `phasePolicies` (`before`/`after`/`replace`) and `writePolicies` (`intercept`/`isolate-provide`) evaluate independently per action node.
+- **Method-Level Proxy & Hybrid Escalation**: Services declaring `methods[]` or `invokePolicy` are wrapped via Proxy (covering both object services and `callableService` functions). Undeclared `closed`/`trusted` methods fail immediately; **only `ask-on-use` methods explicitly marked `async: true`** suspend their returned Promise on first runtime invocation, coalesce duplicate requests, and confirm through the independent trust page (aborting safely if `unload()` runs mid-flight).
 
 Approved capabilities exist solely within the unit's own isolate domain, remaining inaccessible outside it. Data pack registry layers mount atomically per unit, rolling back previous layers if any layer fails. Isolated codec entrypoint bytes serve strictly as Worker source without executing in the main realm; the loader registers proxy entries under the unit's identity.
 
@@ -133,24 +136,24 @@ The release channel check requires clarification: equivalent rejection in releas
 | Identifier | Constraint |
 | :--- | :--- |
 | G1 | Guard resides in Kernel as part of the compile-time root set, with its hash pinned in RPM |
-| G2 | Exposes no mechanism slots; service policies are universally `closed`—the security checker cannot be extended |
-| G3 | Pure function judgment: takes RPM, candidate unit, runtime state, and trust snapshot; outputs verdict; holds no state copies |
+| G2 | Exposes no mechanism slots; core service policies are universally `closed`—while admission stages decompose into a composable `GuardRule` pipeline supporting static `KernelConfig.guardRules` |
+| G3 | Phase A judgment is pure (`guard/rules.ts` + `guard/policy-tree.ts`): takes RPM, candidate unit, runtime state, and trust snapshot; outputs verdict plus immutable `UnitPolicyGrant` without mutable copies |
 | G4 | Fail-closed: ambiguity, missing baselines, or unreadable hashes cause immediate rejection |
 | G5 | Exposes read-only `guard:report` solely to loader and built-in UI; never `provide`-d or `inject`-ed across mutable tiers |
 | G6 | Rejections must output error reason codes without leaking comparative baseline internals to candidate units |
 | G7 | Verdicts are strictly three-state: `allow`, `reject`, or `pending user adjudication` |
-| G8 | Pending adjudication states are held and driven by the loader; hold states belong to the loader, not the guard |
+| G8 | Pending adjudication states are held and driven by the loader; hold states belong to the loader, not the pure policy engine |
 
-**The guard returns verdicts only; it writes no audit logs.** Reason code logging, reporting, and event dispatch are handled by the loader. `guard:report` provides a read-only view containing unit ID, reason code, and timestamp, omitting trust baseline values.
+**The pure policy engine returns verdicts only; audit entries are written by Loader / KernelGuard.** `guard:report` provides a read-only view containing unit ID, reason code, timestamp, plus `target` and optional canonical `action` nodes for `AUDIT_TRUSTED_WRITE_ON` / `AUDIT_TRUSTED_WRITE_OFF`, omitting trust baseline values.
 
 ## What the Guard Does NOT Do
 
 | Excluded Function | Justification |
 | :--- | :--- |
-| Runtime interface rejection (IPC, network ports, debug routes) | Belongs to host boundaries, not extension unit loading |
-| Caching evaluation outcomes | Would degenerate into a mutable state copy |
+| Runtime interface rejection (IPC, network ports, debug routes) | Belongs to host boundaries, not extension control plane |
+| Polling existing state or dependency graphs | Would stall the event loop and miss synchronous mutations; runtime checks execute synchronously inside Cordis entry proxies |
+| Suspending synchronous APIs or replaying via `queueMicrotask` | Violates synchronous call contracts; lazy escalation applies exclusively to declared `async: true` `ask-on-use` service methods |
 | Centralized dependency graph ledger | Centralized dependency managers are prohibited |
-| Traversal on hot operational paths | Would introduce execution bottlenecks |
 | Post-uninstall cleanup | Managed exclusively by orphan GC |
 | Self-attestation | Covered by host artifact verification and RPM hashing |
 | Debug port security | Host decides debug availability; guard evaluates debug units during load only |

@@ -48,9 +48,9 @@ description: RPM 如何从源码生成、包含哪些字段、启动与 Tauri �
 | `buildId` | 字符串 | 框架版本的唯一载体；Tauri 握手核对 |
 | `buildChannel` | `release` / `debug` | 编译期注入，决定释放能力；不是运行期环境变量 |
 | `rootPlugins[]` | `{ id, contract, entryHash }` | 根插件集合；契约是兼容承诺，入口哈希是代码身份 |
-| `services[]` | `{ owner, id, policy }` | 对外服务及其 policy，供 `intercept` 与 isolate 域内 `provide` 的准入与越权审计 |
-| `slots[]` | `{ owner, id, policy, kind }` | 实现位与机制插槽白名单；`kind` 取 `registry` 或 `mechanism` |
-| `registries[]` | `{ owner, id, policy }` | 接受数据包写入的 registry；`policy` 是新建条目的缺省值，只取 `closed` / `public` |
+| `services[]` | `{ owner, id, policy, writePolicies?, invokePolicy?, methods? }` | 对外服务及其策略，覆盖 `intercept` / isolate 域 `provide` 写边与方法级读/写/管理及异步 `ask-on-use` 门禁 |
+| `slots[]` | `{ owner, id, policy, kind, phasePolicies?, decodePath?, isolatedOnly?, exclusiveUnit?, selectPolicy? }` | 实现位与机制插槽白名单；`kind` 取 `registry` 或 `mechanism`，可选携带按阶段策略、解码路径、隔离与独占元数据 |
+| `registries[]` | `{ owner, id, policy, overridePolicy?, protectedNamespaces? }` | 接受数据包写入的 registry；`policy` 是新建条目的缺省值，可选声明覆盖策略与受保护命名空间前缀 |
 | `builtinPacks[]` | `{ id, archiveHash }` | 随产物发布的内置包及其归档哈希 |
 | `manifestHash` | `sha256:...` | 整体指纹，覆盖上述除自身外的全部字段 |
 

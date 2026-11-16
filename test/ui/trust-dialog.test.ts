@@ -194,3 +194,26 @@ describe('外壳转来的返回键（Android 物理返回键，附录 D Q95）',
     expect(ui.back()).toBe(false)
   })
 })
+
+describe('运行期按需提权展示（Hybrid Option 2）', () => {
+  it('展示动作节点详情（服务#方法与写模式）及运行期确认文案', () => {
+    const p = pending({
+      codes: ['GUARD_CONSENT_REQUIRED'],
+      request: {
+        publisher: { name: 'Demo', normalized: 'Demo', ascii: true, fingerprint: FP_NEW, listed: false },
+        consent: {
+          caps: [],
+          trustedTargets: ['save:slots'],
+          runtime: true,
+          actions: [{ node: 'service.invoke.write:save:slots#save', kind: 'service.invoke.write', target: 'save:slots', method: 'save', mode: 'write' }],
+        },
+      },
+    })
+    const d = mount(p)
+    expect(d.handle.element.textContent).toContain('运行期提权确认')
+    expect(d.handle.element.textContent).toContain('save:slots#save')
+    expect(d.handle.element.textContent).toContain('write')
+    expect(d.approve().textContent).toContain('允许并记住该操作')
+    expect(d.reject().textContent).toContain('拒绝本次调用')
+  })
+})

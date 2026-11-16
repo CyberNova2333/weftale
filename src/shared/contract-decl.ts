@@ -3,17 +3,36 @@
 // 内核在运行期据此拒绝越出契约的 provide 与声明（防漂移）。
 
 import type { Policy } from './rpm'
+import type { MechanismPhase, ServiceAccessMode, ServiceMethodPolicy, ServiceWriteEdge } from './guard-types'
 import { parseContract } from './contract'
+
+export interface ServiceMethodDecl {
+  readonly name: string
+  readonly mode: ServiceAccessMode
+  readonly policy?: ServiceMethodPolicy
+  /** 显式标记为异步 Promise 方法；仅 async: true 的方法才允许声明 policy: 'ask-on-use'。 */
+  readonly async?: boolean
+}
 
 export interface ServiceDecl {
   name: string
   policy: Policy
+  /** 写边细分策略：区分 intercept 与 isolate-provide。 */
+  writePolicies?: Partial<Record<ServiceWriteEdge, Policy>>
+  /** 调用服务整体的默认策略（默认 public；读/写/管理方法可由 methods[] 细化）。 */
+  invokePolicy?: ServiceMethodPolicy
+  /** 按方法（或 '$' 表示可调用服务本体）声明读写模式与权限策略。 */
+  methods?: readonly ServiceMethodDecl[]
 }
 
 export interface MechanismSlotDecl {
   name: string
   /** 机制插槽不存在 closed 档（§13.1，P-04）。 */
   policy: 'public' | 'trusted'
+  /** 按挂载阶段（before / after / replace）细分策略。 */
+  phasePolicies?: Partial<Record<MechanismPhase, Policy>>
+  /** 是否属于解码或资源读取关键路径（数据包与资源包不得写入）。 */
+  decodePath?: true
 }
 
 export interface NotifySlotDecl {
@@ -31,6 +50,14 @@ export interface ImplSlotDecl {
   default?: string
   /** 弃用但仍可注册（V3）。 */
   deprecated?: true
+  /** 仅限隔离环境（如 Worker）单元或经隔离协议登记/调用。 */
+  isolatedOnly?: true
+  /** 同名实现独占约束。 */
+  exclusiveUnit?: true
+  /** 是否属于解码或资产读取关键路径（数据包与资源包不得注册）。 */
+  decodePath?: true
+  /** 代用户选择实现的策略，默认为 never（扩展单元一律不得代选）。 */
+  selectPolicy?: 'never' | Policy
 }
 
 /** 接受数据包写入的 registry（TBD 5，doc-v1.17.0）：以同名服务对外只读（附录 D Q43）。 */
@@ -40,6 +67,10 @@ export interface RegistryDecl {
   policy: 'closed' | 'public'
   /** 条目校验所用 schema 的名字，由所属大插件提供校验函数。 */
   schema?: string
+  /** 覆盖既有条目的策略，默认为 closed（只许新增，不许改写其他单元条目）。 */
+  overridePolicy?: Policy
+  /** 保护的命名空间前缀列表（如 core、sui）。 */
+  protectedNamespaces?: readonly string[]
 }
 
 export interface ContractDecl {
@@ -63,6 +94,12 @@ const NOTIFY = new RegExp(`^[a-z][a-z0-9]*:on-${SEG}$`)
 const MECHANISM = new RegExp(`^[a-z][a-z0-9]*:(?:resolve|filter|render|compute)-${SEG}$`)
 const IMPL = new RegExp(`^[a-z][a-z0-9]*:${SEG}@[1-9][0-9]*$`)
 
+const VALID_POLICIES: ReadonlySet<string> = new Set(['closed', 'public', 'trusted'])
+const VALID_METHOD_POLICIES: ReadonlySet<string> = new Set(['closed', 'public', 'trusted', 'ask-on-use'])
+const VALID_MODES: ReadonlySet<string> = new Set(['read', 'write', 'admin'])
+const VALID_PHASES: ReadonlySet<string> = new Set(['before', 'after', 'replace'])
+const VALID_WRITE_EDGES: ReadonlySet<string> = new Set(['intercept', 'isolate-provide'])
+
 /** 按 §21 校验一份契约声明，返回中文错误列表（空数组即合格）。 */
 export function validateContractDecl(decl: ContractDecl): string[] {
   const errors: string[] = []
@@ -75,6 +112,32 @@ export function validateContractDecl(decl: ContractDecl): string[] {
   }
   for (const s of decl.services) {
     unique(s.name)
+    if (s.writePolicies) {
+      for (const [edge, p] of Object.entries(s.writePolicies)) {
+        if (!VALID_WRITE_EDGES.has(edge)) errors.push(`服务的 writePolicies 包含不支持的写边类型：${s.name}.${edge}`)
+        if (p !== undefined && !VALID_POLICIES.has(p)) errors.push(`服务的 writePolicies 策略不合法：${s.name}.${edge}`)
+      }
+    }
+    if (s.invokePolicy !== undefined) {
+      if ((s.invokePolicy as string) === 'ask-on-use') errors.push(`服务级 invokePolicy 不允许设为 ask-on-use，请在异步方法上声明：${s.name}`)
+      else if (!VALID_POLICIES.has(s.invokePolicy)) errors.push(`服务的 invokePolicy 不合法：${s.name}`)
+    }
+    if (s.methods) {
+      const seenMethods = new Set<string>()
+      for (const m of s.methods) {
+        if (!m.name || typeof m.name !== 'string') errors.push(`服务方法名不能为空：${s.name}`)
+        if (seenMethods.has(m.name)) errors.push(`服务方法名重复：${s.name}#${m.name}`)
+        seenMethods.add(m.name)
+        if (!VALID_MODES.has(m.mode)) errors.push(`服务方法模式须为 read / write / admin：${s.name}#${m.name}`)
+        const methodPolicy = m.policy
+        if (methodPolicy !== undefined && !VALID_METHOD_POLICIES.has(methodPolicy)) {
+          errors.push(`服务方法策略不合法：${s.name}#${m.name}`)
+        }
+        if (methodPolicy === 'ask-on-use' && m.async !== true) {
+          errors.push(`只有显式声明 async: true 的服务方法才允许设为 ask-on-use：${s.name}#${m.name}`)
+        }
+      }
+    }
     if (s.name === CAPS_WILDCARD) continue
     if (!SERVICE.test(s.name) || NOTIFY.test(s.name)) errors.push(`服务名须为 <域>:<名>：${s.name}`)
   }
@@ -82,6 +145,12 @@ export function validateContractDecl(decl: ContractDecl): string[] {
     unique(s.name)
     if (!MECHANISM.test(s.name)) errors.push(`机制插槽须为 <域>:<resolve|filter|render|compute>-<对象>：${s.name}`)
     if ((s.policy as string) === 'closed') errors.push(`机制插槽不存在 closed 档：${s.name}`)
+    if (s.phasePolicies) {
+      for (const [phase, p] of Object.entries(s.phasePolicies)) {
+        if (!VALID_PHASES.has(phase)) errors.push(`机制插槽的 phasePolicies 包含未知阶段：${s.name}.${phase}`)
+        if (p !== undefined && !VALID_POLICIES.has(p)) errors.push(`机制插槽的 phasePolicies 策略不合法：${s.name}.${phase}`)
+      }
+    }
   }
   for (const s of decl.notifySlots) {
     unique(s.name)
@@ -91,12 +160,21 @@ export function validateContractDecl(decl: ContractDecl): string[] {
     unique(s.name)
     if (!IMPL.test(s.name)) errors.push(`实现位须为 <域>:<名>@<主版本>：${s.name}`)
     if (s.onUnload === 'fallback' && !s.default) errors.push(`回落默认实现的实现位须声明 default：${s.name}`)
+    if (s.selectPolicy !== undefined && s.selectPolicy !== 'never' && !VALID_POLICIES.has(s.selectPolicy)) {
+      errors.push(`实现位的 selectPolicy 不合法：${s.name}`)
+    }
   }
   for (const r of decl.registries ?? []) {
     // registry 可与同名服务并列：服务一项承载其只读查询服务的 policy（§18 Translate：translate:rules 的查询服务为 trusted）
     if (!decl.services.some((s) => s.name === r.name)) unique(r.name)
     if (!SERVICE.test(r.name) || NOTIFY.test(r.name)) errors.push(`registry 名须为 <域>:<名>：${r.name}`)
     if (r.policy !== 'closed' && r.policy !== 'public') errors.push(`registry 条目的 policy 只取 closed 或 public：${r.name}`)
+    if (r.overridePolicy !== undefined && !VALID_POLICIES.has(r.overridePolicy)) {
+      errors.push(`registry 的 overridePolicy 不合法：${r.name}`)
+    }
+    if (r.protectedNamespaces?.some((ns) => typeof ns !== 'string' || !ns)) {
+      errors.push(`registry 的 protectedNamespaces 含空命名空间：${r.name}`)
+    }
   }
   return errors
 }

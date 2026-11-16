@@ -4,6 +4,7 @@
 import { canonicalize } from './jcs'
 import { isTaggedHash, sha256, type TaggedHash } from './hash'
 import { parseContract } from './contract'
+import type { MechanismPhase, ServiceAccessMode, ServiceMethodPolicy, ServiceWriteEdge } from './guard-types'
 
 export type Policy = 'closed' | 'public' | 'trusted'
 export type BuildChannel = 'release' | 'debug'
@@ -14,10 +15,20 @@ export interface RpmRootPlugin {
   entryHash: TaggedHash
 }
 
+export interface RpmServiceMethod {
+  name: string
+  mode: ServiceAccessMode
+  policy?: ServiceMethodPolicy
+  async?: boolean
+}
+
 export interface RpmService {
   owner: string
   id: string
   policy: Policy
+  writePolicies?: Partial<Record<ServiceWriteEdge, Policy>>
+  invokePolicy?: ServiceMethodPolicy
+  methods?: RpmServiceMethod[]
 }
 
 export interface RpmSlot {
@@ -25,6 +36,11 @@ export interface RpmSlot {
   id: string
   policy: Policy
   kind: 'registry' | 'mechanism'
+  phasePolicies?: Partial<Record<MechanismPhase, Policy>>
+  decodePath?: true
+  isolatedOnly?: true
+  exclusiveUnit?: true
+  selectPolicy?: 'never' | Policy
 }
 
 /** 数据包可写入的 registry（TBD 5，doc-v1.17.0）；policy 为新建条目的缺省值，只取 closed／public。 */
@@ -32,6 +48,8 @@ export interface RpmRegistry {
   owner: string
   id: string
   policy: 'closed' | 'public'
+  overridePolicy?: Policy
+  protectedNamespaces?: string[]
 }
 
 /** 随产物发布的内置包（附录 D Q42，doc-v1.19.0）。 */
@@ -83,10 +101,45 @@ export function isRpmShape(value: unknown): value is Rpm {
   return true
 }
 
+const MODES: readonly string[] = ['read', 'write', 'admin']
+const METHOD_POLICIES: readonly string[] = ['closed', 'public', 'trusted', 'ask-on-use']
+const PHASES: readonly string[] = ['before', 'after', 'replace']
+const WRITE_EDGES: readonly string[] = ['intercept', 'isolate-provide']
+
+function onlyAllowedKeys(obj: object, required: readonly string[], optional: readonly string[]): boolean {
+  const keys = Object.keys(obj)
+  for (const r of required) if (!keys.includes(r)) return false
+  for (const k of keys) if (!required.includes(k) && !optional.includes(k)) return false
+  return true
+}
+
+function isPolicyMap(value: unknown, allowedKeys: readonly string[]): boolean {
+  if (!isPlainObject(value)) return false
+  for (const [k, v] of Object.entries(value)) {
+    if (!allowedKeys.includes(k) || !POLICIES.includes(v as string)) return false
+  }
+  return true
+}
+
+function isServiceMethod(x: unknown): x is RpmServiceMethod {
+  if (!isPlainObject(x)) return false
+  if (!onlyAllowedKeys(x, ['name', 'mode'], ['policy', 'async'])) return false
+  const m = x as Record<string, unknown>
+  if (typeof m.name !== 'string' || !m.name) return false
+  if (!MODES.includes(m.mode as string)) return false
+  if (m.policy !== undefined && !METHOD_POLICIES.includes(m.policy as string)) return false
+  if (m.async !== undefined && typeof m.async !== 'boolean') return false
+  if (m.policy === 'ask-on-use' && m.async !== true) return false
+  return true
+}
+
 function isRegistry(x: unknown): x is RpmRegistry {
-  if (!isPlainObject(x) || Object.keys(x).length !== 3) return false
+  if (!isPlainObject(x) || !onlyAllowedKeys(x, ['owner', 'id', 'policy'], ['overridePolicy', 'protectedNamespaces'])) return false
   const s = x as Record<string, unknown>
-  return typeof s.owner === 'string' && typeof s.id === 'string' && (s.policy === 'closed' || s.policy === 'public')
+  if (typeof s.owner !== 'string' || typeof s.id !== 'string' || (s.policy !== 'closed' && s.policy !== 'public')) return false
+  if (s.overridePolicy !== undefined && !POLICIES.includes(s.overridePolicy as string)) return false
+  if (s.protectedNamespaces !== undefined && (!Array.isArray(s.protectedNamespaces) || !s.protectedNamespaces.every((n) => typeof n === 'string' && n.length > 0))) return false
+  return true
 }
 
 function isBuiltinPack(x: unknown): x is RpmBuiltinPack {
@@ -103,16 +156,30 @@ function isRootPlugin(x: unknown): x is RpmRootPlugin {
 }
 
 function isService(x: unknown): x is RpmService {
-  if (!isPlainObject(x) || Object.keys(x).length !== 3) return false
+  if (!isPlainObject(x) || !onlyAllowedKeys(x, ['owner', 'id', 'policy'], ['writePolicies', 'invokePolicy', 'methods'])) return false
   const s = x as Record<string, unknown>
-  return typeof s.owner === 'string' && typeof s.id === 'string' && POLICIES.includes(s.policy as string)
+  if (typeof s.owner !== 'string' || typeof s.id !== 'string' || !POLICIES.includes(s.policy as string)) return false
+  if (s.writePolicies !== undefined && !isPolicyMap(s.writePolicies, WRITE_EDGES)) return false
+  if (s.invokePolicy !== undefined && (!POLICIES.includes(s.invokePolicy as string))) return false
+  if (s.methods !== undefined && (!Array.isArray(s.methods) || !s.methods.every(isServiceMethod))) return false
+  return true
 }
 
 function isSlot(x: unknown): x is RpmSlot {
-  if (!isPlainObject(x) || Object.keys(x).length !== 4) return false
+  if (!isPlainObject(x) || !onlyAllowedKeys(
+    x,
+    ['owner', 'id', 'policy', 'kind'],
+    ['phasePolicies', 'decodePath', 'isolatedOnly', 'exclusiveUnit', 'selectPolicy'],
+  )) return false
   const s = x as Record<string, unknown>
-  return typeof s.owner === 'string' && typeof s.id === 'string' && POLICIES.includes(s.policy as string)
-    && (s.kind === 'registry' || s.kind === 'mechanism')
+  if (typeof s.owner !== 'string' || typeof s.id !== 'string' || !POLICIES.includes(s.policy as string)) return false
+  if (s.kind !== 'registry' && s.kind !== 'mechanism') return false
+  if (s.phasePolicies !== undefined && !isPolicyMap(s.phasePolicies, PHASES)) return false
+  if (s.decodePath !== undefined && s.decodePath !== true) return false
+  if (s.isolatedOnly !== undefined && s.isolatedOnly !== true) return false
+  if (s.exclusiveUnit !== undefined && s.exclusiveUnit !== true) return false
+  if (s.selectPolicy !== undefined && s.selectPolicy !== 'never' && !POLICIES.includes(s.selectPolicy as string)) return false
+  return true
 }
 
 function isPlainObject(x: unknown): x is object {

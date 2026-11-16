@@ -4,13 +4,20 @@
 | --- | --- | --- |
 | RPM（根插件名单） | 构建期扫描核心插件契约生成的不可变结构化清单，包含 `buildId`、`buildChannel`、根插件集合、服务与插槽清单、注册表与内置包哈希 | [构建期 RPM 与 60 秒启动期限](./modules/rpm-and-boot.md) |
 | `manifestHash` / `rpm.manifestHash` / `computeManifestHash` / `isRpmShape` | `rpm.manifestHash` 是冻结在 RPM 清单上的 `sha256:...` 摘要字段；`computeManifestHash` 与 `isRpmShape` 分别承担双端同算摘要与闭集形状校验 | [构建期 RPM 与 60 秒启动期限](./modules/rpm-and-boot.md) |
-| `parseManifest` | 在取证阶段（`inspect`）之前运行于 `pack.json` 的纯形状解析器，校验 `format: 1`、包类型、`persistence` 与目录格式边界 | [七步单元装载管线与三态 guard 裁决](./modules/loader-and-guard.md) |
+| `parseManifest` | 在取证阶段（`inspect`）之前运行于 `pack.json` 的纯形状解析器，校验 `format: 1`、包类型、`persistence`、`writes.invokes` 与目录格式边界 | [七步单元装载管线与细粒度 Guard 守卫架构](./modules/loader-and-guard.md) |
+| `writes.invokes` | `pack.json` 的可选声明字段（`<service>` 或 `<service>#<method>`），供 `plugin` / `mod` 在装载阶段一次完成 `trusted` 方法授权 | [七步单元装载管线与细粒度 Guard 守卫架构](./modules/loader-and-guard.md) |
 | `ctx.provide` | Cordis 上下文注册核心服务能力的方法；根插件经由 `Kernel` 核验后通过此方法向容器提供受 Policy 约束的服务 | [一次真实启动主流程](./walkthroughs/one-real-run.md) |
 | `frame.dispose` | 独立信任页通信通道的撤销回调，在 Step 2 建立通道后立即注册进 `BootRun`，用于启动失败或超时时清理隔离框架 | [一次真实启动主流程](./walkthroughs/one-real-run.md) |
 | `pnpm run test:node -- rpm` | 运行 `test/unit/rpm.test.ts` 的 Node 定向测试命令，核验 `runtime`/`editor` 根插件集与前后端摘要一致性 | [构建期 RPM 与 60 秒启动期限](./modules/rpm-and-boot.md) |
 | `DEFAULT_BUDGET` | 内核默认扩展包资源预算上限：归档不超过 1 GiB、文件数不超过 `LISTING_LIMIT`、单文件不超过 256 MiB、膨胀比不超过 100 | [七步单元装载管线与三态 guard 裁决](./modules/loader-and-guard.md) |
 | `TrustBinding` / `TrustSnapshot` | 内核与独立信任存储之间的只读绑定接口及单次裁决冻结快照，装载器每次判定前拉取，禁止 `judge` 自行访问存储 | [七步单元装载管线与三态 guard 裁决](./modules/loader-and-guard.md) |
-| `Verdict` | `judge` 返回的三态不可变裁决结果结构，取值为 `allow`、`reject` 或 `pending` | [七步单元装载管线与三态 guard 裁决](./modules/loader-and-guard.md) |
+| `Verdict` | `judge` 返回的三态不可变裁决结果结构，取值为 `allow`、`reject` 或 `pending` | [七步单元装载管线与细粒度 Guard 守卫架构](./modules/loader-and-guard.md) |
+| `UnitPolicyGrant` / `PermissionNode` | Phase A 准入判定编译生成的单元权限树与快速查表快照，支撑运行期 `KernelGuard` O(1) 同步判定 | [七步单元装载管线与细粒度 Guard 守卫架构](./modules/loader-and-guard.md) |
+| `GuardRule` / `BUILTIN_GUARD_RULES` / `createGuardPipeline` | 可组合的 Guard 守卫规则阶段接口、内置规则集合与管线构建器，支持通过 `LoaderConfig.guardRules` 拓展准入策略 | [七步单元装载管线与细粒度 Guard 守卫架构](./modules/loader-and-guard.md) |
+| `evaluateGuard` | 扩展版纯函数准入入口：除返回兼容三态 `Verdict` 外，一并输出编译好的不可变 `UnitPolicyGrant` 与主体上下文 | [七步单元装载管线与细粒度 Guard 守卫架构](./modules/loader-and-guard.md) |
+| `KernelGuard` / `GUARD_UNIT_STATE` | 挂在 Cordis 内核中的统一 AOP 代理拦截层及其绑定在派生上下文原型链上的单元状态标记 | [七步单元装载管线与细粒度 Guard 守卫架构](./modules/loader-and-guard.md) |
+| `ask-on-use` / `'ask-on-use'` | 仅允许在契约中显式标记 `async: true` 的服务方法上声明的延迟提权策略，运行期首次调用时弹出信任确认并记忆同归档授权 | [七步单元装载管线与细粒度 Guard 守卫架构](./modules/loader-and-guard.md) |
+| `guard:report` | 仅在 Kernel 隔离域内提供给控制面与内置 UI 的只读安全审计报告服务，记录拒绝码及 `AUDIT_TRUSTED_WRITE_*` | [七步单元装载管线与细粒度 Guard 守卫架构](./modules/loader-and-guard.md) |
 | `BOOT_DEADLINE_MS` / `BootRun` | 启动全链路共享的 60,000 毫秒总时限与支持后进先出撤销的启动事务，超时或任一步失败立即逆序回滚 | [从构建启动到内核挂载的单次运行走查](./walkthroughs/one-real-run.md) |
 | `withDeadline` / `run.live()` | 启动期限事务封装函数及其检查点守卫：`withDeadline` 到期即触发逆序撤销，`run.live()` 用于在异步恢复点阻断已超时的后续逻辑 | [构建期 RPM 与 60 秒启动期限](./modules/rpm-and-boot.md) |
 | `CONTENT_ROOTS` | 除清单与签名文件外，扩展包内允许出现的三个顶层目录白名单（`data/`、`assets/`、`code/`） | [七步单元装载管线与三态 guard 裁决](./modules/loader-and-guard.md) |

@@ -52,6 +52,13 @@ function variantOf(p: PendingDecision): Variant {
       approve: '信任此公钥并装载', reject: '拒绝装载', lockMs: 1500,
     }
   }
+  if (p.request.request.consent?.runtime) {
+    return {
+      title: '扩展请求执行敏感异步操作（按需提权）', tone: 'warning', tag: '运行期提权确认',
+      banner: '已装载的扩展在运行期调用需要你授权的异步操作。拒绝仅拦截本次调用；允许后同一归档版本下次直接放行。',
+      approve: '允许并记住该操作', reject: '拒绝本次调用', lockMs: 1200,
+    }
+  }
   return {
     title: '扩展申请需要你同意的权限', tone: 'warning', tag: '需要你同意',
     banner: '该单元申请了敏感能力或要改写框架机制，同意后才会装载；归档内容或申请范围变化时会再次询问。',

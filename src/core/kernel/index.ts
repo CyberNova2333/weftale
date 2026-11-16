@@ -6,7 +6,7 @@ import type { HostBackend } from '../../shared/host-types'
 import type { TrustBinding } from '../../shared/trust-types'
 import contract from './contract'
 import './events'
-import { judge, type SigningListView } from './guard/judge'
+import { judge, type GuardRule, type SigningListView } from './guard/judge'
 import type { RejectCode } from '../../shared/codes'
 import { sha256 } from '../../shared/hash'
 import { Loader, type LoadOutcome, type Observation, type PackSourceRef, type ReportEntry, type UnitInfo } from './loader'
@@ -54,6 +54,8 @@ export interface KernelConfig {
   onControl(control: KernelControl): void
   /** boot 交入的动态代码拦截来源（§15.8 留痕）；Kernel 不自己判断运行环境。 */
   watchDynamicCode?(record: (source: string) => void): void
+  /** 可选扩展 Guard 规则（组合进 Rule Pipeline）。 */
+  guardRules?: readonly GuardRule[]
 }
 
 /** 启动期拒绝（拒绝启动）。 */
@@ -103,6 +105,7 @@ export async function apply(ctx: Context, config: KernelConfig): Promise<void> {
     ctx, rpm: config.rpm, channel: config.channel, trust: config.trust,
     host: () => (ctx.get('host:backend@1') as ImplSlot<HostBackend> | undefined)?.current(config.host.tier)?.impl,
     signingList: config.signingList, readers: () => readers, rootFibers: () => rootFibers,
+    ...(config.guardRules ? { guardRules: config.guardRules } : {}),
   })
   const l = loader
   config.watchDynamicCode?.((source) => l.observe('dynamic-code', source))

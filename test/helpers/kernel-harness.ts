@@ -55,12 +55,41 @@ export type OptionalRoot = keyof typeof OPTIONAL_ROOTS
 /** 按契约声明生成 RPM 条目（与构建插件同一规则）。 */
 function contractEntries(c: ContractDecl): Pick<Rpm, 'services' | 'slots' | 'registries'> {
   return {
-    services: c.services.map((s) => ({ owner: c.id, id: s.name, policy: s.policy })),
+    services: c.services.map((s) => ({
+      owner: c.id,
+      id: s.name,
+      policy: s.policy,
+      ...(s.writePolicies ? { writePolicies: { ...s.writePolicies } } : {}),
+      ...(s.invokePolicy !== undefined ? { invokePolicy: s.invokePolicy } : {}),
+      ...(s.methods ? { methods: s.methods.map((m) => ({ ...m })) } : {}),
+    })),
     slots: [
-      ...c.implSlots.map((s) => ({ owner: c.id, id: s.name, policy: s.policy, kind: 'registry' as const })),
-      ...c.mechanismSlots.map((s) => ({ owner: c.id, id: s.name, policy: s.policy, kind: 'mechanism' as const })),
+      ...c.implSlots.map((s) => ({
+        owner: c.id,
+        id: s.name,
+        policy: s.policy,
+        kind: 'registry' as const,
+        ...(s.decodePath ? { decodePath: true as const } : {}),
+        ...(s.isolatedOnly ? { isolatedOnly: true as const } : {}),
+        ...(s.exclusiveUnit ? { exclusiveUnit: true as const } : {}),
+        ...(s.selectPolicy !== undefined ? { selectPolicy: s.selectPolicy } : {}),
+      })),
+      ...c.mechanismSlots.map((s) => ({
+        owner: c.id,
+        id: s.name,
+        policy: s.policy,
+        kind: 'mechanism' as const,
+        ...(s.phasePolicies ? { phasePolicies: { ...s.phasePolicies } } : {}),
+        ...(s.decodePath ? { decodePath: true as const } : {}),
+      })),
     ],
-    registries: (c.registries ?? []).map((r) => ({ owner: c.id, id: r.name, policy: r.policy })),
+    registries: (c.registries ?? []).map((r) => ({
+      owner: c.id,
+      id: r.name,
+      policy: r.policy,
+      ...(r.overridePolicy !== undefined ? { overridePolicy: r.overridePolicy } : {}),
+      ...(r.protectedNamespaces ? { protectedNamespaces: [...r.protectedNamespaces] } : {}),
+    })),
   }
 }
 
@@ -91,7 +120,7 @@ async function baseFixtureRpm(channel: BuildChannel, builtinPacks: RpmBuiltinPac
       { owner: 'kernel', id: 'caps:*', policy: 'closed' },
       { owner: 'kernel', id: 'guard:report', policy: 'closed' },
       { owner: 'sample', id: 'sample:engine', policy: 'public' },
-      { owner: 'platform', id: 'platform:host', policy: 'closed' },
+      ...contractEntries(platform.contract).services.filter((s) => s.id === 'platform:host'),
     ],
     slots: [
       { owner: 'kernel', id: 'kernel:pack-reader@1', policy: 'public', kind: 'registry' },
@@ -148,7 +177,7 @@ export const platformRoot = (host = testHost(), surface?: unknown): RootModuleRe
   load: async () => platform, config: { host, surface },
 })
 
-export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; surface?: unknown; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode']; builtinPacks?: RpmBuiltinPack[]; scriptplay?: boolean; asset?: boolean; text?: boolean; save?: boolean; translate?: boolean; author?: boolean; audio?: boolean; stage?: boolean; battle?: boolean; extra?: boolean; explore?: boolean; growth?: boolean; collection?: boolean } = {}): Promise<Harness> {
+export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; surface?: unknown; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode']; guardRules?: KernelConfig['guardRules']; builtinPacks?: RpmBuiltinPack[]; scriptplay?: boolean; asset?: boolean; text?: boolean; save?: boolean; translate?: boolean; author?: boolean; audio?: boolean; stage?: boolean; battle?: boolean; extra?: boolean; explore?: boolean; growth?: boolean; collection?: boolean } = {}): Promise<Harness> {
   const root = new Context()
   let store = options.store ?? emptyStore()
   let next: Answer = 'approved'
@@ -179,6 +208,7 @@ export async function startKernel(options: { channel?: BuildChannel; signingList
     }))],
     onControl: (c: KernelControl) => { control = c },
     ...(options.watchDynamicCode ? { watchDynamicCode: options.watchDynamicCode } : {}),
+    ...(options.guardRules ? { guardRules: options.guardRules } : {}),
   })
   await kf
   if (!control) throw new Error('Kernel 未交出控制面')

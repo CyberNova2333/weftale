@@ -26,6 +26,7 @@ export interface ConsentEntry {
   archiveHash: TaggedHash
   caps: string[]
   trustedTargets: string[]
+  approvedActions?: string[]
   at: number
 }
 
@@ -61,7 +62,13 @@ export function querySnapshot(store: TrustStoreData, query: TrustQuery): TrustSn
   const a = store.approvals[query.stableId]
   if (a) snap.approval = { archiveHash: a.archiveHash, approvedAt: a.approvedAt }
   const c = store.consents[query.stableId]
-  if (c) snap.consent = { archiveHash: c.archiveHash, caps: [...c.caps], trustedTargets: [...c.trustedTargets], at: c.at }
+  if (c) snap.consent = {
+    archiveHash: c.archiveHash,
+    caps: [...c.caps],
+    trustedTargets: [...c.trustedTargets],
+    ...(c.approvedActions?.length ? { approvedActions: [...c.approvedActions] } : {}),
+    at: c.at,
+  }
   return snap
 }
 
@@ -112,8 +119,24 @@ export function applyApproval(store: TrustStoreData, req: DecisionRequest, now: 
     next.log.push({ at: now, action: 'approve-unsigned', subject, detail: req.archiveHash })
   }
   if (req.codes.includes('GUARD_CONSENT_REQUIRED') && req.request.consent) {
-    next.consents[req.unit.id] = { archiveHash: req.archiveHash, caps: [...req.request.consent.caps], trustedTargets: [...req.request.consent.trustedTargets], at: now }
-    next.log.push({ at: now, action: 'grant-consent', subject, detail: [...req.request.consent.caps, ...req.request.consent.trustedTargets].join(', ') })
+    const incoming = req.request.consent
+    const prev = next.consents[req.unit.id]
+    const sameArchive = prev?.archiveHash === req.archiveHash
+    const caps = sameArchive ? [...new Set([...prev.caps, ...incoming.caps])] : [...incoming.caps]
+    const trustedTargets = sameArchive ? [...new Set([...prev.trustedTargets, ...incoming.trustedTargets])] : [...incoming.trustedTargets]
+    const actionNodes = incoming.actions?.map((a) => a.node) ?? []
+    const approvedActions = sameArchive
+      ? [...new Set([...(prev.approvedActions ?? []), ...actionNodes])]
+      : [...new Set(actionNodes)]
+    next.consents[req.unit.id] = {
+      archiveHash: req.archiveHash,
+      caps,
+      trustedTargets,
+      ...(approvedActions.length ? { approvedActions } : {}),
+      at: now,
+    }
+    const detailItems = [...incoming.caps, ...incoming.trustedTargets, ...actionNodes]
+    next.log.push({ at: now, action: 'grant-consent', subject, detail: [...new Set(detailItems)].join(', ') })
   }
   return next
 }

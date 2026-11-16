@@ -42,12 +42,12 @@ Upper layers interact exclusively with resource handles, seeing neither raw URLs
 
 | Name | Policy | Description |
 | :--- | :---: | :--- |
-| `asset:acquire(vpath, { as, variant?, priority?, cache? })` | `trusted` | Acquires a handle `{ vpath, as, value }` (frozen); automatically released when caller effect concludes |
-| `asset:release(handle)` | `trusted` | Releases a handle; redundant releases are no-ops; duplicates of `texture` handles are immediately closed via `close()` |
-| `asset:exists(vpath)` | `trusted` | Checks whether any active source provides the specified path |
-| `asset:list(prefix)` | `trusted` | Lists accessible paths under a prefix, deduplicated and sorted lexicographically; prefix must start with `assets/` |
-| `asset:fingerprint(vpath)` | `trusted` | Computes the SHA-256 of the active source file's content |
-| `asset:invalidate(target)` | `trusted` | Invalidates cached contents for a specific path or prefix ending with `/` |
+| `asset:acquire(vpath, { as, variant?, priority?, cache? })` | Write `trusted`; invoke `public` (async read) | Acquires a handle `{ vpath, as, value }` (frozen); automatically released when caller effect concludes |
+| `asset:release(handle)` | Write `trusted`; invoke `public` (read) | Releases a handle; redundant releases are no-ops; duplicates of `texture` handles are immediately closed via `close()` |
+| `asset:exists(vpath)` | Write `trusted`; invoke `public` (async read) | Checks whether any active source provides the specified path |
+| `asset:list(prefix)` | Write `trusted`; invoke `public` (async read) | Lists accessible paths under a prefix, deduplicated and sorted lexicographically; prefix must start with `assets/` |
+| `asset:fingerprint(vpath)` | Write `trusted`; invoke `public` (async read) | Computes the SHA-256 of the active source file's content |
+| `asset:invalidate(target)` | Write `trusted`; invoke `trusted` (admin) | Invalidates cached contents for a path or prefix ending with `/`; extension calls must be pre-declared in `writes.invokes` |
 
 `priority` and `cache` are accepted by the API signature but are currently inert.
 

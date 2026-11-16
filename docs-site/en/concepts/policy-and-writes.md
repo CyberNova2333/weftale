@@ -30,11 +30,12 @@ Code units must declare all write edges within `writes` in their manifest:
 
 | Field | Corresponding Behavior |
 | :--- | :--- |
-| `writes.hooks` | Rewrite slots and their phase (`before` / `after` / `replace`) |
-| `writes.intercepts` | Service names targeted for `intercept` |
-| `writes.isolateProvides` | Service names targeted for `provide` within an isolate domain |
+| `writes.hooks` | Rewrite slots and their phase (`before` / `after` / `replace`; can be differentiated per phase via `phasePolicies`) |
+| `writes.intercepts` | Service names targeted for `intercept` (can be scoped via `writePolicies.intercept`) |
+| `writes.isolateProvides` | Service names targeted for `provide` within an isolate domain (can be scoped via `writePolicies['isolate-provide']`) |
+| `writes.invokes` | Optional pre-declared service or method calls (e.g. `save:slots#remove`) to authorize `trusted` invocations during Phase A; declaring only `invokes` preserves `Plugin` classification |
 
-A non-empty `writes` field classifies the unit as a Mod; an empty one classifies it as a Plugin. The loader calculates the tier based on this declaration; any discrepancy with `kind` is rejected with `GUARD_CLASSIFICATION_MISMATCH`.
+If any of `hooks`, `intercepts`, or `isolateProvides` is non-empty, the unit is classified as a Mod; otherwise it remains a Plugin. The loader calculates the tier based on this rule; any discrepancy with `kind` is rejected with `GUARD_CLASSIFICATION_MISMATCH`.
 
 ## Who Declares Policy
 
@@ -55,7 +56,8 @@ This ownership rule addresses "who bears the consequences": if callers could dec
 | :--- | :--- | :--- | :--- |
 | `closed` | Target exclusive | Rejected, original value preserved; `GUARD_POLICY_CLOSED` | Kernel query services, capability services, audit reports, sensitive storage |
 | `public` | Pre-authorized override | Admitted; standard Mod | Most implementation positions, mechanism slots open to content extensions |
-| `trusted` | Allowed, but requires elevated trust | Admitted; special Mod; requires trusted publisher signature or per-item user consent; consent is logged to trust store; hook activation/removal auditing is currently unimplemented | Script flow, stage composition, save backend, and other critical mechanisms |
+| `trusted` | Allowed, but requires elevated trust | Admitted; special Mod or gated service method; requires trusted publisher signature or per-item user consent; consent is logged to trust store and emits `AUDIT_TRUSTED_WRITE_ON` / `AUDIT_TRUSTED_WRITE_OFF` with canonical `action` nodes | Script flow, stage composition, save deletion, and critical `@replace` hooks |
+| `ask-on-use` (`async: true` methods only) | Runtime on-demand escalation | Permitted strictly on service methods declared with `async: true`; skips load-time prompt, suspends the returned Promise upon first call to confirm via the independent trust page, and caches `approvedActions` per archive hash | `save:slots#save`, `save:slots#load` |
 
 Important boundary nuances:
 
@@ -112,7 +114,7 @@ Verification is strictly bidirectional:
 - **Invoked without declaration**: Fails immediately at the call site; will not silently take effect.
 - **Declared without occurring**: Judged equally non-compliant; unmounted post-load. Declarations are promises, not permissive wishlists.
 
-The `ctx` supplied to code units is pruned according to the manifest: services targeted for `intercept` and isolate-domain `provide` are restricted by `writes`; `provide` outside isolate domains throws an error. Bypassing calls via `ctx.root` falls outside this pruning layer, which leads to the boundary clarified in the next section.
+The `ctx` supplied to code units is uniformly wrapped by `KernelGuard`: combining a root `internal/get` waterfall hook and a unit context proxy layer, it enforces zero-polling synchronous checks at `ctx.get`, `ctx[prop]`, `intercept`, isolate-domain `provide`, and service method call sites against the immutable `UnitPolicyGrant` compiled during Phase A (plus lazy `ask-on-use` escalation strictly on declared `async: true` methods). Bypassing calls via `ctx.root` in the same realm still falls under the boundary clarified in the next section.
 
 ## This Is Not a Security Sandbox Boundary
 

@@ -112,19 +112,20 @@ data/<域>/<registry 名>/<命名空间>/<局部名>.json
 | `caps` | array | 全部单元 | `{ name, optional? }`；能力名形如 `caps:...`；必需能力缺失即拒绝，可选能力缺失产生降级提示 |
 | `budget` | object | 代码单元必填 | 可含 `archiveBytes`、`fileCount`、`fileBytes`、`ratio`，值须为正数；不得大于默认上限 |
 | `registers` | array | 代码单元 | `{ slot, name, formats? }`；`formats` 只允许出现在 `translate:codec@1` 的登记项，且须为非空、去重的格式名数组；落点为 `script:presentation@1` 时，实现名即指令名 |
-| `writes` | object | 代码单元 | `{ hooks, intercepts, isolateProvides }`，缺省均为空数组 |
+| `writes` | object | 代码单元 | `{ hooks, intercepts, isolateProvides, invokes? }`，写边缺省为空数组；可选 `invokes` 声明受控服务/方法调用 |
 | `persistence` | string | 代码单元必填 | `none`／`closed`／`public`；缺失由 guard 以 `GUARD_PERSISTENCE_UNDECLARED` 拒绝 |
 | `flagNamespaces` | string[] | 可选 | 单元持有的旗标命名空间，不得重复；`core` 与 `sui` 保留；同一命名空间只允许一个已装载单元声明 |
 
-`writes` 的三类写边：
+`writes` 字段：
 
 | 字段 | 形状 | 含义 |
 | :--- | :--- | :--- |
-| `hooks` | `[{ slot, phase }]` | 在机制插槽上挂载；`phase` 取 `before`／`after`／`replace` |
+| `hooks` | `[{ slot, phase }]` | 在机制插槽上挂载；`phase` 取 `before`／`after`／`replace`（可由 `phasePolicies` 按阶段独立设档） |
 | `intercepts` | string[] | 改写目标服务的 resolved config |
 | `isolateProvides` | string[] | 在 isolate 域内提供服务的替代实现 |
+| `invokes` | string[]（可选） | 预先声明拟调用的受控服务或方法（`<service>` 或 `<service>#<method>`）；不改变 `plugin` 分类 |
 
-只要存在至少一条写边，代码单元就是 Mod；没有写边是 Plugin。清单声明的 `kind` 必须与内容计算出的分类一致，否则报 `GUARD_CLASSIFICATION_MISMATCH`。
+只要 `hooks`、`intercepts` 或 `isolateProvides` 至少存在一条写边，代码单元就是 Mod；仅含 `invokes` 且三类写边为空仍属 Plugin。清单声明的 `kind` 必须与内容计算出的分类一致，否则报 `GUARD_CLASSIFICATION_MISMATCH`。
 
 `targets` 对 Mod 另有要求：每一条 `hooks` 或 `intercepts`／`isolateProvides` 所作用目标所属的大插件，都必须在 `targets` 中出现对应的契约范围。
 

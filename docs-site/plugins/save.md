@@ -39,7 +39,7 @@ Save 保存与恢复剧本播放进度，并登记每个扩展单元对旗标命
 
 | 名称 | 类别 | policy | 说明 |
 | --- | --- | --- | --- |
-| `save:slots` | 服务 | `trusted` | 槽位列表、保存、读取、删除 |
+| `save:slots` | 服务 | 写边 `trusted`，方法细分（见下） | 槽位列表（`list` `public`）、保存/读档（`save` / `load` `ask-on-use` 异步提权）、删除（`remove` `trusted` 需预声明） |
 | `save:codec` | 服务 | `trusted` | 存档对象与 JSON 文本互转 |
 | `save:orphans` | 服务 | `closed` | 只读归属记录，不开放登记或清理 |
 | `progress:stats` | 服务 | `trusted` | 已读键查询与记录 |

@@ -51,7 +51,7 @@ Names and policies strictly follow `src/core/translate/contract.ts`.
 | `translate:resolve-pipeline` | Mechanism slot | `trusted` | Selects codec implementations utilized by jobs |
 | `translate:on-progress` | Notification | — | Job stage progress updates |
 | `translate:on-failed` | Notification | — | Job failure details |
-| `translate:codec@1` | Implementation slot (multi) | `public` | Mandatory isolated execution; registered via loader proxy only |
+| `translate:codec@1` | Implementation slot (multi) | `public` (`isolatedOnly` + `exclusiveUnit` + `selectPolicy: 'never'`) | Contract-enforced isolated and exclusive execution; registered via loader proxy only |
 | `translate:emitter@1` | Implementation slot (single) | `trusted` | Default `directory`, writing standard directory trees |
 
 ### Service Methods
