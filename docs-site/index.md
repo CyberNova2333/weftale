@@ -13,11 +13,14 @@ hero:
       text: 快速开始
       link: /guide/
     - theme: alt
-      text: 架构总览
+      text: 信任边界与契约
+      link: /concepts/trust
+    - theme: alt
+      text: 架构与内核
       link: /architecture/
     - theme: alt
-      text: 大插件参考
-      link: /plugins/
+      text: GitHub 仓库
+      link: https://github.com/CyberNova2333/weftale
 
 features:
   - title: Cordis 是唯一通道
@@ -30,22 +33,34 @@ features:
     details: 特定输入源的剧本、逻辑与资源先经隔离 Worker 与 Rust/WASM（acgcore）解码转译为中立 IR v1，框架自身不识别任何外部格式。
   - title: 网页与 Tauri 同构
     details: 核心层只依赖标准浏览器能力并受静态分层测试守卫；宿主差异集中在 src/host/ 与 src-tauri/，运行环境只在启动时判断一次。
-  - title: 信任与知情权
-    details: Ed25519 签名清单、单调序号防回滚、独立源信任页（开发默认 5174 / 外壳 5173）与 TOFU 裁决；涉及信任状态变更时必须向用户展示完整信息。
+  - title: 独立源信任边界
+    details: Ed25519 签名清单、单调序号防回滚、独立源信任页（开发默认 5174 / 外壳 5173）与 TOFU 裁决；扩展代码与用户信任存储物理隔离。
 ---
 
-## 这是什么
+## 架构全景与信任边界
 
-Weftale 是一个面向视觉小说（ADV）类内容的通用框架：剧本播放、PixiJS 舞台演出、音频混音、文本排版、本地存档，以及扩展玩法、探索、养成、图鉴与后续阶段的在线与创作工具。
+<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
+  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
+    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
+      <span style="font-size: 16px;">📐</span> Weftale 四层架构与准入守卫全景（交互式图表，支持平移 / 缩放 / 节点探查）
+    </span>
+    <a href="/diagrams/four-tiers-architecture.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
+      在新窗口全屏打开 ↗
+    </a>
+  </div>
+  <iframe src="/diagrams/four-tiers-architecture.html" width="100%" height="520px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
+</div>
 
-它的核心取舍写在架构里，而不是写在口号里：
+::: warning 核心安全与信任边界（Guard ≠ 通用代码沙箱）
+Weftale 严格区分**同 Realm 声明准入约束**与**跨源/跨线程硬隔离边界**，拒绝用「通过准入检查」冒充代码沙箱：
 
-- **功能由不可变的大插件承载**，具体实现由可替换的小插件提供；
-- **扩展单元分四档**，装载时统一经过准入判定、签名核验与写边核对；
-- **输入源与框架解耦**，外部格式只在隔离翻译层里处理，内部协议保持中立；
-- **网页是功能基线**，Tauri 宿主只补浏览器做不到的差异。
+- **同 Realm 边界（Kernel / 大插件 / 小插件 / Mod）**：除隔离运行的翻译器外，已获准挂载的代码单元运行在**同一个 JavaScript realm** 内。RPM、三态 `judge`、slot 白名单与写边裁剪负责机械核验「声明了什么、是否越权写边」，但**不提供同 realm 内的内存或原型链沙箱**；因此 `release` 构建强制代码单元具备有效 Ed25519 签名。详见[架构总览 · 同 realm 的实际边界](/architecture/#同-realm-的实际边界)。
+- **独立源信任页与 TOFU 存储边界（Shell `5173` vs Trust `5174` / Tauri 独立源）**：信任裁决界面与发布者密钥/同意记录运行在独立源（浏览器跨源 IndexedDB 隔离 / Tauri 独立自定义协议源与握手建表），主界面与任何已挂载扩展均无法直接读写或静默篡改信任存储。详见[信任边界与签名](/concepts/trust)与[双端宿主与信任源隔离](/repo-guide/modules/host-and-trust)。
+- **不可信输入隔离运行边界（不透明源 iframe + 专用 Worker + `acgcore` WASM）**：`translate:codec@1` 运行于 `sandbox="allow-scripts"`（无 `allow-same-origin`、CSP 禁网）的不透明源 iframe 与专用 Worker 中，**拿不到任何能力对象或文件句柄**，只能请求主页面按获准快照代读，并受墙钟（默认 30 分钟）、输入（1 GiB）、输出（1 GiB）三项预算硬约束。详见[隔离运行与沙箱边界](/architecture/isolation)。
+- **构建期 RPM 焊死与宿主 Capability 边界**：60 秒启动期内完成 `rpm.json`（JCS + SHA-256）与根插件 `entryHash` 校验；Tauri 原生宿主启动握手核对 `buildId` 与 `manifestHash`，失配即关闭全部原生路由，`release` 构建不注册 9437 调试通道。详见[根插件名单（RPM）](/architecture/rpm)与[装载管线与 guard](/architecture/loader-guard)。
+:::
 
-## 怎么用 / 快速开始
+## 快速上手演示
 
 ```bash
 # 1. 安装依赖（Node.js 24.x + Rust 1.82+，含 wasm32-unknown-unknown 目标）
@@ -60,33 +75,23 @@ pnpm tauri dev
 
 完整安装依赖门禁、多模式命令与外部 target 细节请见[环境与依赖](/guide/requirements)与[安装、运行与构建](/guide/install)。
 
-## 当前进度
+## 阶段实测进度（Phase 0–6）
 
-状态只取「已完成／测试中／实现中／未实现」；「已完成」指网页与宿主两端的契约测试都已通过。
+::: info 阶段交付状态（网页端与 Tauri 宿主双端契约验收）
+- **Phase 0（已完成）**：内核与契约底座（`Kernel`、`Platform`）
+- **Phase 1（已完成）**：隔离翻译层与剧本播放（`Translate`、`ScriptPlay`、`Asset`、`Save`、`Text`、`Author`）
+- **Phase 2（已完成）**：舞台演出与音频管线（`Stage`、`Audio`、`Asset`、`Text`、`ScriptPlay`）
+- **Phase 3（实现中）**：玩法、内容与界面层（`Battle`、`Platform`、`Explore`、`Growth`、`Collection`、`Extra`）
+- **Phase 4–6（未实现）**：进阶进度与平台适配（Phase 4）、在线与运营 `Online`（Phase 5）、完整创作工作室 `Author`（Phase 6）
 
-| 阶段 | 目标 | 覆盖大插件 | 状态 |
-| :--- | :--- | :--- | :---: |
-| **Phase 0** | 内核与契约 | Kernel、Platform | 已完成 |
-| **Phase 1** | 翻译层与剧本播放 | Translate、ScriptPlay、Asset、Save、Text、Author | 已完成 |
-| **Phase 2** | 演出与音频 | Stage、Audio、Asset、Text、ScriptPlay | 已完成 |
-| **Phase 3** | 玩法与内容、界面层 | Battle、Platform、Explore、Growth、Collection、Extra | 实现中 |
-| **Phase 4** | 进度进阶与平台适配 | Save、Platform | 未实现 |
-| **Phase 5** | 在线与运营 | Online | 未实现 |
-| **Phase 6** | 创作与后台 | Author | 未实现 |
-
-完整交付范围与出口条件见[阶段总览](/phases/)；逐项实现证据见[当前状态与测试](/phases/status)。
-
-## 文档怎么读
-
-::: tip 按身份选择入口
-- **第一次接触项目**：从[快速开始](/guide/)读起，先在本机跑起来，再查看[网页与 Tauri](/architecture/platform)与[故障排查](/guide/troubleshooting)。
-- **要写扩展包**：先读[四档扩展模型](/concepts/four-tiers)与[分发包与包结构](/concepts/packaging)，再看[剧本 IR](/concepts/ir)、[大插件总表](/plugins/)与[包清单](/reference/manifest)。
-- **要读或改框架代码**：从[架构总览](/architecture/)与[工程源码指南](/repo-guide/)进入，结合[一次真实启动主流程](/repo-guide/walkthroughs/one-real-run)与[全仓代码地图](/repo-guide/code-map)定位实现。
-- **关心安全、信任与版本演进**：直接读[信任与签名](/concepts/trust)、[装载管线与 guard](/architecture/loader-guard)、[架构决策摘要](/reference/decisions)与[更新记录](/project/changelog)。
+完整交付范围与双端实测批次数据见[阶段总览](/phases/)与[当前状态与测试](/phases/status)。
 :::
 
-## 文档基线
+## 文档分层导航
 
-本站内容按仓库已提交实现与契约测试核对；未提交的工作区修改不计入已交付内容。文档中的实现状态以仓库内的契约测试与构建产物为准，不以单项通过代替全部验收。
-
-发现文档与代码不一致时，以代码与测试为准，并通过[反馈渠道](/project/feedback)告知维护者。
+::: tip 按照读者需求快速跳转
+- **第一次接触项目**：从[快速开始](/guide/)读起，先在本机跑起 `5173` / `5174` 双源开发服，再查看[网页与 Tauri 双端矩阵](/architecture/platform)与[故障排查](/guide/troubleshooting)。
+- **审阅信任边界与安全模型**：直接阅读[信任边界与签名](/concepts/trust)、[隔离运行与沙箱边界](/architecture/isolation)、[装载管线与 guard](/architecture/loader-guard)与[双端宿主与信任源隔离](/repo-guide/modules/host-and-trust)。
+- **编写四档扩展包**：先读[四档扩展模型](/concepts/four-tiers)与[分发包与包结构](/concepts/packaging)，再查[剧本 IR](/concepts/ir)、[大插件契约总表](/plugins/)与[包清单](/reference/manifest)。
+- **研读内核源码与版本演进**：从[架构总览](/architecture/)与[源码导读总览](/repo-guide/)进入，结合[单次真实启动走查](/repo-guide/walkthroughs/one-real-run)、[全仓代码地图](/repo-guide/code-map)与[更新记录](/project/changelog)定位实现。
+:::

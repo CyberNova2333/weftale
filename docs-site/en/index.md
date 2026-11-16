@@ -3,8 +3,8 @@ layout: home
 
 hero:
   name: Weftale
-  text: Weftale · Universal ADV Framework
-  tagline: Powered by Cordis plugin kernel, the exact same codebase runs isomorphically in browsers and Tauri 2 hosts.
+  text: Universal ADV Framework
+  tagline: Powered by the Cordis plugin kernel, running the same codebase across browsers and Tauri 2 native hosts.
   image:
     src: /brand/icon.png
     alt: Weftale
@@ -13,43 +13,58 @@ hero:
       text: Quick Start
       link: /en/guide/
     - theme: alt
-      text: Architecture Overview
+      text: Trust Boundaries & Contracts
+      link: /en/concepts/trust
+    - theme: alt
+      text: Architecture & Internals
       link: /en/architecture/
     - theme: alt
-      text: Plugins Reference
-      link: /en/plugins/
+      text: GitHub Repo
+      link: https://github.com/CyberNova2333/weftale
 
 features:
   - title: Cordis as the Sole Channel
-    details: Large plugins never import each other or pass private closures; capabilities are provided and injected via ctx.provide and inject.
+    details: Large plugins never cross-import or pass private closures; capabilities flow through ctx.provide and inject, and extensions must register revocable handles.
   - title: Four-Tier Extension Model
-    details: Data packs, asset packs, plugins, and mods strictly differentiated by code presence and write edges; deletion test determines boundary.
-  - title: Compile-Time Pinned RPM
-    details: 15 implemented large plugins (14 runtime + Author in editor; Online planned) are sealed in the Root Plugin Manifest at build time and verified within 60s of boot.
+    details: Data Packs, Asset Packs, Plugins, and Mods are classified by whether they contain executable code and whether they introduce write edges.
+  - title: Build-Sealed RPM
+    details: 15 large plugins are implemented (14 in runtime, 15 in editor with Author; Online is planned), sealed at build time and verified within the 60s boot deadline.
   - title: Isolated Translation Layer
-    details: External script formats and assets are decoded inside sandboxed Web Workers and Rust/WASM (acgcore) into neutral IR v1 before entering the framework core.
-  - title: Browser & Tauri Isomorphism
-    details: Core framework relies solely on standard browser capabilities; host differences reside exclusively in src/host/ and src-tauri/.
-  - title: Explicit Trust & TOFU
-    details: Ed25519 manifest signatures, monotonic version counters against rollback, isolated trust pages (5174 vs 5173 shell in dev), and user-facing authorization gates.
+    details: External scripts, logic, and assets are decoded via isolated Workers and Rust/WASM (acgcore) into neutral Script IR v1; the core engine stays format-agnostic.
+  - title: Web & Tauri Isomorphism
+    details: Core layers depend only on browser capabilities enforced by layering tests; host differences live in src/host/ and src-tauri/, checked once at startup.
+  - title: Isolated Trust Boundary
+    details: Ed25519 signed manifests, monotonic anti-rollback sequences, an isolated trust page origin (5174 vs 5173 shell), and TOFU user arbitration.
 ---
 
 ::: warning AI Translation Notice
-This site and documentation have been translated by an AI language model. In case of any discrepancies or ambiguities, please refer to the [original Chinese documentation](/) as the authoritative source.
+This page is translated from the authoritative Chinese documentation. In case of any discrepancies, please refer to the [Chinese homepage](/) as the source of truth.
 :::
 
-## What is Weftale
+## Architecture Overview & Trust Boundaries
 
-Weftale is a universal framework engineered for Visual Novel (ADV) content: script playback, PixiJS stage presentation, audio mixing, text typography, save state management, as well as gameplay, exploration, progression, collection, and subsequent phases for online services and authoring tools.
+<div class="archify-diagram-card" style="margin: 1.5rem 0; border: 1px solid var(--vp-c-border); border-radius: 12px; overflow: hidden; background: var(--vp-c-bg-soft); box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
+  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; background: var(--vp-c-bg-elv); border-bottom: 1px solid var(--vp-c-border); font-size: 13px;">
+    <span style="font-weight: 600; color: var(--vp-c-text-1); display: flex; align-items: center; gap: 8px;">
+      <span style="font-size: 16px;">📐</span> Weftale Four-Layer Architecture & Admission Guard (Interactive diagram; pan / zoom / inspect)
+    </span>
+    <a href="/diagrams/four-tiers-architecture.html" target="_blank" rel="noreferrer" style="font-size: 12px; color: var(--vp-c-brand-1); text-decoration: none; font-weight: 500;">
+      Open Fullscreen ↗
+    </a>
+  </div>
+  <iframe src="/diagrams/four-tiers-architecture.html" width="100%" height="520px" frameborder="0" style="display: block; border: none;" allowfullscreen loading="lazy"></iframe>
+</div>
 
-Its core tradeoffs are encoded directly into its architecture, rather than marketing slogans:
+::: warning Core Security & Trust Boundaries (Guard ≠ General Code Sandbox)
+Weftale strictly separates **same-realm declarative admission checks** from **cross-origin / cross-worker hard isolation boundaries**:
 
-- **Core functionality resides in immutable Large Plugins**, while concrete implementations are provided by swappable Small Plugins;
-- **Extension units span four strict tiers**, validated at load time through admission checks, signature verification, and write edge audit;
-- **Input sources are decoupled from framework internals**, handled exclusively within an isolated translation layer;
-- **The web browser represents the universal baseline**, with the Tauri host providing native desktop and Android enhancements.
+- **Same-Realm Boundary (Kernel / Large Plugins / Small Plugins / Mods)**: Except for isolated translators/codecs, admitted code units execute in the **same JavaScript realm**. RPM, the stateless `judge`, slot allowlists, and write-edge pruning enforce declarative contracts and post-load checks, **not a memory or prototype sandbox**—which is why `release` builds require valid Ed25519 signatures for code units. See [Architecture Overview · Same-Realm Boundaries](/en/architecture/#practical-boundaries-of-a-shared-realm).
+- **Isolated Trust Origin & TOFU Storage Boundary (Shell `5173` vs Trust `5174` / Tauri Custom Origin)**: The trust UI and publisher key/consent records run on a separate origin (browser cross-origin IndexedDB isolation / Tauri dedicated custom protocol origin with handshake verification) so the shell and extensions cannot read or silently mutate the trust store. See [Trust Boundaries & Signatures](/en/concepts/trust).
+- **Untrusted Input Isolation Boundary (Opaque-Origin iframe + Dedicated Worker + `acgcore` WASM)**: `translate:codec@1` runs inside a `sandbox="allow-scripts"` iframe (no `allow-same-origin`, network blocked by CSP) and dedicated Worker with **zero capability objects or file handles**; the main page proxies reads against an approved snapshot under strict wall-clock (30m default), input (1 GiB), and output (1 GiB) budgets. See [Isolated Execution](/en/architecture/isolation).
+- **Build-Sealed RPM & Host Capability Boundary**: `rpm.json` (JCS + SHA-256) and root plugin `entryHash` digests are verified within the 60s boot deadline; Tauri verifies `buildId` and `manifestHash` on handshake (disabling all native routes on mismatch) and strips port `9437` debug routes in `release` builds. See [Root Plugin Manifest (RPM)](/en/architecture/rpm) and [Loading Pipeline & Guard](/en/architecture/loader-guard).
+:::
 
-## Quick Start
+## Quick Start Demo
 
 ```bash
 # 1. Install dependencies (Node.js 24.x + Rust 1.82+ with wasm32-unknown-unknown target)
@@ -62,33 +77,25 @@ pnpm run dev
 pnpm tauri dev
 ```
 
-For complete dependency prerequisites and target platforms, refer to [Requirements](/en/guide/requirements) and [Installation & Build](/en/guide/install).
+For full toolchain prerequisites and build flags, see [Requirements & Environment](/en/guide/requirements) and [Install, Run & Build](/en/guide/install).
 
-## Current Roadmap Progress
+## Phase Implementation Status (Phase 0–6)
 
-Status strictly follows: `Completed / Testing / In Progress / Planned`. "Completed" signifies that automated contract tests pass across both web and host runtimes.
+::: info Milestone Delivery Status (Verified Across Web & Tauri Host Contract Tests)
+- **Phase 0 (Completed)**: Kernel & Contracts (`Kernel`, `Platform`)
+- **Phase 1 (Completed)**: Translation Layer & Script Playback (`Translate`, `ScriptPlay`, `Asset`, `Save`, `Text`, `Author`)
+- **Phase 2 (Completed)**: Staging & Audio Pipeline (`Stage`, `Audio`, `Asset`, `Text`, `ScriptPlay`)
+- **Phase 3 (In Progress)**: Gameplay, Content & Shell UI (`Battle`, `Platform`, `Explore`, `Growth`, `Collection`, `Extra`)
+- **Phase 4–6 (Planned)**: Advanced Save GC & Platform Adaptation (Phase 4), `Online` Operations (Phase 5), Full `Author` Studio (Phase 6)
 
-| Phase | Goal | Covered Large Plugins | Status |
-| :--- | :--- | :--- | :---: |
-| **Phase 0** | Kernel & Contracts | Kernel, Platform | Completed |
-| **Phase 1** | Translation Layer & Script Playback | Translate, ScriptPlay, Asset, Save, Text, Author | Completed |
-| **Phase 2** | Staging & Audio | Stage, Audio, Asset, Text, ScriptPlay | Completed |
-| **Phase 3** | Gameplay, Content & UI | Battle, Platform, Explore, Growth, Collection, Extra | In Progress |
-| **Phase 4** | Advanced Progression & Platforms | Save, Platform | Planned |
-| **Phase 5** | Online Services | Online | Planned |
-| **Phase 6** | Authoring Tools & Studio | Author | Planned |
-
-See [Phases Overview](/en/phases/) for scope and exit criteria, and [Current Status & Tests](/en/phases/status) for verifiable test evidence.
+For detailed exit criteria and dual-host regression records, see [Phases Overview](/en/phases/) and [Current Status & Tests](/en/phases/status).
+:::
 
 ## Documentation Guide
 
-::: tip Choose Your Entrypoint
-- **First time here**: Start with [Quick Start](/en/guide/) to run Weftale locally, then check [Web & Tauri Platforms](/en/architecture/platform) and [Troubleshooting](/en/guide/troubleshooting).
-- **Authoring extension packs**: Read [Four-Tier Extension Model](/en/concepts/four-tiers) and [Packages & Structure](/en/concepts/packaging), followed by [Script IR](/en/concepts/ir), [Large Plugins Summary](/en/plugins/), and [Package Manifest](/en/reference/manifest).
-- **Inspecting or modifying framework source code**: Enter from [Architecture Overview](/en/architecture/) and the [Engineering Source Guide (ZH)](/repo-guide/), and consult [Interface Naming Conventions](/en/architecture/naming).
-- **Security, trust, and release evolution**: Jump directly to [Trust & Signatures](/en/concepts/trust), [Loading Pipeline & Guard](/en/architecture/loader-guard), [Architecture Decisions](/en/reference/decisions), and [Changelog](/en/project/changelog).
+::: tip Quick Navigation by Role & Goal
+- **First-Time Users**: Start with [Quick Start](/en/guide/) to run the dual-origin (`5173` / `5174`) dev server, then review [Web & Tauri Platforms](/en/architecture/platform) and [Troubleshooting](/en/guide/troubleshooting).
+- **Reviewing Trust & Security Boundaries**: Read [Trust Boundaries & Signatures](/en/concepts/trust), [Isolated Execution](/en/architecture/isolation), and [Loading Pipeline & Guard](/en/architecture/loader-guard).
+- **Authoring Extension Packs**: Read [Four-Tier Extension Model](/en/concepts/four-tiers) and [Distribution & Packaging](/en/concepts/packaging), then check [Script IR](/en/concepts/ir), [Plugins Summary](/en/plugins/), and [Package Manifest](/en/reference/manifest).
+- **Reading or Modifying Framework Code**: Enter via [Architecture Overview](/en/architecture/) and the [Engineering Source Guide (ZH)](/repo-guide/), then check [Changelog](/en/project/changelog).
 :::
-
-## Baseline & Quality Standard
-
-Documentation reflects verified behavior against committed tests. When documentation and code diverge, code and automated contract tests serve as truth. Please report any discrepancies via the [Feedback Channels](/en/project/feedback).

@@ -1,17 +1,24 @@
 ---
-title: Trust & Signatures
-description: What signatures answer, four-state verification, official manifests, TOFU first-encounter trust, identity vs. display name separation, and trust store boundaries.
+title: Trust Boundaries & Signatures
+description: Four core trust boundaries, what signatures answer, four-state verification, official manifests, TOFU first-encounter trust, identity vs. display name separation, and isolated trust storage.
 ---
 
 ::: warning AI Translation Notice
 This document was translated by an AI language model. In case of any discrepancies or ambiguities, please refer to the [original Chinese documentation](/concepts/trust) as the authoritative reference.
 :::
 
-# Trust & Signatures
+# Trust Boundaries & Signatures
 
-The framework allows third-party extensions to execute within the same runtime environment, making it imperative to answer a foundational question first: **Who published the code being loaded, and has its content been tampered with?** Digital signatures answer this exact question; they do not answer "is this code safe."
+Because the framework admits third-party extensions and external inputs, it enforces **four explicit trust boundaries** and answers a foundational question first: **Who published the code being loaded, and has its content been tampered with?**
 
-Related pages: [Loading Pipeline & Guard](/en/architecture/loader-guard), [Policy & Write Edges](/en/concepts/policy-and-writes), [Package Manifest](/en/reference/manifest), [Error Reason Codes](/en/reference/error-codes).
+| Trust Boundary | Isolation & Guard Mechanism | Stops Already-Mounted Code from Acting Maliciously? |
+| :--- | :--- | :--- |
+| **1. Same-Realm Declarative Boundary** (Kernel / Large & Small Plugins / Mods) | Build-sealed RPM hashes, stateless 3-state `judge`, slot allowlists, scoped `ctx`, LIFO rollback | **Not a code sandbox**; admitted code shares one JS realm, so `release` builds mandate Ed25519 signatures |
+| **2. Isolated Trust Store Boundary** (Shell `5173` vs Trust `5174` / Tauri Custom Origin) | Browser cross-origin IndexedDB isolation; Tauri dedicated custom protocol origin & handshake | **Yes**; shell and extensions cannot read or silently mutate TOFU records, official manifests, or user consent |
+| **3. Untrusted Input Isolation Boundary** (`translate:codec@1`) | `sandbox="allow-scripts"` opaque-origin iframe + dedicated Worker + `acgcore` WASM + 3 budgets | **Isolates shell DOM, storage, network & host handles**; main thread proxies reads against an approved snapshot |
+| **4. Host Capability Gate Boundary** (`src/host/web` & `src/host/tauri`) | Grants capabilities per manifest & explicit user consent; Tauri disables native routes on hash mismatch | **Blocks unauthorized host access**; unsupported host capabilities fail closed without silent fallback |
+
+Related pages: [Isolated Execution](/en/architecture/isolation), [Loading Pipeline & Guard](/en/architecture/loader-guard), [Policy & Write Edges](/en/concepts/policy-and-writes), [Package Manifest](/en/reference/manifest), [Error Reason Codes](/en/reference/error-codes).
 
 ## Signature ≠ Trustworthy
 

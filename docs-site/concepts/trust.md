@@ -1,13 +1,20 @@
 ---
-title: 信任与签名
-description: 签名能回答什么、四态判定、官方清单、TOFU 首次信任、身份与显示名分离，以及知情权与信任存储的位置。
+title: 信任边界与签名
+description: 四条核心信任边界、签名能回答什么、四态判定、官方清单、TOFU 首次信任、身份与显示名分离，以及独立源信任存储。
 ---
 
-# 信任与签名
+# 信任边界与签名
 
-框架允许第三方扩展进入同一运行环境，因此必须先回答一个问题：**这次装载的代码是谁发布的，内容有没有被改过？** 签名负责回答这个问题；它不负责回答「这份代码安不安全」。
+框架允许第三方扩展与外部输入进入运行环境，因此必须先划清**四条信任边界**，并回答一个基础问题：**这次装载的代码是谁发布的，内容有没有被改过？**
 
-相关页面：[装载管线与 guard](/architecture/loader-guard)、[policy 与写边](/concepts/policy-and-writes)、[包清单与目录](/reference/manifest)、[装载原因码](/reference/error-codes)。
+| 信任边界 | 隔离与守卫机制 | 能否阻止已挂载代码作恶？ |
+| :--- | :--- | :--- |
+| **1. 同 Realm 声明边界**（Kernel / 大插件 / 小插件 / Mod） | 构建期 RPM 哈希校验、三态纯函数 `judge`、slot 白名单、裁剪 `ctx` 与卸载回滚 | **不能充当代码沙箱**；同 realm 内代码共享 JS 内存与原型链，故 `release` 强制代码签名 |
+| **2. 独立源信任存储边界**（外壳 `5173` vs 信任页 `5174` / Tauri 独立源） | 浏览器跨端口同源策略隔离 IndexedDB；Tauri 独立自定义协议源与启动握手建表 | **能**；主界面与扩展无法直接读取或静默篡改 TOFU 记录、官方清单与用户同意 |
+| **3. 不可信输入隔离运行边界**（`translate:codec@1`） | `sandbox="allow-scripts"` 不透明源 iframe + 专用 Worker + `acgcore` WASM + 三项预算 | **能隔离外壳 DOM/存储/网络/宿主句柄**；仅由主线程按获准目录快照代读字节 |
+| **4. 宿主 Capability 门禁边界**（`src/host/web` 与 `src/host/tauri`） | 按单元清单与用户逐项授权发放能力；Tauri 失配 `buildId`/`manifestHash` 即封锁原生路由 | **能阻止未授权宿主调用**；宿主不支持的能力如实拒绝，不降级冒充 |
+
+相关页面：[隔离运行与沙箱边界](/architecture/isolation)、[装载管线与 guard](/architecture/loader-guard)、[双端宿主与信任源隔离](/repo-guide/modules/host-and-trust)、[policy 与写边](/concepts/policy-and-writes)、[包清单与目录](/reference/manifest)、[装载原因码](/reference/error-codes)。
 
 ## 签名 ≠ 可信
 
