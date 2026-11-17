@@ -7,7 +7,7 @@ description: 进度进阶、平台适配、在线运营与创作后台的交付�
 
 Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创作」的后续能力。三个阶段的共同点是：它们都建立在前面阶段的稳定契约之上，且都涉及框架之外的环境或服务，因此不能靠单机测试替代真实环境验收。
 
-**状态：Phase 4、Phase 5、Phase 6 均为未实现。**
+**状态：Phase 4 为实现中（已落地 Save 完整孤儿 GC 与 Linux／Android 原生自动化）；Phase 5、Phase 6 为未实现。**
 
 已有可用的基础接口包括：Save 的槽位、旗标归属与 `progress:stats` 已读集合（Phase 1），Platform 的 `host:backend@1` 宿主后端实现位（Phase 0），以及 Author 的 `editor:doc` 文档模型（Phase 1）。本阶段新增的是云存档实现、周目继承、孤儿 GC 完整版、输入路由、性能分级与无障碍等扩展能力；`input:route`、`perf:tier`、`a11y:*` 目前仅列于远期规划，仓库尚未建立对应 `contract.ts` 契约。这些基础接口不构成后续阶段的完成证据。
 
@@ -43,8 +43,8 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 | :--- | :--- | :--- | :---: |
 | 云存档与跨端同步 | Save | `save:backend@1`（云实现） | 未实现 |
 | 周目继承与进度统计 | Save | `progress:stats`（已落地）；周目继承未实现 | 未实现 |
-| 孤儿 GC 完整版 | Save | 扫描、提示 UI、清理器、用户配置 | 未实现 |
-| 多端宿主与输入 | Platform | `host:backend@1`（已落地）；多端宿主矩阵与 `input:route`（文稿登记，未登记契约）未实现 | 未实现 |
+| 孤儿 GC 完整版 | Save | 扫描、提示 UI、清理器、用户配置 | 已完成 |
+| 多端宿主与输入 | Platform | `host:backend@1`（已落地）、Linux WebDriver 自动化与 Android ≥ 109 原生回归已通过；`input:route` 与 macOS／iOS 运行未实现 | 实现中 |
 | 性能分级与画质档位 | Platform | `perf:tier`（文稿登记，未登记契约） | 未实现 |
 | 无障碍与离线模式 | Platform | `a11y:*`（文稿登记，未登记契约）、离线资源策略 | 未实现 |
 
@@ -53,8 +53,8 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 - [ ] 同一份存档在网页与 Tauri 两端可互通，冲突时可判定。
 - [ ] 低配档位自动降级，且不改变剧本与战斗逻辑结果。
 - [ ] Tauri 全平台产物通过契约测试。
-- [ ] 孤儿 GC 在 `boot:settled` 触发，不阻塞首帧。
-- [ ] 用户可以关闭孤儿 GC 提示，关闭后不再提醒。
+- [x] 孤儿 GC 在 `boot:settled` 触发，不阻塞首帧。
+- [x] 用户可以关闭孤儿 GC 提示，关闭后不再提醒。
 - [ ] 输入路由覆盖至少键盘、指针与触摸，且不依赖具体宿主。
 
 ### 尚未完成与风险
@@ -63,7 +63,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 | :--- | :--- |
 | 云存档的服务边界 | 文档只描述宿主契约与同步语义；具体服务端点与部署配置不进入本站。 |
 | 孤儿 GC 与存档安全 | 清理必须只针对已标记孤儿，不得因单元缺失删除用户进度。 |
-| 平台矩阵 | Linux Tauri 原生、macOS 与 iOS 尚无验证环境；不能以网页结果替代。 |
+| 平台矩阵 | Linux 原生 Tauri 已接入 W3C WebDriver 自动化且 Android 14（WebView 113）已跑通原生套件，macOS 完整窗口运行、iOS 与真实触控／手柄硬件仍缺自动化；浏览器结果不能替代原生验收。 |
 | 性能分级的判定依据 | 档位依据需要可观测指标；未测得的设备能力不得猜测。 |
 
 ## Phase 5：在线与运营
@@ -170,11 +170,11 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 
 | 阶段 | 状态 | 已有前置能力 | 本阶段证据 |
 | :--- | :---: | :--- | :--- |
-| Phase 4 | 未实现 | Save 的槽位、旗标归属与 `progress:stats`；Platform 的 `host:backend@1`（均为 Phase 0–1） | 无 |
+| Phase 4 | 实现中 | Save 槽位、旗标归属、`progress:stats` 与 Platform `host:backend@1`（Phase 0–1） | 完整孤儿 GC（`save-gc.test.ts`、`save-indexeddb.test.ts`、`gc-modal.test.ts`）、`test/host/linux-webdriver.mjs`（WebKitGTK `503/515`）及 Android 14（API 34）模拟器原生回归（`511/515`） |
 | Phase 5 | 未实现 | 无 | 无 |
 | Phase 6 | 未实现 | `editor:doc` 文档模型（Phase 1） | 无 |
 
-前置能力只说明接口基础存在，不能当作本阶段的实现或测试证据。Phase 4–6 目前没有任何专属契约测试，因此不存在可引用的测试结论。
+前置能力只说明接口基础存在，不能当作本阶段的实现或测试证据。Phase 5–6 目前没有任何专属契约测试，Phase 4 尚余云存档、周目继承、`input:route`、`perf:tier`、`a11y:*` 与 macOS／iOS 实测未交付。
 
 ## 三阶段的共同前提
 

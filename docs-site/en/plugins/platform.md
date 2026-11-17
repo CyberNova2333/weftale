@@ -222,6 +222,7 @@ Unreadable skin files fall back entirely to built-in styling; illegal fields rej
 - Navigation shell, Home/Settings/Story screens, data pack default declarations, user choice persistence, and unmount fallbacks, verified across Web and native hosts.
 - Skin engine, design variables, 9-slice sprites, control styling, first-run built-in default skin application, and reset fallbacks, verified across Edge, Windows WebView2, and Android.
 - Android hardware back button routing and trust dialog interception integrated and verified on emulator; full test logs and remaining platform gaps are documented in [Current Status and Testing](/en/phases/status).
+- Standalone settings (`core:settings`) integrate the "Storage & Cleanup" tab for configuring orphan GC thresholds and cooldowns, launching manual scans, and triggering secondary-confirmed purges; `hasTauri()` and Linux W3C WebDriver automation are integrated.
 
 **Unimplemented**:
 

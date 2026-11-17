@@ -22,7 +22,7 @@ This page answers three main questions: what this is, what is required, and how 
 | Runtime | Pure browser serves as the functional baseline; Tauri 2 host complements differences beyond browser capabilities |
 | Extension Units | Four tiers: Data Packs, Asset Packs, Plugins, and Mods, unified under admission checks at load time |
 | Content Policy | Repository contains zero third-party content; built-in original sample "A Belated Letter" provides a complete walkthrough of core workflows |
-| Current Phase | Phase 0, Phase 1, Phase 2, and Phase 3 completed; Phase 4–6 planned |
+| Current Phase | Phase 0, Phase 1, Phase 2, and Phase 3 completed; Phase 4 In Progress (orphan GC & Linux/Android native automation landed); Phase 5–6 planned |
 
 The most fundamental architectural tradeoff of the framework is "Large Plugins immutably sealed, Small Plugins swappable": the collection of Large Plugins is fixed at build time by the Root Plugin Manifest (RPM), with manifest and entry hashes validated during startup; third parties cannot inject new Large Plugins and can only extend capabilities via Data Packs, Asset Packs, Plugins, and Mods. For details, see [Root Plugin Manifest (RPM)](/en/architecture/rpm) and [Large & Small Plugins](/en/architecture/large-plugins).
 
@@ -31,7 +31,7 @@ The most fundamental architectural tradeoff of the framework is "Large Plugins i
 | Dimension | What Weftale Delivers | Explicit Non-Goals & Hard Bounds |
 | :--- | :--- | :--- |
 | Kernel & RPM | 15 implemented root plugins (`14` in `runtime`, `15` in `editor` with `Author`) verified via JCS + SHA-256 within 60s | Third-party units cannot register new large plugins or modify `closed` contracts; no cross-plugin static imports |
-| Four-Tier Units & Caps | Data Packs / Asset Packs / Plugins / Mods via 7-step loader + stateless `judge`; provides `caps:raw-bytes` and `caps:fs-read` | `caps:net-fetch` is **currently unavailable**; `Online` (Phase 5), full Save orphan GC (Phase 4), and full studio (Phase 6) stay planned; never hands raw capability handles |
+| Four-Tier Units & Caps | Data Packs / Asset Packs / Plugins / Mods via 7-step loader + stateless `judge`; provides `caps:raw-bytes` and `caps:fs-read` | `caps:net-fetch` is **currently unavailable**; cloud saves, `Online` (Phase 5), and full studio (Phase 6) stay planned; never hands raw capability handles |
 | Isolation & Trust Origin | Worker + `acgcore` sandboxed codec translation; split Web origins (`5173` shell / `5174` trust) and Tauri `64 MiB` chunk guard | Blocks `assets/sui/` overrides; `release` rejects unsigned code unconditionally; bundles zero external assets or legacy auto-migration |
 
 > Want interactive schemas, slot rules, `pack.json` specs, and guard reason codes? Jump directly to the [API & Component Reference](/en/api-reference/).
@@ -97,7 +97,7 @@ Status values strictly follow: `Completed / Testing / In Progress / Planned`. "C
 | Phase 1 | Translation Layer & Script Playback | Completed |
 | Phase 2 | Staging & Audio | Completed |
 | Phase 3 | Gameplay & Content | Completed |
-| Phase 4 | Advanced Progression & Platform Adaptation | Planned |
+| Phase 4 | Advanced Progression & Platform Adaptation | In Progress |
 | Phase 5 | Online Services & Operations | Planned |
 | Phase 6 | Authoring Tools & Studio | Planned |
 

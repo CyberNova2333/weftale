@@ -33,9 +33,9 @@ Related interfaces: [Platform Plugin Reference](/en/plugins/platform); cross-pla
 | `src/host/web/`, `src/host/tauri/` | Host-specific adaptations for Web and Tauri | Being directly imported by core layers |
 | `src-tauri/` | Native routes, file access, trust store, and sensitive capabilities | Delegating credentials or sensitive decisions to web layer discretion |
 
-Startup invokes `hasTauri()` exactly once within `src/boot/main.ts`: web pathways initialize `createWebHost()`, while Tauri pathways perform a handshake before mounting `createTauriHost(tier)`. Downstream Kernel, Large Plugins, and extension units observe an identical host interface.
+Startup invokes `hasTauri()` once within `src/boot/main.ts` (`src/host/tauri/ipc.ts` checks `'__TAURI_INTERNALS__' in globalThis || '__ADV_HOST_INVOKE__' in globalThis` so custom-scheme `trust://localhost` sub-origins on WebKitGTK/macOS also detect the native host): web pathways initialize `createWebHost()`, while Tauri pathways perform a handshake before mounting `createTauriHost(tier)`. Downstream Kernel, Large Plugins, and extension units observe an identical host interface.
 
-Contract tests leverage the same test suites: web regressions drive system Edge by default; Tauri debug windows execute the shared test bundle and stream results back. In-browser smoke and compatibility tests use Playwright, logged separately; tests across runtimes and tools cannot substitute for each other, nor can partial passes signify full acceptance.
+Contract tests leverage the same test suites: web regressions drive system Edge by default; Windows and Android debug builds connect via CDP (9437) to execute the shared bundle; Linux native WebKitGTK windows execute shared contracts and smoke tests via `test:tauri:linux*` (W3C WebDriver: `WebKitWebDriver` + `tauri-driver`); Playwright browser checks are logged separately, and results across runtimes or tools never substitute for one another.
 
 ## Capability Matrix
 
@@ -175,9 +175,9 @@ Both values must be distinct, pathless HTTPS origins; missing, malformed, or ide
 | Trust page & trust store | Completed | Isolated origins, Rust storage, monotonic anti-rollback |
 | UI screens & skinning | Completed (Phase 3 scope) | Navigation stack, Home/Settings/Story screens, screen defaults, and default skin verified across Web and native hosts; Phase 4 platform adaptation remains unimplemented |
 | Input routing, performance tiers, a11y, offline mode | Unimplemented | Scheduled for Phase 4 |
-| Windows WebView2 | Passed | Windows 11 WebView2 157 passes 504 shared contracts with 4 skips, plus 25 host smoke and 10 pack-writer smoke checks; real chapter 409 and sprite switching 86 verified |
-| Android | Passed (WebView >= 109) | MuMu Android 15 / WebView 110 passes 499 shared contracts with 4 skips, Android 13 / WebView 109 passes real chapter 409; Android 11 API 30 verified latest APK native install/startup (stock AOSP WebView 83 predates ES2022); all 4 ABIs pass `cargo check` |
-| Linux Native Desktop | Rust Tests & Build Passed | `acgcore` (16 passed) and `src-tauri` (49 passed) Rust unit tests plus Linux debug binary build passed; WebDriver browser-contract automation belongs to Phase 4 |
+| Windows WebView2 | Passed | Windows 11 WebView2 157 passes 511 shared contracts with 4 skips, plus 25 host smoke and 10 pack-writer smoke checks; real chapter 409 and sprite switching 86 verified |
+| Android | Passed (WebView >= 109) | Android 14 (API 34, WebView `113.0.5672.136`) emulator passes 511 shared contracts with 4 skips, 25/10 smoke checks, and UI render verification; MuMu Android 15 / WebView 110 and Android 13 / WebView 109 verified; Android 11 API 30 verified APK install/startup (stock AOSP WebView 83 predates ES2022); all 4 ABIs pass `cargo check` |
+| Linux Native Desktop | WebDriver Automation Passed | `acgcore` (16 passed) and `src-tauri` (49 passed) Rust unit tests pass; via `WebKitWebDriver` + `tauri-driver` (`pnpm run test:tauri:linux*`), authentic Linux WebKitGTK windows pass 503 shared contracts with 12 skips (515 total), 27/27 host smoke checks, and 10/10 pack-writer smoke checks |
 | macOS & iOS | macOS Compile Check Passed | `macOS Sequoia 15.8.3` / `x86_64-apple-darwin` passes offline `cargo check` for `acgcore` and `src-tauri`; live macOS window execution and iOS remain for later phases |
 
 For complete platform coverage matrices, see [Current Status & Tests](/en/phases/status) and [Phase 4–6](/en/phases/phase-4-6).

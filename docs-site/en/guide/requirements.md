@@ -91,7 +91,7 @@ Building Tauri 2 desktop apps requires platform toolchains in addition to Node a
 | Platform | Additional Prerequisites | Notes |
 | :--- | :--- | :--- |
 | Windows | MSVC C++ Build Tools; WebView2 Runtime | Windows 11 usually bundles WebView2; lite/stripped editions require manual installation |
-| Linux | `webkit2gtk` 4.1 development libraries and common build tools | Distribution packages such as GTK, Soup, etc., are also required |
+| Linux | `webkit2gtk` 4.1 development libraries and common build tools; running `test:tauri:linux*` requires `webkit2gtk-driver` (`WebKitWebDriver`) and `tauri-driver` | Distribution packages such as GTK, Soup, etc., are also required |
 | macOS | Xcode Command Line Tools | Desktop builds and signing chains rely on system tools |
 | Android | Android SDK, NDK, JDK | Used by Tauri 2 Android project |
 | iOS | Xcode and corresponding SDKs | Requires macOS and valid signing configurations |

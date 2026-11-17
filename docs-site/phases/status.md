@@ -5,7 +5,9 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 # 当前状态与测试
 
-2026-11-17：Guard 已升级为装载期纯函数策略节点树／可组合规则管线与运行期 Cordis AOP 代理（含 `ask-on-use` 异步方法混合提权与增量动作记忆）。在 2026-11-17 已提交基线上完成全量回归（1411 项通过、101 项按环境跳过）、Windows 11 WebView2 157 原生共用契约（504 项通过、4 项按条件跳过）与宿主／写出冒烟（25／10 项通过）、Linux 原生 `src-tauri` 单元测试（49 项通过）与可执行文件构建、Android 四架构编译检查与调试 APK 构建，并汇总核验 Phase 3 全部交付与四条通用出口，**Phase 3 状态更新为「已完成」**。
+2026-11-17（Phase 4 首轮）：Save 完整孤儿 GC 已全面落地——`Provenance` 升级至 `schema: 2`（前迁 `schema: 1`，收录自清单 `unitName` 与中性 `summary`）、IndexedDB 升至 `DB_VERSION = 3`（`'gcConfig'` 与 `'publicBlocks'`）、`src/boot/main.ts` 首帧后异步发出 `boot:settled` 并调用 `shell.settle()`、新增应用内确认模态（`src/shell/gc-modal.ts`）与 `core:settings`「存储与清理」面板（默认开启、闲置 `30` 天／占用 `64 MiB`／冷却 `7` 天（`0`/`7`/`30` 可调）、关闭显式告警「孤儿数据将无限累积」），`public` 块默认可清而未装载单元存档槽中 `closed` 旗标块永不自动清理且支持显式勾选＋二次确认剥离、`save:on-gc-completed` 通知实发；同步交付 Linux WebKitGTK W3C WebDriver 自动化（`test/host/linux-webdriver.mjs`）与自定义协议子源 `hasTauri()` 修复，并新建 Android 14（API 34，WebView `113.0.5672.136`）模拟器跑通全套原生契约与首屏视觉核验，**Phase 4 状态更新为「实现中」**。
+
+2026-11-17（Phase 3 收口）：Guard 已升级为装载期纯函数策略节点树／可组合规则管线与运行期 Cordis AOP 代理（含 `ask-on-use` 异步方法混合提权与增量动作记忆）。在 2026-11-17 已提交基线上完成全量回归（1411 项通过、101 项按环境跳过）、Windows 11 WebView2 157 原生共用契约（504 项通过、4 项按条件跳过）与宿主／写出冒烟（25／10 项通过）、Linux 原生 `src-tauri` 单元测试（49 项通过）与可执行文件构建、Android 四架构编译检查与调试 APK 构建，并汇总核验 Phase 3 全部交付与四条通用出口，**Phase 3 状态更新为「已完成」**。
 
 2026-11-10：伤害实现位已提供内置默认与卸载回落，在现有公式机制内执行；实战与 AI／AUTO 推演使用同一获选实现，成功提交保留公式来源和结果。两端契约已通过。详见 [Battle 接口页](/plugins/battle)。
 
@@ -14,7 +16,7 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 本页回答三个问题：现在处于什么状态、依据是什么、还有哪些环境没有验证。状态不是主观进度百分比，而是由**契约测试与出口条件**共同判定的结果。
 
-当前 Guard 细粒度策略与 Phase 3 玩法、界面及存档交界的接口和状态已核对至 2026-11-17 的已提交实现。每行测试记录分别标明代码范围与实跑环境；旧日期条目不能覆盖后续新增代码。旧全站内容基线不在当前历史中，本轮不推进该基线；维护方式见[关于本站](/project/about)。
+当前 Guard 细粒度策略、Phase 3 玩法／界面／存档交界与 Phase 4 首轮（Save 完整孤儿 GC、Linux W3C WebDriver 自动化与 Android 14 原生验证）的接口和状态已核对至 2026-11-17。每行测试记录分别标明代码范围与实跑环境；旧日期条目不能覆盖后续新增代码。旧全站内容基线不在当前历史中，本轮不推进该基线；维护方式见[关于本站](/project/about)。
 
 ## 「已完成」的定义
 
@@ -35,7 +37,7 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 | Phase 1 翻译层与剧本播放 | 已完成 | 剧本 IR、隔离翻译、VM、分支与存档的契约测试在两端通过 | [Phase 1](/phases/phase-1) |
 | Phase 2 演出与音频 | 已完成 | 真实章节功能、真实信任页与原生写出各 409 项通过；Android 13／WebView 109 的实际显示器截图可见背景与模型 | [Phase 2](/phases/phase-2) |
 | Phase 3 玩法与内容 | 已完成 | Battle（S5、AUTO、序列、策略替换、奖励领取、伤害实现与养成数值交界）、Explore（地图、会话内道具与剧情导航）、Growth（等级、觉醒、装备、技能强化与跨重启缺定义保护）、Collection（图鉴、任务与购买事务）、Extra（`gameplay:module@1` 受控生命周期）与 Platform（导航栈、主页／设置／剧情界面与默认皮肤）全部交付与通用出口已核验；双端回归 1411 项通过，Windows WebView2 157 共用契约 504 项与 MuMu Android 15／WebView 110 共用契约 499 项通过 | [Phase 3](/phases/phase-3) |
-| Phase 4 进度进阶与平台适配 | 未实现 | 无本阶段实现 | [Phase 4–6](/phases/phase-4-6) |
+| Phase 4 进度进阶与平台适配 | 实现中 | 已落地 Save 完整孤儿 GC（`boot:settled`、`schema: 2` 归属、`public` 块存储、应用内确认模态与「存储与清理」配置）、Linux WebDriver 自动化与 Android 14 原生回归；云存档、周目继承、`input:route`、`perf:tier`、`a11y:*` 与 macOS／iOS 运行待完成 | [Phase 4–6](/phases/phase-4-6) |
 | Phase 5 在线与运营 | 未实现 | 无本阶段实现 | [Phase 4–6](/phases/phase-4-6) |
 | Phase 6 创作与后台 | 未实现 | 仅有 Phase 1 的 `editor:doc` 文档模型 | [Phase 4–6](/phases/phase-4-6) |
 
@@ -45,6 +47,7 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 | 日期 | 环境与范围 | 既有结果 | 来源 |
 | :--- | :--- | :--- | :--- |
+| 2026-11-17 | Save 完整孤儿 GC、`hasTauri()` 子源修复、Linux WebKitGTK W3C WebDriver 自动化与 Android 14 原生验证；Node + Edge 157、Windows 11 WebView2 157、Linux WebKitGTK、Android 14（API 34 x86_64） | `pnpm run typecheck` 通过；完整回归 `1427 passed \| 102 skipped`（`test:node` 124 文件 800 通过／98 跳过，`test:web` Edge 157 无头 92 文件 627 通过／4 跳过）；网页与信任页冒烟各 `6/6`（含 `bootSettled: true`）；`build:release`、`scan:release`、`build:editor`、`build:debug` 通过；`acgcore` 16 项与 `src-tauri` 49 项 Rust 测试通过；Linux WebKitGTK（`WebKitWebDriver` + `tauri-driver`）运行共用契约 `503 passed / 12 skipped`（总 515）、宿主冒烟 `27/27`、写出冒烟 `10/10`；Windows 11 WebView2 157 与 Android 14（API 34，WebView `113.0.5672.136`）模拟器各通过共用契约 `511 passed \| 4 skipped`（70 文件通过／2 跳过）、冒烟 `25/10` 及 Android 首屏视觉核验；Android 四架构与 `x86_64-apple-darwin` 离线 `cargo check` 通过 | Save GC 契约／IDB／模态测试、`linux-webdriver.mjs` 与原生契约报告 |
 | 2026-11-17 | Guard 细粒度策略树、AOP 运行期代理与 Phase 3 总体验收；Linux（Node + 系统 Edge 157、Rust `src-tauri`／`acgcore`）、Windows 11 WebView2 157、Android 11（API 30 x86_64）与 macOS Sequoia 15.8.3 编译核验 | 完整回归 1411 项通过、101 项按环境跳过（`test:node` 794 通过／97 跳过，`test:web` Edge 157 无头 617 通过／4 跳过）；网页与信任页双源冒烟 6／6 项通过；Windows 11 WebView2 157 原生共用契约 504 项通过、4 项按条件跳过（含新增 5 项运行期代理与 `ask-on-use` 提权契约），原生宿主冒烟 25 项、写出冒烟 10 项通过；Linux `acgcore` 16 项与 `src-tauri` 49 项 Rust 单元测试全部通过，Linux 原生调试宿主、`x86_64-pc-windows-gnu`、Android 四架构（`x86_64`／`aarch64`／`armv7`／`i686`）及 `x86_64-apple-darwin` 编译检查通过；Android 11（API 30）模拟器安装调试 APK 并完成原生启动与 `http://tauri.localhost/` 协议响应（内置 AOSP WebView 83 不支持 ES2022 语法，Android 侧共用契约继续由 2026-11-10 MuMu Android 15／WebView 110 的 499 项与 Android 13／WebView 109 记录覆盖）。发布构建与 `scan:release` 扫描零残留。 | Guard 契约、原生契约报告与指南变更记录 |
 | 2026-11-10 | 伤害实现选择、公式组合、推演与结果记录 | 完整回归 1392 项通过、101 项按环境跳过；Windows WebView2 158 与 MuMu Android 15／WebView 110 各 499 项共用契约通过、4 项按条件跳过，包含全部 9 项伤害实现契约。类型检查、前端及两端原生构建通过；界面表现验证来自系统 Edge，Android 为模拟器。 | Battle 伤害实现契约与原生报告 |
 | 2026-11-10 | 主动技能等级交界、schema 2 技能依赖与实际重启 | 完整回归 1365 项通过、101 项按环境跳过；Windows WebView2 158 与 MuMu Android 15／WebView 110 各 490 项共用契约通过、4 项按条件跳过。两种宿主均完成三个实际重启阶段，每阶段觉醒与技能用例各 1 项通过，合计每宿主 6 项、无跳过。类型检查、前端与两端原生构建通过。 | Battle／Growth／Save 契约及原生报告 |
@@ -108,7 +111,8 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 | Phase 1 | `ir.test.ts`、`isolated-codec.test.ts`、`translate.test.ts`、`asset.test.ts`、`scriptplay.test.ts`、`chapters.test.ts`、`i18n.test.ts`、`notify.test.ts`、`save.test.ts`、`author.test.ts` | IR、隔离翻译、播放、章节、语言、通知与存档 |
 | Phase 2 | `asset-media.test.ts`、`isolated-media.test.ts`、`stage.test.ts`、`stage-director.test.ts`、`audio.test.ts`、`text.test.ts`、`text-fonts.test.ts`、`graphemes.test.ts`、`autoplay.test.ts`、`presentation.test.ts` | 表现层、音频、媒体取消、文本分段与字体、演出改写 |
 | Phase 3 | `battle.test.ts`、`battle-runtime.test.ts`、`battle-mechanisms.test.ts`、`battle-sequence.test.ts`、`battle-policy.test.ts`、`battle-rewards.test.ts`、`battle-reward.test.ts`、`battle-growth.test.ts`、`extra.test.ts`、`explore-data.test.ts`、`explore.test.ts`、`explore-command.test.ts`、`explore-screen.test.ts`、`growth-data.test.ts`、`growth.test.ts`、`growth-screen.test.ts`、`collection.test.ts`、`collection-screen.test.ts`、`random.test.ts`、`platform.test.ts`、`story-screen.test.ts`、`screen-host.test.ts`、`skin-pipeline.test.ts`、`skin-engine.test.ts`、`skin-coverage.test.ts`、`skin-hit-area.test.ts` | 战斗载荷与边界、场景与会话内序列、奖励领取与结算页、数值交界、策略替换生命周期、Extra 生命周期、Explore 数据／服务／导航／界面、Growth 数据／公式／强化／存档／页面、Collection 图鉴／任务／购买／存档／页面、显式随机状态、导航与界面实现、皮肤应用及覆盖 |
-| Phase 4–6 | — | 尚无本阶段测试 |
+| Phase 4（实现中） | `save-gc.test.ts`、`save-indexeddb.test.ts`、`gc-modal.test.ts`、`linux-webdriver.mjs` | 孤儿 GC 全闭环（`boot:settled`、`schema: 2` 前迁、两步确认与设置阈值）、Linux WebKitGTK（`503/515` + 27/10 冒烟）与 Android 14（`511/515` + 25/10 冒烟） |
+| Phase 5–6 | — | 尚无本阶段测试 |
 
 测试文件存在不代表覆盖完整；具体覆盖范围以测试断言与出口条件核验记录为准。
 
@@ -116,12 +120,12 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 | 环境 | Phase 0 | Phase 1 | Phase 2 | Phase 3 | 说明 |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| Linux／Windows：Node + 系统 Edge | 通过 | 通过 | 契约通过 | 通过 | 当前完整回归 1411 项通过、101 项跳过，覆盖 Phase 0–3 全部已登记单元、契约与 UI 测试；网页与信任页冒烟 6／6 项通过 |
-| Windows WebView2 | 通过 | 通过 | 共用契约与真实章节功能已复跑 | 通过 | Windows 11 WebView2 157 共用契约 504 项通过、4 项跳过（含 Guard 运行期代理、Battle、Explore、Growth、Collection、Extra 与 Platform）；宿主／写出冒烟 25／10 项通过；立绘切换 86 项、真实章节 409 项通过 |
-| Android x86_64 WebView | 通过 | 通过 | 共用契约、真实章节与视觉证据已通过 | 通过 | MuMu Android 15／WebView 110 共用契约 499 项通过、4 项跳过，覆盖 Phase 3 全部五大玩法与三阶段重启；标准 Android 13／WebView 109 复跑真实章节 409 项并以实际显示器截图确认背景与模型；Android 11（API 30）x86_64 完成最新 APK 原生安装与启动（其 AOSP WebView 83 低于前端 ES2022 要求） |
+| Linux／Windows：Node + 系统 Edge | 通过 | 通过 | 契约通过 | 通过 | 当前完整回归 `1427 passed \| 102 skipped`，覆盖 Phase 0–3 及 Phase 4 孤儿 GC 全部已登记单元、契约与 UI 测试；网页与信任页冒烟 `6/6`（含 `bootSettled: true`） |
+| Windows WebView2 | 通过 | 通过 | 共用契约与真实章节功能已复跑 | 通过 | Windows 11 WebView2 157 共用契约 `511 passed \| 4 skipped`（70 文件通过／2 跳过），含孤儿 GC 契约；宿主／写出冒烟 `25/10` 通过；立绘切换 86 项、真实章节 409 项通过 |
+| Android x86_64 WebView | 通过 | 通过 | 共用契约、真实章节与视觉证据已通过 | 通过 | Android 14（API 34，WebView `113.0.5672.136`）模拟器跑通共用契约 `511 passed \| 4 skipped`（70 文件通过／2 跳过）、冒烟 `25/10` 并完成首屏视觉核验；MuMu Android 15／WebView 110 与标准 Android 13／WebView 109 已验证；Android 11（API 30）AOSP WebView 83 低于 ES2022 要求 |
 | Android armeabi-v7a 转译 | 冒烟 | 冒烟 | 未逐项记录 | 未逐项记录 | 仅启动及两个冒烟结果，不是 ARM 真机或完整契约证据 |
-| Linux：Node／WebKit／Firefox | 历史通过 | 历史通过 | 未完整记录 | Edge／Chromium 通过 | 当前 Linux 下 Node 与系统 Edge 157／Chromium 无头完整回归 1411 项通过；WebKit／Firefox 仍为早期基线 |
-| Linux：Tauri 原生 | Rust 测试与编译通过 | Rust 测试与编译通过 | Rust 测试与编译通过 | Rust 测试与编译通过 | `acgcore` 16 项与 `src-tauri` 49 项单元测试全部通过，Linux 原生调试宿主可执行文件已编译通过；WebKitGTK 无 CDP 通道，尚未接入 WebDriver 全套契约自动化 |
+| Linux：Node／WebKit／Firefox | 历史通过 | 历史通过 | 未完整记录 | Edge／Chromium 通过 | 当前 Linux 下 Node 与系统 Edge 157 无头完整回归 `1427 passed \| 102 skipped`；WebKit／Firefox 仍为早期基线 |
+| Linux：Tauri 原生 | WebDriver 自动化已通过 | WebDriver 自动化已通过 | 共用契约已通过 | 已通过 | `acgcore` 16 项与 `src-tauri` 49 项 Rust 测试通过；经 `WebKitWebDriver` + `tauri-driver`（`pnpm run test:tauri:linux*`）在真实 WebKitGTK 调试窗跑通共用契约 `503 passed / 12 skipped`（总 515）、宿主冒烟 `27/27` 与写出冒烟 `10/10` |
 | macOS／iOS | 编译检查通过（macOS） | 编译检查通过（macOS） | 编译检查通过（macOS） | 编译检查通过（macOS） | `x86_64-apple-darwin` 目标下 `acgcore` 与 `src-tauri` 离线 `cargo check` 通过；macOS 完整窗口运行与 iOS 设备尚未覆盖 |
 
 ## 尚未覆盖的平台
@@ -130,7 +134,7 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 - **Android Activity 重建**：系统字体大小与显示密度变化已通过清单配置避免重建，且有模拟器验证记录；其他原因导致同一进程内重建后的原生桥、返回键与请求池恢复仍未实现，需要重启应用。
 - **Android 架构与低版本 WebView 范围**：`x86_64`、`aarch64`、`armv7`、`i686` 四架构均已通过离线编译检查；`armeabi-v7a` 的已有运行记录使用转译，不能据此宣称所有 ARM 真机已验证；未更新系统 WebView 的 Android 11 AOSP（WebView 83）不支持前端 ES2022 语法，运行环境需具备支持 ES2022 的现代 WebView（如已验证的 WebView 109／110／128）。
-- **Linux 版 Tauri 宿主自动化**：`src-tauri` 全部 49 项 Rust 单元测试与 Linux 原生可执行文件已编译通过；因 WebKitGTK 不提供 Chromium CDP 端口，整套浏览器契约在 Linux 原生窗口中的 WebDriver 自动化仍待 Phase 4 接入。
+- **Linux 版 Tauri 宿主自动化**：`acgcore` 16 项与 `src-tauri` 49 项 Rust 测试通过，且已通过 `test/host/linux-webdriver.mjs`（`pnpm run test:tauri:linux` / `test:tauri:linux:smoke` / `test:tauri:linux:pack-writer`）经 `WebKitWebDriver` + `tauri-driver` 在真实 WebKitGTK 调试窗跑通共用契约 `503 passed / 12 skipped`（总 515 项）、宿主冒烟 `27/27` 与写出冒烟 `10/10`（同步修复了自定义协议源 `trust://localhost` iframe 中 `hasTauri()` 未识别 `__ADV_HOST_INVOKE__` 的缺陷）。
 - **macOS 与 iOS 真实运行**：`x86_64-apple-darwin` 已通过 `cargo check` 编译检查；macOS 原生窗口运行与 iOS 设备验证仍待后续阶段补齐。
 - **真实输入设备**：触摸、手柄与多指手势属于 Phase 4，尚无验证记录。
 - **真实在线环境**：账号、支付与热更新属于 Phase 5；未来也只能用可复现的替身服务做契约测试，不能把生产配置写进文档。
@@ -145,7 +149,7 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 4. 把测试日期、代码范围、环境、结果与来源补进记录，避免把历史结果写成本轮重跑；
 5. 对照阶段出口逐项核验；只有两端证据与出口条件都齐备，才把状态改为「已完成」。
 
-Phase 2 与 Phase 3 均为「已完成」。Phase 2 在两种原生宿主的完整真实章节功能、真实信任页与磁盘读回各通过 409 项检查，标准 Android 13／WebView 109 的实际显示器截图可见背景与真实模型。Phase 3 的 Battle（S5、AUTO、会话内序列、策略替换生命周期、奖励领取、伤害实现与显式养成数值交界）、Explore（地图、会话内道具与剧情导航）、Growth（等级、觉醒、装备、技能强化与跨重启缺定义保护）、Collection（图鉴、任务与商店购买事务）、Extra（`gameplay:module@1` 受控生命周期与外部签名插件夹具）以及 Platform（导航栈、主页／独立设置／剧情界面与默认皮肤）均已完成双端与真实宿主核验；Guard 细粒度策略树与运行期 AOP 代理重构后，网页端回归（1411 项通过）与 Windows 11 WebView2 157 原生共用契约（504 项通过）及宿主／写出冒烟（25／10 项通过）全部闭合。活动日程属于 Phase 5，任务奖励、兑换和持久续玩须另行登记，不作为 Phase 3 出口条件。
+Phase 2 与 Phase 3 均为「已完成」。Phase 2 在两种原生宿主的完整真实章节功能、真实信任页与磁盘读回各通过 409 项检查，标准 Android 13／WebView 109 的实际显示器截图可见背景与真实模型。Phase 3 的 Battle、Explore、Growth、Collection、Extra 与 Platform 均已完成双端与真实宿主核验；活动日程属于 Phase 5，任务奖励、兑换和持久续玩须另行登记，不作为 Phase 3 出口条件。当前 **Phase 4 处于「实现中」**，已落地 Save 完整孤儿 GC、Linux WebKitGTK W3C WebDriver 自动化与 Android 14（WebView 113）全套原生回归（双端回归 `1427 passed | 102 skipped`，Windows 11 与 Android 14 各 `511 passed | 4 skipped`，Linux WebKitGTK `503 passed / 12 skipped`）；云存档、周目继承、`input:route`、`perf:tier`、`a11y:*` 与 macOS／iOS 完整窗口运行仍待后续完成。
 
 ## 已知环境问题
 

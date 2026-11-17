@@ -35,7 +35,7 @@ Status values are strictly "Completed / In Testing / In Progress / Unimplemented
 | **Stage** | `stage@1` | Completed (Phase 2) | `stage:bg`, `stage:cast`, `stage:camera`, `stage:compose`, `stage:compositor@1`, `stage:cast-renderer@1` | [/en/plugins/stage](/en/plugins/stage) |
 | **Audio** | `audio@1` | Completed (Phase 2) | `audio:channel`, `audio:mixer`, `audio:resolve-mix`, `audio:output@1` | [/en/plugins/audio](/en/plugins/audio) |
 | **Text** | `text@1` | Completed (Phase 2) | `text:view`, `i18n:runtime`, `text:shaper@1`, `text:fonts` | [/en/plugins/text](/en/plugins/text) |
-| **Save** | `save@1` | Completed (Phase 1 subset; GC belongs to Phase 4) | `save:slots`, `save:orphans`, `progress:stats`, `save:backend@1` | [/en/plugins/save](/en/plugins/save) |
+| **Save** | `save@1` | Completed (includes full orphan GC; cloud saves, New Game+, and autosaves remain planned) | `save:slots`, `save:orphans`, `progress:stats`, `save:backend@1` | [/en/plugins/save](/en/plugins/save) |
 | **Translate** | `translate@1` | Completed | `translate:detect`, `translate:archive`, `translate:run`, `translate:codec@1`, `translate:emitter@1` | [/en/plugins/translate](/en/plugins/translate) |
 | **Battle** | `battle@1` | In Progress (S5, AUTO, intra-session sequencing, reward claiming, and explicit growth stat boundaries, and current damage pipeline verified; remaining gameplay exits unclosed) | `battle:host`, `battle:state`, `battle:rewards`, `battle:growth-links`, `battle:disc-policy@1`, `battle:ai@1`, `battle:damage-pipeline@1` | [/en/plugins/battle](/en/plugins/battle) |
 | **Author** | `author@1` | In Progress (`editor:doc` implemented) | `editor:doc`, `editor:view@1`, `ops:console`, `telemetry:sink` | [/en/plugins/author](/en/plugins/author) |

@@ -123,6 +123,8 @@ pnpm run test:web
 
 `ADV_TEST_BROWSER` accepts only the three listed values; `ADV_TEST_HOST` accepts only `localhost` or loopback addresses; public IP addresses are rejected. Proxy variables will prevent browsers from reaching local test servers.
 
+> Note: Native Linux WebKitGTK debug windows do not expose CDP port 9437; run `pnpm run test:tauri:linux` / `test:tauri:linux:smoke` / `test:tauri:linux:pack-writer` (driven via `WebKitWebDriver` + `tauri-driver`) instead.
+
 ## WebView2 Remote Debugging
 
 Real host testing connects to an already-running host rather than spawning a new browser:

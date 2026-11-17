@@ -9,6 +9,13 @@ description: 项目与文档站的公开更新记录，按日期倒序，只列�
 
 ## 2026-11-17
 
+### Save 完整孤儿 GC、Linux WebDriver 自动化与 Android 14 原生回归
+
+- 落地 Save 完整孤儿 GC 闭环：`Provenance` 升级至 `schema: 2`（收录自受审清单的 `unitName` 与中性 `summary`，读取前迁 `schema: 1`），IndexedDB 升级至 `DB_VERSION = 3`（新增 `'gcConfig'` 与 `'publicBlocks'` 对象仓库），`src/core/save/gc.ts` 与 `manager.ts` 实现 `scanGc`、`skipGcBatch`、`purgeOrphans`（GC1–GC6 fail-closed 约束、`public` 默认可清、未装载单元存档槽中的 `closed` 旗标块永不自动清理但支持用户显式勾选并二次确认剥离且保留槽位容器／`core:`／`sui:`／其他单元）与 `save:on-gc-completed` 通知。
+- `src/boot/main.ts` 在首帧渲染后异步发出 `boot:settled` 并调用 `shell.settle()`（不阻塞启动首帧），`SaveGcControl` 仅以封闭句柄注入内置外壳；新增应用内清理确认模态层（`src/shell/gc-modal.ts`）与 `core:settings`「存储与清理」配置面板（默认开启、闲置 `30` 天、占用 `64 MiB`、冷却 `7` 天（`0`/`7`/`30` 天可调）、关闭提示显式告警「孤儿数据将无限累积」）。Phase 4 状态更新为**「实现中」**。
+- 补齐 Linux 原生 WebKitGTK W3C WebDriver 自动化（`test/host/linux-webdriver.mjs` + `test:tauri:linux*` 脚本），并修复 `src/host/tauri/ipc.ts` 中 `hasTauri()` 在自定义协议子源 iframe 未注入 `__TAURI_INTERNALS__` 时识别 `__ADV_HOST_INVOKE__` 的缺陷。
+- 实测结论：`pnpm run typecheck` 通过；完整双端回归 `1427 passed | 102 skipped`（`test:node` 124 文件 800 通过／98 跳过，`test:web` Edge 157 无头 92 文件 627 通过／4 跳过）；网页与信任页冒烟各 `6/6`（含 `bootSettled: true`）；`acgcore` 16 项与 `src-tauri` 49 项 Rust 测试通过；Linux WebKitGTK 原生窗口共用契约 `503 passed / 12 skipped`（总 515）、冒烟 `27/27` 与写出冒烟 `10/10` 通过；Windows 11（WebView2 157）与 Android 14（API 34，WebView `113.0.5672.136`）模拟器各通过 `511 passed | 4 skipped`（70 文件通过／2 跳过）、宿主冒烟 `25/25`、写出冒烟 `10/10`；四 Android 架构与 `x86_64-apple-darwin` 离线 `cargo check` 通过；发布构建与 `scan:release` 扫描零残留。
+
 ### Guard 细粒度策略树、AOP 运行期代理与 Phase 3 总体验收
 
 - 重构 Guard 为「Phase A 装载期纯函数策略树与 9 条有序规则管线 + Phase B 运行期 `KernelGuard` Cordis AOP 代理」双阶段模型；服务方法与机制插槽策略细化至动作／方法节点，新增方法级 `ask-on-use`（仅限 `async: true`）异步混合提权与同 `archiveHash` 增量动作同意记忆。

@@ -218,6 +218,7 @@ settings.range.track.bgm:disabled
 - 导航外壳、主页／独立设置／剧情界面、数据包默认声明、用户选择保存与卸载回落，已在双端与原生宿主验收。
 - 皮肤引擎、设计变量、九宫格、控件属性与内置默认皮肤首次启动套用及恢复默认机制，已在 Edge、Windows WebView2 与 Android 验收。
 - Android 普通界面返回键与信任页转发已接入并通过模拟器回归；完整测试记录与剩余平台差异见[当前状态与测试](/phases/status)。
+- 独立设置（`core:settings`）已接入「存储与清理」选项卡，用于配置孤儿 GC 阈值与冷却周期、手动扫描、并执行需二次确认的清理；`hasTauri()` 与 Linux W3C WebDriver 自动化已接入。
 
 **未实现**：
 

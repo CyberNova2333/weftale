@@ -87,7 +87,7 @@ Tauri 2 的桌面构建在 Node 与 Rust 之外还需要平台工具链。下表
 | 平台 | 额外前置 | 说明 |
 | :--- | :--- | :--- |
 | Windows | MSVC C++ 构建工具；WebView2 运行时 | Windows 11 通常自带 WebView2；精简系统需单独安装 |
-| Linux | `webkit2gtk` 4.1 开发库及常见编译工具 | 还需要发行版提供的 GTK、Soup 等开发包 |
+| Linux | `webkit2gtk` 4.1 开发库及常见编译工具；运行 `test:tauri:linux*` 需 `webkit2gtk-driver`（`WebKitWebDriver`）与 `tauri-driver` | 还需要发行版提供的 GTK、Soup 等开发包 |
 | macOS | Xcode Command Line Tools | 桌面构建与签名链依赖系统工具 |
 | Android | Android SDK、NDK、JDK | 由 Tauri 2 的 Android 工程使用 |
 | iOS | Xcode 与对应 SDK | 需要 macOS 与可用的签名配置 |

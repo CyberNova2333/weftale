@@ -31,7 +31,7 @@ Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建�
 | **Stage** | `stage@1` | 已完成（Phase 2） | `stage:bg`、`stage:cast`、`stage:camera`、`stage:compose`、`stage:compositor@1`、`stage:cast-renderer@1` | [/plugins/stage](/plugins/stage) |
 | **Audio** | `audio@1` | 已完成（Phase 2） | `audio:channel`、`audio:mixer`、`audio:resolve-mix`、`audio:output@1` | [/plugins/audio](/plugins/audio) |
 | **Text** | `text@1` | 已完成（Phase 2） | `text:view`、`i18n:runtime`、`text:shaper@1`、`text:fonts` | [/plugins/text](/plugins/text) |
-| **Save** | `save@1` | 已完成（Phase 1 部分；GC 属 Phase 4） | `save:slots`、`save:orphans`、`progress:stats`、`save:backend@1` | [/plugins/save](/plugins/save) |
+| **Save** | `save@1` | 已完成（含完整孤儿 GC；云存档、周目继承与自动存档属后续阶段） | `save:slots`、`save:orphans`、`progress:stats`、`save:backend@1` | [/plugins/save](/plugins/save) |
 | **Translate** | `translate@1` | 已完成 | `translate:detect`、`translate:archive`、`translate:run`、`translate:codec@1`、`translate:emitter@1` | [/plugins/translate](/plugins/translate) |
 | **Battle** | `battle@1` | 实现中（S5、AUTO、会话内序列、奖励领取、显式养成数值交界与本期伤害管线已验收；其他玩法出口未闭合） | `battle:host`、`battle:state`、`battle:rewards`、`battle:growth-links`、`battle:disc-policy@1`、`battle:ai@1`、`battle:damage-pipeline@1` | [/plugins/battle](/plugins/battle) |
 | **Author** | `author@1` | 实现中（`editor:doc` 已实现） | `editor:doc`、`editor:view@1`、`ops:console`、`telemetry:sink` | [/plugins/author](/plugins/author) |

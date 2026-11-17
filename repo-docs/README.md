@@ -31,6 +31,6 @@ pnpm run typecheck
 pnpm run test:node -- test/unit/boot-deadline.test.ts test/unit/rpm.test.ts test/unit/layering.test.ts
 ```
 
-需要同时运行浏览端契约测试或 Tauri 宿主契约测试时，使用 `pnpm run test:web` 与 `pnpm run test:tauri`；文档站的本地预览与静态构建命令见根入口 README 或官方文档站起步章节。
+需要同时运行浏览端契约测试或 Tauri 宿主契约测试时，使用 `pnpm run test:web`、`pnpm run test:tauri`（Windows／Android CDP）与 `pnpm run test:tauri:linux`（Linux WebKitGTK WebDriver）；文档站的本地预览与静态构建命令见根入口 README 或官方文档站起步章节。
 
 证据状态：除特别标注外，本页基于当前源码已确认。

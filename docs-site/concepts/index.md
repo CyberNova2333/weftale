@@ -13,7 +13,7 @@ Weftale 的扩展体系建立在一组判据与硬边界上，而不是建立在
 
 | 边界维度 | 框架支持与允许范围 | 明确限制与不支持项 | 详细依据 |
 | :--- | :--- | :--- | :--- |
-| **大插件与阶段范围** | 16 个大插件设计中 **15 个已落地**（`runtime` 14 个、`editor` 含 `Author` 15 个）；Phase 0–2 已过双端契约测试 | `Online`（Phase 5）尚未建目录；Save 完整 GC（Phase 4）、Author 完整工作室（Phase 6）未实现；界面「线路」与「账号」保持置灰 | [大插件总表](/plugins/) · [当前状态](/phases/status) |
+| **大插件与阶段范围** | 16 个大插件设计中 **15 个已落地**（`runtime` 14 个、`editor` 含 `Author` 15 个）；Phase 0–3 已过双端契约测试，Phase 4 完整 Save 孤儿 GC 与 Linux WebDriver 已落地 | 云存档、周目继承、`Online`（Phase 5）与 `Author` 完整工作室（Phase 6）未实现；界面「线路」与「账号」保持置灰 | [大插件总表](/plugins/) · [当前状态](/phases/status) |
 | **四档扩展权限上限** | 数据包写 `public` registry；资源包覆盖非安全 UI 资产；小插件登记 `open` 实现位；Mod 在 `open`/`trusted` 插槽写边 | 第三方**不能新增大插件**、**不能修改 `closed` 契约**；数据包/资源包**不能含代码** | [四档扩展模型](/concepts/four-tiers) · [policy 与写边](/concepts/policy-and-writes) |
 | **宿主 Capability（`caps:*`）** | 双端当前可用 `caps:raw-bytes`（T3）与 `caps:fs-read`（T2）；Tauri 仅补原生文件与存储差异 | `caps:net-fetch`（T2）**当前不可用**；**不向扩展单元交出能力对象**（`createCap` 报错），仅由框架按快照代读 | [网页与 Tauri](/architecture/platform#能力与降级) |
 | **内容中立与安全关键 UI** | 原创内置示例可开箱运行；皮肤 JSON 支持白名单布局与浅深色令牌；`translate:codec@1` 隔离运行 | **不附带第三方游戏剧本/素材或旧版迁移脚本**；`assets/sui/` 禁覆盖（`GUARD_SECURE_UI_OVERRIDE`）；信任页、裁决界面与舞台不开放换皮 | [信任边界与签名](/concepts/trust) · [隔离运行](/architecture/isolation) |

@@ -18,7 +18,7 @@
 整套前端架构把「当前运行在 Tauri 原生 WebView 还是纯浏览器」的判断收敛在 `src/boot/` 两个入口文档中：
 
 - **主界面入口（`src/boot/main.ts`）**：调用宿主判定选择 `host/tauri` 适配器或 `host/web` 适配器，读取运行通道后挂载 Cordis 根上下文与 RPM 中的根插件。
-- **信任页入口（`src/boot/trust.ts`）**：作为独立 HTML 文档的入口运行在单独源上，通过 `hasTauri()` 选择 `tauriTrustStorage()`（Rust 侧应用数据文件）或 `indexedDbTrustStorage()`（独立源下的 IndexedDB），调用 `serveTrustPage(...)` 渲染决策界面、已签名发布者列表管理与主题同步。
+- **信任页入口（`src/boot/trust.ts`）**：作为独立 HTML 文档的入口运行在单独源上，通过 `src/host/tauri/ipc.ts` 的 `hasTauri()`（同时检查 `'__TAURI_INTERNALS__' in globalThis || '__ADV_HOST_INVOKE__' in globalThis`，以兼容 Linux WebKitGTK／macOS 下 `trust://localhost` 自定义协议子 iframe 未注入 `__TAURI_INTERNALS__` 的情形）选择 `tauriTrustStorage()`（Rust 侧应用数据文件）或 `indexedDbTrustStorage()`（独立源下的 IndexedDB），调用 `serveTrustPage(...)` 渲染决策界面、已签名发布者列表管理与主题同步。
 
 ## 独立双源与调试隔离
 
@@ -38,7 +38,7 @@
 - 主应用与信任页入口：`src/boot/main.ts`、`src/boot/trust.ts`
 - 双源开发配置与环境变量：`vite.config.ts`（`5173` / `5174`、CSP 与构建宏）
 - 宿主原生与网页适配器：`src/host/tauri/`、`src/host/web/`、`src/trust/`
-- 自动化验证：`pnpm run test:node -- layering` 与 `pnpm run test:node -- web-origins`
+- 自动化验证：`pnpm run test:node -- layering`、`pnpm run test:node -- web-origins`、`pnpm run test:tauri`（Windows／Android CDP）与 `pnpm run test:tauri:linux`（Linux WebKitGTK `test/host/linux-webdriver.mjs`）
 
 ## 继续阅读
 

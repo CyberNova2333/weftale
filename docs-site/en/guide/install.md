@@ -30,7 +30,8 @@ Weftale uses the application identifier `io.weftale.app`, along with dedicated n
 | `pnpm test` | Run both Node and browser test suites | All pass; browser-only suites skipped under Node |
 | `pnpm run test:node` | Run Node test suite only | Unit and contract tests pass |
 | `pnpm run test:web` | Run browser test suite only | Contract and UI tests pass |
-| `pnpm run test:tauri` | Run native contract tests against real host | Requires pre-launched debug host exposing port 9437 |
+| `pnpm run test:tauri` | Run native contract tests against Windows/Android debug host | Requires pre-launched debug host exposing port 9437 |
+| `pnpm run test:tauri:linux` | Run Linux WebKitGTK native W3C WebDriver contract tests | Requires `webkit2gtk-driver` and `tauri-driver` |
 | `pnpm run typecheck` | Check both TypeScript configurations | No output indicates success |
 | `cargo test --manifest-path src-tauri/Cargo.toml --features debug-channel` | Run host Rust tests | Tests pass |
 | `cargo test --manifest-path acgcore/Cargo.toml --offline` | Run `acgcore` tests offline | Tests pass |
@@ -191,9 +192,13 @@ The first command tests host routing, file guards, package export, and trust sto
 
 ```bash
 pnpm run test:tauri
+# Linux WebKitGTK native W3C WebDriver contract, host smoke, and pack-writer smoke:
+pnpm run test:tauri:linux
+pnpm run test:tauri:linux:smoke
+pnpm run test:tauri:linux:pack-writer
 ```
 
-This is not a standalone browser test command. Through `test/host/native.config.ts`, it attaches to an already-running debug host: Playwright connects to WebView's remote debugging port 9437 and loads the contract test page into the host runtime. Before running:
+`test:tauri` connects via `test/host/native.config.ts` to an already-running debug host: Playwright attaches to WebView's remote debugging port 9437 and loads the contract test page into the host runtime; on Linux native desktop (where WebKitGTK exposes no Chromium CDP port), `test/host/linux-webdriver.mjs` drives the real debug window via `tauri-driver` + `WebKitWebDriver`. Before running `test:tauri`:
 
 1. Build and launch the debug host;
 2. On Windows, `debug-channel` builds automatically expose WebView2 remote debugging port 9437; other WebViews must prepare debugging connections per platform conventions; production channels never expose this port;

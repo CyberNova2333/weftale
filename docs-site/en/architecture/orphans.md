@@ -11,7 +11,7 @@ This document was translated by an AI language model. In case of any discrepanci
 
 Unloading a unit does not equate to deleting the persistent data it has written. Effect rollbacks dismantle in-memory registrations within the process, but cannot reach save slots, IndexedDB, caches, or cloud synchronization state. Consequently, **lingering state after uninstallation is not a bug, but an inherent architectural reality**; this page defines the sole legitimate disposal path for this reality.
 
-Current Status: **Attribution registration and orphan marking are Completed; comprehensive Garbage Collection (GC) belongs to Phase 4 and is currently Unimplemented**. For related interfaces, see [Save Plugin Reference](/en/plugins/save); for manifest fields, see [Package Manifest](/en/reference/manifest).
+Current Status: **Attribution registration, orphan marking, and comprehensive local Garbage Collection (GC) are Completed and verified across Web and native hosts (cloud sync orphan deletion propagation remains to be finalized alongside cloud sync protocols)**. For related interfaces, see [Save Plugin Reference](/en/plugins/save); for manifest fields, see [Package Manifest](/en/reference/manifest).
 
 ## Terminology
 
@@ -42,11 +42,13 @@ The framework synchronously registers attribution when writing to saves, structu
 
 | Field | Meaning |
 | --- | --- |
-| `schema` | Attribution record format version, currently `1` |
+| `schema` | Attribution record format version, currently `2` (forward-migrates legacy `schema: 1` records on read) |
 | `unitId` | Stable identifier of writing unit |
+| `unitName` | Human-readable display name from reviewed manifest (falls back to `unitId` when forward-migrated) |
 | `version` | Unit version at the time of write |
 | `blockId` | Data block ID; differentiated by backend, slot, and namespace |
 | `bytes` | Byte size of data block encoded in UTF-8 |
+| `summary` | Neutral framework-generated block summary (e.g., slot and flag count hints, never unit-supplied) |
 | `firstWrittenAt` | Timestamp of initial write |
 | `lastClaimedAt` | Timestamp of most recent claim |
 | `cleanable` | Cleanability declaration, strictly `closed` or `public` |
@@ -100,7 +102,7 @@ Two critical nuances:
 - **Timers baseline against the last claim timestamp, not the unmount timestamp**. Units frequently mounted and unmounted refresh timestamps upon every claim, preventing accidental cleanup; only units absent for extended periods accumulate toward candidacy.
 - **Mounting alone does not refresh claim timestamps**. Mounting transitions state to claimed, but only active data access refreshes `lastClaimedAt`; attribution marks are never deleted. This prevents losing attribution when mounted and immediately unmounted, while avoiding false "still active" classifications for idle units.
 
-In the current implementation, `save:orphans.list()` computes `orphan` based on whether the unit's stable ID exists in the active set; `lastClaimedAt` updates during save and load operations. Complete state machine automation and threshold checks belong to Phase 4.
+In the current implementation, `save:orphans.list()` computes `orphan` based on whether the unit's stable ID exists in the active set; `lastClaimedAt` updates during save, load, and `readPublicBlock` operations. The complete state machine and threshold evaluation live in `src/core/save/gc.ts` and `src/core/save/manager.ts` (`scanGc`, `skipGcBatch`, `purgeOrphans`).
 
 ## `boot:settled`
 
@@ -111,7 +113,7 @@ In the current implementation, `save:orphans.list()` computes `orphan` based on 
 | BS3 | **Must not block first frame rendering**; subsequent tasks execute asynchronously without backpressuring the render pipeline |
 | BS4 | **Prompt fatigue must be prevented**; the same batch of orphans cannot prompt repeatedly; user rejection logs "skip this session" or "do not prompt for N days" |
 
-`boot:settled` is **unimplemented in current code**, and post-boot orphan scanning, prompting, and purging pipelines are absent. This lifecycle timing and GC are scheduled for Phase 4; see [Phase 4–6](/en/phases/phase-4-6).
+Current code implements the complete non-blocking lifecycle: `afterFirstFrame()` in `src/boot/main.ts` asynchronously emits `boot:settled` after first-frame presentation (setting `document.documentElement.dataset.advBootSettled = 'true'` and invoking `shell.settle()`); when auto-prompts are enabled, `shell.settle()` runs at most one scan and in-app modal prompt per `boot:settled`, suppressing unchanged batch digests within `cooldownDays`.
 
 ## What GC Prompts Must Present
 
@@ -131,7 +133,7 @@ Constraints:
 - Purging requires an **itemized checklist with checkboxes**; irreversible actions mandate secondary confirmation.
 - Repeated popups for the same orphan batch are forbidden; user dismissal persists a skip policy.
 
-Current attribution records capture stable ID, version, byte count, first written time, and last claimed time, but **omit display names and block summaries**; the UI dialogue is unimplemented. These fields will be synthesized from manifests and data blocks when GC is delivered.
+Attribution records have been upgraded to `schema: 2` (capturing manifest-derived `unitName` and framework-generated neutral `summary`, while forward-migrating `schema: 1` records on read); prompts present unit name, stable ID, last claim time, byte size, data summary, and `public` vs. `closed` classification with mandatory secondary confirmation before deletion.
 
 ## Safety Constraints on Cleanup Actions
 
@@ -148,7 +150,8 @@ Additionally:
 
 - The trust store is permanently immune to GC, excluded from effect management, and unmanaged by hot reload; see [Trust & Signatures](/en/concepts/trust).
 - Purging targets the orphan pool only; "cleanup" cannot be weaponized to delete data actively used by others.
-- **Current code contains no deletion pathways for orphan data**; `save:orphans` exposes read-only queries without registration or purge methods.
+- Orphaned `public` blocks are default-checked; orphaned `closed` flag blocks stored in save slots for unloaded units are **never auto-cleaned or default-checked**, and are stripped only if the user **explicitly checks them and confirms the secondary confirmation dialog** in the in-app modal or Settings Storage & Cleanup manual scan (removing only that unloaded unit's namespaced flags, `record.units` entry, and orphaned `growth` metadata while keeping slot containers, `core:`/`sui:`, and other units intact).
+- Closed `SaveGcControl` handles are injected privately into the built-in shell via `config.onGcControl`, omitted from ordinary `ctx` services, and expose zero mechanism slots; `save:orphans` remains read-only (`list()`), preventing extensions from registering, scanning, or purging orphan data.
 
 ## Cleanability Declarations
 
@@ -174,35 +177,35 @@ Flag ownership operates under a parallel rule: packages declare owned flag names
 
 | Setting | Default | User Configurable | Unit Overridable |
 | --- | --- | --- | --- |
-| Master Switch | **Enabled** | Yes | No (`closed`) |
-| Dormancy Threshold | Pending specification | Yes | No |
-| Storage Quota Threshold | Pending specification | Yes | No |
-| Prompt Frequency | Pending specification | Yes | No |
+| Master Switch | **Enabled** (`enabled: true`) | Yes | No (`closed`) |
+| Dormancy Threshold | `30` days (`maxAgeDays`, from `lastClaimedAt`) | Yes | No |
+| Storage Quota Threshold | `64 MiB` (`maxBytes = 67108864` B, per-unit orphan sum) | Yes | No |
+| Prompt Frequency | `7`-day cooldown (`cooldownDays`: `0` same batch once / `7` / `30` days) | Yes | No |
 
-- **When Disabled**: Prompts and purging cease, but orphan tracking continues in background.
-- Consequences of disabling must be stated transparently: orphan data will **accumulate indefinitely**.
-- Configuration itself is strictly `closed`. If units could rewrite thresholds, they could immunize themselves against cleanup or induce deletion of others' data.
-- The settings and UI screens above are **currently unimplemented**.
+- **When Disabled**: Automated prompts and sweeps cease, while orphan tracking continues in the background and users can still initiate manual scans with explicit secondary confirmation from Settings.
+- Consequences of disabling are surfaced transparently via a persistent warning banner: orphan data will **accumulate indefinitely**.
+- Configuration persists in the dedicated `closed` IndexedDB object store `'gcConfig'` (`DB_VERSION = 3`). If units could rewrite thresholds, they could immunize themselves against cleanup or induce deletion of others' data.
+- All configuration options, default thresholds, and the `core:settings` Storage & Cleanup tab are **now implemented**.
 
 ## Platform Considerations
 
-GC prompts **must not use host-native message boxes**; they must be implemented as in-app UI modals rendered by the application UI layer, shared identically between Web and Tauri hosts. This modal layer is currently unimplemented.
+GC prompts **must not use host-native message boxes**; they are implemented as an in-app UI modal (`src/shell/gc-modal.ts`) styled via allowlisted skin tokens, shared identically between Web and Tauri hosts.
 
 ## Current Implementation Status
 
 | Capability | Status | Description |
 | --- | --- | --- |
-| Write-time attribution registration | Completed | Written by framework during save/load, segmented by backend/slot/namespace |
-| Stable ID & version validation | Completed | Validated across manifests and save payloads |
+| Write-time attribution registration | Completed | `schema: 2` (forward-migrates `schema: 1`), atomically written during save/load; IDB `DB_VERSION = 3` adds `'gcConfig'` & `'publicBlocks'` |
+| Stable ID & version validation | Completed | Validated across manifests and save payloads; `unitName` sourced strictly from reviewed manifest |
 | Unmounting marks orphans without deleting data | Completed | Unmounting does not delete flags or attribution records |
 | `save:orphans.list()` read-only query | Completed | Returns attribution snapshot annotated with `orphan` state |
 | `save:on-orphan-detected` notification | Completed | Broadcasts affected attribution records upon unit unmount |
 | Missing unit notices during load | Completed | Retains flags and state while notifying user of missing units |
-| Post-`boot:settled` scanning | Unimplemented | Lifecycle trigger not yet implemented |
-| GC prompt & itemized checklist UI | Unimplemented | Scheduled for Phase 4 |
-| User configuration & thresholds | Unimplemented | Scheduled for Phase 4 |
-| Purging orphan data | Unimplemented | No physical deletion pathways exist in current codebase |
-| `save:on-gc-completed` event | Unimplemented | Declared contractually, pending GC implementation |
-| In-app cleanup modal layer | Unimplemented | Must not be substituted with host-native dialogs |
+| Post-`boot:settled` scanning | Completed | `afterFirstFrame()` asynchronously emits `boot:settled` after first frame and invokes `shell.settle()` |
+| GC prompt & itemized checklist UI | Completed | Displays name, ID, last claim time, byte size, neutral summary, and classification; `public` default-checked, `closed` never auto-cleaned |
+| User configuration & thresholds | Completed | Enabled by default (`30d / 64 MiB / 7d` cooldown across `0`/`7`/`30` days) plus `core:settings` Storage & Cleanup panel |
+| Purging orphan data | Completed | `purgeOrphans` enforces GC1–GC6 fail-closed cleanup of `'publicBlocks'` and explicit opt-in secondary-confirmed stripping of unloaded units' `closed` slot flag blocks |
+| `save:on-gc-completed` event | Completed | Emits cleanup outcome summary upon each successful `purgeOrphans` execution |
+| In-app cleanup modal layer | Completed | `src/shell/gc-modal.ts` shared across Web and Tauri hosts; zero host-native dialogs |
 
 Related Reading: [Save Plugin Reference](/en/plugins/save), [Policy & Write Edges](/en/concepts/policy-and-writes), [Four-Tier Extension Model](/en/concepts/four-tiers), [Loading Pipeline & Guard](/en/architecture/loader-guard), [Phase 4–6](/en/phases/phase-4-6).

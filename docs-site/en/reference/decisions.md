@@ -86,7 +86,8 @@ This page compiles ratified architectural decisions that implementations must st
 | Chapter Restoration | Continues from restored position and transitions to next chapter when chapter identity exists; legacy saves without field continue current graph only; recorded but missing chapters error explicitly | Never retroactively infers or guesses chapter progressions |
 | Flag Ownership | Explicitly declared namespace ownership in manifest; `core` / `sui` reserved; only one loaded unit per namespace | Writers cannot arbitrarily claim flag ownership at runtime |
 | Cleanability | Code units must declare `none` / `closed` / `public`; player progress always treated as `closed`, mismatches warn and default to `closed` | Automated cleanup must never delete player progress |
-| Orphan Handling | Save registers ownership at write time; prompted after `boot:settled`, user can dismiss or adjust; corrupted registries never deleted | Better to retain orphaned residue than accidentally delete active data |
+| Orphan Handling | Save registers ownership (`schema: 2`) at write time; prompted after `boot:settled`, user can dismiss or adjust; corrupted registries never deleted | Better to retain orphaned residue than accidentally delete active data |
+| GC Thresholds, Anti-Fatigue & Opt-In `closed` Purge | Enabled by default (`30` days from `lastClaimedAt`, `64 MiB` / `67108864` B per-unit orphan sum, `7`-day cooldown adjustable across `0` / `7` / `30`); at most 1 modal per `boot:settled`, suppressing repeated prompts for unchanged batch digests; `public` blocks default-checked, while unloaded units' `closed` save-slot flag blocks are never auto-cleaned or default-checked but can be explicitly checked by users with secondary confirmation (stripping only that unloaded unit's namespaced flags, `units` entry, and orphaned `growth` metadata while keeping slot containers, `core:`/`sui:`, and other units); disabling prompts continues orphan tracking and warns that orphan data will accumulate indefinitely | Balances data safety, storage reclamation, and anti-fatigue ergonomics |
 | Missing Units | Warns only on load, does not block; flags for missing units in legacy saves preserved | Prioritizes player progress availability over strict integrity aborts |
 
 ## Platform & Hosts
@@ -141,8 +142,7 @@ The following items have no consensus yet. Implementations must not guess fields
 | :--- | :--- | :--- |
 | Variable concatenation, template expressions, and HTML fragments in translation extraction | Pending Decision | Do not delete variables arbitrarily, do not introduce new runtime template mechanisms |
 | Battle specific combat stats, default resolution order, and specific mechanism items | Pending Decision | Runtime payloads, rule pipeline handoff, and input/output types with explicit output validation for the 3 mechanism slots are implemented; specific gameplay rules not yet delivered |
-| Default garbage collection thresholds and prompt frequency | Pending Decision | Ownership registration, orphan marking, and user-dismissible mechanisms are settled |
-| Orphan deletion propagation under cloud sync | Pending Decision | Handled in platform phase; local orphan rules are settled |
+| Orphan deletion propagation under cloud sync | Pending Decision | Handled in platform phase; local orphan GC rules and thresholds are settled |
 | In-memory pack registration protocol and partial variant selection syntax | Pending Decision | Exact path matching and existing variant fallbacks unaffected |
 | Online external protocol details | Pending Decision | Do not implement endpoints or make external commitments based on assumptions |
 | Defense against ctx pruning bypass and subtree mounting outside RPM | Pending Decision | Impossible to prevent within same realm, must not claim guarded |

@@ -11,7 +11,7 @@ This document was translated by an AI language model. In case of any discrepanci
 
 Phases 4–6 cover the subsequent capabilities moving the framework from a standalone offline game to a multi-platform, online-connected, and authorable ecosystem. The shared foundation among these three phases is that they all build upon stable contracts from prior phases, and all involve environments or services external to the framework; thus, isolated standalone tests can never substitute for real-world environmental acceptance.
 
-**Status: Phase 4, Phase 5, and Phase 6 are all Planned.**
+**Status: Phase 4 is In Progress (full Save orphan GC and Linux/Android native host automation landed); Phase 5 and Phase 6 remain Planned.**
 
 Foundational interfaces currently landed include: Save slots, flag ownership, and the `progress:stats` visited set (Phase 1); Platform's `host:backend@1` host backend implementation position (Phase 0); and Author's `editor:doc` document model (Phase 1). New capabilities introduced across these phases include cloud save implementations, New Game+ inheritance, complete orphan GC, input routing, performance tiering, and accessibility; `input:route`, `perf:tier`, and `a11y:*` remain planned items without registered `contract.ts` contracts in the repository yet. These foundational interfaces do not constitute evidence of completion for subsequent phases.
 
@@ -47,8 +47,8 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 | :--- | :--- | :--- | :---: |
 | Cloud Saves & Sync | Save | `save:backend@1` (Cloud implementation) | Planned |
 | New Game+ & Statistics | Save | `progress:stats` (Landed); New Game+ carryover unwritten | Planned |
-| Complete Orphan GC | Save | Scanner, prompt UI, cleanup engine, user preferences | Planned |
-| Multi-Host Matrix & Input | Platform | `host:backend@1` (Landed); multi-host matrix and `input:route` (drafted, unregistered) unwritten | Planned |
+| Complete Orphan GC | Save | Scanner, prompt UI, cleanup engine, user preferences | Completed |
+| Multi-Host Matrix & Input | Platform | `host:backend@1` (Landed), Linux WebDriver automation & Android >= 109 verified; `input:route` and live macOS/iOS runs unwritten | In Progress |
 | Performance Tiers & Presets | Platform | `perf:tier` (Drafted, unregistered) | Planned |
 | Accessibility & Offline Profile | Platform | `a11y:*` (Drafted, unregistered), offline resource strategy | Planned |
 
@@ -57,8 +57,8 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 - [ ] Identical save files function interchangeably across Web and Tauri, with deterministic conflict resolution.
 - [ ] Low-spec hardware presets automatically degrade visuals without altering narrative or battle simulation outcomes.
 - [ ] Tauri release artifacts pass contract test suites across all supported desktop platforms.
-- [ ] Orphan GC triggers strictly after `boot:settled`, never blocking initial frame presentation.
-- [ ] Users can permanently dismiss orphan GC prompts, after which reminders cease.
+- [x] Orphan GC triggers strictly after `boot:settled`, never blocking initial frame presentation.
+- [x] Users can permanently dismiss orphan GC prompts, after which reminders cease.
 - [ ] Input routing covers keyboard, pointer, and touch inputs at minimum, decoupled from host-specific quirks.
 
 ### Pending Items & Risks
@@ -67,7 +67,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 | :--- | :--- |
 | Cloud Save Service Boundary | Documentation defines strictly host contracts and sync semantics; specific server endpoints and deployment topologies do not belong to this documentation site. |
 | Orphan GC & Save Safety | Cleanup operations must target strictly confirmed orphans; missing extension units must never trigger deletion of player progress. |
-| Platform Matrix | Linux native Tauri, macOS, and iOS currently lack automated test runners; browser test results cannot substitute for native platform verification. |
+| Platform Matrix | Linux native Tauri now runs automated W3C WebDriver contracts and Android 14 (WebView 113) passes native suites, while macOS live window runs, iOS, and physical touch/controller hardware still lack native automation; browser passes cannot substitute for native platform verification. |
 | Performance Tiering Criteria | Hardware presets require verifiable, observable metrics; hardware capabilities must not be assumed without empirical profiling. |
 
 ## Phase 5: Online & Live Operations
@@ -174,11 +174,11 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 
 | Phase | Status | Existing Prerequisites | Phase-Specific Evidence |
 | :--- | :---: | :--- | :--- |
-| Phase 4 | Planned | Save slots, flag ownership, and `progress:stats`; Platform's `host:backend@1` (all Phases 0–1) | None |
+| Phase 4 | In Progress | Save slots, flag ownership, `progress:stats`, and Platform `host:backend@1` (Phases 0–1) | Complete orphan GC (`save-gc.test.ts`, `save-indexeddb.test.ts`, `gc-modal.test.ts`), `test/host/linux-webdriver.mjs` (WebKitGTK `503/515`), and Android 14 (API 34) emulator native verification (`511/515`) |
 | Phase 5 | Planned | None | None |
 | Phase 6 | Planned | `editor:doc` document model (Phase 1) | None |
 
-Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for these phases. Phases 4–6 currently possess zero dedicated contract tests, meaning no verifiable test conclusions exist.
+Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for unfinished items. Phases 5–6 currently possess zero dedicated contract tests, and Phase 4 still awaits cloud saves, New Game+, `input:route`, `perf:tier`, `a11y:*`, and live macOS/iOS execution.
 
 ## Shared Prerequisites for All Three Phases
 

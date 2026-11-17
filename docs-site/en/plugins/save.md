@@ -34,7 +34,7 @@ Save records and restores scenario playback progress, and registers flag namespa
 
 - Defining script VM states or managing scenario resumption (see [ScriptPlay](/en/plugins/scriptplay));
 - Concrete presentation execution for visuals or audio (see [Stage](/en/plugins/stage) and [Audio](/en/plugins/audio));
-- Cloud saves, autosaves, orphan GC, and automated cleanup; these belong to subsequent phases;
+- Cloud saves, cross-device cloud orphan propagation, autosaves, and New Game+; these belong to subsequent phases;
 - The visual presentation of save management screens; the built-in shell merely consumes services from this plugin.
 
 ## Public Interfaces
@@ -51,7 +51,7 @@ Names and policies strictly follow `src/core/save/contract.ts`.
 | `save:on-save` | Notification | — | Broadcasts slot summary upon successful save |
 | `save:on-load` | Notification | — | Broadcasts results upon completing save load |
 | `save:on-orphan-detected` | Notification | — | Broadcasts affected ownership records after unit unloading |
-| `save:on-gc-completed` | Notification | — | Contract declaration only; GC implemented in subsequent phases |
+| `save:on-gc-completed` | Notification | — | Broadcasts purge outcome summary after `purgeOrphans` completes cleanup |
 | `save:backend@1` | Implementation slot (single) | `trusted` | Default `indexeddb`, falls back on unmount |
 | `save:codec-impl@1` | Implementation slot (single) | `trusted` | Default `json`, validates fields and format versions |
 | `save:orphan-store@1` | Implementation slot (single) | `closed` | Default `indexeddb`, read-only `list()` |
@@ -95,7 +95,7 @@ New Growth metadata uses schema 2 with awakening and skill dependencies and sepa
 
 - Packages declare owned flag namespaces via optional `flagNamespaces`; each namespace permits exactly one loaded unit declaration, with `core` and `sui` reserved for the framework.
 - Writing new flags requires a currently loaded owner unit; ownership is recorded under `closed` policy.
-- Ownership records contain `schema: 1`, stable ID, version, data chunk ID, UTF-8 byte count, first-written timestamp, last-claimed timestamp, and cleanability flags.
+- Ownership records contain `schema: 2`, stable ID, version, manifest display name (`unitName`), data chunk ID, UTF-8 byte count, neutral summary (`summary`), first-written timestamp, last-claimed timestamp, and cleanability flags (forward-migrating legacy `schema: 1` records).
 - Chunks are partitioned by backend, slot, and namespace; updating versions under identical stable identities reuses chunks and preserves initial creation timestamps.
 - Discrepancies in cleanability declarations across unit versions emit warnings.
 - Flags belonging to missing units retain their values in saves and can be saved again; new values cannot be written without an active owner.
@@ -125,16 +125,17 @@ New Growth metadata uses schema 2 with awakening and skill dependencies and sepa
 
 ## Current Implementation Scope
 
-- **Completed**: Manual slot saving, loading, deletion, and summaries; JSON codec; IndexedDB transactional atomic commits; flag ownership registration, orphan flagging, and write restrictions; read dialogue tracking; Stage snapshot persistence and restoration; built-in shell with 20 manual slots, overwrite confirmation dialogs, and missing unit notifications.
-- **Unimplemented**: Orphan GC and emission of `save:on-gc-completed` belong to Phase 4; autosaves and quick slots are disabled in the UI; cloud synchronization, automated pruning, and New Game Plus inheritance are not implemented.
-- By design, unloading units marks data as orphaned without deleting progress; "absence of automated deletion" is an intentional design boundary rather than a defect.
+- **Completed**: Manual slot saving, loading, deletion, and summaries; JSON codec; IndexedDB `DB_VERSION = 3` backend with `'gcConfig'` and `'publicBlocks'` stores and transactional atomic commits; flag ownership (`schema: 2` forward-migrating `schema: 1`), orphan flagging, and write restrictions; complete orphan GC (`boot:settled` non-blocking trigger, default `30`-day dormancy / `64 MiB` quota / `7`-day anti-fatigue cooldown, shared in-app confirmation modal + `core:settings` Storage & Cleanup tab, default `public` purge plus explicit opt-in & secondary-confirmed stripping of unloaded units' `closed` flag blocks from save slots, and `save:on-gc-completed` emission); read dialogue tracking; Stage snapshot persistence and restoration; built-in shell with 20 manual slots, overwrite confirmation dialogs, and missing unit notifications.
+- **Unimplemented**: Autosaves and quick slots are disabled in the UI; cloud synchronization, cross-device cloud orphan propagation, and New Game Plus inheritance are not implemented.
+- By design, unloading units marks data as orphaned without deleting progress; orphan GC cleans only after thresholds and explicit in-app confirmation (never auto-cleaning `closed` blocks without explicit opt-in and secondary confirmation).
+- Closed `SaveGcControl` handles (`scanGc`, `purgeOrphans`, `skipGcBatch`, `gcConfig`, `setGcConfig`, `resetGcConfig`) are injected strictly into the built-in shell via `config.onGcControl`, staying absent from ordinary `ctx` services and exposing zero mechanism slots while `save:orphans` stays read-only (`list()`).
 
 ## Related Links
 
 - [Slots and Implementation Slots](/en/concepts/slots): Fallback rules for single implementation slots like `save:backend@1`.
 - [Policy and Write Edges](/en/concepts/policy-and-writes): Why `save:orphans` enforces `closed` policy.
 - [Loader Pipeline and Guard](/en/architecture/loader-guard): Relationship between unit unload notifications and ownership transitions.
-- [Orphan Tracking and Cleanup](/en/architecture/orphans): System architecture for tracking without premature deletion.
+- [Orphan Tracking and Cleanup](/en/architecture/orphans): Full lifecycle architecture, `boot:settled`, GC thresholds, and two-step safety boundaries.
 - [ScriptPlay](/en/plugins/scriptplay): VM states, flags, and scenario resumption entry points.
 
-2026-11-10 active-skill handoff and dependency verification: Full regression: 1365 passed, 101 environment-specific skips. Windows WebView2 158 and MuMu Android 15/WebView 110 each passed 490 shared contracts with 4 conditional skips. Each host passed three actual process-restart stages with both awakening and skill cases: 6 checks per host, no skips. Type checking, frontend and both native builds passed.The two staged restart cases are skipped in the full suite and run separately; two other cases are conditional host skips. Android verification used an emulator. Phase 3 remains in progress.
+2026-11-17 verification note: Phase 3 completed (`b` deliverables closed), and Phase 4 orphan GC + Linux WebDriver / Android 14 emulator runs verified (`1427 passed | 102 skipped` across Node & Web; Windows 11 & Android 14 `511 passed | 4 skipped`; Linux WebKitGTK `503 passed | 12 skipped`; latest full test matrix tracked on [Current Status & Tests](/en/phases/status)).

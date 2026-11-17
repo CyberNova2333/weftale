@@ -26,7 +26,8 @@ Weftale 使用应用标识 `io.weftale.app`，以及新的应用与网页存储�
 | `pnpm test` | 跑 Node 与浏览器两个测试项目 | 全部通过；浏览器专用用例在 Node 下跳过 |
 | `pnpm run test:node` | 只跑 Node 项目 | 单元测试与契约测试通过 |
 | `pnpm run test:web` | 只跑浏览器项目 | 契约测试与界面测试通过 |
-| `pnpm run test:tauri` | 跑真实宿主的原生契约测试 | 需要先启动调试版宿主并开放 9437 |
+| `pnpm run test:tauri` | 跑 Windows／Android 调试宿主的原生契约测试 | 需要先启动调试版宿主并开放 9437 |
+| `pnpm run test:tauri:linux` | 跑 Linux WebKitGTK 原生窗 W3C WebDriver 契约测试 | 需安装 `webkit2gtk-driver` 与 `tauri-driver` |
 | `pnpm run typecheck` | 检查两份 TypeScript 配置 | 无输出即通过 |
 | `cargo test --manifest-path src-tauri/Cargo.toml --features debug-channel` | 跑宿主 Rust 测试 | 测试通过 |
 | `cargo test --manifest-path acgcore/Cargo.toml --offline` | 离线跑 `acgcore` 测试 | 测试通过 |
@@ -187,9 +188,13 @@ cargo test --manifest-path acgcore/Cargo.toml --offline
 
 ```bash
 pnpm run test:tauri
+# Linux WebKitGTK 原生窗 W3C WebDriver 契约、宿主冒烟与写出冒烟：
+pnpm run test:tauri:linux
+pnpm run test:tauri:linux:smoke
+pnpm run test:tauri:linux:pack-writer
 ```
 
-这不是一条独立的浏览器测试命令。它通过 `test/host/native.config.ts` 复用已启动的调试版宿主，由 Playwright 连接 WebView 的远程调试端口 9437，把契约测试页载入宿主执行。运行前需要：
+`test:tauri` 通过 `test/host/native.config.ts` 复用已启动的调试版宿主，由 Playwright 连接 WebView 的远程调试端口 9437，把契约测试页载入宿主执行；Linux 原生桌面不开放 Chromium CDP，而是由 `test/host/linux-webdriver.mjs` 通过 `tauri-driver` + `WebKitWebDriver` 驱动真实调试窗运行共用契约与冒烟测试。运行 `test:tauri` 前需要：
 
 1. 构建并启动调试版宿主；
 2. Windows 的 `debug-channel` 构建已自动开放 WebView2 远程调试端口 9437；其他 WebView 仍须按平台准备调试连接，正式渠道不开放该端口；

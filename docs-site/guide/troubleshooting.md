@@ -119,6 +119,8 @@ pnpm run test:web
 
 `ADV_TEST_BROWSER` 只接受上述三个值；`ADV_TEST_HOST` 只接受 `localhost` 或回环地址，填公网地址会被拒绝。代理变量会让浏览器连不上本地测试服务。
 
+> 注：Linux 原生 WebKitGTK 调试窗不开放 9437 CDP 端口；请改用 `pnpm run test:tauri:linux` / `test:tauri:linux:smoke` / `test:tauri:linux:pack-writer`（通过 `WebKitWebDriver` + `tauri-driver` 驱动原生窗口）。
+
 ## WebView2 远程调试
 
 真实宿主测试连接已经运行的宿主，而不是启动新浏览器：

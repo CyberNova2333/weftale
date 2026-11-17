@@ -16,9 +16,10 @@
 
 | 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
 | --- | --- | --- | --- |
-| `src/boot/main.ts` | 串联 RPM 检验、宿主建立、Kernel 挂载与内置包装载 | `bootSteps / selectHost / setState` | 前端应用入口 HTML |
+| `src/boot/main.ts` | 串联 RPM 检验、宿主建立、Kernel 挂载、内置包装载与首帧后非阻塞 `boot:settled` 调度 | `bootSteps / selectHost / setState / afterFirstFrame` | 前端应用入口 HTML |
 | `src/boot/deadline.ts` | 维护启动总时限与后进先出逆序清理栈 | `BOOT_DEADLINE_MS / withDeadline / BootRun` | `src/boot/main.ts`、`test/unit/boot-deadline.test.ts` |
 | `src/boot/trust.ts` | 独立信任源入口，按宿主选择存储并挂载授权 UI | `hasTauri / serveTrustPage / startTrustUi` | 独立信任页入口 HTML |
+| `src/host/tauri/ipc.ts` | 原生宿主判定与 IPC 桥接（同时识别 `__TAURI_INTERNALS__` 与 `__ADV_HOST_INVOKE__`） | `hasTauri / tauriInvoke` | `src/boot/main.ts`、`src/boot/trust.ts` |
 
 相关专题：[构建期 RPM 与 60 秒启动期限](modules/rpm-and-boot.md)、[分层守卫、双端宿主与独立信任通道](modules/host-and-trust.md)。
 
@@ -58,7 +59,7 @@
 | --- | --- | --- | --- |
 | `src-tauri/tauri.conf.json` | 声明原生应用标识、标题与调试端口等宿主配置 | `io.weftale.app` / `Weftale` | Tauri 2 构建与运行宿主 |
 
-相关验证：本轮仅检查配置文件与静态路由约定；完整原生宿主契约需结合调试版宿主运行 `pnpm run test:tauri`。
+相关验证：本轮除核对静态配置外，已完成 Windows WebView2、Android 14（API 34）模拟器及 Linux WebKitGTK（`pnpm run test:tauri:linux*`，驱动位于 `test/host/linux-webdriver.mjs`）原生宿主契约与冒烟测试。
 
 ## `test/unit/`
 

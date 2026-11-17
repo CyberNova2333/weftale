@@ -30,7 +30,7 @@ Save 保存与恢复剧本播放进度，并登记每个扩展单元对旗标命
 
 - 剧本 VM 的状态定义与续播，见 [ScriptPlay](/plugins/scriptplay)；
 - 舞台、音频的实际表现，见 [Stage](/plugins/stage) 与 [Audio](/plugins/audio)；
-- 云存档、自动存档、孤儿 GC 与自动删除；这些属于后续阶段；
+- 云存档、云端孤儿同步传播、自动存档与周目继承；这些属于后续阶段；
 - 外壳的存档界面本身；内置外壳只消费本插件的服务。
 
 ## 对外接口
@@ -47,7 +47,7 @@ Save 保存与恢复剧本播放进度，并登记每个扩展单元对旗标命
 | `save:on-save` | 通知 | — | 保存成功后广播槽位摘要 |
 | `save:on-load` | 通知 | — | 读档后广播结果 |
 | `save:on-orphan-detected` | 通知 | — | 单元卸载后广播受影响的归属记录 |
-| `save:on-gc-completed` | 通知 | — | 只声明；GC 在后续阶段实现 |
+| `save:on-gc-completed` | 通知 | — | 每次执行 `purgeOrphans` 完成清理后广播移除摘要 |
 | `save:backend@1` | 实现位（single） | `trusted` | 默认 `indexeddb`，卸载后回落 |
 | `save:codec-impl@1` | 实现位（single） | `trusted` | 默认 `json`，校验字段与格式版本 |
 | `save:orphan-store@1` | 实现位（single） | `closed` | 默认 `indexeddb`，只读 `list()` |
@@ -91,7 +91,7 @@ Save 经封闭服务 `growth:save` 保存可选的 `growth` 依赖记录，依�
 
 - 包通过可选的 `flagNamespaces` 声明持有的旗标命名空间；同一命名空间只允许一个已装载单元声明，`core` 与 `sui` 保留。
 - 新旗标写入须有已装载的所有者；归属按 `closed` 登记。
-- 归属记录含 `schema: 1`、稳定 ID、版本、数据块编号、UTF-8 字节数、首次写入时间、最后认领时间与可清理性。
+- 归属记录含 `schema: 2`、稳定 ID、清单显示名（`unitName`）、数据块编号、UTF-8 字节数、中性摘要（`summary`）、首次写入时间、最后认领时间与可清理性（读取兼容前迁 `schema: 1`）。
 - 数据块按后端、槽位、命名空间区分；同一稳定身份更新版本不另建数据块，首次写入时间保留。
 - 所有者的可清理性声明不一致时告警。
 - 缺失单元的旧存档旗标保持原值，可再次保存；没有所有者时不能写入新的值。
@@ -121,16 +121,17 @@ Save 经封闭服务 `growth:save` 保存可选的 `growth` 依赖记录，依�
 
 ## 当前实现范围
 
-- 已完成：手动槽位保存、读取、删除与摘要；JSON 编解码；IndexedDB 后端与归属同事务；旗标归属登记、孤儿标记与写入限制；已读集合；舞台快照的保存与恢复；内置外壳的 20 个手动槽、覆盖二次确认与缺失单元提示。
-- 未实现：孤儿 GC 与 `save:on-gc-completed` 的实际发出，属于 Phase 4；自动存档与快速槽在界面上置灰，未提供；云同步、自动删除与周目继承未实现。
-- 按设计，卸载单元只标记孤儿，不删除进度，因此「没有自动清理」不是缺陷而是当前边界。
+- 已完成：手动槽位保存、读取、删除与摘要；JSON 编解码；IndexedDB `DB_VERSION = 3` 后端与 `'gcConfig'`／`'publicBlocks'` 仓库；旗标归属（`schema: 2` 含前迁）、孤儿标记与写入限制；完整孤儿 GC（`boot:settled` 异步触发、默认阈值闲置 `30` 天／占用 `64 MiB`／冷却 `7` 天、应用内两步确认模态层与 `core:settings`「存储与清理」选项卡、默认清理 `public` 块及需用户显式勾选并二次确认剥离的未装载单元 `closed` 旗标块、`save:on-gc-completed` 通知）；已读集合；舞台快照的保存与恢复；内置外壳的 20 个手动槽、覆盖二次确认与缺失单元提示。
+- 未实现：自动存档与快速槽在界面上置灰，未提供；云同步、云端孤儿删除传播规则与周目继承未实现。
+- 按设计，卸载单元只标记孤儿，不删除进度；GC 清理仅在满足阈值且经应用内清单确认（`closed` 槽位块需显式勾选并二次确认）时触发，绝不静默删档。
+- 面向内置外壳的 GC 控制句柄 `SaveGcControl`（`scanGc`、`purgeOrphans`、`skipGcBatch`、`gcConfig`、`setGcConfig`、`resetGcConfig`）通过 `config.onGcControl` 私有注入，不进入普通 `ctx` 服务集合，也不暴露机制插槽；`save:orphans` 仍保持只读 `list()`。
 
 ## 相关链接
 
 - [插槽与实现位](/concepts/slots)：`save:backend@1` 等 single 实现位的回落规则。
 - [policy 与写边](/concepts/policy-and-writes)：`save:orphans` 为何是 `closed`。
 - [装载管线与 guard](/architecture/loader-guard)：单元卸载通知与归属状态变化的关系。
-- [孤儿标记与清理](/architecture/orphans)：当前只登记、不清理的整体设计。
+- [孤儿标记与清理](/architecture/orphans)：完整生命周期、`boot:settled` 触发、阈值策略与两步安全确认设计。
 - [ScriptPlay](/plugins/scriptplay)：VM 状态、旗标与续播入口。
 
-2026-11-10 技能等级交界与依赖验收：完整回归 1365 项通过、101 项按环境跳过；Windows WebView2 158 与 MuMu Android 15／WebView 110 各 490 项共用契约通过、4 项按条件跳过。两种宿主均完成三个实际重启阶段，每阶段觉醒与技能用例各 1 项通过，合计每宿主 6 项、无跳过。类型检查、前端与两端原生构建通过。原生全套中的两个重启用例按条件跳过，已另行按三个阶段执行；另两项按宿主条件跳过。Android 验证使用模拟器。Phase 3 整体保持实现中。
+2026-11-17 实测说明：Phase 3 已收口为已完成，Phase 4 完整孤儿 GC、Linux 原生 WebDriver 自动化与 Android 14 模拟器回归通过验证（Node + Web 合计 `1427 passed | 102 skipped`；Windows 11 与 Android 14 各 `511 passed | 4 skipped`；Linux WebKitGTK `503 passed | 12 skipped`；最新完整测试矩阵见[当前状态与测试](/phases/status)）。
