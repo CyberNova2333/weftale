@@ -6,7 +6,7 @@ import type { KernelConfig, KernelControl, RootModuleRef } from '../../src/core/
 import type { CapDescriptor, SigningListView } from '../../src/core/kernel/guard/judge'
 import type { HostBackend } from '../../src/shared/host-types'
 import type { DecisionRequest, TrustBinding } from '../../src/shared/trust-types'
-import type { Rpm, BuildChannel, RpmBuiltinPack } from '../../src/shared/rpm'
+import { contractRpmEntries as contractEntries, type Rpm, type BuildChannel, type RpmBuiltinPack } from '../../src/shared/rpm'
 import { sha256, type TaggedHash } from '../../src/shared/hash'
 import { toBase64, toBytes } from '../../src/shared/bytes'
 import { applyApproval, emptyStore, querySnapshot, type TrustStoreData } from '../../src/trust/logic'
@@ -25,7 +25,6 @@ import * as extra from '../../src/core/extra/index'
 import * as explore from '../../src/core/explore/index'
 import * as growth from '../../src/core/growth/index'
 import * as collection from '../../src/core/collection/index'
-import type { ContractDecl } from '../../src/shared/contract-decl'
 import { browserFonts } from '../../src/host/shared/browser'
 
 const H = (c: string) => `sha256:${c.repeat(64).slice(0, 64)}` as TaggedHash
@@ -51,47 +50,6 @@ const OPTIONAL_ROOTS = {
   collection: { module: collection, bytes: toBytes('fixture:collection@1') },
 } as const
 export type OptionalRoot = keyof typeof OPTIONAL_ROOTS
-
-/** 按契约声明生成 RPM 条目（与构建插件同一规则）。 */
-function contractEntries(c: ContractDecl): Pick<Rpm, 'services' | 'slots' | 'registries'> {
-  return {
-    services: c.services.map((s) => ({
-      owner: c.id,
-      id: s.name,
-      policy: s.policy,
-      ...(s.writePolicies ? { writePolicies: { ...s.writePolicies } } : {}),
-      ...(s.invokePolicy !== undefined ? { invokePolicy: s.invokePolicy } : {}),
-      ...(s.methods ? { methods: s.methods.map((m) => ({ ...m })) } : {}),
-    })),
-    slots: [
-      ...c.implSlots.map((s) => ({
-        owner: c.id,
-        id: s.name,
-        policy: s.policy,
-        kind: 'registry' as const,
-        ...(s.decodePath ? { decodePath: true as const } : {}),
-        ...(s.isolatedOnly ? { isolatedOnly: true as const } : {}),
-        ...(s.exclusiveUnit ? { exclusiveUnit: true as const } : {}),
-        ...(s.selectPolicy !== undefined ? { selectPolicy: s.selectPolicy } : {}),
-      })),
-      ...c.mechanismSlots.map((s) => ({
-        owner: c.id,
-        id: s.name,
-        policy: s.policy,
-        kind: 'mechanism' as const,
-        ...(s.phasePolicies ? { phasePolicies: { ...s.phasePolicies } } : {}),
-        ...(s.decodePath ? { decodePath: true as const } : {}),
-      })),
-    ],
-    registries: (c.registries ?? []).map((r) => ({
-      owner: c.id,
-      id: r.name,
-      policy: r.policy,
-      ...(r.overridePolicy !== undefined ? { overridePolicy: r.overridePolicy } : {}),
-      ...(r.protectedNamespaces ? { protectedNamespaces: [...r.protectedNamespaces] } : {}),
-    })),
-  }
-}
 
 export async function fixtureRpm(channel: BuildChannel = 'release', builtinPacks: RpmBuiltinPack[] = [], extra: readonly OptionalRoot[] = []): Promise<Rpm> {
   const rpm = await baseFixtureRpm(channel, builtinPacks)

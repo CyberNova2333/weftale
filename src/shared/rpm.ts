@@ -4,6 +4,7 @@
 import { canonicalize } from './jcs'
 import { isTaggedHash, sha256, type TaggedHash } from './hash'
 import { parseContract } from './contract'
+import type { ContractDecl } from './contract-decl'
 import type { MechanismPhase, ServiceAccessMode, ServiceMethodPolicy, ServiceWriteEdge } from './guard-types'
 
 export type Policy = 'closed' | 'public' | 'trusted'
@@ -77,6 +78,72 @@ const POLICIES: readonly string[] = ['closed', 'public', 'trusted']
 export function hashedRpmFields(body: RpmBody): RpmBody {
   const { buildId, buildChannel, rootPlugins, services, slots, registries, builtinPacks } = body
   return { buildId, buildChannel, rootPlugins, services, slots, registries, builtinPacks }
+}
+
+/** 按单份契约声明生成 RPM 的 services / slots / registries 条目。 */
+export function contractRpmEntries(c: ContractDecl): Pick<Rpm, 'services' | 'slots' | 'registries'> {
+  return {
+    services: c.services.map((s) => ({
+      owner: c.id,
+      id: s.name,
+      policy: s.policy,
+      ...(s.writePolicies ? { writePolicies: { ...s.writePolicies } } : {}),
+      ...(s.invokePolicy !== undefined ? { invokePolicy: s.invokePolicy } : {}),
+      ...(s.methods ? { methods: s.methods.map((m) => ({
+        name: m.name,
+        mode: m.mode,
+        ...(m.policy !== undefined ? { policy: m.policy } : {}),
+        ...(m.async !== undefined ? { async: m.async } : {}),
+      })) } : {}),
+    })),
+    slots: [
+      ...c.implSlots.map((s) => ({
+        owner: c.id,
+        id: s.name,
+        policy: s.policy,
+        kind: 'registry' as const,
+        ...(s.decodePath ? { decodePath: true as const } : {}),
+        ...(s.isolatedOnly ? { isolatedOnly: true as const } : {}),
+        ...(s.exclusiveUnit ? { exclusiveUnit: true as const } : {}),
+        ...(s.selectPolicy !== undefined ? { selectPolicy: s.selectPolicy } : {}),
+      })),
+      ...c.mechanismSlots.map((s) => ({
+        owner: c.id,
+        id: s.name,
+        policy: s.policy,
+        kind: 'mechanism' as const,
+        ...(s.phasePolicies ? { phasePolicies: { ...s.phasePolicies } } : {}),
+        ...(s.decodePath ? { decodePath: true as const } : {}),
+      })),
+    ],
+    registries: (c.registries ?? []).map((r) => ({
+      owner: c.id,
+      id: r.name,
+      policy: r.policy,
+      ...(r.overridePolicy !== undefined ? { overridePolicy: r.overridePolicy } : {}),
+      ...(r.protectedNamespaces ? { protectedNamespaces: [...r.protectedNamespaces] } : {}),
+    })),
+  }
+}
+
+/** 根据契约列表与入口哈希构建未签摘要的 RPM 正文（构建期与测试装置共用）。 */
+export function createRpmBody(
+  contracts: readonly ContractDecl[],
+  channel: BuildChannel,
+  buildId: string,
+  entryHashes: Readonly<Record<string, string>>,
+  builtinPacks: RpmBuiltinPack[] = [],
+): RpmBody {
+  const entries = contracts.map(contractRpmEntries)
+  return {
+    buildId,
+    buildChannel: channel,
+    rootPlugins: contracts.map((c) => ({ id: c.id, contract: c.contract, entryHash: entryHashes[c.id] as TaggedHash })),
+    services: entries.flatMap((e) => e.services),
+    slots: entries.flatMap((e) => e.slots),
+    registries: entries.flatMap((e) => e.registries),
+    builtinPacks,
+  }
 }
 
 /** manifestHash = SHA-256（JCS 规范化后的 RPM，去掉 manifestHash 字段本身）（TBD 1）。 */

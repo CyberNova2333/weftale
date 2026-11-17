@@ -148,7 +148,7 @@ export class KernelGuard implements WriteAuthorizer {
           state,
           { kind: 'service.intercept', target: name },
           () => state.manifest.writes.intercepts.includes(name),
-          `单元 ${state.unitId} 未声明 intercept ${name}`,
+          `单元 ${state.unitId} 未在清单中声明该写边：intercept:${name}`,
         )
         const action = `service.intercept:${name}`
         const k = `intercept:${name}`
@@ -167,7 +167,7 @@ export class KernelGuard implements WriteAuthorizer {
           state,
           { kind: 'service.isolate-provide', target: name },
           () => state.manifest.writes.isolateProvides.includes(name),
-          `单元 ${state.unitId} 未声明在 isolate 域内 provide ${name}`,
+          `单元 ${state.unitId} 未在清单中声明该写边：isolate-provide:${name}`,
         )
         const action = `service.isolate-provide:${name}`
         const k = `isolate-provide:${name}`
@@ -224,7 +224,7 @@ export class KernelGuard implements WriteAuthorizer {
         state,
         actionReq,
         () => state.manifest.registers.some((r) => r.slot === request.slot && r.name === request.name),
-        `单元 ${state.unitId} 未声明向实现位 ${request.slot} 登记 ${request.name}`,
+        `单元 ${state.unitId} 未在清单中声明该写边：register:${request.slot}#${request.name}`,
       )
       const k = `register:${request.slot}#${request.name}`
       state.runtimeWritten.push({ kind: 'impl', target: request.slot, action: formatActionNode(actionReq) })
@@ -239,7 +239,7 @@ export class KernelGuard implements WriteAuthorizer {
         state,
         actionReq,
         () => state.manifest.writes.hooks.some((h) => h.slot === request.slot && h.phase === request.phase),
-        `单元 ${state.unitId} 未声明对机制插槽 ${request.slot} 挂载 @${request.phase}`,
+        `单元 ${state.unitId} 未在清单中声明该写边：hook:${request.slot}@${request.phase}`,
       )
       const k = `hook:${request.slot}@${request.phase}`
       const node = formatActionNode(actionReq)

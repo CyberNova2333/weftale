@@ -379,13 +379,14 @@ export class Loader implements WriteAuthorizer {
       } catch {
         return this.#reject(m.id, 'GUARD_INDETERMINATE')
       }
-      const sourceInfo = await unit.reader.sourceInfo?.().catch(() => undefined)
+      let sourceInfo: Awaited<ReturnType<NonNullable<PackReader['sourceInfo']>>> | undefined
       if (evaluation.verdict.decision === 'pending') {
         const verdict = evaluation.verdict
         // 挂起新来者，由信任页向用户展示；写入只发生在信任页内（TBD 16）
         const name = checkPublisherName(m.publisher)
         let answer: 'approved' | 'declined'
         try {
+          sourceInfo = await unit.reader.sourceInfo?.()
           const hostCaps = host.capabilities()
           answer = await this.config.trust.decide({
             codes: verdict.codes,
@@ -599,6 +600,7 @@ export class Loader implements WriteAuthorizer {
             runtime: true,
           },
         }
+        const runtimeSourceInfo = sourceInfo ?? await unit.reader.sourceInfo?.().catch(() => undefined)
         const answer = await this.config.trust.decide({
           codes: ['GUARD_CONSENT_REQUIRED'],
           unit: { id: m.id, version: m.version, name: m.name, kind: m.kind, signed: unit.signature.state === 'valid' },
@@ -606,7 +608,7 @@ export class Loader implements WriteAuthorizer {
           capabilities: [],
           archiveHash: unit.archiveHash,
           fileTable: unit.fileTable,
-          ...(sourceInfo === undefined ? {} : { sourceInfo: copySourceInfo(sourceInfo) }),
+          ...(runtimeSourceInfo === undefined ? {} : { sourceInfo: copySourceInfo(runtimeSourceInfo) }),
           publisherSkeleton: pubName.ok ? pubName.skeleton : '',
         })
         return answer === 'approved'

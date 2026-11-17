@@ -17,7 +17,7 @@ import { findMarkers } from './scan-release.mjs'
 import { runnerImport, type Plugin, type ViteDevServer } from 'vite'
 import { validateContractDecl, type ContractDecl } from '../src/shared/contract-decl'
 import { canonicalize } from '../src/shared/jcs'
-import { hashedRpmFields, type BuildChannel, type Rpm, type RpmBody, type RpmBuiltinPack } from '../src/shared/rpm'
+import { createRpmBody, hashedRpmFields, type BuildChannel, type Rpm, type RpmBody, type RpmBuiltinPack } from '../src/shared/rpm'
 import { readSigningConfig } from './signing-list'
 import { builtinPackJson, readBuiltinPacks, type BuiltinPack } from './builtin-packs'
 import { IR_V1_SCHEMA } from '../src/shared/ir'
@@ -61,52 +61,7 @@ export async function loadContracts(target: BuildTarget = 'runtime'): Promise<Co
 }
 
 export function rpmBody(contracts: ContractDecl[], channel: BuildChannel, buildId: string, entryHashes: Record<string, string>, builtinPacks: RpmBuiltinPack[] = []): RpmBody {
-  return {
-    buildId,
-    buildChannel: channel,
-    rootPlugins: contracts.map((c) => ({ id: c.id, contract: c.contract, entryHash: entryHashes[c.id] as `sha256:${string}` })),
-    services: contracts.flatMap((c) => c.services.map((s) => ({
-      owner: c.id,
-      id: s.name,
-      policy: s.policy,
-      ...(s.writePolicies ? { writePolicies: { ...s.writePolicies } } : {}),
-      ...(s.invokePolicy !== undefined ? { invokePolicy: s.invokePolicy } : {}),
-      ...(s.methods ? { methods: s.methods.map((m) => ({
-        name: m.name,
-        mode: m.mode,
-        ...(m.policy !== undefined ? { policy: m.policy } : {}),
-        ...(m.async !== undefined ? { async: m.async } : {}),
-      })) } : {}),
-    }))),
-    slots: contracts.flatMap((c) => [
-      ...c.implSlots.map((s) => ({
-        owner: c.id,
-        id: s.name,
-        policy: s.policy,
-        kind: 'registry' as const,
-        ...(s.decodePath ? { decodePath: true as const } : {}),
-        ...(s.isolatedOnly ? { isolatedOnly: true as const } : {}),
-        ...(s.exclusiveUnit ? { exclusiveUnit: true as const } : {}),
-        ...(s.selectPolicy !== undefined ? { selectPolicy: s.selectPolicy } : {}),
-      })),
-      ...c.mechanismSlots.map((s) => ({
-        owner: c.id,
-        id: s.name,
-        policy: s.policy,
-        kind: 'mechanism' as const,
-        ...(s.phasePolicies ? { phasePolicies: { ...s.phasePolicies } } : {}),
-        ...(s.decodePath ? { decodePath: true as const } : {}),
-      })),
-    ]),
-    registries: contracts.flatMap((c) => (c.registries ?? []).map((r) => ({
-      owner: c.id,
-      id: r.name,
-      policy: r.policy,
-      ...(r.overridePolicy !== undefined ? { overridePolicy: r.overridePolicy } : {}),
-      ...(r.protectedNamespaces ? { protectedNamespaces: [...r.protectedNamespaces] } : {}),
-    }))),
-    builtinPacks,
-  }
+  return createRpmBody(contracts, channel, buildId, entryHashes, builtinPacks)
 }
 
 export function finishRpm(body: RpmBody): Rpm {

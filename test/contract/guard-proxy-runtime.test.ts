@@ -6,10 +6,11 @@ import * as kernel from '../../src/core/kernel/index'
 import * as platform from '../../src/core/platform/index'
 import type { KernelControl, RootModuleRef } from '../../src/core/kernel/index'
 import type { GuardRule } from '../../src/core/kernel/guard/judge'
-import { defineContract } from '../../src/shared/contract-decl'
-import { sha256 } from '../../src/shared/hash'
+import { defineContract, type ContractDecl } from '../../src/shared/contract-decl'
+import { sha256, type TaggedHash } from '../../src/shared/hash'
+import { toBase64 } from '../../src/shared/bytes'
 import type { HostBackend } from '../../src/shared/host-types'
-import { finishRpm, rpmBody } from '../../build/rpm-plugin'
+import { computeManifestHash, createRpmBody, type BuildChannel, type Rpm } from '../../src/shared/rpm'
 import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../src/shared/slots'
 import { callableService } from '../../src/shared/callable'
 import type { DecisionRequest, TrustBinding } from '../../src/shared/trust-types'
@@ -107,10 +108,19 @@ function nodeTestHost(): HostBackend {
     capabilities: () => [{ name: 'caps:net-fetch', sensitivity: 'T2', available: true }],
     createCap: (name) => ({ name }),
     async importModule(bytes) {
-      const b64 = Buffer.from(bytes).toString('base64')
-      return import(/* @vite-ignore */ `data:text/javascript;base64,${b64}`)
+      return import(/* @vite-ignore */ `data:text/javascript;base64,${toBase64(bytes)}`)
     },
   }
+}
+
+async function buildRpmFromContracts(
+  contracts: readonly ContractDecl[],
+  channel: BuildChannel,
+  buildId: string,
+  entryHashes: Record<string, TaggedHash>,
+): Promise<Rpm> {
+  const body = createRpmBody(contracts, channel, buildId, entryHashes)
+  return { ...body, manifestHash: await computeManifestHash(body) }
 }
 
 async function bootTestKernel(options: {
@@ -125,7 +135,7 @@ async function bootTestKernel(options: {
   const platformBytes = enc.encode('fixture:platform@1')
   const demoBytes = enc.encode('fixture:demo@1')
 
-  const rpm = finishRpm(rpmBody(
+  const rpm = await buildRpmFromContracts(
     [kernel.contract, platform.contract, demoContract],
     'release',
     '2026.11.17-test',
@@ -134,7 +144,7 @@ async function bootTestKernel(options: {
       platform: await sha256(platformBytes),
       demo: await sha256(demoBytes),
     },
-  ))
+  )
 
   let store = options.store ?? emptyStore()
   const decisions: DecisionRequest[] = []
@@ -239,7 +249,7 @@ describe('Guard Cordis Proxy 运行时拦截与混合按需提权', () => {
     )
     const r1 = await k.control.load({ form: 'builtin', source: { files: modBefore.files } })
     expect(r1).toMatchObject([{ status: 'loaded', id: 'demo.before-only' }])
-    expect((globalThis as Record<string, unknown>).__beforeBlockedReplace).toContain('未声明对机制插槽 demo:resolve-style 挂载 @replace')
+    expect((globalThis as Record<string, unknown>).__beforeBlockedReplace).toContain('未在清单中声明该写边：hook:demo:resolve-style@replace')
     expect(k.decisions.at(-1)?.codes).toEqual(['GUARD_PUBLISHER_UNLISTED'])
     expect(k.control.report().filter((e) => e.unitId === 'demo.before-only' && e.code.startsWith('AUDIT_'))).toEqual([])
 
@@ -487,7 +497,7 @@ describe('Guard Cordis Proxy 运行时拦截与混合按需提权', () => {
     )
     expect(await k.control.load({ form: 'builtin', source: { files: combo.files } })).toMatchObject([{ status: 'loaded', id: 'demo.combo' }])
     expect(String((globalThis as Record<string, unknown>).__backendSelectErr)).toContain('不得代用户选择实现位')
-    expect(String((globalThis as Record<string, unknown>).__undeclaredInterceptErr)).toContain('未声明 intercept')
+    expect(String((globalThis as Record<string, unknown>).__undeclaredInterceptErr)).toContain('未在清单中声明该写边：intercept:demo:vault')
     expect(String((globalThis as Record<string, unknown>).__outsideIsolateErr)).toContain('isolate 域之外 provide')
 
     expect(await comboSave!('slot-combo')).toEqual({ slot: 'slot-combo', saved: true })
