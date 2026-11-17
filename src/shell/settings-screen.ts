@@ -4,7 +4,9 @@
 // 下载线路与账号（随 Phase 5，此前置灰标「暂未提供」，Q40）。声音、文字、画面三组各有「恢复本组默认」，点击先确认。
 import type { Context } from 'cordis'
 import type { ScreenEntry } from '../core/platform/index'
+import type { GcScanResult, SaveGcControl } from '../core/save/index'
 import { h, replace } from '../shared/dom'
+import { formatBytes } from '../shared/format'
 import { resetSettings, settingsRows, type PlaybackSettings, type RowTexts } from './settings'
 
 export type Theme = 'light' | 'dark'
@@ -59,9 +61,12 @@ export interface SettingsScreenDeps {
   screens: ScreenChoices
   languages: LanguageChoices
   /** 二次确认（模态层），确认后执行。 */
-  confirm(title: string, body: string, onConfirm: () => void): void
+  confirm(title: string, body: string, onConfirm: () => void, confirmLabel?: string): void
   /** 单元装卸等变化时重画；返回退订。 */
   subscribe(listener: () => void): () => void
+  /** §20 孤儿清理封闭控制面及人工管理弹窗入口（仅内置外壳交入，扩展单元不可访问）。 */
+  gc?: SaveGcControl
+  openGc?(): void
 }
 
 const SCREEN_TITLES: Readonly<Record<string, string>> = { 'core:home': '主页', 'core:settings': '设置', 'core:story': '剧情', 'core:explore': '地图', 'core:gallery': '图鉴', 'core:quests': '任务', 'core:shop': '商店' }
@@ -80,10 +85,10 @@ const TEXTS: RowTexts = {
   fastUnread: { label: '快进跳过未读剧本', hint: '默认关闭；开启后遇到未读剧本不自动停顿' },
 }
 
-type Group = 'audio' | 'text' | 'display' | 'route' | 'account'
+type Group = 'audio' | 'text' | 'display' | 'storage' | 'route' | 'account'
 const NAV: ReadonlyArray<[Group, string, boolean]> = [
   ['audio', '声音通道', true], ['text', '文字与阅读', true], ['display', '画面与皮肤', true],
-  ['route', '下载线路', false], ['account', '账号', false],
+  ['storage', '存储与清理', true], ['route', '下载线路', false], ['account', '账号', false],
 ]
 
 const languageName = (tag: string) => {
@@ -229,6 +234,93 @@ export function settingsScreen(deps: SettingsScreenDeps): ScreenEntry {
         skinList(),
         implementations())
 
+      const storageGroup = () => {
+        const gc = deps.gc
+        const section = h('section', { class: 'cs-group', 'data-skin': 'settings.group.storage', 'aria-label': '存储与清理' },
+          groupHead('storage', '孤儿数据标记与清理', '关闭仅停提示，仍继续记录孤儿标记', gc ? {
+            title: '确认恢复「存储与清理」默认设置',
+            body: '确定恢复为：开启自动提醒、30 天未认领阈值、64 MiB 空间阈值与 7 天提醒冷却吗？',
+            run: () => { void gc.resetConfig().then(() => draw()) },
+          } : undefined))
+        const body = h('div', { class: 'cs-gc-body' }, h('p', { class: 'note' }, gc ? '正在读取孤儿清理配置…' : '当前运行未挂载存档清理控制面'))
+        section.append(body)
+        if (!gc) return section
+
+        const scanState = gc.scan().then(
+          (scan) => ({ scan, scanError: undefined as string | undefined }),
+          (err: unknown) => ({ scan: undefined as GcScanResult | undefined, scanError: err instanceof Error ? err.message : String(err) }),
+        )
+        void Promise.all([gc.config(), scanState]).then(([cfg, { scan, scanError }]) => {
+          if (!section.isConnected) return
+          const MIB = 1024 * 1024
+          const statusText = scanError
+            ? `归属登记校验失败（按 fail-closed 禁止清理）：${scanError}`
+            : `当前已记录孤儿块 ${scan!.all.length} 项（达阈值候选 ${scan!.triggered.length} 项），总占用 ${formatBytes(scan!.totalOrphanBytes) ?? `${scan!.totalOrphanBytes} B`}`
+
+          const toggle = h('input', {
+            type: 'checkbox',
+            id: 'cs-gc-enabled',
+            class: 'cs-gc-check',
+            checked: cfg.enabled,
+            'data-skin': 'settings.gc.toggle',
+            onchange: () => {
+              void gc.setConfig({ enabled: toggle.checked }).then(() => draw())
+            },
+          })
+
+          const ageChoices: ReadonlyArray<[number, string, string]> = [
+            [7, '7 天', 'settings.gc.age'],
+            [14, '14 天', 'settings.gc.age'],
+            [30, '30 天（默认）', 'settings.gc.age'],
+            [90, '90 天', 'settings.gc.age'],
+          ]
+          const sizeChoices: ReadonlyArray<[number, string, string]> = [
+            [16 * MIB, '16 MiB', 'settings.gc.bytes'],
+            [64 * MIB, '64 MiB（默认）', 'settings.gc.bytes'],
+            [256 * MIB, '256 MiB', 'settings.gc.bytes'],
+            [1024 * MIB, '1 GiB', 'settings.gc.bytes'],
+          ]
+          const cooldownChoices: ReadonlyArray<[number, string, string]> = [
+            [0, '同批只提示一次', 'settings.gc.cooldown'],
+            [7, '每 7 天（默认）', 'settings.gc.cooldown'],
+            [30, '每 30 天', 'settings.gc.cooldown'],
+          ]
+
+          replace(body,
+            h('div', { class: 'settings-row cs-row' },
+              h('label', { class: 'settings-label', for: 'cs-gc-enabled' }, '启动后自动提醒孤儿数据'),
+              h('span', { class: 'settings-hint' }, '每次完成首帧渲染（boot:settled）后异步检查一次'),
+              toggle),
+            !cfg.enabled && h('p', { class: 'cs-gc-warning', 'data-skin': 'settings.gc.warning' }, '孤儿自动提醒已关闭：孤儿标记仍继续记录，若不手动清理，孤儿数据将无限累积。'),
+            h('div', { class: 'settings-row cs-row' },
+              h('span', { class: 'settings-label' }, '孤儿时长阈值'),
+              h('span', { class: 'settings-hint' }, '自最后一次认领起算'),
+              choiceButtons(ageChoices, cfg.maxAgeDays, (maxAgeDays) => { void gc.setConfig({ maxAgeDays }).then(() => draw()) })),
+            h('div', { class: 'settings-row cs-row' },
+              h('span', { class: 'settings-label' }, '空间占用阈值'),
+              h('span', { class: 'settings-hint' }, '单单元孤儿累计字节达到上限时列入候选'),
+              choiceButtons(sizeChoices, cfg.maxBytes, (maxBytes) => { void gc.setConfig({ maxBytes }).then(() => draw()) })),
+            h('div', { class: 'settings-row cs-row' },
+              h('span', { class: 'settings-label' }, '提醒冷却频率'),
+              h('span', { class: 'settings-hint' }, '用户暂不处理后在冷却期内不重复打扰'),
+              choiceButtons(cooldownChoices, cfg.cooldownDays, (cooldownDays) => { void gc.setConfig({ cooldownDays }).then(() => draw()) })),
+            h('div', { class: 'settings-row cs-row' },
+              h('span', { class: 'settings-label' }, '手工检查与清除'),
+              h('span', { class: 'settings-hint' }, statusText),
+              h('button', {
+                class: 'btn',
+                type: 'button',
+                disabled: !deps.openGc,
+                'data-skin': 'settings.gc.button.scan',
+                onclick: () => deps.openGc?.(),
+              }, '立即扫描并管理孤儿数据…')))
+        }).catch(() => {
+          if (!section.isConnected) return
+          replace(body, h('p', { class: 'note' }, '读取孤儿清理状态失败'))
+        })
+        return section
+      }
+
       const placeholder = (group: 'route' | 'account', title: string) => h('section', { class: 'cs-group disabled', 'data-skin': `settings.group.${group}`, 'aria-label': title, 'aria-disabled': 'true' },
         h('div', { class: 'cs-group-head', 'data-skin': 'settings.group.head' }, h('h2', { class: 'cs-group-title' }, title), h('span', { class: 'cs-tag warn', 'data-skin': 'settings.tag.unavailable' }, '暂未提供')))
 
@@ -243,7 +335,7 @@ export function settingsScreen(deps: SettingsScreenDeps): ScreenEntry {
           const rows = settingsRows(ctx, settings, TEXTS, 'cs')
           body.push(audio(ctx, settings, rows), text(ctx, settings, rows))
         } else body.push(h('p', { class: 'note' }, '设置暂不可用：框架尚未就绪'))
-        body.push(display(), placeholder('route', '资源下载线路偏好'), placeholder('account', '账号'))
+        body.push(display(), storageGroup(), placeholder('route', '资源下载线路偏好'), placeholder('account', '账号'))
         for (const el of body) {
           const group = (el.getAttribute('data-skin') ?? '').replace('settings.group.', '') as Group
           if (group) sections.set(group, el)

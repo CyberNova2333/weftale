@@ -11,6 +11,7 @@ import { fromBase64 } from '../shared/bytes'
 import type { RejectCode } from '../shared/codes'
 import type { HostBackend, HostTier } from '../shared/host-types'
 import type { KernelConfig, KernelControl, RootModuleRef } from '../core/kernel/index'
+import type { SaveGcControl } from '../core/save/index'
 import type { TrustFrame } from '../host/shared/trust-frame'
 import { watchDynamicCode } from '../host/shared/dynamic-code'
 import { mountShell, type PackPicker } from '../shell/index'
@@ -94,6 +95,18 @@ export async function boot(): Promise<KernelControl> {
   return withDeadline(bootSteps, BOOT_DEADLINE_MS, () => new BootRefused('GUARD_INDETERMINATE', `启动超过期限（${BOOT_DEADLINE_MS / 1000} 秒）`))
 }
 
+declare module 'cordis' {
+  interface Events {
+    /** BS1–BS3：全部扩展装载且首帧渲染完成后的统一异步时机（Q121）。 */
+    'boot:settled'(): void
+  }
+}
+
+function afterFirstFrame(): Promise<void> {
+  if (typeof requestAnimationFrame !== 'function') return new Promise((resolve) => setTimeout(resolve, 0))
+  return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+}
+
 async function bootSteps(run: BootRun): Promise<KernelControl> {
   setState('verifying')
   const raw: unknown = await fetch(new URL('rpm.json', document.baseURI), { cache: 'no-store' }).then((r) => r.json())
@@ -120,6 +133,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   // 启动时先核验持久化与内嵌清单；无法核验不能带着空官方名单继续装载。
   await trust.signingList()
   run.live()
+  let saveGc: SaveGcControl | undefined
   const roots: RootModuleRef[] = rpm.rootPlugins
     .filter((p) => p.id !== 'kernel')
     .map((p) => ({
@@ -128,6 +142,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
       bytes: () => fetchBytes(coreUrl(p.id)),
       load: () => import(/* @vite-ignore */ coreUrl(p.id)) as Promise<Record<string, unknown>>,
       ...(p.id === 'platform' ? { config: { host, surface: shell.surface, screens: shell.screens } } : {}),
+      ...(p.id === 'save' ? { config: { onGcControl: (gc: SaveGcControl) => { saveGc = gc } } } : {}),
     }))
 
   setState('loading')
@@ -160,8 +175,15 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   }
   run.live()
   // 控制面只交给内置外壳（L11），不进 ctx
-  shell.attach({ context: root, control, trust: frame, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker })
+  shell.attach({ context: root, control, trust: frame, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker, gc: saveGc })
   setState('ready')
+  // BS1–BS3：首帧渲染完成后再异步发出 boot:settled 并调度孤儿巡检，不阻塞首帧与 boot 返回
+  void afterFirstFrame().then(() => {
+    if (document.documentElement.dataset.advBoot !== 'ready') return
+    document.documentElement.dataset.advBootSettled = 'true'
+    root.emit('boot:settled')
+    shell.settle?.()
+  })
   return control
 }
 

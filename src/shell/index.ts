@@ -24,7 +24,9 @@ import { GENERIC_MESSAGES, type PendingCode, type RejectCode } from '../shared/c
 import type { BuildChannel } from '../shared/rpm'
 import type { HostTier } from '../shared/host-types'
 import type { KernelControl } from '../core/kernel/index'
+import type { SaveGcControl } from '../core/save/index'
 import type { LoadOutcome, PackSourceRef } from '../core/kernel/loader'
+import { openGcModal } from './gc-modal'
 import type { TrustFrame } from '../host/shared/trust-frame'
 import { renderDock, renderSlot, type SlotModel } from './overlay'
 import type { NavigatorService, ScreenEntry } from '../core/platform/index'
@@ -51,6 +53,8 @@ export interface ShellAttach {
   build: { buildId: string; channel: BuildChannel }
   tier: HostTier
   picker: PackPicker
+  /** §20 孤儿清理封闭控制面（仅 boot 传入，不进入 ctx）。 */
+  gc?: SaveGcControl
 }
 
 export interface Shell {
@@ -59,6 +63,8 @@ export interface Shell {
   screens: ReadonlyArray<{ readonly name: string; readonly entry: ScreenEntry }>
   setBootState(state: string): void
   attach(a: ShellAttach): void
+  /** BS1–BS3：在全部扩展装载及首帧绘制完成后触发 boot:settled 后台巡检。 */
+  settle?(): void
 }
 
 const THEME_KEY = 'adv.shell.theme'
@@ -378,11 +384,23 @@ export function mountShell(host: HTMLElement): Shell {
   const screenSlot = () => attached?.context.get('ui:screen@1') as ScreenSlotView | undefined
   const i18n = () => attached?.context.get('i18n:runtime') as I18nService | undefined
   const systemLanguage = () => (attached?.context.get('platform:host') as { language(): string } | undefined)?.language() ?? 'und'
-  /** 二次确认（Q86「恢复本组默认」点击后先确认）。 */
-  const confirmAction = (title: string, body: string, onConfirm: () => void) => openModal(title, h('p', {}, body), (close) => [
+  /** 二次确认（Q86「恢复本组默认」及 §20.8 GC3 不可逆操作）。 */
+  const confirmAction = (title: string, body: string, onConfirm: () => void, confirmLabel = '确认恢复') => openModal(title, h('p', {}, body), (close) => [
     h('button', { class: 'btn', type: 'button', 'data-skin': 'modal.button.cancel', onclick: close }, '取消'),
-    h('button', { class: 'btn primary', type: 'button', 'data-skin': 'modal.button.confirm', onclick: () => { close(); onConfirm() } }, '确认恢复'),
+    h('button', { class: 'btn primary', type: 'button', 'data-skin': 'modal.button.confirm', onclick: () => { close(); onConfirm() } }, confirmLabel),
   ])
+  const openGc = (options?: { manual?: boolean; initialScan?: Awaited<ReturnType<SaveGcControl['scan']>> }) => {
+    const gc = attached?.gc
+    if (!gc) return
+    void openGcModal({
+      gc,
+      openModal,
+      confirm: confirmAction,
+      addLog,
+      onChanged: screensChanged,
+    }, options)
+  }
+  let settledTriggered = false
   // 皮肤（Q74、Q85）：用户选用的皮肤名长期保存；所属单元卸载即回到内置样式，再装载即恢复
   let skins: SkinEngine | undefined
   const skinRegistry = () => attached?.context.get('ui:skins') as { ids(): string[]; get(id: string): SkinEntry | undefined } | undefined
@@ -481,6 +499,10 @@ export function mountShell(host: HTMLElement): Shell {
       screenListeners.add(listener)
       return () => void screenListeners.delete(listener)
     },
+    get gc() {
+      return attached?.gc
+    },
+    openGc: () => openGc({ manual: true }),
   })
 
   const showExpired = () => openModal('官方签名清单已过期', h('div', {},
@@ -778,6 +800,17 @@ export function mountShell(host: HTMLElement): Shell {
         render()
       }, () => addLog('读取官方签名清单失败', true))
       render()
+    },
+    settle() {
+      if (settledTriggered) return
+      settledTriggered = true
+      const gc = attached?.gc
+      if (!gc) return
+      void gc.scan().then((scan) => {
+        if (scan.shouldPrompt) openGc({ manual: false, initialScan: scan })
+      }).catch((error: unknown) => {
+        addLog(`启动期孤儿扫描已安全跳过：${error instanceof Error ? error.message : String(error)}`, true)
+      })
     },
   }
 }

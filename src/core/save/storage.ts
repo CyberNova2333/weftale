@@ -1,5 +1,11 @@
 import type { ReadMarkStore } from './progress'
 import { blockLocation, checkSlot, copyProvenance, copySaveRecord, type Provenance, type SaveBackend, type SaveRecord } from './data'
+import { copyGcConfig, type GcConfig } from './gc'
+
+export interface ProvenanceKey {
+  unitId: string
+  blockId: string
+}
 
 export interface SaveStorage {
   backend: SaveBackend
@@ -8,18 +14,28 @@ export interface SaveStorage {
   replaceRecords(backend: string, slot: string, records: Provenance[]): Promise<void>
   commit(data: SaveRecord, records: Provenance[]): Promise<void>
   remove(slot: string, backendName?: string): Promise<void>
+  gcConfig(): Promise<GcConfig>
+  saveGcConfig(config: GcConfig): Promise<void>
+  removeProvenance(entries: readonly ProvenanceKey[]): Promise<void>
+  commitSlotAndPurgeProvenance(data: SaveRecord, purge: readonly ProvenanceKey[]): Promise<void>
+  writePublicBlock(record: Provenance, payload: Uint8Array | string): Promise<void>
+  readPublicBlock(unitId: string, blockId: string): Promise<Uint8Array | string | undefined>
+  removePublicBlocks(entries: readonly ProvenanceKey[]): Promise<void>
 }
 
-/** 库版本 2 增加 progress 表存已读集合（附录 D Q56／Q65：与存档同库、清除存档不清它）。 */
-const DB_VERSION = 2
+/** 库版本 2 增加 progress，版本 3 增加 closed GC 配置与可清理 public 数据块区（Q121）。 */
+const DB_VERSION = 3
 const PROGRESS = 'progress'
+const GC_CONFIG = 'gcConfig'
+const PUBLIC_BLOCKS = 'publicBlocks'
+const GC_CONFIG_KEY = 'default'
 
 function openDatabase(databaseName: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(databaseName, DB_VERSION)
     request.onupgradeneeded = () => {
       const db = request.result
-      for (const name of ['slots', 'provenance', PROGRESS]) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name)
+      for (const name of ['slots', 'provenance', PROGRESS, GC_CONFIG, PUBLIC_BLOCKS]) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name)
     }
     let blocked = false
     request.onblocked = () => { blocked = true; reject(new Error('存档数据库升级被其他窗口占用')) }
@@ -171,6 +187,58 @@ export function indexedDbSaveStorage(databaseName = 'adv-save'): SaveStorage {
       await transaction<void>([slots, provenance], 'readwrite', (tx) => {
         if (backendName === 'indexeddb') tx.objectStore(slots).delete(slot)
         removeRecords(tx, slot, [], backendName)
+      })
+    },
+    async gcConfig() {
+      const raw = await transaction<unknown>([GC_CONFIG], 'readonly', (tx, done) => {
+        const request = tx.objectStore(GC_CONFIG).get(GC_CONFIG_KEY)
+        request.onsuccess = () => done(request.result)
+      })
+      return copyGcConfig(raw)
+    },
+    async saveGcConfig(config) {
+      const validated = copyGcConfig(config)
+      await transaction<void>([GC_CONFIG], 'readwrite', (tx) => {
+        tx.objectStore(GC_CONFIG).put(validated, GC_CONFIG_KEY)
+      })
+    },
+    async removeProvenance(entries) {
+      if (!entries.length) return
+      await transaction<void>([provenance], 'readwrite', (tx) => {
+        const store = tx.objectStore(provenance)
+        for (const entry of entries) store.delete([entry.unitId, entry.blockId])
+      })
+    },
+    async commitSlotAndPurgeProvenance(data, purge) {
+      const copied = copySaveRecord(data)
+      await transaction<void>([slots, provenance], 'readwrite', (tx) => {
+        tx.objectStore(slots).put(copied, copied.slot)
+        const prov = tx.objectStore(provenance)
+        for (const entry of purge) prov.delete([entry.unitId, entry.blockId])
+      })
+    },
+    async writePublicBlock(record, payload) {
+      const copied = copyProvenance(record)
+      await transaction<void>([provenance, PUBLIC_BLOCKS], 'readwrite', (tx) => {
+        tx.objectStore(provenance).put(copied, [copied.unitId, copied.blockId])
+        tx.objectStore(PUBLIC_BLOCKS).put(payload instanceof Uint8Array ? payload.slice() : payload, [copied.unitId, copied.blockId])
+      })
+    },
+    async readPublicBlock(unitId, blockId) {
+      return transaction<Uint8Array | string | undefined>([PUBLIC_BLOCKS], 'readonly', (tx, done) => {
+        const request = tx.objectStore(PUBLIC_BLOCKS).get([unitId, blockId])
+        request.onsuccess = () => done(request.result as Uint8Array | string | undefined)
+      })
+    },
+    async removePublicBlocks(entries) {
+      if (!entries.length) return
+      await transaction<void>([provenance, PUBLIC_BLOCKS], 'readwrite', (tx) => {
+        const prov = tx.objectStore(provenance)
+        const blocks = tx.objectStore(PUBLIC_BLOCKS)
+        for (const entry of entries) {
+          prov.delete([entry.unitId, entry.blockId])
+          blocks.delete([entry.unitId, entry.blockId])
+        }
       })
     },
   }

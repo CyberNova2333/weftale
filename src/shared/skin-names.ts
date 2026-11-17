@@ -119,6 +119,27 @@ const SUPPLEMENT: ReadonlyArray<readonly [string, SkinNameEntry]> = [
   ['playback.export', { kind: 'control', states: [], group: '播放栏与演出' }], // 剪贴板不可用时供手动复制的文本框
   ['scale.modal.slider', { kind: 'control', states: [], group: '外壳顶栏' }], // 比例弹窗滑动条
   ['scale.modal.button', { kind: 'control', states: ['hover', 'pressed'], group: '外壳顶栏' }], // 比例弹窗调节按钮
+  ['settings.nav.storage', { kind: 'control', states: ['hover', 'pressed', 'active'], group: '独立设置界面' }], // 存储与清理分组按钮
+  ['settings.group.storage', { kind: 'container', states: [], group: '独立设置界面' }], // 存储与清理分组容器
+  ['settings.button.reset-storage', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }], // 存储与清理恢复默认按钮
+  ['settings.gc.toggle', { kind: 'control', states: ['checked', 'disabled'], group: '独立设置界面' }], // 孤儿自动提醒总开关
+  ['settings.gc.age', { kind: 'list', states: ['hover', 'pressed', 'active', 'disabled'], group: '独立设置界面' }], // 孤儿时长阈值选项
+  ['settings.gc.bytes', { kind: 'list', states: ['hover', 'pressed', 'active', 'disabled'], group: '独立设置界面' }], // 孤儿空间阈值选项
+  ['settings.gc.cooldown', { kind: 'list', states: ['hover', 'pressed', 'active', 'disabled'], group: '独立设置界面' }], // 孤儿提醒频率选项
+  ['settings.gc.button.scan', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }], // 立即扫描并管理孤儿数据按钮
+  ['settings.gc.warning', { kind: 'element', states: [], group: '独立设置界面' }], // 关闭孤儿自动提醒后的风险告知
+  ['gc.frame', { kind: 'container', states: [], group: '孤儿垃圾清理模态窗' }], // 孤儿清理窗口容器
+  ['gc.warning', { kind: 'element', states: [], group: '孤儿垃圾清理模态窗' }], // 孤儿清理告警横幅
+  ['gc.summary', { kind: 'element', states: [], group: '孤儿垃圾清理模态窗' }], // 孤儿清理统计摘要
+  ['gc.list', { kind: 'container', states: [], group: '孤儿垃圾清理模态窗' }], // 孤儿候选清单列表
+  ['gc.item', { kind: 'list', states: ['checked'], group: '孤儿垃圾清理模态窗' }], // 孤儿候选单项行
+  ['gc.item.checkbox', { kind: 'list', states: ['checked'], group: '孤儿垃圾清理模态窗' }], // 孤儿候选复选框
+  ['gc.tag.reason', { kind: 'element', states: [], group: '孤儿垃圾清理模态窗' }], // 超时或空间超限原因标签
+  ['gc.tag.info', { kind: 'element', states: [], group: '孤儿垃圾清理模态窗' }], // 未达自动阈值说明标签
+  ['gc.tag.protected', { kind: 'element', states: [], group: '孤儿垃圾清理模态窗' }], // 受保护进度块（closed）标签
+  ['gc.tag.cleanable', { kind: 'element', states: [], group: '孤儿垃圾清理模态窗' }], // 可清理数据块（public）标签
+  ['gc.button.skip', { kind: 'control', states: ['hover', 'pressed'], group: '孤儿垃圾清理模态窗' }], // 暂不处理并跳过本批按钮
+  ['gc.button.purge', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '孤儿垃圾清理模态窗' }], // 清理所选项按钮
 ]
 
 export const SKIN_NAMES: ReadonlyMap<string, SkinNameEntry> = new Map<string, SkinNameEntry>([

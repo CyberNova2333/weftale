@@ -672,6 +672,24 @@ html.theme-dark .home-btn:hover:not(:disabled) {
   min-height: 40px;
 }
 
+.cs-gc-body { display: flex; flex-direction: column; gap: 12px; }
+.cs-gc-check {
+  width: 20px;
+  height: 20px;
+  justify-self: end;
+  cursor: pointer;
+}
+.cs-gc-warning {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  border: 1px solid rgba(210, 153, 34, 0.35);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
 /* 响应式断点适配 */
 @media (max-width: 960px) {
   .home-screen {

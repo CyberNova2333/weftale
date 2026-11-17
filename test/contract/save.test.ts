@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { copySaveRecord, copyProvenance, jsonCodec, blockLocation, type Provenance, type SaveRecord } from '../../src/core/save/data'
 import { SaveManager, type SaveDependencies, type SaveUnit } from '../../src/core/save/manager'
+import { copyGcConfig, DEFAULT_GC_CONFIG, type GcConfig } from '../../src/core/save/gc'
 import type { SaveStorage } from '../../src/core/save/storage'
 import { copySaveState, VISITED_ENTRY_BYTES, VISITED_LIMIT, type SaveState } from '../../src/shared/save-state'
 import { createGrowthProgress } from '../../src/core/growth/progress'
@@ -74,6 +75,8 @@ describe('Save 的觉醒依赖交界', () => {
 function fixture() {
   let state: SaveState = { position: { graph: 'demo:story', node: 'start', pc: 2 }, flags: { 'demo:route': 'left' }, rng: 123, visited: ['demo:story#left'] }
   let records: Provenance[] = []
+  let gcCfg: GcConfig = copyGcConfig(DEFAULT_GC_CONFIG)
+  const publicPayloads = new Map<string, Uint8Array | string>()
   let units: SaveUnit[] = [{ id: 'demo.story', version: '1.0.0', flagNamespaces: ['demo'], persistence: 'closed' }]
   const slots = new Map<string, SaveRecord>()
   const backend = {
@@ -106,6 +109,25 @@ function fixture() {
     remove: async (slot) => {
       slots.delete(slot)
       records = records.filter((entry) => blockLocation(entry.blockId)[1] !== slot)
+    },
+    gcConfig: async () => copyGcConfig(gcCfg),
+    saveGcConfig: async (config) => { gcCfg = copyGcConfig(config) },
+    removeProvenance: async (entries) => {
+      records = records.filter((r) => !entries.some((e) => e.unitId === r.unitId && e.blockId === r.blockId))
+    },
+    commitSlotAndPurgeProvenance: async (data, purge) => {
+      slots.set(data.slot, copySaveRecord(data))
+      records = records.filter((r) => !purge.some((e) => e.unitId === r.unitId && e.blockId === r.blockId))
+    },
+    writePublicBlock: async (record, payload) => {
+      records = records.filter((old) => !(old.unitId === record.unitId && old.blockId === record.blockId))
+      records.push(copyProvenance(record))
+      publicPayloads.set(`${record.unitId}\0${record.blockId}`, payload instanceof Uint8Array ? payload.slice() : payload)
+    },
+    readPublicBlock: async (unitId, blockId) => publicPayloads.get(`${unitId}\0${blockId}`),
+    removePublicBlocks: async (entries) => {
+      records = records.filter((r) => !entries.some((e) => e.unitId === r.unitId && e.blockId === r.blockId))
+      for (const e of entries) publicPayloads.delete(`${e.unitId}\0${e.blockId}`)
     },
   }
   const emit = vi.fn()

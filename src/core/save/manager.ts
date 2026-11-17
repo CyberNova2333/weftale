@@ -1,13 +1,15 @@
 import type { FlagValue } from '../../shared/ir'
 import { canonicalize } from '../../shared/jcs'
 import { copySaveState, type SaveState } from '../../shared/save-state'
-import { blockId, blockLocation, checkSlot, copySaveRecord, copyStageSnapshot, type Provenance, type SaveBackend, type SaveCodec, type SaveRecord, type StageSnapshotData } from './data'
+import { blockId, blockLocation, checkSlot, copySaveRecord, copyStageSnapshot, defaultProvenanceSummary, type Provenance, type SaveBackend, type SaveCodec, type SaveRecord, type StageSnapshotData } from './data'
 import type { SaveStorage } from './storage'
 import type { GrowthRestore, GrowthSaveService } from '../../shared/growth-save'
+import { copyGcConfig, DEFAULT_GC_CONFIG, patchGcConfig, scanOrphanCandidates, stripOrphanFlagsFromSaveRecord, type GcConfig, type GcConfigPatch, type GcPurgeResult, type GcScanResult } from './gc'
 
 export interface SaveUnit {
   id: string
   version: string
+  name?: string
   flagNamespaces?: readonly string[]
   persistence?: 'none' | 'closed' | 'public'
 }
@@ -32,7 +34,7 @@ export interface SaveDependencies {
   stage?(): { snapshot(): unknown; restore(snapshot: StageSnapshotData): Promise<void> } | undefined
   growth?(): GrowthSaveService | undefined
   resolveField(input: { name: string; value: FlagValue }): FlagValue
-  emit(event: 'save:on-save' | 'save:on-load', payload: SlotSummary | LoadResult): void
+  emit(event: 'save:on-save' | 'save:on-load' | 'save:on-gc-completed', payload: SlotSummary | LoadResult | GcPurgeResult): void
 }
 
 export class SaveManager {
@@ -152,15 +154,24 @@ export class SaveManager {
       if (owner) {
         const old = previous.find((entry) => entry.unitId === owner.id && entry.blockId === id)
         if (owner.persistence && owner.persistence !== 'closed') console.warn(`单元 ${owner.id} 的 persistence=${owner.persistence} 与用户进度不符，按 closed 保存`)
-        metadata.push({ schema: 1, unitId: owner.id, version: owner.version, blockId: id,
+        metadata.push({
+          schema: 2,
+          unitId: owner.id,
+          unitName: owner.name?.trim() || owner.id,
+          version: owner.version,
+          blockId: id,
+          summary: defaultProvenanceSummary(id),
           bytes: new TextEncoder().encode(JSON.stringify(Object.fromEntries(entries))).byteLength,
-          firstWrittenAt: old?.firstWrittenAt ?? at, lastClaimedAt: Math.max(at, old?.lastClaimedAt ?? at), cleanable: 'closed' })
+          firstWrittenAt: old?.firstWrittenAt ?? at,
+          lastClaimedAt: Math.max(at, old?.lastClaimedAt ?? at),
+          cleanable: 'closed',
+        })
       } else {
         if (entries.some(([name, value]) => !this.#retained || !Object.hasOwn(this.#retained.flags, name) || this.#retained.flags[name] !== value)) {
           throw new Error(`旗标命名空间没有已装载的所有者：${namespace}`)
         }
         const old = this.#retained?.records.find((entry) => blockLocation(entry.blockId)[2] === namespace)
-        if (old) metadata.push({ ...old, blockId: id, cleanable: 'closed' })
+        if (old) metadata.push({ ...old, schema: 2, unitName: old.unitName || old.unitId, summary: defaultProvenanceSummary(id), blockId: id, cleanable: 'closed' })
       }
     }
     return metadata
@@ -184,9 +195,17 @@ export class SaveManager {
         return name === backend.name && savedSlot === slot
       })
       const at = Date.now()
-      const claims = metadata.filter((entry) => loaded.has(entry.unitId)).map((entry) => ({
-        ...entry, version: loaded.get(entry.unitId)!.version, lastClaimedAt: Math.max(at, entry.lastClaimedAt), cleanable: 'closed' as const,
-      }))
+      const claims = metadata.filter((entry) => loaded.has(entry.unitId)).map((entry) => {
+        const unit = loaded.get(entry.unitId)!
+        return {
+          ...entry,
+          schema: 2 as const,
+          unitName: unit.name?.trim() || entry.unitName || entry.unitId,
+          version: unit.version,
+          lastClaimedAt: Math.max(at, entry.lastClaimedAt),
+          cleanable: 'closed' as const,
+        }
+      })
       await deps.storage.record(claims)
       const vm = deps.vm()
       await vm.stop()
@@ -219,6 +238,201 @@ export class SaveManager {
       const records = await this.dependencies.storage.records()
       const loaded = new Set(this.dependencies.units().map((unit) => unit.id))
       return records.map((record) => ({ ...record, orphan: !loaded.has(record.unitId) }))
+    })
+  }
+
+  gcConfig(): Promise<GcConfig> {
+    return this.#serial(() => this.dependencies.storage.gcConfig())
+  }
+
+  setGcConfig(patch: GcConfigPatch): Promise<GcConfig> {
+    return this.#serial(async () => {
+      const current = await this.dependencies.storage.gcConfig()
+      const next = patchGcConfig(current, patch)
+      await this.dependencies.storage.saveGcConfig(next)
+      return next
+    })
+  }
+
+  resetGcConfig(): Promise<GcConfig> {
+    return this.#serial(async () => {
+      const next = copyGcConfig(DEFAULT_GC_CONFIG)
+      await this.dependencies.storage.saveGcConfig(next)
+      return next
+    })
+  }
+
+  scanGc(now = Date.now()): Promise<GcScanResult> {
+    return this.#serial(async () => {
+      const records = await this.dependencies.storage.records()
+      const loaded = new Set(this.dependencies.units().map((unit) => unit.id))
+      const withStatus = records.map((record) => ({ ...record, orphan: !loaded.has(record.unitId) }))
+      const config = await this.dependencies.storage.gcConfig()
+      return scanOrphanCandidates(withStatus, config, now)
+    })
+  }
+
+  skipGcBatch(batchDigest: string, now = Date.now()): Promise<GcConfig> {
+    return this.#serial(async () => {
+      const current = await this.dependencies.storage.gcConfig()
+      const next = copyGcConfig({ ...current, lastNotifiedAt: now, skippedBatchDigest: batchDigest })
+      await this.dependencies.storage.saveGcConfig(next)
+      return next
+    })
+  }
+
+  writePublicBlock(unitId: string, scope: string, name: string, payload: Uint8Array | string, summary?: string): Promise<Provenance> {
+    return this.#serial(async () => {
+      const unit = this.dependencies.units().find((u) => u.id === unitId)
+      if (!unit) throw new Error(`单元未装载，不能写入可清理块：${unitId}`)
+      const id = blockId('public', scope, name)
+      const previous = await this.dependencies.storage.records()
+      const old = previous.find((entry) => entry.unitId === unit.id && entry.blockId === id)
+      const at = Date.now()
+      // §20.9 运行期一致性核对：声明不为 public 时告警并按 closed 保存归属
+      if (unit.persistence !== 'public') console.warn(`单元 ${unit.id} 的 persistence=${unit.persistence ?? '未声明'} 与可清理位置不符，按 closed 登记`)
+      const bytes = payload instanceof Uint8Array ? payload.byteLength : new TextEncoder().encode(payload).byteLength
+      const entry: Provenance = {
+        schema: 2,
+        unitId: unit.id,
+        unitName: unit.name?.trim() || unit.id,
+        version: unit.version,
+        blockId: id,
+        summary: summary?.trim() || defaultProvenanceSummary(id),
+        bytes,
+        firstWrittenAt: old?.firstWrittenAt ?? at,
+        lastClaimedAt: Math.max(at, old?.lastClaimedAt ?? at),
+        cleanable: unit.persistence === 'public' ? 'public' : 'closed',
+      }
+      if (entry.cleanable === 'public') await this.dependencies.storage.writePublicBlock(entry, payload)
+      else await this.dependencies.storage.writePublicBlock(entry, payload)
+      return entry
+    })
+  }
+
+  readPublicBlock(unitId: string, scope: string, name: string): Promise<Uint8Array | string | undefined> {
+    return this.#serial(async () => {
+      const unit = this.dependencies.units().find((u) => u.id === unitId)
+      const id = blockId('public', scope, name)
+      const payload = await this.dependencies.storage.readPublicBlock(unitId, id)
+      if (payload === undefined) return undefined
+      if (unit) {
+        const previous = await this.dependencies.storage.records()
+        const old = previous.find((entry) => entry.unitId === unit.id && entry.blockId === id)
+        if (old) {
+          const at = Date.now()
+          await this.dependencies.storage.record([{
+            ...old,
+            schema: 2,
+            unitName: unit.name?.trim() || old.unitName || unit.id,
+            version: unit.version,
+            lastClaimedAt: Math.max(at, old.lastClaimedAt),
+          }])
+        }
+      }
+      return payload
+    })
+  }
+
+  purgeOrphans(blockIds: readonly string[], confirmation: { confirmed: boolean }, now = Date.now()): Promise<GcPurgeResult> {
+    return this.#serial(async () => {
+      if (confirmation?.confirmed !== true) throw new Error('孤儿数据清理需要明确二次确认')
+      const uniqueIds = [...new Set(blockIds)]
+      if (uniqueIds.length === 0) return { purgedBlocks: 0, freedBytes: 0, blockIds: [], cleanedAt: now }
+      // GC6：归属登记损坏或不可读时，直接中止，绝不猜测或清理
+      const records = await this.dependencies.storage.records()
+      const loaded = new Set(this.dependencies.units().map((unit) => unit.id))
+      const byBlock = new Map(records.map((record) => [record.blockId, record]))
+      const targets: Provenance[] = []
+      for (const id of uniqueIds) {
+        const found = byBlock.get(id)
+        if (!found) throw new Error('不能清理未登记归属的数据块')
+        if (loaded.has(found.unitId)) throw new Error(`单元 ${found.unitId} 仍在场或已认领，禁止清理`)
+        targets.push(found)
+      }
+
+      const publicTargets: Provenance[] = []
+      const slotGroups = new Map<string, { backendName: string; slot: string; items: Provenance[] }>()
+      for (const target of targets) {
+        const [scope, slot] = blockLocation(target.blockId)
+        if (scope === 'public') {
+          publicTargets.push(target)
+        } else {
+          const key = `${scope}\0${slot}`
+          const group = slotGroups.get(key) ?? { backendName: scope, slot, items: [] }
+          group.items.push(target)
+          slotGroups.set(key, group)
+        }
+      }
+
+      if (publicTargets.length) {
+        await this.dependencies.storage.removePublicBlocks(publicTargets.map((item) => ({ unitId: item.unitId, blockId: item.blockId })))
+      }
+
+      const purgedSet = new Set(targets.map((item) => item.blockId))
+      for (const group of slotGroups.values()) {
+        const activeBackend = this.dependencies.backend()
+        const slotBackend = group.backendName === 'indexeddb'
+          ? this.dependencies.storage.backend
+          : (activeBackend.name === group.backendName ? activeBackend.impl : undefined)
+        if (!slotBackend) throw new Error(`未挂接存档后端 ${group.backendName}，不能安全清理其孤儿进度块`)
+
+        const existingSlot = await slotBackend.read(group.slot)
+        const purgeKeys = group.items.map((item) => ({ unitId: item.unitId, blockId: item.blockId }))
+        if (!existingSlot) {
+          await this.dependencies.storage.removeProvenance(purgeKeys)
+          continue
+        }
+        const purgedNamespaces = new Set(group.items.map((item) => blockLocation(item.blockId)[2]))
+        const survivingUnitsInSlot = new Set(
+          records
+            .filter((record) => !purgedSet.has(record.blockId))
+            .filter((record) => {
+              const [scope, savedSlot] = blockLocation(record.blockId)
+              return scope === group.backendName && savedSlot === group.slot
+            })
+            .map((record) => record.unitId),
+        )
+        const fullyRemovedUnits = new Set(
+          group.items
+            .map((item) => item.unitId)
+            .filter((id) => !survivingUnitsInSlot.has(id)),
+        )
+        const updatedSlot = stripOrphanFlagsFromSaveRecord(existingSlot, purgedNamespaces, fullyRemovedUnits)
+        if (group.backendName === 'indexeddb') {
+          await this.dependencies.storage.commitSlotAndPurgeProvenance(updatedSlot, purgeKeys)
+        } else {
+          await slotBackend.write(group.slot, updatedSlot)
+          await this.dependencies.storage.removeProvenance(purgeKeys)
+        }
+        // 若当前在途读档保留上下文仍引用已被清除的孤儿块，同步剔除以免再次保存时写回
+        if (this.#retained) {
+          for (const key of Object.keys(this.#retained.flags)) {
+            if (purgedNamespaces.has(key.slice(0, key.indexOf(':')))) delete this.#retained.flags[key]
+          }
+          this.#retained.units = this.#retained.units.filter((u) => !fullyRemovedUnits.has(u.id))
+          this.#retained.records = this.#retained.records.filter((r) => !purgedSet.has(r.blockId))
+        }
+      }
+
+      const remaining = (await this.dependencies.storage.records()).map((record) => ({ ...record, orphan: !loaded.has(record.unitId) }))
+      const currentConfig = await this.dependencies.storage.gcConfig()
+      const postScan = await scanOrphanCandidates(remaining, currentConfig, now)
+      await this.dependencies.storage.saveGcConfig(copyGcConfig({
+        ...currentConfig,
+        lastNotifiedAt: now,
+        skippedBatchDigest: postScan.batchDigest,
+      }))
+
+      const freedBytes = targets.reduce((sum, item) => sum + item.bytes, 0)
+      const result: GcPurgeResult = {
+        purgedBlocks: targets.length,
+        freedBytes,
+        blockIds: targets.map((item) => item.blockId),
+        cleanedAt: now,
+      }
+      this.dependencies.emit('save:on-gc-completed', structuredClone(result))
+      return result
     })
   }
 

@@ -17,7 +17,7 @@ export interface SaveRecord extends SaveState {
   growth?: GrowthSaveSnapshot
 }
 
-export interface Provenance {
+export interface ProvenanceV1 {
   schema: 1
   unitId: string
   version: string
@@ -27,6 +27,21 @@ export interface Provenance {
   lastClaimedAt: number
   cleanable: 'closed' | 'public'
 }
+
+export interface Provenance {
+  schema: 2
+  unitId: string
+  unitName: string
+  version: string
+  blockId: string
+  summary: string
+  bytes: number
+  firstWrittenAt: number
+  lastClaimedAt: number
+  cleanable: 'closed' | 'public'
+}
+
+export type AnyProvenance = ProvenanceV1 | Provenance
 
 export interface SaveBackend {
   list(): Promise<string[]>
@@ -96,16 +111,55 @@ export function blockLocation(id: string): [string, string, string] {
   return location as [string, string, string]
 }
 
+/** 将 blockId 转成不含绝对路径的中性默认摘要（兼容迁移 schema 1 归属记录）。 */
+export function defaultProvenanceSummary(id: string): string {
+  const [scope, slot, namespace] = blockLocation(id)
+  if (scope === 'public') return `可清理数据块 ${slot}:${namespace}`
+  return `存档槽「${slot}」的「${namespace}」进度块`
+}
+
 export function copyProvenance(input: unknown): Provenance {
-  if (!input || typeof input !== 'object') throw new Error('归属登记损坏')
-  const record = input as Provenance
-  if (record.schema !== 1 || typeof record.unitId !== 'string' || !stableId.test(record.unitId)
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('归属登记损坏')
+  const record = input as Record<string, unknown>
+  if ((record.schema !== 1 && record.schema !== 2) || typeof record.unitId !== 'string' || !stableId.test(record.unitId)
     || typeof record.version !== 'string' || !version.test(record.version) || typeof record.blockId !== 'string'
-    || !timestamp(record.bytes) || !timestamp(record.firstWrittenAt) || !timestamp(record.lastClaimedAt)
-    || record.lastClaimedAt < record.firstWrittenAt || !['closed', 'public'].includes(record.cleanable)) throw new Error('归属登记损坏或版本不受支持')
+    || typeof record.bytes !== 'number' || !timestamp(record.bytes)
+    || typeof record.firstWrittenAt !== 'number' || !timestamp(record.firstWrittenAt)
+    || typeof record.lastClaimedAt !== 'number' || !timestamp(record.lastClaimedAt)
+    || record.lastClaimedAt < record.firstWrittenAt || (record.cleanable !== 'closed' && record.cleanable !== 'public')) {
+    throw new Error('归属登记损坏或版本不受支持')
+  }
   blockLocation(record.blockId)
-  return { schema: 1, unitId: record.unitId, version: record.version, blockId: record.blockId, bytes: record.bytes,
-    firstWrittenAt: record.firstWrittenAt, lastClaimedAt: record.lastClaimedAt, cleanable: record.cleanable }
+  if (record.schema === 1) {
+    return {
+      schema: 2,
+      unitId: record.unitId,
+      unitName: record.unitId,
+      version: record.version,
+      blockId: record.blockId,
+      summary: defaultProvenanceSummary(record.blockId),
+      bytes: record.bytes,
+      firstWrittenAt: record.firstWrittenAt,
+      lastClaimedAt: record.lastClaimedAt,
+      cleanable: record.cleanable,
+    }
+  }
+  if (typeof record.unitName !== 'string' || !record.unitName.trim() || record.unitName.length > 128
+    || typeof record.summary !== 'string' || !record.summary.trim() || record.summary.length > 256) {
+    throw new Error('归属登记损坏或版本不受支持')
+  }
+  return {
+    schema: 2,
+    unitId: record.unitId,
+    unitName: record.unitName.trim(),
+    version: record.version,
+    blockId: record.blockId,
+    summary: record.summary.trim(),
+    bytes: record.bytes,
+    firstWrittenAt: record.firstWrittenAt,
+    lastClaimedAt: record.lastClaimedAt,
+    cleanable: record.cleanable,
+  }
 }
 
 export const jsonCodec: SaveCodec = {

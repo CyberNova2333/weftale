@@ -3,16 +3,18 @@ import type { FlagValue } from '../../shared/ir'
 import type { ImplSlotDecl } from '../../shared/contract-decl'
 import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slots'
 import contract from './contract'
-import { jsonCodec, type SaveBackend, type SaveCodec, type StageSnapshotData } from './data'
+import { jsonCodec, type Provenance, type SaveBackend, type SaveCodec, type StageSnapshotData } from './data'
 import { SaveManager, type LoadResult, type OrphanRecord, type SaveDependencies, type SaveUnit, type SlotSummary } from './manager'
+import type { GcCandidate, GcConfig, GcConfigPatch, GcPurgeResult, GcReason, GcScanResult } from './gc'
 import { indexedDbReadMarks, indexedDbSaveStorage } from './storage'
 import { ProgressStats } from './progress'
 import { notify } from '../../shared/notify'
 import type { GrowthSaveService } from '../../shared/growth-save'
 
 export { contract }
-export type { SaveRecord, SaveBackend, SaveCodec, Provenance } from './data'
-export type { SlotSummary, LoadResult, OrphanRecord } from './manager'
+export type { SaveRecord, SaveBackend, SaveCodec, Provenance, ProvenanceV1, AnyProvenance } from './data'
+export type { SlotSummary, LoadResult, OrphanRecord, SaveUnit } from './manager'
+export type { GcConfig, GcConfigPatch, GcCandidate, GcReason, GcScanResult, GcPurgeResult } from './gc'
 
 export interface SaveSlotsService {
   list(): Promise<SlotSummary[]>
@@ -22,6 +24,22 @@ export interface SaveSlotsService {
 }
 
 export interface SaveOrphansService { list(): Promise<OrphanRecord[]> }
+
+/** 只通过根控制初始化参数交给内置外壳的孤儿 GC 封闭控制面（§20.8 GC4／GC5／§20.10，不进入 ctx）。 */
+export interface SaveGcControl {
+  config(): Promise<GcConfig>
+  setConfig(patch: GcConfigPatch): Promise<GcConfig>
+  resetConfig(): Promise<GcConfig>
+  scan(now?: number): Promise<GcScanResult>
+  skipBatch(batchDigest: string, now?: number): Promise<GcConfig>
+  purge(blockIds: readonly string[], confirmation: { confirmed: boolean }, now?: number): Promise<GcPurgeResult>
+  writePublicBlock(unitId: string, scope: string, name: string, payload: Uint8Array | string, summary?: string): Promise<Provenance>
+  readPublicBlock(unitId: string, scope: string, name: string): Promise<Uint8Array | string | undefined>
+}
+
+export interface SavePluginConfig {
+  onGcControl?(control: SaveGcControl): void
+}
 
 /** progress:stats（附录 D Q65）：已读集合。 */
 export interface ProgressStatsService {
@@ -34,6 +52,7 @@ declare module 'cordis' {
     'save:on-save'(payload: SlotSummary): void
     'save:on-load'(payload: LoadResult): void
     'save:on-orphan-detected'(payload: { records: OrphanRecord[] }): void
+    'save:on-gc-completed'(payload: GcPurgeResult): void
   }
 }
 
@@ -72,7 +91,7 @@ const implDecl = (name: string): ImplSlotDecl => {
 export const name = 'save'
 export const inject = ['kernel:loader', 'script:vm']
 
-export function apply(ctx: Context): void {
+export function apply(ctx: Context, config?: SavePluginConfig): void {
   const loader = () => ctx.get('kernel:loader') as WriteAuthorizer & { units(): SaveUnit[] }
   const storage = indexedDbSaveStorage()
   const backends = new ImplSlot<SaveBackend>(implDecl('save:backend@1'), loader)
@@ -100,7 +119,8 @@ export function apply(ctx: Context): void {
     resolveField: (input) => resolveField.run(input, (field) => field.value),
     emit: (event, payload) => {
       if (event === 'save:on-save') notify(ctx, event, payload as SlotSummary)
-      else notify(ctx, event, payload as LoadResult)
+      else if (event === 'save:on-load') notify(ctx, event, payload as LoadResult)
+      else notify(ctx, event, payload as GcPurgeResult)
     },
   })
   ctx.inject(['growth:save'], (sub) => {
@@ -129,5 +149,15 @@ export function apply(ctx: Context): void {
       const affected = records.filter((record) => record.unitId === unit.id && record.orphan)
       if (affected.length) notify(ctx, 'save:on-orphan-detected', { records: affected })
     }).catch((error: unknown) => console.error('归属登记读取失败，保留原数据', error))
+  })
+  config?.onGcControl?.({
+    config: () => manager.gcConfig(),
+    setConfig: (patch) => manager.setGcConfig(patch),
+    resetConfig: () => manager.resetGcConfig(),
+    scan: (now) => manager.scanGc(now),
+    skipBatch: (digest, now) => manager.skipGcBatch(digest, now),
+    purge: (blockIds, confirmation, now) => manager.purgeOrphans(blockIds, confirmation, now),
+    writePublicBlock: (unitId, scope, name, payload, summary) => manager.writePublicBlock(unitId, scope, name, payload, summary),
+    readPublicBlock: (unitId, scope, name) => manager.readPublicBlock(unitId, scope, name),
   })
 }

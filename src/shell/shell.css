@@ -714,6 +714,12 @@ html.theme-dark .btn.primary:hover:not(:disabled) {
   background: linear-gradient(180deg, #2ea043 0%, #238636 100%);
 }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; transform: none; }
+.btn.danger {
+  background: var(--danger);
+  border-color: rgba(207, 34, 46, 0.45);
+  color: #ffffff;
+}
+.btn.danger:hover:not(:disabled) { opacity: 0.92; }
 
 .log-list { list-style: none; font-size: 12px; }
 .log-list li { display: flex; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
@@ -725,6 +731,73 @@ html.theme-dark .btn.primary:hover:not(:disabled) {
 .pack-list li { display: flex; align-items: center; gap: 8px; padding: 8px; border-bottom: 1px solid var(--line); }
 .pack-list li:nth-child(even) { background: var(--card-bg); }
 .pack-list li span { flex: 1; min-width: 0; word-break: break-all; font-weight: 500; font-size: 13px; }
+
+/* §20 孤儿垃圾清理模态窗 */
+.gc-dialog { width: min(680px, 100%); }
+.gc-modal { display: flex; flex-direction: column; gap: 12px; }
+.gc-intro { margin: 0; font-size: 13px; line-height: 1.6; color: var(--fg-sub); }
+.gc-warning {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  border: 1px solid rgba(210, 153, 34, 0.35);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.gc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 46vh;
+  overflow-y: auto;
+}
+.gc-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-surface);
+}
+.gc-item.checked {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+.gc-checkbox {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.gc-item-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.gc-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.gc-item-name { font-size: 13.5px; color: var(--fg); }
+.gc-item-id { font-size: 11.5px; font-family: var(--font-mono); color: var(--fg-muted); word-break: break-all; }
+.gc-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--card-bg);
+  color: var(--fg-muted);
+  border: 1px solid var(--line);
+}
+.gc-tag.reason { background: var(--accent-bg); color: var(--accent); border-color: rgba(31, 111, 235, 0.25); }
+.gc-tag.cleanable { background: var(--success-bg); color: var(--success); border-color: rgba(46, 160, 67, 0.3); }
+.gc-tag.protected { background: var(--warning-bg); color: var(--warning); border-color: rgba(210, 153, 34, 0.35); }
+.gc-item-summary { margin: 0; font-size: 12.5px; color: var(--fg-sub); line-height: 1.5; }
+.gc-item-meta { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11.5px; color: var(--fg-muted); }
+.gc-item-warn { margin: 2px 0 0; font-size: 11.5px; color: var(--danger); line-height: 1.5; }
+.gc-summary { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--fg); }
 
 @keyframes shell-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes shell-pop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }

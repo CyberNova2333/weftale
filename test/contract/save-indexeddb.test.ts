@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { indexedDbSaveStorage } from '../../src/core/save/storage'
-import { blockId, type SaveRecord, type Provenance } from '../../src/core/save/data'
+import { blockId, defaultProvenanceSummary, type SaveRecord, type Provenance, type ProvenanceV1 } from '../../src/core/save/data'
 import { startKernel, type Harness } from '../helpers/kernel-harness'
 import { baseManifest, makeUnit } from '../helpers/packs'
 import type { SaveSlotsService, SaveOrphansService } from '../../src/core/save/index'
@@ -29,8 +29,11 @@ function database() {
 
 const data: SaveRecord = { format: 1, slot: 'one', savedAt: 123, position: { graph: 'demo:story', node: 'start', pc: 0 },
   flags: { 'demo:route': true }, rng: 7, visited: [], units: [{ id: 'demo.story', version: '1.0.0' }] }
-const record: Provenance = { schema: 1, unitId: 'demo.story', version: '1.0.0', blockId: blockId('indexeddb', 'one', 'demo'),
-  bytes: 19, firstWrittenAt: 123, lastClaimedAt: 123, cleanable: 'closed' }
+const record: Provenance = {
+  schema: 2, unitId: 'demo.story', unitName: 'demo.story', version: '1.0.0',
+  blockId: blockId('indexeddb', 'one', 'demo'), summary: defaultProvenanceSummary(blockId('indexeddb', 'one', 'demo')),
+  bytes: 19, firstWrittenAt: 123, lastClaimedAt: 123, cleanable: 'closed',
+}
 
 describe.skipIf(typeof indexedDB === 'undefined')('真实 IndexedDB 存档', () => {
   it('重建存储实例后仍可读；覆盖与删除同步更新归属', async () => {
@@ -64,6 +67,58 @@ describe.skipIf(typeof indexedDB === 'undefined')('真实 IndexedDB 存档', () 
     await expect(storage.remove('one')).rejects.toThrow('中止')
     expect(await storage.backend.read('one')).toEqual(data)
     await expect(storage.records()).rejects.toThrow('归属登记')
+  })
+
+  it('版本 3 数据库持久化 GC 配置、兼容迁移 schema 1 归属记录、并原子清除孤儿进度与可清理块', async () => {
+    const { name, storage } = database()
+    const legacyId = blockId('indexeddb', 'one', 'demo')
+    const legacy: ProvenanceV1 = {
+      schema: 1, unitId: 'demo.story', version: '1.0.0', blockId: legacyId,
+      bytes: 20, firstWrittenAt: 100, lastClaimedAt: 100, cleanable: 'closed',
+    }
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open(name, 3)
+      req.onupgradeneeded = () => {
+        for (const store of ['slots', 'provenance', 'progress', 'gcConfig', 'publicBlocks']) {
+          if (!req.result.objectStoreNames.contains(store)) req.result.createObjectStore(store)
+        }
+      }
+      req.onsuccess = () => {
+        const db = req.result
+        const tx = db.transaction(['slots', 'provenance'], 'readwrite')
+        tx.objectStore('slots').put({
+          ...data,
+          flags: { 'core:keep': 1, 'demo:route': true },
+        }, 'one')
+        tx.objectStore('provenance').put(legacy, [legacy.unitId, legacy.blockId])
+        tx.oncomplete = () => { db.close(); resolve() }
+        tx.onerror = () => { db.close(); reject(tx.error) }
+      }
+      req.onerror = () => reject(req.error)
+    })
+
+    const reopened = indexedDbSaveStorage(name)
+    const migrated = await reopened.records()
+    expect(migrated).toHaveLength(1)
+    expect(migrated[0]).toMatchObject({ schema: 2, unitId: 'demo.story', unitName: 'demo.story', blockId: legacyId })
+
+    await reopened.saveGcConfig({ schema: 1, enabled: false, maxAgeDays: 14, maxBytes: 1024 * 1024, cooldownDays: 30, lastNotifiedAt: 500, skippedBatchDigest: 'sha256:abc' })
+    expect(await reopened.gcConfig()).toMatchObject({ enabled: false, maxAgeDays: 14, cooldownDays: 30, skippedBatchDigest: 'sha256:abc' })
+
+    await reopened.commitSlotAndPurgeProvenance({ ...data, flags: { 'core:keep': 1 }, units: [] }, [{ unitId: 'demo.story', blockId: legacyId }])
+    expect((await reopened.backend.read('one'))!.flags).toEqual({ 'core:keep': 1 })
+    expect(await reopened.records()).toEqual([])
+
+    const pubId = blockId('public', 'cache', 'k1')
+    const pubRecord: Provenance = {
+      schema: 2, unitId: 'demo.pub', unitName: '可清理缓存', version: '1.0.0', blockId: pubId,
+      summary: defaultProvenanceSummary(pubId), bytes: 4, firstWrittenAt: 100, lastClaimedAt: 100, cleanable: 'public',
+    }
+    await reopened.writePublicBlock(pubRecord, 'test')
+    expect(await reopened.readPublicBlock('demo.pub', pubId)).toBe('test')
+    await reopened.removePublicBlocks([{ unitId: 'demo.pub', blockId: pubId }])
+    expect(await reopened.readPublicBlock('demo.pub', pubId)).toBeUndefined()
+    expect(await reopened.records()).toEqual([])
   })
 
   it('真实 Kernel 经 Save 保存并恢复 VM；包卸载后只提示缺失并保留旗标', async () => {
