@@ -1,8 +1,17 @@
-# Weftale · 织叙
+<p align="center">
+  <img src="public/brand/weftale.png" alt="Weftale · 织叙" width="96" />
+</p>
 
-[![License: AGPLv3](https://img.shields.io/badge/License-AGPLv3-blue.svg)](LICENSE) [![Docs](https://img.shields.io/badge/Docs-weftale.cbnv.me-0ea5e9.svg)](https://weftale.cbnv.me/)
+<h1 align="center">Weftale · 织叙</h1>
 
-[English](README.en.md) · [在线文档站](https://weftale.cbnv.me/) · [工程源码指南](repo-docs/README.md)
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPLv3-blue.svg" alt="License: AGPLv3" /></a>
+  <a href="https://weftale.cbnv.me/"><img src="https://img.shields.io/badge/Docs-weftale.cbnv.me-0ea5e9.svg" alt="Docs" /></a>
+</p>
+
+<p align="center">
+  <strong>简体中文</strong> · <a href="README.en.md">English</a> · <a href="https://weftale.cbnv.me/">在线文档站</a> · <a href="repo-docs/README.md">工程源码指南</a> · <a href="#快速开始">快速开始</a>
+</p>
 
 Weftale 是一个基于 **Cordis 4** 插件内核、在现代浏览器与 **Tauri 2** 原生宿主间同构运行的通用 ADV（视觉小说）框架，结合 **PixiJS 8** 与 WebAudio 提供演出、文本、存档及可扩展玩法能力。大插件集合在构建期冻结，第三方仅通过数据包、资源包、插件与 Mod 四档单元在受控插槽与写边机制下扩展功能。
 
