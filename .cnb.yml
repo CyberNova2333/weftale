@@ -1,33 +1,39 @@
-# Weftale 文档站的 构建流水线，不上传产物或绑定域名。
-
 .build-docs: &build-docs
-  name: 构建文档站
-  image: node:24-bookworm
+  name: 校验并构建文档站
   script: |
     set -eu
     command -v git >/dev/null 2>&1 || {
       apt-get update
       apt-get install -y --no-install-recommends git
     }
-    cd docs-site
-    corepack enable && pnpm install --frozen-lockfile
-    pnpm run docs:build
-    test -f .vitepress/dist/index.html
-    echo "文档站产物：$(find .vitepress/dist -type f | wc -l) 个文件"
-
-.docs-pipeline: &docs-pipeline
-  name: 构建 Weftale 文档站
-  stages:
-    - *build-docs
+    node docs-site/tools/check-content.mjs
+    node docs-site/tools/check-links.mjs
+    corepack enable
+    pnpm --dir docs-site install --frozen-lockfile
+    pnpm --dir docs-site run docs:build
+    test -f docs-site/.vitepress/dist/index.html
+    echo "文档站产物：$(find docs-site/.vitepress/dist -type f | wc -l) 个文件"
 
 main:
   push:
-    - <<: *docs-pipeline
-      ifModify:
-        - docs-site/**
-        - .cnb.yml
-        - .cnb/web_trigger.yml
+    - name: 持续集成与文档站构建检查
+      docker:
+        image: node:24-bookworm
+      lock:
+        key: checks_main
+        wait: true
+        cancel-in-wait: true
+      stages:
+        - *build-docs
 
 $:
-  web_trigger_build_docs:
-    - *docs-pipeline
+  web_trigger_check:
+    - name: 手动构建检查（不发布）
+      docker:
+        image: node:24-bookworm
+      lock:
+        key: checks_manual
+        wait: true
+        cancel-in-wait: true
+      stages:
+        - *build-docs
