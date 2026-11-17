@@ -11,6 +11,14 @@ This document was translated by an AI language model. In case of any discrepanci
 
 This page records only publicly verifiable modifications: documentation content, implementation states, merged bug fixes, and completed test results. The project does not currently publish semantic version tags, ordering records by date; internal tracking numbers, commit hashes, or private audit logs are omitted.
 
+## 2026-11-17
+
+### Guard Fine-Grained Policy Tree, Runtime AOP Proxy & Phase 3 Closure
+
+- Refactored Guard into a dual-phase model combining "Phase A load-time pure-function policy tree & 9 ordered rule evaluators" with "Phase B runtime `KernelGuard` Cordis AOP proxy"; refined policies to action/method granularity and introduced method-level `ask-on-use` (`async: true` only) hybrid escalation with incremental action consent memory per `archiveHash`.
+- Verified all Phase 3 deliverables (Battle S5 / strategy lifecycle / rewards / damage implementation / growth stat handoffs, Explore maps / items / story navigation, Growth leveling / awakening / equipment / skill upgrades / restart protection, Collection compendiums / quests / shop purchases, Extra `gameplay:module@1` controlled lifecycle, and Platform navigation stack / standalone settings / skinning) together with all four shared exit criteria, **marking Phase 3 as "Completed"**.
+- Verification results: full regression 1411 passed, 101 skipped (`test:node` 794 passed / 97 skipped, `test:web` headless Edge 157 617 passed / 4 skipped); web and trust dual-origin smoke tests 6/6 passed; Windows 11 WebView2 157 native shared contracts 504 passed, 4 conditionally skipped, plus 25 host smoke and 10 pack-writer smoke checks; Linux `acgcore` (16 passed) and `src-tauri` (49 passed) Rust unit tests plus Linux debug host binary build passed; Android 4 ABIs (`x86_64` / `aarch64` / `armv7` / `i686`) and `macOS Sequoia 15.8.3` (`x86_64-apple-darwin`) offline `cargo check` passed, and Android 11 (API 30) emulator installed the debug APK and verified native startup; release build and `scan:release` clean.
+
 ## 2026-11-15
 
 ### Four-Stage Documentation Hierarchy & Engineering Guide Integration

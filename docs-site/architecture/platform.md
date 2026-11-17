@@ -102,7 +102,7 @@ Android 物理返回键在宿主层转为 Escape，沿用网页路由：模态�
 
 Android 清单的 `configChanges` 已覆盖系统字体大小与显示密度变化；已有模拟器记录确认这些变化未重建 Activity，原生桥与返回键继续工作。其他原因导致同一进程内 Activity 重建时，原生桥、返回键与请求池仍不能重新接到新 WebView，需要重启应用；重建恢复尚未交付。
 
-皮肤引擎已应用设计变量、九宫格和控件属性，支持浅深主题；位置与尺寸在界面层直接使用 CSS 像素，外壳整体缩放另行生效。内置默认皮肤由数据包登记、资源包提供，首次运行自动套用；用户明确选择「内置样式（不换皮）」后不再自动回落，指定皮肤的选择可保留。Phase 3 整体仍为**实现中**，具体玩法与阶段出口尚未完成。
+皮肤引擎已应用设计变量、九宫格和控件属性，支持浅深主题；位置与尺寸在界面层直接使用 CSS 像素，外壳整体缩放另行生效。内置默认皮肤由数据包登记、资源包提供，首次运行自动套用；用户明确选择「内置样式（不换皮）」后不再自动回落，指定皮肤的选择可保留。Phase 3（含界面导航栈、独立设置与皮肤范围）已完成；Phase 4 平台适配尚未实现。
 
 ## 安全关键 UI 不受资源包影响
 
@@ -169,12 +169,12 @@ pnpm run build:web -- --shell-origin=https://game.example --trust-origin=https:/
 | 网页与 Tauri 宿主骨架 | 已完成 | Phase 0 交付；两端共用契约测试 |
 | 外部包装载与产物写出 | 已完成 | 目录、ZIP、OPFS 与 `packs/` 路径均已接入 |
 | 信任页与信任存储 | 已完成 | 独立源、Rust 侧存储、防回滚清单 |
-| 界面层与皮肤 | 实现中 | 导航、独立设置、界面默认声明与默认皮肤已接入；Phase 3 整体出口未完成 |
+| 界面层与皮肤 | 已完成（Phase 3 范围） | 导航栈、主页／独立设置／剧情界面、界面默认声明与默认皮肤已在双端与原生宿主验收；Phase 4 平台适配未实现 |
 | 输入路由、性能分级、无障碍、离线模式 | 未实现 | Phase 4 |
-| Windows WebView2 | 测试中 | 既有共用契约 393 项通过、2 项按条件跳过；真实内容出口与新增 Battle 原生复跑未完成 |
-| Android | 测试中 | x86_64 WebView 109／128 已有共用契约记录；armeabi-v7a 转译仅有启动与冒烟证据，i686 仅编译通过 |
-| Linux 原生程序 | 未实现 | 目前只单独编译过文件访问路径，整套 Tauri 依赖未跑 |
-| macOS 与 iOS | 未实现 | 暂无设备验证 |
+| Windows WebView2 | 已通过 | Windows 11 WebView2 157 共用契约 504 项通过、4 项跳过，宿主／写出冒烟 25／10 项通过；真实章节 409 项与立绘切换 86 项已核验 |
+| Android | 已通过（WebView ≥ 109） | MuMu Android 15／WebView 110 共用契约 499 项通过、4 项跳过，Android 13／WebView 109 真实章节 409 项通过；Android 11 API 30 完成调试 APK 安装启动（自带 AOSP WebView 83 低于 ES2022 要求）；四架构 `cargo check` 通过 |
+| Linux 原生程序 | Rust 测试与编译通过 | `acgcore` 16 项与 `src-tauri` 49 项 Rust 单元测试及 Linux 调试宿主编译通过；WebDriver 全套浏览器契约自动化归 Phase 4 |
+| macOS 与 iOS | macOS 编译检查通过 | `macOS Sequoia 15.8.3`／`x86_64-apple-darwin` 已通过 `acgcore` 与 `src-tauri` 离线 `cargo check`；macOS 完整窗口运行与 iOS 仍待后续阶段 |
 
 平台覆盖以实际证据为准，详见[当前状态与测试](/phases/status)与[Phase 4–6](/phases/phase-4-6)。
 

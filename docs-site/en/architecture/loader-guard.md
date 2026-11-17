@@ -13,18 +13,18 @@ The guard is an integral phase of the loader rather than an independent plugin o
 
 Related pages: [Architecture Overview](/en/architecture/), [Large & Small Plugins](/en/architecture/large-plugins), [Root Plugin Manifest (RPM)](/en/architecture/rpm), [Error Reason Codes](/en/reference/error-codes).
 
-## The Single Trigger Point
+## Dual-Phase Enforcement (Phase A Load Evaluation + Phase B Runtime AOP Proxy)
 
-> The guard triggers if and only if an extension unit is being loaded.
+> The pure-function policy engine evaluates **only when loading extension units (Phase A)**, compiling an immutable `UnitPolicyGrant`; **at runtime (Phase B)**, the `KernelGuard` Cordis AOP proxy performs `O(1)` synchronous in-memory grant lookups at `ctx` and proxied service method boundaries (only `ask-on-use` methods explicitly marked `async: true` suspend for hybrid consent on first use).
 
 | Timing | Behavior |
 | :--- | :--- |
-| Startup | Loads root skeleton once; uses the identical judgment function as standard units |
-| Runtime | Loads four mutable unit tiers N times; evaluates once per load operation |
-| Hot Paths | **Never entered**; never queried during rendering, file reading, or service calls |
-| Post-Uninstall | Lingering artifacts handled by orphan GC; guard holds no rejection power post-unload |
+| Startup (Phase A) | Loads root skeleton once; uses the identical pure-function rule pipeline `judge` |
+| Runtime (Phase A) | Loads four mutable unit tiers N times; compiles immutable `UnitPolicyGrant` once per load |
+| Runtime (Phase B / Proxy) | Performs `O(1)` synchronous in-memory lookup at `ctx.get` / `ctx.intercept` / `provide` / service method boundaries; **never re-runs rule pipelines, never polls, never touches TrustStore directly, and never blocks render loops** |
+| Post-Uninstall | Revokes proxy scope and audits write-edge removal; lingering residue is handled by orphan GC |
 
-This establishes three core characteristics: it is not a choking point on hot execution paths; it maintains no state copies; judgment failures affect only the immediate loading attempt.
+This establishes core invariants: never polls or stalls render loops; policy engine holds zero mutable state copies; undeclared runtime `closed` / `trusted` writes fail closed at method entry.
 
 ## The Seven-Stage Pipeline
 

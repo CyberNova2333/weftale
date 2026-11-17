@@ -214,17 +214,14 @@ Unreadable skin files fall back entirely to built-in styling; illegal fields rej
 
 ## Current Implementation Scope
 
-**Completed**:
+**Completed (Phase 3 scope)**:
 
 - Host abstraction dual-platform skeleton, capability snapshots, implementation slot selection and fallback notifications, and host switching reactivity.
 - Integration between `platform:resolve-asset-url` and Asset redirection/invalidation pipelines.
 - Basic registration, navigation, and validation logic for `ui:screen@1`, `ui:navigator`, and `ui:skins`.
-
-**In Testing**:
-
-- Navigation shell, home/settings/story screens, data pack default declarations, user choice persistence, and unmount fallbacks integrated.
-- Skin engine reading design variables, 9-slice sprites, and control styling; built-in skin packaged with core packs and applied on first launch.
-- Android hardware back button routing and trust dialog interception integrated; regression suites passing on Edge and Android; see [Current Status and Testing](/en/phases/status) (does not represent full Phase 3 signoff).
+- Navigation shell, Home/Settings/Story screens, data pack default declarations, user choice persistence, and unmount fallbacks, verified across Web and native hosts.
+- Skin engine, design variables, 9-slice sprites, control styling, first-run built-in default skin application, and reset fallbacks, verified across Edge, Windows WebView2, and Android.
+- Android hardware back button routing and trust dialog interception integrated and verified on emulator; full test logs and remaining platform gaps are documented in [Current Status and Testing](/en/phases/status).
 
 **Unimplemented**:
 

@@ -106,7 +106,7 @@ Android physical Back button events translate to Escape key events in the host l
 
 Android manifest `configChanges` covers system font scaling and display density shifts; emulator test records verify these adjustments do not recreate the Activity, leaving native bridges and Back key handlers functional. If other causes trigger in-process Activity recreation, native bridges and request pools currently cannot reconnect to the new WebView without restarting the application; recreation recovery remains to be delivered.
 
-The skin engine implements design tokens, 9-slice scaling, and control properties, supporting light and dark modes; coordinates use CSS pixels directly, with overall shell scaling applied separately. Built-in default skins register via data packs and deliver via asset packs, applied automatically on first launch; explicitly choosing "Built-in styles (No skin)" retains that preference. Phase 3 remains **In Progress**.
+The skin engine implements design tokens, 9-slice scaling, and control properties, supporting light and dark modes; coordinates use CSS pixels directly, with overall shell scaling applied separately. Built-in default skins register via data packs and deliver via asset packs, applied automatically on first launch; explicitly choosing "Built-in styles (No skin)" retains that preference. Phase 3 (covering UI navigation stack, standalone settings, and skinning scope) is **Completed**; Phase 4 platform adaptation remains unimplemented.
 
 ## Security-Critical UI Immune to Asset Packs
 
@@ -173,12 +173,12 @@ Both values must be distinct, pathless HTTPS origins; missing, malformed, or ide
 | Web & Tauri host skeleton | Completed | Delivered in Phase 0; shared contract test suite |
 | External package loading & emission | Completed | Directory, ZIP, OPFS, and `packs/` paths integrated |
 | Trust page & trust store | Completed | Isolated origins, Rust storage, monotonic anti-rollback |
-| UI screens & skinning | In Progress | Navigation, independent settings, screen defaults, and default skin wired; Phase 3 overall exit incomplete |
+| UI screens & skinning | Completed (Phase 3 scope) | Navigation stack, Home/Settings/Story screens, screen defaults, and default skin verified across Web and native hosts; Phase 4 platform adaptation remains unimplemented |
 | Input routing, performance tiers, a11y, offline mode | Unimplemented | Scheduled for Phase 4 |
-| Windows WebView2 | Testing | 393 shared contract tests pass, 2 conditionally skipped; real content re-runs and Battle native tests pending |
-| Android | Testing | x86_64 WebView passes 109/128 contract tests; armeabi-v7a has smoke evidence, i686 compiles only |
-| Linux Native Desktop | Unimplemented | File access paths compiled independently; complete Tauri runtime unverified |
-| macOS & iOS | Unimplemented | Pending hardware test devices |
+| Windows WebView2 | Passed | Windows 11 WebView2 157 passes 504 shared contracts with 4 skips, plus 25 host smoke and 10 pack-writer smoke checks; real chapter 409 and sprite switching 86 verified |
+| Android | Passed (WebView >= 109) | MuMu Android 15 / WebView 110 passes 499 shared contracts with 4 skips, Android 13 / WebView 109 passes real chapter 409; Android 11 API 30 verified latest APK native install/startup (stock AOSP WebView 83 predates ES2022); all 4 ABIs pass `cargo check` |
+| Linux Native Desktop | Rust Tests & Build Passed | `acgcore` (16 passed) and `src-tauri` (49 passed) Rust unit tests plus Linux debug binary build passed; WebDriver browser-contract automation belongs to Phase 4 |
+| macOS & iOS | macOS Compile Check Passed | `macOS Sequoia 15.8.3` / `x86_64-apple-darwin` passes offline `cargo check` for `acgcore` and `src-tauri`; live macOS window execution and iOS remain for later phases |
 
 For complete platform coverage matrices, see [Current Status & Tests](/en/phases/status) and [Phase 4–6](/en/phases/phase-4-6).
 

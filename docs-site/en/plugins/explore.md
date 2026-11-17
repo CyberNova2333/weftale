@@ -139,7 +139,7 @@ Test suites:
 
 The active scope does not encompass quest rewards, liveops schedules, persistent map saves, cross-process resumption, or durable inventory systems. Full regression passes 1,228 tests with 80 skipped by environment; shared contracts on Windows WebView2 and MuMu Android 15 / WebView 110 pass 432 tests each with 2 conditional skips, passing all Explore shared suites. Physical image textures are verified via browser UI suites.
 
-Current Status: Completed (within the map, inventory, and session navigation scope described here). This does not imply Phase 3 as a whole, rewards, or persistent continuation are complete. See [Current Status and Testing](/en/phases/status).
+Current Status: Completed (within the map, inventory, and session navigation scope verified under Phase 3 closure; quest rewards and persistent continuation are outside this phase). See [Current Status and Testing](/en/phases/status).
 
 ## Related Pages
 

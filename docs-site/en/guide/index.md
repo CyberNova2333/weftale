@@ -22,7 +22,7 @@ This page answers three main questions: what this is, what is required, and how 
 | Runtime | Pure browser serves as the functional baseline; Tauri 2 host complements differences beyond browser capabilities |
 | Extension Units | Four tiers: Data Packs, Asset Packs, Plugins, and Mods, unified under admission checks at load time |
 | Content Policy | Repository contains zero third-party content; built-in original sample "A Belated Letter" provides a complete walkthrough of core workflows |
-| Current Phase | Phase 0, Phase 1, and Phase 2 completed; Phase 3 currently in progress |
+| Current Phase | Phase 0, Phase 1, Phase 2, and Phase 3 completed; Phase 4–6 planned |
 
 The most fundamental architectural tradeoff of the framework is "Large Plugins immutably sealed, Small Plugins swappable": the collection of Large Plugins is fixed at build time by the Root Plugin Manifest (RPM), with manifest and entry hashes validated during startup; third parties cannot inject new Large Plugins and can only extend capabilities via Data Packs, Asset Packs, Plugins, and Mods. For details, see [Root Plugin Manifest (RPM)](/en/architecture/rpm) and [Large & Small Plugins](/en/architecture/large-plugins).
 
@@ -96,7 +96,7 @@ Status values strictly follow: `Completed / Testing / In Progress / Planned`. "C
 | Phase 0 | Kernel & Contracts | Completed |
 | Phase 1 | Translation Layer & Script Playback | Completed |
 | Phase 2 | Staging & Audio | Completed |
-| Phase 3 | Gameplay & Content | In Progress |
+| Phase 3 | Gameplay & Content | Completed |
 | Phase 4 | Advanced Progression & Platform Adaptation | Planned |
 | Phase 5 | Online Services & Operations | Planned |
 | Phase 6 | Authoring Tools & Studio | Planned |

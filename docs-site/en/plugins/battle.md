@@ -278,7 +278,7 @@ These suites validate generic boundaries and current built-in gameplay. Public e
 
 - Save ownership and cross-process resumption for battle runtime state; reward claim facts and progress flags are persisted by Save.
 - Persistent events, matchmaking, leaderboards, stamina/attempt limits, and liveops business rules are outside the current battle boundary.
-- Advanced progression systems and complete Phase 3 gameplay milestone exits. For in-session maps, items, and shopping scopes in Explore and Collection, consult their respective documentation pages.
+- Future gameplay extensions and Phase 4/5 roadmap features. For in-session maps, items, and shopping scopes in Explore and Collection, consult their respective documentation pages.
 
 Battle does not directly depend on Stage, Audio, Save, or Shell; presentation, UI, and reward progression are realized through their respective public interfaces.
 
@@ -295,4 +295,6 @@ Battle does not directly depend on Stage, Audio, Save, or Shell; presentation, U
 
 2026-11-10 active-skill handoff and dependency verification: Full regression: 1365 passed, 101 environment-specific skips. Windows WebView2 158 and MuMu Android 15/WebView 110 each passed 490 shared contracts with 4 conditional skips. Each host passed three actual process-restart stages with both awakening and skill cases: 6 checks per host, no skips. Type checking, frontend and both native builds passed.The two staged restart cases are skipped in the full suite and run separately; two other cases are conditional host skips. Android verification used an emulator. Phase 3 remains in progress.
 
-2026-11-10 damage-pipeline verification: Full regression: 1392 passed, 101 environment-specific skips. Windows WebView2 158 and MuMu Android 15/WebView 110 each passed 499 shared contracts with 4 conditional skips, including all 9 damage-implementation contracts. Type checking, frontend and both native builds passed. Screen checks ran in system Edge; Android validation used an emulator. This batch changes no save format; the two process-restart cases remain conditional skips, with earlier skill-dependency restart evidence recorded separately. Phase 3 remains in progress.
+2026-11-10 damage-pipeline verification: Full regression: 1392 passed, 101 environment-specific skips. Windows WebView2 158 and MuMu Android 15/WebView 110 each passed 499 shared contracts with 4 conditional skips, including all 9 damage-implementation contracts. Type checking, frontend and both native builds passed. Screen checks ran in system Edge; Android validation used an emulator. This batch changes no save format; the two process-restart cases remain conditional skips, with earlier skill-dependency restart evidence recorded separately.
+
+2026-11-17 Phase 3 closure & Guard proxy re-run: Full regression: 1411 passed, 101 environment-specific skips; Windows 11 WebView2 157 passed 504 shared contracts with 4 conditional skips. All Phase 3 registered deliverables and shared exits are closed and Phase 3 is marked "Completed". Battle overall remains "In Progress" solely for cross-process combat resumption and Phase 5 live-ops schedules.

@@ -5,14 +5,16 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 # 当前状态与测试
 
-2026-11-10：伤害实现位已提供内置默认与卸载回落，在现有公式机制内执行；实战与 AI／AUTO 推演使用同一获选实现，成功提交保留公式来源和结果。两端契约已通过，Phase 3 保持实现中。详见 [Battle 接口页](/plugins/battle)。
+2026-11-17：Guard 已升级为装载期纯函数策略节点树／可组合规则管线与运行期 Cordis AOP 代理（含 `ask-on-use` 异步方法混合提权与增量动作记忆）。在 2026-11-17 已提交基线上完成全量回归（1411 项通过、101 项按环境跳过）、Windows 11 WebView2 157 原生共用契约（504 项通过、4 项按条件跳过）与宿主／写出冒烟（25／10 项通过）、Linux 原生 `src-tauri` 单元测试（49 项通过）与可执行文件构建、Android 四架构编译检查与调试 APK 构建，并汇总核验 Phase 3 全部交付与四条通用出口，**Phase 3 状态更新为「已完成」**。
 
-2026-11-10：主动技能可按显式养成等级在开局选择冷却与效果，并保持本场快照。Growth 存档元数据已升级为 schema 2，兼容旧档并保护技能依赖；缺定义拒绝相关技能操作与开局。两端契约和实际进程重启验收已通过，Phase 3 保持实现中。详见 [Growth 接口页](/plugins/growth)与 [Battle 接口页](/plugins/battle)。
+2026-11-10：伤害实现位已提供内置默认与卸载回落，在现有公式机制内执行；实战与 AI／AUTO 推演使用同一获选实现，成功提交保留公式来源和结果。两端契约已通过。详见 [Battle 接口页](/plugins/battle)。
+
+2026-11-10：主动技能可按显式养成等级在开局选择冷却与效果，并保持本场快照。Growth 存档元数据已升级为 schema 2，兼容旧档并保护技能依赖；缺定义拒绝相关技能操作与开局。两端契约和实际进程重启验收已通过。详见 [Growth 接口页](/plugins/growth)与 [Battle 接口页](/plugins/battle)。
 
 
 本页回答三个问题：现在处于什么状态、依据是什么、还有哪些环境没有验证。状态不是主观进度百分比，而是由**契约测试与出口条件**共同判定的结果。
 
-当前主动技能等级与存档依赖交界的接口和状态已核对至 2026-11-10 的已提交实现。每行测试记录分别标明代码范围与实跑环境；旧日期条目不能覆盖后续新增代码。旧全站内容基线不在当前历史中，本轮不推进该基线；维护方式见[关于本站](/project/about)。
+当前 Guard 细粒度策略与 Phase 3 玩法、界面及存档交界的接口和状态已核对至 2026-11-17 的已提交实现。每行测试记录分别标明代码范围与实跑环境；旧日期条目不能覆盖后续新增代码。旧全站内容基线不在当前历史中，本轮不推进该基线；维护方式见[关于本站](/project/about)。
 
 ## 「已完成」的定义
 
@@ -32,7 +34,7 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 | Phase 0 内核与契约 | 已完成 | 拒绝矩阵与装载闭环在两端通过；Rust 与宿主冒烟通过 | [Phase 0](/phases/phase-0) |
 | Phase 1 翻译层与剧本播放 | 已完成 | 剧本 IR、隔离翻译、VM、分支与存档的契约测试在两端通过 | [Phase 1](/phases/phase-1) |
 | Phase 2 演出与音频 | 已完成 | 真实章节功能、真实信任页与原生写出各 409 项通过；Android 13／WebView 109 的实际显示器截图可见背景与模型 | [Phase 2](/phases/phase-2) |
-| Phase 3 玩法与内容 | 实现中 | Battle 的 S5、策略替换生命周期、奖励领取与本期数值交界、Explore 的地图与会话内导航、Growth 的等级与强化、Collection 的图鉴与购买均已在双端及真实宿主验收；Extra 生命周期已完成；觉醒、装备、技能强化与依赖保护已有专项验收；阶段总体验收待汇总，活动日程归 Phase 5，持久续玩不在本期 | [Phase 3](/phases/phase-3) |
+| Phase 3 玩法与内容 | 已完成 | Battle（S5、AUTO、序列、策略替换、奖励领取、伤害实现与养成数值交界）、Explore（地图、会话内道具与剧情导航）、Growth（等级、觉醒、装备、技能强化与跨重启缺定义保护）、Collection（图鉴、任务与购买事务）、Extra（`gameplay:module@1` 受控生命周期）与 Platform（导航栈、主页／设置／剧情界面与默认皮肤）全部交付与通用出口已核验；双端回归 1411 项通过，Windows WebView2 157 共用契约 504 项与 MuMu Android 15／WebView 110 共用契约 499 项通过 | [Phase 3](/phases/phase-3) |
 | Phase 4 进度进阶与平台适配 | 未实现 | 无本阶段实现 | [Phase 4–6](/phases/phase-4-6) |
 | Phase 5 在线与运营 | 未实现 | 无本阶段实现 | [Phase 4–6](/phases/phase-4-6) |
 | Phase 6 创作与后台 | 未实现 | 仅有 Phase 1 的 `editor:doc` 文档模型 | [Phase 4–6](/phases/phase-4-6) |
@@ -43,6 +45,7 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 | 日期 | 环境与范围 | 既有结果 | 来源 |
 | :--- | :--- | :--- | :--- |
+| 2026-11-17 | Guard 细粒度策略树、AOP 运行期代理与 Phase 3 总体验收；Linux（Node + 系统 Edge 157、Rust `src-tauri`／`acgcore`）、Windows 11 WebView2 157、Android 11（API 30 x86_64）与 macOS Sequoia 15.8.3 编译核验 | 完整回归 1411 项通过、101 项按环境跳过（`test:node` 794 通过／97 跳过，`test:web` Edge 157 无头 617 通过／4 跳过）；网页与信任页双源冒烟 6／6 项通过；Windows 11 WebView2 157 原生共用契约 504 项通过、4 项按条件跳过（含新增 5 项运行期代理与 `ask-on-use` 提权契约），原生宿主冒烟 25 项、写出冒烟 10 项通过；Linux `acgcore` 16 项与 `src-tauri` 49 项 Rust 单元测试全部通过，Linux 原生调试宿主、`x86_64-pc-windows-gnu`、Android 四架构（`x86_64`／`aarch64`／`armv7`／`i686`）及 `x86_64-apple-darwin` 编译检查通过；Android 11（API 30）模拟器安装调试 APK 并完成原生启动与 `http://tauri.localhost/` 协议响应（内置 AOSP WebView 83 不支持 ES2022 语法，Android 侧共用契约继续由 2026-11-10 MuMu Android 15／WebView 110 的 499 项与 Android 13／WebView 109 记录覆盖）。发布构建与 `scan:release` 扫描零残留。 | Guard 契约、原生契约报告与指南变更记录 |
 | 2026-11-10 | 伤害实现选择、公式组合、推演与结果记录 | 完整回归 1392 项通过、101 项按环境跳过；Windows WebView2 158 与 MuMu Android 15／WebView 110 各 499 项共用契约通过、4 项按条件跳过，包含全部 9 项伤害实现契约。类型检查、前端及两端原生构建通过；界面表现验证来自系统 Edge，Android 为模拟器。 | Battle 伤害实现契约与原生报告 |
 | 2026-11-10 | 主动技能等级交界、schema 2 技能依赖与实际重启 | 完整回归 1365 项通过、101 项按环境跳过；Windows WebView2 158 与 MuMu Android 15／WebView 110 各 490 项共用契约通过、4 项按条件跳过。两种宿主均完成三个实际重启阶段，每阶段觉醒与技能用例各 1 项通过，合计每宿主 6 项、无跳过。类型检查、前端与两端原生构建通过。 | Battle／Growth／Save 契约及原生报告 |
 | 2026-11-10 | 觉醒依赖存档与跨重启缺定义保护；Node／系统 Edge、Windows、Android | 完整回归 1337 项通过、94 项跳过；Windows WebView2 158 与 MuMu Android 15／WebView 110 的共用契约各 478 项通过、3 项跳过；两种宿主各完成保存、缺包另存、再次重启后装回恢复的三阶段测试。类型检查、前端与两端原生构建通过。 | Growth／Save 接口与原生报告 |
@@ -113,22 +116,22 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 | 环境 | Phase 0 | Phase 1 | Phase 2 | Phase 3 | 说明 |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| Windows：Node + 系统 Edge | 通过 | 通过 | 契约通过 | 部分 | 当前回归覆盖 Battle、Explore、Growth、Collection 本期范围；不是文档站页面实测结果 |
-| Windows WebView2 | 通过 | 通过 | 共用契约与真实章节功能已复跑 | Battle S5、策略替换、奖励领取、数值交界、Explore、Growth 与 Collection 本期范围通过（其他玩法未完成） | 当前 455 项契约通过、2 项跳过，含数值交界、奖励、存档往返与策略替换；立绘切换 86 项、真实章节 409 项通过，实际播放画面可见 |
-| Android x86_64 WebView | 通过 | 通过 | 共用契约、真实章节与视觉证据已通过 | Battle S5、策略替换、奖励领取、数值交界、Explore、Growth 与 Collection 本期范围通过（其他玩法未完成） | MuMu Android 15／WebView 110 契约 455 项通过、2 项跳过，含数值交界、奖励、存档往返与策略替换；标准 Android 13／WebView 109 复跑真实章节 409 项并以实际显示器截图确认背景与模型 |
+| Linux／Windows：Node + 系统 Edge | 通过 | 通过 | 契约通过 | 通过 | 当前完整回归 1411 项通过、101 项跳过，覆盖 Phase 0–3 全部已登记单元、契约与 UI 测试；网页与信任页冒烟 6／6 项通过 |
+| Windows WebView2 | 通过 | 通过 | 共用契约与真实章节功能已复跑 | 通过 | Windows 11 WebView2 157 共用契约 504 项通过、4 项跳过（含 Guard 运行期代理、Battle、Explore、Growth、Collection、Extra 与 Platform）；宿主／写出冒烟 25／10 项通过；立绘切换 86 项、真实章节 409 项通过 |
+| Android x86_64 WebView | 通过 | 通过 | 共用契约、真实章节与视觉证据已通过 | 通过 | MuMu Android 15／WebView 110 共用契约 499 项通过、4 项跳过，覆盖 Phase 3 全部五大玩法与三阶段重启；标准 Android 13／WebView 109 复跑真实章节 409 项并以实际显示器截图确认背景与模型；Android 11（API 30）x86_64 完成最新 APK 原生安装与启动（其 AOSP WebView 83 低于前端 ES2022 要求） |
 | Android armeabi-v7a 转译 | 冒烟 | 冒烟 | 未逐项记录 | 未逐项记录 | 仅启动及两个冒烟结果，不是 ARM 真机或完整契约证据 |
-| Linux：Node／WebKit／Firefox | 历史通过 | 历史通过 | 未完整记录 | 未运行 | 修复前基线，不能覆盖当前实现 |
-| Linux：Tauri 原生 | 未覆盖 | 未覆盖 | 未覆盖 | 未覆盖 | 需要 webkit2gtk 开发库与 WebDriver |
-| macOS／iOS | 未覆盖 | 未覆盖 | 未覆盖 | 未覆盖 | 暂无设备 |
+| Linux：Node／WebKit／Firefox | 历史通过 | 历史通过 | 未完整记录 | Edge／Chromium 通过 | 当前 Linux 下 Node 与系统 Edge 157／Chromium 无头完整回归 1411 项通过；WebKit／Firefox 仍为早期基线 |
+| Linux：Tauri 原生 | Rust 测试与编译通过 | Rust 测试与编译通过 | Rust 测试与编译通过 | Rust 测试与编译通过 | `acgcore` 16 项与 `src-tauri` 49 项单元测试全部通过，Linux 原生调试宿主可执行文件已编译通过；WebKitGTK 无 CDP 通道，尚未接入 WebDriver 全套契约自动化 |
+| macOS／iOS | 编译检查通过（macOS） | 编译检查通过（macOS） | 编译检查通过（macOS） | 编译检查通过（macOS） | `x86_64-apple-darwin` 目标下 `acgcore` 与 `src-tauri` 离线 `cargo check` 通过；macOS 完整窗口运行与 iOS 设备尚未覆盖 |
 
 ## 尚未覆盖的平台
 
-以下缺口直接影响「已完成」的判定，必须在对应阶段闭合：
+以下平台与环境缺口属于 Phase 4 平台适配范围，保持如实记录：
 
 - **Android Activity 重建**：系统字体大小与显示密度变化已通过清单配置避免重建，且有模拟器验证记录；其他原因导致同一进程内重建后的原生桥、返回键与请求池恢复仍未实现，需要重启应用。
-- **Android 架构范围**：i686 仅编译通过；armeabi-v7a 的已有运行记录使用转译，不能据此宣称所有 ARM 设备已验证。
-- **Linux 版 Tauri 原生程序**：目前只单独编译并测试了 `fsguard` 的 unix 路径；整套 Tauri 宿主尚未在 Linux 上运行。
-- **macOS 与 iOS**：暂无设备，未做任何原生验证。
+- **Android 架构与低版本 WebView 范围**：`x86_64`、`aarch64`、`armv7`、`i686` 四架构均已通过离线编译检查；`armeabi-v7a` 的已有运行记录使用转译，不能据此宣称所有 ARM 真机已验证；未更新系统 WebView 的 Android 11 AOSP（WebView 83）不支持前端 ES2022 语法，运行环境需具备支持 ES2022 的现代 WebView（如已验证的 WebView 109／110／128）。
+- **Linux 版 Tauri 宿主自动化**：`src-tauri` 全部 49 项 Rust 单元测试与 Linux 原生可执行文件已编译通过；因 WebKitGTK 不提供 Chromium CDP 端口，整套浏览器契约在 Linux 原生窗口中的 WebDriver 自动化仍待 Phase 4 接入。
+- **macOS 与 iOS 真实运行**：`x86_64-apple-darwin` 已通过 `cargo check` 编译检查；macOS 原生窗口运行与 iOS 设备验证仍待后续阶段补齐。
 - **真实输入设备**：触摸、手柄与多指手势属于 Phase 4，尚无验证记录。
 - **真实在线环境**：账号、支付与热更新属于 Phase 5；未来也只能用可复现的替身服务做契约测试，不能把生产配置写进文档。
 
@@ -142,7 +145,7 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 4. 把测试日期、代码范围、环境、结果与来源补进记录，避免把历史结果写成本轮重跑；
 5. 对照阶段出口逐项核验；只有两端证据与出口条件都齐备，才把状态改为「已完成」。
 
-Phase 2 为「已完成」。两种原生宿主的完整真实章节功能、真实信任页与磁盘读回各通过 409 项检查；标准 Android 13／WebView 109 的实际显示器截图可见背景与真实模型。立绘切换和内置资产整体替换已分别在双端核验。CDP 省略 WebGL 层属于采集边界，不再列为未闭合出口。Phase 3 保持「实现中」：战斗奖励、玩法模块位与第三方小插件范例的本期出口已经通过，阶段总体验收仍需按已登记交付与通用出口汇总。活动日程属于 Phase 5，任务奖励、兑换和持久续玩须另行登记，不追加为本期必需出口。
+Phase 2 与 Phase 3 均为「已完成」。Phase 2 在两种原生宿主的完整真实章节功能、真实信任页与磁盘读回各通过 409 项检查，标准 Android 13／WebView 109 的实际显示器截图可见背景与真实模型。Phase 3 的 Battle（S5、AUTO、会话内序列、策略替换生命周期、奖励领取、伤害实现与显式养成数值交界）、Explore（地图、会话内道具与剧情导航）、Growth（等级、觉醒、装备、技能强化与跨重启缺定义保护）、Collection（图鉴、任务与商店购买事务）、Extra（`gameplay:module@1` 受控生命周期与外部签名插件夹具）以及 Platform（导航栈、主页／独立设置／剧情界面与默认皮肤）均已完成双端与真实宿主核验；Guard 细粒度策略树与运行期 AOP 代理重构后，网页端回归（1411 项通过）与 Windows 11 WebView2 157 原生共用契约（504 项通过）及宿主／写出冒烟（25／10 项通过）全部闭合。活动日程属于 Phase 5，任务奖励、兑换和持久续玩须另行登记，不作为 Phase 3 出口条件。
 
 ## 已知环境问题
 

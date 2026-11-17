@@ -16,7 +16,7 @@ description: Weftale 的 Phase 0–6 路线图：目标、覆盖大插件、实�
 | **Phase 0** | 内核与契约：可装载、可拒绝、可审计的最小闭环 | Kernel、Platform | 已完成 | 拒绝用例矩阵全绿；空数据包、空资源包、插件、Mod 均可装载；`closed` 写入被拒；卸载无残留；两端同构；发布产物无 dev 挂载符号 | [Phase 0](/phases/phase-0) |
 | **Phase 1** | 翻译层与剧本播放：把输入源变成可运行的通用内容 | Translate、ScriptPlay、Asset、Save、Text、Author | 已完成 | 通关一条含分支的示例剧本并读档回到分支点；翻译产物落盘为数据包与资源包；隔离翻译超预算可中止；替换对话框实现位改变外观且不触发 Mod 审计 | [Phase 1](/phases/phase-1) |
 | **Phase 2** | 演出与音频：完整表现层与资源管线 | Asset、Stage、Audio、ScriptPlay、Text | 已完成 | 含语音、立绘、转场、多语言的完整章节；image 与 l2d 可切换且皆为插件；资产可被资源包整体替换；Mod 可改写演出机制并通过审计回滚 | [Phase 2](/phases/phase-2) |
-| **Phase 3** | 玩法与内容：从可读到可玩，提供导航与皮肤容器 | Battle、Explore、Growth、Collection、Extra、Platform | 实现中 | 战斗可完整打完并按结算结果幂等领取奖励；第三方小插件落在 `gameplay:module@1`；Mod 可替换伤害公式并通过审计 | [Phase 3](/phases/phase-3) |
+| **Phase 3** | 玩法与内容：从可读到可玩，提供导航与皮肤容器 | Battle、Explore、Growth、Collection、Extra、Platform | 已完成 | 战斗可完整打完并按结算结果幂等领取奖励；第三方小插件落在 `gameplay:module@1`；Mod 可替换伤害公式并通过审计；地图、养成、图鉴商店与导航皮肤双端契约通过 | [Phase 3](/phases/phase-3) |
 | **Phase 4** | 进度进阶与平台适配 | Save、Platform | 未实现 | 同一存档两端互通；低配档位自动降级；Tauri 全平台产物通过契约测试；孤儿 GC 不阻塞首帧且可关闭 | [Phase 4–6](/phases/phase-4-6) |
 | **Phase 5** | 在线与运营 | Online | 未实现 | 账号可登录；资源可热更新；支付回调在宿主侧完成且凭据不进入 WebView；热更新无法触及大插件与 RPM | [Phase 4–6](/phases/phase-4-6) |
 | **Phase 6** | 创作与后台 | Author | 未实现 | 编辑器直接产出数据包与资源包，且不改运行时代码即可被加载 | [Phase 4–6](/phases/phase-4-6) |
@@ -47,10 +47,9 @@ description: Weftale 的 Phase 0–6 路线图：目标、覆盖大插件、实�
 
 | 判断 | 说明 |
 | :--- | :--- |
-| 已稳定的底座 | 内核、装载与准入、信任裁决、剧本 IR、翻译隔离、Asset 最小版、剧本 VM、槽位存档 |
-| 已完成的演出层 | Phase 2 的表现层与音频已完成；Windows WebView2 与 Android 的共用契约、功能出口和真实内容均有验收记录 |
-| 正在展开 | Phase 3 已接入导航外壳、独立设置、皮肤引擎与内置默认皮肤；Battle S5、策略替换生命周期与奖励领取、Extra 受控生命周期、Explore 的地图与剧情导航、Growth 的等级与强化、Collection 的图鉴与购买已验收；觉醒、装备、技能强化与依赖保护已有专项验收；本期交付与通用出口仍需汇总核对，活动日程归 Phase 5，持久续玩不在本期 |
-| 尚未开始 | 云存档与孤儿 GC 完整版、在线运营、完整创作工具 |
+| 已稳定的底座 | 内核、装载与准入（含细粒度策略树与运行期 AOP 代理）、信任裁决、剧本 IR、翻译隔离、Asset 管线、剧本 VM、槽位存档 |
+| 已完成的演出与玩法层 | Phase 2 表现层与音频、Phase 3 五大玩法（Battle S5／策略替换／奖励／伤害实现、Explore 地图／道具／剧情导航、Growth 等级／觉醒／装备／技能强化／跨重启保护、Collection 图鉴／任务／商店、Extra 受控生命周期）及 Platform 导航栈与默认皮肤均已在网页端与真实原生宿主完成验收 |
+| 尚未开始 | Phase 4 云存档与孤儿 GC 完整版及全平台适配、Phase 5 在线运营、Phase 6 完整创作工具 |
 
 完整证据、测试记录与未覆盖平台见[当前状态与测试](/phases/status)。
 

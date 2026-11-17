@@ -7,6 +7,14 @@ description: 项目与文档站的公开更新记录，按日期倒序，只列�
 
 本页只记录公开可核对的变化：文档站内容、实现状态、已合并的修复与已完成的测试。项目当前不按语义化版本号发布，记录以日期为序；不列内部编号、提交哈希或未公开的审计材料。
 
+## 2026-11-17
+
+### Guard 细粒度策略树、AOP 运行期代理与 Phase 3 总体验收
+
+- 重构 Guard 为「Phase A 装载期纯函数策略树与 9 条有序规则管线 + Phase B 运行期 `KernelGuard` Cordis AOP 代理」双阶段模型；服务方法与机制插槽策略细化至动作／方法节点，新增方法级 `ask-on-use`（仅限 `async: true`）异步混合提权与同 `archiveHash` 增量动作同意记忆。
+- 汇总核验 Phase 3 全部已登记交付（Battle S5／策略替换／奖励领取／伤害实现／养成数值交界、Explore 地图／道具／剧情导航、Growth 等级／觉醒／装备／技能强化／跨重启缺定义保护、Collection 图鉴／任务／商店购买、Extra `gameplay:module@1` 受控生命周期与 Platform 导航栈／独立设置／皮肤）及四条通用出口，**Phase 3 正式收口为「已完成」**。
+- 实测结论：完整回归 1411 项通过、101 项按环境跳过（`test:node` 794 通过／97 跳过，`test:web` Edge 157 无头 617 通过／4 跳过）；网页与信任页双源冒烟 6／6 项通过；Windows 11 WebView2 157 原生共用契约 504 项通过、4 项按条件跳过，宿主与写出冒烟 25／10 项通过；Linux `acgcore` 16 项与 `src-tauri` 49 项 Rust 单元测试及 Linux 调试宿主编译通过；Android 四架构（`x86_64`／`aarch64`／`armv7`／`i686`）与 `macOS Sequoia 15.8.3`（`x86_64-apple-darwin`）离线 `cargo check` 通过，Android 11（API 30）模拟器安装调试 APK 并验证原生启动响应；发布构建与 `scan:release` 扫描零调试标记残留。
+
 ## 2026-11-15
 
 ### 四阶段文档架构收口与源码导读接入
