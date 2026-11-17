@@ -10,7 +10,11 @@
 </p>
 
 <p align="center">
-  <strong>简体中文</strong> · <a href="README.en.md">English</a> · <a href="https://weftale.cbnv.me/">在线文档站</a> · <a href="repo-docs/README.md">工程源码指南</a> · <a href="#快速开始">快速开始</a>
+  <strong>简体中文</strong> | <a href="README.en.md">English</a>
+</p>
+
+<p align="center">
+  <a href="https://weftale.cbnv.me/">在线文档站</a> · <a href="repo-docs/README.md">工程源码指南</a> · <a href="#快速开始">快速开始</a>
 </p>
 
 Weftale 是一个基于 **Cordis 4** 插件内核、在现代浏览器与 **Tauri 2** 原生宿主间同构运行的通用 ADV（视觉小说）框架，结合 **PixiJS 8** 与 WebAudio 提供演出、文本、存档及可扩展玩法能力。大插件集合在构建期冻结，第三方仅通过数据包、资源包、插件与 Mod 四档单元在受控插槽与写边机制下扩展功能。
@@ -26,7 +30,7 @@ Weftale 是一个基于 **Cordis 4** 插件内核、在现代浏览器与 **Taur
 
 | 维度 | 能做到什么程度（已实现能力） | 明确不能做什么（非目标与硬限制） |
 | :--- | :--- | :--- |
-| 大插件与阶段覆盖 | 已落地 `15` 个 `contract.ts` 大插件（`runtime` 14 个、`editor` 含 `Author` 15 个），60 秒内完成 RPM JCS + SHA-256 核验 | **不提供** `Online` 联机服务（Phase 5）、Save 完整孤儿 GC（Phase 4）与 Author 完整工作室（Phase 6）；第三方**不可新增大插件** |
+| 大插件与阶段覆盖 | 已落地 `15` 个 `contract.ts` 大插件（`runtime` 14 个、`editor` 含 `Author` 15 个）与完整 Save 孤儿 GC，60 秒内完成 RPM JCS + SHA-256 核验 | **不提供**云存档、周目继承、`Online` 联机服务（Phase 5）与 Author 完整工作室（Phase 6）；第三方**不可新增大插件** |
 | 宿主权限 (`caps:*`) | 双端开放 `caps:raw-bytes`（T3）与 `caps:fs-read`（T2），隔离翻译与字节读写由主 realm 代理并二次校验 | `caps:net-fetch` **当前不可用**；宿主**绝不交出原生能力句柄**（`createCap` 直接报错） |
 | 准入与信任边界 | 四档单元经 7 步装载、Ed25519 签名 + `judge` 无状态三态裁决与独立源（`5174` / Tauri 独立源）授权 | `release` 通道无条件拒收未签名代码单元；严禁皮肤或扩展触碰 `assets/sui/` 安全关键界面 |
 | 内容与迁移策略 | 隔离 Worker + `acgcore` 转译外部源为中立 IR v1，内置原创示例「一封晚到的信」 | 仓库**不含**任何第三方剧本/音画素材，也不附带旧版数据目录自动迁移脚本 |
@@ -58,7 +62,7 @@ pnpm run dev
 | Tauri 2 桌面/移动端宿主 | `pnpm tauri dev` | 启动原生调试宿主（开放 9437 调试通道），见[双端矩阵](docs-site/architecture/platform.md) |
 | 生产网页构建（拆分独立源） | `pnpm run build:web` | 生成相对基址产物与 CSP 清单，见[网页构建参数](docs-site/guide/install.md#网页构建) |
 | 发布构建与安全标记扫描 | `pnpm run build:release` | 配合 `pnpm run scan:release -- dist/` 检查发布产物，见[排错手册](docs-site/guide/troubleshooting.md) |
-| 类型检查与核心单元测试 | `pnpm run test:node` | 配合 `pnpm run typecheck` 验证核心分层与契约逻辑，见[源码指南](repo-docs/README.md) |
+| 类型检查与契约单元测试 | `pnpm run test:node` | 配合 `pnpm run typecheck`、`test:web` 与 `test:tauri` / `test:tauri:linux` 验证分层与双端宿主契约，见[源码指南](repo-docs/README.md) |
 | 静态文档站开发与构建 | `pnpm --dir docs-site run docs:dev` | 本地 `5175` 预览文档站，见[文档站维护说明](docs-site/README.md) |
 
 ## 选型前常见问题

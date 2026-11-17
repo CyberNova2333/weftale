@@ -10,7 +10,11 @@
 </p>
 
 <p align="center">
-  <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="https://weftale.cbnv.me/en/">Documentation Site</a> · <a href="repo-docs/README.md">Engineering Guide (ZH)</a> · <a href="#quick-start">Quick Start</a>
+  <a href="README.md">简体中文</a> | <strong>English</strong>
+</p>
+
+<p align="center">
+  <a href="https://weftale.cbnv.me/en/">Documentation Site</a> · <a href="repo-docs/README.md">Engineering Guide (ZH)</a> · <a href="#quick-start">Quick Start</a>
 </p>
 
 Weftale is an isomorphic ADV (visual novel) framework built on the **Cordis 4** plugin kernel, running the same TypeScript core across modern browsers and **Tauri 2** native hosts with **PixiJS 8** and WebAudio presentation. Its root plugin collection is sealed at build time, while third parties extend stories, assets, and mechanics via a four-tier unit model.
@@ -26,7 +30,7 @@ Weftale is an isomorphic ADV (visual novel) framework built on the **Cordis 4** 
 
 | Area | What Weftale Delivers | Explicit Non-Goals & Hard Bounds |
 | :--- | :--- | :--- |
-| Large Plugins & Phases | `15` implemented root plugins (`14` runtime, `15` editor incl. `Author`) sealed in `rpm.json` and SHA-256 verified within 60s | **Omits** `Online` (Phase 5), full Save orphan GC (Phase 4), and full `Author` studio (Phase 6); third parties **cannot add root plugins** |
+| Large Plugins & Phases | `15` implemented root plugins (`14` runtime, `15` editor incl. `Author`) and full Save orphan GC sealed in `rpm.json` and SHA-256 verified within 60s | **Omits** cloud saves, New Game+, `Online` (Phase 5), and full `Author` studio (Phase 6); third parties **cannot add root plugins** |
 | Host Capabilities | Exposes `caps:raw-bytes` (T3) and `caps:fs-read` (T2) via host-proxied reads with SHA-256 snapshot checks | `caps:net-fetch` is **currently unavailable**; hosts **never hand raw capability handles** to extensions (`createCap` throws) |
 | Admission & Trust Split | 7-step loader + Ed25519 + stateless `judge` with isolated trust origin (`5174` / Tauri origin) & TOFU consent | `release` builds reject unsigned code unconditionally; `assets/sui/` security-critical UI refuses custom overrides |
 | Content & Migration | Isolated Worker + offline `acgcore` decode external inputs to neutral Script IR v1 alongside original sample story | Repositories bundle **zero** third-party assets/scripts and zero automatic legacy data migration scripts |
@@ -58,7 +62,7 @@ This starts the dual-origin web dev environment (`http://localhost:5173` shell +
 | Tauri 2 native host dev (incl. 9437 debug port) | `pnpm tauri dev` | [Web & Tauri Platforms](docs-site/en/architecture/platform.md) |
 | Production web bundle with split HTTPS origins | `pnpm run build:web` | [Web Build Origins](docs-site/en/guide/install.md) |
 | Release build & marker scan | `pnpm run build:release` | Pair with `pnpm run scan:release -- dist/`, see [Troubleshooting](docs-site/en/guide/troubleshooting.md) |
-| Typecheck & Node unit suite | `pnpm run test:node` | Pair with `pnpm run typecheck` to verify RPM & layering guards, see [Engineering Guide](repo-docs/README.md) |
+| Typecheck & Contract Test Suites | `pnpm run test:node` | Pair with `pnpm run typecheck`, `test:web`, and `test:tauri` / `test:tauri:linux` to verify layering & dual-host contracts, see [Engineering Guide](repo-docs/README.md) |
 | VitePress docs dev & static build (`5175`) | `pnpm --dir docs-site run docs:dev` | [Docs Site Guide](docs-site/README.md) |
 
 ## Pre-Adoption FAQ
