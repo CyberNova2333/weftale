@@ -4,7 +4,7 @@
 type HostInvoke = (cmd: string, args?: unknown, options?: { headers?: Record<string, string> }) => Promise<unknown>
 
 export function hasTauri(): boolean {
-  return '__TAURI_INTERNALS__' in globalThis
+  return '__TAURI_INTERNALS__' in globalThis || '__ADV_HOST_INVOKE__' in globalThis
 }
 
 export function invoke<T>(cmd: string, args?: unknown): Promise<T> {

@@ -15,6 +15,9 @@
     "test:node": "vitest run --project node",
     "test:web": "vitest run --project web",
     "test:tauri": "vitest run --config test/host/native.config.ts --configLoader bundle",
+    "test:tauri:linux": "node test/host/linux-webdriver.mjs --mode contract",
+    "test:tauri:linux:smoke": "node test/host/linux-webdriver.mjs --mode smoke",
+    "test:tauri:linux:pack-writer": "node test/host/linux-webdriver.mjs --mode pack-writer",
     "scan:release": "node build/scan-release.mjs"
   },
   "dependencies": {
