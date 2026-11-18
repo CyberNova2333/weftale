@@ -61,5 +61,8 @@
       "en": "Core plugins, extension checks, and docs are in place; finishing repository cleanup before public release."
     }
   },
+  "additionalTermsConsent": {
+    "CyberNova": true
+  },
   "updatedAt": "2026-11-11"
 }
