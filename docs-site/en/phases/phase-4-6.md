@@ -11,7 +11,7 @@ This document was translated by an AI language model. In case of any discrepanci
 
 Phases 4–6 cover the subsequent capabilities moving the framework from a standalone offline game to a multi-platform, online-connected, and authorable ecosystem. The shared foundation among these three phases is that they all build upon stable contracts from prior phases, and all involve environments or services external to the framework; thus, isolated standalone tests can never substitute for real-world environmental acceptance.
 
-**Status: Phase 4 is In Progress (full Save orphan GC and Linux/Android native host automation landed); Phase 5 and Phase 6 remain Planned.**
+**Status: Phase 4 is In Progress (full Save orphan GC, cloud save contracts / offline sync queue / 3-way conflict resolution / cross-host `SaveBundle` interchange / cloud orphan deletion propagation, and Linux/Android native host automation landed); Phase 5 and Phase 6 remain Planned.**
 
 Foundational interfaces currently landed include: Save slots, flag ownership, and the `progress:stats` visited set (Phase 1); Platform's `host:backend@1` host backend implementation position (Phase 0); and Author's `editor:doc` document model (Phase 1). New capabilities introduced across these phases include cloud save implementations, New Game+ inheritance, complete orphan GC, input routing, performance tiering, and accessibility; `input:route`, `perf:tier`, and `a11y:*` remain planned items without registered `contract.ts` contracts in the repository yet. These foundational interfaces do not constitute evidence of completion for subsequent phases.
 
@@ -45,7 +45,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 
 | Deliverable | Large Plugin | Key Interface or Artifact | Status |
 | :--- | :--- | :--- | :---: |
-| Cloud Saves & Sync | Save | `save:backend@1` (Cloud implementation) | Planned |
+| Cloud Saves & Sync | Save | `save:cloud` / `save:cloud@1`, IDB `DB_VERSION = 4` offline sync queue, 3-way conflict resolution, cross-host `SaveBundle` interchange, cloud orphan deletion propagation | Completed |
 | New Game+ & Statistics | Save | `progress:stats` (Landed); New Game+ carryover unwritten | Planned |
 | Complete Orphan GC | Save | Scanner, prompt UI, cleanup engine, user preferences | Completed |
 | Multi-Host Matrix & Input | Platform | `host:backend@1` (Landed), Linux WebDriver automation & Android >= 109 verified; `input:route` and live macOS/iOS runs unwritten | In Progress |
@@ -54,7 +54,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 
 ### Exit Criteria
 
-- [ ] Identical save files function interchangeably across Web and Tauri, with deterministic conflict resolution.
+- [x] Identical save files function interchangeably across Web and Tauri, with deterministic conflict resolution.
 - [ ] Low-spec hardware presets automatically degrade visuals without altering narrative or battle simulation outcomes.
 - [ ] Tauri release artifacts pass contract test suites across all supported desktop platforms.
 - [x] Orphan GC triggers strictly after `boot:settled`, never blocking initial frame presentation.

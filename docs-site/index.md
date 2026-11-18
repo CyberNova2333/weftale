@@ -47,7 +47,7 @@ features:
 />
 
 ::: info 核心能力边界（做什么 / 不做什么 / `caps:*` 与扩展上限）
-- **大插件与阶段能力边界（15 已落地 + 1 规划中）**：架构共定义 16 个大插件，当前 15 个已落地 `contract.ts`（`runtime` 含 14 个、`editor` 纳入 `Author` 共 15 个；其中 11 个已完成全部当前范围，Phase 0–3 所涉大插件的本阶段交付与双端契约均已验收，Phase 4 完整 Save 孤儿 GC 与 Linux WebDriver 自动化已落地，`Platform` / `Battle` / `Growth` 余留 Phase 4/5 后续特性，`Author` 处于工作室实现中）；云存档、周目继承、`Online`（Phase 5）与 Author 完整工作室（Phase 6）尚未实现，界面中的下载线路与账号入口保持置灰。详见[概念地图与能力边界](/concepts/#核心能力边界)与[大插件总表](/plugins/)。
+- **大插件与阶段能力边界（15 已落地 + 1 规划中）**：架构共定义 16 个大插件，当前 15 个已落地 `contract.ts`（`runtime` 含 14 个、`editor` 纳入 `Author` 共 15 个；其中 11 个已完成全部当前范围，Phase 0–3 所涉大插件的本阶段交付与双端契约均已验收，Phase 4 完整 Save 孤儿 GC、云存档宿主契约／离线同步队列／三路冲突裁决／跨端 `SaveBundle` 互导／云端孤儿删除传播与 Linux WebDriver 自动化已落地，`Platform` / `Battle` / `Growth` 余留 Phase 4/5 后续特性，`Author` 处于工作室实现中）；内置远端云账号后台、周目继承、`Online`（Phase 5）与 Author 完整工作室（Phase 6）尚未实现，界面中的下载线路与账号入口保持置灰。详见[概念地图与能力边界](/concepts/#核心能力边界)与[大插件总表](/plugins/)。
 - **四档扩展单元能力上限**：第三方**不能新增大插件或修改 `closed` 契约**。数据包只能写入 `public` registry；资源包只能按虚拟路径覆盖非安全 UI 资产；小插件只能在 `open` 实现位登记实现并只读调用服务；Mod 只能在 `open`/`trusted` 插槽产生可撤销写边。详见[四档扩展模型](/concepts/four-tiers)与[policy 与写边](/concepts/policy-and-writes)。
 - **宿主 Capability（`caps:*`）边界与不移交原则**：网页版是功能基线，Tauri 仅补原生差异；两端当前仅开放 `caps:raw-bytes`（T3，可用）与 `caps:fs-read`（T2，可用），`caps:net-fetch`（T2）**当前不可用**。两端宿主**均不向扩展单元交出能力对象**（`createCap` 明确报错，能力仅作授权记录并由框架代隔离单元读取）。详见[网页与 Tauri 双端矩阵](/architecture/platform#能力与降级)。
 - **内容中立与安全关键 UI 边界**：仓库不内置任何商业/第三方剧本、资源或旧版自动迁移脚本；`assets/sui/` 命名空间受硬门禁保护（越界即报 `GUARD_SECURE_UI_OVERRIDE` 拒绝），信任页、裁决界面与舞台合成器画面不开放换皮，皮肤 JSON 仅解释白名单样式属性、不执行行为脚本。
@@ -84,7 +84,7 @@ pnpm tauri dev
 - **Phase 1（已完成）**：隔离翻译层与剧本播放（`Translate`、`ScriptPlay`、`Asset`、`Save`、`Text`、`Author`）
 - **Phase 2（已完成）**：舞台演出与音频管线（`Stage`、`Audio`、`Asset`、`Text`、`ScriptPlay`）
 - **Phase 3（已完成）**：玩法、内容与界面层（`Battle`、`Platform`、`Explore`、`Growth`、`Collection`、`Extra`）
-- **Phase 4（实现中）**：已落地 Save 完整孤儿 GC（`boot:settled`、`schema: 2` 归属与 `core:settings`「存储与清理」/ 应用内确认模态）、Linux 原生 W3C WebDriver 自动化与 Android 14（WebView 113）原生回归；云存档、周目继承、输入路由、性能分级、无障碍与 macOS/iOS 完整窗口运行仍待后续完成
+- **Phase 4（实现中）**：已落地 Save 完整孤儿 GC（`boot:settled`、`schema: 2` 归属与 `core:settings`「存储与清理」/ 应用内确认模态）、云存档宿主契约与同步（`save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 4` 离线同步队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播）、Linux 原生 W3C WebDriver 自动化与 Android 14（WebView 113）原生回归；周目继承、输入路由、性能分级、无障碍与 macOS/iOS 完整窗口运行仍待后续完成
 - **Phase 5–6（未实现）**：在线与运营 `Online`（Phase 5）、完整创作工作室 `Author`（Phase 6）
 
 完整交付范围与双端实测批次数据见[阶段总览](/phases/)与[当前状态与测试](/phases/status)。

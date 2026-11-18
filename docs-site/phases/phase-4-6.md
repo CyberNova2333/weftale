@@ -7,7 +7,7 @@ description: 进度进阶、平台适配、在线运营与创作后台的交付�
 
 Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创作」的后续能力。三个阶段的共同点是：它们都建立在前面阶段的稳定契约之上，且都涉及框架之外的环境或服务，因此不能靠单机测试替代真实环境验收。
 
-**状态：Phase 4 为实现中（已落地 Save 完整孤儿 GC 与 Linux／Android 原生自动化）；Phase 5、Phase 6 为未实现。**
+**状态：Phase 4 为实现中（已落地 Save 完整孤儿 GC、云存档宿主契约／离线同步队列／三路冲突裁决／跨端 `SaveBundle` 互导／云端孤儿删除传播，以及 Linux／Android 原生自动化）；Phase 5、Phase 6 为未实现。**
 
 已有可用的基础接口包括：Save 的槽位、旗标归属与 `progress:stats` 已读集合（Phase 1），Platform 的 `host:backend@1` 宿主后端实现位（Phase 0），以及 Author 的 `editor:doc` 文档模型（Phase 1）。本阶段新增的是云存档实现、周目继承、孤儿 GC 完整版、输入路由、性能分级与无障碍等扩展能力；`input:route`、`perf:tier`、`a11y:*` 目前仅列于远期规划，仓库尚未建立对应 `contract.ts` 契约。这些基础接口不构成后续阶段的完成证据。
 
@@ -41,7 +41,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 
 | 交付 | 大插件 | 关键接口或产物 | 状态 |
 | :--- | :--- | :--- | :---: |
-| 云存档与跨端同步 | Save | `save:backend@1`（云实现） | 未实现 |
+| 云存档与跨端同步 | Save | `save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 4` 离线队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播 | 已完成 |
 | 周目继承与进度统计 | Save | `progress:stats`（已落地）；周目继承未实现 | 未实现 |
 | 孤儿 GC 完整版 | Save | 扫描、提示 UI、清理器、用户配置 | 已完成 |
 | 多端宿主与输入 | Platform | `host:backend@1`（已落地）、Linux WebDriver 自动化与 Android ≥ 109 原生回归已通过；`input:route` 与 macOS／iOS 运行未实现 | 实现中 |
@@ -50,7 +50,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 
 ### 出口条件
 
-- [ ] 同一份存档在网页与 Tauri 两端可互通，冲突时可判定。
+- [x] 同一份存档在网页与 Tauri 两端可互通，冲突时可判定。
 - [ ] 低配档位自动降级，且不改变剧本与战斗逻辑结果。
 - [ ] Tauri 全平台产物通过契约测试。
 - [x] 孤儿 GC 在 `boot:settled` 触发，不阻塞首帧。

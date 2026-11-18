@@ -17,7 +17,7 @@ description: Weftale 的 Phase 0–6 路线图：目标、覆盖大插件、实�
 | **Phase 1** | 翻译层与剧本播放：把输入源变成可运行的通用内容 | Translate、ScriptPlay、Asset、Save、Text、Author | 已完成 | 通关一条含分支的示例剧本并读档回到分支点；翻译产物落盘为数据包与资源包；隔离翻译超预算可中止；替换对话框实现位改变外观且不触发 Mod 审计 | [Phase 1](/phases/phase-1) |
 | **Phase 2** | 演出与音频：完整表现层与资源管线 | Asset、Stage、Audio、ScriptPlay、Text | 已完成 | 含语音、立绘、转场、多语言的完整章节；image 与 l2d 可切换且皆为插件；资产可被资源包整体替换；Mod 可改写演出机制并通过审计回滚 | [Phase 2](/phases/phase-2) |
 | **Phase 3** | 玩法与内容：从可读到可玩，提供导航与皮肤容器 | Battle、Explore、Growth、Collection、Extra、Platform | 已完成 | 战斗可完整打完并按结算结果幂等领取奖励；第三方小插件落在 `gameplay:module@1`；Mod 可替换伤害公式并通过审计；地图、养成、图鉴商店与导航皮肤双端契约通过 | [Phase 3](/phases/phase-3) |
-| **Phase 4** | 进度进阶与平台适配 | Save、Platform | 实现中 | 已落地完整孤儿 GC（`boot:settled` 触发、用户配置与可关闭防打扰）、Linux WebDriver 自动化与 Android 14 原生回归；云存档、周目继承、低配档位、`input:route`、`perf:tier`、`a11y:*` 与 macOS／iOS 真机运行待完成 | [Phase 4–6](/phases/phase-4-6) |
+| **Phase 4** | 进度进阶与平台适配 | Save、Platform | 实现中 | 已落地完整孤儿 GC（`boot:settled` 触发、用户配置与可关闭防打扰）、云存档宿主契约／离线同步队列／三路冲突裁决／跨端 `SaveBundle` 互导／云端孤儿删除传播、Linux WebDriver 自动化与 Android 14 原生回归；周目继承、低配档位、`input:route`、`perf:tier`、`a11y:*` 与 macOS／iOS 真机运行待完成 | [Phase 4–6](/phases/phase-4-6) |
 | **Phase 5** | 在线与运营 | Online | 未实现 | 账号可登录；资源可热更新；支付回调在宿主侧完成且凭据不进入 WebView；热更新无法触及大插件与 RPM | [Phase 4–6](/phases/phase-4-6) |
 | **Phase 6** | 创作与后台 | Author | 未实现 | 编辑器直接产出数据包与资源包，且不改运行时代码即可被加载 | [Phase 4–6](/phases/phase-4-6) |
 
@@ -49,8 +49,8 @@ description: Weftale 的 Phase 0–6 路线图：目标、覆盖大插件、实�
 | :--- | :--- |
 | 已稳定的底座 | 内核、装载与准入（含细粒度策略树与运行期 AOP 代理）、信任裁决、剧本 IR、翻译隔离、Asset 管线、剧本 VM、槽位存档 |
 | 已完成的演出与玩法层 | Phase 2 表现层与音频、Phase 3 五大玩法（Battle S5／策略替换／奖励／伤害实现、Explore 地图／道具／剧情导航、Growth 等级／觉醒／装备／技能强化／跨重启保护、Collection 图鉴／任务／商店、Extra 受控生命周期）及 Platform 导航栈与默认皮肤均已在网页端与真实原生宿主完成验收 |
-| 实现中（Phase 4 首轮） | Save 完整孤儿 GC（`boot:settled`、`schema: 2` 归属、`public` 块存储、应用内确认模态与「存储与清理」配置）、Linux 原生 W3C WebDriver 自动化与 Android 14（WebView 113）全套原生回归已通过验证 |
-| 尚未开始 | Phase 4 云存档、周目继承、`input:route`、`perf:tier`、`a11y:*` 与 macOS／iOS 完整窗口运行，Phase 5 在线运营，Phase 6 完整创作工具 |
+| 实现中（Phase 4 首轮与第二轮） | Save 完整孤儿 GC（`boot:settled`、`schema: 2` 归属、`public` 块存储、应用内确认模态与「存储与清理」配置）、云存档宿主契约与同步（`save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 4` 离线同步队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播）、Linux 原生 W3C WebDriver 自动化与 Android 14（WebView 113）全套原生回归已通过验证 |
+| 尚未开始 | Phase 4 周目继承、`input:route`、`perf:tier`、`a11y:*` 与 macOS／iOS 完整窗口运行，Phase 5 在线运营，Phase 6 完整创作工具 |
 
 完整证据、测试记录与未覆盖平台见[当前状态与测试](/phases/status)。
 

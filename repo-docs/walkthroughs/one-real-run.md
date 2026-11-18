@@ -33,9 +33,9 @@
 
 ## Step 4: 装载内置包并移交外壳控制面
 
-全部根插件就绪后，系统对随产物分发的内置包同样执行装载控制流程（逐一验证清单与归档哈希）；任一内置包未能加载都会触发整条启动回滚。全部内置包就绪后，内核向内置外壳移交有限控制面（包含注入给内置外壳的 `SaveGcControl`）并切换为 `ready` 状态；随后 `afterFirstFrame()` 在首帧渲染完成后异步发出 `boot:settled`（设置 `dataset.advBootSettled = 'true'` 并触发 `shell.settle()`），在不阻塞启动首帧的前提下承接孤儿清理检查。
+全部根插件就绪后，系统对随产物分发的内置包同样执行装载控制流程（逐一验证清单与归档哈希）；任一内置包未能加载都会触发整条启动回滚。全部内置包就绪后，内核向内置外壳移交有限控制面（包含经私有钩子注入给内置外壳的 `SaveGcControl` 与 `SaveCloudControl`）并切换为 `ready` 状态；随后 `afterFirstFrame()` 在首帧渲染完成后异步发出 `boot:settled`（设置 `dataset.advBootSettled = 'true'` 并触发 `shell.settle()`），按 BS2 先异步执行一次 `cloud.syncNow()` 再承接 `gc.scan()` 孤儿清理检查，绝不阻塞启动首帧。
 
-对应实现（`src/boot/main.ts`、`src/core/kernel/loader.ts`、`src/core/save/index.ts`），定位 `control.loadBuiltin`、`shell.attach`、`setState`、`afterFirstFrame`、`SaveGcControl`。
+对应实现（`src/boot/main.ts`、`src/core/kernel/loader.ts`、`src/core/save/index.ts`），定位 `control.loadBuiltin`、`shell.attach`、`setState`、`afterFirstFrame`、`SaveGcControl`、`SaveCloudControl`。
 
 ## Step 5: 失败或超时按逆序撤销全部资源
 

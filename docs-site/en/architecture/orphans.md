@@ -113,7 +113,7 @@ In the current implementation, `save:orphans.list()` computes `orphan` based on 
 | BS3 | **Must not block first frame rendering**; subsequent tasks execute asynchronously without backpressuring the render pipeline |
 | BS4 | **Prompt fatigue must be prevented**; the same batch of orphans cannot prompt repeatedly; user rejection logs "skip this session" or "do not prompt for N days" |
 
-Current code implements the complete non-blocking lifecycle: `afterFirstFrame()` in `src/boot/main.ts` asynchronously emits `boot:settled` after first-frame presentation (setting `document.documentElement.dataset.advBootSettled = 'true'` and invoking `shell.settle()`); when auto-prompts are enabled, `shell.settle()` runs at most one scan and in-app modal prompt per `boot:settled`, suppressing unchanged batch digests within `cooldownDays`.
+Current code implements the complete non-blocking lifecycle: `afterFirstFrame()` in `src/boot/main.ts` asynchronously emits `boot:settled` after first-frame presentation (setting `document.documentElement.dataset.advBootSettled = 'true'` and invoking `shell.settle()`); following BS2, `shell.settle()` first triggers an asynchronous `cloud.syncNow()` pass (pulling remote deltas and orphan tombstones when a cloud provider is present) and then, when auto-prompts are enabled, runs at most one scan and in-app modal prompt per `boot:settled`, suppressing unchanged batch digests within `cooldownDays`.
 
 ## What GC Prompts Must Present
 
@@ -184,7 +184,7 @@ Flag ownership operates under a parallel rule: packages declare owned flag names
 
 - **When Disabled**: Automated prompts and sweeps cease, while orphan tracking continues in the background and users can still initiate manual scans with explicit secondary confirmation from Settings.
 - Consequences of disabling are surfaced transparently via a persistent warning banner: orphan data will **accumulate indefinitely**.
-- Configuration persists in the dedicated `closed` IndexedDB object store `'gcConfig'` (`DB_VERSION = 3`). If units could rewrite thresholds, they could immunize themselves against cleanup or induce deletion of others' data.
+- Configuration persists in the dedicated `closed` IndexedDB object store `'gcConfig'` (`DB_VERSION = 3` introduced, carried forward into `DB_VERSION = 4` alongside `'syncMeta'`, `'syncQueue'`, `'syncConflicts'`, and `'remoteTombstones'`). If units could rewrite thresholds, they could immunize themselves against cleanup or induce deletion of others' data.
 - All configuration options, default thresholds, and the `core:settings` Storage & Cleanup tab are **now implemented**.
 
 ## Platform Considerations
@@ -207,5 +207,17 @@ GC prompts **must not use host-native message boxes**; they are implemented as a
 | Purging orphan data | Completed | `purgeOrphans` enforces GC1–GC6 fail-closed cleanup of `'publicBlocks'` and explicit opt-in secondary-confirmed stripping of unloaded units' `closed` slot flag blocks |
 | `save:on-gc-completed` event | Completed | Emits cleanup outcome summary upon each successful `purgeOrphans` execution |
 | In-app cleanup modal layer | Completed | `src/shell/gc-modal.ts` shared across Web and Tauri hosts; zero host-native dialogs |
+| Cloud sync orphan deletion propagation | Completed | `public` blocks remain device-local and emit zero tombstones; only explicit opt-in `closed` stripping emits `SaveOrphanTombstone`; incoming remote `closed` tombstones obey `claimed-wins` when loaded or enter `pending-confirm` ("Cleaned on cloud" badge + "Dismiss cloud suggestion", `defaultChecked: false`) when unloaded; remote slot pulls automatically preserve locally orphaned and locally loaded namespaces |
+
+## Cloud Sync Orphan Deletion Propagation
+
+Across devices or Web/Tauri hosts, active extension load sets frequently diverge: after Device A unloads a unit and explicitly strips its `closed` save-slot flags, Device B may still have that unit loaded or may keep it unloaded while wishing to preserve progress. Cloud sync and `SaveBundle` interchange enforce four propagation boundaries (`src/core/save/cloud.ts` and `src/core/save/cloud-sync.ts`):
+
+1. **`public` Blocks Never Emit Cloud Tombstones**: `public` orphan blocks are strictly device-local reconstructible caches; purging `'publicBlocks'` never writes tombstones to `'syncQueue'` or remote storage.
+2. **`closed` Blocks Emit Tombstones Only After Explicit Opt-In Stripping**: Only when a user explicitly checks an unloaded unit's `closed` save-slot flag block in the GC checklist and confirms the secondary confirmation dialog does `purgeOrphans` generate a `SaveOrphanTombstone` (`persistence: 'closed'`) for the affected slots and namespaces.
+3. **Incoming Remote Tombstones Obey Claimed-Wins (`claimed-wins`) and Local Secondary Confirmation**:
+   - If the tombstone's `unitId` is currently **loaded** on this device (claimed), the sync coordinator immediately marks the tombstone `ignored-claimed` and leaves local save-slot flags and attribution records untouched;
+   - If the `unitId` is currently **unloaded** locally, the tombstone enters `pending-confirm` (persisted in `'remoteTombstones'`) without auto-deleting any local save data; when the GC modal or Settings Storage & Cleanup panel opens, matching candidates display a "Cleaned on cloud" badge and a "Dismiss cloud suggestion" button while keeping `defaultChecked: false`, requiring explicit local opt-in and secondary confirmation before stripping.
+4. **Protected Namespace Preservation During Remote Slot Pulls (`preserveProtectedNamespaces`)**: Whenever a device pulls or resolves a remote save slot, the coordinator automatically merges back locally orphaned (`unloaded`) namespaces missing from the remote payload as well as locally loaded namespaces that were unloaded on the remote device when it saved, preventing load-set differences from silently erasing flags or orphan blocks.
 
 Related Reading: [Save Plugin Reference](/en/plugins/save), [Policy & Write Edges](/en/concepts/policy-and-writes), [Four-Tier Extension Model](/en/concepts/four-tiers), [Loading Pipeline & Guard](/en/architecture/loader-guard), [Phase 4–6](/en/phases/phase-4-6).
