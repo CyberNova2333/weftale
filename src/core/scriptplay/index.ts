@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // ScriptPlay 根插件入口（设计文稿 §18 ScriptPlay、TBD 9／11，附录 D Q36／Q46，doc-v1.22.0）。
 // 不 import cordis（D5）；registry 写入只经装载器（Q43），剧本图按 IR v1 校验，章节按章节 schema 校验并检查成环。
 import type { Context } from 'cordis'

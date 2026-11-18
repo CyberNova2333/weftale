@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // editor:doc 的文档模型（设计文稿 §18 Author，附录 D Q38／Q54，doc-v1.38.0）：直接以内部剧本 IR 为文档，不另建格式。
 // 草稿模型：编辑操作不校验、允许暂时不完整，只拒绝非 JSON 数据等形状错误；校验只在调用方显式 validate()
 // 与 exportFormal() 时发生。草稿保存与正式输出是两个方法，不混为同一行为。

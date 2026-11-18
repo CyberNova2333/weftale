@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 外壳的启动校验器（设计文稿 §15.6 信任锚链条、TBD 1，doc-v1.5.1）。
 //
 // 产物内嵌常量（BUILD_CHANNEL、MANIFEST_HASH）→ 核验 rpm.json → 核验 Kernel 入口 → 交给 Kernel 用 judge

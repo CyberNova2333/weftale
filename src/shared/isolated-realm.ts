@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 隔离运行环境（设计文稿 §10.4 ①、附录 D Q48）：不允许同源访问的沙箱 iframe 启动专用 Worker，主页面只经消息通道收发数据，
 // 按墙钟、输入、输出三项预算强制中止并销毁隔离环境。翻译器（Kernel 代理条目）与归档解压（Translate，Q52）共用。
 export interface IsolationBudget {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 内置战斗包的数据（设计文稿附录 D Q96，doc-v1.86.0；草案「Battle 纵切片」§3、§4、§6）：单位、规则表、阵形、遭遇的形状与逐项校验。
 // 内置战斗包使用中性机制名称（Q96、§11）；所有倍率、档位与上下限都在规则表里，代码只认表里的数。
 // 校验函数是纯函数，合格返回 undefined，否则返回第一条原因；registry 据此逐条拒绝。

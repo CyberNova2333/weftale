@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 //! 信任存储（设计文稿 §16.10 TS1–TS5、TBD 16 I2）：由 Rust 持有，放在应用本地数据目录，原子写入。
 //! 只有信任页源的路由可读写（见 routes.rs）；内容格式与网页端相同，由信任页里的同一套逻辑处理。
 use crate::{fsguard, HostState};

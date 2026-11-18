@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 独立设置界面 core:settings（设计文稿附录 D Q73、Q74、Q86、Q88；Phase 3 设计稿「独立设置界面与皮肤选择」，2026-10-18 放行）。
 // 由 Platform 以内置条目登记，画法在外壳；从主页经导航打开、返回键退栈。与播放中的设置抽屉共用同一份外壳本地设置，
 // 声音与文字两组的设置项与抽屉共用（settingsRows）。五组：声音、文字（含界面语言）、画面（主题、缩放、界面实现）、

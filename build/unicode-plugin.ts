@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 构建期把 Unicode 数据转成查表（设计文稿 TBD 19：confusables 固定 18.0.0，构建期转成查表随产物发布）。
 // 以虚拟模块 `virtual:adv-unicode` 交给 src/shared/names.ts；数据文件的 sha256 固定在此，不符即构建失败。
 import { readFileSync } from 'node:fs'

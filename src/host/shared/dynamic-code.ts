@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 动态代码的可观测与留痕（设计文稿 §15.8：已装载单元尝试 eval／new Function 植入代码——不可防护，仅要求可观测与留痕）。
 // 宿主的 CSP 不放行 unsafe-eval，浏览器拦下时发出 securitypolicyviolation；这里只把它转成留痕，不据此宣称已守护（§8.9）。
 // blockedURI 为 'eval' 覆盖 eval、new Function 与字符串形式的定时器；'wasm-eval' 覆盖 WebAssembly 编译。

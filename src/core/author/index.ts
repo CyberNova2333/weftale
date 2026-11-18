@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // Author 根插件入口（设计文稿 §18 Author，附录 D Q38／Q49／Q54，doc-v1.38.0）。
 // 不 import cordis（D5）；只进 editor 构建目标，游戏运行时的 RPM 不含本插件（§18 Author「产物关系」）。
 // 本期只提供 editor:doc；编辑器界面、完整播放、运营后台与埋点随后续阶段。

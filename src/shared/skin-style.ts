@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 控件级皮肤的样式换算（设计文稿附录 D Q85、Q88、Q91）：纯函数，不碰 DOM。
 // 皮肤的位置偏移与尺寸都是 CSS 像素，界面层按 1:1 使用（Q91）；舞台里的画面由合成器统一缩放，不经皮肤。
 // 输入已经过 parseControls 校验的属性；这里落实套用时才能保证的约束——交互控件不透明度不低于 0.6、

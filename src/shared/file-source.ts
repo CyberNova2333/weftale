@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 浏览器 File 对象的来源适配（网页的文件选择框，以及两端拖入的目录或 ZIP，附录 D Q53）。
 // 只用 Web 标准接口，与宿主无关；不自行弹出选择器，不推测文件所有者。
 import type { DirectorySource, ZipSource } from './pack-source'

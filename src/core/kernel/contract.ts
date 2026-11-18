@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // Kernel 大插件契约（设计文稿 §18 Kernel；§15.6 G2：无机制插槽，服务 policy 全 closed）。
 // 只登记已有真实实现的名字（TBD 4 防漂移）；构建插件据此生成 RPM。
 import { defineContract } from '../../shared/contract-decl'

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 内置合成器 pixi（设计文稿附录 D Q55 D2、Q61，doc-v1.52.0；npm 包 pixi.js 8.22.0）。
 // 默认合成器是 canvas，PixiJS 只在用户选了 pixi 并首次挂载时才按需载入；mount 因此是异步的（Q61）。
 // 主页面 CSP 不放行 unsafe-eval：先载入 pixi.js/unsafe-eval，让 PixiJS 不生成动态代码。

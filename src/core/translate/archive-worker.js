@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 归档解压会话（设计文稿 §10.4 ①③、附录 D Q52）：只在隔离环境的专用 Worker 中运行。
 // 第一条消息交入 acgcore 的 wasm32 产物；此后主页面逐次交入归档的字节片段，二进制解析全部在 WASM 内完成，
 // 这里只搬运字节与解析 WASM 返回的 JSON 文本。不导入任何宿主函数，没有网络与存储。

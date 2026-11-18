@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 皮肤文件的校验（设计文稿附录 D Q74、Q85、Q87，doc-v1.77.0）：纯函数，不碰 DOM。
 // tokens.json：白名单内设计变量的扁平表，值只收颜色写法；slices.json：「皮肤名 → 九宫格」，皮肤名逐个控件拆分；
 // controls.json：「皮肤名 → 位置、大小、材质、外观、层级」，逐项校验、不合格的项逐项拒绝（Q85），多级逐级叠加（Q87）。

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 网页宿主后端（设计文稿 §22：网页版是基线；R4：宿主差异只在 src/host/）。
 // 能力只为隔离翻译器声明（附录 D Q52），不向任何单元交出能力对象：隔离单元的能力只作授权记录，由框架代为读取。
 import type { HostBackend } from '../../shared/host-types'

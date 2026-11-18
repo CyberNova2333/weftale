@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 产物写出的公共状态机（设计文稿附录 D Q48，doc-v1.35.0）：两端宿主共用。
 // 写入按调用顺序串行；任一步失败即清理本次暂存，提交或取消之后不再接受写入；提交后取消不删除已发布的产物。
 import type { PackWriter } from '../../shared/host-types'

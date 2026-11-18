@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 信任页的安全关键部件（设计文稿 §16.5–§16.8、§16.12、TBD 10／17／19；agy 设计稿 03 §2–§7）。
 // SUI3：身份、来源、时间、写入方、逐文件变化与完整指纹一律如实列出，不省略、不截断；查不到的写「未知」。
 import { h } from '../../shared/dom'

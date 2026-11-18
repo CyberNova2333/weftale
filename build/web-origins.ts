@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 网页发布构建的两个源（设计文稿附录 D Q83、TBD 16）：外壳源与信任页源须由构建参数显式给出，没给即拒绝构建，
 // 不把开发用的 localhost 写进发布版。生产子域仍按 TBD 16 待定，这里只校验形状并据此生成 CSP。
 

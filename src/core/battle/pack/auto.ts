@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // C5 AUTO（Q111）：我方整组候选、只读期望推演与 AI 随机状态交接；不改变普通人工提交。
 import type { AiDecision, AiInput, Engine, Pick, PlayerPlan } from './engine'
 import { checkPicks, enemyPhase, enemySettle, finisherKind, gaugesAfter, mustPass, playTurn, roundEnd } from './engine'

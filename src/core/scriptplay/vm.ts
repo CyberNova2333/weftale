@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 剧本 VM（设计文稿 §12、TBD 11，附录 D Q36／Q46，doc-v1.21.0）。
 // 单线程按输入逐条推进；指令处理可返回 Promise。核心指令也经指令集分派，处理函数以「指示」告诉 VM 控制流。
 // 机制插槽：resolve-command（解析处理函数）、resolve-condition（条件求值）、resolve-presentation（演出执行者）、

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 网页产物写出（设计文稿附录 D Q48，doc-v1.35.0）：写入外壳源 OPFS 的 packs/<随机名>/files/，
 // 提交时最后写 complete 标记；没有标记的目录不进入产物列表。保存在站点内部，不自动导出。
 import type { PackWriter } from '../../shared/host-types'

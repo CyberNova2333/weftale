@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // ScriptPlay 大插件契约（设计文稿 §18 ScriptPlay、TBD 9／11，附录 D Q36／Q46／Q50，doc-v1.24.0）。
 // 三个服务均为 trusted（Q50）：intercept 或 isolate 内 provide 须经 §5 提权与审计，与下列机制插槽同一强度。
 import { defineContract } from '../../shared/contract-decl'

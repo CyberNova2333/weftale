@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 import type { GrowthSkills } from './skills'
 import type { GrowthEquipments } from './equipment'
 // Growth 独立养成页 core:growth（Q113 等级；Q117 觉醒）：普通 DOM，不建 Stage 场景；强化与觉醒是真实按钮，结果区用 aria-live。

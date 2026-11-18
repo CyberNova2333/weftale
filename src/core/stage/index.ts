@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // Stage 根插件入口（设计文稿 §18 Stage，附录 D Q55／Q56／Q58／Q61／Q62／Q63，doc-v1.53.0）。
 // 不 import cordis（D5）；纹理经 Asset 的服务以 as: 'texture' 取用，播放区经 platform:host.surface() 取得（只经 Cordis）。
 // 演出指令 core:bg／core:cast／core:effect／core:transition／core:camera 的执行者登记到 script:presentation@1（Q56）。

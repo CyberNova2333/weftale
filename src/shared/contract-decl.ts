@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 大插件契约声明（设计文稿 TBD 5）与命名规范（§21，doc-v1.1.0 起动词限定为 resolve-／filter-／render-／compute-）。
 // 每个根插件在 src/core/<id>/contract.ts 里以纯字面量 defineContract({...}) 声明；构建插件据此生成 RPM（TBD 4），
 // 内核在运行期据此拒绝越出契约的 provide 与声明（防漂移）。

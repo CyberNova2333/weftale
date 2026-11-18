@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 根插件名单 RPM（设计文稿 §14.2，doc-v1.1.0 修订：slots[].kind 取 registry／mechanism，新增 services[]）。
 // RPM 由构建脚本扫描源码生成、内嵌于产物、运行期不可变；本模块只定义形状、校验形状、计算 manifestHash。
 

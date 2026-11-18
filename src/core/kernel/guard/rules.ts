@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // Guard 可组合规则管线（Rule Pipeline）：把单体 judgeUnit 拆分为有序、可拓展的纯函数规则节点。
 // 规则本身不持有状态；契约/RPM 驱动插槽约束，自定义规则可经 LoaderConfig.guardRules 或 evaluateUnit 注入。
 

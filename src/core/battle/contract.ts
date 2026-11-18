@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // Battle 大插件契约（设计文稿 §18 Battle，附录 D Q71／Q72／Q95／Q96，doc-v1.86.0）。
 // 机制插槽按 §18 为 trusted（Q95 确认：改写行动顺序、目标选择或结算公式的 Mod 须签名或经用户裁定）。
 // AI 与伤害实现位均有内置默认条目、卸载回落（Q96／Q119）。

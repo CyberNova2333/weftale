@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // i18n 运行时（设计文稿 §18 Text，附录 D Q36／Q51，doc-v1.25.1）。
 // lang 表：资源包 assets/<ns>/lang/<语言标签>.json，扁平「键 → 文本」；经 Asset 取用，不另读包。
 // 查表按语言标签逐级去掉末尾子标签回退；查不到即原样显示 <ns>:<键> 并记降级记录，剧本照常推进。

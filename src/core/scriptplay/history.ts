@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 历史记录（设计文稿附录 D Q56／Q58／Q65，doc-v1.55.0）：history:view@1 内置条目的数据部分。
 // 监听 script:on-advance，内存中保留最近 500 条（说话人、台词、语音）；同一次游玩内跨章节累加，
 // 新开一局（script:vm.start 带种子）与读档时清空。台词按 IR 原样保存，显示时再按当前语言取词（Q58）。

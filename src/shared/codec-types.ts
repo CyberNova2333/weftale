@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 隔离 codec 代理条目的形状（设计文稿附录 D Q48／Q52，doc-v1.36.0）：
 // 装载器以该单元身份登记进 translate:codec@1，Translate 只经此调用，二者不互相 import（L2、L3）。
 import type { JsonValue } from './jcs'

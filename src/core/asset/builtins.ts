@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // Asset 的内置条目（设计文稿 §19.3、附录 D Q35／Q56／Q57，doc-v1.45.0）：
 // 精确路径解析器 exact（含字符串变体）、经 Kernel 读包的 pack 获取器、bytes／text／json 三个解码器、
 // 预算与缓存的 builtin 条目。依赖浏览器的 image／font／audio 解码器见 media.ts。

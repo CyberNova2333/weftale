@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 离线翻译作业看板（设计文稿 §10.3、附录 D Q34／Q52／Q53；agy 设计稿 phase1/04 与 05 的 ST-32～ST-36，已放行）。
 // 复用下载浮层的槽位卡片；只经 Cordis 调用 Translate 的服务，不 import 根插件的运行时代码（只取类型）。
 // 知情权（§8.10）：未完成的工序不显示 ✓；体积未知时不显示 0／0；预算、耗时与失败原因如实呈现。

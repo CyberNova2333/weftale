@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 通用规则管线（设计文稿附录 D Q72，doc-v1.61.0）：调用方声明结算阶段，规则项以固定 id、阶段、整数优先级与输入／输出效果登记；
 // 按阶段、优先级、登记先后执行，重复登记拒绝、撤销后不再执行。与 Battle 字段无关，不依赖 Cordis、Node 或 Tauri。
 export interface RuleContext<State, Action, Event> {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // Platform 大插件契约（设计文稿 §18 Platform、§24 Phase 0：宿主抽象双端骨架、capability 注入的平台侧）。
 // 只登记 Phase 0 已有真实实现的名字（TBD 4 防漂移）；输入路由、性能分级、无障碍、离线模式随 Phase 4 补登，
 // platform:resolve-asset-url 按 Phase 1 包内逻辑地址重定向方案登记（§18 Platform 六点契约，doc-v1.41.0）。
