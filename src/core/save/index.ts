@@ -10,11 +10,38 @@ import { indexedDbReadMarks, indexedDbSaveStorage } from './storage'
 import { ProgressStats } from './progress'
 import { notify } from '../../shared/notify'
 import type { GrowthSaveService } from '../../shared/growth-save'
+import type {
+  CloudConflictRecord,
+  CloudConflictResolution,
+  CloudStatusSnapshot,
+  ConflictResolveResult,
+  ImportBundleResult,
+  OrphanPurgeTombstone,
+  RemoteSaveSnapshot,
+  SaveBundle,
+  SaveCloudTransport,
+  SyncOutcome,
+  SyncQueueEntry,
+} from './cloud'
 
 export { contract }
 export type { SaveRecord, SaveBackend, SaveCodec, Provenance, ProvenanceV1, AnyProvenance } from './data'
 export type { SlotSummary, LoadResult, OrphanRecord, SaveUnit } from './manager'
 export type { GcConfig, GcConfigPatch, GcCandidate, GcReason, GcScanResult, GcPurgeResult } from './gc'
+export type {
+  CloudConflictRecord,
+  CloudConflictResolution,
+  CloudStatusSnapshot,
+  ConflictResolveResult,
+  ImportBundleResult,
+  OrphanPurgeTombstone,
+  RemoteSaveSnapshot,
+  SaveBundle,
+  SaveCloudTransport,
+  SyncOutcome,
+  SyncQueueEntry,
+} from './cloud'
+export { encodeSaveBundle, decodeSaveBundle } from './cloud'
 
 export interface SaveSlotsService {
   list(): Promise<SlotSummary[]>
@@ -24,6 +51,21 @@ export interface SaveSlotsService {
 }
 
 export interface SaveOrphansService { list(): Promise<OrphanRecord[]> }
+
+export interface SaveCloudService {
+  status(): Promise<CloudStatusSnapshot>
+  conflicts(): Promise<CloudConflictRecord[]>
+  queue(): Promise<SyncQueueEntry[]>
+  pendingTombstones(): Promise<OrphanPurgeTombstone[]>
+  exportBundle(options?: { slots?: readonly string[] }): Promise<{ json: string; bundle: SaveBundle }>
+  importBundle(jsonText: string, options?: { onCollision?: 'copy' | 'overwrite' | 'conflict' }, now?: number): Promise<ImportBundleResult>
+  syncNow(now?: number): Promise<SyncOutcome>
+  resolveConflict(slot: string, resolution: CloudConflictResolution, now?: number): Promise<ConflictResolveResult>
+}
+
+export interface SaveCloudControl extends SaveCloudService {
+  dismissTombstone(tombstoneId: string): Promise<void>
+}
 
 /** 只通过根控制初始化参数交给内置外壳的孤儿 GC 封闭控制面（§20.8 GC4／GC5／§20.10，不进入 ctx）。 */
 export interface SaveGcControl {
@@ -38,7 +80,9 @@ export interface SaveGcControl {
 }
 
 export interface SavePluginConfig {
+  hostKind?: string
   onGcControl?(control: SaveGcControl): void
+  onCloudControl?(control: SaveCloudControl): void
 }
 
 /** progress:stats（附录 D Q65）：已读集合。 */
@@ -53,6 +97,8 @@ declare module 'cordis' {
     'save:on-load'(payload: LoadResult): void
     'save:on-orphan-detected'(payload: { records: OrphanRecord[] }): void
     'save:on-gc-completed'(payload: GcPurgeResult): void
+    'save:on-sync'(payload: SyncOutcome): void
+    'save:on-conflict'(payload: { slot: string; conflict: CloudConflictRecord }): void
   }
 }
 
@@ -97,6 +143,7 @@ export function apply(ctx: Context, config?: SavePluginConfig): void {
   const backends = new ImplSlot<SaveBackend>(implDecl('save:backend@1'), loader)
   const codecs = new ImplSlot<SaveCodec>(implDecl('save:codec-impl@1'), loader)
   const stores = new ImplSlot<SaveOrphansService>(implDecl('save:orphan-store@1'), loader)
+  const clouds = new ImplSlot<SaveCloudTransport>(implDecl('save:cloud@1'), loader)
   const resolveField = new MechanismSlot<{ name: string; value: FlagValue }, FlagValue>(contract.mechanismSlots[0], loader)
   codecs.registerBuiltin('json', jsonCodec)
   const codec = (): SaveCodec => {
@@ -116,11 +163,15 @@ export function apply(ctx: Context, config?: SavePluginConfig): void {
     vm: () => ctx.get('script:vm') as ReturnType<SaveDependencies['vm']>,
     stage: () => stageServices(ctx),
     growth: () => ctx.get('growth:save') as GrowthSaveService | undefined,
+    cloud: () => clouds.current((ctx.get('platform:host') as { tier?: string } | undefined)?.tier),
+    hostKind: () => config?.hostKind,
     resolveField: (input) => resolveField.run(input, (field) => field.value),
     emit: (event, payload) => {
       if (event === 'save:on-save') notify(ctx, event, payload as SlotSummary)
       else if (event === 'save:on-load') notify(ctx, event, payload as LoadResult)
-      else notify(ctx, event, payload as GcPurgeResult)
+      else if (event === 'save:on-sync') notify(ctx, event, payload as SyncOutcome)
+      else if (event === 'save:on-conflict') notify(ctx, event, payload as { slot: string; conflict: CloudConflictRecord })
+      else if (event === 'save:on-gc-completed') notify(ctx, event, payload as GcPurgeResult)
     },
   })
   ctx.inject(['growth:save'], (sub) => {
@@ -136,9 +187,21 @@ export function apply(ctx: Context, config?: SavePluginConfig): void {
   ctx.provide('save:backend@1', backends)
   ctx.provide('save:codec-impl@1', codecs)
   ctx.provide('save:orphan-store@1', stores)
+  ctx.provide('save:cloud@1', clouds)
   ctx.provide('save:resolve-field', resolveField)
   ctx.provide('save:codec', { encode: (data) => codec().encode(data), decode: (text) => codec().decode(text) } satisfies SaveCodec)
   ctx.provide('save:orphans', orphans)
+  const cloudService: SaveCloudService = {
+    status: () => manager.cloudStatus(),
+    conflicts: () => manager.cloudConflicts(),
+    queue: () => manager.cloudQueue(),
+    pendingTombstones: () => manager.pendingRemoteTombstones(),
+    exportBundle: (options) => manager.exportBundle(options),
+    importBundle: (jsonText, options, now) => manager.importBundle(jsonText, options, now),
+    syncNow: (now) => manager.syncNow(now),
+    resolveConflict: (slot, resolution, now) => manager.resolveConflict(slot, resolution, now),
+  }
+  ctx.provide('save:cloud', cloudService)
   const progress = new ProgressStats(indexedDbReadMarks(), (message) => console.warn(`[save] ${message}`))
   ctx.provide('progress:stats', Object.freeze({ isRead: (key: string) => progress.isRead(key), markRead: (key: string) => progress.markRead(key) }) satisfies ProgressStatsService)
   ctx.provide('save:slots', {
@@ -159,5 +222,9 @@ export function apply(ctx: Context, config?: SavePluginConfig): void {
     purge: (blockIds, confirmation, now) => manager.purgeOrphans(blockIds, confirmation, now),
     writePublicBlock: (unitId, scope, name, payload, summary) => manager.writePublicBlock(unitId, scope, name, payload, summary),
     readPublicBlock: (unitId, scope, name) => manager.readPublicBlock(unitId, scope, name),
+  })
+  config?.onCloudControl?.({
+    ...cloudService,
+    dismissTombstone: (tombstoneId) => manager.dismissRemoteTombstone(tombstoneId),
   })
 }

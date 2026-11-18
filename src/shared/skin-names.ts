@@ -138,8 +138,30 @@ const SUPPLEMENT: ReadonlyArray<readonly [string, SkinNameEntry]> = [
   ['gc.tag.info', { kind: 'element', states: [], group: '孤儿垃圾清理模态窗' }], // 未达自动阈值说明标签
   ['gc.tag.protected', { kind: 'element', states: [], group: '孤儿垃圾清理模态窗' }], // 受保护进度块（closed）标签
   ['gc.tag.cleanable', { kind: 'element', states: [], group: '孤儿垃圾清理模态窗' }], // 可清理数据块（public）标签
+  ['gc.tag.remote', { kind: 'element', states: [], group: '孤儿垃圾清理模态窗' }], // 另一设备清理建议标签
+  ['gc.button.dismiss-remote', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '孤儿垃圾清理模态窗' }], // 忽略跨端清理建议按钮
   ['gc.button.skip', { kind: 'control', states: ['hover', 'pressed'], group: '孤儿垃圾清理模态窗' }], // 暂不处理并跳过本批按钮
   ['gc.button.purge', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '孤儿垃圾清理模态窗' }], // 清理所选项按钮
+  ['save.button.sync', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '存读档弹窗' }], // 立即云同步按钮
+  ['save.button.conflicts', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '存读档弹窗' }], // 解决冲突按钮
+  ['save.button.export', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '存读档弹窗' }], // 导出跨端存档包按钮
+  ['save.button.import', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '存读档弹窗' }], // 导入跨端存档包按钮
+  ['settings.cloud.body', { kind: 'container', states: [], group: '独立设置界面' }], // 云同步与跨端存档包分组容器
+  ['settings.cloud.sync', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }], // 独立设置立即云同步按钮
+  ['settings.cloud.conflicts', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }], // 独立设置裁决冲突按钮
+  ['settings.cloud.export', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }], // 独立设置导出存档包按钮
+  ['settings.cloud.import', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }], // 独立设置导入存档包按钮
+  ['cloud.conflict.frame', { kind: 'container', states: [], group: '云存档与跨端包模态窗' }], // 冲突裁决弹窗容器
+  ['cloud.conflict.list', { kind: 'container', states: [], group: '云存档与跨端包模态窗' }], // 冲突条目列表
+  ['cloud.conflict.item', { kind: 'list', states: [], group: '云存档与跨端包模态窗' }], // 单个冲突槽位行
+  ['cloud.conflict.keep-local', { kind: 'control', states: ['hover', 'pressed'], group: '云存档与跨端包模态窗' }], // 保留本地版本按钮
+  ['cloud.conflict.use-remote', { kind: 'control', states: ['hover', 'pressed'], group: '云存档与跨端包模态窗' }], // 采用云端版本按钮
+  ['cloud.conflict.keep-both', { kind: 'control', states: ['hover', 'pressed'], group: '云存档与跨端包模态窗' }], // 两份都保留存副本槽按钮
+  ['cloud.import.frame', { kind: 'container', states: [], group: '云存档与跨端包模态窗' }], // 导入／导出存档包弹窗容器
+  ['cloud.import.file', { kind: 'control', states: ['hover', 'pressed'], group: '云存档与跨端包模态窗' }], // 选择存档包文件按钮
+  ['cloud.import.textarea', { kind: 'control', states: [], group: '云存档与跨端包模态窗' }], // 存档包 JSON 粘贴框
+  ['cloud.import.apply', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '云存档与跨端包模态窗' }], // 开始校验并导入按钮
+  ['cloud.warning', { kind: 'element', states: [], group: '云存档与跨端包模态窗' }], // 导入或裁决错误提示条
 ]
 
 export const SKIN_NAMES: ReadonlyMap<string, SkinNameEntry> = new Map<string, SkinNameEntry>([

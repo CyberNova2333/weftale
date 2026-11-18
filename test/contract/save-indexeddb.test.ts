@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { indexedDbSaveStorage } from '../../src/core/save/storage'
 import { blockId, defaultProvenanceSummary, type SaveRecord, type Provenance, type ProvenanceV1 } from '../../src/core/save/data'
+import { computeSaveDigest } from '../../src/core/save/cloud'
 import { startKernel, type Harness } from '../helpers/kernel-harness'
-import { baseManifest, makeUnit } from '../helpers/packs'
-import type { SaveSlotsService, SaveOrphansService } from '../../src/core/save/index'
+import { baseManifest, makeUnit, newKeyPair, rawPublicKey } from '../helpers/packs'
+import { publicKeyFingerprint } from '../../src/shared/ed25519'
+import type { SaveSlotsService, SaveOrphansService, SaveCloudControl, SaveCloudService, SaveCloudTransport } from '../../src/core/save/index'
 import type { VmService } from '../../src/core/scriptplay/index'
 import type { ImplSlot } from '../../src/shared/slots'
 import type { SaveBackend } from '../../src/core/save/data'
@@ -140,6 +142,132 @@ describe.skipIf(typeof indexedDB === 'undefined')('真实 IndexedDB 存档', () 
       expect(vm.snapshot()!.flags).toEqual(data.flags)
       expect((await orphans.list()).find((entry) => entry.blockId === blockId('indexeddb', slot, 'demo'))).toMatchObject({ orphan: true, cleanable: 'closed' })
     } finally {
+      await slots.remove(slot)
+    }
+  })
+
+  it('版本 4 IndexedDB 升级保留旧存档，且在重建实例后持久保留设备 ID、离线同步队列、冲突与远端墓碑', async () => {
+    const { name, storage } = database()
+    // 先模拟已存在的 DB_VERSION=3 旧数据库与旧存档
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open(name, 3)
+      req.onupgradeneeded = () => {
+        for (const store of ['slots', 'provenance', 'progress', 'gcConfig', 'publicBlocks']) {
+          if (!req.result.objectStoreNames.contains(store)) req.result.createObjectStore(store)
+        }
+      }
+      req.onsuccess = () => {
+        const db = req.result
+        const tx = db.transaction(['slots'], 'readwrite')
+        tx.objectStore('slots').put(data, 'one')
+        tx.oncomplete = () => { db.close(); resolve() }
+        tx.onerror = () => { db.close(); reject(tx.error) }
+      }
+      req.onerror = () => reject(req.error)
+    })
+
+    const v4 = storage
+    expect(await v4.backend.read('one')).toEqual(data)
+    const meta1 = await v4.cloud!.meta()
+    expect(meta1.deviceId).toMatch(/^dev-/)
+
+    const digest = await computeSaveDigest(data)
+    await v4.cloud!.applyBatch({
+      meta: { ...meta1, nextSeq: 2, cursor: 'c-1', purgeEpoch: 1 },
+      slotStates: [{ slot: 'one', localRevision: 1, baseRevision: 0, digest, updatedAt: 500, dirty: true, deleted: false }],
+      enqueue: [{ seq: 1, kind: 'upsert', slot: 'one', revision: 1, digest, queuedAt: 500, record: data }],
+      upsertConflicts: [{
+        slot: 'two',
+        detectedAt: 600,
+        baseRevision: 1,
+        local: { revision: 2, digest, updatedAt: 600, deleted: false, record: { ...data, slot: 'two' } },
+        remote: { slot: 'two', revision: 3, digest, updatedAt: 700, deleted: false, record: { ...data, slot: 'two', rng: 99 } },
+        orderKey: 'remote-newer-or-tied',
+      }],
+      upsertTombstones: [{
+        id: 'tomb-remote-1-mod-ns',
+        unitId: 'demo.mod',
+        namespace: 'demo',
+        blockId: blockId('indexeddb', 'one', 'demo'),
+        slot: 'one',
+        deletedAt: 700,
+        epoch: 1,
+        deviceId: 'dev-other',
+        status: 'pending-confirm',
+      }],
+    })
+
+    const reopened = indexedDbSaveStorage(name)
+    expect((await reopened.cloud!.meta()).deviceId).toBe(meta1.deviceId)
+    expect(await reopened.cloud!.slotStates()).toHaveLength(1)
+    expect(await reopened.cloud!.queue()).toHaveLength(1)
+    expect((await reopened.cloud!.conflicts()).map((c) => c.slot)).toEqual(['two'])
+    expect((await reopened.cloud!.tombstones()).map((t) => t.status)).toEqual(['pending-confirm'])
+  })
+
+  it('真实 Kernel 在真实 IndexedDB 下串联离线入队、联网推送与跨端存档包往返互通', async () => {
+    const keys = await newKeyPair()
+    const fingerprint = await publicKeyFingerprint(await rawPublicKey(keys))
+    let cloudCtl: SaveCloudControl | undefined
+    harness = await startKernel({
+      save: true,
+      hostKind: 'web',
+      signingList: { publishers: [{ name: 'Tester', fingerprint }], revoked: [], expired: false },
+      onSaveCloudControl: (ctl) => { cloudCtl = ctl },
+    })
+    const files = await makeUnit({ ...baseManifest, id: 'demo.cloud-idb', kind: 'datapack', ir: '^1', persistence: 'closed', flagNamespaces: ['demo'] }, {})
+    expect((await harness.control.load({ form: 'builtin', source: { files } }))[0]!.status).toBe('loaded')
+
+    const slots = harness.root.get('save:slots') as SaveSlotsService
+    const vm = harness.root.get('script:vm') as VmService
+    const cloudSvc = harness.root.get('save:cloud') as SaveCloudService
+    const slot = `idb-${crypto.randomUUID().slice(0, 8)}`
+    const pushed: Array<{ slot: string }> = []
+    const transport: SaveCloudTransport = {
+      pull: async () => ({ slots: [], tombstones: [] }),
+      push: async (b) => {
+        for (const op of b.operations) pushed.push({ slot: op.slot })
+        return {
+          accepted: b.operations.map((o, i) => ({ slot: o.slot, seq: o.seq, revision: i + 1, digest: o.digest })),
+        }
+      },
+    }
+    ;(globalThis as Record<string, unknown>).__idbCloudTransport = transport
+    try {
+      vm.restore(data)
+      await slots.save(slot)
+      expect((await cloudSvc.queue()).some((e) => e.slot === slot)).toBe(true)
+
+      const cloudDriver = await makeUnit({
+        ...baseManifest,
+        id: 'mod.idb-cloud',
+        kind: 'plugin',
+        budget: {},
+        registers: [{ slot: 'save:cloud@1', name: 'mem' }],
+        entry: 'code/index.js',
+      }, {
+        'code/index.js': `
+          export const inject = ['save:cloud@1']
+          export function apply(ctx) {
+            ctx['save:cloud@1'].register('mem', globalThis.__idbCloudTransport)
+          }
+        `,
+      }, keys)
+      expect((await harness.control.load({ form: 'builtin', source: { files: cloudDriver } }))[0]!.status).toBe('loaded')
+      const cloudSlot = harness.root.get('save:cloud@1') as ImplSlot<SaveCloudTransport>
+      cloudSlot.select('mem')
+
+      const outcome = await cloudCtl!.syncNow()
+      expect(outcome.status).toBe('synced')
+      expect(pushed.some((p) => p.slot === slot)).toBe(true)
+      expect((await cloudCtl!.queue()).filter((q) => q.slot === slot)).toEqual([])
+
+      const exported = await cloudCtl!.exportBundle({ slots: [slot] })
+      expect(exported.bundle.records.map((r) => r.slot)).toEqual([slot])
+      const imported = await cloudCtl!.importBundle(exported.json)
+      expect(imported.skippedSlots).toEqual([slot])
+    } finally {
+      delete (globalThis as Record<string, unknown>).__idbCloudTransport
       await slots.remove(slot)
     }
   })

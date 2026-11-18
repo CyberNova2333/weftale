@@ -9,6 +9,7 @@
 | `save:slots` | `trusted` | `list()` 返回槽位摘要；`save(slot)` 保存当前 VM；`load(slot)` 恢复 VM 并返回 `{ slot, missingUnits }`；`remove(slot)` 显式删除指定槽位 |
 | `save:codec` | `trusted` | `encode(data)` 返回 JSON 文本；`decode(text)` 校验并返回存档对象 |
 | `save:orphans` | `closed` | `list()` 异步返回归属记录副本，附当前 `orphan` 状态；不开放登记或清理方法。另通过私有 `SaveGcControl`（经 `SavePluginConfig.onGcControl` 仅注入内置外壳）暴露扫描、清理与配置操作，不进普通 `ctx` 且无机制插槽 |
+| `save:cloud` | 方法细分 | `status()`／`conflicts()`／`queue()`／`pendingTombstones()` 为 `read`／`public`／`async`；`exportBundle(options?)`／`importBundle(bundle, options?)`／`syncNow()` 为 `write`／`ask-on-use`／`async`；`resolveConflict(slot, resolution)` 为 `admin`／`trusted`／`async`。另通过私有 `SaveCloudControl`（经 `SavePluginConfig.onCloudControl` 仅注入内置外壳）暴露同步、冲突裁决、跨端存档包互导与远端孤儿墓碑忽略操作 |
 | `progress:stats` | `trusted` | `isRead(key)` 同步查询已读集合；`markRead(key)` 记录已读键并异步合批写入 |
 
 槽位编号是非空字符串。槽位摘要含 `slot`、`savedAt`、`position`、`units`；`savedAt` 为 UTC 毫秒。
@@ -21,6 +22,7 @@
 它不能更改框架确定的归属或用户进度的 `closed` 属性；不合法的返回值拒绝保存。
 `save:on-save` 在保存成功后广播槽位摘要，`save:on-load` 广播读档结果，`save:on-orphan-detected` 在卸载后广播受影响的归属记录。
 `save:on-gc-completed` 在每次 `purgeOrphans` 完成清理后广播清理结果摘要（包含成功移除数、释放字节数与保留列表）。
+`save:on-sync` 在完成云同步或存档包导入后广播同步结果摘要（`pushedSlots`、`pulledSlots`、`conflicts`、`pendingQueueCount`、`pendingTombstoneCount`）；`save:on-conflict` 在检测到双端修改冲突时广播冲突记录列表。
 
 ## 实现位
 
@@ -29,6 +31,7 @@
 | `save:backend@1` | `trusted` | `indexeddb`，两端都使用外壳源 IndexedDB；`list/read/write/remove` 均异步 |
 | `save:codec-impl@1` | `trusted` | `json`，校验字段与格式版本；保存时要求编解码往返不改变状态 |
 | `save:orphan-store@1` | `closed` | `indexeddb`，只读 `list()`；归属登记由框架内部执行 |
+| `save:cloud@1` | `trusted` | `single`，`onUnload: 'vacant'`（无内置远端网络传输，卸载后悬空，离线同步队列、跨端存档包互导与本地冲突裁决始终可用） |
 
 三个实现位均为 `single`，选中实现卸载后回落默认。默认后端将槽位和归属写入同一事务，
 事务失败不广播保存成功。直接调用内置后端 `write` 也执行归属登记。
@@ -41,10 +44,10 @@
 声明来自已核验清单，经 Kernel 只读查询和装卸通知提供。新旗标写入须有已装载所有者，进度按 `closed` 登记；
 所有者的可清理性声明不一致时告警。缺失单元的旧存档旗标保持原值，可再次保存；无所有者时不能写入新的值。
 
-归属记录已升级为 `schema: 2`（并在读取 `copyProvenance()` 时向前兼容迁移 `schema: 1`），包含来自受审清单的 `unitName`、中性 `summary`、稳定 ID、版本、数据块编号、UTF-8 字节数、首次写入时间、最后认领时间和可清理性；IndexedDB 升至 `DB_VERSION = 3`，新增 `'gcConfig'` 与 `'publicBlocks'` 对象仓库。
+归属记录已升级为 `schema: 2`（并在读取 `copyProvenance()` 时向前兼容迁移 `schema: 1`），包含来自受审清单的 `unitName`、中性 `summary`、稳定 ID、版本、数据块编号、UTF-8 字节数、首次写入时间、最后认领时间和可清理性；IndexedDB 升至 `DB_VERSION = 4`，在 `DB_VERSION = 3` 的 `'gcConfig'` 与 `'publicBlocks'` 基础上新增 `'syncMeta'`、`'syncQueue'`、`'syncConflicts'` 与 `'remoteTombstones'` 对象仓库。
 数据块按后端、槽位、命名空间区分；同一稳定身份更新版本不另建数据块，首次写入时间保留。
 卸载只改变孤儿状态；装载不刷新认领时间，实际读档或写入才刷新。归属无法读取或损坏时拒绝相关操作，保留数据。
-已实现本机完整孤儿 GC（`src/core/save/gc.ts`）：默认开启，闲置阈值 `30` 天（按 `lastClaimedAt` 计算）、单单元孤儿合计阈值 `64 MiB`（`67108864` B）、提示冷却 `7` 天（可调为 `0`／`7`／`30` 天）；`src/boot/main.ts` 的 `afterFirstFrame()` 在首帧渲染后异步发出 `boot:settled` 并触发 `shell.settle()`（不阻塞首帧、单次启动最多弹窗 1 次并在冷却期内抑制相同摘要批）；应用内确认模态层（`src/shell/gc-modal.ts`）与 `core:settings`「存储与清理」面板共用同一控制面；`public` 块默认可勾选清理，未装载单元在存档槽中的 `closed` 旗标块永不自动清理或默认勾选，但支持用户在两步二次确认后显式勾选剥离（仅移除该未装载单元命名空间旗标、`record.units` 项与关联孤儿 `growth` 元数据，保留槽位容器、`core:`／`sui:` 与其他单元）。内置外壳提供 20 个手动槽、覆盖二次确认与缺失单元提示；云同步、云端孤儿传播与自动／快速槽仍未实现。
+已实现本机完整孤儿 GC（`src/core/save/gc.ts`）与云存档同步契约／云端孤儿删除传播规则（`src/core/save/cloud.ts`、`src/core/save/cloud-sync.ts`）：默认开启 GC，闲置阈值 `30` 天（按 `lastClaimedAt` 计算）、单单元孤儿合计阈值 `64 MiB`（`67108864` B）、提示冷却 `7` 天（可调为 `0`／`7`／`30` 天）；`src/boot/main.ts` 的 `afterFirstFrame()` 在首帧渲染后异步发出 `boot:settled` 并触发 `shell.settle()`（按 BS2 先异步执行 `cloud.syncNow()` 拉取远端增量与墓碑，再扫描 `gc.scan()`，绝不阻塞首帧、单次启动最多弹窗 1 次并在冷却期内抑制相同摘要批）；应用内确认模态层（`src/shell/gc-modal.ts`、`src/shell/cloud-modal.ts`）与 `core:settings`「存储与清理」面板共用同一控制面；`public` 块默认可勾选清理且纯属设备本地派生缓存（永不生成云端删除墓碑），未装载单元在存档槽中的 `closed` 旗标块永不自动清理或默认勾选，仅当用户在两步二次确认后显式勾选剥离时才移除该未装载单元命名空间旗标、`record.units` 项与关联孤儿 `growth` 元数据（保留槽位容器、`core:`／`sui:` 与其他单元）并生成 `closed` 远端删除墓碑。收到远端 `closed` 墓碑时：若该单元在本机当前已装载则遵守「已认领优先」（`claimed-wins`）自动忽略并保留本机旗标；若本机同样未装载则转入 `pending-confirm` 待确认状态并在 GC 面板展示「云端曾清理」提示与「忽略云端建议」操作（`defaultChecked` 仍为 `false`）。此外，支持基于 `baseDigest` 的三路冲突检测与四选一确定性裁决（`keep-local`／`keep-remote`／`keep-newer`／`keep-both` 另存至 `slot-21+` 副本槽，并在拉取远端槽位时自动保护本机未装载孤儿命名空间与远端未识别已装载命名空间），以及带 JCS + SHA-256 摘要校验的跨端 `SaveBundle`（`format: 'weftale-save-bundle@1'`）导出与导入。内置外壳提供 20 个常驻手动槽及按需展示的冲突副本槽、覆盖二次确认与缺失单元提示；内置远端云服务账号后台、自动／快速槽与周目继承仍未实现。
 读档等待旧 VM 停止后再恢复，外壳随后经 `script:flow.resume()` 续播。
 播放位置可带 `chapter`；旧存档缺省时只继续当前图，未知的已记录章节明确提示，不能猜测章节归属。
 
@@ -70,3 +73,5 @@
 2026-11-10 技能等级交界与依赖验收：完整回归 1365 项通过、101 项按环境跳过；Windows WebView2 158 与 MuMu Android 15／WebView 110 各 490 项共用契约通过、4 项按条件跳过。两种宿主均完成三个实际重启阶段，每阶段觉醒与技能用例各 1 项通过，合计每宿主 6 项、无跳过。类型检查、前端与两端原生构建通过。原生全套中的两个重启用例按条件跳过，已另行按三个阶段执行；另两项按宿主条件跳过。Android 验证使用模拟器。Phase 3 整体保持实现中。
 
 2026-11-17 完整孤儿 GC 与跨平台验证：新增 `test/contract/save-gc.test.ts` 与 `test/ui/gc-modal.test.ts` 并扩展 `save-indexeddb.test.ts`、`save.test.ts`、`settings-screen.test.ts`。`pnpm run typecheck` 通过；`test:node`（124 文件 800 通过／98 跳过）与 `test:web` Edge 157 无头（92 文件 627 通过／4 跳过）合计 `1427 passed | 102 skipped`；Windows 11（WebView2 157）与 Android 14（API 34，WebView `113.0.5672.136`）各跑通 `511 passed | 4 skipped` 与 `25/10` 冒烟；Linux WebKitGTK 经 `test:tauri:linux*` 跑通 `503 passed / 12 skipped` 与 `27/10` 冒烟。Phase 3 已完成，Phase 4 处于实现中。
+
+2026-11-18 云存档宿主契约、离线同步队列、三路冲突裁决、跨端存档包互导与云端孤儿删除传播：新增 `src/core/save/cloud.ts`、`src/core/save/cloud-sync.ts`、`src/shell/cloud-modal.ts`、`test/contract/save-cloud.test.ts`、`test/ui/cloud-modal.test.ts` 并扩展 `save-indexeddb.test.ts`（`DB_VERSION = 4`）。`pnpm run typecheck` 通过；`test:node`（125 文件通过／5 跳过，`805 passed | 101 skipped`）与 `test:web`（94 文件通过／2 跳过，`639 passed | 4 skipped`）合计 `1444 passed | 105 skipped`；Windows 11（WebView2 157）与 Android 14（API 34，WebView `113.0.5672.136`）各跑通 `519 passed | 4 skipped`（71 文件通过／2 跳过）与 `25/10` 冒烟；Linux WebKitGTK 经 `test:tauri:linux*` 跑通 `511 passed / 12 skipped` 与 `27/10` 冒烟；Android 四架构与 `x86_64-apple-darwin`（配合 `macOS-Sequoia` 虚拟机）离线 `cargo check` 通过。Phase 4 保持实现中。

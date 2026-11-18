@@ -10,6 +10,7 @@ import type { MixerService } from '../core/audio/index'
 import type { ImplSlot } from '../shared/slots'
 import { h, replace } from '../shared/dom'
 import { applySettings, loadSettings, mountSettingsDrawer } from './settings'
+import { downloadSaveBundle, openConflictModal, openImportBundleModal, triggerCloudSync, type CloudUiDeps } from './cloud-modal'
 
 export type OpenModal = (title: string, body: Node, actions?: (close: () => void) => Node[], options?: { className?: string; onClose?: () => void; bare?: boolean }) => () => void
 
@@ -23,7 +24,7 @@ export interface StoryNavigation {
   leave(): void
 }
 
-export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElement, openModal: OpenModal, control: KernelControl, story: StoryNavigation) {
+export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElement, openModal: OpenModal, control: KernelControl, story: StoryNavigation, cloudUi?: () => CloudUiDeps | undefined) {
   const vm = ctx.get('script:vm') as VmService
   const saves = ctx.get('save:slots') as SaveSlotsService
   const graphs = ctx.get('script:graphs') as Registry<ScriptGraph>
@@ -192,10 +193,48 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
 
   function showSaves() {
     const list = h('div', { class: 'save-grid', 'data-skin': 'save.grid' }, h('p', { role: 'status' }, '正在读取存档…'))
+    const cloudDeps = cloudUi?.()
+    const syncBtn = cloudDeps
+      ? h('button', {
+          class: 'btn',
+          type: 'button',
+          'data-skin': 'save.button.sync',
+          onclick: () => { void triggerCloudSync(cloudDeps, () => void renderList()) },
+        }, '云同步') as HTMLButtonElement
+      : undefined
+    const conflictBtn = cloudDeps
+      ? h('button', {
+          class: 'btn',
+          type: 'button',
+          disabled: true,
+          'data-skin': 'save.button.conflicts',
+          onclick: () => { void openConflictModal(cloudDeps, { manual: true, onDone: () => void renderList() }) },
+        }, '解决冲突') as HTMLButtonElement
+      : undefined
+    const exportBtn = cloudDeps
+      ? h('button', {
+          class: 'btn',
+          type: 'button',
+          'data-skin': 'save.button.export',
+          onclick: () => { void downloadSaveBundle(cloudDeps).catch((e) => showError(e)) },
+        }, '导出存档包…')
+      : undefined
+    const importBtn = cloudDeps
+      ? h('button', {
+          class: 'btn',
+          type: 'button',
+          'data-skin': 'save.button.import',
+          onclick: () => openImportBundleModal(cloudDeps, () => void renderList()),
+        }, '导入存档包…')
+      : undefined
     const body = h('div', { class: 'save-screen', 'data-skin': 'save.frame' }, h('div', { class: 'save-tabs', 'data-skin': 'save.head' },
       h('span', {}, '手动存档 · 01—20'),
       h('button', { class: 'btn', disabled: true, 'data-skin': 'save.tab.auto' }, '自动 · 暂未提供'),
-      h('button', { class: 'btn', disabled: true, 'data-skin': 'save.tab.quick' }, '快速 · 暂未提供')), list)
+      h('button', { class: 'btn', disabled: true, 'data-skin': 'save.tab.quick' }, '快速 · 暂未提供'),
+      syncBtn,
+      conflictBtn,
+      exportBtn,
+      importBtn), list)
     const close = openModal('存读档', body)
     body.closest('.modal')?.classList.add('save-modal')
     let busy = false
@@ -239,11 +278,17 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
       ])
     }
     async function renderList() {
-      const summaries = await saves.list()
+      const [summaries, status] = await Promise.all([saves.list(), cloudDeps?.cloud.status()])
+      if (syncBtn && status) syncBtn.textContent = status.queuedCount > 0 ? `云同步（待推 ${status.queuedCount}）` : '云同步'
+      if (conflictBtn && status) {
+        conflictBtn.disabled = status.conflictCount === 0
+        conflictBtn.textContent = status.conflictCount > 0 ? `解决冲突 (${status.conflictCount})` : '解决冲突'
+      }
       const loaded = new Set(control.units().map((unit) => unit.id))
-      replace(list, ...Array.from({ length: 20 }, (_, index) => {
-        const slot = String(index + 1).padStart(2, '0')
-        const summary = summaries.find((item) => item.slot === slot)
+      const standardSlots = Array.from({ length: 20 }, (_, index) => String(index + 1).padStart(2, '0'))
+      const standardSet = new Set(standardSlots)
+      const extraSlots = summaries.filter((item) => !standardSet.has(item.slot)).map((item) => item.slot).sort()
+      const renderCard = (slot: string, summary?: SlotSummary) => {
         const preview = h('div', { class: 'save-preview', 'data-skin': 'save.preview' })
         if (summary) {
           const graph = graphs.get(summary.position.graph)
@@ -261,7 +306,10 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
             // 只有剧情播放中才有可存的进度（主页上不能存）
             h('button', { class: 'btn', disabled: !playing || !vm.snapshot(), 'data-skin': 'save.button.write', onclick: () => chooseWrite(slot, summary) }, summary ? '覆盖' : '保存'),
             summary && h('button', { class: 'btn primary', 'data-skin': 'save.button.load', onclick: () => chooseLoad(summary) }, '读取')))
-      }))
+      }
+      replace(list,
+        ...standardSlots.map((slot) => renderCard(slot, summaries.find((item) => item.slot === slot))),
+        ...extraSlots.map((slot) => renderCard(slot, summaries.find((item) => item.slot === slot))))
     }
     void renderList().catch((error) => replace(list, h('p', { class: 'err' }, errorMessage(error))))
   }

@@ -5,6 +5,7 @@ import type { GcCandidate, GcReason, GcScanResult, SaveGcControl } from '../core
 
 export interface GcModalDeps {
   gc: SaveGcControl
+  dismissRemote?(tombstoneId: string): Promise<void>
   openModal: (
     title: string,
     body: Node,
@@ -84,10 +85,33 @@ export async function openGcModal(
       })
       const reasonTags = item.reasons.length > 0
         ? item.reasons.map((r) => h('span', { class: 'gc-tag reason', 'data-skin': 'gc.tag.reason' }, REASON_LABELS[r]))
-        : [h('span', { class: 'gc-tag', 'data-skin': 'gc.tag.info' }, '未达自动阈值')]
+        : item.remoteSuggested
+          ? []
+          : [h('span', { class: 'gc-tag', 'data-skin': 'gc.tag.info' }, '未达自动阈值')]
+      const remoteTag = item.remoteSuggested
+        ? h('span', { class: 'gc-tag remote', 'data-skin': 'gc.tag.remote' }, '另一设备清理建议 · 仅提示')
+        : undefined
       const protectionTag = isClosed
         ? h('span', { class: 'gc-tag protected', 'data-skin': 'gc.tag.protected' }, '受保护进度块 · 默认未勾选')
         : h('span', { class: 'gc-tag cleanable', 'data-skin': 'gc.tag.cleanable' }, '可清理数据块')
+      const dismissBtn = item.remoteSuggested && item.remoteTombstoneId && deps.dismissRemote
+        ? h('button', {
+            type: 'button',
+            class: 'btn',
+            'data-skin': 'gc.button.dismiss-remote',
+            onclick: () => {
+              dismissBtn!.disabled = true
+              void deps.dismissRemote!(item.remoteTombstoneId!).then(() => {
+                dismissBtn!.textContent = '已忽略此跨端建议'
+                deps.addLog(`已忽略另一设备对 ${item.unitName} 的清理建议`)
+                deps.onChanged?.()
+              }).catch((err: unknown) => {
+                dismissBtn!.disabled = false
+                deps.addLog(`忽略跨端建议失败：${err instanceof Error ? err.message : String(err)}`, true)
+              })
+            },
+          }, '忽略跨端建议') as HTMLButtonElement
+        : undefined
 
       const row = h('li', { class: `gc-item${checked ? ' checked' : ''}${isClosed ? ' is-closed' : ''}`, 'data-skin': 'gc.item' },
         checkbox,
@@ -96,13 +120,15 @@ export async function openGcModal(
             h('strong', { class: 'gc-item-name' }, item.unitName),
             h('code', { class: 'gc-item-id' }, `${item.unitId}@${item.version}`),
             ...reasonTags,
+            remoteTag,
             protectionTag),
           h('p', { class: 'gc-item-summary' }, item.summary),
           h('div', { class: 'gc-item-meta' },
             h('span', {}, `最后认领：${formatTime(item.lastClaimedAt) ?? '未知'}`),
             h('span', {}, `本块占用：${textBytes(item.bytes)}`),
             h('span', {}, `该单元孤儿累计：${textBytes(item.unitTotalBytes)}`)),
-          isClosed && h('p', { class: 'gc-item-warn' }, '清除此受保护进度块将不可逆地移除对应存档槽内该已卸载扩展的旗标与依赖记录（存档槽本身及其他扩展进度保留）。')))
+          isClosed && h('p', { class: 'gc-item-warn' }, '清除此受保护进度块将不可逆地移除对应存档槽内该已卸载扩展的旗标与依赖记录（存档槽本身及其他扩展进度保留）。'),
+          dismissBtn && h('div', { class: 'cloud-actions-row' }, dismissBtn)))
       return row
     }))
     syncSummary()

@@ -135,7 +135,7 @@ export const platformRoot = (host = testHost(), surface?: unknown, screens?: unk
   load: async () => platform, config: { host, surface, ...(screens ? { screens } : {}) },
 })
 
-export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; surface?: unknown; screens?: unknown; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode']; guardRules?: KernelConfig['guardRules']; builtinPacks?: RpmBuiltinPack[]; onSaveGcControl?: (gc: save.SaveGcControl) => void; scriptplay?: boolean; asset?: boolean; text?: boolean; save?: boolean; translate?: boolean; author?: boolean; audio?: boolean; stage?: boolean; battle?: boolean; extra?: boolean; explore?: boolean; growth?: boolean; collection?: boolean } = {}): Promise<Harness> {
+export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; surface?: unknown; screens?: unknown; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode']; guardRules?: KernelConfig['guardRules']; builtinPacks?: RpmBuiltinPack[]; onSaveGcControl?: (gc: save.SaveGcControl) => void; onSaveCloudControl?: (cloud: save.SaveCloudControl) => void; hostKind?: string; scriptplay?: boolean; asset?: boolean; text?: boolean; save?: boolean; translate?: boolean; author?: boolean; audio?: boolean; stage?: boolean; battle?: boolean; extra?: boolean; explore?: boolean; growth?: boolean; collection?: boolean } = {}): Promise<Harness> {
   const root = new Context()
   let store = options.store ?? emptyStore()
   let next: Answer = 'approved'
@@ -163,7 +163,15 @@ export async function startKernel(options: { channel?: BuildChannel; signingList
     signingList: () => (options.trust ?? trust).signingList(),
     roots: options.roots ?? [sampleRoot(), platformRoot(host, options.surface, options.screens), ...extra.map((id): RootModuleRef => ({
       id, contract: OPTIONAL_ROOTS[id].module.contract.contract, bytes: async () => OPTIONAL_ROOTS[id].bytes, load: async () => OPTIONAL_ROOTS[id].module,
-      ...(id === 'save' && options.onSaveGcControl ? { config: { onGcControl: options.onSaveGcControl } } : {}),
+      ...(id === 'save' && (options.onSaveGcControl || options.onSaveCloudControl || options.hostKind)
+        ? {
+            config: {
+              ...(options.hostKind ? { hostKind: options.hostKind } : {}),
+              ...(options.onSaveGcControl ? { onGcControl: options.onSaveGcControl } : {}),
+              ...(options.onSaveCloudControl ? { onCloudControl: options.onSaveCloudControl } : {}),
+            },
+          }
+        : {}),
     }))],
     onControl: (c: KernelControl) => { control = c },
     ...(options.watchDynamicCode ? { watchDynamicCode: options.watchDynamicCode } : {}),

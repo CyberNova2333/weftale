@@ -2,9 +2,33 @@ import type { FlagValue } from '../../shared/ir'
 import { canonicalize } from '../../shared/jcs'
 import { copySaveState, type SaveState } from '../../shared/save-state'
 import { blockId, blockLocation, checkSlot, copySaveRecord, copyStageSnapshot, defaultProvenanceSummary, type Provenance, type SaveBackend, type SaveCodec, type SaveRecord, type StageSnapshotData } from './data'
-import type { SaveStorage } from './storage'
+import type { SaveCloudStorage, SaveStorage } from './storage'
+import { createMemoryCloudStorage } from './storage'
 import type { GrowthRestore, GrowthSaveService } from '../../shared/growth-save'
 import { copyGcConfig, DEFAULT_GC_CONFIG, patchGcConfig, scanOrphanCandidates, stripOrphanFlagsFromSaveRecord, type GcConfig, type GcConfigPatch, type GcPurgeResult, type GcScanResult } from './gc'
+import {
+  computeSaveDigest,
+  type CloudConflictRecord,
+  type CloudConflictResolution,
+  type CloudStatusSnapshot,
+  type ConflictResolveResult,
+  type ImportBundleResult,
+  type OrphanPurgeTombstone,
+  type SaveBundle,
+  type SaveCloudTransport,
+  type SyncOutcome,
+  type SyncQueueEntry,
+} from './cloud'
+import {
+  buildPurgeTombstonesAndQueue,
+  getCloudStatus,
+  prepareSlotMutation,
+  runBundleExport,
+  runBundleImport,
+  runCloudSync,
+  runConflictResolution,
+  type SyncHostDeps,
+} from './cloud-sync'
 
 export interface SaveUnit {
   id: string
@@ -33,8 +57,13 @@ export interface SaveDependencies {
   /** 舞台（Q56／Q61）：Stage 未装载时为 undefined，存档不带 stage 字段、读档不还原舞台。 */
   stage?(): { snapshot(): unknown; restore(snapshot: StageSnapshotData): Promise<void> } | undefined
   growth?(): GrowthSaveService | undefined
+  cloud?(): { name: string; impl: SaveCloudTransport } | undefined
+  hostKind?(): string | undefined
   resolveField(input: { name: string; value: FlagValue }): FlagValue
-  emit(event: 'save:on-save' | 'save:on-load' | 'save:on-gc-completed', payload: SlotSummary | LoadResult | GcPurgeResult): void
+  emit(
+    event: 'save:on-save' | 'save:on-load' | 'save:on-orphan-detected' | 'save:on-gc-completed' | 'save:on-sync' | 'save:on-conflict',
+    payload: SlotSummary | LoadResult | GcPurgeResult | SyncOutcome | { slot: string; conflict: CloudConflictRecord },
+  ): void
 }
 
 export class SaveManager {
@@ -42,8 +71,23 @@ export class SaveManager {
   #retained: { flags: Record<string, FlagValue>; units: SaveRecord['units']; records: Provenance[] } | undefined
   #growthContext: GrowthRestore | undefined
   #growthService: GrowthSaveService | undefined
+  readonly #cloudStorage: SaveCloudStorage
 
-  constructor(private readonly dependencies: SaveDependencies) {}
+  constructor(private readonly dependencies: SaveDependencies) {
+    this.#cloudStorage = dependencies.storage.cloud ?? createMemoryCloudStorage(dependencies.storage)
+  }
+
+  #syncHostDeps(): SyncHostDeps {
+    return {
+      storage: this.dependencies.storage,
+      cloudStorage: this.#cloudStorage,
+      backend: () => this.dependencies.backend(),
+      units: () => this.dependencies.units(),
+      hostKind: () => this.dependencies.hostKind?.(),
+      emitSync: (outcome) => this.dependencies.emit('save:on-sync', structuredClone(outcome)),
+      emitConflict: (payload) => this.dependencies.emit('save:on-conflict', structuredClone(payload)),
+    }
+  }
 
   /** Growth 在 Save 之后装载，或重新挂载时，接回当前存档的诊断上下文。 */
   syncGrowth(): GrowthSaveService | undefined {
@@ -113,11 +157,25 @@ export class SaveManager {
       const roundTrip = copySaveRecord(codec.decode(encoded))
       if (canonicalize(roundTrip) !== canonicalize(record)) throw new Error('存档编解码器未保留完整状态')
       const metadata = await this.#provenance(backend.name, record, units)
-      if (backend.name === 'indexeddb') await deps.storage.commit(record, metadata)
-      else {
+      const digest = await computeSaveDigest(record)
+      const [meta, slotStates] = await Promise.all([this.#cloudStorage.meta(), this.#cloudStorage.slotStates()])
+      const mut = prepareSlotMutation(meta, slot, slotStates.find((s) => s.slot === slot), record, digest, at, false)
+      if (backend.name === 'indexeddb') {
+        await this.#cloudStorage.applyBatch({
+          meta: mut.meta,
+          slotStates: [mut.slotState],
+          enqueue: [mut.entry],
+          slotCommits: [{ slot, backendName: 'indexeddb', record, provenance: metadata }],
+        })
+      } else {
         await deps.storage.record(metadata)
         await backend.impl.write(slot, copySaveRecord(record))
-        await deps.storage.replaceRecords(backend.name, slot, metadata)
+        await this.#cloudStorage.applyBatch({
+          meta: mut.meta,
+          slotStates: [mut.slotState],
+          enqueue: [mut.entry],
+          slotCommits: [{ slot, backendName: backend.name, provenance: metadata }],
+        })
       }
       this.#growthContext = { growth: record.growth, flags: structuredClone(record.flags), units: structuredClone(record.units) }
       const summary = this.#summary(record)
@@ -228,8 +286,16 @@ export class SaveManager {
     return this.#serial(async () => {
       const deps = this.dependencies
       const backend = deps.backend()
+      const at = Date.now()
+      const [meta, slotStates] = await Promise.all([this.#cloudStorage.meta(), this.#cloudStorage.slotStates()])
+      const mut = prepareSlotMutation(meta, slot, slotStates.find((s) => s.slot === slot), undefined, '', at, true)
       if (backend.name !== 'indexeddb') await backend.impl.remove(slot)
-      await deps.storage.remove(slot, backend.name)
+      await this.#cloudStorage.applyBatch({
+        meta: mut.meta,
+        slotStates: [mut.slotState],
+        enqueue: [mut.entry],
+        slotCommits: [{ slot, backendName: backend.name, removeSlot: true }],
+      })
     })
   }
 
@@ -267,8 +333,8 @@ export class SaveManager {
       const records = await this.dependencies.storage.records()
       const loaded = new Set(this.dependencies.units().map((unit) => unit.id))
       const withStatus = records.map((record) => ({ ...record, orphan: !loaded.has(record.unitId) }))
-      const config = await this.dependencies.storage.gcConfig()
-      return scanOrphanCandidates(withStatus, config, now)
+      const [config, tombstones] = await Promise.all([this.dependencies.storage.gcConfig(), this.#cloudStorage.tombstones()])
+      return scanOrphanCandidates(withStatus, config, now, tombstones.filter((t) => t.status === 'pending-confirm'))
     })
   }
 
@@ -370,7 +436,10 @@ export class SaveManager {
       }
 
       const purgedSet = new Set(targets.map((item) => item.blockId))
+      const purgedClosedTargets: Provenance[] = []
+      const updatedSlots: Array<{ slot: string; record: SaveRecord; digest: string }> = []
       for (const group of slotGroups.values()) {
+        purgedClosedTargets.push(...group.items)
         const activeBackend = this.dependencies.backend()
         const slotBackend = group.backendName === 'indexeddb'
           ? this.dependencies.storage.backend
@@ -405,6 +474,7 @@ export class SaveManager {
           await slotBackend.write(group.slot, updatedSlot)
           await this.dependencies.storage.removeProvenance(purgeKeys)
         }
+        updatedSlots.push({ slot: group.slot, record: updatedSlot, digest: await computeSaveDigest(updatedSlot) })
         // 若当前在途读档保留上下文仍引用已被清除的孤儿块，同步剔除以免再次保存时写回
         if (this.#retained) {
           for (const key of Object.keys(this.#retained.flags)) {
@@ -415,9 +485,20 @@ export class SaveManager {
         }
       }
 
+      // TBD 22／Q123：public 块仅本端销毁绝不跨端传播；仅 closed 孤儿块二次确认清理后生成异步 tombstones
+      if (purgedClosedTargets.length > 0) {
+        const [meta, slotStates, existingTombs] = await Promise.all([
+          this.#cloudStorage.meta(),
+          this.#cloudStorage.slotStates(),
+          this.#cloudStorage.tombstones(),
+        ])
+        const tombBatch = buildPurgeTombstonesAndQueue(meta, slotStates, updatedSlots, purgedClosedTargets, existingTombs, now)
+        await this.#cloudStorage.applyBatch(tombBatch)
+      }
+
       const remaining = (await this.dependencies.storage.records()).map((record) => ({ ...record, orphan: !loaded.has(record.unitId) }))
-      const currentConfig = await this.dependencies.storage.gcConfig()
-      const postScan = await scanOrphanCandidates(remaining, currentConfig, now)
+      const [currentConfig, pendingTombs] = await Promise.all([this.dependencies.storage.gcConfig(), this.#cloudStorage.tombstones()])
+      const postScan = await scanOrphanCandidates(remaining, currentConfig, now, pendingTombs.filter((t) => t.status === 'pending-confirm'))
       await this.dependencies.storage.saveGcConfig(copyGcConfig({
         ...currentConfig,
         lastNotifiedAt: now,
@@ -434,6 +515,48 @@ export class SaveManager {
       this.dependencies.emit('save:on-gc-completed', structuredClone(result))
       return result
     })
+  }
+
+  cloudStatus(): Promise<CloudStatusSnapshot> {
+    return this.#serial(() => getCloudStatus(this.#syncHostDeps(), this.dependencies.cloud?.()))
+  }
+
+  cloudConflicts(): Promise<CloudConflictRecord[]> {
+    return this.#serial(() => this.#cloudStorage.conflicts())
+  }
+
+  cloudQueue(): Promise<SyncQueueEntry[]> {
+    return this.#serial(() => this.#cloudStorage.queue())
+  }
+
+  pendingRemoteTombstones(): Promise<OrphanPurgeTombstone[]> {
+    return this.#serial(async () => (await this.#cloudStorage.tombstones()).filter((t) => t.status === 'pending-confirm'))
+  }
+
+  dismissRemoteTombstone(tombstoneId: string): Promise<void> {
+    return this.#serial(async () => {
+      const tombs = await this.#cloudStorage.tombstones()
+      const found = tombs.find((t) => t.id === tombstoneId)
+      if (!found || found.status === 'applied') return
+      await this.#cloudStorage.applyBatch({ upsertTombstones: [{ ...found, status: 'ignored' }] })
+    })
+  }
+
+  syncNow(now = Date.now()): Promise<SyncOutcome> {
+    return this.#serial(() => runCloudSync(this.#syncHostDeps(), this.dependencies.cloud?.(), now))
+  }
+
+  resolveConflict(slot: string, resolution: CloudConflictResolution, now = Date.now()): Promise<ConflictResolveResult> {
+    checkSlot(slot)
+    return this.#serial(() => runConflictResolution(this.#syncHostDeps(), slot, resolution, now))
+  }
+
+  exportBundle(options?: { slots?: readonly string[] }): Promise<{ json: string; bundle: SaveBundle }> {
+    return this.#serial(() => runBundleExport(this.#syncHostDeps(), options))
+  }
+
+  importBundle(text: string, options?: { onCollision?: 'copy' | 'overwrite' | 'conflict' }, now = Date.now()): Promise<ImportBundleResult> {
+    return this.#serial(() => runBundleImport(this.#syncHostDeps(), text, options, now))
   }
 
   #read(slot: string, data: unknown): SaveRecord {

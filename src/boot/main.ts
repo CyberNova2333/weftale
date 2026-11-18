@@ -11,7 +11,7 @@ import { fromBase64 } from '../shared/bytes'
 import type { RejectCode } from '../shared/codes'
 import type { HostBackend, HostTier } from '../shared/host-types'
 import type { KernelConfig, KernelControl, RootModuleRef } from '../core/kernel/index'
-import type { SaveGcControl } from '../core/save/index'
+import type { SaveCloudControl, SaveGcControl } from '../core/save/index'
 import type { TrustFrame } from '../host/shared/trust-frame'
 import { watchDynamicCode } from '../host/shared/dynamic-code'
 import { mountShell, type PackPicker } from '../shell/index'
@@ -134,6 +134,8 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   await trust.signingList()
   run.live()
   let saveGc: SaveGcControl | undefined
+  let saveCloud: SaveCloudControl | undefined
+  const hostKind = typeof globalThis === 'object' && '__TAURI_INTERNALS__' in globalThis ? 'tauri' : 'web'
   const roots: RootModuleRef[] = rpm.rootPlugins
     .filter((p) => p.id !== 'kernel')
     .map((p) => ({
@@ -142,7 +144,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
       bytes: () => fetchBytes(coreUrl(p.id)),
       load: () => import(/* @vite-ignore */ coreUrl(p.id)) as Promise<Record<string, unknown>>,
       ...(p.id === 'platform' ? { config: { host, surface: shell.surface, screens: shell.screens } } : {}),
-      ...(p.id === 'save' ? { config: { onGcControl: (gc: SaveGcControl) => { saveGc = gc } } } : {}),
+      ...(p.id === 'save' ? { config: { hostKind, onGcControl: (gc: SaveGcControl) => { saveGc = gc }, onCloudControl: (cloud: SaveCloudControl) => { saveCloud = cloud } } } : {}),
     }))
 
   setState('loading')
@@ -175,7 +177,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   }
   run.live()
   // 控制面只交给内置外壳（L11），不进 ctx
-  shell.attach({ context: root, control, trust: frame, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker, gc: saveGc })
+  shell.attach({ context: root, control, trust: frame, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker, gc: saveGc, cloud: saveCloud })
   setState('ready')
   // BS1–BS3：首帧渲染完成后再异步发出 boot:settled 并调度孤儿巡检，不阻塞首帧与 boot 返回
   void afterFirstFrame().then(() => {

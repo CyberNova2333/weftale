@@ -1,10 +1,52 @@
 import type { ReadMarkStore } from './progress'
 import { blockLocation, checkSlot, copyProvenance, copySaveRecord, type Provenance, type SaveBackend, type SaveRecord } from './data'
 import { copyGcConfig, type GcConfig } from './gc'
+import {
+  copyCloudConflictRecord,
+  copyCloudMeta,
+  copyOrphanTombstone,
+  copySlotSyncState,
+  copySyncQueueEntry,
+  createDefaultCloudMeta,
+  type CloudConflictRecord,
+  type CloudDeviceMeta,
+  type OrphanPurgeTombstone,
+  type SlotSyncState,
+  type SyncQueueEntry,
+} from './cloud'
 
 export interface ProvenanceKey {
   unitId: string
   blockId: string
+}
+
+export interface CloudSlotCommit {
+  readonly slot: string
+  readonly backendName: string
+  readonly record?: SaveRecord
+  readonly provenance?: readonly Provenance[]
+  readonly removeSlot?: boolean
+  readonly purgeProvenance?: readonly ProvenanceKey[]
+}
+
+export interface CloudSyncBatch {
+  readonly meta?: CloudDeviceMeta
+  readonly slotStates?: readonly SlotSyncState[]
+  readonly enqueue?: readonly SyncQueueEntry[]
+  readonly dequeueSeqs?: readonly number[]
+  readonly upsertConflicts?: readonly CloudConflictRecord[]
+  readonly removeConflictSlots?: readonly string[]
+  readonly upsertTombstones?: readonly OrphanPurgeTombstone[]
+  readonly slotCommits?: readonly CloudSlotCommit[]
+}
+
+export interface SaveCloudStorage {
+  meta(): Promise<CloudDeviceMeta>
+  slotStates(): Promise<SlotSyncState[]>
+  queue(): Promise<SyncQueueEntry[]>
+  conflicts(): Promise<CloudConflictRecord[]>
+  tombstones(): Promise<OrphanPurgeTombstone[]>
+  applyBatch(batch: CloudSyncBatch): Promise<void>
 }
 
 export interface SaveStorage {
@@ -21,21 +63,126 @@ export interface SaveStorage {
   writePublicBlock(record: Provenance, payload: Uint8Array | string): Promise<void>
   readPublicBlock(unitId: string, blockId: string): Promise<Uint8Array | string | undefined>
   removePublicBlocks(entries: readonly ProvenanceKey[]): Promise<void>
+  readonly cloud?: SaveCloudStorage
 }
 
-/** 库版本 2 增加 progress，版本 3 增加 closed GC 配置与可清理 public 数据块区（Q121）。 */
-const DB_VERSION = 3
+/** 库版本 2 增加 progress，版本 3 增加 closed GC，版本 4 增加云同步元数据／离线队列／冲突／墓碑存储（Q123）。 */
+const DB_VERSION = 4
 const PROGRESS = 'progress'
 const GC_CONFIG = 'gcConfig'
 const PUBLIC_BLOCKS = 'publicBlocks'
+const SYNC_META = 'syncMeta'
+const SYNC_QUEUE = 'syncQueue'
+const SYNC_CONFLICTS = 'syncConflicts'
+const REMOTE_TOMBSTONES = 'remoteTombstones'
 const GC_CONFIG_KEY = 'default'
+const SYNC_DEVICE_KEY = 'device'
+const SYNC_SLOT_PREFIX = 'slot:'
+
+interface ValidatedBatch {
+  meta?: CloudDeviceMeta
+  slotStates: SlotSyncState[]
+  enqueue: SyncQueueEntry[]
+  dequeueSeqs: number[]
+  upsertConflicts: CloudConflictRecord[]
+  removeConflictSlots: string[]
+  upsertTombstones: OrphanPurgeTombstone[]
+  slotCommits: Array<{
+    slot: string
+    backendName: string
+    record?: SaveRecord
+    provenance?: Provenance[]
+    removeSlot?: boolean
+    purgeProvenance?: readonly ProvenanceKey[]
+  }>
+}
+
+function validateCloudBatch(batch: CloudSyncBatch): ValidatedBatch {
+  const slotCommits = (batch.slotCommits ?? []).map((commit) => {
+    checkSlot(commit.slot)
+    const record = commit.record !== undefined ? copySaveRecord(commit.record) : undefined
+    if (record && record.slot !== commit.slot) throw new Error('云同步原子写回与目标槽位不符')
+    const provenance = commit.provenance?.map(copyProvenance)
+    if (provenance && record && commit.backendName === 'indexeddb') {
+      if (provenance.some((p) => {
+        const [b, s] = blockLocation(p.blockId)
+        return b !== 'indexeddb' || s !== record.slot
+      })) throw new Error('归属登记与写入槽位不符')
+    }
+    return {
+      slot: commit.slot,
+      backendName: commit.backendName,
+      ...(commit.removeSlot !== undefined ? { removeSlot: commit.removeSlot } : {}),
+      ...(commit.purgeProvenance !== undefined ? { purgeProvenance: commit.purgeProvenance } : {}),
+      ...(record ? { record } : {}),
+      ...(provenance ? { provenance } : {}),
+    }
+  })
+  return {
+    ...(batch.meta !== undefined ? { meta: copyCloudMeta(batch.meta) } : {}),
+    slotStates: (batch.slotStates ?? []).map(copySlotSyncState),
+    enqueue: (batch.enqueue ?? []).map(copySyncQueueEntry),
+    dequeueSeqs: [...(batch.dequeueSeqs ?? [])],
+    upsertConflicts: (batch.upsertConflicts ?? []).map(copyCloudConflictRecord),
+    removeConflictSlots: (batch.removeConflictSlots ?? []).map((slot) => { checkSlot(slot); return slot }),
+    upsertTombstones: (batch.upsertTombstones ?? []).map(copyOrphanTombstone),
+    slotCommits,
+  }
+}
+
+export function createMemoryCloudStorage(baseStorage?: SaveStorage): SaveCloudStorage {
+  let currentMeta = createDefaultCloudMeta()
+  const states = new Map<string, SlotSyncState>()
+  const entries = new Map<number, SyncQueueEntry>()
+  const conflictMap = new Map<string, CloudConflictRecord>()
+  const tombstoneMap = new Map<string, OrphanPurgeTombstone>()
+  return {
+    async meta() { return structuredClone(currentMeta) },
+    async slotStates() { return [...states.values()].map(copySlotSyncState) },
+    async queue() { return [...entries.values()].sort((a, b) => a.seq - b.seq).map(copySyncQueueEntry) },
+    async conflicts() { return [...conflictMap.values()].map(copyCloudConflictRecord) },
+    async tombstones() { return [...tombstoneMap.values()].map(copyOrphanTombstone) },
+    async applyBatch(batch) {
+      const clean = validateCloudBatch(batch)
+      for (const commit of clean.slotCommits) {
+        if (commit.removeSlot) await baseStorage?.remove(commit.slot, commit.backendName)
+        else if (commit.record && commit.purgeProvenance?.length) {
+          await baseStorage?.commitSlotAndPurgeProvenance(commit.record, commit.purgeProvenance)
+        } else if (commit.record && commit.provenance && commit.backendName === 'indexeddb') {
+          await baseStorage?.commit(commit.record, commit.provenance)
+        } else if (commit.provenance) {
+          await baseStorage?.replaceRecords(commit.backendName, commit.slot, commit.provenance)
+        }
+      }
+      if (clean.meta) currentMeta = clean.meta
+      for (const state of clean.slotStates) states.set(state.slot, state)
+      for (const seq of clean.dequeueSeqs) entries.delete(seq)
+      for (const entry of clean.enqueue) entries.set(entry.seq, entry)
+      for (const slot of clean.removeConflictSlots) conflictMap.delete(slot)
+      for (const conflict of clean.upsertConflicts) conflictMap.set(conflict.slot, conflict)
+      for (const tomb of clean.upsertTombstones) tombstoneMap.set(tomb.id, tomb)
+    },
+  }
+}
 
 function openDatabase(databaseName: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(databaseName, DB_VERSION)
     request.onupgradeneeded = () => {
       const db = request.result
-      for (const name of ['slots', 'provenance', PROGRESS, GC_CONFIG, PUBLIC_BLOCKS]) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name)
+      for (const name of [
+        'slots',
+        'provenance',
+        PROGRESS,
+        GC_CONFIG,
+        PUBLIC_BLOCKS,
+        SYNC_META,
+        SYNC_QUEUE,
+        SYNC_CONFLICTS,
+        REMOTE_TOMBSTONES,
+      ]) {
+        if (!db.objectStoreNames.contains(name)) db.createObjectStore(name)
+      }
     }
     let blocked = false
     request.onblocked = () => { blocked = true; reject(new Error('存档数据库升级被其他窗口占用')) }
@@ -150,8 +297,107 @@ export function indexedDbSaveStorage(databaseName = 'adv-save'): SaveStorage {
     async remove(slot) { await storage.remove(slot) },
   }
 
+  const cloud: SaveCloudStorage = {
+    async meta() {
+      return transaction<CloudDeviceMeta>([SYNC_META], 'readwrite', (tx, done) => {
+        const store = tx.objectStore(SYNC_META)
+        const request = store.get(SYNC_DEVICE_KEY)
+        request.onsuccess = () => {
+          if (request.result === undefined) {
+            const fresh = createDefaultCloudMeta()
+            store.put(fresh, SYNC_DEVICE_KEY)
+            done(fresh)
+          } else {
+            done(copyCloudMeta(request.result))
+          }
+        }
+      })
+    },
+    async slotStates() {
+      const list = await transaction<SlotSyncState[]>([SYNC_META], 'readonly', (tx, done) => {
+        const found: SlotSyncState[] = []
+        const request = tx.objectStore(SYNC_META).openCursor()
+        request.onsuccess = () => {
+          const cursor = request.result
+          if (!cursor) { done(found); return }
+          if (typeof cursor.key === 'string' && cursor.key.startsWith(SYNC_SLOT_PREFIX)) {
+            found.push(copySlotSyncState(cursor.value))
+          }
+          cursor.continue()
+        }
+      })
+      return list
+    },
+    async queue() {
+      const rows = await transaction<unknown[]>([SYNC_QUEUE], 'readonly', (tx, done) => {
+        const request = tx.objectStore(SYNC_QUEUE).getAll()
+        request.onsuccess = () => done(request.result)
+      })
+      return rows.map(copySyncQueueEntry).sort((a, b) => a.seq - b.seq)
+    },
+    async conflicts() {
+      const rows = await transaction<unknown[]>([SYNC_CONFLICTS], 'readonly', (tx, done) => {
+        const request = tx.objectStore(SYNC_CONFLICTS).getAll()
+        request.onsuccess = () => done(request.result)
+      })
+      return rows.map(copyCloudConflictRecord)
+    },
+    async tombstones() {
+      const rows = await transaction<unknown[]>([REMOTE_TOMBSTONES], 'readonly', (tx, done) => {
+        const request = tx.objectStore(REMOTE_TOMBSTONES).getAll()
+        request.onsuccess = () => done(request.result)
+      })
+      return rows.map(copyOrphanTombstone)
+    },
+    async applyBatch(batch) {
+      const clean = validateCloudBatch(batch)
+      const stores = [slots, provenance, SYNC_META, SYNC_QUEUE, SYNC_CONFLICTS, REMOTE_TOMBSTONES]
+      await transaction<void>(stores, 'readwrite', (tx) => {
+        const syncMetaStore = tx.objectStore(SYNC_META)
+        if (clean.meta) syncMetaStore.put(clean.meta, SYNC_DEVICE_KEY)
+        for (const state of clean.slotStates) syncMetaStore.put(state, `${SYNC_SLOT_PREFIX}${state.slot}`)
+
+        const queueStore = tx.objectStore(SYNC_QUEUE)
+        for (const seq of clean.dequeueSeqs) queueStore.delete(seq)
+        for (const entry of clean.enqueue) queueStore.put(entry, entry.seq)
+
+        const conflictStore = tx.objectStore(SYNC_CONFLICTS)
+        for (const slot of clean.removeConflictSlots) conflictStore.delete(slot)
+        for (const conflict of clean.upsertConflicts) conflictStore.put(conflict, conflict.slot)
+
+        const tombStore = tx.objectStore(REMOTE_TOMBSTONES)
+        for (const tomb of clean.upsertTombstones) tombStore.put(tomb, tomb.id)
+
+        if (clean.slotCommits.length > 0) {
+          const provStore = tx.objectStore(provenance)
+          const allReq = provStore.getAll()
+          allReq.onsuccess = () => {
+            try {
+              const allProv = (allReq.result as unknown[]).map(copyProvenance)
+              for (const commit of clean.slotCommits) {
+                if (commit.removeSlot && commit.backendName === 'indexeddb') tx.objectStore(slots).delete(commit.slot)
+                if (commit.record && commit.backendName === 'indexeddb') tx.objectStore(slots).put(commit.record, commit.slot)
+                if (commit.provenance !== undefined || commit.removeSlot) {
+                  for (const existing of allProv) {
+                    const [b, s] = blockLocation(existing.blockId)
+                    if (b === commit.backendName && s === commit.slot) provStore.delete([existing.unitId, existing.blockId])
+                  }
+                  for (const next of commit.provenance ?? []) provStore.put(next, [next.unitId, next.blockId])
+                }
+                for (const entry of commit.purgeProvenance ?? []) provStore.delete([entry.unitId, entry.blockId])
+              }
+            } catch {
+              tx.abort()
+            }
+          }
+        }
+      })
+    },
+  }
+
   const storage: SaveStorage = {
     backend,
+    cloud,
     async records() {
       const records = await transaction<unknown[]>([provenance], 'readonly', (tx, done) => {
         const request = tx.objectStore(provenance).getAll()

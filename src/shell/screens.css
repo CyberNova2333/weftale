@@ -673,6 +673,14 @@ html.theme-dark .home-btn:hover:not(:disabled) {
 }
 
 .cs-gc-body { display: flex; flex-direction: column; gap: 12px; }
+.cs-cloud-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
 .cs-gc-check {
   width: 20px;
   height: 20px;

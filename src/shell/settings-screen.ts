@@ -4,9 +4,9 @@
 // 下载线路与账号（随 Phase 5，此前置灰标「暂未提供」，Q40）。声音、文字、画面三组各有「恢复本组默认」，点击先确认。
 import type { Context } from 'cordis'
 import type { ScreenEntry } from '../core/platform/index'
-import type { GcScanResult, SaveGcControl } from '../core/save/index'
+import type { GcScanResult, SaveCloudControl, SaveGcControl } from '../core/save/index'
 import { h, replace } from '../shared/dom'
-import { formatBytes } from '../shared/format'
+import { formatBytes, formatTime } from '../shared/format'
 import { resetSettings, settingsRows, type PlaybackSettings, type RowTexts } from './settings'
 
 export type Theme = 'light' | 'dark'
@@ -67,6 +67,12 @@ export interface SettingsScreenDeps {
   /** §20 孤儿清理封闭控制面及人工管理弹窗入口（仅内置外壳交入，扩展单元不可访问）。 */
   gc?: SaveGcControl
   openGc?(): void
+  /** §28 Phase 4 云存档控制面与跨端包互通入口（仅内置外壳交入）。 */
+  cloud?: SaveCloudControl
+  syncCloud?(): Promise<void>
+  openConflicts?(): void
+  openExport?(): void
+  openImport?(): void
 }
 
 const SCREEN_TITLES: Readonly<Record<string, string>> = { 'core:home': '主页', 'core:settings': '设置', 'core:story': '剧情', 'core:explore': '地图', 'core:gallery': '图鉴', 'core:quests': '任务', 'core:shop': '商店' }
@@ -244,6 +250,60 @@ export function settingsScreen(deps: SettingsScreenDeps): ScreenEntry {
           } : undefined))
         const body = h('div', { class: 'cs-gc-body' }, h('p', { class: 'note' }, gc ? '正在读取孤儿清理配置…' : '当前运行未挂载存档清理控制面'))
         section.append(body)
+
+        const cloud = deps.cloud
+        if (cloud) {
+          const cloudBox = h('div', { class: 'cs-cloud-body', 'data-skin': 'settings.cloud.body' },
+            h('p', { class: 'note' }, '正在读取云存档与跨端同步状态…'))
+          section.append(cloudBox)
+          void cloud.status().then((st) => {
+            if (!section.isConnected) return
+            const connText = st.connected ? `已连接（${st.backendName}）` : '离线队列模式（本地存储仍完整记录同步日志）'
+            const lastText = st.lastSyncedAt > 0 ? (formatTime(st.lastSyncedAt) ?? String(st.lastSyncedAt)) : '尚未同步'
+            replace(cloudBox,
+              h('div', { class: 'settings-row cs-row' },
+                h('span', { class: 'settings-label' }, '云存档与离线同步队列'),
+                h('span', { class: 'settings-hint' },
+                  `${connText} · 设备 ${st.deviceId} · 待推 ${st.queuedCount} · 冲突 ${st.conflictCount} · 跨端建议 ${st.pendingTombstoneCount} · 上次 ${lastText}`),
+                h('div', { class: 'cloud-actions-row' },
+                  h('button', {
+                    class: 'btn',
+                    type: 'button',
+                    disabled: !deps.syncCloud,
+                    'data-skin': 'settings.cloud.sync',
+                    onclick: () => { void deps.syncCloud?.().then(() => draw()) },
+                  }, st.queuedCount > 0 ? `立即云同步（${st.queuedCount}）` : '立即云同步'),
+                  h('button', {
+                    class: 'btn',
+                    type: 'button',
+                    disabled: !deps.openConflicts || st.conflictCount === 0,
+                    'data-skin': 'settings.cloud.conflicts',
+                    onclick: () => deps.openConflicts?.(),
+                  }, st.conflictCount > 0 ? `裁决冲突 (${st.conflictCount})…` : '无待裁决冲突'))),
+              h('div', { class: 'settings-row cs-row' },
+                h('span', { class: 'settings-label' }, 'Web ↔ Tauri 跨端存档包互通'),
+                h('span', { class: 'settings-hint' }, '导入支持 SHA-256 完整性校验，冲突槽默认另存为副本，绝不静默覆盖'),
+                h('div', { class: 'cloud-actions-row' },
+                  h('button', {
+                    class: 'btn',
+                    type: 'button',
+                    disabled: !deps.openExport,
+                    'data-skin': 'settings.cloud.export',
+                    onclick: () => deps.openExport?.(),
+                  }, '导出存档包…'),
+                  h('button', {
+                    class: 'btn',
+                    type: 'button',
+                    disabled: !deps.openImport,
+                    'data-skin': 'settings.cloud.import',
+                    onclick: () => deps.openImport?.(),
+                  }, '导入存档包…'))))
+          }).catch(() => {
+            if (!section.isConnected) return
+            replace(cloudBox, h('p', { class: 'note' }, '读取云存档状态失败'))
+          })
+        }
+
         if (!gc) return section
 
         const scanState = gc.scan().then(

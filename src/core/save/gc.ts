@@ -2,7 +2,8 @@
 import { canonicalize } from '../../shared/jcs'
 import { toBytes } from '../../shared/bytes'
 import { sha256 } from '../../shared/hash'
-import { copySaveRecord, type Provenance, type SaveRecord } from './data'
+import { blockLocation, copySaveRecord, type Provenance, type SaveRecord } from './data'
+import type { OrphanPurgeTombstone } from './cloud'
 
 export const MS_PER_DAY = 86_400_000
 export const DEFAULT_GC_AGE_DAYS = 30
@@ -53,6 +54,9 @@ export interface GcCandidate {
   readonly reasons: readonly GcReason[]
   /** 仅可清理且达标的 public 数据块允许默认勾选；closed 进度块始终默认不勾选（§20.9／Q121）。 */
   readonly defaultChecked: boolean
+  /** TBD 22／Q123：另一设备已确认清除并随云同步传入的建议（始终维持不默认勾选、不自动删）。 */
+  readonly remoteSuggested?: boolean
+  readonly remoteTombstoneId?: string
 }
 
 export interface GcScanResult {
@@ -115,7 +119,17 @@ export async function scanOrphanCandidates(
   records: ReadonlyArray<Provenance & { orphan: boolean }>,
   config: GcConfig,
   now = Date.now(),
+  remoteSuggestions: ReadonlyArray<OrphanPurgeTombstone> = [],
 ): Promise<GcScanResult> {
+  const activeTombstones = remoteSuggestions.filter((t) => !t.status || t.status === 'pending-confirm')
+  const matchTombstone = (record: Provenance): OrphanPurgeTombstone | undefined => {
+    const [scope, slot, namespace] = blockLocation(record.blockId)
+    if (scope === 'public') return undefined
+    return activeTombstones.find((t) => (
+      t.unitId === record.unitId
+      && (t.blockId === record.blockId || (slot !== '' && t.slot === slot && t.namespace === namespace))
+    ))
+  }
   const orphans = records.filter((record) => record.orphan)
   const unitBytes = new Map<string, number>()
   let totalOrphanBytes = 0
@@ -129,6 +143,7 @@ export async function scanOrphanCandidates(
     const reasons: GcReason[] = []
     if (now - record.lastClaimedAt >= maxAgeMs) reasons.push('age')
     if (unitTotalBytes >= config.maxBytes) reasons.push('size')
+    const matched = matchTombstone(record)
     return {
       unitId: record.unitId,
       unitName: record.unitName,
@@ -142,17 +157,19 @@ export async function scanOrphanCandidates(
       unitTotalBytes,
       reasons,
       defaultChecked: record.cleanable === 'public' && reasons.length > 0,
+      ...(matched ? { remoteSuggested: true, remoteTombstoneId: matched.id } : {}),
     }
   }).sort((a, b) => {
-    const trigDiff = Number(b.reasons.length > 0) - Number(a.reasons.length > 0)
+    const trigDiff = Number(b.reasons.length > 0 || Boolean(b.remoteSuggested)) - Number(a.reasons.length > 0 || Boolean(a.remoteSuggested))
     if (trigDiff) return trigDiff
     if (a.cleanable !== b.cleanable) return a.cleanable === 'public' ? -1 : 1
+    if (Boolean(a.remoteSuggested) !== Boolean(b.remoteSuggested)) return a.remoteSuggested ? -1 : 1
     if (a.unitTotalBytes !== b.unitTotalBytes) return b.unitTotalBytes - a.unitTotalBytes
     if (a.lastClaimedAt !== b.lastClaimedAt) return a.lastClaimedAt - b.lastClaimedAt
     return a.blockId < b.blockId ? -1 : a.blockId > b.blockId ? 1 : 0
   })
 
-  const triggered = all.filter((item) => item.reasons.length > 0)
+  const triggered = all.filter((item) => item.reasons.length > 0 || Boolean(item.remoteSuggested))
   const batchDigest = triggered.length === 0
     ? ''
     : await sha256(toBytes(canonicalize(
@@ -161,6 +178,7 @@ export async function scanOrphanCandidates(
         blockId: item.blockId,
         cleanable: item.cleanable,
         reasons: item.reasons,
+        ...(item.remoteSuggested ? { remoteTombstoneId: item.remoteTombstoneId ?? '' } : {}),
       })).sort((x, y) => (x.blockId < y.blockId ? -1 : x.blockId > y.blockId ? 1 : 0)),
     )))
 

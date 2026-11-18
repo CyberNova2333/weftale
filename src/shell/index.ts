@@ -24,9 +24,10 @@ import { GENERIC_MESSAGES, type PendingCode, type RejectCode } from '../shared/c
 import type { BuildChannel } from '../shared/rpm'
 import type { HostTier } from '../shared/host-types'
 import type { KernelControl } from '../core/kernel/index'
-import type { SaveGcControl } from '../core/save/index'
+import type { SaveCloudControl, SaveGcControl } from '../core/save/index'
 import type { LoadOutcome, PackSourceRef } from '../core/kernel/loader'
 import { openGcModal } from './gc-modal'
+import { downloadSaveBundle, openConflictModal, openImportBundleModal, triggerCloudSync, type CloudUiDeps } from './cloud-modal'
 import type { TrustFrame } from '../host/shared/trust-frame'
 import { renderDock, renderSlot, type SlotModel } from './overlay'
 import type { NavigatorService, ScreenEntry } from '../core/platform/index'
@@ -55,6 +56,8 @@ export interface ShellAttach {
   picker: PackPicker
   /** §20 孤儿清理封闭控制面（仅 boot 传入，不进入 ctx）。 */
   gc?: SaveGcControl
+  /** §28 云存档与跨端包互通控制面（仅 boot 传入，不进入 ctx）。 */
+  cloud?: SaveCloudControl
 }
 
 export interface Shell {
@@ -389,11 +392,21 @@ export function mountShell(host: HTMLElement): Shell {
     h('button', { class: 'btn', type: 'button', 'data-skin': 'modal.button.cancel', onclick: close }, '取消'),
     h('button', { class: 'btn primary', type: 'button', 'data-skin': 'modal.button.confirm', onclick: () => { close(); onConfirm() } }, confirmLabel),
   ])
+  const cloudUi = (): CloudUiDeps | undefined => attached?.cloud
+    ? {
+        cloud: attached.cloud,
+        openModal,
+        confirm: confirmAction,
+        addLog,
+        onChanged: screensChanged,
+      }
+    : undefined
   const openGc = (options?: { manual?: boolean; initialScan?: Awaited<ReturnType<SaveGcControl['scan']>> }) => {
     const gc = attached?.gc
     if (!gc) return
     void openGcModal({
       gc,
+      dismissRemote: (id) => attached?.cloud ? attached.cloud.dismissTombstone(id) : Promise.resolve(),
       openModal,
       confirm: confirmAction,
       addLog,
@@ -503,6 +516,25 @@ export function mountShell(host: HTMLElement): Shell {
       return attached?.gc
     },
     openGc: () => openGc({ manual: true }),
+    get cloud() {
+      return attached?.cloud
+    },
+    syncCloud: () => {
+      const ui = cloudUi()
+      return ui ? triggerCloudSync(ui) : Promise.resolve()
+    },
+    openConflicts: () => {
+      const ui = cloudUi()
+      if (ui) void openConflictModal(ui, { manual: true })
+    },
+    openExport: () => {
+      const ui = cloudUi()
+      if (ui) void downloadSaveBundle(ui).catch((e: unknown) => addLog(`导出存档包失败：${errorText(e)}`, true))
+    },
+    openImport: () => {
+      const ui = cloudUi()
+      if (ui) openImportBundleModal(ui)
+    },
   })
 
   const showExpired = () => openModal('官方签名清单已过期', h('div', {},
@@ -723,7 +755,7 @@ export function mountShell(host: HTMLElement): Shell {
     },
     attach(a) {
       attached = a
-      playback = mountPlayback(a.context, surface, main, openModal, a.control, storyNavigation)
+      playback = mountPlayback(a.context, surface, main, openModal, a.control, storyNavigation, cloudUi)
       translateBoard = mountTranslateBoard({ context: a.context, control: a.control, tier: a.tier, picker: a.picker, openModal, addLog, startImport })
       // 界面容器：以内置主页为栈底打开（Q74）；切换界面语言后主页按当前语言重画
       const screens = screenSlot()!
@@ -804,12 +836,26 @@ export function mountShell(host: HTMLElement): Shell {
     settle() {
       if (settledTriggered) return
       settledTriggered = true
+      const cloud = attached?.cloud
       const gc = attached?.gc
-      if (!gc) return
-      void gc.scan().then((scan) => {
-        if (scan.shouldPrompt) openGc({ manual: false, initialScan: scan })
-      }).catch((error: unknown) => {
-        addLog(`启动期孤儿扫描已安全跳过：${error instanceof Error ? error.message : String(error)}`, true)
+      void (async () => {
+        if (cloud) {
+          try {
+            const sync = await cloud.syncNow()
+            if (sync.status === 'synced') addLog(`云存档启动同步完成：推送 ${sync.pushed}、拉取 ${sync.pulled}`)
+            else if (sync.status === 'conflict') addLog(`云存档同步检测到 ${sync.conflicts} 项冲突，请在「存读档」或「存储与清理」中裁决`, true)
+            else if (sync.status === 'error') addLog(`启动期云同步跳过：${sync.error ?? '未知错误'}`, true)
+            if (sync.pulled > 0 || sync.conflicts > 0 || sync.remoteTombstonesPending > 0) screensChanged()
+          } catch (error: unknown) {
+            addLog(`启动期云同步跳过：${errorText(error)}`, true)
+          }
+        }
+        if (gc) {
+          const scan = await gc.scan()
+          if (scan.shouldPrompt) openGc({ manual: false, initialScan: scan })
+        }
+      })().catch((error: unknown) => {
+        addLog(`启动期孤儿扫描已安全跳过：${errorText(error)}`, true)
       })
     },
   }

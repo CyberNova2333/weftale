@@ -19,6 +19,22 @@ export default defineContract({
     { name: 'save:codec', policy: 'trusted' },
     { name: 'save:orphans', policy: 'closed' },
     { name: 'progress:stats', policy: 'trusted' },
+    {
+      name: 'save:cloud',
+      policy: 'trusted',
+      writePolicies: { intercept: 'trusted', 'isolate-provide': 'trusted' },
+      invokePolicy: 'public',
+      methods: [
+        { name: 'status', mode: 'read', policy: 'public', async: true },
+        { name: 'conflicts', mode: 'read', policy: 'public', async: true },
+        { name: 'queue', mode: 'read', policy: 'public', async: true },
+        { name: 'pendingTombstones', mode: 'read', policy: 'public', async: true },
+        { name: 'exportBundle', mode: 'write', policy: 'ask-on-use', async: true },
+        { name: 'importBundle', mode: 'write', policy: 'ask-on-use', async: true },
+        { name: 'syncNow', mode: 'write', policy: 'ask-on-use', async: true },
+        { name: 'resolveConflict', mode: 'admin', policy: 'trusted', async: true },
+      ],
+    },
   ],
   mechanismSlots: [{ name: 'save:resolve-field', policy: 'trusted' }],
   notifySlots: [
@@ -26,10 +42,13 @@ export default defineContract({
     { name: 'save:on-load' },
     { name: 'save:on-orphan-detected' },
     { name: 'save:on-gc-completed' },
+    { name: 'save:on-sync' },
+    { name: 'save:on-conflict' },
   ],
   implSlots: [
     { name: 'save:backend@1', policy: 'trusted', cardinality: 'single', onUnload: 'fallback', default: 'indexeddb' },
     { name: 'save:codec-impl@1', policy: 'trusted', cardinality: 'single', onUnload: 'fallback', default: 'json' },
     { name: 'save:orphan-store@1', policy: 'closed', cardinality: 'single', onUnload: 'fallback', default: 'indexeddb' },
+    { name: 'save:cloud@1', policy: 'trusted', cardinality: 'single', onUnload: 'vacant' },
   ],
 })
