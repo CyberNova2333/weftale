@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // S4 技能与被动能力的执行边界（附录 D Q101–Q108）；C2 开场冷却例外见 Q111。
 // 主动技能是选卡前的 immediate action；被动能力只在已登记的事件点执行，效果仍复用 Q100 的 effects。
 import { applyEffects, type EffectContext } from './apply'

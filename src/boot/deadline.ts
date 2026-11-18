@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // 启动期限（设计文稿附录 D Q81）：启动全程 60 秒，超时按 GUARD_INDETERMINATE 拒绝启动，撤掉信任页并逆序清理。
 // 仍在进行的启动步骤在下一个检查点停下；到期之后才登记的撤销步骤登记即执行，不留半启动的根代码（漏洞审计报告 P2-15）。
 

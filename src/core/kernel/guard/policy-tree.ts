@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // 细粒度权限节点树与策略求值器（Subject × Action × Resource × Condition）。
 // 纯函数模块：不持有运行期可变状态，在装载期编译为不可变 UnitPolicyGrant，供 Guard Proxy 做 O(1) 同步判定与按需提权。
 

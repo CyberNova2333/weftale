@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // 裁决对话框（设计文稿 §16.4–§16.12；agy 设计稿 03 §3–§5、05 ST-07～ST-19）。
 // 默认焦点在「拒绝」，Esc 等于拒绝；同意按钮先锁定倒计时；可见性自检不通过时一切写操作锁定。
 import { h, replace } from '../../shared/dom'

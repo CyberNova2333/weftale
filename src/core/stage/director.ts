@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // Stage 的调度器（设计文稿附录 D Q56／Q61／Q62／Q63，doc-v1.53.0）：舞台状态、资源句柄、图层次序、过渡与镜头。
 // 只依赖条目形状（types.ts），不碰 DOM；内置 canvas／pixi 后端与单元测试的假后端都走同一套逻辑。
 import { isVpath } from '../../shared/paths'

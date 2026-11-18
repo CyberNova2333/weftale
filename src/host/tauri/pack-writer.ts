@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // Tauri 产物写出（设计文稿附录 D Q48，doc-v1.35.0）：经 host.packs.create／put／commit／abort 路由，
 // 前端只持有宿主发出的随机句柄，不传任何本地路径；提交后的产物以普通外部包句柄读取。
 import type { PackWriter } from '../../shared/host-types'

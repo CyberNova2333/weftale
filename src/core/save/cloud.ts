@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // §28 Phase 4 云存档宿主契约、离线队列、确定性冲突裁决、跨端存档包互通与 TBD 22 孤儿删除传播纯逻辑（Q123）。
 import { toBytes } from '../../shared/bytes'
 import { sha256, isTaggedHash } from '../../shared/hash'

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // 剧情界面 core:story（设计文稿附录 D Q74、Q89，doc-v1.79.0）：经导航以 { chapter } 或 { resume: true } 打开，
 // render 按参数启动播放，撤销即停播；一次播放的结果（主动停播除外）经 script:on-flow-end 只广播事实。
 // 播放区（外壳给的容器）即其容器；演出与对话框照旧画在 platform:host.surface() 里。

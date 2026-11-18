@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // 信任存储的数据与写入规则（设计文稿 §16.4 TF1–TF6、§16.10 TS5、§16.12 UA、TBD 16／17，doc-v1.5.0）。
 // 这是信任页（独立源）里的逻辑：信任存储不属于扩展体系，不经任何 Cordis 服务暴露（TS1–TS3）。
 // 写入只在用户于信任页内点击后发生；本模块只提供纯函数，由信任页与宿主侧存储调用。

@@ -102,4 +102,4 @@ pnpm run dev
 - 底层生态与前端组件致谢：[Cordis](https://github.com/cordisjs/cordis)、[Tauri](https://tauri.app/)、[PixiJS](https://pixijs.com/)、`@noble/ed25519`、`miniz_oxide`、`Anime.js` 及随站分发的开源字体（IBM Plex Sans、JetBrains Mono）。
 - 本项目为独立开源框架，与任何商业视觉小说或游戏作品无从属关系。
 
-- **附加条款与资产规则**：本项目依据 GNU AGPLv3 第 7 条适用 [`ADDITIONAL_TERMS.zh-CN.md`](ADDITIONAL_TERMS.zh-CN.md)（英文参考译文：[`ADDITIONAL_TERMS.en.md`](ADDITIONAL_TERMS.en.md)，以简体中文完整版正文为准），对来源陈述、修改标识、禁止冒充、扩展模块有条件附加许可及项目标识边界作出补充说明；独立美术、字体与图标许可清单见 [`ASSET_LICENSES.md`](ASSET_LICENSES.md)。第 9.5–9.6 款的附加许可豁免仅对已取得相应版权持有人有效授权的适用材料生效，未取得该等授权的第三方或上游材料仍受其原有有效许可约束。
+- **附加条款与资产规则**：本项目依据 GNU AGPLv3 第 7 条适用 [`LICENSE-ADDITIONAL_TERMS.zh-CN.md`](LICENSE-ADDITIONAL_TERMS.zh-CN.md)（英文参考译文：[`LICENSE-ADDITIONAL_TERMS.en.md`](LICENSE-ADDITIONAL_TERMS.en.md)，以简体中文完整版正文为准），对来源陈述、修改标识、禁止冒充、扩展模块有条件附加许可及项目标识边界作出补充说明；独立美术、字体与图标许可清单见 [`ASSET_LICENSES.md`](ASSET_LICENSES.md)。第 9.5–9.6 款的附加许可豁免仅对已取得相应版权持有人有效授权的适用材料生效，未取得该等授权的第三方或上游材料仍受其原有有效许可约束。

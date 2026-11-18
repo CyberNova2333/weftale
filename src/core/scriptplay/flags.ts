@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // 旗标 state:flags（设计文稿 IR5、TBD 11 旗标操作，附录 D Q36）。
 // 旗标名带命名空间；值只允许布尔、有限数字、字符串；core 命名空间只由框架内部写（once 边的走过记录）。
 // 写入通知订阅者，Save 据此登记归属（TBD 22：旗标按命名空间归属到声明该命名空间的单元）。

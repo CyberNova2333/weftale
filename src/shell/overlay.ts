@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // 下载浮层的静态形态（设计文稿 §24；agy 设计稿 02，Phase 0 已放行）。
 // 视图只由状态快照驱动；Phase 0 尚无 Asset／Online 数据源，外壳用它展示扩展单元的装载状态。
 // 知情权（§8.10）：未核验的槽位不得出现 ✓ 或绿色；体积未知不得显示 0／0。

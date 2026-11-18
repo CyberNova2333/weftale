@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // 遭遇与剧本指令 battle:encounter（设计文稿附录 D Q96）：框架通用层，不依赖任何具体规则。
 // 指令执行时：按当前生效的盘策略开局 → 经导航打开 core:battle（剧情界面被盖住、不撤下）→ 等规则给出结果并结算 →
 // 玩家点「继续」退回剧情 → 把 win／lose／complete 写进指令指定的旗标、收掉这场战斗，剧本按出边分支。

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // 内置战斗包的战斗状态（设计文稿附录 D Q93、Q96、Q109）：BattleFrame.data 的形状与开局。
 // 状态自成一体：开局时把单位与规则表复制进来，此后数据包装卸不影响这场战斗，同一状态与行动序列可重放。
 import type { ActiveSkill, Card, CardKind, Element, EncounterData, FormationData, PassiveAbility, PierceDirection, Range, Ruleset, UnitData } from './data'

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // Battle 的运行载荷与状态机（设计文稿 §18、§27，附录 D Q71、Q93，doc-v1.83.0）：纯函数，不依赖 Cordis 与 DOM。
 // 这里只裁决字段校验、随机状态、原子提交、终局与结算；通知与插槽由根插件负责。
 import { deepFreeze } from '../../shared/freeze'

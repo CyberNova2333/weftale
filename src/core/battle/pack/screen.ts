@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // 内置战斗包的战斗界面 core:battle（设计文稿附录 D Q73、Q96、Q97）：界面跟着战斗包走，由 Battle 根插件经 ui:screen@1 登记。
 // 战场画在舞台的独立场景里（stage:scenes，不动剧情舞台）：背景与双方 3×3 站位的立绘；血条、伤害数字、手牌与按钮是叠在上面的 DOM，
 // 走皮肤管线（battle.* 皮肤名）。只读 battle:state、只经 battle:host 提交；结算后显示结果，玩家点「继续」退栈回剧情。

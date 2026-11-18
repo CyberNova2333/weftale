@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // 函数形态的服务（设计文稿 §19.9：`asset:acquire(vpath, opts)` 等一个服务即一个函数，附录 D Q50）。
 // 普通函数经 ctx[服务名] 取到时不带调用方；这里按 Cordis 的约定挂上 tracker 与 invoke，
 // 调用时 this.ctx 即调用方上下文（不 import cordis，靠 Symbol.for 约定，与 slots.ts 同一方式）。

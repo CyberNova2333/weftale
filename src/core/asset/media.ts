@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // 依赖浏览器自带解码器的三个内置解码器（设计文稿 §19.8 S1、附录 D Q56／Q57，doc-v1.45.0）：
 // image（标准图像 → ImageBitmap）、font（→ 未装入文档的 FontFace）、audio（标准音频经 decodeAudioData → 整段 PCM）。
 // 二进制格式（HCA、字体子集）一律走隔离环境里的 acgcore（S1、Q57），见下方的两个内置变体生成器。

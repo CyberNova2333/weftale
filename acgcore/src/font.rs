@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 //! 字体子集化（设计文稿附录 D Q56／Q57）：sfnt 封装的 TrueType（`glyf`）与 OpenType（`CFF `）单字体。
 //!
 //! 做法（Q57 F1）：保留原字形编号，用不到的字形清空——`glyf` 里长度为 0，`CFF ` 的 CharStrings 里只剩 `endchar`；

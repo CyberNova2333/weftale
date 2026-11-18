@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // 信任存储的宿主绑定（设计文稿 §16.10 TS1–TS5、TBD 16、G3）。
 // 这份绑定**不注册进 ctx**：由 boot 直接交给装载器，是全框架唯一允许绕过内核通道的东西（L1 例外）。
 // 装载器只能读与待判单元相关的个人信任快照；TOFU 记录、覆盖、撤销、批准、同意由用户在

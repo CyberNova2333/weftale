@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // Asset 大插件契约（设计文稿 §19，附录 D Q35／Q45／Q50／Q57，doc-v1.45.0）：一次声明 §19 的全部名字（V3）。
 // 六个服务与三个机制插槽为 trusted；解码路径上的两个实现位为 trusted（S2），其余实现位为 public（Q50）。
 import { defineContract } from '../../shared/contract-decl'

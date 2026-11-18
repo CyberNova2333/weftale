@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // JSON Schema（2020-12）子集解释器：只实现 IR schema 用到的关键字，让发布的 schema 文件与校验器同源（TBD 11 A13）。
 // 不支持的关键字一律报错（fail-closed），以免 schema 写了而校验器悄悄忽略。
 

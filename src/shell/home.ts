@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // 内置主页 core:home（设计文稿附录 D Q74、Q84；Phase 3 设计稿「主页与章节列表及入口形态」，2026-10-18 放行）。
 // 由 Platform 以内置条目登记，画法在外壳：章节列表（只用 script:flow.chapters() 的实际数据）、存读档与设置入口；
 // 不预置编队、战斗等玩法入口（Q84）。不可用章节只显示中性的「尚未开放」，不从条件推出解锁说明。

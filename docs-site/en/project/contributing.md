@@ -142,4 +142,4 @@ Newly added "prohibited / forbidden" conventions must provide alternative pathwa
 
 ## Contribution Licensing
 
-Do not modify authorship or signatures on existing published commits. Pursuant to Section 1.7 of root `ADDITIONAL_TERMS.zh-CN.md` (English reference: `ADDITIONAL_TERMS.en.md`), submitting a contribution confirms you hold the requisite rights and agree that contributions to first-party Covered Material are licensed under GNU AGPLv3 (`LICENSE`) together with the Additional Terms (including Sections 9.5–9.6 where applicable), with any standalone assets listed in `ASSET_LICENSES.md`.
+Do not modify authorship or signatures on existing published commits. Pursuant to Section 1.7 of root `LICENSE-ADDITIONAL_TERMS.zh-CN.md` (English reference: `LICENSE-ADDITIONAL_TERMS.en.md`), submitting a contribution confirms you hold the requisite rights and agree that contributions to first-party Covered Material are licensed under GNU AGPLv3 (`LICENSE`) together with the Additional Terms (including Sections 9.5–9.6 where applicable), with any standalone assets listed in `ASSET_LICENSES.md`.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // 字素切分的回退（设计文稿附录 D Q67「按字素簇逐个显示」；复核审计报告 P2-18）：纯函数，不依赖 DOM。
 
 /** 接在前一个字素后面的码位：组合符号、ZWJ、变体选择符、emoji 肤色修饰、标签字符。 */

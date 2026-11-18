@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 //! 文件系统所有者查询（设计文稿 TBD 17、附录 D Q29）。
 //! Windows：读文件安全描述符里的所有者 SID，再反查账户名；macOS／Linux／Android：取 uid，再反查用户名。
 //! 名称查不到时缺省（界面显示「未知」），系统标识仍保留；整个查询失败返回 None。

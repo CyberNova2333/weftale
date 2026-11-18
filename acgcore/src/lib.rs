@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 //! acgcore：与游戏无关的二进制解析（设计文稿 §19.8 S1、§10.4 ③、附录 D Q52／Q57／Q66）。
 //!
 //! ZIP（本文件）：只支持存储（0）与 deflate（8）两种方法；ZIP64、分卷与加密条目一律明确报不支持。

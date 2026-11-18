@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // 内置战斗包的回合流程（设计文稿附录 D Q93、Q94、Q96、Q99、Q100、Q109）：
 // 发卡、整组校验与出卡（三连与独奏、接力、必杀）、敌方回合、回合结算与胜负。一击的结算在 strike.ts，附带效果的施加在 apply.ts，
 // 三个机制插槽的默认实现在 defaults.ts。全部在一份可变的工作副本上进行；随机数只取自 frame.random.state 这一条 mulberry32

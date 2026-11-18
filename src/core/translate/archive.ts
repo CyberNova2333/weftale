@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // translate:archive 的主页面侧（设计文稿 §10.4 ①③、附录 D Q52，doc-v1.36.1）：
 // 把 ZIP 输入展开为目录来源。解析在隔离环境里的 acgcore WASM 中完成，主页面只按偏移读字节、搬运字节；
 // 会话超出墙钟预算或被取消即销毁隔离环境，之后的读取一律失败。

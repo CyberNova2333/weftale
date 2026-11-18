@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // 内置指令集 core（设计文稿 TBD 11，doc-v1.21.0；script:command-set@1 的内置条目）。
 // 参数形状已由 IR schema 在装载时校验；这里只做执行。
 import type { Condition, FlagOp, Instruction, IrText } from '../../shared/ir'

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 //! Tauri 宿主（设计文稿 §15.7、§16.10、§22、TBD 1／3／16，doc-v1.5.1）。
 //!
 //! - **信任锚**：编译期常量记下前端 rpm.json 与 boot 模块的 SHA-256；启动时先自检内嵌资源，

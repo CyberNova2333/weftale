@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // battle:ai@1 的内置默认条目（Q96、Q99、Q111）：敌方单次搜索与我方 AUTO 整组搜索共用期望推演。
 // 按行动方的对方阵营评估收益；同分取 options 里靠前的一个，不用随机数，同一状态必得同一行动。
 import { aiGroup, type Status } from './effects'

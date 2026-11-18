@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // 附带效果的施加（附录 D Q99、Q100）：行动阶段第 8 步与辅助效果的处理。
 // 增益、减益（减益反射、减益无效）、异常（成功率减异常耐性、某异常无效、状态异常无效）、强化状态（屏障只接受更高的）、
 // 辅助效果（回复、复活、解除、延长、对自己伤害）。持续回合按施加方的回合计数；推演里带概率的结果按概率折算为 weight。

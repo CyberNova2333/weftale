@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // registry（设计文稿 TBD 5／7、附录 D Q43，doc-v1.19.0）：大插件以同名服务提供，对外只读。
 // 写入只经装载器：每个数据包是独立的一层，生效值按装载顺序逐层计算；卸载即移除该层后重算（§4 还原义务）。
 // 写入经调用方追踪授权（与实现位同一方式）：框架本体可写，单元直接写一律拒绝。

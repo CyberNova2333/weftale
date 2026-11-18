@@ -70,7 +70,7 @@ description: Weftale 的协作规范：分支与提交、语言、测试门禁�
 - 每条非初始提交必须使用 **SSH 签名**；未签名提交会被拒绝。
 - 禁止使用 AI 助手的通用签名密钥；需要生成密钥对时，私钥只留本机，只把公钥交给仓库主登记。
 - 不要改动既有提交的作者与署名。
-- **贡献许可约定**：依据仓库根目录 `ADDITIONAL_TERMS.zh-CN.md` 第 1.7 款，提交贡献即确认你对所提交内容拥有合法授权，并同意其对第一方 AGPLv3 适用材料的贡献按 AGPLv3（`LICENSE`）及 `ADDITIONAL_TERMS.zh-CN.md`（含第 9.5–9.6 款，英文参考 `ADDITIONAL_TERMS.en.md`）提供，附带独立资产须如实记入 `ASSET_LICENSES.md`。
+- **贡献许可约定**：依据仓库根目录 `LICENSE-ADDITIONAL_TERMS.zh-CN.md` 第 1.7 款，提交贡献即确认你对所提交内容拥有合法授权，并同意其对第一方 AGPLv3 适用材料的贡献按 AGPLv3（`LICENSE`）及 `LICENSE-ADDITIONAL_TERMS.zh-CN.md`（含第 9.5–9.6 款，英文参考 `LICENSE-ADDITIONAL_TERMS.en.md`）提供，附带独立资产须如实记入 `ASSET_LICENSES.md`。
 
 ### 红灯协议
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // 界面数值格式（agy 设计稿 02 §5，Phase 0 已放行）：十进制体积、剩余时间、速率平滑、进度单调不减。纯函数。
 
 /** 十进制：< 1 MB 显示整数 KB，1 MB ~ 999.9 MB 一位小数，≥ 1 GB 两位小数。体积未知返回 undefined，由调用方显示「计算大小中…」。 */

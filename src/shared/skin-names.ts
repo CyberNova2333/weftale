@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // 内置界面的皮肤名表（设计文稿附录 D Q85、Q87）：内置界面里每个可见控件、容器与装饰元素都以 data-skin 标出这里的名字，
 // 契约用例逐个挂载内置界面核对；以后新增控件先在这里登记。
 // 主体由放行的 Phase 3 设计稿生成（skin-names.generated.ts，勿手改）；设计稿漏列、实现时才补上的名字写在下面的 SUPPLEMENT。

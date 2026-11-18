@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS.zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS.en.md).
 // 调用 Tauri 宿主路由（设计文稿 TBD 3 C1–C2）：带上本源的口令。口令由宿主的初始化脚本只交给对应源。
 // 使用宿主注入的原生来源校验桥；不经 Tauri 默认 IPC（TBD 3，doc-v1.7.0）。
 
