@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 隔离环境里的常驻媒体处理会话（设计文稿附录 D Q56／Q57：HCA 解码、字体子集化）：沙箱 iframe + Worker 运行 acgcore WASM，
 // 与 Translate 的解压同一机制（src/shared/isolated-realm.ts）。按需启动，空闲 60 秒即销毁，下次取用再起。
 import workerSource from './media-worker.js?raw'

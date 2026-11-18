@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 //! Android 原生来源桥的消息解析与请求体限长（漏洞审计报告 P2-01／P2-17）。
 //!
 //! 与平台无关，桌面上也能跑单元测试；Android 入口（android.rs）只负责 JNI 与分派。

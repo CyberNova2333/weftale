@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // Battle 根插件（设计文稿 §18 Battle、§27 Phase 3，附录 D Q71、Q72、Q93、Q94、Q95、Q96，doc-v1.86.0）。
 // 框架通用层：battle:host 分步提供 start／dispatch／settle／stop，battle:state 返回只读快照；运行载荷与状态机在 runtime.ts；
 // 遭遇／序列 registry、剧本指令（结果写旗标）与 battle:ai@1。内置战斗包（pack/）作为盘策略与 AI 的默认条目，

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 五段资源管线（设计文稿 §19.3–§19.6，附录 D Q35／Q45／Q50／Q56／Q57；§18 Platform 包内地址重定向契约，doc-v1.45.0）。
 // ① 解析 → ② 获取 → ③ 校验 → ④ 解码 → ⑤ 缓存与交付；结构不可变，Plugin 只换实现位条目，Mod 只改三个机制插槽。
 // 来源栈只在 ① 段构造（A3）：② 段之后只用 ① 段交出的候选来源序列，不再回看栈。

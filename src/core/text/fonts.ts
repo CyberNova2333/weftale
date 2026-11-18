@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 台词的子集字体（设计文稿附录 D Q55 G2、Q56、Q67，doc-v1.56.0）。
 // 字体来自数据包登记的 registry text:fonts（条目 { asset, languages? }），按当前语言取第一个匹配的条目；没有条目即不装。
 // 「章节开始」：script:flow 开始播放一章（含读档后续播的那一章）——这里在该章第一次渲染台词时察觉章节变化。

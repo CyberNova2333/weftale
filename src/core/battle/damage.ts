@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 伤害实现位的同步契约与每次提交的选择边界（Q119）。这里只编排和校验，不解释具体伤害规则。
 import { deepFreeze } from '../../shared/freeze'
 import { readEvents, type FormulaInput, type FormulaOutput } from './mechanisms'

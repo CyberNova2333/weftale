@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 //! 产物写出路由（设计文稿附录 D Q48，doc-v1.35.0）：`host.packs.create`／`put`／`commit`／`abort`。
 //!
 //! - 暂存在应用数据目录的 `packs-staging/<随机句柄>/`，与 `packs/` 同卷；未提交的目录不出现在 `packs/` 列表里。

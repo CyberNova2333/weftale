@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // Translate 大插件契约（设计文稿 §10、§18 Translate，附录 D Q34／Q48／Q52，doc-v1.36.1）。
 // 四个服务均为 trusted（保护服务的改写，不限制普通调用）；translate:rules 同时是 registry，新条目缺省 public。
 import { defineContract } from '../../shared/contract-decl'

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 发布产物扫描（设计文稿 TBD 3 C4 ①②、§15.8「发布产物中检出 dev 挂载符号 → 构建期失败」）。
 // release 二进制与 dist/ 中检出任一调试标记即失败。构建插件扫 dist；release 二进制构建后用命令行扫：
 //   node build/scan-release.mjs <文件或目录>...

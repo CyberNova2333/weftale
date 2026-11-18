@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 内置输出 webaudio（设计文稿附录 D Q55 E2、Q59，doc-v1.48.0）：一个 AudioContext；
 // 在文档捕获阶段监听首次 pointerdown／keydown／touchend，在该手势内 resume()（浏览器要求首次用户操作后才能出声）。
 import type { AudioOutput, ContextLike } from './engine'

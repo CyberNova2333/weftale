@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // ZIP 读取（设计文稿 TBD 14：归档格式 ZIP；TBD 7：只接受 store／deflate，拒绝路径穿越、绝对路径、重名项；
 // TBD 15：单个归档 ≤ 1 GiB、文件数 ≤ 100,000、单文件 ≤ 256 MiB、解压比 ≤ 100:1）。
 // 纯函数实现，只依赖浏览器与 Node 共有的 DecompressionStream；按中央目录随机读取，不整包解压。

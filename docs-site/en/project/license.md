@@ -29,7 +29,7 @@ Framework source code is licensed under the **GNU Affero General Public License 
 | Impose additional restrictions | Cannot place restrictions beyond those permitted by AGPLv3 |
 | Use patents or contracts to impair user freedom | Terms conflicting with AGPLv3 cannot be imposed as conditions of distribution |
 
-Section 7 of AGPLv3 permits certain non-substantive additional terms, but does not convert the work into proprietary licensing. If you use the framework strictly for internal operations without external distribution or network interaction, AGPLv3 does not require publishing your modifications.
+Pursuant to Section 7 of AGPLv3, Covered Material is governed by root `ADDITIONAL_TERMS.zh-CN.md` (English reference translation: `ADDITIONAL_TERMS.en.md`; the Simplified Chinese Full Text prevails), which sets rules on provenance, Modified Version marking, anti-impersonation, conditional permissive-extension exemptions under Sections 9.5–9.6, and Project Identifiers; standalone asset and icon licenses are documented in root `ASSET_LICENSES.md`. The additional permission exemptions in Sections 9.5–9.6 apply solely to Covered Material validly authorized by the relevant copyright holders; unconsented third-party materials remain governed by their existing valid licenses. Strictly private internal operations without external distribution or network interaction do not trigger AGPLv3 source disclosure.
 
 ## Brand Assets and Application Icons
 

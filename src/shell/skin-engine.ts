@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 皮肤引擎（设计文稿附录 D Q73、Q74、Q85、Q87、Q88）：把用户选的 ui:skins 条目套到内置界面上。
 // - tokens.json：白名单内的设计变量，写成根元素上的 CSS 变量；
 // - slices.json：逐控件九宫格，图片经 Asset 以 texture 取用、转 blob: 地址作 border-image；按 Q87 取最具体的一项；

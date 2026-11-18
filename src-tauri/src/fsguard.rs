@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 //! 按句柄核对的文件打开（漏洞审计报告 P1-04／P2-18）。
 //!
 //! 「先检查路径、再按路径重开」之间，路径中的任何一级都可能被换成符号链接或 junction。这里改为先打开

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // Kernel 根插件入口（设计文稿 §18 Kernel、§24 Phase 0）。
 // 不 import cordis，只收 ctx（D5）；当前宿主后端经 Cordis 读取，信任存储绑定由 boot 直接交入（TS3）。
 import type { Context, Fiber } from 'cordis'

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // Explore 数据与校验（Q112）：逻辑只记稳定表现 ID；资源 VPath 只在表现条目中。
 import type { Condition, FlagOp, IrText } from '../../shared/ir'
 import { IR_BUDGET, IR_V1_SCHEMA } from '../../shared/ir'

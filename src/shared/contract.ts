@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 契约版本与兼容窗口（设计文稿 §13.2 L6、§14.7 V1／V2／V4）。
 // 契约写作 `<大插件名>@<主版本>`；guard 接受的范围是 [current-1, current]（保证 N-1 兼容）。
 

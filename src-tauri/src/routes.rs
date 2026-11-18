@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 //! IPC 路由白名单（设计文稿 TBD 3 C1–C4，doc-v1.7.0）。
 //!
 //! 前端可调用的一切都在这张静态表里：`Route { name, callers, channel }`。

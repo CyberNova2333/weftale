@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // Translate 根插件入口（设计文稿 §10、§18 Translate，附录 D Q34／Q48／Q52，doc-v1.36.1）。
 // 不 import cordis（D5）、不 import 其他根插件：codec 代理条目由装载器登记，宿主写出经 host:backend@1 取得（L2、L3）。
 // 框架自身不识别任何游戏格式（§10）：格式名、识别特征与映射全部来自 translate:rules 条目与 codec 单元。

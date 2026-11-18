@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // Android 的 sourceOrigin 由 WebMessageListener 回调提供，消息中不携带可信来源声明。
 // 消息以 {"id":<编号>, 开头，原生一侧失败时据此作答；原始字节转成 base64 文本传递；同时挂起的请求至多 64 个（漏洞审计报告 P2-01）。
 (() => {

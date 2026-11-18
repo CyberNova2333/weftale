@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 包读取契约（设计文稿 §17.1 PK1：目录树、归档、内嵌三形态走同一套读取契约，上层不感知形态差异）。
 // 这是实现位 kernel:pack-reader@1 的条目形状：每种形态一个条目，按形态分派（cardinality: multi）。
 

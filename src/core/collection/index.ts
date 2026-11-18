@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // Collection 根插件（Q114）：三个公共 registry、图鉴／任务／商店服务、机制插槽与默认实现位。
 import type { Context } from 'cordis'
 import contract from './contract'

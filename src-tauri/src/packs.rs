@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 //! 外部包来源（设计文稿附录 D Q27、TBD 17，doc-v1.14.0）。
 //!
 //! - 两种来源：扫描应用数据目录下的 `packs/`；桌面端另有原生文件选择器（Android 选择器给的是 content URI，

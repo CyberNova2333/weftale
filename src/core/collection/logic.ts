@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // Collection 的读取、解锁、任务与购买（Q114）：长期状态只写显式旗标，全部检查通过才提交。
 import { evaluateCondition } from '../../shared/conditions'
 import type { FlagOp, FlagValue } from '../../shared/ir'

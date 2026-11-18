@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // autoplay:policy@1 的内置条目 builtin（设计文稿附录 D Q56／Q58／Q65，doc-v1.55.0）。
 // 状态为 { mode, delayMs, fastUnread }；缺省 off、1500 ms、不跳未读（Q58），delayMs 可调 500–5000 ms。
 // set 的第二参数为改动原因：外壳调用时缺省 user；VM 在快进遇到未读台词或选项时以 unread／choice 切回 off（Q65）。

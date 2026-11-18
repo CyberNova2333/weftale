@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 //! 调试路由（设计文稿 §15.7、TBD 3 C3）：整个模块只在 `debug-channel` 特性下编译。
 //! release 构建里表项与处理函数都不存在；构建后另行扫描二进制，检出下面的标记串即失败（C4 ①）。
 use crate::routes::{Callers, Channel, Route};

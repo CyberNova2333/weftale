@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // Audio 的播放引擎（设计文稿 §18 Audio，附录 D Q55／Q56／Q58／Q59，doc-v1.48.0）。
 // 只依赖 Web Audio 的最小结构子集，单元测试可用假上下文驱动。
 // 最终音量按 audio:resolve-mix 的结果落在每个曲目自己的增益节点上（Q59：该插槽输入带 vpath，只能按曲目算）。

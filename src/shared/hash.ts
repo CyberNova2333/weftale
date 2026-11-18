@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // SHA-256（设计文稿 TBD 4：哈希算法为 SHA-256）。
 // 对外一律写作 `sha256:<64 位小写十六进制>`，与 RPM 的 entryHash、manifestHash 同一写法。
 

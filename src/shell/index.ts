@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 内置外壳（设计文稿 §24 Platform 交付，附录 D Q40／Q41；agy 设计稿 01／02／04／05，Phase 0 已放行）。
 // 由 boot 挂载并交给它装卸载控制面（L11）；它不是根插件、不进 ctx，扩展单元拿不到它。
 // 外壳不判断运行环境：选包方式、宿主档位都由 boot 交入。

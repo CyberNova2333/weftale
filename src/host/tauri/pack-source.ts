@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // Tauri 端外部包来源（设计文稿附录 D Q27、TBD 17）：应用数据目录 packs/ 扫描 + 桌面端原生文件选择器。
 // 宿主只发不透明句柄，这里把句柄包装成装载器的 DirectorySource／ZipSource；前端从不传路径。
 import type { DirectorySource, PackFile, ZipSource } from '../../core/kernel/packs/reader'

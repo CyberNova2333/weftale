@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // Collection 的独立页面（Q114）：真实 DOM、键盘操作、旗标订阅与撤下清理；不建 Stage 场景。
 import type { IrText, TextRun } from '../../shared/ir'
 import type { ArchiveGallery, QuestRegistry, VendorShop } from './index'

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 内置合成器 canvas（设计文稿附录 D Q55 D2、Q61，doc-v1.52.0）：DOM 元素分层 + Canvas 2D 绘制 ImageBitmap。
 // 逻辑画面 1280×720 按根节点尺寸等比缩放、居中留黑边；镜头作用在画面层上，黑幕不随镜头移动。
 import { animate } from './motion'

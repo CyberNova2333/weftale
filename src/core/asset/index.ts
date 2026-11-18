@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // Asset 根插件入口（设计文稿 §19，附录 D Q35／Q45／Q50／Q56／Q57，doc-v1.45.0）。
 // 不 import cordis（D5）；六个服务均为函数形态（§19.9），经调用方追踪拿到调用方，句柄随其 effect 自动释放。
 import type { Context } from 'cordis'

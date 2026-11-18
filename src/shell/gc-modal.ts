@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // §20.7／§20.8／§20.9／§20.11 孤儿垃圾清理应用内模态层（Q121）：网页与 Tauri 共用。
 import { h, replace } from '../shared/dom'
 import { formatBytes, formatTime } from '../shared/format'

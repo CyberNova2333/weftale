@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // Battle 三个机制插槽的输入输出与校验（设计文稿 §18、§27，附录 D Q72、Q93、Q94，doc-v1.84.0）。
 // 插槽只报「顺序」「目标」「结算事件」，不直接改写 BattleFrame；这里给规则项与测试共用的整份校验，
 // 任一项不合格即抛出，由调用方按 Q93 的原子提交整次拒绝。

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 内置包（设计文稿 PK2、A2、附录 D Q42）：仓库 builtin/ 下每个子目录是一个单元（pack.json + data/ 或 assets/）。
 // 构建期按与装载器相同的算法计算归档 hash（全部文件「路径 → sha256」表 JCS 后的 SHA-256，TBD 17），
 // 登记进 RPM 的 builtinPacks 并随产物输出为 builtin/<id>.json；内置包只能是数据包或资源包。

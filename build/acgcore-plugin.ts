@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 构建期编译 acgcore 到 wasm32（设计文稿 §19.8 S1、§10.4 ③、附录 D Q52）：
 // 以虚拟模块 `virtual:acgcore-wasm` 交出 Base64 文本，由 Translate 在隔离环境中实例化；主页面从不编译它。
 // 离线构建：依赖只取锁文件与本机缓存，不下载新 crate；需已安装 wasm32-unknown-unknown 目标。

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 媒体处理会话（设计文稿附录 D Q56／Q57：HCA 解码、字体子集化）：只在隔离环境的专用 Worker 中运行。
 // 第一条消息交入 acgcore 的 wasm32 产物；此后主页面逐次交入整份 HCA 字节与可选密钥，或字体与要保留的码位，处理全部在 WASM 内完成，
 // 这里只搬运字节、按约定布局切出各声道。不导入任何宿主函数，没有网络与存储。

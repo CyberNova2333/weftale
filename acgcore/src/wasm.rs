@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 //! wasm32 导出（附录 D Q52）：只在隔离环境的专用 Worker 里被调用，不导入任何宿主函数。
 //!
 //! 调用约定：输入经 `acg_alloc` 分配的线性内存交入；每个函数返回结果缓冲区指针，

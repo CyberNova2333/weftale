@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 界面容器（设计文稿附录 D Q73、Q74、Q84、Q89、Q96；Phase 3 设计稿「界面导航栈与返回键流程」）。
 // 导航栈只记状态（ui:navigator），这里按栈取生效条目（ui:screen@1 的注册＋选择）挂进外壳给的容器：
 // core:story 挂播放区，其余挂主内容区。压栈时被盖住的界面只隐藏、不撤下，退栈时才撤下（Q96：剧情里打开战斗，

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // Explore 根插件（设计文稿 §18 Explore，附录 D Q112）。
 // 道具 registry 与库存服务同名，只提供一次；显式外观保留装载器的分层写入与调用方授权。
 import type { Context } from 'cordis'

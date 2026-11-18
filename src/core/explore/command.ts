@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // explore:map 剧本指令（Q112）：打开地图并等待退栈，不写额外结果旗标；中止关闭地图、取消等待。
 import type { MapLogic } from './logic'
 

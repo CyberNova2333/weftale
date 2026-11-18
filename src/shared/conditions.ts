@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // IR 条件的纯求值（Q112）：只读旗标，供 ScriptPlay 与 Explore 共用；不 import 任一插件。
 import type { Condition, FlagValue } from './ir'
 

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // Battle 奖励（Q115）：数据表、解析机制与显式领取旗标；同一奖励不会重复写入。
 import type { FlagOp, FlagValue } from '../../shared/ir'
 import type { BattleResult } from './runtime'

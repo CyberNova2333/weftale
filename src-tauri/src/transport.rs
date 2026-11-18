@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 //! 桌面／iOS 原生请求入口（TBD 3，doc-v1.7.0）。不经 Tauri 的备用 postMessage 通道。
 //!
 //! 请求在固定大小的工作线程池里分派，排队已满即答「宿主繁忙」；请求体按路由限长，超出的不进入解析与

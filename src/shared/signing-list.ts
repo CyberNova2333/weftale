@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 官方签名清单：只核验事实，不写信任存储、不替用户作个人信任裁决（TBD 18，doc-v1.9.0）。
 import { fromBase64, toBase64 } from './bytes'
 import { publicKeyFingerprint, verifyEd25519 } from './ed25519'

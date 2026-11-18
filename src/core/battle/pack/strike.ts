@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 一击的结算（附录 D Q94、Q99、Q100、Q109）：行动阶段 14 步、伤害结算 13 步与 MP 计算。
 // 普通攻击走全部 14 步；秘技、化身技只走目标、伤害、生存与忍耐、
 // 被弱点攻击时 MP；反击、追击走伤害、生存与忍耐与两种另得 MP。

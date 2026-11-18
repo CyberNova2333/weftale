@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 //! 宿主侧的上限（漏洞审计报告 P2-01／P2-10／P2-17／P2-18，2026-10-17 开发者裁定）。
 //!
 //! 包与文件的三项沿用设计文稿 TBD 15 的单元包预算；请求体按单文件上限推出；并发数为开发者选定的推荐值。

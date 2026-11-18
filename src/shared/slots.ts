@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 实现位与机制插槽（设计文稿 §13、L5、L7、L9，TBD 5／6，§7 多 Mod 叠加仲裁）。
 //
 // 插槽对象由所属大插件以服务名 provide；单元经 ctx[插槽名] 拿到的是 Cordis 追踪代理，

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 内置战斗包的状态读数（设计文稿附录 D Q99）。
 // 纯函数：只读单位身上的状态，按规则表算出伤害公式与 MP 公式要用的各项。推演里的状态带 weight（命中概率），
 // 数值项按 weight 折算、「是否带有某异常」按至少一条生效的概率折算；真实结算里没有 weight，读数即确定值。

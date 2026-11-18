@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 三个机制插槽的默认实现（附录 D Q94）：行动顺序、目标、伤害。
 // 规则项把它们作为插槽的默认值交出去，Mod 可整体替换（Q96 验收）。伤害公式里要掷骰的几项（暴击、无视防御、全属性有利、
 // 无视伤害削减、非必定的线性叠加强化状态）由引擎事先判定好放在 current.rolls 里（Q100），公式本身只做浮动一次掷骰。

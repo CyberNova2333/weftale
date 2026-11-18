@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 翻译规则条目（设计文稿 §10.1、附录 D Q52：translate:rules，schema rule-1）。
 //   { "format": "<格式名>", "entry": "<输入内的入口相对路径>", "detect": { "paths": [...] }, "rule": <任意 JSON> }
 // 识别只看输入中是否存在 detect.paths 所列路径：置信度 = 命中数 ÷ 总数，零命中不列出；不读内容、不做魔数匹配。

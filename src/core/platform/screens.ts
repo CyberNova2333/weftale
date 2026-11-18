@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 界面层（设计文稿附录 D Q73／Q74／Q84，doc-v1.76.0）：ui:screen@1、ui:navigator 与 ui:screen-defaults。核心层只记状态，画界面归外壳。
 // 条目以自己的实现名登记，声明所充当的界面名；同一界面名下按 TBD 6 选择生效者（L5「注册＋选择」）：
 // ① 用户选择 ＞ ② 数据包声明（registry ui:screen-defaults，最后装载的为准）＞ ④ 内置条目；

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // RFC 8785 JSON 规范化（JCS）。manifestHash 与清单签名都对规范化后的文本计算（设计文稿 TBD 1、TBD 7）。
 //
 // 规则：对象键按 UTF-16 码元升序；数值按 ECMAScript Number→String 规则输出；字符串按 JSON.stringify 转义；

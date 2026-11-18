@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 单元清单 pack.json 的解析与形状校验（设计文稿 TBD 7，doc-v1.4.0；装载管线 ① 解析清单、② 版本求解）。
 // 只做形状与取值范围的机械校验；语义判定（契约兼容、落点、policy、签名……）一律交给 guard。
 

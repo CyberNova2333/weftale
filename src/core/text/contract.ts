@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // Text 大插件契约（设计文稿 §18 Text，附录 D Q36／Q49／Q51／Q56／Q67，doc-v1.56.0）。
 // 三个服务均为 trusted（Q51）；text:shaper@1 内置 builtin（Q56），i18n:resolver@1 仍空缺；registry text:fonts 为 public（Q67）。
 import { defineContract } from '../../shared/contract-decl'

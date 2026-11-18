@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 装载管线 ①–③（设计文稿 §15.3）：解析清单、版本求解（清单格式）、签名核验。
 // 只产出事实（清单、内容、签名状态、归档 hash、文件表），是否放行由 guard 判定。
 

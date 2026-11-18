@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // §28 Phase 4 云同步冲突裁决与跨端存档包导入／导出内置外壳模态层（Q123／TBD 22）：网页与 Tauri 共用。
 import { h, replace } from '../shared/dom'
 import { formatBytes, formatTime } from '../shared/format'

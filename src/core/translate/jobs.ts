@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 翻译作业（设计文稿 §10.3 离线翻译、附录 D Q34／Q48／Q52／Q53，doc-v1.37.0）：
 // 识别核验 → 经 translate:resolve-pipeline 选翻译器 → 隔离运行（主 realm 代该单元读取本次输入）→ 逐包写出。
 // 产物写出后不自动装载；失败一律发 translate:on-failed，超预算附 TRANSLATE_BUDGET_EXCEEDED 与三项实际值、上限。

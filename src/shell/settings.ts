@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 播放设置抽屉（设计文稿附录 D Q58／Q59／Q65／Q67／Q69，doc-v1.58.0；agy Phase 2 设计稿 03，修订 03 放行）。
 // 声音与文字两组的设置项由 settingsRows 构造，独立设置界面 core:settings 共用（Q74、Q86）。
 // 抽屉是播放区的侧边抽屉（竖屏自底部升起），开合不暂停剧情与 BGM；拖动即生效，无确认按钮。

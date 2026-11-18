@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // text:shaper@1 的内置条目 builtin（设计文稿附录 D Q55 G1、Q56、Q67，doc-v1.56.0）：浏览器排版 + 逐字显示。
 // 先把全文排好、再逐字取消隐藏，后面的字不会在显示过程中挪位；按字素簇逐个显示，不拆开代理对与组合字符。
 // cps 为每秒字数，0 即立即显示；signal 中止即显示全文并兑现。

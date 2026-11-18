@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // Text 根插件入口（设计文稿 §18 Text，附录 D Q36／Q49／Q51／Q56／Q67，doc-v1.56.0）。
 // 不 import cordis（D5）；lang 表与子集字体经 Asset 的服务取用，章节与剧本图经 ScriptPlay 的服务取得（只经 Cordis）。
 // 实现 text:view（含逐字显示与速度）、i18n:runtime、text:shaper@1 内置条目与 registry text:fonts；

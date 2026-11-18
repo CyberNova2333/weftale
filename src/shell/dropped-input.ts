@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 拖入的翻译输入（附录 D Q53）：两端都由 WebView 按浏览器 File 对象读取，全程不出现本地路径、不经宿主路由。
 // 只用于翻译输入；导入扩展单元仍走选择器（以便信任页显示来源信息）。
 import { directorySource, zipSource } from '../shared/file-source'

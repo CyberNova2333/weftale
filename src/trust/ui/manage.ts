@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 撤销入口（设计文稿 §16.4 TF5，doc-v1.16.0；agy 设计稿 03 §7）。
 // 清除记录只在用户于本页点击并二次确认后写入；已装载单元继续运行，不卸载、不撤销作用域。
 import { h, replace } from '../../shared/dom'

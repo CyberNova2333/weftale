@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // progress:stats 的已读集合（设计文稿附录 D Q55 F2、Q56、Q65，doc-v1.55.0）：
 // 键为 <剧本图 ID>#<节点 ID>#<指令位置>，跨存档全局记录；集合存进 Save 存储后端的另一项，清除存档不清它。
 // isRead 是同步查询：启动时整份载入内存，此后只在内存里查；markRead 先记内存，再合批写盘。

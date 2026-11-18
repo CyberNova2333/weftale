@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 发布者名的规范化、字符集与同形检测（设计文稿 §16.7、NM1–NM3、TBD 19）。
 // 规范化与比对只用框架内置实现，不接受来自单元的任何数据作为规范化输入（NM2）。
 //

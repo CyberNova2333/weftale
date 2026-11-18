@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 数据包 data/ 布局与条目文件（设计文稿 TBD 7，doc-v1.17.0）。
 //   data/<域>/<registry 名>/<ns>/<局部名>.json → registry「<域>:<registry 名>」中的条目「<ns>:<局部名>」
 //   条目文件：{ "value": …, "strategy"?: { "<JSON Pointer>": "replace｜merge｜append" }, "policy"?: "closed｜public" }

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // Explore 内置界面（Q112）：独立 Stage 场景只画背景，真实 DOM 按钮负责热区与道具；撤下后迟到资源不得写入。
 import type { IrText, TextRun } from '../../shared/ir'
 import type { ItemData, MapData, PresentationData } from './data'

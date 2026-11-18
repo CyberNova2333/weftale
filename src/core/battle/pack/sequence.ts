@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 内置包的连续遭遇数据与续接（Q111）：只处理已登记的遭遇、稳定单位引用和结构化结果。
 import type { Encounter } from '../command'
 import type { SequenceContext, SequencePlan } from '../sequence'

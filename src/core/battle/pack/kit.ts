@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 内置战斗包结算用的小工具（附录 D Q93、Q96、Q99、Q100）：随机数与判定、记录、交给插槽的快照、MP 的加法与倍率、掉血与次数消耗。
 // 真实结算从 frame.random.state 这一条 mulberry32 取随机数；推演（expected）不掷骰，判定直接返回概率。
 import { nextRandom } from '../../../shared/random'

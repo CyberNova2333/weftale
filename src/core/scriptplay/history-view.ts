@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // history:view@1 的内置条目 builtin（设计文稿附录 D Q55／Q58／Q65，doc-v1.58.0；agy Phase 2 设计稿 01，修订 03 放行）。
 // 外壳在模态层开容器交给它画，遮罩、焦点与 Esc 归外壳；这里只画标题栏、台词列表与回底按钮。
 // 台词按 IR 原样保存，显示时按当前语言取词，换语言即重画（Q58）；重播语音经 audio:channel.playVoice（Q65）。

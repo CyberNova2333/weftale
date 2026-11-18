@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // §20 孤儿垃圾清理（GC）纯函数逻辑与 TBD 21 配置口径（Q121）。
 import { canonicalize } from '../../shared/jcs'
 import { toBytes } from '../../shared/bytes'

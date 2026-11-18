@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and ADDITIONAL_TERMS.zh-CN.md; ref: ADDITIONAL_TERMS.en.md).
 // 内置战斗包的效果词表（设计文稿附录 D Q99、Q100）：S2 的增减益与异常状态，S3 的强化状态与辅助效果。
 // 效果使用中性功能标识。这里只有词表与形状校验（纯函数）；数值的叠加与结算在 status.ts 与 engine.ts。
 
