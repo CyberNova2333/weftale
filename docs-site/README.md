@@ -20,7 +20,7 @@ pnpm --dir docs-site run docs:build -- --outDir /tmp/weftale-docs-preview
 
 ## 持续构建与发布
 
-仓库的 `.github/workflows/docs.yml` 负责文档构建检查，`.github/workflows/docs-pages.yml` 负责静态部署：
+仓库的 `.github/workflows/docs-pages.yml` 负责文档构建检查与静态部署：
 
 - 推 `main` 且 `docs-site/**` 变更时自动执行构建与链路验证；
 - Pages 工作流会保留 `public/CNAME`（`weftale.cbnv.me`）与 `.nojekyll` 并发布到 GitHub Pages。
