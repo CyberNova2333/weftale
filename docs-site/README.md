@@ -15,15 +15,18 @@ pnpm run docs:preview    # 本地预览静态构建产物
 框架本体开发服务器默认占用 `5173`（外壳）与 `5174`（信任页），文档站固定使用 `5175` 以免端口冲突。若从仓库根临时输出构建产物用于排查，请指定独立目录，例如：
 
 ```bash
-pnpm --dir docs-site run docs:build -- --outDir /tmp/weftale-docs-preview
+pnpm --dir docs-site run docs:build --outDir /tmp/weftale-docs-preview
 ```
 
 ## 持续构建与发布
 
-仓库的 `.github/workflows/docs-pages.yml` 负责文档构建检查与静态部署：
+`.github/workflows/docs-pages.yml` 在 PR 或推送到 `main` 涉及 `docs-site/**`、`repo-docs/**` 或工作流文件本身时触发，也支持手动运行。构建后，工作流核对产物根目录的 `index.html`，创建 `.nojekyll`，并在 `docs-site/public/CNAME` 存在时将它复制到产物根目录。
 
-- 推 `main` 且 `docs-site/**` 变更时自动执行构建与链路验证；
-- Pages 工作流会保留 `public/CNAME`（`weftale.cbnv.me`）与 `.nojekyll` 并发布到 GitHub Pages。
+PR 只运行构建检查。推送到 `main` 或在 `main` 上手动运行时，构建成功后会上传产物并部署到 GitHub Pages。手动运行时勾选 `skip_deploy`，或选择其他分支，只运行构建检查。
+
+## 增量维护基线
+
+核对范围从 `.vitepress/content-baseline.json` 的 `reviewedThrough` 开始。将该值代入 `git merge-base --is-ancestor <reviewedThrough> HEAD`。若旧提交找不到，或它不在当前分支的历史中，按具体条目核查已提交源码、测试和双语页面，记录本轮实际核验范围。只有完整区间通过内容、链接与构建检查后才推进全站基线。发布结果单独记录。
 
 ## 主题与交互图表
 
