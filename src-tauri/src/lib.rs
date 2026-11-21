@@ -212,6 +212,50 @@ fn serve_module<R: tauri::Runtime>(
     )
 }
 
+/// 首次启动与 Android 系统回收页面后的重建使用相同的窗口、来源和初始化脚本。
+fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let state = app.state::<HostState>();
+    let shell_script = token_script(&origin("tauri"), &state.shell_token, true);
+    let trust_script = token_script(&origin("trust"), &state.trust_token, false);
+    // 主窗口由这里创建（配置里 create: false），为的是挂上按源口令脚本
+    let config = app
+        .config()
+        .app
+        .windows
+        .first()
+        .cloned()
+        .expect("配置里缺主窗口");
+    // 调试渠道在 Windows 上另开 WebView2 远程调试端口：test/host 下的冒烟与共用契约脚本经 CDP 连接（TBD 3 C3）
+    #[cfg_attr(
+        not(all(feature = "debug-channel", target_os = "windows")),
+        allow(unused_mut)
+    )]
+    let mut window = tauri::WebviewWindowBuilder::from_config(app, &config)?
+        .on_web_resource_request(|request, response| {
+            if request.uri().path() == "/codec-sandbox.html" {
+                *response.body_mut() =
+                    Cow::Borrowed(include_bytes!("../../dist/codec-sandbox.html"));
+                response.headers_mut().remove(http::header::CONTENT_LENGTH);
+                response.headers_mut().insert(
+                    http::header::CONTENT_SECURITY_POLICY,
+                    http::HeaderValue::from_static(include_str!("../../dist/codec-sandbox.csp")),
+                );
+            }
+        })
+        .initialization_script(&shell_script)
+        .initialization_script_for_all_frames(&trust_script)
+        .initialization_script_for_all_frames(bridge_script());
+    // 自定义参数会取代 wry 的默认值，故保留它默认关掉的三个组件
+    #[cfg(all(feature = "debug-channel", target_os = "windows"))]
+    {
+        window = window.additional_browser_args(
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9437",
+        );
+    }
+    window.build()?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -281,42 +325,8 @@ pub fn run() {
                     std::thread::spawn(move || pack_writer::remove_orphans(orphans));
                 }
             }
-            let shell_script = token_script(&origin("tauri"), &state.shell_token, true);
-            let trust_script = token_script(&origin("trust"), &state.trust_token, false);
             app.manage(state);
-            // 主窗口由这里创建（配置里 create: false），为的是挂上按源口令脚本
-            let config = app
-                .config()
-                .app
-                .windows
-                .first()
-                .cloned()
-                .expect("配置里缺主窗口");
-            // 调试渠道在 Windows 上另开 WebView2 远程调试端口：test/host 下的冒烟与共用契约脚本经 CDP 连接（TBD 3 C3）
-            #[cfg_attr(not(all(feature = "debug-channel", target_os = "windows")), allow(unused_mut))]
-            let mut window = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
-                .on_web_resource_request(|request, response| {
-                    if request.uri().path() == "/codec-sandbox.html" {
-                        *response.body_mut() =
-                            Cow::Borrowed(include_bytes!("../../dist/codec-sandbox.html"));
-                        response.headers_mut().remove(http::header::CONTENT_LENGTH);
-                        response.headers_mut().insert(
-                            http::header::CONTENT_SECURITY_POLICY,
-                            http::HeaderValue::from_static(include_str!("../../dist/codec-sandbox.csp")),
-                        );
-                    }
-                })
-                .initialization_script(&shell_script)
-                .initialization_script_for_all_frames(&trust_script)
-                .initialization_script_for_all_frames(bridge_script());
-            // 自定义参数会取代 wry 的默认值，故保留它默认关掉的三个组件
-            #[cfg(all(feature = "debug-channel", target_os = "windows"))]
-            {
-                window = window.additional_browser_args(
-                    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9437",
-                );
-            }
-            window.build()?;
+            create_main_window(app.handle())?;
             Ok(())
         })
         // 框架路由不在 Tauri 默认 IPC 中注册，不能绕到来源信息不完整的备用通道。

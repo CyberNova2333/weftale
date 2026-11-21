@@ -240,7 +240,7 @@ Skin JSON read failures revert the entire skin to built-in styles; invalid prope
 
 Clicking "Restore Group Defaults" in Display settings clears skin preferences, restores the light theme, 100% scale, and default UI implementation, and reapplies the default skin. To retain unskinned visuals, explicitly choose "Built-in Styles (No Skin)". On Android, back button events dispatched to the active trust page reject pending adjudications or close trust management, without approving or popping underlying routes.
 
-The Android manifest handles system font size and display density changes to prevent Activity recreation, verified in emulator tests. Other causes may still recreate the Activity, such as the developer option "Don't keep activities": a new WebView within the same process cannot yet restore the native bridge, back button routing, or request pools, which may report "Host busy" and require restarting the app. When reporting issues, specify system settings changes and whether Activity recreation occurred.
+Returning after Android releases the background Activity opens the home screen. Use the save panel to resume saved progress. Unsaved progress needs to be replayed. If Back stops responding or a slot fails to load, record the Android and WebView versions and the steps taken before returning to the app.
 
 ## Information to Collect Before Reporting
 

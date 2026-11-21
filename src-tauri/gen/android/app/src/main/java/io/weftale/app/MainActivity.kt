@@ -3,11 +3,31 @@
 package io.weftale.app
 
 import android.os.Bundle
+import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 
 class MainActivity : TauriActivity() {
+  private var bridge: HostBridge? = null
+  private external fun nativeActivityCreated()
+  private external fun nativeActivityDestroyed(finishing: Boolean)
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    nativeActivityCreated()
+  }
+
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    bridge?.close()
+    bridge = HostBridge(this, webView).also { it.bind() }
+  }
+
+  override fun onDestroy() {
+    bridge?.close()
+    bridge = null
+    // 配置重建由 Wry 保留原生窗口。后台回收则会删除窗口，须提前告知宿主。
+    if (!isChangingConfigurations) nativeActivityDestroyed(isFinishing)
+    super.onDestroy()
   }
 }

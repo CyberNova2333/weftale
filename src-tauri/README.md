@@ -1,6 +1,6 @@
 # Tauri 宿主
 
-前端可调用的原生路由都在 [routes.rs](src/routes.rs) 的静态表里，每条路由限定调用方（外壳源／信任页源）与渠道。来源由原生传输层提供，口令按源发放，两者分别核验。桌面与 iOS 的入口见 [transport.rs](src/transport.rs)，Android 的入口见 [android.rs](src/android.rs) 与 `gen/android/.../HostBridgePlugin.kt`。
+前端可调用的原生路由都在 [routes.rs](src/routes.rs) 的静态表里，每条路由限定调用方（外壳源／信任页源）与渠道。来源由原生传输层提供，口令按源发放，两者分别核验。桌面与 iOS 的入口见 [transport.rs](src/transport.rs)，Android 的入口见 [android.rs](src/android.rs) 与 `gen/android/.../HostBridge.kt`。
 
 ## 上限
 
@@ -60,11 +60,11 @@ Windows 未开开发者模式时，`tauri android build` 编完 Rust 后会因�
 
 这一回退还须检查 `gen/android/app/src/main/assets/tauri.conf.json`：CLI 在符号链接处中止时可能尚未刷新它，单独运行 Gradle 会继续打入旧配置。打包前须从当前配置重新生成该文件（包括 Tauri 配置类型补齐的默认值），不可只复制旧构建产物；打包后解开 APK，核对 `assets/tauri.conf.json` 的显示名、应用标识和 CSP 协议，并核对清单中的包名与启动 Activity、DEX 中的应用包声明。生成配置仍留在忽略目录，不提交。
 
-Android 的物理返回键由 `HostBridgePlugin` 合成一次 Esc 交给页面，路由与桌面一致，不结束 Activity（附录 D Q84）；准入裁决或信任管理页显示期间由外壳转给信任页，效果同在信任页里按 Esc（Q95）。插件实例随首个 Activity 创建、只装载一次，原生来源桥、返回键与请求池都跟着这一个 Activity；清单的 `configChanges` 因此覆盖旋转、深浅色、系统字体大小与显示密度等配置变化，避免 Activity 被重建（Q95）。
+Android 的物理返回键由当前 WebView 的 `HostBridge` 合成一次 Esc。新页面重新建立限定来源的通信通道并注册返回键，旧页退出时释放 WebView，取消尚在排队的请求。已经开始的请求可执行完毕，结果只交给仍在使用的原页面。请求数量和总大小的上限在进程内共用。
+
+配置重建沿用 Wry 的窗口配置。后台 Activity 被系统释放时，宿主保留进程；返回任务后，用首次启动时相同的窗口配置和初始化脚本重新打开外壳。玩家可以从存档继续，未保存的剧情进度不会自动写入。
 
 ## 已知限制
-
-- Android 同一进程内 Activity 仍被重建时（如开发者选项「不保留活动」），新的 WebView 不会重新接上原生来源桥与返回键，请求一律答「宿主繁忙」，须重启应用（Q95 记为已知限制）。
 
 以下窗口的前提是攻击者已能写应用数据目录本身（同一用户的其他进程）；「不读到包根之外、不删到包根之外」已由句柄核对保证，这些窗口不宣称为技术边界（设计文稿附录 D Q81）：
 
@@ -72,6 +72,14 @@ Android 的物理返回键由 `HostBridgePlugin` 合成一次 Esc 交给页面�
 - 已登记的包根、包内目录被换成另一个普通目录（不是链接）：读取与列举的都是该路径下当时的内容，不核对文件身份。
 
 ## 验证
+
+Android 原生生命周期回归使用 SDK 自带的 Instrumentation。先安装当前调试 APK，再在 `gen/android` 中为对应 ABI 构建测试包。例如，x86_64 可执行 `./gradlew :app:assembleX86_64DebugAndroidTest -x :app:rustBuildX86_64Debug`，用 `adb install -r` 安装生成的测试 APK，然后运行以下命令。
+
+```bash
+adb shell am instrument -w io.weftale.app.test/io.weftale.app.ActivityRecoveryCheck
+```
+
+测试通过时返回 `INSTRUMENTATION_CODE: -1`。它在同一进程内分别调用 `Activity.recreate()` 和后台页面的 `releaseInstance()`，等待 Android 实际重建，并用系统返回事件关闭新页面上的存读档面板。
 
 ```bash
 cargo test --manifest-path src-tauri/Cargo.toml --features debug-channel

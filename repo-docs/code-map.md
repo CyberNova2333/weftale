@@ -60,6 +60,7 @@
 | 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
 | --- | --- | --- | --- |
 | `src-tauri/tauri.conf.json` | 声明原生应用标识、标题与调试端口等宿主配置 | `io.weftale.app` / `Weftale` | Tauri 2 构建与运行宿主 |
+| `src-tauri/gen/android/app/src/main/java/io/weftale/app/`、`src-tauri/src/android.rs` | Android 页面重建时重新接入来源桥和返回键，后台窗口由系统释放后可回到原任务 | `MainActivity.onWebViewCreate`、`HostBridge`、`create_main_window` | Android 主窗口 |
 
 相关验证：本轮除核对静态配置外，已完成 Windows WebView2、Android 14（API 34）模拟器及 Linux WebKitGTK（`pnpm run test:tauri:linux*`，驱动位于 `test/host/linux-webdriver.mjs`）原生宿主契约与冒烟测试。
 

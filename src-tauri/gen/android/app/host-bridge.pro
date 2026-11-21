@@ -1,2 +1,3 @@
-# JNI 方法与原生按类名注册的宿主桥不可改名。
--keep class io.weftale.app.HostBridgePlugin { *; }
+# JNI 方法按类名和方法名连接原生宿主。
+-keepclasseswithmembernames class io.weftale.app.HostBridge { native <methods>; }
+-keepclasseswithmembernames class io.weftale.app.MainActivity { native <methods>; }

@@ -48,7 +48,7 @@ pub fn raw_body_limit(command: &str) -> usize {
     }
 }
 
-// Android 的请求池在 Kotlin 一侧（HostBridgePlugin.kt），数值与这里相同
+// Android 的请求池在 Kotlin 一侧（HostBridge.kt），数值与这里相同
 /// 原生请求同时处理的个数。
 #[cfg_attr(target_os = "android", allow(dead_code))]
 pub const WORKERS: usize = 8;

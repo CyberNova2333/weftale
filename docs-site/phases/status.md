@@ -49,6 +49,7 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 | 日期 | 环境与范围 | 既有结果 | 来源 |
 | :--- | :--- | :--- | :--- |
+| 2026-11-22 | Android 14 x86_64 模拟器，页面重建 | 配置重建与后台释放后返回均完成握手；按一次返回仅关闭存读档面板。另以系统字体粗细变化触发重建，读回原槽并成功写入新槽 | Android 系统生命周期测试、日志与 WebView 操作记录 |
 | 2026-11-22 | Windows 11 原生 WebView2，首批统一剧情输入 | 5 项相关契约全部通过，共享套件 533 项通过、4 项跳过。键盘、鼠标和模拟单指点按都进入预期分支，关闭上层弹窗时剧情停留在原台词 | 原生契约与内置短篇操作记录 |
 | 2026-11-18 | Save 云存档宿主契约、IndexedDB `DB_VERSION = 4` 离线同步队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播；Node + Playwright Chromium、Windows 11 WebView2 157、Linux WebKitGTK、Android 14（API 34 x86_64）与 `macOS-Sequoia` 编译核验 | `pnpm run typecheck` 通过；完整回归 `1444 passed \| 105 skipped`（`test:node` 125 文件通过／5 跳过、`805 passed \| 101 skipped`，`test:web` 94 文件通过／2 跳过、`639 passed \| 4 skipped`）；网页与信任页冒烟各 `6/6`（含 `bootSettled: true` 及篡改 `SaveBundle` fail-closed 拦截验证）；`build:editor`、`build:debug`、`acgcore` 16 项与 `src-tauri` 49 项 Rust 测试通过；Linux WebKitGTK（`WebKitWebDriver` + `tauri-driver`）运行共用契约 `511 passed / 12 skipped`（总 523）、宿主冒烟 `27/27`、写出冒烟 `10/10`；Windows 11 WebView2 157 与 Android 14（API 34，WebView `113.0.5672.136`）模拟器各通过共用契约 `519 passed \| 4 skipped`（71 文件通过／2 跳过）、宿主冒烟 `25/25` 与写出冒烟 `10/10`；Android 四架构（`aarch64`／`armv7`／`i686`／`x86_64`）与 `x86_64-apple-darwin`（配合 `macOS-Sequoia` 虚拟机）离线 `cargo check` 通过 | `save-cloud.test.ts`、`cloud-modal.test.ts`、`save-indexeddb.test.ts` 与全平台原生契约报告 |
 | 2026-11-17 | Save 完整孤儿 GC、`hasTauri()` 子源修复、Linux WebKitGTK W3C WebDriver 自动化与 Android 14 原生验证；Node + Edge 157、Windows 11 WebView2 157、Linux WebKitGTK、Android 14（API 34 x86_64） | `pnpm run typecheck` 通过；完整回归 `1427 passed \| 102 skipped`（`test:node` 124 文件 800 通过／98 跳过，`test:web` Edge 157 无头 92 文件 627 通过／4 跳过）；网页与信任页冒烟各 `6/6`（含 `bootSettled: true`）；`build:release`、`scan:release`、`build:editor`、`build:debug` 通过；`acgcore` 16 项与 `src-tauri` 49 项 Rust 测试通过；Linux WebKitGTK（`WebKitWebDriver` + `tauri-driver`）运行共用契约 `503 passed / 12 skipped`（总 515）、宿主冒烟 `27/27`、写出冒烟 `10/10`；Windows 11 WebView2 157 与 Android 14（API 34，WebView `113.0.5672.136`）模拟器各通过共用契约 `511 passed \| 4 skipped`（70 文件通过／2 跳过）、冒烟 `25/10` 及 Android 首屏视觉核验；Android 四架构与 `x86_64-apple-darwin` 离线 `cargo check` 通过 | Save GC 契约／IDB／模态测试、`linux-webdriver.mjs` 与原生契约报告 |
@@ -136,7 +137,7 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 以下平台与环境缺口属于 Phase 4 平台适配范围，保持如实记录：
 
-- **Android Activity 重建**：系统字体大小与显示密度变化已通过清单配置避免重建，且有模拟器验证记录；其他原因导致同一进程内重建后的原生桥、返回键与请求池恢复仍未实现，需要重启应用。
+- **Android 实体手机**。页面重建、系统返回与存读档已在 x86_64 模拟器验证，实体设备记录待补。
 - **Android 架构与低版本 WebView 范围**：`x86_64`、`aarch64`、`armv7`、`i686` 四架构均已通过离线编译检查；`armeabi-v7a` 的已有运行记录使用转译，不能据此宣称所有 ARM 真机已验证；未更新系统 WebView 的 Android 11 AOSP（WebView 83）不支持前端 ES2022 语法，运行环境需具备支持 ES2022 的现代 WebView（如已验证的 WebView 109／110／128）。
 - **Linux 版 Tauri 宿主自动化**：`acgcore` 16 项与 `src-tauri` 49 项 Rust 测试通过，且已通过 `test/host/linux-webdriver.mjs`（`pnpm run test:tauri:linux` / `test:tauri:linux:smoke` / `test:tauri:linux:pack-writer`）经 `WebKitWebDriver` + `tauri-driver` 在真实 WebKitGTK 调试窗跑通共用契约 `503 passed / 12 skipped`（总 515 项）、宿主冒烟 `27/27` 与写出冒烟 `10/10`（同步修复了自定义协议源 `trust://localhost` iframe 中 `hasTauri()` 未识别 `__ADV_HOST_INVOKE__` 的缺陷）。
 - **macOS 与 iOS 真实运行**：`x86_64-apple-darwin` 已通过 `cargo check` 编译检查；macOS 原生窗口运行与 iOS 设备验证仍待后续阶段补齐。
