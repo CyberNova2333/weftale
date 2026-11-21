@@ -16,6 +16,8 @@
 .playback-controls { display: grid; gap: 10px; }
 .chapter-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .playback-bar { position: absolute; top: 14px; left: 16px; right: 16px; z-index: 3; display: flex; justify-content: space-between; pointer-events: none; }
+/* 只有内置渲染器处理剧情返回；切换渲染器或播放结束即收起。 */
+.playback-stage:not(:has(> .adv-dialog-view, > .adv-choice-view)) .story-back { display: none; }
 .playback-bar > button, .playback-bar button {
   pointer-events: auto;
   min-height: 32px;

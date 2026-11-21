@@ -1,4 +1,5 @@
 // 逐字显示（设计文稿附录 D Q56／Q67，doc-v1.56.0）：text:shaper@1 内置条目与内置对话框的「首击显示全文、次击推进」。只在网页端跑。
+import { standardInputRoute } from '../../src/shared/input-route'
 import { Context } from 'cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { builtinShaper } from '../../src/core/text/shaper'
@@ -48,6 +49,7 @@ describe('内置对话框的逐字显示（Q67 B2）', () => {
     roots.push(surface)
     const ctx = new Context()
     const reveals: AbortSignal[] = []
+    ctx.provide('input:route', standardInputRoute)
     ctx.provide('platform:host', { surface: () => surface })
     ctx.provide('text:view', {
       speed: () => 30,

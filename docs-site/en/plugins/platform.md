@@ -22,6 +22,7 @@ Platform consolidates disparities between standard web browsers and Tauri deskto
 
 **Responsible for**:
 
+- Story input maps keyboard activation, mouse clicks, and taps to advance, confirm a choice, or go back.
 - Host abstraction: Platform host metadata, capability tables, implementation slot selection, and playback viewport DOM handles.
 - In-package logical path redirection: Modifying `pack` candidate sources within the Asset resolution stage.
 - UI layer: Screen entry registration and resolution, navigation stack management, and skin registries.
@@ -31,7 +32,7 @@ Platform consolidates disparities between standard web browsers and Tauri deskto
 
 - Does not probe runtime environments dynamically; host environments are determined once during boot and passed in via `PlatformConfig.host`.
 - Does not render UI components, manage modal overlay stacks, or persist player settings.
-- Does not implement input routing, performance tiers, accessibility suites, or offline synchronization (belonging to subsequent phases; no stub services are reserved).
+- Performance tiers, accessibility services, and offline mode are planned.
 - Does not read asset bytes; file retrieval is performed by Kernel and Asset.
 
 ## Public Interfaces
@@ -41,6 +42,7 @@ Platform consolidates disparities between standard web browsers and Tauri deskto
 | Name | Policy | Description |
 | :--- | :---: | :--- |
 | `platform:host` | Write edges `closed`; read methods `public`; `select` `closed` | `info()`, `surface()`, `language()`, `fonts()`, and `resolveAssetUrl()` permit read-only invocations; `select(name)` is restricted to control plane and blocked by Guard Proxy for extensions |
+| `input:route` | Closed write policy, public read-only `resolve` | `resolve(target, signal)` identifies advance, confirm, or back. Enter and Space confirm the focused choice. Taps and mouse clicks activate once. Back closes the topmost modal first. |
 | `ui:navigator` | `trusted` | `open(name, params?)` pushes screen; `back()` pops screen, returning `false` at root; `current()`; `subscribe(listener)` |
 
 ### Mechanism Slots
@@ -226,7 +228,7 @@ Unreadable skin files fall back entirely to built-in styling; illegal fields rej
 
 **Unimplemented**:
 
-- Input routing, performance scalability tiers, accessibility suites, and offline modes are not delivered.
+- Gamepad input, custom bindings, multi-touch gestures, performance tiers, accessibility services, and offline mode.
 - Host backend scenario declarations and persistent selection storage are not yet wired.
 
 ## Related Links

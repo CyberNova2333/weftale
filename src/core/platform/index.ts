@@ -3,6 +3,7 @@
 // Platform 根插件入口（设计文稿 §18 Platform、§22.3 R1–R6）。
 // 不 import cordis（D5）；不判断运行环境（R1、R4）：宿主后端由 boot 选定后经配置交入。
 import type { Context } from 'cordis'
+import { standardInputRoute } from '../../shared/input-route'
 import type { HostBackend, HostFonts, HostTier } from '../../shared/host-types'
 import type { CapDescriptor } from '../../shared/guard-types'
 import { ImplSlot, MechanismSlot, SlotError, type WriteAuthorizer } from '../../shared/slots'
@@ -189,6 +190,7 @@ export function apply(ctx: Context, config: PlatformConfig): void {
     },
   }
   ctx.provide('platform:host', service)
+  ctx.provide('input:route', standardInputRoute)
 
   // 界面层（Q73／Q74）：界面条目以「注册＋选择」充当界面（L5），导航栈只记状态，画界面归外壳
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined

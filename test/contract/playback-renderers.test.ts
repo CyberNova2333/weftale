@@ -1,3 +1,4 @@
+import { standardInputRoute } from '../../src/shared/input-route'
 import { Context } from 'cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { builtinRenderers } from '../../src/core/scriptplay/renderers'
@@ -22,6 +23,7 @@ function setup() {
   const ctx = new Context()
   const listeners = new Set<() => void>()
   let language = 'one'
+  ctx.provide('input:route', standardInputRoute)
   ctx.provide('platform:host', { surface: () => surface })
   ctx.provide('text:view', { render: async (text: IrText, target: Element) => {
     target.textContent = `${language}:${typeof text === 'string' ? text : Array.isArray(text) ? text.map((run) => run.text).join('') : text.key}`
@@ -128,6 +130,54 @@ describe.skipIf(typeof document === 'undefined')('内置播放渲染器', () => 
     key(document.activeElement!, '3')
     await pending
     expect(result).toBe(2)
+  })
+
+  it('触摸抬起和指针抬起都等待点击，返回按钮与 Esc 都只交给当前剧情', async () => {
+    const h = setup()
+    const bar = document.createElement('div')
+    bar.className = 'playback-bar'
+    const back = document.createElement('button')
+    back.dataset.input = 'back'
+    bar.append(back)
+    h.surface.prepend(bar)
+    const requests: string[] = []
+    h.ctx.on('platform:on-ui-request', r => { requests.push(r.view) })
+    const pending = h.renderers.dialog.say({ text: '等待点击' }, h.controller.signal)
+    await ready()
+    const body = h.surface.querySelector<HTMLElement>('.adv-dialog-text')!
+    for (const type of ['touchend', 'pointerup']) body.dispatchEvent(new Event(type, { bubbles: true }))
+    back.click()
+    key(back, 'Escape')
+    expect(requests).toEqual(['menu', 'menu'])
+    expect(body.isConnected).toBe(true)
+    h.root.inert = true
+    back.click()
+    body.click()
+    expect(requests).toHaveLength(2)
+    expect(body.isConnected).toBe(true)
+    h.root.inert = false
+    body.click()
+    await pending
+    back.click()
+    expect(requests).toHaveLength(2)
+  })
+
+  it.each(['Enter', ' '])('焦点选项接收 %j 一次；已消费的按键、长按与输入法不选分支', async value => {
+    const h = setup()
+    const pending = h.renderers.choice.choose({ options: [
+      { text: '左', enabled: true }, { text: '右', enabled: true },
+    ] }, h.controller.signal)
+    await ready()
+    const button = h.surface.querySelectorAll('button')[1]!
+    button.focus()
+    for (const init of [{ repeat: true }, { isComposing: true }, { ctrlKey: true }, {}]) {
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: value, ...init })
+      if (!Object.keys(init).length) event.preventDefault()
+      expect(button.dispatchEvent(event)).toBe(false)
+      expect(button.isConnected).toBe(true)
+    }
+    expect(key(button, value)).toBe(false)
+    expect(await pending).toBe(1)
   })
 
   it('同一播放区中的抽屉不触发对话或选项快捷键', async () => {

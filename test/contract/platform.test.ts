@@ -3,6 +3,7 @@ import { afterEach, expect, it } from 'vitest'
 import { Context, type Fiber } from 'cordis'
 import * as platform from '../../src/core/platform/index'
 import type { PlatformHostService, PlatformHostInfo } from '../../src/core/platform/index'
+import type { InputRoute } from '../../src/shared/input-route'
 import type { HostBackend } from '../../src/shared/host-types'
 import type { CapDescriptor } from '../../src/shared/guard-types'
 import type { ImplSlot } from '../../src/shared/slots'
@@ -134,4 +135,19 @@ it('卸载未选中的实现不改变当前后端，也不发送通知', async (
   await other.dispose()
   expect(h.service.info().backend).toBe('selected')
   expect(h.events.map(event => event.backend)).toEqual(['selected'])
+})
+
+it('首批输入规则仅判定动作，只有可确认的目标或选项数字返回确认', async () => {
+  const { root } = await setup()
+  const route = root.get('input:route') as InputRoute
+  for (const signal of [{ type: 'click' }, { type: 'key', key: 'Enter' }, { type: 'key', key: ' ' }] as const) {
+    expect(route.resolve('story', signal)).toEqual({ type: 'advance' })
+    expect(route.resolve('option', signal)).toEqual({ type: 'confirm' })
+    expect(route.resolve('back', signal)).toEqual({ type: 'back' })
+    expect(route.resolve('choice', signal)).toBeUndefined()
+    expect(route.resolve('control', signal)).toBeUndefined()
+  }
+  expect(route.resolve('control', { type: 'key', key: 'Escape' })).toEqual({ type: 'back' })
+  expect(route.resolve('option', { type: 'key', key: '2' })).toEqual({ type: 'confirm', index: 1 })
+  expect(route.resolve('story', { type: 'key', key: '2' })).toBeUndefined()
 })

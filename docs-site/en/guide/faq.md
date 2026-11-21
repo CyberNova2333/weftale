@@ -129,7 +129,7 @@ Grayed-out items represent capabilities planned for future phases, not loading f
 
 - Top bar "Routes (Not yet available)", download routes, and account grouping in settings;
 - "Auto (Not yet available)" and "Quick (Not yet available)" save slots;
-- Remote cloud accounts, input routing, performance tiers (Phase 4);
+- Gamepad input, custom bindings, and performance tiers (Phase 4), plus online accounts (Phase 5);
 - User accounts, live hot updates, social, events, billing (Phase 5);
 - Full authoring editor, localization studio, operations backend (Phase 6).
 

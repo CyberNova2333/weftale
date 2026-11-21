@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 import type { Context } from 'cordis'
+import { readInput, repeatedActivation, type InputRoute, type InputTarget } from '../../shared/input-route'
 import type { IrText } from '../../shared/ir'
 import type { ChoiceRenderer, DialogRenderer } from './vm'
 import type { AutoplayPolicy } from './autoplay'
@@ -11,6 +12,8 @@ interface TextView {
   render(text: IrText, container: Element, options?: { reveal?: { cps: number; signal?: AbortSignal } }): Promise<void>
   speed?(): number
 }
+// 播放栏位于剧本渲染区域之外，两者共用同一播放区。
+const fromBackButton = (event: Event) => (event.target as Element | null)?.closest?.('.playback-bar [data-input="back"]')
 interface Language { subscribe(listener: () => void): () => void }
 interface Platform { surface(): unknown }
 /** Audio 的 audio:channel 形状（只经 Cordis 取得，L2、L3）；core:say 的 voice 由内置对话框经它播放（Q56）。 */
@@ -42,6 +45,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
   ctx.effect(() => () => unwatch?.())
 
   function render<Value>(signal: AbortSignal | undefined, create: (view: {
+    input(target: InputTarget, event: Event): ReturnType<InputRoute['resolve']>
     surface: HTMLElement
     region: HTMLElement
     document: Document
@@ -68,8 +72,10 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
     return new Promise((resolve, reject) => {
       const surface = (ctx.get('platform:host') as Platform | undefined)?.surface() as HTMLElement | undefined
       const text = ctx.get('text:view') as TextView | undefined
+      const route = ctx.get('input:route') as InputRoute | undefined
       const language = ctx.get('i18n:runtime') as Language | undefined
       if (!surface?.ownerDocument || !text || !language) return reject(new Error('内置渲染器缺少播放区或文字服务'))
+      if (!route) return reject(new Error('内置渲染器缺少输入路由'))
       if (signal?.aborted) return reject(new DOMException('剧本已停止', 'AbortError'))
       const document = surface.ownerDocument
       const region = document.createElement('section')
@@ -129,7 +135,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
       }
       try {
         create({
-          surface, region, document,
+          surface, region, document, input: (target, event) => readInput(route, target, event),
           text: (value, target) => { texts.push({ value, target }) },
           reveal: (value, target, cps) => { texts.push({ value, target, cps }) },
           revealing: () => revealing,
@@ -323,29 +329,34 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
             else if (view.revealing()) view.skip()
             else view.finish(undefined)
           }
+          const back = () => {
+            const current = options.autoplay()
+            if (panel.hidden) setHidden(false)
+            else if (current && current.get().mode !== 'off') current.set({ mode: 'off' })
+            else notify(ctx, 'platform:on-ui-request', { view: 'menu' })
+          }
           view.listen(surface, 'click', (event) => {
-            // 点在对话框、播放区空白处或舞台上都推进（舞台根节点 .adv-stage 在播放区最前，Q61 A1）
             const target = event.target as Element
-            if (!region.contains(target) && target !== surface && !target.closest?.('.adv-stage')) return
-            if (target.closest('button, a, input, textarea, select')) return
-            progress()
+            if (!view.available() || !target.closest) return
+            if (fromBackButton(event)) {
+              if (view.input('back', event)?.type === 'back') back()
+              return
+            }
+            if (!region.contains(target) && target !== surface && !target.closest('.adv-stage')) return
+            if (target.closest('button, a, input, textarea, select, [contenteditable]')) return
+            if (view.input('story', event)?.type === 'advance') progress()
           })
           view.listen(surface, 'keydown', (event) => {
             const key = event as KeyboardEvent
-            if (!region.contains(key.target as Node) && key.target !== surface) return
-            if (key.repeat || !view.available()) return
-            const current = options.autoplay()
-            if (key.key === 'Escape') {
+            if (repeatedActivation(key) && fromBackButton(key)) key.preventDefault()
+            if (!region.contains(key.target as Node) && key.target !== surface && !(key.key === 'Escape' && fromBackButton(key))) return
+            if (key.defaultPrevented || key.isComposing || key.repeat || !view.available()) return
+            const control = (key.target as Element).closest('button, a, input, textarea, select, [contenteditable]')
+            const action = view.input(control ? 'control' : 'story', key)
+            if (action?.type === 'back') {
               key.preventDefault()
-              // 对话框隐藏时先恢复显示，不推进、不进菜单（设计稿 03 §3.2 第二级、Q84）；以面板实际状态为准
-              if (panel.hidden) {
-                setHidden(false)
-                return
-              }
-              // Esc 先停自动／快进（设计稿 02 §2.1、05 §3），都没开时才打开菜单
-              if (current && current.get().mode !== 'off') current.set({ mode: 'off' })
-              else notify(ctx, 'platform:on-ui-request', { view: 'menu' })
-            } else if ((key.key === ' ' || key.key === 'Enter') && !(key.target as Element).closest('button, input, textarea, select')) {
+              back()
+            } else if (action?.type === 'advance') {
               key.preventDefault()
               progress()
             } else if (!key.ctrlKey && !key.metaKey && !key.altKey && /^[asl]$/i.test(key.key)) {
@@ -399,29 +410,42 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
               view.text(option.hint ?? '条件未达成', hint)
               button.append(hint)
             }
-            view.listen(button, 'click', () => { if (view.available() && option.enabled) view.finish(index) })
+            view.listen(button, 'click', (event) => {
+              if (view.available() && option.enabled && view.input('option', event)?.type === 'confirm') view.finish(index)
+            })
             panel.append(button)
             return button
           })
           const enabled = buttons.filter((button) => !button.disabled)
           if (!enabled.length) throw new Error('选项全部不可选')
           region.append(panel)
+          const back = () => notify(ctx, 'platform:on-ui-request', { view: 'menu' })
+          view.listen(surface, 'click', (event) => {
+            if (fromBackButton(event) &&
+              view.available() && view.input('back', event)?.type === 'back') back()
+          })
           view.listen(surface, 'keydown', (event) => {
             const key = event as KeyboardEvent
-            if (!region.contains(key.target as Node) && key.target !== surface) return
-            if (key.repeat || !view.available()) return
-            if (key.key === 'Escape') {
+            if (repeatedActivation(key) && fromBackButton(key)) key.preventDefault()
+            if (!region.contains(key.target as Node) && key.target !== surface && !(key.key === 'Escape' && fromBackButton(key))) return
+            const focused = buttons.indexOf(key.target as HTMLButtonElement)
+            if (key.defaultPrevented) return
+            const action = view.input(focused >= 0 ? 'option' : 'choice', key)
+            // 焦点按钮由路由确认；连发、输入法或防连击期间也不能让浏览器另合成点击。
+            if (focused >= 0 && (key.key === 'Enter' || key.key === ' ')) key.preventDefault()
+            if (key.repeat || key.isComposing || !view.available()) return
+            if (action?.type === 'back') {
               key.preventDefault()
-              notify(ctx, 'platform:on-ui-request', { view: 'menu' })
-            } else if (['Tab', 'ArrowDown', 'ArrowUp'].includes(key.key)) {
+              back()
+            } else if (action?.type === 'confirm') {
+              key.preventDefault()
+              const index = action.index ?? focused
+              if (request.options[index]?.enabled) view.finish(index)
+            } else if (!key.repeat && ['Tab', 'ArrowDown', 'ArrowUp'].includes(key.key)) {
               key.preventDefault()
               const current = enabled.indexOf(document.activeElement as HTMLButtonElement)
               const direction = key.key === 'ArrowUp' || (key.key === 'Tab' && key.shiftKey) ? -1 : 1
               enabled[(current + direction + enabled.length) % enabled.length]!.focus()
-            } else if (/^[1-9]$/.test(key.key)) {
-              key.preventDefault()
-              const index = Number(key.key) - 1
-              if (request.options[index]?.enabled) view.finish(index)
             }
           })
         })

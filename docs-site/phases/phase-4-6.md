@@ -9,7 +9,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 
 **状态：Phase 4 为实现中（已落地 Save 完整孤儿 GC、云存档宿主契约／离线同步队列／三路冲突裁决／跨端 `SaveBundle` 互导／云端孤儿删除传播，以及 Linux／Android 原生自动化）；Phase 5、Phase 6 为未实现。**
 
-已有可用的基础接口包括：Save 的槽位、旗标归属与 `progress:stats` 已读集合（Phase 1），Platform 的 `host:backend@1` 宿主后端实现位（Phase 0），以及 Author 的 `editor:doc` 文档模型（Phase 1）。本阶段新增的是云存档实现、周目继承、孤儿 GC 完整版、输入路由、性能分级与无障碍等扩展能力；`input:route`、`perf:tier`、`a11y:*` 目前仅列于远期规划，仓库尚未建立对应 `contract.ts` 契约。这些基础接口不构成后续阶段的完成证据。
+已有可用的基础接口包括：Save 的槽位、旗标归属与 `progress:stats` 已读集合（Phase 1），Platform 的 `host:backend@1` 宿主后端实现位（Phase 0），以及 Author 的 `editor:doc` 文档模型（Phase 1）。本阶段新增的是云存档实现、周目继承、孤儿 GC 完整版、输入路由、性能分级与无障碍等扩展能力；首批剧情输入已接入 `input:route`。`perf:tier`、`a11y:*` 目前仅列于远期规划，仓库尚未建立对应 `contract.ts` 契约。这些基础接口不构成后续阶段的完成证据。
 
 ## Phase 4：进度进阶与平台适配
 
@@ -44,7 +44,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 | 云存档与跨端同步 | Save | `save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 4` 离线队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播 | 已完成 |
 | 周目继承与进度统计 | Save | `save:inheritance`、`save:slots` 与 `progress:stats` | 已完成 |
 | 孤儿 GC 完整版 | Save | 扫描、提示 UI、清理器、用户配置 | 已完成 |
-| 多端宿主与输入 | Platform | `host:backend@1`（已落地）、Linux WebDriver 自动化与 Android ≥ 109 原生回归已通过；`input:route` 与 macOS／iOS 运行未实现 | 实现中 |
+| 多端宿主与输入 | Platform | `host:backend@1`（已落地）、Linux WebDriver 自动化与 Android ≥ 109 原生回归已通过；`input:route` 已用于剧情推进、选项确认和返回。手柄输入待实现，macOS／iOS 完整运行待验收 | 实现中 |
 | 性能分级与画质档位 | Platform | `perf:tier`（文稿登记，未登记契约） | 未实现 |
 | 无障碍与离线模式 | Platform | `a11y:*`（文稿登记，未登记契约）、离线资源策略 | 未实现 |
 
@@ -55,7 +55,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 - [ ] Tauri 全平台产物通过契约测试。
 - [x] 孤儿 GC 在 `boot:settled` 触发，不阻塞首帧。
 - [x] 用户可以关闭孤儿 GC 提示，关闭后不再提醒。
-- [ ] 输入路由覆盖至少键盘、指针与触摸，且不依赖具体宿主。
+- [x] 内置剧情的推进、选项确认与返回共用一套键盘、鼠标和单指点按规则。
 
 ### 尚未完成与风险
 
@@ -174,7 +174,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 | Phase 5 | 未实现 | 无 | 无 |
 | Phase 6 | 未实现 | `editor:doc` 文档模型（Phase 1） | 无 |
 
-前置能力只说明接口基础存在，不能当作本阶段的实现或测试证据。Phase 5–6 目前没有任何专属契约测试，Phase 4 尚余`input:route`、`perf:tier`、`a11y:*` 与 macOS／iOS 实测未交付。
+前置能力只说明接口基础存在，不能当作本阶段的实现或测试证据。Phase 5–6 目前没有任何专属契约测试，Phase 4 尚余手柄与自定义输入映射、`perf:tier`、`a11y:*` 与 macOS／iOS 实测未交付。
 
 ## 三阶段的共同前提
 

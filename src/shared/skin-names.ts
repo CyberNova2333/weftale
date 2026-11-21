@@ -114,6 +114,7 @@ const SUPPLEMENT: ReadonlyArray<readonly [string, SkinNameEntry]> = [
   ['translate.button.budget', { kind: 'control', states: ['hover', 'pressed'], group: '离线翻译看板' }], // 「应用新预算并重试」
   ['translate.products', { kind: 'container', states: [], group: '离线翻译看板' }], // 产物区
   ['translate.product.button', { kind: 'list', states: ['hover', 'pressed', 'disabled'], group: '离线翻译看板' }], // 产物逐个「装载」
+  ['playback.button.back', { kind: 'control', states: ['hover', 'pressed'], group: '播放栏与演出' }], // 内置剧情和选项的返回动作
   ['playback.view', { kind: 'container', states: [], group: '播放栏与演出' }], // 对话与选项所在的可聚焦播放区（键盘推进）
   ['playback.stage', { kind: 'container', states: [], group: '播放栏与演出' }], // 播放区底板（舞台合成器画的剧情画面不在皮肤范围内）
   ['playback.backdrop', { kind: 'element', states: [], group: '播放栏与演出' }], // 16:9 舞台底板

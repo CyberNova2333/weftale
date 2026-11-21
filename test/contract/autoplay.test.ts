@@ -1,4 +1,5 @@
 // 已读、自动与快进（设计文稿附录 D Q55 F2、Q56、Q58、Q64、Q65，doc-v1.55.0）：两端各跑一遍；内置对话框的部分只在网页端跑。
+import { standardInputRoute } from '../../src/shared/input-route'
 import { Context } from 'cordis'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { startKernel, type Harness } from '../helpers/kernel-harness'
@@ -113,6 +114,7 @@ describe.skipIf(typeof document === 'undefined')('内置对话框的自动与快
     roots.push(surface)
     const ctx = new Context()
     const voices: string[] = []
+    ctx.provide('input:route', standardInputRoute)
     ctx.provide('platform:host', { surface: () => surface })
     ctx.provide('text:view', { render: async (text: IrText, target: Element) => { target.textContent = String(text) } })
     ctx.provide('i18n:runtime', { subscribe: () => () => {} })

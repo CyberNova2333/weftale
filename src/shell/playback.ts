@@ -153,6 +153,7 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
     // 音频待解锁胶囊（设计稿 04 §4、Q59）：只在尚未解锁时出现，点它（或任何操作）即解锁并隐去
     if (playing) stage.prepend(h('div', { class: 'playback-bar', 'data-skin': 'playback.bar' },
       h('div', { class: 'playback-bar-start' },
+        h('button', { class: 'btn story-back', type: 'button', 'data-input': 'back', 'data-skin': 'playback.button.back' }, '返回'),
         h('button', { class: 'btn', 'data-skin': 'playback.button.menu', onclick: showMenu }, '菜单'),
         h('button', { class: 'stage-unlock', type: 'button', 'data-skin': 'playback.unlock', hidden: mixer()?.unlocked() !== false, title: '浏览器要求先操作一次才能出声' },
           muteIcon(), '点击解锁音频')),

@@ -20,6 +20,7 @@ import './explore.css'
 import './growth.css'
 import './collection.css'
 import { mountTranslateBoard } from './translate'
+import { readInput, repeatedActivation, standardInputRoute, type InputRoute } from '../shared/input-route'
 import { h, replace } from '../shared/dom'
 import { formatTime } from '../shared/format'
 import { GENERIC_MESSAGES, type PendingCode, type RejectCode } from '../shared/codes'
@@ -193,8 +194,13 @@ export function mountShell(host: HTMLElement): Shell {
 
   // —— 常规模态层（Layer 2） ——
   const modals: HTMLElement[] = []
+  // 启动期间也能关闭日志等弹窗；就绪后由 Cordis 上的 Platform 服务解释动作。
+  const isBack = (event: Event) => {
+    const route = attached ? attached.context.get('input:route') as InputRoute : standardInputRoute
+    return readInput(route, event.type === 'click' ? 'back' : 'control', event)?.type === 'back'
+  }
   // bare：不画标题栏与按钮行，容器整个交给调用方画（history:view@1，Q65）；遮罩、焦点与 Esc 仍归外壳
-  const openModal = (title: string, body: Node, actions: (close: () => void) => Node[] = (close) => [h('button', { class: 'btn', type: 'button', 'data-skin': 'modal.button.close', onclick: close }, '关闭')], options: { className?: string; onClose?: () => void; bare?: boolean } = {}) => {
+  const openModal = (title: string, body: Node, actions: (close: () => void) => Node[] = (close) => [h('button', { class: 'btn', type: 'button', 'data-skin': 'modal.button.close', onclick: (ev: Event) => { if (isBack(ev)) close() } }, '关闭')], options: { className?: string; onClose?: () => void; bare?: boolean } = {}) => {
     const opener = document.activeElement as HTMLElement | null
     const close = () => {
       const index = modals.indexOf(mask)
@@ -209,8 +215,9 @@ export function mountShell(host: HTMLElement): Shell {
     }
     const foot = h('div', { class: 'modal-foot', 'data-skin': 'modal.foot' }, ...(options.bare ? [] : actions(close)))
     const handleKey = (ev: KeyboardEvent) => {
-      if (modals[modals.length - 1] !== mask) return
-      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close() }
+      if (adjudicating || modals[modals.length - 1] !== mask) return
+      if (repeatedActivation(ev) && (ev.target as Element)?.closest?.('button')) { ev.preventDefault(); return }
+      if (isBack(ev)) { ev.preventDefault(); ev.stopImmediatePropagation(); close(); return }
       if (ev.key === 'Tab') {
         const targets = [...dialog.querySelectorAll<HTMLElement>('button:not(:disabled), textarea, input, select, [tabindex="0"]')].filter((item) => !item.closest('[hidden]'))
         if (!targets.length) return
@@ -224,7 +231,7 @@ export function mountShell(host: HTMLElement): Shell {
       : h('div', {
         class: options.className ? `modal ${options.className}` : 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, 'data-skin': 'modal.frame',
       }, h('div', { class: 'modal-head', 'data-skin': 'modal.head' }, h('h2', { class: 'modal-title', 'data-skin': 'modal.title' }, title)), h('div', { class: 'modal-body', 'data-skin': 'modal.body' }, body), foot)
-    const mask = h('div', { class: 'modal-mask', 'data-skin': 'modal.mask', onclick: (ev: Event) => { if (ev.target === mask) close() } }, dialog)
+    const mask = h('div', { class: 'modal-mask', 'data-skin': 'modal.mask', onclick: (ev: Event) => { if (!adjudicating && modals.at(-1) === mask && ev.target === mask && isBack(ev)) close() } }, dialog)
     for (const modal of modals) modal.inert = true
     modals.push(mask)
     shell.inert = true
@@ -337,20 +344,20 @@ export function mountShell(host: HTMLElement): Shell {
     // 剧情与战斗里没有返回胶囊：剧情经菜单「返回主页」退出，战斗打完点「继续」退回（Q96）
     const show = !!screenHost && !screenHost.atBottom() && current?.name !== 'core:story' && current?.name !== 'core:battle'
     screenBar.hidden = !show
-    replace(screenBar, show && h('button', { class: 'capsule nav-back', type: 'button', 'data-skin': 'navigator.back', onclick: () => navigator()?.back() }, '← 返回'))
+    replace(screenBar, show && h('button', { class: 'capsule nav-back', type: 'button', 'data-skin': 'navigator.back', onclick: (ev: Event) => { if (isBack(ev)) navigator()?.back() } }, '← 返回'))
   }
   // 返回键（Esc；Android 物理返回键由宿主合成同一个 Esc）：模态层先关自身（各自在捕获阶段处理）；剧情里由对话框与菜单处理（Q69）；
   // 其余界面在栈底之上即退栈，栈底静默吸收（Q84）
   // 准入裁决或信任管理页显示期间外壳整体 inert，真实按键落在信任页里；落到外壳文档的 Esc（Android 返回键合成的那次）
   // 在这里截住、转给信任页，效果同在信任页里按 Esc（裁决页即拒绝、管理页即关闭，Q95），底下的剧情、菜单与导航栈不动
   document.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'Escape' || !adjudicating) return
+    if (!adjudicating || !isBack(ev)) return
     ev.preventDefault()
     ev.stopImmediatePropagation()
     attached?.trust.ui.back().catch((error: unknown) => addLog(`返回键未能转给信任页：${error instanceof Error ? error.message : String(error)}`, true))
   }, true)
   document.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'Escape' || ev.defaultPrevented || modals.length > 0 || !screenHost) return
+    if (!screenHost || modals.length > 0 || !isBack(ev)) return
     // 剧情里由对话框与菜单处理；战斗里由战斗界面开关菜单、不退出战斗（Q96）
     if (screenHost.current()?.name === 'core:story' || screenHost.current()?.name === 'core:battle') return
     ev.preventDefault()

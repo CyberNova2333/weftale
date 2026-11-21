@@ -1,5 +1,6 @@
 // 内置界面的皮肤名覆盖（设计文稿附录 D Q85）：逐个挂载内置界面，带交互或带边框背景的元素都须有登记过的皮肤名，
 // 以后新增控件不登记即失败。各界面依赖较重的（对话框、历史、离线翻译看板）在各自的用例里画好后调用同一个检查。只在网页端跑。
+import { standardInputRoute } from '../../src/shared/input-route'
 import '../../src/shell/shell.css'
 import '../../src/shell/playback.css'
 import '../../src/shell/screens.css'
@@ -77,6 +78,7 @@ describe('内置界面的皮肤名覆盖', () => {
   it('内置对话框（带说话人与语音）与选项（含不可选的提示）', async () => {
     const surface = host()
     const ctx = new Context()
+    ctx.provide('input:route', standardInputRoute)
     ctx.provide('platform:host', { surface: () => surface })
     ctx.provide('text:view', { speed: () => 0, render: async (text: unknown, target: Element) => { target.textContent = String(text) } })
     ctx.provide('i18n:runtime', { subscribe: () => () => {} })

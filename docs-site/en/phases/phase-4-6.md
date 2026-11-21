@@ -13,7 +13,7 @@ Phases 4–6 cover the subsequent capabilities moving the framework from a stand
 
 **Status: Phase 4 is In Progress (full Save orphan GC, cloud save contracts / offline sync queue / 3-way conflict resolution / cross-host `SaveBundle` interchange / cloud orphan deletion propagation, and Linux/Android native host automation landed); Phase 5 and Phase 6 remain Planned.**
 
-Foundational interfaces currently landed include: Save slots, flag ownership, and the `progress:stats` visited set (Phase 1); Platform's `host:backend@1` host backend implementation position (Phase 0); and Author's `editor:doc` document model (Phase 1). New capabilities introduced across these phases include cloud save implementations, New Game+ inheritance, complete orphan GC, input routing, performance tiering, and accessibility; `input:route`, `perf:tier`, and `a11y:*` remain planned items without registered `contract.ts` contracts in the repository yet. These foundational interfaces do not constitute evidence of completion for subsequent phases.
+Foundational interfaces currently landed include: Save slots, flag ownership, and the `progress:stats` visited set (Phase 1); Platform's `host:backend@1` host backend implementation position (Phase 0); and Author's `editor:doc` document model (Phase 1). New capabilities introduced across these phases include cloud save implementations, New Game+ inheritance, complete orphan GC, input routing, performance tiering, and accessibility; story controls now use `input:route`. Both `perf:tier` and `a11y:*` remain planned items without registered `contract.ts` contracts in the repository yet. These foundational interfaces do not constitute evidence of completion for subsequent phases.
 
 ## Phase 4: Advanced Progression & Platform Adaptation
 
@@ -48,7 +48,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 | Cloud Saves & Sync | Save | `save:cloud` / `save:cloud@1`, IDB `DB_VERSION = 4` offline sync queue, 3-way conflict resolution, cross-host `SaveBundle` interchange, cloud orphan deletion propagation | Completed |
 | New Game+ & Statistics | Save | `save:inheritance`, `save:slots`, and `progress:stats` | Completed |
 | Complete Orphan GC | Save | Scanner, prompt UI, cleanup engine, user preferences | Completed |
-| Multi-Host Matrix & Input | Platform | `host:backend@1` (Landed), Linux WebDriver automation & Android >= 109 verified; `input:route` and live macOS/iOS runs unwritten | In Progress |
+| Multi-Host Matrix & Input | Platform | `host:backend@1` (Landed), Linux WebDriver automation & Android >= 109 verified; `input:route` covers advancing, confirming a choice, and going back. Gamepad support and live macOS/iOS runs are pending | In Progress |
 | Performance Tiers & Presets | Platform | `perf:tier` (Drafted, unregistered) | Planned |
 | Accessibility & Offline Profile | Platform | `a11y:*` (Drafted, unregistered), offline resource strategy | Planned |
 
@@ -59,7 +59,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 - [ ] Tauri release artifacts pass contract test suites across all supported desktop platforms.
 - [x] Orphan GC triggers strictly after `boot:settled`, never blocking initial frame presentation.
 - [x] Users can permanently dismiss orphan GC prompts, after which reminders cease.
-- [ ] Input routing covers keyboard, pointer, and touch inputs at minimum, decoupled from host-specific quirks.
+- [x] Built-in story controls use the same rules for keyboard, mouse, and single-tap input.
 
 ### Pending Items & Risks
 
@@ -178,7 +178,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 | Phase 5 | Planned | None | None |
 | Phase 6 | Planned | `editor:doc` document model (Phase 1) | None |
 
-Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for unfinished items. Phases 5–6 currently possess zero dedicated contract tests, and Phase 4 still awaits `input:route`, `perf:tier`, `a11y:*`, and live macOS/iOS execution.
+Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for unfinished items. Phases 5–6 currently possess zero dedicated contract tests, and Phase 4 still awaits gamepad input and custom bindings, `perf:tier`, `a11y:*`, and live macOS/iOS execution.
 
 ## Shared Prerequisites for All Three Phases
 
