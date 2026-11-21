@@ -23,7 +23,7 @@ Save 保存与恢复剧本播放进度，并登记每个扩展单元对旗标命
 - 手动槽位的保存、读取、删除与摘要列表；
 - 存档对象的编码与解码校验；
 - 旗标命名空间的归属登记与孤儿状态；
-- 云存档宿主契约（`save:cloud`／`save:cloud@1`）、IndexedDB `DB_VERSION = 4` 离线同步队列、基于 `baseDigest` 的三路冲突检测与裁决、跨端 `SaveBundle` 互导，以及云同步下孤儿删除传播规则；
+- 云存档宿主契约（`save:cloud`／`save:cloud@1`）、IndexedDB `DB_VERSION = 4` 离线同步队列、基于修订号与摘要的冲突检测与裁决、跨端 `SaveBundle` 互导，以及云同步下孤儿删除传播规则；
 - 已读键集合的查询与合批写入；
 - 在 Stage 在场时保存、恢复舞台快照。
 
@@ -113,10 +113,10 @@ Save 经封闭服务 `growth:save` 保存可选的 `growth` 依赖记录，依�
 
 ### 云存档契约、冲突裁决与跨端互导
 
-- **持久离线同步队列（`DB_VERSION = 4`）**：IndexedDB 在 `'saves'`、`'provenance'`、`'progress'`、`'gcConfig'`、`'publicBlocks'` 之外新增 `'syncMeta'`、`'syncQueue'`、`'syncConflicts'` 与 `'remoteTombstones'` 四个对象仓库。每次本机保存、删槽或显式剥离 `closed` 孤儿块都会在同一原子批次中更新基准摘要（`baseDigest`）与待推送队列，即使当前未挂载 `save:cloud@1` 提供方也不会丢失离线变更。
-- **基于 `baseDigest` 的三路冲突检测与四选一确定性裁决**：同步或导入时按本机摘要、远端摘要与 `baseDigest` 进行三路比对；若双端自上次共同基准后均发生不相等修改，则记入 `'syncConflicts'`（含冲突槽位的本地／远端快照及命名空间差异）并拒绝静默覆盖。用户可在应用内冲突裁决模态层（`src/shell/cloud-modal.ts`）或经 `resolveConflict(slot, resolution)` 选择 `keep-local`、`keep-remote`、`keep-newer`（时间戳相同时按 `conflictOrderKey` 字节序决胜）或 `keep-both`（将落败方完整另存至首个空闲 `slot-21+` 副本槽）。
-- **跨端可移植存档包（`SaveBundle`）**：`exportBundle` 与 `importBundle` 使用 `format: 'weftale-save-bundle@1'`，对槽位、归属记录与 `closed` 孤儿墓碑计算 JCS + SHA-256 整体摘要；任何字段篡改、槽位不一致或摘要失配都会在导入预检阶段以 fail-closed 中止，保障网页端与 Tauri 原生端之间无损互导。
-- **云端孤儿删除传播边界**：`public` 块从不产生云墓碑；`closed` 墓碑遵守「已认领优先」（`claimed-wins`）与未装载待确认（`pending-confirm`）规则，拉取远端槽位时自动保护本机未装载孤儿命名空间与远端未装载命名空间，详见[孤儿标记与清理](/architecture/orphans#云同步下孤儿删除的传播规则)。
+- **持久离线队列。** IndexedDB 第 4 版增加 `syncMeta`、`syncQueue`、`syncConflicts` 和 `remoteTombstones`。本地保存或删槽时会持久记录待推送操作，即使尚未选择云传输实现也能离线存档。
+- **冲突裁决。** 同步时比较远端修订号与 `baseRevision`，并检查本地槽位是否有待推送改动。内容相同可自动合流，双方都有不同改动时记录两份快照。调用 `resolveConflict(slot, resolution)` 可以选择 `keep-local`、`use-remote` 或 `keep-both`。保留两份时，本地存档留在原槽，远端存档写入首个空闲副本槽，例如 `01-sync-1`。
+- **跨端可移植存档包（`SaveBundle`）**：`exportBundle` 与 `importBundle` 使用 `format: 1`、`bundle: 'weftale-save-bundle'`，对槽位、归属记录与 `closed` 孤儿墓碑计算 JCS + SHA-256 整体摘要；任何字段篡改、槽位不一致或摘要失配都会在导入预检阶段以 fail-closed 中止，保障网页端与 Tauri 原生端之间无损互导。
+- **云端孤儿删除传播边界**：`public` 块从不产生云墓碑；`closed` 墓碑遵守「已认领优先」（`claimed-wins`）与未装载待确认（`pending-confirm`）规则，拉取远端槽位时保留墓碑所指、仍在本机使用或等待确认的旗标，详见[孤儿标记与清理](/architecture/orphans#云同步下孤儿删除的传播规则)。
 
 ### 读档与舞台快照
 
@@ -134,7 +134,7 @@ Save 经封闭服务 `growth:save` 保存可选的 `growth` 依赖记录，依�
 
 ## 当前实现范围
 
-- 已完成：手动槽位保存、读取、删除与摘要；JSON 编解码；IndexedDB `DB_VERSION = 4` 后端与 `'gcConfig'`／`'publicBlocks'`／`'syncMeta'`／`'syncQueue'`／`'syncConflicts'`／`'remoteTombstones'` 仓库；旗标归属（`schema: 2` 含前迁）、孤儿标记与写入限制；完整孤儿 GC（`boot:settled` 异步触发、默认阈值闲置 `30` 天／占用 `64 MiB`／冷却 `7` 天、应用内两步确认模态层与 `core:settings`「存储与清理」选项卡、默认清理 `public` 块及需用户显式勾选并二次确认剥离的未装载单元 `closed` 旗标块、`save:on-gc-completed` 通知）；云存档宿主契约（`save:cloud`／`save:cloud@1`）、持久离线同步队列、基于 `baseDigest` 的三路冲突检测与四选一确定性裁决（含 `keep-both` 另存 `slot-21+` 副本槽）、带 JCS + SHA-256 校验的跨端 `SaveBundle` 互导，以及云同步下孤儿删除传播规则（`public` 不产墓碑、`closed` 已认领优先与未装载待确认）；已读集合；舞台快照的保存与恢复；内置外壳的 20 个常驻手动槽及按需副本槽、覆盖二次确认与缺失单元提示。
+- 已完成：手动槽位保存、读取、删除与摘要；JSON 编解码；IndexedDB `DB_VERSION = 4` 后端与 `'gcConfig'`／`'publicBlocks'`／`'syncMeta'`／`'syncQueue'`／`'syncConflicts'`／`'remoteTombstones'` 仓库；旗标归属（`schema: 2` 含前迁）、孤儿标记与写入限制；完整孤儿 GC（`boot:settled` 异步触发、默认阈值闲置 `30` 天／占用 `64 MiB`／冷却 `7` 天、应用内两步确认模态层与 `core:settings`「存储与清理」选项卡、默认清理 `public` 块及需用户显式勾选并二次确认剥离的未装载单元 `closed` 旗标块、`save:on-gc-completed` 通知）；云存档宿主契约（`save:cloud`／`save:cloud@1`）、持久离线同步队列、以基线修订号和内容摘要识别冲突，支持三种裁决（保留本地、采用远端、保留两份），并提供带 JCS + SHA-256 校验的跨端 `SaveBundle` 互导，以及云同步下孤儿删除传播规则（`public` 不产墓碑、`closed` 已认领优先与未装载待确认）；已读集合；舞台快照的保存与恢复；内置外壳的 20 个常驻手动槽及按需副本槽、覆盖二次确认与缺失单元提示。
 - 未实现：自动存档与快速槽在界面上置灰，未提供；内置中心化远端云账号后台与周目继承未实现。
 - 按设计，卸载单元只标记孤儿，不删除进度；GC 清理与云端 `closed` 墓碑传播仅在满足条件且经本机应用内清单确认（`closed` 槽位块需显式勾选并二次确认）时触发，绝不静默删档。
 - 面向内置外壳的 GC 控制句柄 `SaveGcControl`（经 `config.onGcControl`）与云同步控制句柄 `SaveCloudControl`（`status`、`conflicts`、`queue`、`pendingTombstones`、`syncNow`、`resolveConflict`、`exportBundle`、`importBundle`、`dismissTombstone`，经 `config.onCloudControl`）均通过私有回调注入，不进入普通 `ctx` 服务集合，也不暴露机制插槽；`save:orphans` 仍保持只读 `list()`。

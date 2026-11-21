@@ -170,11 +170,11 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 
 | 阶段 | 状态 | 已有前置能力 | 本阶段证据 |
 | :--- | :---: | :--- | :--- |
-| Phase 4 | 实现中 | Save 槽位、旗标归属、`progress:stats` 与 Platform `host:backend@1`（Phase 0–1） | 完整孤儿 GC（`save-gc.test.ts`、`save-indexeddb.test.ts`、`gc-modal.test.ts`）、`test/host/linux-webdriver.mjs`（WebKitGTK `503/515`）及 Android 14（API 34）模拟器原生回归（`511/515`） |
+| Phase 4 | 实现中 | Save 槽位、旗标归属、`progress:stats` 与 Platform `host:backend@1`（Phase 0–1） | 云存档与孤儿 GC（`save-cloud.test.ts`、`save-gc.test.ts`、`save-indexeddb.test.ts`、`gc-modal.test.ts`）、`test/host/linux-webdriver.mjs`（WebKitGTK `503/515`）及 Android 14（API 34）模拟器原生回归（`511/515`） |
 | Phase 5 | 未实现 | 无 | 无 |
 | Phase 6 | 未实现 | `editor:doc` 文档模型（Phase 1） | 无 |
 
-前置能力只说明接口基础存在，不能当作本阶段的实现或测试证据。Phase 5–6 目前没有任何专属契约测试，Phase 4 尚余云存档、周目继承、`input:route`、`perf:tier`、`a11y:*` 与 macOS／iOS 实测未交付。
+前置能力只说明接口基础存在，不能当作本阶段的实现或测试证据。Phase 5–6 目前没有任何专属契约测试，Phase 4 尚余周目继承、`input:route`、`perf:tier`、`a11y:*` 与 macOS／iOS 实测未交付。
 
 ## 三阶段的共同前提
 

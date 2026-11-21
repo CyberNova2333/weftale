@@ -153,6 +153,7 @@ export function apply(ctx: Context, config?: SavePluginConfig): void {
     if (!current) throw new Error('没有可用的存档编解码器')
     return current.impl
   }
+  const cloudTransport = () => clouds.current((ctx.get('platform:host') as { tier?: string } | undefined)?.tier)
   const manager = new SaveManager({
     storage,
     backend: () => {
@@ -165,7 +166,7 @@ export function apply(ctx: Context, config?: SavePluginConfig): void {
     vm: () => ctx.get('script:vm') as ReturnType<SaveDependencies['vm']>,
     stage: () => stageServices(ctx),
     growth: () => ctx.get('growth:save') as GrowthSaveService | undefined,
-    cloud: () => clouds.current((ctx.get('platform:host') as { tier?: string } | undefined)?.tier),
+    cloud: cloudTransport,
     hostKind: () => config?.hostKind,
     resolveField: (input) => resolveField.run(input, (field) => field.value),
     emit: (event, payload) => {
@@ -206,8 +207,47 @@ export function apply(ctx: Context, config?: SavePluginConfig): void {
   ctx.provide('save:cloud', cloudService)
   const progress = new ProgressStats(indexedDbReadMarks(), (message) => console.warn(`[save] ${message}`))
   ctx.provide('progress:stats', Object.freeze({ isRead: (key: string) => progress.isRead(key), markRead: (key: string) => progress.markRead(key) }) satisfies ProgressStatsService)
+  // 本地事务提交后再尝试推送。合并同一轮的请求，离线或传输失败时保留队列。
+  let scheduled: ReturnType<typeof setTimeout> | undefined
+  let disposed = false
+  let requested = false
+  function scheduleSync(): void {
+    if (disposed || !cloudTransport() || globalThis.navigator?.onLine === false) return
+    requested = true
+    if (scheduled !== undefined) return
+    scheduled = setTimeout(async () => {
+      try {
+        while (requested && !disposed && cloudTransport() && globalThis.navigator?.onLine !== false) {
+          requested = false
+          await manager.syncNow()
+        }
+      } catch (error: unknown) {
+        console.warn('云存档同步失败，已保留离线队列', error)
+      } finally {
+        scheduled = undefined
+      }
+    }, 0)
+  }
+  ctx.effect(() => {
+    globalThis.addEventListener?.('online', scheduleSync)
+    return () => {
+      disposed = true
+      clearTimeout(scheduled)
+      globalThis.removeEventListener?.('online', scheduleSync)
+    }
+  })
   ctx.provide('save:slots', {
-    list: () => manager.list(), save: (slot) => manager.save(slot), load: (slot) => manager.load(slot), remove: (slot) => manager.remove(slot),
+    list: () => manager.list(),
+    load: (slot) => manager.load(slot),
+    async save(slot) {
+      const summary = await manager.save(slot)
+      scheduleSync()
+      return summary
+    },
+    async remove(slot) {
+      await manager.remove(slot)
+      scheduleSync()
+    },
   } satisfies SaveSlotsService)
   ctx.on('kernel:on-unit-unloaded', (unit) => {
     void manager.orphans().then((records) => {

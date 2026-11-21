@@ -174,11 +174,11 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 
 | Phase | Status | Existing Prerequisites | Phase-Specific Evidence |
 | :--- | :---: | :--- | :--- |
-| Phase 4 | In Progress | Save slots, flag ownership, `progress:stats`, and Platform `host:backend@1` (Phases 0–1) | Complete orphan GC (`save-gc.test.ts`, `save-indexeddb.test.ts`, `gc-modal.test.ts`), `test/host/linux-webdriver.mjs` (WebKitGTK `503/515`), and Android 14 (API 34) emulator native verification (`511/515`) |
+| Phase 4 | In Progress | Save slots, flag ownership, `progress:stats`, and Platform `host:backend@1` (Phases 0–1) | Cloud save and orphan GC (`save-cloud.test.ts`, `save-gc.test.ts`, `save-indexeddb.test.ts`, `gc-modal.test.ts`), `test/host/linux-webdriver.mjs` (WebKitGTK `503/515`), and Android 14 (API 34) emulator native verification (`511/515`) |
 | Phase 5 | Planned | None | None |
 | Phase 6 | Planned | `editor:doc` document model (Phase 1) | None |
 
-Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for unfinished items. Phases 5–6 currently possess zero dedicated contract tests, and Phase 4 still awaits cloud saves, New Game+, `input:route`, `perf:tier`, `a11y:*`, and live macOS/iOS execution.
+Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for unfinished items. Phases 5–6 currently possess zero dedicated contract tests, and Phase 4 still awaits New Game+, `input:route`, `perf:tier`, `a11y:*`, and live macOS/iOS execution.
 
 ## Shared Prerequisites for All Three Phases
 

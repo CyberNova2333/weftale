@@ -194,6 +194,54 @@ describe('§28 Phase 4 云存档与同步策略（Q123）', () => {
     expect(server.remoteSlots.get('02')?.deleted).toBe(true)
   })
 
+  it('拉取与推送等待远端期间仍可保存，本次回执只确认已经推送的修订', async () => {
+    const dev = makeManagerDevice()
+    const server = new InMemoryCloudServer()
+    const transport = server.transport()
+    function signal() {
+      let resolve!: () => void
+      const promise = new Promise<void>((done) => { resolve = done })
+      return { promise, resolve }
+    }
+    const pulling = signal()
+    const pulled = signal()
+    const pushing = signal()
+    const pushed = signal()
+    dev.connectCloud({
+      async pull(since) {
+        pulling.resolve()
+        await pulled.promise
+        return transport.pull(since)
+      },
+      async push(batch) {
+        pushing.resolve()
+        await pushed.promise
+        return transport.push(batch)
+      },
+    })
+
+    await dev.manager.save('01')
+    const syncing = dev.manager.syncNow()
+    try {
+      await pulling.promise
+      dev.setFlag('demo:step', 2)
+      await dev.manager.save('01')
+      pulled.resolve()
+      await pushing.promise
+      dev.setFlag('demo:step', 3)
+      await dev.manager.save('01')
+    } finally {
+      pulled.resolve()
+      pushed.resolve()
+    }
+    expect((await syncing).status).toBe('synced')
+    expect(server.remoteSlots.get('01')?.record?.flags['demo:step']).toBe(2)
+    expect((await dev.manager.cloudQueue()).map((op) => op.record?.flags['demo:step'])).toEqual([3])
+    expect((await dev.manager.syncNow()).status).toBe('synced')
+    expect(server.remoteSlots.get('01')?.record?.flags['demo:step']).toBe(3)
+    expect(await dev.manager.cloudQueue()).toEqual([])
+  })
+
   it('跨端单边快进、摘要一致收敛与 §20.7 本地清单重塑归属', async () => {
     const server = new InMemoryCloudServer()
     const webDev = makeManagerDevice('web', [{ id: 'demo.story', version: '1.0.0', name: '网页端显示名', flagNamespaces: ['demo'], persistence: 'closed' }])
@@ -259,14 +307,20 @@ describe('§28 Phase 4 云存档与同步策略（Q123）', () => {
     expect(conflicts[0]!.orderKey).toMatch(/^(local-newer|remote-newer-or-tied)$/)
     expect(devB.events.some((e) => e.event === 'save:on-conflict')).toBe(true)
 
-    // 1) 裁决 keep-both：本地 200 保留在 '01'，云端 100 完整写入 '01-sync-1' 并双双推回云端
+    // 运行时拒绝未登记的策略，保留冲突供后续显式裁决。
+    await expect(devB.manager.resolveConflict('01', 'unknown' as never)).rejects.toThrow()
+    expect(await devB.manager.cloudConflicts()).toHaveLength(1)
+
+    // 玩家在查看冲突期间继续存档。保留本地时应推送最新进度，并把远端快照写入副本。
+    devB.setFlag('demo:step', 201)
+    await devB.manager.save('01')
     const bothRes = await devB.manager.resolveConflict('01', 'keep-both', 6000)
     expect(bothRes).toEqual({ slot: '01', resolution: 'keep-both', copySlot: '01-sync-1', conflictResolved: true })
-    expect(devB.slots.get('01')!.flags['demo:step']).toBe(200)
+    expect(devB.slots.get('01')!.flags['demo:step']).toBe(201)
     expect(devB.slots.get('01-sync-1')!.flags['demo:step']).toBe(100)
     expect(await devB.manager.cloudConflicts()).toEqual([])
     await devB.manager.syncNow(7000)
-    expect(server.remoteSlots.get('01')!.record?.flags['demo:step']).toBe(200)
+    expect(server.remoteSlots.get('01')!.record?.flags['demo:step']).toBe(201)
     expect(server.remoteSlots.get('01-sync-1')!.record?.flags['demo:step']).toBe(100)
     // A 先拉取 B 推送后的最新修订，再开始新一轮离线分叉测试 use-remote 与 keep-local
     await devA.manager.syncNow(7500)
@@ -310,7 +364,7 @@ describe('TBD 22 孤儿删除跨端传播安全规则与 Web↔Tauri 存档包�
     devC.connectCloud(server.transport())
 
     for (const dev of [devA, devB, devC]) {
-      dev.setState({ position: { graph: 'core:g', node: 'n1', pc: 0 }, flags: { 'main:k': 1, 'dlc:hero': 'homura' }, rng: 9, visited: [] })
+      dev.setState({ position: { graph: 'core:g', node: 'n1', pc: 0 }, flags: { 'main:k': 1, 'dlc:hero': 'scout' }, rng: 9, visited: [] })
     }
     await devA.manager.save('01')
     await devA.manager.syncNow(1000)
@@ -338,13 +392,13 @@ describe('TBD 22 孤儿删除跨端传播安全规则与 Web↔Tauri 存档包�
     expect(bOutcome.ignoredClaimedTombstones).toBe(1)
     expect(bOutcome.remoteTombstonesPending).toBe(0)
     expect(await devB.manager.pendingRemoteTombstones()).toEqual([])
-    expect(devB.slots.get('01')!.flags['dlc:hero']).toBe('homura')
+    expect(devB.slots.get('01')!.flags['dlc:hero']).toBe('scout')
 
     // 4) Device C 也已卸载 mod.dlc（同未在场）：绝不静默删！登记为 pending-confirm，在 scanGc 中标 remoteSuggested 且 defaultChecked: false
     devC.setUnits([coreOnly])
     const cOutcome = await devC.manager.syncNow(4000)
     expect(cOutcome.remoteTombstonesPending).toBe(1)
-    expect(devC.slots.get('01')!.flags['dlc:hero']).toBe('homura')
+    expect(devC.slots.get('01')!.flags['dlc:hero']).toBe('scout')
     const scanC = await devC.manager.scanGc(4100)
     expect(scanC.shouldPrompt).toBe(true)
     const remoteCand = scanC.triggered.find((c) => c.unitId === 'mod.dlc')!
@@ -381,9 +435,29 @@ describe('TBD 22 孤儿删除跨端传播安全规则与 Web↔Tauri 存档包�
     expect(tauriDev.slots.get('01')!.flags['demo:step']).toBe(11)
     expect(tauriDev.slots.get('01-sync-1')!.flags['demo:step']).toBe(77)
 
-    // 同摘要再次倒入到已有同内容槽应跳过
-    const secondRes = await tauriDev.manager.importBundle(json)
-    expect(secondRes.copySlots.length).toBeGreaterThanOrEqual(0)
+    const same = await webDev.manager.importBundle(json)
+    expect(same.skippedSlots).toEqual(['01'])
+    expect(same.copySlots).toEqual([])
+  })
+
+  it.each(['web', 'tauri'] as const)('%s 批量导入预留包内原槽名，本地原档、输入档和已有副本均可读回', async (host) => {
+    const source = makeManagerDevice()
+    source.setFlag('demo:step', 20)
+    await source.manager.save('01')
+    source.setFlag('demo:step', 30)
+    await source.manager.save('01-sync-1')
+    const { json } = await source.manager.exportBundle()
+
+    const target = makeManagerDevice(host)
+    target.setFlag('demo:step', 10)
+    await target.manager.save('01')
+    const result = await target.manager.importBundle(json)
+    expect(result.copySlots).toEqual(['01-sync-2'])
+    expect(result.importedSlots).toEqual(['01-sync-1'])
+    for (const [slot, step] of [['01', 10], ['01-sync-1', 30], ['01-sync-2', 20]] as const) {
+      await target.manager.load(slot)
+      expect(target.state().flags['demo:step']).toBe(step)
+    }
   })
 })
 
@@ -434,6 +508,20 @@ describe.skipIf(typeof indexedDB === 'undefined')('Kernel + Guard 契约测试�
       const slots = activeHarness.root.get('save:slots') as SaveSlotsService
       expect(vm).toBeDefined()
       expect(slots).toBeDefined()
+
+      // 联网时保存和删除都会提交后异步同步。恢复联网可重试此前离线入队的操作。
+      vm.restore({ position: { graph: 'demo:story', node: 'start', pc: 0 }, flags: { 'core:step': 1 }, rng: 42, visited: [] })
+      await slots.save('cloud-online')
+      await vi.waitFor(() => expect(server.remoteSlots.get('cloud-online')?.record?.flags['core:step']).toBe(1))
+      await slots.remove('cloud-online')
+      await vi.waitFor(() => expect(server.remoteSlots.get('cloud-online')?.deleted).toBe(true))
+      cloudSlot.select(undefined)
+      await slots.remove('cloud-reconnect')
+      expect((await cloudSvc.queue()).some((entry) => entry.slot === 'cloud-reconnect')).toBe(true)
+      cloudSlot.select('drive-1')
+      window.dispatchEvent(new Event('online'))
+      await vi.waitFor(() => expect(server.remoteSlots.get('cloud-reconnect')?.deleted).toBe(true))
+      expect(await cloudSvc.queue()).toEqual([])
 
       await activeHarness.control.unload('mod.cloud-driver')
       expect(cloudSlot.current()).toBeUndefined()

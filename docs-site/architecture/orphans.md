@@ -203,17 +203,17 @@ GC 提示**不得使用宿主原生对话框**，必须是应用内模态层（`
 | 删除孤儿数据 | 已完成 | `purgeOrphans` 按 GC1–GC6 fail-closed 清理 `'publicBlocks'` 及用户显式勾选并二次确认的 `closed` 孤儿旗标块 |
 | `save:on-gc-completed` | 已完成 | 每次 `purgeOrphans` 完成清理后广播移除摘要 |
 | 应用内清理模态层 | 已完成 | `src/shell/gc-modal.ts` 网页与 Tauri 共用同一实现，绝不用原生对话框 |
-| 云同步下孤儿删除传播 | 已完成 | `public` 块纯属单机派生缓存不产墓碑；用户显式剥离 `closed` 块才生成 `SaveOrphanTombstone`；拉取远端 `closed` 墓碑遵守「已认领优先」（`claimed-wins`），未装载时转入 `pending-confirm` 并在 GC 清单展示「云端曾清理」与「忽略云端建议」（默认不勾选，绝不自动删档）；拉取远端槽位自动保护本机未装载孤儿命名空间与远端未装载命名空间 |
+| 云同步下孤儿删除传播 | 已完成 | `public` 块纯属单机派生缓存不产墓碑；用户显式剥离 `closed` 块才生成 `OrphanPurgeTombstone`；拉取远端 `closed` 墓碑遵守「已认领优先」（`claimed-wins`），未装载时转入 `pending-confirm` 并在 GC 清单展示「云端曾清理」与「忽略云端建议」（默认不勾选，绝不自动删档）；拉取远端槽位保留墓碑所指、仍在本机使用或等待确认的旗标 |
 
 ## 云同步下孤儿删除的传播规则
 
 多设备或跨端同步时，不同设备装载的扩展包集合往往不一致：设备 A 卸载某单元并手动剥离其 `closed` 旗标后，设备 B 可能仍装载着该单元，或暂未装载但用户希望保留进度。为此，云同步与存档包互导严格执行以下四条传播边界（实现在 `src/core/save/cloud.ts` 与 `src/core/save/cloud-sync.ts`）：
 
 1. **`public` 块绝不传播删除墓碑**：`public` 孤儿数据块纯属单机可重建缓存，本机清理 `'publicBlocks'` 不会向 `'syncQueue'` 或远端写入任何墓碑。
-2. **`closed` 块仅在用户显式剥离后生成墓碑**：唯有用户在 GC 清单中显式勾选未装载单元的 `closed` 存档槽旗标块并通过二次确认后，`purgeOrphans` 才为实际发生剥离的槽位与命名空间生成 `SaveOrphanTombstone`（`persistence: 'closed'`）并入队等待推送。
+2. **`closed` 块仅在用户显式剥离后生成墓碑**：唯有用户在 GC 清单中显式勾选未装载单元的 `closed` 存档槽旗标块并通过二次确认后，`purgeOrphans` 才为实际发生剥离的槽位与命名空间生成 `OrphanPurgeTombstone`并入队等待推送。
 3. **拉取远端墓碑遵守「已认领优先」（`claimed-wins`）与本机二次确认**：
-   - 若远端墓碑指向的 `unitId` 在本机当前**已装载**（即处于已认领状态），同步协调器立即将该墓碑标为 `ignored-claimed`，本机存档槽中的该单元旗标与归属记录原封不动；
+   - 若远端墓碑指向的 `unitId` 在本机当前**已装载**（即处于已认领状态），同步协调器立即将该墓碑标为 `ignored`，本机存档槽中的该单元旗标与归属记录原封不动；
    - 若该 `unitId` 在本机当前**未装载**，墓碑转入 `pending-confirm` 状态（持久化于 `'remoteTombstones'` 仓库），绝不自动剥离本机存档；下次打开 GC 模态层或「存储与清理」面板时，对应候选条目会显示「云端曾清理」徽标与「忽略云端建议」按钮，且复选框仍保持 `defaultChecked: false`，必须由本机用户显式勾选并二次确认才会剥离。
-4. **远端槽位合入时的命名空间保护（`preserveProtectedNamespaces`）**：当设备拉取或选用远端存档槽记录时，协调器会自动把「本机存在但远端缺失的未装载孤儿命名空间」以及「本机当前已装载但远端保存时未装载的命名空间」合并回落盘记录，防止因单端缺少扩展包而静默抹除另一端的旗标或孤儿块。
+4. **远端槽位合入时的命名空间保护（`preserveProtectedNamespaces`）**：自动合入远端槽位更新时，协调器检查该槽位的墓碑。对本机已认领或仍待确认的命名空间，远端记录缺失的旗标从本地槽位补回。
 
 相关阅读：[Save 插件参考](/plugins/save)、[policy 与写边](/concepts/policy-and-writes)、[四档扩展模型](/concepts/four-tiers)、[装载管线与 guard](/architecture/loader-guard)、[Phase 4–6](/phases/phase-4-6)。

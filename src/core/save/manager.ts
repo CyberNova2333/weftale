@@ -70,6 +70,7 @@ export interface SaveDependencies {
 
 export class SaveManager {
   #pending: Promise<unknown> = Promise.resolve()
+  #pendingSync: Promise<unknown> = Promise.resolve()
   #retained: { flags: Record<string, FlagValue>; units: SaveRecord['units']; records: Provenance[] } | undefined
   #growthContext: GrowthRestore | undefined
   #growthService: GrowthSaveService | undefined
@@ -545,7 +546,12 @@ export class SaveManager {
   }
 
   syncNow(now = Date.now()): Promise<SyncOutcome> {
-    return this.#serial(() => runCloudSync(this.#syncHostDeps(), this.dependencies.cloud?.(), now))
+    // 各轮同步依次使用游标。只有本地读写占用存档队列，网络请求可以与游玩并行。
+    const result = this.#pendingSync.then(() => runCloudSync(
+      this.#syncHostDeps(), this.dependencies.cloud?.(), (operation) => this.#serial(operation), now,
+    ))
+    this.#pendingSync = result.catch(() => undefined)
+    return result
   }
 
   resolveConflict(slot: string, resolution: CloudConflictResolution, now = Date.now()): Promise<ConflictResolveResult> {

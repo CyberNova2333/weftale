@@ -320,11 +320,18 @@ export async function getCloudStatus(
   }
 }
 
-export async function runCloudSync(
-  deps: SyncHostDeps,
-  transport: { name: string; impl: SaveCloudTransport } | undefined,
-  now = Date.now(),
-): Promise<SyncOutcome> {
+function snapshotConflict(state: SlotSyncState, record: SaveRecord | undefined, remote: RemoteSaveSnapshot, now: number): CloudConflictRecord {
+  const local = {
+    revision: state.localRevision,
+    digest: state.digest,
+    updatedAt: state.updatedAt,
+    deleted: state.deleted,
+    ...(!state.deleted && record ? { record } : {}),
+  }
+  return { slot: state.slot, detectedAt: now, baseRevision: state.baseRevision, local, remote, orderKey: conflictOrderKey(local, remote) }
+}
+
+async function applyCloudPull(deps: SyncHostDeps, pulled: Awaited<ReturnType<SaveCloudTransport['pull']>>, now: number) {
   const [meta, states, queue, existingConflicts, existingTombstones] = await Promise.all([
     deps.cloudStorage.meta(),
     deps.cloudStorage.slotStates(),
@@ -332,243 +339,231 @@ export async function runCloudSync(
     deps.cloudStorage.conflicts(),
     deps.cloudStorage.tombstones(),
   ])
-  const countPendingTombs = (list: readonly OrphanPurgeTombstone[]) => list.filter((t) => t.status === 'pending-confirm').length
+  const loadedUnits = deps.units()
+  const loadedIds = new Set(loadedUnits.map((u) => u.id))
+  const tombEval = evaluateIncomingTombstones(pulled.tombstones ?? [], existingTombstones, loadedIds, meta.deviceId)
 
-  if (!transport) {
-    const offline: SyncOutcome = {
-      status: 'offline',
-      pushed: 0,
-      pulled: 0,
-      conflicts: existingConflicts.length,
-      orphanTombstonesQueued: queue.filter((q) => q.kind === 'orphan-tombstone').length,
-      remoteTombstonesPending: countPendingTombs(existingTombstones),
-      ignoredClaimedTombstones: 0,
-      syncedAt: now,
-    }
-    deps.emitSync(offline)
-    return offline
+  const backend = deps.backend()
+  const existingProv = await deps.storage.records()
+  const stateMap = new Map(states.map((s) => [s.slot, s]))
+  const conflictMap = new Map(existingConflicts.map((c) => [c.slot, c]))
+  const newConflicts: CloudConflictRecord[] = []
+  const dequeueSeqs: number[] = []
+  const enqueueExtra: SyncQueueEntry[] = []
+  const nextStates = new Map<string, SlotSyncState>()
+  const slotCommits: CloudSlotCommit[] = []
+  let workingMeta = meta
+  let pulledCount = 0
+
+  for (const existingSlot of await backend.impl.list()) {
+    if (stateMap.has(existingSlot)) continue
+    const existingRec = await backend.impl.read(existingSlot)
+    if (!existingRec) continue
+    const existingDigest = await computeSaveDigest(existingRec)
+    const mut = prepareSlotMutation(workingMeta, existingSlot, undefined, existingRec, existingDigest, now, false)
+    workingMeta = mut.meta
+    stateMap.set(existingSlot, mut.slotState)
+    nextStates.set(existingSlot, mut.slotState)
+    enqueueExtra.push(mut.entry)
   }
 
-  try {
-    const pulled = await transport.impl.pull(meta.cursor ? { cursor: meta.cursor } : undefined)
-    const loadedUnits = deps.units()
-    const loadedIds = new Set(loadedUnits.map((u) => u.id))
-    const tombEval = evaluateIncomingTombstones(pulled.tombstones ?? [], existingTombstones, loadedIds, meta.deviceId)
+  for (const rawSnap of pulled.slots) {
+    const remote = copyRemoteSaveSnapshot(rawSnap)
+    if (conflictMap.has(remote.slot)) continue
+    const localState = stateMap.get(remote.slot)
+    const localRecord = await backend.impl.read(remote.slot)
 
-    const backend = deps.backend()
-    const existingProv = await deps.storage.records()
-    const stateMap = new Map(states.map((s) => [s.slot, s]))
-    const conflictMap = new Map(existingConflicts.map((c) => [c.slot, c]))
-    const newConflicts: CloudConflictRecord[] = []
-    const dequeueSeqs: number[] = []
-    const enqueueExtra: SyncQueueEntry[] = []
-    const nextStates = new Map<string, SlotSyncState>()
-    const slotCommits: CloudSlotCommit[] = []
-    let workingMeta = meta
-    let pulledCount = 0
-
-    for (const existingSlot of await backend.impl.list()) {
-      if (stateMap.has(existingSlot)) continue
-      const existingRec = await backend.impl.read(existingSlot)
-      if (!existingRec) continue
-      const existingDigest = await computeSaveDigest(existingRec)
-      const mut = prepareSlotMutation(workingMeta, existingSlot, undefined, existingRec, existingDigest, now, false)
-      workingMeta = mut.meta
-      stateMap.set(existingSlot, mut.slotState)
-      nextStates.set(existingSlot, mut.slotState)
-      enqueueExtra.push(mut.entry)
+    const decision = classifySlotSync(localState, remote)
+    if (decision === 'converged' && localState) {
+      nextStates.set(remote.slot, { ...localState, baseRevision: remote.revision, dirty: false })
+      for (const entry of [...queue, ...enqueueExtra]) if (entry.slot === remote.slot && entry.kind !== 'orphan-tombstone' && entry.revision <= localState.localRevision) dequeueSeqs.push(entry.seq)
+      continue
     }
-
-    for (const rawSnap of pulled.slots) {
-      const remote = copyRemoteSaveSnapshot(rawSnap)
-      if (conflictMap.has(remote.slot)) continue
-      const localState = stateMap.get(remote.slot)
-      const localRecord = await backend.impl.read(remote.slot)
-
-      const decision = classifySlotSync(localState, remote)
-      if (decision === 'converged' && localState) {
-        nextStates.set(remote.slot, { ...localState, baseRevision: remote.revision, dirty: false })
-        for (const entry of queue) if (entry.slot === remote.slot && entry.kind !== 'orphan-tombstone' && entry.revision <= localState.localRevision) dequeueSeqs.push(entry.seq)
-        continue
-      }
-      if (decision === 'accept-remote') {
-        if (remote.deleted) {
-          slotCommits.push(await writeSlotToBackendAndBuildCommit(backend, undefined, remote.slot, [], true))
+    if (decision === 'accept-remote') {
+      if (remote.deleted) {
+        slotCommits.push(await writeSlotToBackendAndBuildCommit(backend, undefined, remote.slot, [], true))
+        nextStates.set(remote.slot, {
+          slot: remote.slot,
+          localRevision: remote.revision,
+          baseRevision: remote.revision,
+          digest: '',
+          updatedAt: remote.updatedAt,
+          dirty: false,
+          deleted: true,
+        })
+      } else if (remote.record) {
+        const claimPreserved = preserveProtectedNamespaces(
+          remote.record,
+          localRecord,
+          tombEval.claimedBySlot.get(remote.slot),
+          tombEval.claimedUnitsBySlot.get(remote.slot),
+        )
+        const pendingPreserved = preserveProtectedNamespaces(
+          claimPreserved.record,
+          localRecord,
+          tombEval.pendingBySlot.get(remote.slot),
+          tombEval.pendingUnitsBySlot.get(remote.slot),
+        )
+        const effectiveRecord = pendingPreserved.record
+        const effectiveDigest = await computeSaveDigest(effectiveRecord)
+        const provenance = rebuildProvenanceForRecord(effectiveRecord, backend.name, loadedUnits, existingProv, [], now)
+        slotCommits.push(await writeSlotToBackendAndBuildCommit(backend, effectiveRecord, remote.slot, provenance, false))
+        if (claimPreserved.restored) {
+          const nextRev = Math.max(remote.revision, localState?.localRevision ?? 0) + 1
+          const dirtyState: SlotSyncState = {
+            slot: remote.slot,
+            localRevision: nextRev,
+            baseRevision: remote.revision,
+            digest: effectiveDigest,
+            updatedAt: now,
+            dirty: true,
+            deleted: false,
+          }
+          nextStates.set(remote.slot, dirtyState)
+          enqueueExtra.push({
+            seq: workingMeta.nextSeq,
+            kind: 'upsert',
+            slot: remote.slot,
+            revision: nextRev,
+            digest: effectiveDigest,
+            queuedAt: now,
+            record: effectiveRecord,
+          })
+          workingMeta = { ...workingMeta, nextSeq: workingMeta.nextSeq + 1 }
+        } else {
           nextStates.set(remote.slot, {
             slot: remote.slot,
-            localRevision: remote.revision,
+            localRevision: Math.max(remote.revision, localState?.localRevision ?? 0),
             baseRevision: remote.revision,
-            digest: '',
-            updatedAt: remote.updatedAt,
+            digest: effectiveDigest,
+            updatedAt: effectiveRecord.savedAt,
             dirty: false,
-            deleted: true,
+            deleted: false,
           })
-        } else if (remote.record) {
-          const claimPreserved = preserveProtectedNamespaces(
-            remote.record,
-            localRecord,
-            tombEval.claimedBySlot.get(remote.slot),
-            tombEval.claimedUnitsBySlot.get(remote.slot),
-          )
-          const pendingPreserved = preserveProtectedNamespaces(
-            claimPreserved.record,
-            localRecord,
-            tombEval.pendingBySlot.get(remote.slot),
-            tombEval.pendingUnitsBySlot.get(remote.slot),
-          )
-          const effectiveRecord = pendingPreserved.record
-          const effectiveDigest = await computeSaveDigest(effectiveRecord)
-          const provenance = rebuildProvenanceForRecord(effectiveRecord, backend.name, loadedUnits, existingProv, [], now)
-          slotCommits.push(await writeSlotToBackendAndBuildCommit(backend, effectiveRecord, remote.slot, provenance, false))
-          if (claimPreserved.restored) {
-            const nextRev = Math.max(remote.revision, localState?.localRevision ?? 0) + 1
-            const dirtyState: SlotSyncState = {
-              slot: remote.slot,
-              localRevision: nextRev,
-              baseRevision: remote.revision,
-              digest: effectiveDigest,
-              updatedAt: now,
-              dirty: true,
-              deleted: false,
-            }
-            nextStates.set(remote.slot, dirtyState)
-            enqueueExtra.push({
-              seq: workingMeta.nextSeq,
-              kind: 'upsert',
-              slot: remote.slot,
-              revision: nextRev,
-              digest: effectiveDigest,
-              queuedAt: now,
-              record: effectiveRecord,
-            })
-            workingMeta = { ...workingMeta, nextSeq: workingMeta.nextSeq + 1 }
-          } else {
-            nextStates.set(remote.slot, {
-              slot: remote.slot,
-              localRevision: Math.max(remote.revision, localState?.localRevision ?? 0),
-              baseRevision: remote.revision,
-              digest: effectiveDigest,
-              updatedAt: effectiveRecord.savedAt,
-              dirty: false,
-              deleted: false,
-            })
-          }
         }
-        pulledCount += 1
-        continue
       }
-      if (decision === 'conflict' && localState) {
-        const conflict: CloudConflictRecord = {
-          slot: remote.slot,
-          detectedAt: now,
-          baseRevision: localState.baseRevision,
-          local: {
-            revision: localState.localRevision,
-            digest: localState.digest,
-            updatedAt: localState.updatedAt,
-            deleted: localState.deleted,
-            ...(!localState.deleted && localRecord ? { record: localRecord } : {}),
-          },
-          remote,
-          orderKey: conflictOrderKey({ updatedAt: localState.updatedAt, digest: localState.digest, revision: localState.localRevision }, remote),
-        }
-        conflictMap.set(remote.slot, conflict)
-        newConflicts.push(conflict)
-      }
+      pulledCount += 1
+      continue
     }
-
-    const combinedQueue = [...queue.filter((e) => !dequeueSeqs.includes(e.seq)), ...enqueueExtra].sort((a, b) => a.seq - b.seq)
-    const pushOps = combinedQueue.filter((e) => e.kind === 'orphan-tombstone' || !conflictMap.has(e.slot))
-    const tombPush = pushOps.filter((e) => e.kind === 'orphan-tombstone' && e.tombstone).map((e) => e.tombstone!)
-
-    let pushedCount = 0
-    let pushCursor: string | undefined = pulled.cursor
-    if (pushOps.length > 0) {
-      const pushed = await transport.impl.push({ operations: pushOps, ...(tombPush.length ? { tombstones: tombPush } : {}), deviceId: workingMeta.deviceId })
-      if (pushed.cursor !== undefined) pushCursor = pushed.cursor
-      for (const acc of pushed.accepted) {
-        pushedCount += 1
-        if (acc.seq > 0) dequeueSeqs.push(acc.seq)
-        const curState = nextStates.get(acc.slot) ?? stateMap.get(acc.slot)
-        if (curState && curState.digest === acc.digest) {
-          nextStates.set(acc.slot, { ...curState, baseRevision: Math.max(curState.baseRevision, acc.revision), dirty: false })
-        }
-      }
-      for (const rawConf of pushed.conflicts ?? []) {
-        const remote = copyRemoteSaveSnapshot(rawConf)
-        if (conflictMap.has(remote.slot)) continue
-        const curState = nextStates.get(remote.slot) ?? stateMap.get(remote.slot)
-        if (!curState) continue
-        const localRecord = await backend.impl.read(remote.slot)
-        const conflict: CloudConflictRecord = {
-          slot: remote.slot,
-          detectedAt: now,
-          baseRevision: curState.baseRevision,
-          local: {
-            revision: curState.localRevision,
-            digest: curState.digest,
-            updatedAt: curState.updatedAt,
-            deleted: curState.deleted,
-            ...(!curState.deleted && localRecord ? { record: localRecord } : {}),
-          },
-          remote,
-          orderKey: conflictOrderKey({ updatedAt: curState.updatedAt, digest: curState.digest, revision: curState.localRevision }, remote),
-        }
-        conflictMap.set(remote.slot, conflict)
-        newConflicts.push(conflict)
-      }
+    if (decision === 'conflict' && localState) {
+      const conflict = snapshotConflict(localState, localRecord, remote, now)
+      conflictMap.set(remote.slot, conflict)
+      newConflicts.push(conflict)
     }
+  }
 
-    const finalMeta: CloudDeviceMeta = {
-      ...workingMeta,
-      cursor: pushCursor ?? workingMeta.cursor,
-      lastSyncedAt: now,
-      lastError: '',
+
+  const dequeued = new Set(dequeueSeqs)
+  const operations = [...queue, ...enqueueExtra]
+    .filter((e) => !dequeued.has(e.seq) && (e.kind === 'orphan-tombstone' || !conflictMap.has(e.slot)))
+    .sort((a, b) => a.seq - b.seq)
+  await deps.cloudStorage.applyBatch({
+    meta: { ...workingMeta, cursor: pulled.cursor ?? workingMeta.cursor },
+    slotStates: [...nextStates.values()],
+    enqueue: enqueueExtra.filter((e) => !dequeued.has(e.seq)),
+    dequeueSeqs,
+    upsertConflicts: newConflicts,
+    upsertTombstones: tombEval.upserts,
+    slotCommits,
+  })
+  for (const conflict of newConflicts) deps.emitConflict({ slot: conflict.slot, conflict: structuredClone(conflict) })
+  return { deviceId: meta.deviceId, operations, pulledCount, ignoredClaimedTombstones: tombEval.ignoredClaimedCount }
+}
+
+async function applyCloudPush(
+  deps: SyncHostDeps,
+  operations: readonly SyncQueueEntry[],
+  pushed: Awaited<ReturnType<SaveCloudTransport['push']>>,
+  now: number,
+): Promise<number> {
+  const [meta, states, queue, conflicts] = await Promise.all([
+    deps.cloudStorage.meta(), deps.cloudStorage.slotStates(), deps.cloudStorage.queue(), deps.cloudStorage.conflicts(),
+  ])
+  const sent = new Map(operations.map((op) => [op.seq, op]))
+  const pending = new Set(queue.map((op) => op.seq))
+  const stateMap = new Map(states.map((state) => [state.slot, state]))
+  const updated = new Map<string, SlotSyncState>()
+  const dequeueSeqs: number[] = []
+  for (const ack of pushed.accepted) {
+    const op = sent.get(ack.seq)
+    if (!op || op.slot !== ack.slot || op.digest !== ack.digest || !pending.delete(ack.seq)) continue
+    dequeueSeqs.push(ack.seq)
+    const state = updated.get(op.slot) ?? stateMap.get(op.slot)
+    if (!state || op.kind === 'orphan-tombstone') continue
+    // 网络往返期间玩家可能再次存档。推进已确认的云端基线，只清除本次推送修订的 dirty 标记。
+    const latest = state.localRevision === op.revision && state.digest === op.digest
+    updated.set(op.slot, { ...state, baseRevision: Math.max(state.baseRevision, ack.revision), dirty: latest ? false : state.dirty })
+  }
+  const frozen = new Set(conflicts.map((conflict) => conflict.slot))
+  const newConflicts: CloudConflictRecord[] = []
+  for (const snapshot of pushed.conflicts ?? []) {
+    const remote = copyRemoteSaveSnapshot(snapshot)
+    const state = updated.get(remote.slot) ?? stateMap.get(remote.slot)
+    if (!state || frozen.has(remote.slot)) continue
+    const record = await deps.backend().impl.read(remote.slot)
+    newConflicts.push(snapshotConflict(state, record, remote, now))
+    frozen.add(remote.slot)
+  }
+  await deps.cloudStorage.applyBatch({
+    meta: { ...meta, cursor: pushed.cursor ?? meta.cursor },
+    slotStates: [...updated.values()],
+    dequeueSeqs,
+    upsertConflicts: newConflicts,
+  })
+  for (const conflict of newConflicts) deps.emitConflict({ slot: conflict.slot, conflict: structuredClone(conflict) })
+  return dequeueSeqs.length
+}
+
+export async function runCloudSync(
+  deps: SyncHostDeps,
+  transport: { name: string; impl: SaveCloudTransport } | undefined,
+  serial: <T>(operation: () => Promise<T>) => Promise<T>,
+  now = Date.now(),
+): Promise<SyncOutcome> {
+  let pushed = 0
+  let pulled = 0
+  let ignoredClaimedTombstones = 0
+  let failure: string | undefined
+  if (transport) {
+    try {
+      const { cursor } = await serial(() => deps.cloudStorage.meta())
+      const changes = await transport.impl.pull(cursor ? { cursor } : undefined)
+      const batch = await serial(() => applyCloudPull(deps, changes, now))
+      pulled = batch.pulledCount
+      ignoredClaimedTombstones = batch.ignoredClaimedTombstones
+      if (batch.operations.length) {
+        const tombstones = batch.operations.flatMap((op) => op.kind === 'orphan-tombstone' && op.tombstone ? [op.tombstone] : [])
+        const result = await transport.impl.push({
+          operations: batch.operations, deviceId: batch.deviceId, ...(tombstones.length ? { tombstones } : {}),
+        })
+        pushed = await serial(() => applyCloudPush(deps, batch.operations, result, now))
+      }
+    } catch (error: unknown) {
+      failure = error instanceof Error ? error.message : String(error)
     }
-    const retainedQueue = combinedQueue.filter((e) => !dequeueSeqs.includes(e.seq))
-    await deps.cloudStorage.applyBatch({
-      meta: finalMeta,
-      slotStates: [...nextStates.values()],
-      enqueue: enqueueExtra.filter((e) => !dequeueSeqs.includes(e.seq)),
-      dequeueSeqs,
-      upsertConflicts: newConflicts,
-      upsertTombstones: tombEval.upserts,
-      slotCommits,
-    })
+  }
 
-    for (const conflict of newConflicts) deps.emitConflict({ slot: conflict.slot, conflict: structuredClone(conflict) })
-
-    const finalTombs = new Map(existingTombstones.map((t) => [t.id, t]))
-    for (const t of tombEval.upserts) finalTombs.set(t.id, t)
+  return serial(async () => {
+    if (transport) {
+      const meta = await deps.cloudStorage.meta()
+      const patch = failure === undefined ? { lastSyncedAt: now, lastError: '' } : { lastError: failure.slice(0, 512) }
+      await deps.cloudStorage.applyBatch({ meta: { ...meta, ...patch } })
+    }
+    const [queue, conflicts, tombstones] = await Promise.all([
+      deps.cloudStorage.queue(), deps.cloudStorage.conflicts(), deps.cloudStorage.tombstones(),
+    ])
     const outcome: SyncOutcome = {
-      status: conflictMap.size > 0 ? 'conflict' : 'synced',
-      pushed: pushedCount,
-      pulled: pulledCount,
-      conflicts: conflictMap.size,
-      orphanTombstonesQueued: retainedQueue.filter((e) => e.kind === 'orphan-tombstone').length,
-      remoteTombstonesPending: countPendingTombs([...finalTombs.values()]),
-      ignoredClaimedTombstones: tombEval.ignoredClaimedCount,
+      status: !transport ? 'offline' : failure !== undefined ? 'error' : conflicts.length ? 'conflict' : 'synced',
+      pushed, pulled, ignoredClaimedTombstones,
+      conflicts: conflicts.length,
+      orphanTombstonesQueued: queue.filter((op) => op.kind === 'orphan-tombstone').length,
+      remoteTombstonesPending: tombstones.filter((t) => t.status === 'pending-confirm').length,
       syncedAt: now,
+      ...(failure !== undefined ? { error: failure } : {}),
     }
     deps.emitSync(outcome)
     return outcome
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error)
-    await deps.cloudStorage.applyBatch({ meta: { ...meta, lastError: message.slice(0, 512) } }).catch(() => undefined)
-    const errOutcome: SyncOutcome = {
-      status: 'error',
-      pushed: 0,
-      pulled: 0,
-      conflicts: existingConflicts.length,
-      orphanTombstonesQueued: queue.filter((q) => q.kind === 'orphan-tombstone').length,
-      remoteTombstonesPending: countPendingTombs(existingTombstones),
-      ignoredClaimedTombstones: 0,
-      syncedAt: now,
-      error: message,
-    }
-    deps.emitSync(errOutcome)
-    return errOutcome
-  }
+  })
 }
 
 export async function runConflictResolution(
@@ -577,12 +572,15 @@ export async function runConflictResolution(
   resolution: CloudConflictResolution,
   now = Date.now(),
 ): Promise<ConflictResolveResult> {
+  if (resolution !== 'keep-local' && resolution !== 'use-remote' && resolution !== 'keep-both') {
+    throw new Error('未知的存档冲突裁决方式')
+  }
   const [meta, states, queue, conflicts, existingProv] = await Promise.all([
     deps.cloudStorage.meta(),
     deps.cloudStorage.slotStates(),
     deps.cloudStorage.queue(),
     deps.cloudStorage.conflicts(),
-    deps.cloudStorage.slotStates().then(() => deps.storage.records()),
+    deps.storage.records(),
   ])
   const conflict = conflicts.find((c) => c.slot === slot)
   if (!conflict) throw new Error(`槽位 ${slot} 没有待处理的云存档冲突`)
@@ -597,21 +595,7 @@ export async function runConflictResolution(
   let workingMeta = meta
   let copySlot: string | undefined
 
-  if (resolution === 'keep-local') {
-    const rev = Math.max(conflict.local.revision, conflict.remote.revision) + 1
-    const mut = prepareSlotMutation(
-      workingMeta,
-      slot,
-      { slot, localRevision: rev - 1, baseRevision: conflict.remote.revision, digest: conflict.local.digest, updatedAt: now, dirty: true, deleted: conflict.local.deleted },
-      conflict.local.record,
-      conflict.local.digest,
-      now,
-      conflict.local.deleted,
-    )
-    workingMeta = mut.meta
-    slotStates.push(mut.slotState)
-    enqueue.push(mut.entry)
-  } else if (resolution === 'use-remote') {
+  if (resolution === 'use-remote') {
     if (conflict.remote.deleted) {
       slotCommits.push(await writeSlotToBackendAndBuildCommit(backend, undefined, slot, [], true))
       slotStates.push({ slot, localRevision: conflict.remote.revision, baseRevision: conflict.remote.revision, digest: '', updatedAt: conflict.remote.updatedAt, dirty: false, deleted: true })
@@ -621,22 +605,18 @@ export async function runConflictResolution(
       slotStates.push({ slot, localRevision: conflict.remote.revision, baseRevision: conflict.remote.revision, digest: conflict.remote.digest, updatedAt: conflict.remote.updatedAt, dirty: false, deleted: false })
     }
   } else {
-    const existingSet = new Set([...(await backend.impl.list()), ...stateMap.keys()])
-    const rev = Math.max(conflict.local.revision, conflict.remote.revision) + 1
-    const keepLocalMut = prepareSlotMutation(
-      workingMeta,
-      slot,
-      { slot, localRevision: rev - 1, baseRevision: conflict.remote.revision, digest: conflict.local.digest, updatedAt: now, dirty: true, deleted: conflict.local.deleted },
-      conflict.local.record,
-      conflict.local.digest,
-      now,
-      conflict.local.deleted,
-    )
-    workingMeta = keepLocalMut.meta
-    slotStates.push(keepLocalMut.slotState)
-    enqueue.push(keepLocalMut.entry)
+    // 玩家可在冲突待处理期间继续保存或删槽，保留本地时以裁决当下的实际槽位为准。
+    const localRecord = await backend.impl.read(slot)
+    const localDigest = localRecord ? await computeSaveDigest(localRecord) : ''
+    const localRevision = Math.max(stateMap.get(slot)?.localRevision ?? conflict.local.revision, conflict.remote.revision)
+    const base = { slot, localRevision, baseRevision: conflict.remote.revision, digest: localDigest, updatedAt: now, dirty: true, deleted: !localRecord }
+    const mut = prepareSlotMutation(workingMeta, slot, base, localRecord, localDigest, now, !localRecord)
+    workingMeta = mut.meta
+    slotStates.push(mut.slotState)
+    enqueue.push(mut.entry)
 
-    if (!conflict.remote.deleted && conflict.remote.record) {
+    if (resolution === 'keep-both' && !conflict.remote.deleted && conflict.remote.record) {
+      const existingSet = new Set([...(await backend.impl.list()), ...stateMap.keys()])
       copySlot = pickCopySlot(existingSet, slot)
       const remoteCopyRecord = copySaveRecord({ ...conflict.remote.record, slot: copySlot })
       const copyDigest = await computeSaveDigest(remoteCopyRecord)
@@ -706,7 +686,8 @@ export async function runBundleImport(
     deps.storage.records(),
     deps.cloudStorage.tombstones(),
   ])
-  const existingSlots = new Set([...(await backend.impl.list()), ...states.map((s) => s.slot)])
+  // 同一批次的原槽名也要预留，避免副本先占用包内下一条记录的目标。
+  const existingSlots = new Set([...(await backend.impl.list()), ...states.map((s) => s.slot), ...bundle.records.map((r) => r.slot)])
   const stateMap = new Map(states.map((s) => [s.slot, s]))
 
   let workingMeta = meta
