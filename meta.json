@@ -40,11 +40,13 @@
     "zh": [
       "各个功能模块拆分为 16 个根插件，通过 Cordis 插件内核通信，启动时校验根插件清单哈希",
       "将外部内容按数据包、资源包、Plugin 与 Mod 四类区分管理，导入可执行脚本前需在独立页面手动确认",
+      "存档支持按内容作者的规则在独立空槽开始新周目，旧档可继续游玩",
       "自带短篇示例剧本《一封晚到的信》，可直接测试对话、立绘、分支选项与存档读档"
     ],
     "en": [
       "16 root plugins communicating through the Cordis kernel with manifest hash checks on startup",
       "Separates external content into Data, Asset, Plugin, and Mod tiers with user confirmation for executable mods",
+      "Start New Game+ in a separate slot with author-defined carryover and keep playing the original save",
       "Includes a playable short demo script for testing dialogue, sprites, branching choices, and save states"
     ]
   },

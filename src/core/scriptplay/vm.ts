@@ -8,7 +8,7 @@ import type { Condition, Edge, Instruction, IrText, ScriptGraph } from '../../sh
 import { pushBounded } from '../../shared/records'
 import type { MechanismSlot } from '../../shared/slots'
 import type { FlagsService } from './flags'
-import { copySaveState } from '../../shared/save-state'
+import { copySaveState, type SaveState } from '../../shared/save-state'
 import { nextRandom } from '../../shared/random'
 import { assertActive, interruptible, timedWaitCount } from './abort'
 import { evaluateCondition } from '../../shared/conditions'
@@ -51,7 +51,7 @@ export interface VmContext {
 }
 
 export interface Position { graph: string; node: string; pc: number; chapter?: string }
-export interface VmSnapshot { position: Position; flags: Record<string, boolean | number | string>; rng: number; visited: string[] }
+export type VmSnapshot = SaveState
 export type VmNotice = { kind: 'presentation-degraded'; op: string; at: Position } | { kind: 'optional-skipped'; op: string; at: Position }
 export type VmResult =
   | { status: 'ended'; at: Position }
@@ -95,6 +95,7 @@ export const edgeKey = (graphId: string, e: Edge, index: number) => `${graphId}#
 
 export class ScriptVm {
   #position: Position | undefined
+  #cycle: SaveState['cycle']
   #rng = 1
   readonly #visited = new Set<string>()
   readonly #notices: VmNotice[] = []
@@ -116,7 +117,7 @@ export class ScriptVm {
 
   snapshot(): VmSnapshot | undefined {
     if (!this.#position) return undefined
-    return { position: { ...this.#position }, flags: this.deps.flags.snapshot(), rng: this.#rng, visited: [...this.#visited] }
+    return { ...(this.#cycle && { cycle: { ...this.#cycle } }), position: { ...this.#position }, flags: this.deps.flags.snapshot(), rng: this.#rng, visited: [...this.#visited] }
   }
 
   /** 读档：恢复位置、旗标、随机数状态与已走过的 once 边；之后调用 play() 从该位置继续。 */
@@ -125,6 +126,7 @@ export class ScriptVm {
     const snapshot = copySaveState(s)
     this.#position = snapshot.position
     this.deps.flags.restore(snapshot.flags)
+    this.#cycle = snapshot.cycle
     this.#rng = snapshot.rng
     this.#visited.clear()
     for (const value of snapshot.visited) this.#visited.add(value)
@@ -141,6 +143,7 @@ export class ScriptVm {
     if (!g) throw new Error(`没有这张剧本图：${graphId}`)
     this.#position = { graph: graphId, node: g.entry, pc: 0, ...(chapter === undefined ? {} : { chapter }) }
     if (seed !== undefined) {
+      this.#cycle = { kind: 'round', count: 1 }
       this.#rng = seed >>> 0
       this.#visited.clear()
       this.deps.reset?.('start')

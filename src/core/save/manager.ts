@@ -4,7 +4,8 @@ import type { FlagValue } from '../../shared/ir'
 import { canonicalize } from '../../shared/jcs'
 import { copySaveState, type SaveState } from '../../shared/save-state'
 import { blockId, blockLocation, checkSlot, copySaveRecord, copyStageSnapshot, defaultProvenanceSummary, type Provenance, type SaveBackend, type SaveCodec, type SaveRecord, type StageSnapshotData } from './data'
-import type { SaveCloudStorage, SaveStorage } from './storage'
+import { planInheritance, type InheritanceCatalog, type InheritancePreview } from './inheritance'
+import type { InheritanceIntent, InheritanceStorage, SaveCloudStorage, SaveStorage } from './storage'
 import { createMemoryCloudStorage } from './storage'
 import type { GrowthRestore, GrowthSaveService } from '../../shared/growth-save'
 import { copyGcConfig, DEFAULT_GC_CONFIG, patchGcConfig, scanOrphanCandidates, stripOrphanFlagsFromSaveRecord, type GcConfig, type GcConfigPatch, type GcPurgeResult, type GcScanResult } from './gc'
@@ -41,6 +42,7 @@ export interface SaveUnit {
 }
 
 export interface SlotSummary {
+  cycle?: SaveState['cycle']
   slot: string
   savedAt: number
   position: SaveState['position']
@@ -50,9 +52,19 @@ export interface SlotSummary {
 export interface OrphanRecord extends Provenance { orphan: boolean }
 export interface LoadResult { slot: string; missingUnits: SaveRecord['units'] }
 
+interface BackendEntry { name: string; impl: SaveBackend; storeId?: string }
+
+function storageIdentity(entry: BackendEntry): string | undefined {
+  const id = entry.impl.inheritanceId
+  return typeof id === 'string' && id.trim() ? entry.storeId ?? id : undefined
+}
+
 export interface SaveDependencies {
+  registeredBackend?(name: string): BackendEntry | undefined
+  resetSessions?(): Promise<void>
+  inheritance?: InheritanceCatalog
   storage: SaveStorage
-  backend(): { name: string; impl: SaveBackend }
+  backend(): BackendEntry
   codec(): SaveCodec
   units(): SaveUnit[]
   vm(): { snapshot(): SaveState | undefined; restore(snapshot: SaveState): void; stop(): Promise<void> }
@@ -155,10 +167,7 @@ export class SaveManager {
       if (!growth && this.#growthContext?.growth) throw new Error('养成依赖服务不可用，不能丢弃保护记录后保存')
       const record = copySaveRecord({ format: 1, slot, savedAt: at, ...state, units: [...keepUnits.values()],
         ...(growth ? { growth: growth.snapshot(structuredClone(state.flags)) } : {}), ...(stage ? { stage: copyStageSnapshot(stage.snapshot()) } : {}) })
-      const codec = deps.codec()
-      const encoded = codec.encode(copySaveRecord(record))
-      const roundTrip = copySaveRecord(codec.decode(encoded))
-      if (canonicalize(roundTrip) !== canonicalize(record)) throw new Error('存档编解码器未保留完整状态')
+      this.#checkCodec(record)
       const metadata = await this.#provenance(backend.name, record, units)
       const digest = await computeSaveDigest(record)
       const [meta, slotStates] = await Promise.all([this.#cloudStorage.meta(), this.#cloudStorage.slotStates()])
@@ -181,6 +190,111 @@ export class SaveManager {
         })
       }
       this.#growthContext = { growth: record.growth, flags: structuredClone(record.flags), units: structuredClone(record.units) }
+      const summary = this.#summary(record)
+      deps.emit('save:on-save', structuredClone(summary))
+      return summary
+    })
+  }
+
+  async #inheritancePlans(slot: string, ruleId?: string) {
+    const deps = this.dependencies
+    const backend = deps.backend()
+    const catalog = deps.inheritance
+    const raw = await backend.impl.read(slot)
+    if (!raw) throw new Error(`存档槽位不存在：${slot}`)
+    const source = this.#read(slot, raw)
+    const units = deps.units()
+    const records = await deps.storage.records()
+    const plans = []
+    for (const id of ruleId === undefined ? catalog?.ids() ?? [] : [ruleId]) {
+      const rule = catalog?.get(id)
+      if (!catalog || !rule?.fromGraphs.includes(source.position.graph)) continue
+      const plan = await planInheritance(id, rule, catalog, source, units, records, backend.name, deps.growth?.(), storageIdentity(backend))
+      if (backend.name !== 'indexeddb' && (!backend.impl.createInherited || !storageIdentity(backend))) {
+        plan.preview.blocked.push('当前存档插件未适配安全创建新槽。可导出存档包，切回内置存档，导入后再继承。')
+      }
+      plans.push(plan)
+    }
+    return { plans, source, backend, units }
+  }
+
+  previewInheritance(slot: string): Promise<InheritancePreview[]> {
+    checkSlot(slot)
+    return this.#serial(async () => (await this.#inheritancePlans(slot)).plans.map(plan => plan.preview))
+  }
+
+  #sameStorage(backend: SaveBackend, intent: InheritanceIntent): boolean {
+    const live = this.dependencies.registeredBackend ? this.dependencies.registeredBackend(intent.backend) : this.dependencies.backend()
+    return live?.name === intent.backend && live.impl === backend && storageIdentity(live) === intent.storeId
+  }
+
+  async #finishExternal(store: InheritanceStorage, backend: SaveBackend, intent: InheritanceIntent) {
+    if (!this.#sameStorage(backend, intent)) throw new Error('请恢复原存档插件和存储空间后继续')
+    const outcome = await backend.createInherited!({ id: intent.id, source: copySaveRecord(intent.source), target: copySaveRecord(intent.target) })
+    if (!this.#sameStorage(backend, intent)) throw new Error('存档空间已切换，恢复记录已保留')
+    if (outcome === 'occupied' || outcome === 'source-changed') {
+      await store.discard(intent.id)
+      return outcome
+    }
+    if (outcome !== 'created') throw new Error('存档插件未返回明确的创建结果，已保留恢复记录')
+    const current = await backend.read(intent.target.slot)
+    if (!current || canonicalize(copySaveRecord(current)) !== canonicalize(intent.target)) {
+      // 玩家已在插件中另存或删除了新槽，迟到的恢复不得把旧快照推回云端。
+      await store.discard(intent.id)
+      return 'superseded'
+    }
+    return await store.finish(intent) ? 'created' : 'finished'
+  }
+
+  recoverInheritance(registeredName?: string): Promise<void> {
+    return this.#serial(async () => {
+      const entry = registeredName ? this.dependencies.registeredBackend?.(registeredName) : this.dependencies.backend()
+      if (!entry) return
+      const { name, impl } = entry
+      const store = this.dependencies.storage.inheritance
+      if (!store || !impl.createInherited || !storageIdentity(entry) || name === 'indexeddb') return
+      for (const intent of await store.pending(name, storageIdentity(entry)!)) {
+        const result = await this.#finishExternal(store, impl, intent)
+        if (result === 'created') this.dependencies.emit('save:on-save', this.#summary(intent.target))
+      }
+    })
+  }
+
+  inherit(slot: string, target: string, rule: string, token: string): Promise<SlotSummary> {
+    checkSlot(slot)
+    checkSlot(target)
+    if (target === slot) throw new Error('新周目须选择另一个空槽位')
+    return this.#serial(async () => {
+      const deps = this.dependencies
+      const store = deps.storage.inheritance
+      if (!store) throw new Error('存档服务缺少安全创建新槽的能力')
+      const { plans, source, backend, units } = await this.#inheritancePlans(slot, rule)
+      const plan = plans[0]
+      if (!plan || plan.preview.token !== token) throw new Error('原档或继承规则已变化，请重新预览')
+      if (!plan.position || plan.preview.blocked.length) throw new Error(plan.preview.blocked.join('；'))
+      if (await backend.impl.read(target) || (await this.#cloudStorage.conflicts()).some(c => c.slot === target)) throw new Error('目标槽已被占用或存在云冲突，请另选空槽')
+      const { flags, awakenings, skillUps } = plan.projection
+      const record = copySaveRecord({ format: 1, slot: target, savedAt: Date.now(), position: plan.position,
+        cycle: plan.preview.cycle, flags, visited: [], rng: crypto.getRandomValues(new Uint32Array(1))[0],
+        units: units.map(({ id, version }) => ({ id, version })),
+        stage: { bg: null, cast: [], camera: { zoom: 1, x: 0.5, y: 0.5 } },
+        ...(awakenings.length || skillUps.length ? { growth: { schema: 2, awakenings, skillUps } } : {}) })
+      this.#checkCodec(record)
+      const intent: InheritanceIntent = { id: crypto.randomUUID(), source, target: record, backend: backend.name,
+        storeId: storageIdentity(backend) ?? '', digest: await computeSaveDigest(record),
+        provenance: await this.#provenance(backend.name, record, units) }
+      const active = deps.backend()
+      if (active.name !== backend.name || active.impl !== backend.impl || (storageIdentity(active) ?? '') !== intent.storeId) throw new Error('存档后端已切换，请重新预览')
+      if (backend.name === 'indexeddb') {
+        if (!await store.finish(intent)) throw new Error('原档已变化或目标槽已被占用，请重新预览')
+      } else {
+        await store.begin(intent)
+        const result = await this.#finishExternal(store, backend.impl, intent).catch(error => {
+          throw new Error(`尚未确认新槽的同步登记。恢复记录已保留，重新装载原插件或执行同步后请查看目标槽。详情：${error instanceof Error ? error.message : String(error)}`, { cause: error })
+        })
+        if (result === 'superseded') throw new Error('新槽已再次变更，请刷新存档列表')
+        if (result === 'occupied' || result === 'source-changed') throw new Error('原档已变化或目标槽已被占用，请重新预览')
+      }
       const summary = this.#summary(record)
       deps.emit('save:on-save', structuredClone(summary))
       return summary
@@ -270,6 +384,7 @@ export class SaveManager {
       await deps.storage.record(claims)
       const vm = deps.vm()
       await vm.stop()
+      if (record.cycle && (record.cycle.kind === 'inheritance' || record.cycle.count > 1)) await deps.resetSessions?.()
       const context: GrowthRestore = { growth: record.growth, flags: structuredClone(record.flags), units: structuredClone(record.units) }
       growth?.restore(context)
       vm.restore(copySaveState(record))
@@ -547,7 +662,7 @@ export class SaveManager {
 
   syncNow(now = Date.now()): Promise<SyncOutcome> {
     // 各轮同步依次使用游标。只有本地读写占用存档队列，网络请求可以与游玩并行。
-    const result = this.#pendingSync.then(() => runCloudSync(
+    const result = this.#pendingSync.then(() => this.recoverInheritance()).then(() => runCloudSync(
       this.#syncHostDeps(), this.dependencies.cloud?.(), (operation) => this.#serial(operation), now,
     ))
     this.#pendingSync = result.catch(() => undefined)
@@ -567,6 +682,13 @@ export class SaveManager {
     return this.#serial(() => runBundleImport(this.#syncHostDeps(), text, options, now))
   }
 
+  #checkCodec(record: SaveRecord): void {
+    const codec = this.dependencies.codec()
+    const encoded = codec.encode(copySaveRecord(record))
+    const roundTrip = copySaveRecord(codec.decode(encoded))
+    if (canonicalize(roundTrip) !== canonicalize(record)) throw new Error('存档编解码器未保留完整状态')
+  }
+
   #read(slot: string, data: unknown): SaveRecord {
     const record = copySaveRecord(data)
     if (record.slot !== slot) throw new Error('存档槽位与读取目标不符')
@@ -574,6 +696,6 @@ export class SaveManager {
   }
 
   #summary(record: SaveRecord): SlotSummary {
-    return { slot: record.slot, savedAt: record.savedAt, position: { ...record.position }, units: record.units.map((unit) => ({ ...unit })) }
+    return { ...(record.cycle && { cycle: { ...record.cycle } }), slot: record.slot, savedAt: record.savedAt, position: { ...record.position }, units: record.units.map((unit) => ({ ...unit })) }
   }
 }

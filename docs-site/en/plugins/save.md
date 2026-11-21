@@ -35,7 +35,7 @@ Save records and restores scenario playback progress, and registers flag namespa
 
 - Defining script VM states or managing scenario resumption (see [ScriptPlay](/en/plugins/scriptplay));
 - Concrete presentation execution for visuals or audio (see [Stage](/en/plugins/stage) and [Audio](/en/plugins/audio));
-- Built-in centralized remote cloud account backends, autosaves, and New Game+; these belong to subsequent phases or external implementation slot providers;
+- Built-in centralized remote cloud account backends and autosaves; these belong to subsequent phases or external implementation slot providers;
 - The visual presentation of save management screens; the built-in shell merely consumes services from this plugin.
 
 ## Public Interfaces
@@ -84,6 +84,24 @@ Save objects include `format: 1`, slot ID, timestamp, playback position, flags, 
 Save also carries the optional `growth` dependency metadata through the closed `growth:save` service. It uses final serialized flags, validates metadata before restoring state, and rejects codecs that discard the field. Missing definitions restrict Growth calculations without deleting flags. Legacy saves missing original units or versions use conservative restrictions; see [Growth](/en/plugins/growth#missing-definitions-after-restart).
 
 New Growth metadata uses schema 2 with awakening and skill dependencies and separate pending unit lists. Readers accept schema 1 and saves without this field; older programs reject schema 2. Missing skill definitions or changed level-flag bindings block affected skills and bound battle setup. Resaving while definitions are absent preserves protection.
+
+## Starting a new playthrough
+
+Choose **新周目** on an occupied save slot, review the destination chapter and the data to keep, then confirm an empty target slot. The original save stays playable. In the bundled story, a save from any chapter can restart at the crossroads.
+
+Authors register rules in `data/save/inheritance/<namespace>/<name>.json`. The `value` object requires a `title`, a list of source graph IDs in `fromGraphs`, and a `startChapter`. Optional `endings` match any listed flag/value pair in the source save. Omit the list to allow an ungated restart. List permanent gallery and ending flags in `permanent`. Local settings and read lines are shared across playthroughs.
+
+Each entry in `groups` has a `kind`, a display `label`, and `entries`. Use profile IDs for `levels`, skill-up IDs for `skills`, equipment IDs for `equipment`, item IDs for `items`, and flag names for `currency`. An optional group with a missing dependency is skipped as a whole. Set `required: true` to block creation until its dependencies are available.
+
+Legacy saves without a round number produce a slot marked “first carryover”. Its next descendant shows “second carryover”. For a known first playthrough, the new slot displays round two. The count survives saving, loading and bundle transfer.
+
+Call `save:slots.previewInheritance(source)`, then pass the selected rule ID and its token to `inherit(source, target, id, token)`. Reopen the preview if its source or rule changes. The destination must still be empty at write time.
+
+### Storage plugin support
+
+Supply a stable `inheritanceId` for the active account or storage location and implement `createInherited({ id, source, target })` on the save backend. In one transaction, compare the stored source snapshot, create the destination only if empty, and persist the operation ID with its result. Return `created`, `occupied`, or `source-changed`. Replaying an ID must return the original result even if the target was later deleted.
+
+The framework journals the confirmed request before calling the backend. When the same provider and storage location return, it can recover the operation and record ownership and one sync entry. Players using older plugins can transfer the original through a save bundle and start New Game+ in built-in storage.
 
 ## Key Semantics
 
@@ -139,7 +157,7 @@ New Growth metadata uses schema 2 with awakening and skill dependencies and sepa
 ## Current Implementation Scope
 
 - **Completed**: Manual slot saving, loading, deletion, and summaries; JSON codec; IndexedDB `DB_VERSION = 4` backend with `'gcConfig'`, `'publicBlocks'`, `'syncMeta'`, `'syncQueue'`, `'syncConflicts'`, and `'remoteTombstones'` stores and transactional atomic commits; flag ownership (`schema: 2` forward-migrating `schema: 1`), orphan flagging, and write restrictions; complete orphan GC (`boot:settled` non-blocking trigger, default `30`-day dormancy / `64 MiB` quota / `7`-day anti-fatigue cooldown, shared in-app confirmation modal + `core:settings` Storage & Cleanup tab, default `public` purge plus explicit opt-in & secondary-confirmed stripping of unloaded units' `closed` flag blocks from save slots, and `save:on-gc-completed` emission); cloud save host contracts (`save:cloud` / `save:cloud@1`), persistent offline sync queue, conflict detection using the base revision and content digests, with choices to keep the local save, use the remote save, or keep both, JCS + SHA-256 verified cross-host `SaveBundle` interchange, and cloud orphan deletion propagation (`public` local-only, `closed` claimed-wins and `pending-confirm`); read dialogue tracking; Stage snapshot persistence and restoration; built-in shell with 20 manual slots plus on-demand copy slots, overwrite confirmation dialogs, and missing unit notifications.
-- **Unimplemented**: Autosaves and quick slots are disabled in the UI; built-in centralized remote cloud account backends and New Game Plus inheritance are not implemented.
+- **Unimplemented**: Autosaves and quick slots are disabled in the UI; built-in centralized remote cloud account backends are not implemented.
 - By design, unloading units marks data as orphaned without deleting progress; orphan GC and cloud `closed` tombstones clean only after conditions and explicit local in-app confirmation (never auto-cleaning `closed` blocks without explicit opt-in and secondary confirmation).
 - Closed `SaveGcControl` handles (`config.onGcControl`) and `SaveCloudControl` handles (`status`, `conflicts`, `queue`, `pendingTombstones`, `syncNow`, `resolveConflict`, `exportBundle`, `importBundle`, `dismissTombstone` via `config.onCloudControl`) are injected strictly into the built-in shell, staying absent from ordinary `ctx` services and exposing zero mechanism slots while `save:orphans` stays read-only (`list()`).
 

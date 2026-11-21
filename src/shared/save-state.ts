@@ -2,7 +2,15 @@
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 import type { FlagValue } from './ir'
 
+export interface CycleCount { kind: 'round' | 'inheritance'; count: number }
+
+export function cycleLabel(cycle: CycleCount): string {
+  if (cycle.kind === 'round') return `第 ${cycle.count} 周目`
+  return cycle.count === 1 ? '首次继承' : `第 ${cycle.count} 次继承`
+}
+
 export interface SaveState {
+  cycle?: CycleCount
   position: { graph: string; node: string; pc: number; chapter?: string }
   flags: Record<string, FlagValue>
   rng: number
@@ -47,5 +55,8 @@ export function copySaveState(input: unknown): SaveState {
       throw new Error(`存档旗标不合法：${name}`)
     }
   }
-  return { position: { ...position }, flags: Object.fromEntries(flags), rng: state.rng, visited: [...state.visited] }
+  const cycle = state.cycle
+  if (cycle !== undefined && (!cycle || !['round', 'inheritance'].includes(cycle.kind)
+    || !Number.isSafeInteger(cycle.count) || cycle.count < 1)) throw new Error('存档周目计数不合法')
+  return { ...(cycle && { cycle: { kind: cycle.kind, count: cycle.count } }), position: { ...position }, flags: Object.fromEntries(flags), rng: state.rng, visited: [...state.visited] }
 }

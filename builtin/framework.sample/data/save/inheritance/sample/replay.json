@@ -1,0 +1,11 @@
+{
+  "value": {
+    "title": "回到路口",
+    "fromGraphs": [
+      "sample:arrival",
+      "sample:letter",
+      "sample:trial"
+    ],
+    "startChapter": "sample:arrival"
+  }
+}

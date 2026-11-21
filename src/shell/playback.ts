@@ -10,6 +10,8 @@ import type { KernelControl } from '../core/kernel/index'
 import type { HistoryView } from '../core/scriptplay/index'
 import type { MixerService } from '../core/audio/index'
 import type { ImplSlot } from '../shared/slots'
+import { openInheritanceModal } from './inheritance-modal'
+import { cycleLabel } from '../shared/save-state'
 import { h, replace } from '../shared/dom'
 import { applySettings, loadSettings, mountSettingsDrawer } from './settings'
 import { downloadSaveBundle, openConflictModal, openImportBundleModal, triggerCloudSync, type CloudUiDeps } from './cloud-modal'
@@ -301,12 +303,18 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
         }
         const missing = summary?.units.filter((unit) => !loaded.has(unit.id)).length ?? 0
         return h('article', { class: 'save-card', 'data-skin': summary ? 'save.card' : 'save.card.empty' }, h('h3', {}, `${slot} · ${summary ? '已有存档' : '空槽位'}`),
-          summary && h('p', { class: 'note' }, time(summary.savedAt)),
+          summary && h('p', { class: 'note' }, [time(summary.savedAt), ...(summary.cycle ? [cycleLabel(summary.cycle)] : [])].join(' · ')),
           summary && h('p', { class: 'save-position' }, positionText(summary.position)), preview,
           summary && h('p', { class: missing ? 'err' : 'note' }, missing ? `缺失 ${missing} 个单元` : `使用的 ${summary.units.length} 个单元均已装载`),
           h('div', { class: 'save-actions' },
             // 只有剧情播放中才有可存的进度（主页上不能存）
             h('button', { class: 'btn', disabled: !playing || !vm.snapshot(), 'data-skin': 'save.button.write', onclick: () => chooseWrite(slot, summary) }, summary ? '覆盖' : '保存'),
+            summary && h('button', { class: 'btn', 'data-skin': 'save.button.inherit', onclick: () => {
+              void openInheritanceModal(openModal, saves, slot, summaries.map(s => s.slot), (next, enter) => {
+                if (enter) void load(next)
+                else if (body.isConnected) void renderList().catch(showError)
+              }, () => body.isConnected).catch(showError)
+            } }, '新周目'),
             summary && h('button', { class: 'btn primary', 'data-skin': 'save.button.load', onclick: () => chooseLoad(summary) }, '读取')))
       }
       replace(list,

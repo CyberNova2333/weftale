@@ -38,6 +38,7 @@ describe('RPM 生成', () => {
       { owner: 'growth', id: 'growth:skill-ups', policy: 'public' },
       { owner: 'platform', id: 'ui:skins', policy: 'public' },
       { owner: 'platform', id: 'ui:screen-defaults', policy: 'public' },
+      { owner: 'save', id: 'save:inheritance', policy: 'public' },
       { owner: 'scriptplay', id: 'script:graphs', policy: 'public' },
       { owner: 'scriptplay', id: 'script:chapters', policy: 'public' },
       { owner: 'text', id: 'text:fonts', policy: 'public' },
@@ -70,6 +71,8 @@ describe('RPM 生成', () => {
       { name: 'list', mode: 'read', policy: 'public', async: true },
       { name: 'save', mode: 'write', policy: 'ask-on-use', async: true },
       { name: 'load', mode: 'write', policy: 'ask-on-use', async: true },
+      { name: 'previewInheritance', mode: 'read', policy: 'trusted', async: true },
+      { name: 'inherit', mode: 'write', policy: 'ask-on-use', async: true },
       { name: 'remove', mode: 'admin', policy: 'trusted', async: true },
     ])
     expect(rpm.services.find((s) => s.id === 'platform:host')?.methods?.find((m) => m.name === 'select')).toEqual({ name: 'select', mode: 'admin', policy: 'closed' })

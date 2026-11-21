@@ -6,7 +6,7 @@
 
 | 服务 | policy | 方法 |
 | --- | --- | --- |
-| `save:slots` | `trusted` | `list()` 返回槽位摘要；`save(slot)` 保存当前 VM；`load(slot)` 恢复 VM 并返回 `{ slot, missingUnits }`；`remove(slot)` 显式删除指定槽位 |
+| `save:slots` | `trusted` | `list()` 返回槽位摘要；`save(slot)` 保存当前 VM；`load(slot)` 恢复 VM 并返回 `{ slot, missingUnits }`；`remove(slot)` 显式删除指定槽位；`previewInheritance` 为 `read/trusted`，`inherit` 为 `write/ask-on-use`，均为异步 |
 | `save:codec` | `trusted` | `encode(data)` 返回 JSON 文本；`decode(text)` 校验并返回存档对象 |
 | `save:orphans` | `closed` | `list()` 异步返回归属记录副本，附当前 `orphan` 状态；不开放登记或清理方法。另通过私有 `SaveGcControl`（经 `SavePluginConfig.onGcControl` 仅注入内置外壳）暴露扫描、清理与配置操作，不进普通 `ctx` 且无机制插槽 |
 | `save:cloud` | 方法细分 | `status()`／`conflicts()`／`queue()`／`pendingTombstones()` 为 `read`／`public`／`async`；`exportBundle(options?)`／`importBundle(bundle, options?)`／`syncNow()` 为 `write`／`ask-on-use`／`async`；`resolveConflict(slot, resolution)` 为 `admin`／`trusted`／`async`。另通过私有 `SaveCloudControl`（经 `SavePluginConfig.onCloudControl` 仅注入内置外壳）暴露同步、冲突裁决、跨端存档包互导与远端孤儿墓碑忽略操作 |
@@ -23,6 +23,36 @@
 `save:on-save` 在保存成功后广播槽位摘要，`save:on-load` 广播读档结果，`save:on-orphan-detected` 在卸载后广播受影响的归属记录。
 `save:on-gc-completed` 在每次 `purgeOrphans` 完成清理后广播清理结果摘要（包含成功移除数、释放字节数与保留列表）。
 `save:on-sync` 在完成云同步或存档包导入后广播同步结果摘要（`pushedSlots`、`pulledSlots`、`conflicts`、`pendingQueueCount`、`pendingTombstoneCount`）；`save:on-conflict` 在检测到双端修改冲突时广播冲突记录列表。
+
+## 从存档开始新周目
+
+在「存读档」中找到原槽，选择「新周目」。确认页显示可用起点、本次带入的数据、跳过的组和目标槽。确认后从新槽进入剧情，原槽仍可读取。内置短篇允许从任一章节的存档回到「路口」。
+
+作者在数据包的 `data/save/inheritance/<命名空间>/<名称>.json` 中登记规则。例如，以下规则允许持有通关记录的玩家从序章重玩，保留结局和角色等级，金币、道具及任务使用开局值。
+
+```json
+{
+  "value": {
+    "title": "从序章重玩",
+    "fromGraphs": ["demo:finale"],
+    "startChapter": "demo:opening",
+    "endings": [{ "flag": "demo:ending", "value": true }],
+    "permanent": ["demo:ending"],
+    "groups": [{ "kind": "levels", "label": "角色等级", "entries": ["demo:hero"] }]
+  }
+}
+```
+
+- `fromGraphs` 匹配原槽记录的剧本图。`startChapter` 必须能解析到已装载的章节和图入口。省略 `endings` 即可随时继承，填写后须在原档中命中至少一条凭据。只有作者列入 `permanent` 的旗标会自动带入。本机设置和已读台词继续使用。
+- `groups` 支持 `levels`（角色及觉醒阶）、`skills`（技能强化条目）、`equipment`（装备份数及穿戴者）、`items`（道具条目）及 `currency`（货币旗标）。缺少定义的组会在预览中说明并整组跳过。组声明 `required: true` 时，玩家须先补齐依赖才能创建。
+- 旧档缺少周目号时，第一次创建的新槽显示「首次继承」。从该槽继续继承会显示「第 2 次继承」。新开游戏已知从第一周目开始，首次继承显示「第 2 周目」。普通读档、另存与存档包互导均保留计数。
+- `save:slots.previewInheritance(source)` 返回各方案的预览；`inherit(source, target, id, token)` 使用刚预览的方案创建空槽。原档、规则发生变化或目标槽被占用时应重新预览。确认成功后可通过普通读档入口进入。
+
+### 第三方存档插件
+
+在 `save:backend@1` 的实现上提供稳定的 `inheritanceId`，用来区分账号或存储目录，并实现 `createInherited({ id, source, target })`。插件须在一次事务中核对原档与 `source` 一致、目标槽仍为空，再写入 `target` 并记下该操作编号的结果。结果取 `created`、`occupied` 或 `source-changed`。同一编号的重试直接返回已记下的结果，即使玩家后来删除了目标槽也不能再创建。
+
+框架会先保存已确认的请求。写入中断后，原插件和存储空间再次可用时，框架用同一编号重试，并将新槽归属和一条云同步记录一起写好。未适配的插件仍可正常存取，玩家可导出存档包并在内置存档中导入后继承。
 
 ## 实现位
 

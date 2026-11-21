@@ -45,7 +45,17 @@ export interface Provenance {
 
 export type AnyProvenance = ProvenanceV1 | Provenance
 
+export interface InheritedWrite {
+  id: string
+  source: SaveRecord
+  target: SaveRecord
+}
+
 export interface SaveBackend {
+  /** 标识实际存储空间。切换账号或存储目录时须使用不同身份。 */
+  inheritanceId?: string
+  /** 原子核对原档且仅建空槽；同一操作重试须返回原裁决。 */
+  createInherited?(write: InheritedWrite): Promise<'created' | 'occupied' | 'source-changed'>
   list(): Promise<string[]>
   read(slot: string): Promise<SaveRecord | undefined>
   write(slot: string, data: SaveRecord): Promise<void>

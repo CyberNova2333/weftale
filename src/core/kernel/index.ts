@@ -72,7 +72,7 @@ export class StartupRejected extends Error {
 export interface LoaderService {
   units(): UnitInfo[]
   pending(): string[]
-  authorize(caller: CallerCtx, request: WriteRequest): void
+  authorize(caller: CallerCtx, request: WriteRequest): string | void
   /** 已生效的写边被摘除：记审计（附录 D Q98）。 */
   released(caller: CallerCtx, request: WriteRequest): void
 }

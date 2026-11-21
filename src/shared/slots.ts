@@ -32,7 +32,7 @@ export type WriteRequest =
 
 /** 由装载器实现：核对调用方是否在清单里声明过该写边；未声明即抛错，并记下已发生的写边供装载后核验。 */
 export interface WriteAuthorizer {
-  authorize(caller: CallerCtx, request: WriteRequest): void
+  authorize(caller: CallerCtx, request: WriteRequest): string | void
   /** 已生效的写边被摘除（如 hook 撤销）：装载器据此记审计（附录 D Q98）。 */
   released?(caller: CallerCtx, request: WriteRequest): void
 }
@@ -64,10 +64,10 @@ export class ImplSlot<T> {
   readonly #entries = new Map<string, ImplEntry<T>>()
   readonly #decl: Readonly<ImplSlotDecl>
   readonly #authorizer: () => WriteAuthorizer | undefined
-  readonly #changed: () => void
+  readonly #changed: (registration?: { name: string; owner: string | void }) => void
   #userPick: string | undefined
 
-  constructor(decl: ImplSlotDecl, authorizer: () => WriteAuthorizer | undefined, changed: () => void = () => {}) {
+  constructor(decl: ImplSlotDecl, authorizer: () => WriteAuthorizer | undefined, changed: (registration?: { name: string; owner: string | void }) => void = () => {}) {
     this.#decl = Object.freeze({ ...decl })
     this.#authorizer = authorizer
     this.#changed = changed
@@ -95,13 +95,13 @@ export class ImplSlot<T> {
     const caller = this.ctx
     const self = own(this)
     if (!caller) throw new SlotError('只能经服务代理调用 register')
-    self.#authorizer()?.authorize(caller, { kind: 'register', slot: self.name, name })
+    const owner = self.#authorizer()?.authorize(caller, { kind: 'register', slot: self.name, name })
     // 同名即顶替在用实现，那是 Mod 行为（L5）；这里一律拒绝
     if (self.#entries.has(name)) throw new SlotError(`实现位 ${this.name} 已有实现 ${name}`)
     const entry: ImplEntry<T> = { impl, builtin: false, seq: seqCounter++, ...(options.tiers ? { tiers: options.tiers } : {}) }
     const dispose = caller.effect(() => {
       self.#entries.set(name, entry)
-      self.#changed()
+      self.#changed({ name, owner })
       return () => {
         if (self.#entries.get(name) !== entry) return
         self.#entries.delete(name)

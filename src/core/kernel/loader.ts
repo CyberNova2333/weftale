@@ -198,7 +198,7 @@ export class Loader implements WriteAuthorizer {
 
   // —— 写边授权（统一交 KernelGuard 与 UnitPolicyGrant 核对） ——
 
-  authorize(caller: CallerCtx, request: WriteRequest): void {
+  authorize(caller: CallerCtx, request: WriteRequest): string | void {
     // 代用户选择属控制面：外壳与 boot 经根上下文调用（L11）
     if (request.kind === 'select' && (caller as unknown as Context)?.fiber === this.config.ctx.root.fiber) return
     const record = this.#recordOf(caller as unknown as Context)
@@ -206,6 +206,7 @@ export class Loader implements WriteAuthorizer {
     if (!record) throw new SlotError('写边调用方不属于框架本体或任何已装载单元')
     if (record.state) {
       this.#guard.authorize(caller, request, (k) => record.performed.add(k))
+      if (request.kind === 'register') return record.info.id
       return
     }
     if (request.kind === 'registry') throw new SlotError(`单元 ${record.info.id} 不得直接写 registry ${request.registry}；数据只经数据包写入`)

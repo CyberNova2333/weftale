@@ -31,7 +31,7 @@ Save 保存与恢复剧本播放进度，并登记每个扩展单元对旗标命
 
 - 剧本 VM 的状态定义与续播，见 [ScriptPlay](/plugins/scriptplay)；
 - 舞台、音频的实际表现，见 [Stage](/plugins/stage) 与 [Audio](/plugins/audio)；
-- 内置中心化远端云服务账号后台、自动存档与周目继承；这些属于后续阶段或外部实现位提供方；
+- 内置中心化远端云服务账号后台、自动存档；这些属于后续阶段或外部实现位提供方；
 - 外壳的存档界面本身；内置外壳只消费本插件的服务。
 
 ## 对外接口
@@ -80,6 +80,36 @@ Save 保存与恢复剧本播放进度，并登记每个扩展单元对旗标命
 Save 经封闭服务 `growth:save` 保存可选的 `growth` 依赖记录，依据实际保存的旗标生成快照，恢复状态前校验元数据；编解码丢字段时拒绝保存。缺定义只限制相关养成计算，不删除旗标；旧档缺包或版本不匹配时采用保守限制，详见 [Growth 跨重启保护](/plugins/growth#缺定义与跨重启保护)。
 
 新写入的 Growth 元数据为 schema 2，分别包含觉醒与技能依赖，以及两类旧档待核单元清单。读取兼容 schema 1 和无字段旧档；旧程序拒绝 schema 2。技能缺定义或等级旗标改绑会阻止相关技能读取及战斗开局，缺包期间再次保存仍保留保护。
+
+## 从存档开始新周目
+
+在「存读档」中找到原槽，选择「新周目」。确认页显示可用起点、本次带入的数据、跳过的组和目标槽。确认后从新槽进入剧情，原槽仍可读取。内置短篇允许从任一章节的存档回到「路口」。
+
+作者在数据包的 `data/save/inheritance/<命名空间>/<名称>.json` 中登记规则。例如，以下规则允许持有通关记录的玩家从序章重玩，保留结局和角色等级，金币、道具及任务使用开局值。
+
+```json
+{
+  "value": {
+    "title": "从序章重玩",
+    "fromGraphs": ["demo:finale"],
+    "startChapter": "demo:opening",
+    "endings": [{ "flag": "demo:ending", "value": true }],
+    "permanent": ["demo:ending"],
+    "groups": [{ "kind": "levels", "label": "角色等级", "entries": ["demo:hero"] }]
+  }
+}
+```
+
+- `fromGraphs` 匹配原槽记录的剧本图。`startChapter` 必须能解析到已装载的章节和图入口。省略 `endings` 即可随时继承，填写后须在原档中命中至少一条凭据。只有作者列入 `permanent` 的旗标会自动带入。本机设置和已读台词继续使用。
+- `groups` 支持 `levels`（角色及觉醒阶）、`skills`（技能强化条目）、`equipment`（装备份数及穿戴者）、`items`（道具条目）及 `currency`（货币旗标）。缺少定义的组会在预览中说明并整组跳过。组声明 `required: true` 时，玩家须先补齐依赖才能创建。
+- 旧档缺少周目号时，第一次创建的新槽显示「首次继承」。从该槽继续继承会显示「第 2 次继承」。新开游戏已知从第一周目开始，首次继承显示「第 2 周目」。普通读档、另存与存档包互导均保留计数。
+- `save:slots.previewInheritance(source)` 返回各方案的预览；`inherit(source, target, id, token)` 使用刚预览的方案创建空槽。原档、规则发生变化或目标槽被占用时应重新预览。确认成功后可通过普通读档入口进入。
+
+### 第三方存档插件
+
+在 `save:backend@1` 的实现上提供稳定的 `inheritanceId`，用来区分账号或存储目录，并实现 `createInherited({ id, source, target })`。插件须在一次事务中核对原档与 `source` 一致、目标槽仍为空，再写入 `target` 并记下该操作编号的结果。结果取 `created`、`occupied` 或 `source-changed`。同一编号的重试直接返回已记下的结果，即使玩家后来删除了目标槽也不能再创建。
+
+框架会先保存已确认的请求。写入中断后，原插件和存储空间再次可用时，框架用同一编号重试，并将新槽归属和一条云同步记录一起写好。未适配的插件仍可正常存取，玩家可导出存档包并在内置存档中导入后继承。
 
 ## 关键语义
 
@@ -135,7 +165,7 @@ Save 经封闭服务 `growth:save` 保存可选的 `growth` 依赖记录，依�
 ## 当前实现范围
 
 - 已完成：手动槽位保存、读取、删除与摘要；JSON 编解码；IndexedDB `DB_VERSION = 4` 后端与 `'gcConfig'`／`'publicBlocks'`／`'syncMeta'`／`'syncQueue'`／`'syncConflicts'`／`'remoteTombstones'` 仓库；旗标归属（`schema: 2` 含前迁）、孤儿标记与写入限制；完整孤儿 GC（`boot:settled` 异步触发、默认阈值闲置 `30` 天／占用 `64 MiB`／冷却 `7` 天、应用内两步确认模态层与 `core:settings`「存储与清理」选项卡、默认清理 `public` 块及需用户显式勾选并二次确认剥离的未装载单元 `closed` 旗标块、`save:on-gc-completed` 通知）；云存档宿主契约（`save:cloud`／`save:cloud@1`）、持久离线同步队列、以基线修订号和内容摘要识别冲突，支持三种裁决（保留本地、采用远端、保留两份），并提供带 JCS + SHA-256 校验的跨端 `SaveBundle` 互导，以及云同步下孤儿删除传播规则（`public` 不产墓碑、`closed` 已认领优先与未装载待确认）；已读集合；舞台快照的保存与恢复；内置外壳的 20 个常驻手动槽及按需副本槽、覆盖二次确认与缺失单元提示。
-- 未实现：自动存档与快速槽在界面上置灰，未提供；内置中心化远端云账号后台与周目继承未实现。
+- 未实现：自动存档与快速槽在界面上置灰，未提供；内置中心化远端云账号后台未实现。
 - 按设计，卸载单元只标记孤儿，不删除进度；GC 清理与云端 `closed` 墓碑传播仅在满足条件且经本机应用内清单确认（`closed` 槽位块需显式勾选并二次确认）时触发，绝不静默删档。
 - 面向内置外壳的 GC 控制句柄 `SaveGcControl`（经 `config.onGcControl`）与云同步控制句柄 `SaveCloudControl`（`status`、`conflicts`、`queue`、`pendingTombstones`、`syncNow`、`resolveConflict`、`exportBundle`、`importBundle`、`dismissTombstone`，经 `config.onCloudControl`）均通过私有回调注入，不进入普通 `ctx` 服务集合，也不暴露机制插槽；`save:orphans` 仍保持只读 `list()`。
 

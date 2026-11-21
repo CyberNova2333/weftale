@@ -42,7 +42,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 | 交付 | 大插件 | 关键接口或产物 | 状态 |
 | :--- | :--- | :--- | :---: |
 | 云存档与跨端同步 | Save | `save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 4` 离线队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播 | 已完成 |
-| 周目继承与进度统计 | Save | `progress:stats`（已落地）；周目继承未实现 | 未实现 |
+| 周目继承与进度统计 | Save | `save:inheritance`、`save:slots` 与 `progress:stats` | 已完成 |
 | 孤儿 GC 完整版 | Save | 扫描、提示 UI、清理器、用户配置 | 已完成 |
 | 多端宿主与输入 | Platform | `host:backend@1`（已落地）、Linux WebDriver 自动化与 Android ≥ 109 原生回归已通过；`input:route` 与 macOS／iOS 运行未实现 | 实现中 |
 | 性能分级与画质档位 | Platform | `perf:tier`（文稿登记，未登记契约） | 未实现 |
@@ -174,7 +174,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 | Phase 5 | 未实现 | 无 | 无 |
 | Phase 6 | 未实现 | `editor:doc` 文档模型（Phase 1） | 无 |
 
-前置能力只说明接口基础存在，不能当作本阶段的实现或测试证据。Phase 5–6 目前没有任何专属契约测试，Phase 4 尚余周目继承、`input:route`、`perf:tier`、`a11y:*` 与 macOS／iOS 实测未交付。
+前置能力只说明接口基础存在，不能当作本阶段的实现或测试证据。Phase 5–6 目前没有任何专属契约测试，Phase 4 尚余`input:route`、`perf:tier`、`a11y:*` 与 macOS／iOS 实测未交付。
 
 ## 三阶段的共同前提
 

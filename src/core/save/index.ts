@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 import type { Context } from 'cordis'
+import { Registry } from '../../shared/registry'
+import { validateInheritance, type InheritanceRule, type InheritancePreview } from './inheritance'
+import type { Condition } from '../../shared/ir'
 import type { FlagValue } from '../../shared/ir'
 import type { ImplSlotDecl } from '../../shared/contract-decl'
 import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slots'
@@ -46,6 +49,8 @@ export type {
 export { encodeSaveBundle, decodeSaveBundle } from './cloud'
 
 export interface SaveSlotsService {
+  previewInheritance(slot: string): Promise<InheritancePreview[]>
+  inherit(slot: string, target: string, rule: string, token: string): Promise<SlotSummary>
   list(): Promise<SlotSummary[]>
   save(slot: string): Promise<SlotSummary>
   load(slot: string): Promise<LoadResult>
@@ -142,7 +147,36 @@ export const inject = ['kernel:loader', 'script:vm']
 export function apply(ctx: Context, config?: SavePluginConfig): void {
   const loader = () => ctx.get('kernel:loader') as WriteAuthorizer & { units(): SaveUnit[] }
   const storage = indexedDbSaveStorage()
-  const backends = new ImplSlot<SaveBackend>(implDecl('save:backend@1'), loader)
+  const rules = new Registry<InheritanceRule>(contract.registries[0]!, loader, { validate: validateInheritance })
+  ctx.provide('save:inheritance', rules)
+  const backendOwners = new Map<string, string>()
+  function recoverBackend(name: string) {
+    if (backends.get(name)?.createInherited && !disposed) {
+      void manager.recoverInheritance(name).then(() => { if (backends.current()?.name === name) scheduleSync() })
+        .catch(error => console.warn('新周目同步登记待恢复', error))
+    }
+  }
+  const backends: ImplSlot<SaveBackend> = new ImplSlot(implDecl('save:backend@1'), loader, registration => {
+    if (registration) {
+      if (registration.owner) backendOwners.set(registration.name, registration.owner)
+      else backendOwners.delete(registration.name)
+      return
+    }
+    const name = backends.current()?.name
+    if (name && name !== 'indexeddb') recoverBackend(name)
+  })
+  // 装载器确认整个插件装载成功以后，才把待恢复的请求交还给该插件。
+  ctx.on('kernel:on-unit-loaded', unit => {
+    for (const [name, owner] of backendOwners) if (unit.id === owner) recoverBackend(name)
+  })
+  function backendEntry(name?: string) {
+    const current = name ? { name, impl: backends.get(name) } : backends.current()
+    if (!current?.impl) return undefined
+    const id = current.impl.inheritanceId
+    const identity = typeof id === 'string' && id.trim() ? id : undefined
+    return { name: current.name, impl: current.impl,
+      storeId: identity && JSON.stringify([backendOwners.get(current.name) ?? null, identity]) }
+  }
   const codecs = new ImplSlot<SaveCodec>(implDecl('save:codec-impl@1'), loader)
   const stores = new ImplSlot<SaveOrphansService>(implDecl('save:orphan-store@1'), loader)
   const clouds = new ImplSlot<SaveCloudTransport>(implDecl('save:cloud@1'), loader)
@@ -156,8 +190,36 @@ export function apply(ctx: Context, config?: SavePluginConfig): void {
   const cloudTransport = () => clouds.current((ctx.get('platform:host') as { tier?: string } | undefined)?.tier)
   const manager = new SaveManager({
     storage,
+    async resetSessions() {
+      await (ctx.get('battle:host') as { stop(): Promise<void> } | undefined)?.stop()
+      const map = ctx.get('map:logic') as { close(): void } | undefined
+      const inventory = ctx.get('explore:items') as { reset(): void } | undefined
+      map?.close()
+      inventory?.reset()
+    },
+    inheritance: {
+      ids: () => rules.ids(),
+      get: id => rules.get(id),
+      start(id) {
+        type Chapter = { entry: string; after?: string; before?: string; requires?: Condition }
+        const chapters = ctx.get('script:chapters') as Registry<Chapter>
+        const chapter = chapters.get(id)
+        if (!chapter) return undefined
+        let anchor = chapter.after ?? chapter.before
+        while (anchor) {
+          const parent = chapters.get(anchor)
+          if (!parent) return undefined
+          anchor = parent.after ?? parent.before
+        }
+        const graph = (ctx.get('script:graphs') as Registry<{ entry: string }>).get(chapter.entry)
+        if (!graph) return undefined
+        return { position: { graph: chapter.entry, node: graph.entry, pc: 0, chapter: id },
+          ...(chapter.requires && { requires: chapter.requires }) }
+      },
+    },
+    registeredBackend: name => backendEntry(name),
     backend: () => {
-      const current = backends.current()
+      const current = backendEntry()
       if (!current) throw new Error('没有可用的存档后端')
       return current
     },
@@ -238,6 +300,12 @@ export function apply(ctx: Context, config?: SavePluginConfig): void {
   })
   ctx.provide('save:slots', {
     list: () => manager.list(),
+    previewInheritance: slot => manager.previewInheritance(slot),
+    async inherit(slot, target, rule, token) {
+      const summary = await manager.inherit(slot, target, rule, token)
+      scheduleSync()
+      return summary
+    },
     load: (slot) => manager.load(slot),
     async save(slot) {
       const summary = await manager.save(slot)

@@ -15,6 +15,8 @@ export default defineContract({
         { name: 'list', mode: 'read', policy: 'public', async: true },
         { name: 'save', mode: 'write', policy: 'ask-on-use', async: true },
         { name: 'load', mode: 'write', policy: 'ask-on-use', async: true },
+        { name: 'previewInheritance', mode: 'read', policy: 'trusted', async: true },
+        { name: 'inherit', mode: 'write', policy: 'ask-on-use', async: true },
         { name: 'remove', mode: 'admin', policy: 'trusted', async: true },
       ],
     },
@@ -38,6 +40,7 @@ export default defineContract({
       ],
     },
   ],
+  registries: [{ name: 'save:inheritance', policy: 'public' }],
   mechanismSlots: [{ name: 'save:resolve-field', policy: 'trusted' }],
   notifySlots: [
     { name: 'save:on-save' },

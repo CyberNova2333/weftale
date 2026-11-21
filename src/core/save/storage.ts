@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
+import { canonicalize } from '../../shared/jcs'
+import { prepareSlotMutation } from './cloud-sync'
+import type { InheritedWrite } from './data'
 import type { ReadMarkStore } from './progress'
 import { blockLocation, checkSlot, copyProvenance, copySaveRecord, type Provenance, type SaveBackend, type SaveRecord } from './data'
 import { copyGcConfig, type GcConfig } from './gc'
@@ -51,7 +54,21 @@ export interface SaveCloudStorage {
   applyBatch(batch: CloudSyncBatch): Promise<void>
 }
 
+export interface InheritanceIntent extends InheritedWrite {
+  backend: string
+  storeId: string
+  provenance: Provenance[]
+  digest: string
+}
+export interface InheritanceStorage {
+  pending(backend: string, storeId: string): Promise<InheritanceIntent[]>
+  begin(intent: InheritanceIntent): Promise<void>
+  discard(id: string): Promise<void>
+  finish(intent: InheritanceIntent): Promise<boolean>
+}
+
 export interface SaveStorage {
+  inheritance?: InheritanceStorage
   backend: SaveBackend
   records(): Promise<Provenance[]>
   record(records: Provenance[]): Promise<void>
@@ -356,12 +373,23 @@ export function indexedDbSaveStorage(databaseName = 'adv-save'): SaveStorage {
       const stores = [slots, provenance, SYNC_META, SYNC_QUEUE, SYNC_CONFLICTS, REMOTE_TOMBSTONES]
       await transaction<void>(stores, 'readwrite', (tx) => {
         const syncMetaStore = tx.objectStore(SYNC_META)
-        if (clean.meta) syncMetaStore.put(clean.meta, SYNC_DEVICE_KEY)
+        if (clean.meta) {
+          const next = clean.meta
+          const request = syncMetaStore.get(SYNC_DEVICE_KEY)
+          request.onsuccess = () => {
+            try {
+              const previous = request.result && copyCloudMeta(request.result)
+              // 另一窗口已分配的序号即使已获回执也不能再次使用。
+              if (previous && clean.enqueue.some(entry => entry.seq < previous.nextSeq)) { tx.abort(); return }
+              syncMetaStore.put({ ...next, nextSeq: Math.max(previous?.nextSeq ?? 1, next.nextSeq) }, SYNC_DEVICE_KEY)
+            } catch { tx.abort() }
+          }
+        }
         for (const state of clean.slotStates) syncMetaStore.put(state, `${SYNC_SLOT_PREFIX}${state.slot}`)
 
         const queueStore = tx.objectStore(SYNC_QUEUE)
         for (const seq of clean.dequeueSeqs) queueStore.delete(seq)
-        for (const entry of clean.enqueue) queueStore.put(entry, entry.seq)
+        for (const entry of clean.enqueue) queueStore.add(entry, entry.seq)
 
         const conflictStore = tx.objectStore(SYNC_CONFLICTS)
         for (const slot of clean.removeConflictSlots) conflictStore.delete(slot)
@@ -399,6 +427,62 @@ export function indexedDbSaveStorage(databaseName = 'adv-save'): SaveStorage {
 
   const storage: SaveStorage = {
     backend,
+    inheritance: {
+      async pending(backend, storeId) {
+        const rows = await transaction<InheritanceIntent[]>([SYNC_META], 'readonly', (tx, done) => {
+          const req = tx.objectStore(SYNC_META).getAll(IDBKeyRange.bound('inherit:', 'inherit:~'))
+          req.onsuccess = () => done(req.result)
+        })
+        return rows.filter(row => row.backend === backend && row.storeId === storeId)
+      },
+      async begin(intent) {
+        await transaction<void>([SYNC_META], 'readwrite', tx => { tx.objectStore(SYNC_META).add(intent, `inherit:${intent.id}`) })
+      },
+      async discard(id) {
+        await transaction<void>([SYNC_META], 'readwrite', tx => { tx.objectStore(SYNC_META).delete(`inherit:${id}`) })
+      },
+      async finish(intent) {
+        const { target, source, digest } = intent
+        const builtin = intent.backend === 'indexeddb'
+        const stores = [slots, provenance, SYNC_META, SYNC_QUEUE, SYNC_CONFLICTS]
+        return transaction<boolean>(stores, 'readwrite', (tx, done) => {
+          const metadata = tx.objectStore(SYNC_META)
+          const slotStore = tx.objectStore(slots)
+          const meta = metadata.get(SYNC_DEVICE_KEY)
+          const state = metadata.get(`${SYNC_SLOT_PREFIX}${target.slot}`)
+          const journalKey = `inherit:${intent.id}`
+          const journal = builtin ? undefined : metadata.get(journalKey)
+          const original = builtin ? slotStore.get(source.slot) : undefined
+          const occupied = builtin ? slotStore.getKey(target.slot) : undefined
+          // 同一事务里按请求顺序读取；最后一个请求完成时，上述读数均已就绪。
+          const conflict = tx.objectStore(SYNC_CONFLICTS).getKey(target.slot)
+          conflict.onsuccess = () => {
+            try {
+              if (journal && !journal.result) { done(false); return }
+              if (builtin && (occupied?.result !== undefined || !original?.result ||
+                canonicalize(copySaveRecord(original.result)) !== canonicalize(source))) { done(false); return }
+              if (builtin && conflict.result !== undefined) { done(false); return }
+              const current = meta.result ? copyCloudMeta(meta.result) : createDefaultCloudMeta()
+              const prior = state.result && copySlotSyncState(state.result)
+              if (journal && prior && !prior.deleted && prior.digest === digest) {
+                removeRecords(tx, target.slot, intent.provenance, intent.backend)
+                metadata.delete(journalKey)
+                done(false)
+                return
+              }
+              const mutation = prepareSlotMutation(current, target.slot, prior, target, digest, target.savedAt, false)
+              if (builtin) slotStore.add(target, target.slot)
+              removeRecords(tx, target.slot, intent.provenance, intent.backend)
+              metadata.put(mutation.meta, SYNC_DEVICE_KEY)
+              metadata.put(mutation.slotState, `${SYNC_SLOT_PREFIX}${target.slot}`)
+              tx.objectStore(SYNC_QUEUE).add(mutation.entry, mutation.entry.seq)
+              if (journal) metadata.delete(journalKey)
+              done(true)
+            } catch { tx.abort() }
+          }
+        })
+      },
+    },
     cloud,
     async records() {
       const records = await transaction<unknown[]>([provenance], 'readonly', (tx, done) => {

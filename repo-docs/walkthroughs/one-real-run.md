@@ -35,6 +35,9 @@
 
 全部根插件就绪后，系统对随产物分发的内置包同样执行装载控制流程（逐一验证清单与归档哈希）；任一内置包未能加载都会触发整条启动回滚。全部内置包就绪后，内核向内置外壳移交有限控制面（包含经私有钩子注入给内置外壳的 `SaveGcControl` 与 `SaveCloudControl`）并切换为 `ready` 状态；随后 `afterFirstFrame()` 在首帧渲染完成后异步发出 `boot:settled`（设置 `dataset.advBootSettled = 'true'` 并触发 `shell.settle()`），按 BS2 先异步执行一次 `cloud.syncNow()` 再承接 `gc.scan()` 孤儿清理检查，绝不阻塞启动首帧。此后如果选中了云传输实现，保存、删槽或恢复联网也会触发同步。网络请求在本地存档事务之外等待，玩家可以继续读写槽位。
 
+自带短篇装载后，玩家可在存读档页选择已有槽位并打开「新周目」，从另一空槽回到首章。预览会读取原槽，确认后才创建目标槽和相应的同步记录。第三方存档插件的中断恢复契约与数据包规则示例见 [Save 接口说明](../../src/core/save/README.md#从存档开始新周目)。
+
+
 对应实现（`src/boot/main.ts`、`src/core/kernel/loader.ts`、`src/core/save/index.ts`），定位 `control.loadBuiltin`、`shell.attach`、`setState`、`afterFirstFrame`、`SaveGcControl`、`SaveCloudControl`。
 
 ## Step 5: 失败或超时按逆序撤销全部资源

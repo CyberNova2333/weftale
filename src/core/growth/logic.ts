@@ -2,6 +2,7 @@
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 import { createSkills, type GrowthSkills } from './skills'
 import { createEquipments, addEquipment, type GrowthEquipments } from './equipment'
+import { projectGrowth } from './inheritance'
 import { createGrowthProgress } from './progress'
 import type { GrowthSaveService, GrowthSaveUnit } from '../../shared/growth-save'
 // Growth 等级与素材服务（Q113 等级；Q117 觉醒）：长期状态只在条目写明的旗标里；任一检查或机制异常都不写旗标、不发通知。
@@ -348,5 +349,5 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
       return writes
     },
   })
-  return { stats, items, equipments, skills, save: progress.save, dispose: progress.dispose }
+  return { stats, items, equipments, skills, save: { ...progress.save, project: (kind, entries, source) => projectGrowth(deps, kind, entries, source) }, dispose: progress.dispose }
 }

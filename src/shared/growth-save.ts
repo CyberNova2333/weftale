@@ -24,8 +24,16 @@ export interface GrowthRestore {
   flags: Record<string, FlagValue>
   units: GrowthSaveUnit[]
 }
+export type GrowthGroupKind = 'levels' | 'skills' | 'equipment' | 'items'
+export interface GrowthProjection {
+  flags: Record<string, FlagValue>
+  awakenings: GrowthDependency[]
+  skillUps: GrowthSkillDependency[]
+}
+
 /** closed：仅供框架通过 Cordis 保存与恢复诊断上下文。 */
 export interface GrowthSaveService {
+  project?(kind: GrowthGroupKind, entries: readonly string[], source: GrowthRestore): GrowthProjection
   snapshot(flags: Record<string, FlagValue>): GrowthSaveSnapshot
   restore(input: GrowthRestore): void
 }

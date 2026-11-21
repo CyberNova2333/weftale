@@ -46,7 +46,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 | Deliverable | Large Plugin | Key Interface or Artifact | Status |
 | :--- | :--- | :--- | :---: |
 | Cloud Saves & Sync | Save | `save:cloud` / `save:cloud@1`, IDB `DB_VERSION = 4` offline sync queue, 3-way conflict resolution, cross-host `SaveBundle` interchange, cloud orphan deletion propagation | Completed |
-| New Game+ & Statistics | Save | `progress:stats` (Landed); New Game+ carryover unwritten | Planned |
+| New Game+ & Statistics | Save | `save:inheritance`, `save:slots`, and `progress:stats` | Completed |
 | Complete Orphan GC | Save | Scanner, prompt UI, cleanup engine, user preferences | Completed |
 | Multi-Host Matrix & Input | Platform | `host:backend@1` (Landed), Linux WebDriver automation & Android >= 109 verified; `input:route` and live macOS/iOS runs unwritten | In Progress |
 | Performance Tiers & Presets | Platform | `perf:tier` (Drafted, unregistered) | Planned |
@@ -178,7 +178,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 | Phase 5 | Planned | None | None |
 | Phase 6 | Planned | `editor:doc` document model (Phase 1) | None |
 
-Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for unfinished items. Phases 5–6 currently possess zero dedicated contract tests, and Phase 4 still awaits New Game+, `input:route`, `perf:tier`, `a11y:*`, and live macOS/iOS execution.
+Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for unfinished items. Phases 5–6 currently possess zero dedicated contract tests, and Phase 4 still awaits `input:route`, `perf:tier`, `a11y:*`, and live macOS/iOS execution.
 
 ## Shared Prerequisites for All Three Phases
 

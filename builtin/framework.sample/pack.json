@@ -20,6 +20,7 @@
     "data/battle/units/framework/golem.json": "sha256:84f5f2aea904b6c4ba1ef867246accf9cf300ba8c59bfbbcebf5e2d834dd6bf8",
     "data/battle/units/framework/moss.json": "sha256:5d89c8d6d371cf19525802722b61dfaabdc588174f280cdfb4e4716758f7c14d",
     "data/battle/units/framework/wisp.json": "sha256:ee3823aa0106be73def123bc27798b2f1b4aef55bdfdd2d5972588a6eb747d1c",
+    "data/save/inheritance/sample/replay.json": "sha256:99da5363831ccfee79dfffb3efaf4eb29e983f40c8454c60f5d501e3dad9a46d",
     "data/script/chapters/sample/arrival.json": "sha256:fe7e286781a16b663e07be0b549d04b08039537b288ebb16eeeee241dc80f00a",
     "data/script/chapters/sample/letter.json": "sha256:f31a678ebab58921b0657673b6d26252348fcb863c47bc287ecf4e42f1baeac6",
     "data/script/chapters/sample/trial.json": "sha256:38de160637b0ecbb18c55a67e0d739c60c2bdacc1c24195ba75dda5241458bfa",

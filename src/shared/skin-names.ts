@@ -144,6 +144,9 @@ const SUPPLEMENT: ReadonlyArray<readonly [string, SkinNameEntry]> = [
   ['gc.button.dismiss-remote', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '孤儿垃圾清理模态窗' }], // 忽略跨端清理建议按钮
   ['gc.button.skip', { kind: 'control', states: ['hover', 'pressed'], group: '孤儿垃圾清理模态窗' }], // 暂不处理并跳过本批按钮
   ['gc.button.purge', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '孤儿垃圾清理模态窗' }], // 清理所选项按钮
+  ['save.inheritance.rule', { kind: 'control', states: ['disabled'], group: '存读档弹窗' }], // 继承方案
+  ['save.inheritance.target', { kind: 'control', states: ['disabled'], group: '存读档弹窗' }], // 新槽编号
+  ['save.button.inherit', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '存读档弹窗' }], // 从原槽开始新周目
   ['save.button.sync', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '存读档弹窗' }], // 立即云同步按钮
   ['save.button.conflicts', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '存读档弹窗' }], // 解决冲突按钮
   ['save.button.export', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '存读档弹窗' }], // 导出跨端存档包按钮
