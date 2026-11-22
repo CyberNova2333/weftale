@@ -172,7 +172,7 @@ pnpm run build:web -- --shell-origin=https://game.example --trust-origin=https:/
 | 界面层与皮肤 | 已完成（Phase 3 范围） | 导航栈、主页／独立设置／剧情界面、界面默认声明与默认皮肤已在双端与原生宿主验收；Phase 4 平台适配未实现 |
 | 剧情输入路由、内置镜头震动分级与减少动态效果 | 已完成 | Phase 4 首批范围 |
 | 应用级离线模式 | 已完成 | Phase 4 首批范围；网页双源准备后与原生安装后支持断网冷启动、本机包与存读档，已在网页及 Linux、Windows 11、Android 14、macOS 15.8.3 验收 |
-| 手柄输入 | 未实现 | Phase 4 |
+| 标准手柄输入 | 双端契约已通过 | 上下选择、确认与返回，实体手柄待验 |
 | Windows WebView2 | 已通过 | Windows 11 WebView2 157 共用契约 511 项通过、4 项跳过，宿主／写出冒烟 25／10 项通过；真实章节 409 项与立绘切换 86 项已核验 |
 | Android | 已通过（WebView ≥ 109） | Android 14（API 34，WebView `113.0.5672.136`）模拟器共用契约 511 项通过、4 项跳过、冒烟 25／10 项通过并完成首屏视觉核验；MuMu Android 15／WebView 110 与 Android 13／WebView 109 已验证；Android 11 API 30 完成调试 APK 安装启动（自带 AOSP WebView 83 低于 ES2022 要求）；四架构 `cargo check` 通过 |
 | Linux 原生程序 | WebDriver 自动化已通过 | `acgcore` 16 项与 `src-tauri` 49 项 Rust 单元测试通过；经 `WebKitWebDriver` + `tauri-driver`（`pnpm run test:tauri:linux*`）在真实 WebKitGTK 窗口跑通共用契约 503 项通过、12 项跳过（总 515 项），宿主冒烟 27／27 项与写出冒烟 10／10 项通过 |

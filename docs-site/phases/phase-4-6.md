@@ -44,7 +44,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 | 云存档与跨端同步 | Save | `save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 4` 离线队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播 | 已完成 |
 | 周目继承与进度统计 | Save | `save:inheritance`、`save:slots` 与 `progress:stats` | 已完成 |
 | 孤儿 GC 完整版 | Save | 扫描、提示 UI、清理器、用户配置 | 已完成 |
-| 多端宿主与输入 | Platform | `host:backend@1`（已落地）、Linux WebDriver 自动化与 Android ≥ 109 原生回归已通过；`input:route` 已用于剧情推进、选项确认和返回。手柄输入待实现，macOS 仍有 Pixi 用例待有稳定 WebGL 的设备复验，iOS 待设备验收 | 实现中 |
+| 多端宿主与输入 | Platform | `host:backend@1`（已落地）、Linux WebDriver 自动化与 Android ≥ 109 原生回归已通过；`input:route` 已用于剧情推进、选项确认和返回。标准手柄的上下选择、确认与返回已通过网页与原生契约，实体手柄待验，macOS 仍有 Pixi 用例待有稳定 WebGL 的设备复验，iOS 待设备验收 | 实现中 |
 | 首批性能分级 | Platform、Stage | `perf:tier.current()`，内置剧情与战斗舞台按档位播放镜头震动 | 已完成 |
 | 首批无障碍 | Platform、Stage | `a11y:reduced-motion.current()`，剧情和战斗舞台跟随系统减少镜头抖动 | 已完成 |
 | 应用级离线模式 | Platform | 双源准备后断网冷启动，原生安装后可离线玩内置故事、装包和存读档；实际断网专项与真实 WebView 云队列续传（模拟网络传输）已在网页及 Linux、Windows 11、Android 14、macOS 15.8.3 验收 | 已完成 |
@@ -57,6 +57,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 - [x] 孤儿 GC 在 `boot:settled` 触发，不阻塞首帧。
 - [x] 用户可以关闭孤儿 GC 提示，关闭后不再提醒。
 - [x] 内置剧情的推进、选项确认与返回共用一套键盘、鼠标和单指点按规则。
+- [x] 标准手柄在网页与四个原生宿主上通过受控按键契约，覆盖选项焦点、确认、返回、长按及信任页隔离。实体设备单独验收。
 
 ### 尚未完成与风险
 
@@ -175,7 +176,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 | Phase 5 | 未实现 | 无 | 无 |
 | Phase 6 | 未实现 | `editor:doc` 文档模型（Phase 1） | 无 |
 
-前置能力只说明接口基础存在，不能当作本阶段的实现或测试证据。Phase 5–6 目前没有任何专属契约测试，Phase 4 仍需补齐手柄、自定义输入映射和多指手势，并完成 macOS 历史 Pixi WebGL 复验与 iOS 原生宿主验收。
+前置能力只说明接口基础存在，不能当作本阶段的实现或测试证据。Phase 5–6 目前没有任何专属契约测试，Phase 4 仍需验收实体手柄，补齐自定义输入映射和多指手势，并完成 macOS 历史 Pixi WebGL 复验与 iOS 原生宿主验收。
 
 ## 三阶段的共同前提
 

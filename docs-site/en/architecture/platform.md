@@ -176,7 +176,7 @@ Both values must be distinct, pathless HTTPS origins; missing, malformed, or ide
 | UI screens & skinning | Completed (Phase 3 scope) | Navigation stack, Home/Settings/Story screens, screen defaults, and default skin verified across Web and native hosts; Phase 4 platform adaptation remains unimplemented |
 | Story input routing, tiered camera shake, and reduced motion | Completed | Initial Phase 4 scope |
 | Application-wide offline mode | Completed | Initial Phase 4 scope; offline cold start, local packs, and save/resume verified on the web and native Linux, Windows 11, Android 14, and macOS 15.8.3 hosts |
-| Gamepad input | Unimplemented | Scheduled for Phase 4 |
+| Standard gamepad input | Web and native contracts passed | D-pad choice navigation, confirm, and back. Physical controller testing is pending. |
 | Windows WebView2 | Passed | Windows 11 WebView2 157 passes 511 shared contracts with 4 skips, plus 25 host smoke and 10 pack-writer smoke checks; real chapter 409 and sprite switching 86 verified |
 | Android | Passed (WebView >= 109) | Android 14 (API 34, WebView `113.0.5672.136`) emulator passes 511 shared contracts with 4 skips, 25/10 smoke checks, and UI render verification; MuMu Android 15 / WebView 110 and Android 13 / WebView 109 verified; Android 11 API 30 verified APK install/startup (stock AOSP WebView 83 predates ES2022); all 4 ABIs pass `cargo check` |
 | Linux Native Desktop | WebDriver Automation Passed | `acgcore` (16 passed) and `src-tauri` (49 passed) Rust unit tests pass; via `WebKitWebDriver` + `tauri-driver` (`pnpm run test:tauri:linux*`), authentic Linux WebKitGTK windows pass 503 shared contracts with 12 skips (515 total), 27/27 host smoke checks, and 10/10 pack-writer smoke checks |

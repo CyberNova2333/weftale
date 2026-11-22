@@ -149,6 +149,7 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
 
   /** 播放栏（章节列表已移到 core:home，Q74）。 */
   function refresh() {
+    if (disposed) return
     stage.querySelector('.playback-bar')?.remove()
     // 音频待解锁胶囊（设计稿 04 §4、Q59）：只在尚未解锁时出现，点它（或任何操作）即解锁并隐去
     if (playing) stage.prepend(h('div', { class: 'playback-bar', 'data-skin': 'playback.bar' },
@@ -161,16 +162,27 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
   }
 
   /** 外壳在每次用户操作后重新查询 audio:mixer.unlocked()（Q59）；恢复上下文是异步的，故稍后再查几次。 */
+  let disposed = false
   const recheckUnlock = () => {
-    if (!playing) return
+    if (!playing || disposed) return
     for (const ms of [0, 100, 400, 1200]) {
       setTimeout(() => {
+        if (disposed) return
         const capsule = stage.querySelector<HTMLElement>('.stage-unlock')
         if (capsule) capsule.hidden = mixer()?.unlocked() !== false
       }, ms)
     }
   }
-  for (const type of ['pointerdown', 'keydown', 'touchend']) document.addEventListener(type, recheckUnlock, true)
+  const unlockEvents = ['pointerdown', 'keydown', 'touchend'] as const
+  for (const type of unlockEvents) document.addEventListener(type, recheckUnlock, true)
+
+  const hasOpenDrawer = () => Boolean(drawer?.isConnected || settingsDrawer.isOpen())
+  function closeTopDrawer() {
+    // 两个抽屉使用同一层级，后挂载的节点显示在最上方。
+    const last = Array.from(stage.querySelectorAll(':scope > .degrade-drawer, :scope > .settings-drawer')).at(-1)
+    if (last?.matches('.settings-drawer')) settingsDrawer.close()
+    else if (last && last === drawer) closeDrawer()
+  }
 
   /** 历史面板（Q65）：外壳在模态层开容器，交给 history:view@1 的生效条目画；遮罩、焦点与 Esc 归外壳。 */
   function showHistory() {
@@ -325,20 +337,33 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
     void renderList().catch((error) => replace(list, h('p', { class: 'err' }, errorMessage(error))))
   }
 
-  ctx.on('platform:on-ui-request', (request) => {
-    if (request.view === 'save') showSaves()
-    else if (request.view === 'menu') showMenu()
-    else if (request.view === 'history') showHistory()
-    else if (request.view === 'settings') settingsDrawer.toggle()
-  })
-  ctx.on('stage:on-transition', (event) => {
-    transitions = Math.max(0, transitions + (event.state === 'start' ? 1 : -1))
-    transitionPill.hidden = !playing || transitions === 0
-  })
-  ctx.on('script:on-command', () => { queueMicrotask(refresh) })
-  ctx.on('script:on-choice', () => { queueMicrotask(refresh) })
-  ctx.on('script:on-flow-end', ended)
-  language.subscribe(refresh)
+  const cleanups: Array<() => void> = [
+    ctx.on('platform:on-ui-request', (request) => {
+      if (request.view === 'save') showSaves()
+      else if (request.view === 'menu') showMenu()
+      else if (request.view === 'history') showHistory()
+      else if (request.view === 'settings') settingsDrawer.toggle()
+    }),
+    ctx.on('stage:on-transition', (event) => {
+      transitions = Math.max(0, transitions + (event.state === 'start' ? 1 : -1))
+      transitionPill.hidden = !playing || transitions === 0
+    }),
+    ctx.on('script:on-command', () => { queueMicrotask(refresh) }),
+    ctx.on('script:on-choice', () => { queueMicrotask(refresh) }),
+    ctx.on('script:on-flow-end', ended),
+    language.subscribe(refresh),
+  ]
+  const dispose = () => {
+    if (disposed) return
+    disposed = true
+    closeDrawer()
+    settingsDrawer.close()
+    for (const type of unlockEvents) document.removeEventListener(type, recheckUnlock, true)
+    for (const off of cleanups.splice(0)) off()
+    transitionPill.remove()
+    stage.querySelector('.playback-bar')?.remove()
+    stage.querySelector('.stage-backdrop')?.remove()
+  }
   refresh()
-  return { refresh, showMenu, showSaves, setPlaying, settings }
+  return { refresh, showMenu, showSaves, setPlaying, settings, hasOpenDrawer, closeTopDrawer, dispose }
 }

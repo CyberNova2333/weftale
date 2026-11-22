@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 import type { Context } from 'cordis'
-import { readInput, repeatedActivation, type InputRoute, type InputTarget } from '../../shared/input-route'
+import { GAMEPAD_BUTTON_EVENT, readInput, repeatedActivation, stepChoiceFocus, type InputRoute, type InputTarget } from '../../shared/input-route'
 import type { IrText } from '../../shared/ir'
 import type { ChoiceRenderer, DialogRenderer } from './vm'
 import type { AutoplayPolicy } from './autoplay'
@@ -367,6 +367,17 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
               else toggle(letter === 'a' ? 'auto' : 'fast')
             }
           })
+          view.listen(surface, GAMEPAD_BUTTON_EVENT, (event) => {
+            if (event.defaultPrevented || !view.available()) return
+            const action = view.input('story', event)
+            if (action?.type === 'back') {
+              event.preventDefault()
+              back()
+            } else if (action?.type === 'advance') {
+              event.preventDefault()
+              progress()
+            }
+          })
         })
       },
     },
@@ -446,6 +457,23 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
               const current = enabled.indexOf(document.activeElement as HTMLButtonElement)
               const direction = key.key === 'ArrowUp' || (key.key === 'Tab' && key.shiftKey) ? -1 : 1
               enabled[(current + direction + enabled.length) % enabled.length]!.focus()
+            }
+          })
+          view.listen(surface, GAMEPAD_BUTTON_EVENT, (event) => {
+            if (event.defaultPrevented || !view.available()) return
+            const focused = buttons.indexOf(document.activeElement as HTMLButtonElement)
+            const focusedEnabled = focused >= 0 && !buttons[focused]!.disabled && request.options[focused]?.enabled === true
+            const action = view.input(focusedEnabled ? 'option' : 'choice', event)
+            if (action?.type === 'back') {
+              event.preventDefault()
+              back()
+            } else if (action?.type === 'focus') {
+              event.preventDefault()
+              stepChoiceFocus(buttons, document.activeElement, action.direction)?.focus()
+            } else if (action?.type === 'confirm') {
+              event.preventDefault()
+              const index = action.index ?? (focusedEnabled ? focused : -1)
+              if (index >= 0 && !buttons[index]?.disabled && request.options[index]?.enabled) view.finish(index)
             }
           })
         })

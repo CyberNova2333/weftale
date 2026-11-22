@@ -20,7 +20,8 @@ import './explore.css'
 import './growth.css'
 import './collection.css'
 import { mountTranslateBoard } from './translate'
-import { readInput, repeatedActivation, standardInputRoute, type InputRoute } from '../shared/input-route'
+import { GAMEPAD_BUTTON_EVENT, readInput, repeatedActivation, standardInputRoute, type InputRoute } from '../shared/input-route'
+import { bindStandardGamepad } from './gamepad'
 import { h, replace } from '../shared/dom'
 import { formatTime } from '../shared/format'
 import { GENERIC_MESSAGES, type PendingCode, type RejectCode } from '../shared/codes'
@@ -72,6 +73,8 @@ export interface Shell {
   attach(a: ShellAttach): void
   /** BS1–BS3：在全部扩展装载及首帧绘制完成后触发 boot:settled 后台巡检。 */
   settle?(): void
+  /** 撤销外壳已安装的监听器与手柄轮询并摘除根节点（可重复调用）。 */
+  dispose(): void
 }
 
 const THEME_KEY = 'adv.shell.theme'
@@ -187,37 +190,38 @@ export function mountShell(host: HTMLElement): Shell {
   const applyScale = () => {
     shell.style.setProperty('zoom', String(scale / 100))
   }
-  document.addEventListener('visibilitychange', () => root.classList.toggle('perf-frozen', document.hidden))
-  if (typeof window !== 'undefined' && window.matchMedia) {
-    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
-      setTheme(e.matches ? 'dark' : 'light')
-    })
-  }
+  const onVisibility = () => root.classList.toggle('perf-frozen', document.hidden)
+  document.addEventListener('visibilitychange', onVisibility)
+  const colorScheme = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : undefined
+  const onColorScheme = (e: MediaQueryListEvent) => { setTheme(e.matches ? 'dark' : 'light') }
+  colorScheme?.addEventListener('change', onColorScheme)
 
   // —— 常规模态层（Layer 2） ——
-  const modals: HTMLElement[] = []
+  const modals: Array<{ mask: HTMLElement; close: () => void }> = []
+  const activeRoute = (): InputRoute => (attached ? attached.context.get('input:route') as InputRoute | undefined : undefined) ?? standardInputRoute
   // 启动期间也能关闭日志等弹窗；就绪后由 Cordis 上的 Platform 服务解释动作。
   const isBack = (event: Event) => {
-    const route = attached ? attached.context.get('input:route') as InputRoute : standardInputRoute
-    return readInput(route, event.type === 'click' ? 'back' : 'control', event)?.type === 'back'
+    return readInput(activeRoute(), event.type === 'click' ? 'back' : 'control', event)?.type === 'back'
   }
+  const trustVisible = () => adjudicating || root.inert || attached?.trust.element?.hasAttribute('data-adv-trust-active') === true
   // bare：不画标题栏与按钮行，容器整个交给调用方画（history:view@1，Q65）；遮罩、焦点与 Esc 仍归外壳
   const openModal = (title: string, body: Node, actions: (close: () => void) => Node[] = (close) => [h('button', { class: 'btn', type: 'button', 'data-skin': 'modal.button.close', onclick: (ev: Event) => { if (isBack(ev)) close() } }, '关闭')], options: { className?: string; onClose?: () => void; bare?: boolean } = {}) => {
     const opener = document.activeElement as HTMLElement | null
     const close = () => {
-      const index = modals.indexOf(mask)
+      const index = modals.findIndex((entry) => entry.mask === mask)
       if (index < 0) return
       modals.splice(index, 1)
       options.onClose?.()
       document.removeEventListener('keydown', handleKey, true)
       mask.remove()
       shell.inert = modals.length > 0
-      if (modals.length) modals[modals.length - 1]!.inert = false
+      if (modals.length) modals[modals.length - 1]!.mask.inert = false
       if (opener?.isConnected && !opener.closest('[inert]')) opener.focus()
+      gamepad.sync()
     }
     const foot = h('div', { class: 'modal-foot', 'data-skin': 'modal.foot' }, ...(options.bare ? [] : actions(close)))
     const handleKey = (ev: KeyboardEvent) => {
-      if (adjudicating || modals[modals.length - 1] !== mask) return
+      if (adjudicating || modals[modals.length - 1]?.mask !== mask) return
       if (repeatedActivation(ev) && (ev.target as Element)?.closest?.('button')) { ev.preventDefault(); return }
       if (isBack(ev)) { ev.preventDefault(); ev.stopImmediatePropagation(); close(); return }
       if (ev.key === 'Tab') {
@@ -233,9 +237,9 @@ export function mountShell(host: HTMLElement): Shell {
       : h('div', {
         class: options.className ? `modal ${options.className}` : 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, 'data-skin': 'modal.frame',
       }, h('div', { class: 'modal-head', 'data-skin': 'modal.head' }, h('h2', { class: 'modal-title', 'data-skin': 'modal.title' }, title)), h('div', { class: 'modal-body', 'data-skin': 'modal.body' }, body), foot)
-    const mask = h('div', { class: 'modal-mask', 'data-skin': 'modal.mask', onclick: (ev: Event) => { if (!adjudicating && modals.at(-1) === mask && ev.target === mask && isBack(ev)) close() } }, dialog)
-    for (const modal of modals) modal.inert = true
-    modals.push(mask)
+    const mask = h('div', { class: 'modal-mask', 'data-skin': 'modal.mask', onclick: (ev: Event) => { if (!adjudicating && modals.at(-1)?.mask === mask && ev.target === mask && isBack(ev)) close() } }, dialog)
+    for (const modal of modals) modal.mask.inert = true
+    modals.push({ mask, close })
     shell.inert = true
     document.addEventListener('keydown', handleKey, true)
     modalLayer.appendChild(mask)
@@ -352,19 +356,47 @@ export function mountShell(host: HTMLElement): Shell {
   // 其余界面在栈底之上即退栈，栈底静默吸收（Q84）
   // 准入裁决或信任管理页显示期间外壳整体 inert，真实按键落在信任页里；落到外壳文档的 Esc（Android 返回键合成的那次）
   // 在这里截住、转给信任页，效果同在信任页里按 Esc（裁决页即拒绝、管理页即关闭，Q95），底下的剧情、菜单与导航栈不动
-  document.addEventListener('keydown', (ev) => {
+  const onTrustBackKey = (ev: KeyboardEvent) => {
     if (!adjudicating || !isBack(ev)) return
     ev.preventDefault()
     ev.stopImmediatePropagation()
     attached?.trust.ui.back().catch((error: unknown) => addLog(`返回键未能转给信任页：${error instanceof Error ? error.message : String(error)}`, true))
-  }, true)
-  document.addEventListener('keydown', (ev) => {
+  }
+  const onScreenBackKey = (ev: KeyboardEvent) => {
     if (!screenHost || modals.length > 0 || !isBack(ev)) return
     // 剧情里由对话框与菜单处理；战斗里由战斗界面开关菜单、不退出战斗（Q96）
     if (screenHost.current()?.name === 'core:story' || screenHost.current()?.name === 'core:battle') return
     ev.preventDefault()
     if (!screenHost.atBottom()) navigator()?.back()
+  }
+  document.addEventListener('keydown', onTrustBackKey, true)
+  document.addEventListener('keydown', onScreenBackKey)
+
+  // Phase 4 标准手柄首批：单点采样与分层消费（独立信任页完全隔离 > 栈顶弹窗 > 播放抽屉 > 剧情渲染区）
+  const gamepad = bindStandardGamepad({
+    isBlocked: trustVisible,
+    onButton(button) {
+      if (!root.isConnected || trustVisible()) return
+      const route = activeRoute()
+      if (modals.length > 0) {
+        if (route.resolve('control', { type: 'gamepad', button })?.type === 'back') {
+          modals[modals.length - 1]!.close()
+        }
+        return
+      }
+      if (playback?.hasOpenDrawer()) {
+        if (route.resolve('control', { type: 'gamepad', button })?.type === 'back') {
+          playback.closeTopDrawer()
+          gamepad.sync()
+        }
+        return
+      }
+      if (!storyNavigation.active() || surface.hidden || surface.closest('[inert], [hidden]')) return
+      surface.dispatchEvent(new CustomEvent(GAMEPAD_BUTTON_EVENT, { detail: { button }, cancelable: true }))
+    },
   })
+  const attachCleanups: Array<() => void> = []
+  let disposed = false
 
   // 内置主页（Q74、Q84）：由 boot 交给 Platform 以内置条目登记
   const home = homeScreen({
@@ -770,8 +802,11 @@ export function mountShell(host: HTMLElement): Shell {
       render()
     },
     attach(a) {
+      if (disposed) return
+      for (const cleanup of attachCleanups.splice(0)) cleanup()
       attached = a
       playback = mountPlayback(a.context, surface, main, openModal, a.control, storyNavigation, cloudUi)
+      attachCleanups.push(() => { playback?.dispose(); playback = undefined })
       translateBoard = mountTranslateBoard({ context: a.context, control: a.control, tier: a.tier, picker: a.picker, openModal, addLog, startImport })
       // 界面容器：以内置主页为栈底打开（Q74）；切换界面语言后主页按当前语言重画
       const screens = screenSlot()!
@@ -808,12 +843,15 @@ export function mountShell(host: HTMLElement): Shell {
             shell.classList.toggle('screen-collection', ['core:gallery', 'core:quests', 'core:shop'].includes(state.name))
             renderScreenBar()
             skins?.place()
+            gamepad.sync()
           },
           failed: (error) => reportScreenError(error),
         }, { screen: 'core:home' })
+        attachCleanups.push(() => { screenHost?.dispose(); screenHost = undefined })
         renderScreenBar()
       }
-      ;(a.context.get('i18n:runtime') as I18nService | undefined)?.subscribe(screensChanged)
+      const offI18n = (a.context.get('i18n:runtime') as I18nService | undefined)?.subscribe(screensChanged)
+      if (offI18n) attachCleanups.push(offI18n)
       // 皮肤引擎：内置包已装载（boot 在 attach 之前装），按记下的名字套用
       const acquire = a.context.get('asset:acquire') as (vpath: string, opts: { as: 'json' | 'texture' }) => Promise<{ value: unknown }>
       const release = a.context.get('asset:release') as (handle: unknown) => void
@@ -824,15 +862,18 @@ export function mountShell(host: HTMLElement): Shell {
         degrade: (note) => addLog(`皮肤：${note}`, true),
       })
       applySkin()
-      window.addEventListener('resize', () => skins?.place())
+      const onResize = () => skins?.place()
+      window.addEventListener('resize', onResize)
+      attachCleanups.push(() => window.removeEventListener('resize', onResize))
       applyTheme()
-      a.trust.ui.onActive((active) => {
+      attachCleanups.push(a.trust.ui.onActive((active) => {
         adjudicating = active
         root.inert = active
         shell.classList.toggle('state-adjudicating', active)
+        gamepad.sync()
         render()
-      })
-      a.control.subscribe(() => {
+      }))
+      attachCleanups.push(a.control.subscribe(() => {
         // 装载结果由导入流程记日志；这里只补记观测（观测只是留痕，不代表已阻止）
         const obs = a.control.observations()
         for (const o of obs.slice(seenObservations)) addLog(o.kind === 'dynamic-code' ? `观测：动态代码被拦截（${o.name}）` : `观测：根之外出现子树（${o.name}）`, true)
@@ -842,12 +883,25 @@ export function mountShell(host: HTMLElement): Shell {
         // 单元装卸可能改变章节、生效的界面实现（注册＋选择，Q74）与可用的皮肤
         screenHost?.sync()
         applySkin()
-      })
+      }))
       a.trust.binding.signingList().then((v) => {
         expired = v.expired
         render()
       }, () => addLog('读取官方签名清单失败', true))
+      gamepad.sync()
       render()
+    },
+    dispose() {
+      if (disposed) return
+      disposed = true
+      gamepad.dispose()
+      while (modals.length) modals[modals.length - 1]!.close()
+      for (const cleanup of attachCleanups.splice(0)) cleanup()
+      document.removeEventListener('visibilitychange', onVisibility)
+      colorScheme?.removeEventListener('change', onColorScheme)
+      document.removeEventListener('keydown', onTrustBackKey, true)
+      document.removeEventListener('keydown', onScreenBackKey)
+      root.remove()
     },
     settle() {
       if (settledTriggered) return

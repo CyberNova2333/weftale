@@ -65,7 +65,7 @@ macOS 完整契约复验为 536 项通过、2 项失败、12 项跳过。Pixi �
 | Phase 1 翻译层与剧本播放 | 已完成 | 剧本 IR、隔离翻译、VM、分支与存档的契约测试在两端通过 | [Phase 1](/phases/phase-1) |
 | Phase 2 演出与音频 | 已完成 | 真实章节功能、真实信任页与原生写出各 409 项通过；Android 13／WebView 109 的实际显示器截图可见背景与模型 | [Phase 2](/phases/phase-2) |
 | Phase 3 玩法与内容 | 已完成 | Battle（S5、AUTO、序列、策略替换、奖励领取、伤害实现与养成数值交界）、Explore（地图、会话内道具与剧情导航）、Growth（等级、觉醒、装备、技能强化与跨重启缺定义保护）、Collection（图鉴、任务与购买事务）、Extra（`gameplay:module@1` 受控生命周期）与 Platform（导航栈、主页／设置／剧情界面与默认皮肤）全部交付与通用出口已核验；双端回归 1411 项通过，Windows WebView2 157 共用契约 504 项与 MuMu Android 15／WebView 110 共用契约 499 项通过 | [Phase 3](/phases/phase-3) |
-| Phase 4 进度进阶与平台适配 | 实现中 | 已落地 Save 完整孤儿 GC（`boot:settled`、`schema: 2` 归属、`public` 块存储、应用内确认模态与「存储与清理」配置）、云存档宿主契约与同步（`save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 4` 离线同步队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播）、剧情输入 `input:route`、Linux WebDriver 自动化与 Android 14 原生回归；内置舞台按画质档位和系统「减少动态效果」偏好播放震动。应用级离线启动与续玩已在网页及 Linux、Windows 11、Android 14、macOS 15.8.3 原生窗口通过专项验收。手柄输入、macOS 历史 Pixi WebGL 复验与 iOS 设备验收待完成 | [Phase 4–6](/phases/phase-4-6) |
+| Phase 4 进度进阶与平台适配 | 实现中 | 已落地 Save 完整孤儿 GC（`boot:settled`、`schema: 2` 归属、`public` 块存储、应用内确认模态与「存储与清理」配置）、云存档宿主契约与同步（`save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 4` 离线同步队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播）、剧情输入 `input:route`、Linux WebDriver 自动化与 Android 14 原生回归；内置舞台按画质档位和系统「减少动态效果」偏好播放震动。应用级离线启动与续玩已在网页及 Linux、Windows 11、Android 14、macOS 15.8.3 原生窗口通过专项验收。标准手柄操作在网页和四个原生宿主各通过 4 项契约。实体手柄验收、macOS 历史 Pixi WebGL 复验与 iOS 设备验收待完成 | [Phase 4–6](/phases/phase-4-6) |
 | Phase 5 在线与运营 | 未实现 | 无本阶段实现 | [Phase 4–6](/phases/phase-4-6) |
 | Phase 6 创作与后台 | 未实现 | 仅有 Phase 1 的 `editor:doc` 文档模型 | [Phase 4–6](/phases/phase-4-6) |
 
@@ -182,7 +182,7 @@ macOS 完整契约复验为 536 项通过、2 项失败、12 项跳过。Pixi �
 4. 把测试日期、代码范围、环境、结果与来源补进记录，避免把历史结果写成本轮重跑；
 5. 对照阶段出口逐项核验；只有两端证据与出口条件都齐备，才把状态改为「已完成」。
 
-Phase 2 与 Phase 3 均为「已完成」。Phase 2 在两种原生宿主的完整真实章节功能、真实信任页与磁盘读回各通过 409 项检查，标准 Android 13／WebView 109 的实际显示器截图可见背景与真实模型。Phase 3 的 Battle、Explore、Growth、Collection、Extra 与 Platform 均已完成双端与真实宿主核验；活动日程属于 Phase 5，任务奖励、兑换和持久续玩须另行登记，不作为 Phase 3 出口条件。当前 **Phase 4 处于「实现中」**，已落地 Save 完整孤儿 GC、Linux WebKitGTK W3C WebDriver 自动化与 Android 14（WebView 113）全套原生回归（双端回归 `1427 passed | 102 skipped`，Windows 11 与 Android 14 各 `511 passed | 4 skipped`，Linux WebKitGTK `503 passed / 12 skipped`）；内置舞台按画质档位和系统「减少动态效果」偏好播放震动。应用级离线启动与续玩已在网页及 Linux、Windows 11、Android 14、macOS 15.8.3 原生窗口通过专项验收（完整前端回归 `1490 passed | 129 skipped`）。手柄输入、macOS 历史 Pixi WebGL 复验与 iOS 设备验收仍待完成。
+Phase 2 与 Phase 3 均为「已完成」。Phase 2 在两种原生宿主的完整真实章节功能、真实信任页与磁盘读回各通过 409 项检查，标准 Android 13／WebView 109 的实际显示器截图可见背景与真实模型。Phase 3 的 Battle、Explore、Growth、Collection、Extra 与 Platform 均已完成双端与真实宿主核验；活动日程属于 Phase 5，任务奖励、兑换和持久续玩须另行登记，不作为 Phase 3 出口条件。当前 **Phase 4 处于「实现中」**，已落地 Save 完整孤儿 GC、Linux WebKitGTK W3C WebDriver 自动化与 Android 14（WebView 113）全套原生回归（双端回归 `1427 passed | 102 skipped`，Windows 11 与 Android 14 各 `511 passed | 4 skipped`，Linux WebKitGTK `503 passed / 12 skipped`）；内置舞台按画质档位和系统「减少动态效果」偏好播放震动。应用级离线启动与续玩已在网页及 Linux、Windows 11、Android 14、macOS 15.8.3 原生窗口通过专项验收（完整前端回归 `1490 passed | 129 skipped`）。标准手柄操作在网页和四个原生宿主各通过 4 项契约。实体手柄验收、macOS 历史 Pixi WebGL 复验与 iOS 设备验收仍待完成。
 
 ## 已知环境问题
 

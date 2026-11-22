@@ -7,7 +7,7 @@
 | 名称 | 类别 | policy | 当前行为 |
 | --- | --- | --- | --- |
 | `platform:host` | 服务 | `closed` | `info()` 查询平台宿主信息，`select(name)` 选择后续装载使用的后端（代用户选择，只属控制面，单元调用一律拒绝），`surface()` 只读返回外壳播放区，`language()` 返回当前后端报告的界面语言（取不到为 `und`），`fonts()` 返回当前后端的字体安装（不支持为 `undefined`，附录 D Q83），`resolveAssetUrl({ vpath, as, source })` 执行包内地址重定向（默认原样返回） |
-| `input:route` | 服务 | 写边 `closed`，`resolve` 只读公开 | 根据目标和一次点击或按键判定推进、确认、返回 |
+| `input:route` | 服务 | 写边 `closed`，`resolve` 只读公开 | 根据目标和输入信号判定推进、确认、返回或移动选项焦点 |
 | `perf:tier` | 服务 | 写边 `closed`，`current` 只读公开 | 返回本次运行的舞台画质档位 `unknown`、`standard` 或 `low` |
 | `a11y:reduced-motion` | 服务 | 写边 `closed`，`current` 只读公开 | 返回系统当前是否请求减少动态效果。缺少媒体查询能力时返回 `false` |
 | `platform:on-ui-request` | 通知 | — | `{ view: 'save' \| 'menu' \| 'history' \| 'settings' }` 请求外壳打开对应界面，不携带回调，返回值不影响剧本 |
@@ -61,9 +61,11 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 
 ## 剧情输入
 
-`input:route.resolve(target, signal)` 接收目标 `story`、`choice`、`option`、`back` 或 `control`，以及 `{ type: 'click' }` 或 `{ type: 'key', key }`。返回 `{ type: 'advance' }`、`{ type: 'confirm', index? }`、`{ type: 'back' }` 或 `undefined`。数字 1–9 返回从零开始的选项下标，焦点按钮由界面确定。调用只做判定，是否接收输入由当前界面决定。
+`input:route.resolve(target, signal)` 接收目标 `story`、`choice`、`option`、`back` 或 `control`，以及 `{ type: 'click' }`、`{ type: 'key', key }` 或 `{ type: 'gamepad', button }`。返回 `{ type: 'advance' }`、`{ type: 'confirm', index? }`、`{ type: 'back' }`、`{ type: 'focus', direction: -1 | 1 }` 或 `undefined`。数字 1–9 返回从零开始的选项下标，焦点按钮由界面确定。调用只做判定，是否接收输入由当前界面决定。
 
-鼠标和单指点按均以一次点击为准。回车和空格推进对话或确认焦点选项。先显全文、再推进的逐字规则继续生效。Esc 与剧情播放栏的「返回」按同一顺序恢复隐藏对话、停止自动或快进、打开菜单。普通弹窗优先关闭最上层，信任页继续独立处理。手柄、自定义映射、多指手势与应用级离线模式仍待实现。
+鼠标和单指点按均以一次点击为准。回车和空格推进对话或确认焦点选项。先显全文、再推进的逐字规则继续生效。Esc 与剧情播放栏的「返回」按同一顺序恢复隐藏对话、停止自动或快进、打开菜单。普通弹窗优先关闭最上层，信任页继续独立处理。
+
+标准映射手柄的上下方向键（12、13）在可用选项间循环，无焦点时下选首项、上选末项。确认键（0）推进台词或选中当前选项，返回键（1）每次只处理一层，顺序为顶层弹窗、抽屉、剧情。外壳只交付新按下的按键。独立信任页打开时暂停采样，回到剧情时须松开再按。自定义映射与多指手势仍待实现。
 
 ## 舞台画质档位
 
