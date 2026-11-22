@@ -5,6 +5,7 @@ import { isIP } from 'node:net'
 import { playwright } from '@vitest/browser-playwright'
 import { unicodeData } from './build/unicode-plugin'
 import { rpmPlugin } from './build/rpm-plugin'
+import { offlinePlugin } from './build/offline-plugin'
 import { isolationPlugin } from './build/isolation-plugin'
 import { acgcoreWasm } from './build/acgcore-plugin'
 import { parseWebOrigins, shellCsp, trustCsp, type WebOrigins } from './build/web-origins'
@@ -63,7 +64,7 @@ export default defineConfig(({ mode }) => {
   return {
     // 网页发布用相对基址，可部署到子路径（Q83）
     ...(web ? { base: './' } : {}),
-    plugins: [unicodeData(), isolationPlugin(), acgcoreWasm(), ...(isTest ? [] : [rpmPlugin(channel, target)]), ...(web ? [webCspFiles(web)] : [])],
+    plugins: [unicodeData(), isolationPlugin(), acgcoreWasm(), ...(isTest ? [] : [rpmPlugin(channel, target)]), ...(web ? [webCspFiles(web), ...(target === 'runtime' ? [offlinePlugin(web)] : [])] : [])],
     define: isTest ? {} : {
       __ADV_SHELL_ORIGIN__: JSON.stringify(origins.shell),
       __ADV_TRUST_ORIGIN__: JSON.stringify(origins.trust),

@@ -260,7 +260,7 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
       const missing = summary.units.filter((unit) => !current.has(unit.id))
       if (!missing.length) return void load(summary)
       openModal('存档使用的部分单元未装载', h('div', {},
-        h('p', {}, '缺失单元只提示，不阻止读档；剧本图若不可用，将明确停止。'),
+        h('p', {}, '请在「离线导入」装载已保存的包，或重新选择本机目录或 ZIP，再回来读档。也可继续读档，缺少剧本时播放将停止。'),
         h('ul', { class: 'missing-units' }, ...missing.map((unit) => h('li', {}, `名称未保存在此存档中 · ${unit.id} @ ${unit.version}`)))), (dismiss) => [
         h('button', { class: 'btn primary', 'data-skin': 'modal.button.load', onclick: () => { dismiss(); void load(summary) } }, '仍然读取'),
         h('button', { class: 'btn', 'data-skin': 'modal.button.cancel', onclick: dismiss }, '取消'),

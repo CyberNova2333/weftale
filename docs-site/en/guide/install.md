@@ -117,6 +117,10 @@ pnpm run build:web -- --shell-origin=https://game.example --trust-origin=https:/
 
 The two origins must be distinct, use HTTPS, and contain no path components; they may also be supplied via `ADV_WEB_SHELL_ORIGIN` and `ADV_WEB_TRUST_ORIGIN` environment variables. The build sets the asset base to relative paths to support subpath hosting, and generates `web-shell.csp` and `web-trust.csp` within `dist/`; deployers must serve these as HTTP response headers. `build:release` targets Tauri only and does not bake web origins; mistakenly deploying it to the web will result in startup refusal.
 
+Place `index.html`, the matching `offline-<revision>.js`, and `offline-app/<revision>/` in the same shell directory. Serve `offline-trust/` at the root of the independent trust origin. Publish both version directories and the worker before switching the home page. Apply `web-trust.csp` to the trust page, `web-shell.csp` to the shell, and `codec-sandbox.csp` to the versioned `codec-sandbox.html`. Retain files for releases still in use and serve workers as JavaScript. Online play remains available if the browser restricts workers or storage. An interrupted update preserves the last release prepared for offline use.
+
+On the web, open the game online and check offline startup in the runtime information panel. Once ready, close all windows and reopen offline to play the built-in story or load a saved local pack. Select session-only directories or ZIPs again after restarting. The installed native app can start offline on its first launch.
+
 ### Editor
 
 ```bash

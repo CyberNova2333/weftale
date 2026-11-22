@@ -21,6 +21,8 @@ const DEMO_ONLY: ReadonlySet<string> = new Set(['settings.lang.opt.zh-cn', 'sett
 
 /** 设计稿画了、但第 3 节的表漏列的元素（实现时补上）。 */
 const SUPPLEMENT: ReadonlyArray<readonly [string, SkinNameEntry]> = [
+  ['shell.meta.label.offline', { kind: 'element', states: [], group: '外壳常驻区' }],
+  ['shell.meta.value.offline', { kind: 'element', states: [], group: '外壳常驻区' }],
   ['battle.frame', { kind: 'container', states: [], group: '战斗界面 (`core:battle`)' }], // 战斗界面整体容器
   ['battle.field', { kind: 'container', states: [], group: '战斗界面 (`core:battle`)' }], // 战场（舞台独立场景与其上的血条层）
   ['battle.banner', { kind: 'element', states: [], group: '战斗界面 (`core:battle`)' }], // 独奏、三连、接力等提示横幅

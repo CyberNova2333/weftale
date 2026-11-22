@@ -40,6 +40,7 @@ export interface TrustPageOptions {
   /** 外壳请求打开撤销入口；界面关闭后兑现。 */
   onManage?(manager: TrustManager): Promise<void>
   /** 外壳转来的返回键（Android 物理返回键，Q95）：效果同在本页按 Esc，只会拒绝或关闭、不会批准；返回是否有页接手。 */
+  offlineVersion?(): Promise<string | undefined>
   onBack?(): boolean
   now?: () => number
   rootKey?: Uint8Array
@@ -82,7 +83,9 @@ export function serveTrustPage(options: TrustPageOptions): void {
     const reply = (result: unknown) => port.postMessage({ id: msg.id, result })
     const fail = (error: string) => port.postMessage({ id: msg.id, error })
     try {
-      if (msg.method === 'signingList') {
+      if (msg.method === 'offlineVersion') {
+        reply(await options.offlineVersion?.())
+      } else if (msg.method === 'signingList') {
         reply(await signing.signingList())
       } else if (msg.method === 'updateSigningList') {
         reply(await signing.updateSigningList(msg.params))

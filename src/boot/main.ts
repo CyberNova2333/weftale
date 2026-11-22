@@ -61,7 +61,15 @@ async function fetchBytes(url: string): Promise<Uint8Array> {
   return new Uint8Array(await res.arrayBuffer())
 }
 
-async function selectHost(rpm: Rpm): Promise<{ host: HostBackend; trust: TrustFrame; picker: PackPicker }> {
+interface SelectedHost {
+  host: HostBackend
+  hostKind: 'tauri' | 'web'
+  trust: TrustFrame
+  picker: PackPicker
+  prepareOffline?: () => Promise<boolean>
+}
+
+async function selectHost(rpm: Rpm): Promise<SelectedHost> {
   // 全工程唯一判断运行环境之处（R4、TBD 10 H1）
   const { hasTauri, invoke, tauriOrigin } = await import('../host/tauri/ipc')
   const { connectTrustFrame } = await import('../host/shared/trust-frame')
@@ -81,14 +89,23 @@ async function selectHost(rpm: Rpm): Promise<{ host: HostBackend; trust: TrustFr
     const { tauriPackPicker } = await import('../host/tauri/pack-source')
     const trustOrigin = tauriOrigin('trust')
     const frame = await connectTrustFrame(`${trustOrigin}/trust.html`, trustOrigin)
-    return { host: createTauriHost(tier), trust: frame, picker: tauriPackPicker() }
+    return { hostKind: 'tauri', host: createTauriHost(tier), trust: frame, picker: tauriPackPicker() }
   }
   const { createWebHost } = await import('../host/web/backend')
   const { webPackPicker } = await import('../host/web/pack-picker')
   // 给 Tauri 用的 release 构建不写网页源（附录 D Q83）：被当作网页部署时明确拒绝，不去连一个空地址
   if (!__ADV_TRUST_PAGE__ || !__ADV_TRUST_ORIGIN__) throw new BootRefused('GUARD_INDETERMINATE', '这份构建没有给出网页的外壳源与信任页源：网页发布须用 pnpm run build:web 构建')
-  const frame = await connectTrustFrame(__ADV_TRUST_PAGE__, __ADV_TRUST_ORIGIN__)
-  return { host: createWebHost(), trust: frame, picker: webPackPicker() }
+  const trustVersion = document.querySelector<HTMLBaseElement>('base[data-offline-trust]')?.dataset.offlineTrust
+  const appVersion = /\/offline-app\/([a-f0-9]{64})\/$/.exec(new URL(document.baseURI).pathname)?.[1]
+  const offlineRelease = appVersion && trustVersion && /^[a-f0-9]{64}$/.test(trustVersion)
+  const trustPage = offlineRelease ? new URL(`/offline-trust/${trustVersion}/trust.html`, __ADV_TRUST_ORIGIN__).href : __ADV_TRUST_PAGE__
+  const frame = await connectTrustFrame(trustPage, __ADV_TRUST_ORIGIN__)
+  const prepareOffline = offlineRelease ? async () => {
+    if (await frame.offlineVersion() !== trustVersion) return false
+    const { prepareOfflineWorker } = await import('../host/web/offline')
+    return prepareOfflineWorker(new URL(`../../offline-${appVersion}.js`, document.baseURI))
+  } : undefined
+  return { hostKind: 'web', host: createWebHost(), trust: frame, picker: webPackPicker(), prepareOffline }
 }
 
 export async function boot(): Promise<KernelControl> {
@@ -128,7 +145,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   const kernel = (await import(/* @vite-ignore */ coreUrl('kernel'))) as Record<string, unknown>
   run.live()
 
-  const { host, trust: frame, picker } = await selectHost(rpm)
+  const { host, hostKind, trust: frame, picker, prepareOffline } = await selectHost(rpm)
   run.add(() => frame.dispose())
   run.live()
   const trust = frame.binding
@@ -137,7 +154,6 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   run.live()
   let saveGc: SaveGcControl | undefined
   let saveCloud: SaveCloudControl | undefined
-  const hostKind = typeof globalThis === 'object' && '__TAURI_INTERNALS__' in globalThis ? 'tauri' : 'web'
   const roots: RootModuleRef[] = rpm.rootPlugins
     .filter((p) => p.id !== 'kernel')
     .map((p) => ({
@@ -181,6 +197,13 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   // 控制面只交给内置外壳（L11），不进 ctx
   shell.attach({ context: root, control, trust: frame, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker, gc: saveGc, cloud: saveCloud })
   setState('ready')
+  if (prepareOffline) {
+    shell.setOfflineStatus('正在准备离线使用')
+    void prepareOffline().catch(() => false).then(ready => shell.setOfflineStatus(ready
+      ? '可离线使用' : '本版本尚未准备好，请联网重新打开后重试'))
+  } else if (hostKind === 'tauri') {
+    shell.setOfflineStatus('可离线使用（随应用安装）')
+  }
   // BS1–BS3：首帧渲染完成后再异步发出 boot:settled 并调度孤儿巡检，不阻塞首帧与 boot 返回
   void afterFirstFrame().then(() => {
     if (document.documentElement.dataset.advBoot !== 'ready') return

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { blockId, copyProvenance, copySaveRecord, jsonCodec, blockLocation, type Provenance, type SaveRecord } from '../../src/core/save/data'
 import { SaveManager, type SaveDependencies, type SaveUnit } from '../../src/core/save/manager'
 import { copyGcConfig, DEFAULT_GC_CONFIG, type GcConfig } from '../../src/core/save/gc'
-import type { SaveStorage } from '../../src/core/save/storage'
+import { indexedDbSaveStorage, type SaveStorage } from '../../src/core/save/storage'
 import { encodeSaveBundle, type CloudConflictRecord, type OrphanPurgeTombstone, type RemoteSaveSnapshot, type SaveCloudTransport, type SyncQueueEntry } from '../../src/core/save/cloud'
 import type { SaveCloudControl, SaveCloudService, SaveGcControl, SaveSlotsService } from '../../src/core/save/index'
 import { copySaveState, type SaveState } from '../../src/shared/save-state'
@@ -155,6 +155,7 @@ function makeManagerDevice(
     emit: (event, payload) => events.push({ event, payload }),
   }
   return {
+    deps,
     manager: new SaveManager(deps),
     slots,
     events,
@@ -168,6 +169,38 @@ function makeManagerDevice(
 }
 
 describe('§28 Phase 4 云存档与同步策略（Q123）', () => {
+  it.skipIf(typeof indexedDB === 'undefined')('断网保存并重开存储，恢复联网后按原队列同步一次', async () => {
+    const database = 'adv-offline-resume-' + crypto.randomUUID()
+    const server = new InMemoryCloudServer()
+    const openDevice = (transport: SaveCloudTransport) => {
+      const storage = indexedDbSaveStorage(database)
+      const device = makeManagerDevice()
+      device.connectCloud(transport)
+      return new SaveManager({ ...device.deps, storage, backend: () => ({ name: 'indexeddb', impl: storage.backend }) })
+    }
+    try {
+      const first = openDevice(server.transport('当前断网'))
+      await first.save('01')
+      expect((await first.syncNow()).status).toBe('error')
+      const pending = await first.cloudQueue()
+      expect(pending).toHaveLength(1)
+      const reopened = openDevice(server.transport())
+      expect(await reopened.cloudQueue()).toEqual(pending)
+      expect(await reopened.syncNow()).toMatchObject({ status: 'synced', pushed: 1 })
+      expect(server.remoteSlots.get('01')?.record?.flags['demo:step']).toBe(1)
+      expect(await reopened.cloudQueue()).toEqual([])
+      expect((await reopened.syncNow()).pushed).toBe(0)
+      expect(server.revision).toBe(1)
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        const request = indexedDB.deleteDatabase(database)
+        request.onsuccess = () => resolve()
+        request.onerror = () => reject(request.error)
+      })
+    }
+  })
+
+
   it('离线时持久记录操作队列，联网后同步清空；云后端异常退回 error 状态而不损坏本地', async () => {
     const dev = makeManagerDevice('web')
     await dev.manager.save('01')

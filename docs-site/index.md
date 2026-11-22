@@ -84,7 +84,7 @@ pnpm tauri dev
 - **Phase 1（已完成）**：隔离翻译层与剧本播放（`Translate`、`ScriptPlay`、`Asset`、`Save`、`Text`、`Author`）
 - **Phase 2（已完成）**：舞台演出与音频管线（`Stage`、`Audio`、`Asset`、`Text`、`ScriptPlay`）
 - **Phase 3（已完成）**：玩法、内容与界面层（`Battle`、`Platform`、`Explore`、`Growth`、`Collection`、`Extra`）
-- **Phase 4（实现中）**：已落地 Save 完整孤儿 GC（`boot:settled`、`schema: 2` 归属与 `core:settings`「存储与清理」/ 应用内确认模态）、云存档宿主契约与同步（`save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 4` 离线同步队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播）、Linux 原生 W3C WebDriver 自动化与 Android 14（WebView 113）原生回归；首批剧情输入和镜头震动分级已接入，内置舞台支持系统「减少动态效果」。手柄输入、离线模式、macOS 失败项复验与 iOS 设备验收仍待完成
+- **Phase 4（实现中）**：已落地 Save 完整孤儿 GC（`boot:settled`、`schema: 2` 归属与 `core:settings`「存储与清理」/ 应用内确认模态）、云存档宿主契约与同步（`save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 4` 离线同步队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播）、Linux 原生 W3C WebDriver 自动化与 Android 14（WebView 113）原生回归；首批剧情输入、镜头震动分级、系统「减少动态效果」与应用级离线模式均已接入并通过网页及 Linux／Windows 11／Android 14／macOS 15.8.3 专项验收。手柄输入、macOS 历史 Pixi WebGL 复验与 iOS 设备验收仍待完成
 - **Phase 5–6（未实现）**：在线与运营 `Online`（Phase 5）、完整创作工作室 `Author`（Phase 6）
 
 完整交付范围与双端实测批次数据见[阶段总览](/phases/)与[当前状态与测试](/phases/status)。

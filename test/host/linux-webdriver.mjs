@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Linux（WebKitGTK）零额外 npm 依赖的 W3C WebDriver 自动化运行器（Q121／§22.3 R6）：
 // 通过 tauri-driver（默认监听 4444）与 webkit2gtk-driver（WebKitWebDriver）驱动本地 debug 宿主，
-// 支持冒烟检查（smoke）、包写出检查（pack-writer）与共用原生契约（contract）。
+// 支持冒烟检查（smoke）、包写出检查（pack-writer）、共用原生契约（contract）与断网冷启动（offline）。
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { tmpdir } from 'node:os'
+import { localStoryFiles, verifyOfflinePack } from './offline-pack.mjs'
+import { networkInterfaces, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -24,7 +25,7 @@ function parseArgs(argv) {
     else if (arg === '--webdriver-url' && argv[i + 1]) driverUrl = argv[++i]
     else throw new Error(`未知参数：${arg}`)
   }
-  if (!['smoke', 'pack-writer', 'contract'].includes(mode)) throw new Error(`不支持的 --mode：${mode}`)
+  if (!['smoke', 'pack-writer', 'contract', 'offline'].includes(mode)) throw new Error(`不支持的 --mode：${mode}`)
   return { mode, binary, driverUrl }
 }
 
@@ -107,6 +108,7 @@ class WebDriverClient {
   async findCss(selector) {
     return this.#req('POST', `/session/${this.#sessionId}/element`, { using: 'css selector', value: selector })
   }
+
 
   async switchToFrame(elementRef) {
     await this.#req('POST', `/session/${this.#sessionId}/frame`, { id: elementRef })
@@ -453,8 +455,78 @@ async function runContract(wd) {
   }
 }
 
+async function runOffline(wd, binary) {
+  if (Object.values(networkInterfaces()).flat().some(iface => iface && !iface.internal)) {
+    throw new Error('请在只有回环网卡的网络命名空间中运行本项断网验收')
+  }
+  const ready = () => wd.waitFor(() => document.documentElement.dataset.advBoot === 'ready'
+    && document.querySelector('[data-skin="shell.meta.value.offline"]')?.textContent.includes('随应用安装'))
+  const restart = async () => { await wd.close(); await wd.start(binary); await ready() }
+  const click = async selector => {
+    await wd.waitFor(sel => {
+      const button = document.querySelector(sel)
+      return button && !button.disabled
+    }, selector)
+    await wd.evalAsync(sel => document.querySelector(sel).click(), selector)
+  }
+  await ready()
+  await wd.waitFor(() => {
+    const frame = document.querySelector('iframe[data-adv-trust-frame]')
+    return frame?.tabIndex === -1 && frame.getBoundingClientRect().width === 0
+  })
+  await wd.evalAsync(() => [...document.querySelectorAll('.home-chapter')].find(card => card.textContent.includes('一封晚到的信 · 路口')).querySelector('button').click())
+  await wd.waitFor(() => document.querySelector('.adv-dialog-text')?.textContent.includes('雨停了'))
+  // 逐字显示期间第一次推进会显示全文；只在台词画面发送下一次按键。
+  for (let attempt = 0; attempt < 8 && !await wd.evalAsync(() => !!document.querySelector('.adv-choice-option')); attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 200))
+    await wd.evalAsync(() => {
+      const dialog = document.querySelector('.adv-dialog-view')
+      dialog?.focus()
+      dialog?.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }))
+    })
+  }
+  await wd.waitFor(() => !!document.querySelector('.adv-choice-option'))
+  await click('[data-skin="playback.button.menu"]')
+  await click('[data-skin="modal.button.save"]')
+  await click('.save-card [data-skin="save.button.write"]')
+  await wd.waitFor(() => document.querySelector('.save-card [data-skin="save.button.load"]'))
+  const chooseRiver = async () => {
+    await wd.waitFor(() => document.querySelector('.adv-choice-option')?.textContent.includes('沿河边走'))
+    await new Promise(resolve => setTimeout(resolve, 200))
+    await click('.adv-choice-option')
+    await wd.waitFor(() => document.querySelector('.adv-dialog-text')?.textContent.endsWith('钟楼背后。'))
+    return wd.evalAsync(() => document.querySelector('.adv-dialog-text').textContent)
+  }
+  await click('[data-skin="modal.button.close"]')
+  const line = await chooseRiver()
+  await restart()
+  await click('[data-skin="home.button.save"]')
+  await click('.save-card [data-skin="save.button.load"]')
+  if (await chooseRiver() !== line) throw new Error('断网重启后同一分支台词不一致')
+  await restart()
+  const created = await invokeInCurrentFrame(wd, 'host.packs.create')
+  if (!created.ok) throw new Error(created.error)
+  for (const [path, data] of Object.entries(localStoryFiles())) {
+    const result = await invokeInCurrentFrame(wd, 'host.packs.put', { handle: created.value, path, bytes: Buffer.from(data).toString('base64') })
+    if (!result.ok) throw new Error(result.error)
+  }
+  const committed = await invokeInCurrentFrame(wd, 'host.packs.commit', { handle: created.value })
+  if (!committed.ok) throw new Error(committed.error)
+  await verifyOfflinePack({
+    evaluate: fn => wd.evalAsync(fn), click, wait: fn => wd.waitFor(fn), restart,
+    approve: async () => {
+      await wd.waitFor(() => !!document.querySelector('iframe[data-adv-trust-active]'))
+      await wd.switchToFrame(await wd.findCss('iframe[data-adv-trust-active]'))
+      await click('.sui-foot .primary')
+      await wd.switchToParent()
+    },
+  })
+  return { platform: 'linux-webkitgtk', checks: ['安装后断网首启', '内置故事存档、退出及离线读档', '断网审批并装载本机包', '缺包保留原档，补包续玩'] }
+}
+
 const options = parseArgs(process.argv.slice(2))
 const result = await withManagedSession(options, async (wd) => {
+  if (options.mode === 'offline') return runOffline(wd, options.binary)
   if (options.mode === 'smoke') return runSmoke(wd)
   if (options.mode === 'pack-writer') return runPackWriter(wd)
   return runContract(wd)

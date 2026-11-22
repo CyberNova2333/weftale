@@ -4,6 +4,7 @@
 
 | 路径 | 职责 | 关键代码 | 与主流程的关系 |
 | --- | --- | --- | --- |
+| `build/offline-plugin.ts`、`build/offline-worker.js`、`src/host/web/offline.ts` | 生成两源的版本目录、原子缓存发布文件并核对可用版本 | `prepareOfflineWorker` | 外壳就绪后后台准备，断网重开时提供配套文件 |
 | `src/boot/` | 外壳挂载、唯一宿主环境判定、60 秒总时限与信任页入口 | `src/boot/main.ts` | 应用主入口与事务回滚统筹 |
 | `src/shared/` | 提供跨层共享的 RPM 结构、JCS+SHA-256、契约兼容与安全路径校验 | `src/shared/rpm.ts` | 构建期（含 `build/rpm-plugin.ts`）与运行期共用纯工具 |
 | `src/core/` | 内核七步装载/三态裁决与 15 个已实现大插件契约实现 | `src/core/kernel/loader.ts` | 受控挂载在 Cordis 根上下文的核心与业务插件 |

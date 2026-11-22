@@ -3,6 +3,7 @@
 // 信任页入口（设计文稿 §16.10、TBD 16；界面见附录 D Q28／Q32／Q41）。信任页是独立源的另一个文档，有自己的入口；
 // 它的运行环境判断也只放在 src/boot/ 下（R4）。样式与字体全部来自本页内置文件（SUI1）。
 import '../trust/trust.css'
+import { preparedTrustVersion } from '../host/web/offline'
 import { serveTrustPage } from '../trust/page'
 import { startTrustUi } from '../trust/ui/app'
 import { indexedDbTrustStorage } from '../host/web/trust-store'
@@ -25,5 +26,6 @@ serveTrustPage({
   onDecision: (pending) => ui.decision(pending),
   onTheme: (theme) => ui.theme(theme),
   onManage: (manager) => ui.manage(manager),
+  offlineVersion: tauri ? undefined : preparedTrustVersion,
   onBack: () => ui.back(),
 })

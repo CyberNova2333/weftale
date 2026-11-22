@@ -67,6 +67,7 @@ export interface Shell {
   surface: HTMLElement
   /** 内置界面（core:home 等，Q74、Q86）：由 boot 交给 Platform 以内置条目登记，画法在外壳。 */
   screens: ReadonlyArray<{ readonly name: string; readonly entry: ScreenEntry }>
+  setOfflineStatus(status: string): void
   setBootState(state: string): void
   attach(a: ShellAttach): void
   /** BS1–BS3：在全部扩展装载及首帧绘制完成后触发 boot:settled 后台巡检。 */
@@ -129,6 +130,7 @@ export function mountShell(host: HTMLElement): Shell {
       : ((typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'))
   let scale = Number(stored(SCALE_KEY)) || 100
   if (Number.isNaN(scale) || scale < 50 || scale > 200) scale = 100
+  let offlineStatus = ''
   let bootState = 'verifying'
   let attached: ShellAttach | undefined
   let adjudicating = false
@@ -665,6 +667,7 @@ export function mountShell(host: HTMLElement): Shell {
       h('dd', { class: optional ? 'optional' : '', 'data-skin': `shell.meta.value.${key}` }, v)]
     replace(meta,
       ...item('tier', '运行环境', a ? TIER_LABEL[a.tier] : '检测中'),
+      ...(offlineStatus ? item('offline', '离线启动', offlineStatus) : []),
       ...item('channel', '构建渠道', a ? (a.build.channel === 'debug' ? '调试（debug）' : '发布（release）') : '—', true),
       ...item('build', '构建标识', a?.build.buildId ?? '—', true),
       ...item('units', '已装载扩展单元', a ? `${units.length} 个` : '—'),
@@ -756,6 +759,10 @@ export function mountShell(host: HTMLElement): Shell {
   return {
     surface,
     screens: [{ name: 'core:home', entry: home }, { name: 'core:settings', entry: settingsEntry }],
+    setOfflineStatus(status) {
+      offlineStatus = status
+      renderLeft()
+    },
     setBootState(state) {
       if (state === bootState) return
       bootState = state

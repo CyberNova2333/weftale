@@ -47,7 +47,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 | 多端宿主与输入 | Platform | `host:backend@1`（已落地）、Linux WebDriver 自动化与 Android ≥ 109 原生回归已通过；`input:route` 已用于剧情推进、选项确认和返回。手柄输入待实现，macOS 仍有 Pixi 用例待有稳定 WebGL 的设备复验，iOS 待设备验收 | 实现中 |
 | 首批性能分级 | Platform、Stage | `perf:tier.current()`，内置剧情与战斗舞台按档位播放镜头震动 | 已完成 |
 | 首批无障碍 | Platform、Stage | `a11y:reduced-motion.current()`，剧情和战斗舞台跟随系统减少镜头抖动 | 已完成 |
-| 应用级离线模式 | Platform | 离线资源策略 | 未实现 |
+| 应用级离线模式 | Platform | 双源准备后断网冷启动，原生安装后可离线玩内置故事、装包和存读档；实际断网专项与真实 WebView 云队列续传（模拟网络传输）已在网页及 Linux、Windows 11、Android 14、macOS 15.8.3 验收 | 已完成 |
 
 ### 出口条件
 
@@ -175,7 +175,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 | Phase 5 | 未实现 | 无 | 无 |
 | Phase 6 | 未实现 | `editor:doc` 文档模型（Phase 1） | 无 |
 
-前置能力只说明接口基础存在，不能当作本阶段的实现或测试证据。Phase 5–6 目前没有任何专属契约测试，Phase 4 仍需补齐手柄、自定义输入映射、多指手势与应用级离线模式，并在 macOS 和 iOS 原生宿主上验收。
+前置能力只说明接口基础存在，不能当作本阶段的实现或测试证据。Phase 5–6 目前没有任何专属契约测试，Phase 4 仍需补齐手柄、自定义输入映射和多指手势，并完成 macOS 历史 Pixi WebGL 复验与 iOS 原生宿主验收。
 
 ## 三阶段的共同前提
 

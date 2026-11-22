@@ -51,7 +51,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 | Multi-Host Matrix & Input | Platform | `host:backend@1` (Landed), Linux WebDriver automation & Android >= 109 verified; `input:route` covers advancing, confirming a choice, and going back. Gamepad support and iOS device testing are pending. Pixi cases on macOS await a rerun with stable WebGL | In Progress |
 | Initial performance tiering | Platform, Stage | `perf:tier.current()` controls built-in camera shake on story and battle stages | Completed |
 | Initial accessibility support | Platform, Stage | `a11y:reduced-motion.current()` suppresses shake on built-in story and battle stages when requested by the system | Completed |
-| Application-wide offline mode | Platform | Offline resource policy | Planned |
+| Application-wide offline mode | Platform | Offline cold start after both web origins are prepared or the native app is installed, local packs, and save/resume; actual network-cutoff runs and real-WebView cloud-queue persistence (simulated network transport) verified on the web and native Linux, Windows 11, Android 14, and macOS 15.8.3 hosts | Completed |
 
 ### Exit Criteria
 
@@ -179,7 +179,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 | Phase 5 | Planned | None | None |
 | Phase 6 | Planned | `editor:doc` document model (Phase 1) | None |
 
-Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for unfinished items. Phases 5–6 currently possess zero dedicated contract tests, and Phase 4 still awaits gamepad input, custom bindings, multi-touch gestures, offline mode, and native macOS and iOS verification.
+Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for unfinished items. Phases 5–6 currently possess zero dedicated contract tests, and Phase 4 still awaits gamepad input, custom bindings, multi-touch gestures, historical macOS Pixi WebGL reruns, and native iOS verification.
 
 ## Shared Prerequisites for All Three Phases
 

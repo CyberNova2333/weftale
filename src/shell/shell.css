@@ -822,18 +822,19 @@ html.theme-dark .btn.primary:hover:not(:disabled) {
 /* ==========================================================================
    Layer 4：独立源信任页 (Trust Frame)
    ========================================================================== */
+/* 闲置时不给信任页可见区域。WebKitGTK 原生窗口显示跨源页时保持同一个渲染框，
+   打开裁决只改变尺寸；页面内的可见区域检查也能识别闲置状态。 */
 iframe[data-adv-trust-frame] {
   position: fixed;
   inset: 0;
-  width: 100%;
-  height: 100%;
+  width: 0;
+  height: 0;
   border: 0;
   z-index: 90000;
   background: transparent;
-  visibility: hidden;
   pointer-events: none;
 }
-iframe[data-adv-trust-frame][data-adv-trust-active] { visibility: visible; pointer-events: auto; }
+iframe[data-adv-trust-frame][data-adv-trust-active] { width: 100%; height: 100%; pointer-events: auto; }
 
 .perf-frozen *, .perf-frozen *::before, .perf-frozen *::after { animation-play-state: paused !important; }
 

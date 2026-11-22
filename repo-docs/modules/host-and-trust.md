@@ -27,6 +27,10 @@
 - **外壳源（Shell Origin）**：默认 `http://localhost:5173`，承载游戏与编辑器外壳、PixiJS 渲染与用户扩展作用域。
 - **信任源（Trust Origin）**：默认 `http://localhost:5174`，专用于承载信任决策与本地签名信任存储；生产 Web 构建可通过 `ADV_WEB_SHELL_ORIGIN` 与 `ADV_WEB_TRUST_ORIGIN` 指定独立部署域，Tauri 宿主则使用各自的自定义协议源并辅以握手建表校验（调试通道仅在 `debug` 构建开启 9437 CDP 端口，`release` 构建不注册任何调试路由）。
 
+### 网页离线启动
+
+网页发布构建为外壳和信任页分别生成带摘要的文件清单。信任页独立检查本站文件后经专用通道报告可用版本，外壳核对版本才登记自己的离线入口。浏览器整批写入静态文件；旧外壳的窗口关闭后才启用完整的新版。闲置的信任页尺寸为零且退出键盘导航，打开时占满窗口。信任决定仍由独立页保存。本机包、存档和云同步队列沿用各自的存储。
+
 ### 代表性允许 vs 拒绝交互场景
 
 - **允许通道（待用户裁决回流）**：当未签名插件触发 `judge` 返回 `pending` 时，装载器挂起当前单元并通知界面打开独立源的信任页；用户点击确认信任后，信任页写入独立存储，`loader.ts` 重新向 `TrustBinding` 拉取最新 `TrustSnapshot` 并重跑 `judge`，只有新快照满足授权才继续进入挂载步骤。
@@ -39,6 +43,8 @@
 - 双源开发配置与环境变量：`vite.config.ts`（`5173` / `5174`、CSP 与构建宏）
 - 宿主原生与网页适配器：`src/host/tauri/`、`src/host/web/`、`src/trust/`
 - 自动化验证：`pnpm run test:node -- layering`、`pnpm run test:node -- web-origins`、`pnpm run test:tauri`（Windows／Android CDP）与 `pnpm run test:tauri:linux`（Linux WebKitGTK `test/host/linux-webdriver.mjs`）
+
+网页冷启动专项使用独立浏览器资料目录和两个本机 HTTPS 站点，分别监听 42441（外壳）和 42442（信任页）。将两个使用这组来源配置构建的不同版本目录传给 `node test/host/offline-web.mjs <旧版目录> <新版目录>`。Linux 原生专项用 `test/host/linux-webdriver.mjs --mode offline`，在只有回环网络的环境中运行，反复退出和启动同一个应用以验证读档。
 
 ## 继续阅读
 

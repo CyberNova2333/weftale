@@ -25,6 +25,7 @@ export interface TrustFrameUi {
 
 export interface TrustFrame {
   binding: TrustBinding
+  offlineVersion(): Promise<string | undefined>
   /** 信任页 iframe；需要用户操作时带 data-adv-trust-active 属性。 */
   element: HTMLIFrameElement
   ui: TrustFrameUi
@@ -40,6 +41,12 @@ export async function connectTrustFrame(trustPageUrl: string, trustOrigin: strin
   frame.src = trustPageUrl
   frame.title = '信任与权限确认'
   frame.dataset.advTrustFrame = ''
+  const setActive = (active: boolean) => {
+    frame.toggleAttribute('data-adv-trust-active', active)
+    frame.tabIndex = active ? 0 : -1
+    frame.setAttribute('aria-hidden', String(!active))
+  }
+  setActive(false)
   // 「复制指纹」需要跨源 iframe 的剪贴板写入权限
   frame.allow = 'clipboard-write'
   const channel = new MessageChannel()
@@ -116,14 +123,14 @@ export async function connectTrustFrame(trustPageUrl: string, trustOrigin: strin
   const listeners = new Set<(active: boolean) => void>()
   const whileActive = async <T>(task: () => Promise<T>): Promise<T> => {
     if (active++ === 0) {
-      frame.dataset.advTrustActive = ''
+      setActive(true)
       for (const l of listeners) l(true)
     }
     try {
       return await task()
     } finally {
       if (--active === 0) {
-        delete frame.dataset.advTrustActive
+        setActive(false)
         for (const l of listeners) l(false)
       }
     }
@@ -147,5 +154,5 @@ export async function connectTrustFrame(trustPageUrl: string, trustOrigin: strin
       return () => void listeners.delete(listener)
     },
   }
-  return { binding, element: frame, ui, dispose: () => close(new Error('信任页通道已关闭')) }
+  return { binding, offlineVersion: () => call<string | undefined>('offlineVersion', undefined, 120_000), element: frame, ui, dispose: () => close(new Error('信任页通道已关闭')) }
 }
