@@ -61,13 +61,15 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 
 ## 剧情输入
 
-`input:route.resolve(target, signal)` 接收目标 `story`、`choice`、`option`、`back` 或 `control`，以及 `{ type: 'click' }`、`{ type: 'key', key }` 或 `{ type: 'gamepad', button }`。返回 `{ type: 'advance' }`、`{ type: 'confirm', index? }`、`{ type: 'back' }`、`{ type: 'focus', direction: -1 | 1 }` 或 `undefined`。数字 1–9 返回从零开始的选项下标，焦点按钮由界面确定。调用只做判定，是否接收输入由当前界面决定。
+`input:route.resolve(target, signal)` 接收目标 `story`、`choice`、`option`、`back` 或 `control`，以及 `{ type: 'click' }`、`{ type: 'key', key }`、`{ type: 'gamepad', button }` 或 `{ type: 'two-finger-tap' }`。返回 `{ type: 'advance' }`、`{ type: 'confirm', index? }`、`{ type: 'back' }`、`{ type: 'focus', direction: -1 | 1 }` 或 `undefined`。数字 1–9 返回从零开始的选项下标，焦点按钮由界面确定。调用只做判定，不接收触点坐标，是否接收输入由当前界面决定。
 
 鼠标和单指点按均以一次点击为准。使用默认键位时，回车和空格可推进对话或确认焦点选项。先显全文、再推进的逐字规则继续生效。Esc 与剧情播放栏的「返回」按同一顺序恢复隐藏对话、停止自动或快进、打开菜单。普通弹窗优先关闭最上层，信任页继续独立处理。
 
 标准映射手柄的上下方向键（12、13）在可用选项间循环，无焦点时下选首项、上选末项。确认键（0）推进台词或选中当前选项，返回键（1）每次只处理一层，顺序为顶层弹窗、抽屉、剧情。外壳只交付新按下的按键。独立信任页打开时暂停采样，回到剧情时须松开再按。
 
 玩家在独立设置的「剧情键盘」里整组保存四个动作的单键，或恢复默认。外壳保存本机偏好并在启动时提供只读键位，Platform 只负责判定。默认推进／确认为回车或空格，上一项与下一项为上下方向键。Esc 始终可以系统返回。独立信任页、编辑控件与普通界面使用自身的按键语义。冲突或保存失败时维持上次生效的键位，重开后损坏的键位记录回退为默认。
+
+外壳在内置剧情及其普通弹窗或播放抽屉上识别双指轻点（[src/shell/two-finger-tap.ts](../../shell/two-finger-tap.ts)），将识别结果交给 `input:route` 解释为一次返回。同一剧情层内恰好两指同时接触并在全部抬起时才消费一次：首指落下至末指抬起须短于 400 毫秒，每指位移与两指间距变化均不超过 8 CSS 像素。依次单点、超时、滑动、缩放、三指、触摸取消、层级切换、失焦或切后台均不触发，同时在抬指阶段阻止兼容单击以免误推进或误选分支。单指点按与浏览器原生滚动、缩放照常；独立信任页、编辑控件与非剧情界面不识别本手势。
 
 ## 舞台画质档位
 
@@ -94,6 +96,8 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 外壳已通过 Cordis 接入导航栈与 `ui:skins`：内置 `core:home`、`core:settings` 与 ScriptPlay 提供的 `core:story` 在界面容器内切换，返回操作在栈底被吸收。独立设置接入声音、文字与画面设置，包含界面实现与皮肤选择；下载线路与账号仍置灰等待 Phase 5。界面实现选择与皮肤选择由外壳持久化。皮肤引擎应用设计变量、九宫格和控件样式，随主题、选择与单元卸载更新；信任页不参与皮肤管线。内置资源包 `framework.skins` 提供默认皮肤（数据包 `framework.sample` 登记的 `framework:default`），首次启动即套用；用户显式选「内置样式（不换皮）」后不再回落（附录 D Q92）；画面组的「恢复本组默认」清掉皮肤选择、回到首次启动时的状态（Q95）。Esc 与 Android 物理返回键按 Q84 路由；准入裁决或信任管理页显示期间，落到外壳的那次 Esc 转给信任页，效果同在信任页里按 Esc（裁决页即拒绝、管理页即关闭），外壳本身不响应（Q95）。
 
 ## 验证
+
+[双指轻点返回用例](../../../test/contract/two-finger-tap.test.ts)覆盖只读路由判定、时长／位移／间距／多指／取消与层级切换边界，以及剧情、抽屉、弹窗与独立信任页隔离；[标准手柄用例](../../../test/contract/gamepad.test.ts)与[剧情键盘用例](../../../test/contract/story-keyboard.test.ts)分别覆盖手柄采样与改键保存。
 
 [减少动态效果用例](../../../test/contract/reduced-motion.test.ts)覆盖系统偏好查询、扩展只读访问，以及剧情和战斗舞台在震动中途切换偏好的实际画面。
 

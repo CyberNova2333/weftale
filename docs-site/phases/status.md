@@ -65,7 +65,7 @@ macOS 完整契约复验为 536 项通过、2 项失败、12 项跳过。Pixi �
 | Phase 1 翻译层与剧本播放 | 已完成 | 剧本 IR、隔离翻译、VM、分支与存档的契约测试在两端通过 | [Phase 1](/phases/phase-1) |
 | Phase 2 演出与音频 | 已完成 | 真实章节功能、真实信任页与原生写出各 409 项通过；Android 13／WebView 109 的实际显示器截图可见背景与模型 | [Phase 2](/phases/phase-2) |
 | Phase 3 玩法与内容 | 已完成 | Battle（S5、AUTO、序列、策略替换、奖励领取、伤害实现与养成数值交界）、Explore（地图、会话内道具与剧情导航）、Growth（等级、觉醒、装备、技能强化与跨重启缺定义保护）、Collection（图鉴、任务与购买事务）、Extra（`gameplay:module@1` 受控生命周期）与 Platform（导航栈、主页／设置／剧情界面与默认皮肤）全部交付与通用出口已核验；双端回归 1411 项通过，Windows WebView2 157 共用契约 504 项与 MuMu Android 15／WebView 110 共用契约 499 项通过 | [Phase 3](/phases/phase-3) |
-| Phase 4 进度进阶与平台适配 | 实现中 | 已落地 Save 完整孤儿 GC（`boot:settled`、`schema: 2` 归属、`public` 块存储、应用内确认模态与「存储与清理」配置）、云存档宿主契约与同步（`save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 4` 离线同步队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播）、剧情输入 `input:route`、Linux WebDriver 自动化与 Android 14 原生回归；内置舞台按画质档位和系统「减少动态效果」偏好播放震动。应用级离线启动与续玩已在网页及 Linux、Windows 11、Android 14、macOS 15.8.3 原生窗口通过专项验收。标准手柄操作在网页和四个原生宿主各通过 4 项契约。实体手柄验收、macOS 历史 Pixi WebGL 复验与 iOS 设备验收待完成 | [Phase 4–6](/phases/phase-4-6) |
+| Phase 4 进度进阶与平台适配 | 实现中 | 已落地 Save 完整孤儿 GC（`boot:settled`、`schema: 2` 归属、`public` 块存储、应用内确认模态与「存储与清理」配置）、云存档宿主契约与同步（`save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 4` 离线同步队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播）、剧情输入 `input:route`、Linux WebDriver 自动化与 Android 14 原生回归；内置舞台按画质档位和系统「减少动态效果」偏好播放震动。应用级离线启动与续玩已在网页及 Linux、Windows 11、Android 14、macOS 15.8.3 原生窗口通过专项验收。标准手柄操作（4 项）、剧情键盘改键（3 项）与双指轻点返回（4 项）均在网页和四个原生宿主通过共享契约；Edge 双源网页与 Android 14 模拟器另以自动化多指输入验收剧情与独立信任页隔离。实体手柄、Android 真机人手触控、macOS 历史 Pixi WebGL 复验与 iOS 设备验收待完成 | [Phase 4–6](/phases/phase-4-6) |
 | Phase 5 在线与运营 | 未实现 | 无本阶段实现 | [Phase 4–6](/phases/phase-4-6) |
 | Phase 6 创作与后台 | 未实现 | 仅有 Phase 1 的 `editor:doc` 文档模型 | [Phase 4–6](/phases/phase-4-6) |
 
@@ -75,6 +75,7 @@ macOS 完整契约复验为 536 项通过、2 项失败、12 项跳过。Pixi �
 
 | 日期 | 环境与范围 | 既有结果 | 来源 |
 | :--- | :--- | :--- | :--- |
+| 2026-11-22 | 双指轻点返回首批；Node + 系统 Edge 157、Edge 双源实时多指、Linux WebKitGTK、Windows 11 WebView2 157、Android 14 模拟器（WebView 113）与 macOS 15.8.3 WKWebView | `pnpm run typecheck` 通过，`pnpm test` 共 1503 项通过、138 项按环境跳过；Linux 完整原生契约 556 项通过、12 项跳过；Windows 11 WebView2、Android 14 模拟器与 macOS 15.8.3 WKWebView 各通过 4/4 项双指轻点共享契约（0 跳过）。Edge 双源网页与 Android 14 模拟器打包应用另以自动化 CDP 多指输入验证内置故事、分支选项、滑动／捏合／长按拒收与独立信任页隔离。Android 物理真机与人手触控未纳入自动化实测，保持待验 | `two-finger-tap.test.ts`、`linux-webdriver.mjs` 与各端原生验收报告 |
 | 2026-11-22 | 应用级离线模式与信任页批准按钮刷新修复；桌面浏览器双 HTTPS 源、Linux WebKitGTK、Windows 11 WebView2 157、Android 14（WebView 113）与 macOS 15.8.3 WKWebView | `pnpm run typecheck` 通过，`pnpm test` 共 1490 项通过、129 项按环境跳过；实际断网专项在浏览器（6/6）、Linux（4/4，另含冒烟 27/10）、Windows 11（5/5）、Android 14（6/6）与 macOS 15.8.3（6/6，含 120ms 常规按压跨刷新批准）全过；真实原生 WebView 配合持久化存储与模拟网络传输核验云队列单次同步，Linux 完整契约 545 通过／12 跳过，Windows 与 Android 云契约各 10/10 通过，macOS 定向云队列用例通过。`src-tauri/` 未改动 | `offline-web.mjs`、`linux-webdriver.mjs`、`save-cloud.test.ts`、`trust-dialog.test.ts` 与各端原生报告 |
 | 2026-11-22 | Android 14 x86_64 模拟器，页面重建 | 配置重建与后台释放后返回均完成握手；按一次返回仅关闭存读档面板。另以系统字体粗细变化触发重建，读回原槽并成功写入新槽 | Android 系统生命周期测试、日志与 WebView 操作记录 |
 | 2026-11-22 | Windows 11 原生 WebView2，首批统一剧情输入 | 5 项相关契约全部通过，共享套件 533 项通过、4 项跳过。键盘、鼠标和模拟单指点按都进入预期分支，关闭上层弹窗时剧情停留在原台词 | 原生契约与内置短篇操作记录 |
@@ -169,7 +170,7 @@ macOS 完整契约复验为 536 项通过、2 项失败、12 项跳过。Pixi �
 - **Android 架构与低版本 WebView 范围**：`x86_64`、`aarch64`、`armv7`、`i686` 四架构均已通过离线编译检查；`armeabi-v7a` 的已有运行记录使用转译，不能据此宣称所有 ARM 真机已验证；未更新系统 WebView 的 Android 11 AOSP（WebView 83）不支持前端 ES2022 语法，运行环境需具备支持 ES2022 的现代 WebView（如已验证的 WebView 109／110／128）。
 - **Linux 版 Tauri 宿主自动化**：`acgcore` 16 项与 `src-tauri` 49 项 Rust 测试通过，且已通过 `test/host/linux-webdriver.mjs`（`pnpm run test:tauri:linux` / `test:tauri:linux:smoke` / `test:tauri:linux:pack-writer`）经 `WebKitWebDriver` + `tauri-driver` 在真实 WebKitGTK 调试窗跑通共用契约 `503 passed / 12 skipped`（总 515 项）、宿主冒烟 `27/27` 与写出冒烟 `10/10`（同步修复了自定义协议源 `trust://localhost` iframe 中 `hasTauri()` 未识别 `__ADV_HOST_INVOKE__` 的缺陷）。
 - **macOS 与 iOS**。macOS 已有完整窗口运行记录，画质分级、舞台重建和战斗舞台减少动态效果这三项 Pixi 用例仍需在有稳定 WebGL 的 Mac 上复验。iOS 尚待设备验收。
-- **真实输入设备**：触摸、手柄与多指手势属于 Phase 4，尚无验证记录。
+- **真实输入设备**：标准手柄、剧情键盘改键与双指轻点返回均已通过网页与四端原生自动化契约（双指轻点另在 Edge 与 Android 14 模拟器完成自动化 CDP 多指实测）；实体手柄、Android 物理真机人手触控与其余多指手势仍待真机验收。
 - **真实在线环境**：账号、支付与热更新属于 Phase 5；未来也只能用可复现的替身服务做契约测试，不能把生产配置写进文档。
 
 ## 复跑与状态更新

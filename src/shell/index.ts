@@ -20,9 +20,10 @@ import './explore.css'
 import './growth.css'
 import './collection.css'
 import { mountTranslateBoard } from './translate'
-import { GAMEPAD_BUTTON_EVENT, isEditing, readInput, repeatedActivation, standardInputRoute, type InputRoute } from '../shared/input-route'
+import { STORY_INPUT_EVENT, isEditing, readInput, repeatedActivation, standardInputRoute, type InputSignal, type InputRoute } from '../shared/input-route'
 import { createStoryKeyboard } from './story-keyboard'
 import type { StoryKeys } from '../shared/story-keys'
+import { bindTwoFingerTap } from './two-finger-tap'
 import { bindStandardGamepad } from './gamepad'
 import { h, replace } from '../shared/dom'
 import { formatTime } from '../shared/format'
@@ -214,6 +215,7 @@ export function mountShell(host: HTMLElement, storyKeyboard = createStoryKeyboar
     const close = () => {
       const index = modals.findIndex((entry) => entry.mask === mask)
       if (index < 0) return
+      touch.cancel()
       modals.splice(index, 1)
       options.onClose?.()
       document.removeEventListener('keydown', handleKey, true)
@@ -243,6 +245,7 @@ export function mountShell(host: HTMLElement, storyKeyboard = createStoryKeyboar
       }, h('div', { class: 'modal-head', 'data-skin': 'modal.head' }, h('h2', { class: 'modal-title', 'data-skin': 'modal.title' }, title)), h('div', { class: 'modal-body', 'data-skin': 'modal.body' }, body), foot)
     const mask = h('div', { class: 'modal-mask', 'data-skin': 'modal.mask', onclick: (ev: Event) => { if (!adjudicating && modals.at(-1)?.mask === mask && ev.target === mask && isBack(ev)) close() } }, dialog)
     for (const modal of modals) modal.mask.inert = true
+    touch.cancel()
     modals.push({ mask, close })
     shell.inert = true
     document.addEventListener('keydown', handleKey, true)
@@ -372,7 +375,7 @@ export function mountShell(host: HTMLElement, storyKeyboard = createStoryKeyboar
     attached?.trust.ui.back().catch((error: unknown) => addLog(`返回键未能转给信任页：${error instanceof Error ? error.message : String(error)}`, true))
   }
   const onDrawerKey = (ev: KeyboardEvent) => {
-    if (ev.defaultPrevented || !root.isConnected || trustVisible() || modals.length || !storyNavigation.active() || !playback?.hasOpenDrawer()) return
+    if (ev.defaultPrevented || !root.isConnected || trustVisible() || modals.length || !storyNavigation.active() || !playback?.topDrawer()) return
     if (isBack(ev)) {
       ev.preventDefault()
       ev.stopImmediatePropagation()
@@ -393,29 +396,28 @@ export function mountShell(host: HTMLElement, storyKeyboard = createStoryKeyboar
   document.addEventListener('keydown', onDrawerKey, true)
   document.addEventListener('keydown', onScreenBackKey)
 
-  // Phase 4 标准手柄首批：单点采样与分层消费（独立信任页完全隔离 > 栈顶弹窗 > 播放抽屉 > 剧情渲染区）
-  const gamepad = bindStandardGamepad({
-    isBlocked: trustVisible,
-    onButton(button) {
-      if (!root.isConnected || trustVisible()) return
-      const route = activeRoute()
-      if (modals.length > 0) {
-        if (route.resolve('control', { type: 'gamepad', button })?.type === 'back') {
-          modals[modals.length - 1]!.close()
-        }
-        return
+  // 一次外壳输入只投递给最上层。剧情渲染器继续负责隐藏对话、自动播放和菜单的返回顺序。
+  function deliver(signal: Extract<InputSignal, { type: 'gamepad' | 'two-finger-tap' }>) {
+    if (!root.isConnected || trustVisible()) return
+    const modal = modals.at(-1)
+    if (modal || playback?.topDrawer()) {
+      if (activeRoute().resolve('control', signal)?.type === 'back') {
+        if (modal) modal.close()
+        else { playback?.closeTopDrawer(); gamepad.sync() }
       }
-      if (playback?.hasOpenDrawer()) {
-        if (route.resolve('control', { type: 'gamepad', button })?.type === 'back') {
-          playback.closeTopDrawer()
-          gamepad.sync()
-        }
-        return
-      }
-      if (!storyNavigation.active() || surface.hidden || surface.closest('[inert], [hidden]')) return
-      surface.dispatchEvent(new CustomEvent(GAMEPAD_BUTTON_EVENT, { detail: { button }, cancelable: true }))
-    },
-  })
+      return
+    }
+    if (storyNavigation.active() && !surface.hidden && !surface.closest('[inert], [hidden]')) {
+      surface.dispatchEvent(new CustomEvent(STORY_INPUT_EVENT, { detail: signal, cancelable: true }))
+    }
+  }
+  const gamepad = bindStandardGamepad({ isBlocked: trustVisible, onButton: button => deliver({ type: 'gamepad', button }) })
+  const touch = bindTwoFingerTap(root, target => {
+    if (!storyNavigation.active() || trustVisible() || isEditing(target)) return
+    const modal = modals.at(-1)?.mask
+    if (modal) return modal.contains(target) ? modal : undefined
+    if (!surface.hidden && !surface.closest('[inert], [hidden]') && surface.contains(target)) return playback?.topDrawer() ?? surface
+  }, () => deliver({ type: 'two-finger-tap' }))
   const attachCleanups: Array<() => void> = []
   let disposed = false
 
@@ -854,6 +856,7 @@ export function mountShell(host: HTMLElement, storyKeyboard = createStoryKeyboar
           resolve: (screen) => screens.resolve(screen),
           container: (screen) => (screen === 'core:story' ? storyArea : screenArea),
           mounted(state) {
+            touch.cancel()
             playback?.setPlaying(state.name === 'core:story')
             // 独立设置界面铺满主卡片，外壳常驻区暂时隐去（Phase 3 设计稿修订 06：避免两层侧栏挤压）
             shell.classList.toggle('screen-settings', state.name === 'core:settings')
@@ -888,6 +891,7 @@ export function mountShell(host: HTMLElement, storyKeyboard = createStoryKeyboar
       attachCleanups.push(() => window.removeEventListener('resize', onResize))
       applyTheme()
       attachCleanups.push(a.trust.ui.onActive((active) => {
+        touch.cancel()
         adjudicating = active
         root.inert = active
         shell.classList.toggle('state-adjudicating', active)
@@ -916,6 +920,7 @@ export function mountShell(host: HTMLElement, storyKeyboard = createStoryKeyboar
       if (disposed) return
       disposed = true
       gamepad.dispose()
+      touch.dispose()
       while (modals.length) modals[modals.length - 1]!.close()
       for (const cleanup of attachCleanups.splice(0)) cleanup()
       document.removeEventListener('visibilitychange', onVisibility)

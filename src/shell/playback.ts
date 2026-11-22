@@ -176,10 +176,10 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
   const unlockEvents = ['pointerdown', 'keydown', 'touchend'] as const
   for (const type of unlockEvents) document.addEventListener(type, recheckUnlock, true)
 
-  const hasOpenDrawer = () => Boolean(drawer?.isConnected || settingsDrawer.isOpen())
+  // 两个抽屉使用同一层级，后挂载的节点显示在最上方。
+  const topDrawer = () => Array.from(stage.querySelectorAll<HTMLElement>(':scope > .degrade-drawer, :scope > .settings-drawer')).at(-1)
   function closeTopDrawer() {
-    // 两个抽屉使用同一层级，后挂载的节点显示在最上方。
-    const last = Array.from(stage.querySelectorAll(':scope > .degrade-drawer, :scope > .settings-drawer')).at(-1)
+    const last = topDrawer()
     if (last?.matches('.settings-drawer')) settingsDrawer.close()
     else if (last && last === drawer) closeDrawer()
   }
@@ -365,5 +365,5 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
     stage.querySelector('.stage-backdrop')?.remove()
   }
   refresh()
-  return { refresh, showMenu, showSaves, setPlaying, settings, hasOpenDrawer, closeTopDrawer, dispose }
+  return { refresh, showMenu, showSaves, setPlaying, settings, topDrawer, closeTopDrawer, dispose }
 }

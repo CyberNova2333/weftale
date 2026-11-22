@@ -48,7 +48,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 | Cloud Saves & Sync | Save | `save:cloud` / `save:cloud@1`, IDB `DB_VERSION = 4` offline sync queue, 3-way conflict resolution, cross-host `SaveBundle` interchange, cloud orphan deletion propagation | Completed |
 | New Game+ & Statistics | Save | `save:inheritance`, `save:slots`, and `progress:stats` | Completed |
 | Complete Orphan GC | Save | Scanner, prompt UI, cleanup engine, user preferences | Completed |
-| Multi-Host Matrix & Input | Platform | `host:backend@1` (Landed), Linux WebDriver automation & Android >= 109 verified; `input:route` covers advancing, confirming a choice, and going back. Standard gamepad choice navigation, confirm, and back passed web and native contract tests. Physical controller and iOS device testing are pending. Pixi cases on macOS await a rerun with stable WebGL | In Progress |
+| Multi-Host Matrix & Input | Platform | `host:backend@1` (Landed), Linux WebDriver automation & Android >= 109 verified; `input:route` covers story advance, choice confirm, story key remapping, standard gamepads, and two-finger tap Back. Shared contracts for story keys, standard gamepads, and two-finger tap Back passed on the web and four native hosts; physical controllers, human-finger touch on physical Android phones, remaining multi-touch gestures, third-party input schemes, macOS WebGL Pixi reruns, and iOS device checks remain pending | In Progress |
 | Initial performance tiering | Platform, Stage | `perf:tier.current()` controls built-in camera shake on story and battle stages | Completed |
 | Initial accessibility support | Platform, Stage | `a11y:reduced-motion.current()` suppresses shake on built-in story and battle stages when requested by the system | Completed |
 | Application-wide offline mode | Platform | Offline cold start after both web origins are prepared or the native app is installed, local packs, and save/resume; actual network-cutoff runs and real-WebView cloud-queue persistence (simulated network transport) verified on the web and native Linux, Windows 11, Android 14, and macOS 15.8.3 hosts | Completed |
@@ -63,6 +63,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 - [x] Built-in story controls use the same rules for keyboard, mouse, and single-tap input.
 - [x] Controlled gamepad presses pass the same contract on the web and four native hosts, covering choice focus, confirm, back, held buttons, and trust-page isolation. Physical controllers have a separate device check.
 - [x] All three story key remapping tests passed on the web and four native hosts. Packaged apps on Windows 11, the Android 14 emulator, and macOS 15.8.3 also saved the bindings, restored them after a process restart, and reset them to their defaults.
+- [x] All four two-finger tap Back shared contracts passed on the web and four native hosts (Linux WebKitGTK, Windows 11 WebView2, Android 14 emulator, and macOS 15.8.3 WKWebView); dual-origin Edge and the packaged Android 14 emulator app also verified built-in story, choices, and isolated trust-page protection via automated multi-touch input. Physical Android phone human-touch checks are tracked separately and remain pending.
 
 ### Pending Items & Risks
 
@@ -181,7 +182,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 | Phase 5 | Planned | None | None |
 | Phase 6 | Planned | `editor:doc` document model (Phase 1) | None |
 
-Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for unfinished items. Phases 5–6 currently possess zero dedicated contract tests, and Phase 4 story key remapping passed on the web and four native hosts. Phase 4 still awaits physical controller testing, third-party input schemes, multi-touch gestures, historical macOS Pixi WebGL reruns, and native iOS verification.
+Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for unfinished items. Phases 5–6 currently possess zero dedicated contract tests; Phase 4 story key remapping, standard gamepad support, and two-finger tap Back have passed shared contracts on the web and four native hosts. Phase 4 still awaits physical controller testing, physical Android phone human-touch verification, third-party input schemes, remaining multi-touch gestures, historical macOS Pixi WebGL reruns, and native iOS verification.
 
 ## Shared Prerequisites for All Three Phases
 

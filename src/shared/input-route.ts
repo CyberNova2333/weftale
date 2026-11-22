@@ -9,6 +9,7 @@ export type InputSignal =
   | { type: 'click' }
   | { type: 'key'; key: string }
   | { type: 'gamepad'; button: number }
+  | { type: 'two-finger-tap' }
 export type InputAction =
   | { type: 'advance' | 'back' }
   | { type: 'confirm'; index?: number }
@@ -17,14 +18,15 @@ export interface InputRoute {
   resolve(target: InputTarget, signal: InputSignal): InputAction | undefined
 }
 
-/** 外壳向播放区投递标准手柄按下沿的内部事件名（不伪造键盘或点击事件）。 */
-export const GAMEPAD_BUTTON_EVENT = 'adv-gamepad-button'
+/** 外壳向播放区投递手柄按下沿或已识别手势的内部事件名（不伪造键盘或点击事件）。 */
+export const STORY_INPUT_EVENT = 'adv-story-input'
 
 const VALID_TARGETS: ReadonlySet<string> = new Set(['story', 'choice', 'option', 'back', 'control'])
 
 /** Platform 的默认输入规则。只解释一个信号，不持有界面、焦点或事件监听器。 */
 function resolveInput(keys: StoryKeys, target: InputTarget, signal: InputSignal): InputAction | undefined {
   if (!VALID_TARGETS.has(target)) return
+  if (signal?.type === 'two-finger-tap') return { type: 'back' }
   if (signal?.type === 'gamepad') {
     if (typeof signal.button !== 'number' || !Number.isInteger(signal.button)) return
     if (signal.button === 1) return { type: 'back' }
@@ -64,7 +66,9 @@ export const repeatedActivation = (key: KeyboardEvent) => key.repeat && (key.key
 
 /** 可编辑控件和原生选择框使用宿主自身的键盘语义。 */
 export function isEditing(target: EventTarget | null): boolean {
-  return Boolean((target as Element | null)?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))
+  const node = target as (Node & { closest?: Element['closest'] }) | null
+  const element = node && typeof node.closest === 'function' ? node : node?.parentElement
+  return Boolean(element?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))
 }
 
 /** 键盘、指针、标准手柄与辅助设备在浏览器交付后进入同一个只读服务。单指点按只消费 click。 */
@@ -74,10 +78,11 @@ export function readInput(route: InputRoute, target: InputTarget, event: Event):
     if ('button' in event && event.button !== 0) return
     return route.resolve(target, { type: 'click' })
   }
-  if (event.type === GAMEPAD_BUTTON_EVENT) {
-    const button = (event as CustomEvent<{ button?: unknown }>).detail?.button
-    if (typeof button !== 'number' || !Number.isInteger(button)) return
-    return route.resolve(target, { type: 'gamepad', button })
+  if (event.type === STORY_INPUT_EVENT) {
+    const signal = (event as CustomEvent<InputSignal>).detail
+    if (signal?.type === 'two-finger-tap') return route.resolve(target, { type: 'two-finger-tap' })
+    if (signal?.type === 'gamepad') return route.resolve(target, { type: 'gamepad', button: signal.button })
+    return
   }
   if (event.type !== 'keydown') return
   const key = event as KeyboardEvent

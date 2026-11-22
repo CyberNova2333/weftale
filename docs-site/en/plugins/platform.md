@@ -222,6 +222,8 @@ Open Settings → Story Keyboard to change the story controls. Players can chang
 
 Story controls support standard-mapped gamepads. The shell sends fresh button presses to `input:route`. D-pad Up and Down cycle through enabled choices. Confirm reveals a line, advances the story, or selects the focused choice. Each Back press acts on one layer. It closes the top modal if present, otherwise the drawer, and reaches the story only when both are closed. Opening the independent trust page suspends gamepad input. A held button must be released and pressed again after dismissal.
 
+Two-finger tap Back is available on the built-in story surface, story modals, and playback drawers. Two simultaneous fingers within the same story layer trigger one Back action after both lift (under 400 ms from first touch down to last lift, with at most 8 CSS pixels of per-finger travel and inter-finger span change). It closes the top modal first, then the top drawer, then follows story Back rules. Sequential taps, timeouts, drags, pinches, a third finger, touch cancellation, layer changes, window blur, and backgrounding do not trigger Back and suppress accidental clicks. Single-finger taps, native scrolling, and pinch-zooming continue working; the independent trust page, editable controls, and non-story screens ignore this gesture.
+
 **Completed (Phase 3 scope)**:
 
 - Host abstraction dual-platform skeleton, capability snapshots, implementation slot selection and fallback notifications, and host switching reactivity.
@@ -234,7 +236,7 @@ Story controls support standard-mapped gamepads. The shell sends fresh button pr
 
 **Unimplemented**:
 
-- Third-party input schemes and multi-touch gestures.
+- Third-party input schemes and multi-touch gestures beyond two-finger tap Back.
 - Host backend scenario declarations and persistent selection storage are not yet wired.
 
 ## Related Links

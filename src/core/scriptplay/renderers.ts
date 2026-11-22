@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 import type { Context } from 'cordis'
-import { GAMEPAD_BUTTON_EVENT, isEditing, readInput, repeatedActivation, stepChoiceFocus, type InputRoute, type InputTarget } from '../../shared/input-route'
+import { STORY_INPUT_EVENT, isEditing, readInput, repeatedActivation, stepChoiceFocus, type InputRoute, type InputTarget } from '../../shared/input-route'
 import type { IrText } from '../../shared/ir'
 import type { ChoiceRenderer, DialogRenderer } from './vm'
 import type { AutoplayPolicy } from './autoplay'
@@ -367,7 +367,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
               else toggle(letter === 'a' ? 'auto' : 'fast')
             }
           })
-          view.listen(surface, GAMEPAD_BUTTON_EVENT, (event) => {
+          view.listen(surface, STORY_INPUT_EVENT, (event) => {
             if (event.defaultPrevented || !view.available()) return
             const action = view.input('story', event)
             if (action?.type === 'back') {
@@ -459,7 +459,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
               enabled[(current + direction + enabled.length) % enabled.length]!.focus()
             }
           })
-          view.listen(surface, GAMEPAD_BUTTON_EVENT, (event) => {
+          view.listen(surface, STORY_INPUT_EVENT, (event) => {
             if (event.defaultPrevented || !view.available()) return
             const focused = buttons.indexOf(document.activeElement as HTMLButtonElement)
             const focusedEnabled = focused >= 0 && !buttons[focused]!.disabled && request.options[focused]?.enabled === true
