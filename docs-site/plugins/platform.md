@@ -28,7 +28,7 @@ Platform 把「网页」与「Tauri 宿主」的差异收在一个抽象后面�
 
 - 不判断 Tauri、操作系统或浏览器类型；运行环境只在 boot 判断一次，由 `PlatformConfig.host` 传入对应实现。
 - 不绘制界面、不实现模态层、不持有用户设置。
-- 性能分级、无障碍服务与离线模式属于后续工作。
+- 无障碍服务与离线模式属于后续工作。
 - 不读取资源字节；资源读取仍由 Kernel 与 Asset 完成。
 
 ## 对外接口
@@ -39,6 +39,7 @@ Platform 把「网页」与「Tauri 宿主」的差异收在一个抽象后面�
 | :--- | :---: | :--- |
 | `platform:host` | 写边 `closed`；只读方法 `public`、`select` 为 `closed` | `info()` / `surface()` / `language()` / `fonts()` / `resolveAssetUrl()` 开放只读调用；`select(name)` 仅控制面可用，扩展调用由 Guard Proxy 拒绝 |
 | `input:route` | 写边 `closed`，`resolve` 只读公开 | `resolve(target, signal)` 判定推进、确认或返回。点按与鼠标共用一次点击，回车或空格确认焦点选项。弹窗打开时返回只关闭顶层。 |
+| `perf:tier` | `current` 只读公开 | 首帧后采集 15 个连续前台帧间隔。中位数达到 40 毫秒返回 `low`，否则返回 `standard`。样本不足时返回 `unknown`，使用标准画面。低档只省去内置舞台的震动偏移，保留镜头指令时长。 |
 | `ui:navigator` | `trusted` | `open(name, params?)` 压栈；`back()` 弹栈，栈底返回 `false`；`current()`；`subscribe(listener)` |
 
 ### 机制插槽
@@ -224,7 +225,7 @@ settings.range.track.bgm:disabled
 
 **未实现**：
 
-- 手柄、自定义输入映射、多指手势、性能档、无障碍服务与离线模式。
+- 手柄、自定义输入映射、多指手势、无障碍服务与离线模式。
 - 宿主后端的场景声明与选择持久化尚未接入。
 
 ## 相关链接

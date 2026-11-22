@@ -3,6 +3,8 @@
 // 逐帧补间：有 requestAnimationFrame 用它，否则按约 60 帧/秒的定时器（单元测试与后台页）。
 // 被中止时直接跳到终值并兑现——后来的指令取代正在进行的过渡，画面停在该过渡的终态（Q61 E2）。
 
+import type { CameraState } from './types'
+
 type Frame = (callback: (now: number) => void) => () => void
 
 // 单元测试的 tsconfig 不含 DOM 类型，按需声明这两个全局
@@ -76,4 +78,27 @@ export function tween(set: (value: number) => void, from: number, to: number, ms
 /** 只等待一段时间（中止即兑现）。 */
 export function hold(ms: number, signal?: AbortSignal): Promise<void> {
   return animate(ms, signal, () => {})
+}
+
+/** 两种内置合成器使用相同的镜头轨迹，抖动偏移与基础镜头的位置分别计算。 */
+export async function animateCamera(
+  from: CameraState, to: CameraState, ms: number, signal: AbortSignal,
+  draw: (camera: CameraState, offset: { x: number; y: number }) => void,
+): Promise<void> {
+  const center = { x: 0, y: 0 }
+  if (to.shake === 0 && from.zoom === to.zoom && from.x === to.x && from.y === to.y) {
+    draw(from, center)
+    await hold(ms, signal)
+    return
+  }
+  // 效果插件可能移动过画面；即使抖幅降至零，返回基础镜头的平移与缩放仍照常补间。
+  await animate(ms, signal, p => {
+    const camera = {
+      zoom: from.zoom + (to.zoom - from.zoom) * p,
+      x: from.x + (to.x - from.x) * p,
+      y: from.y + (to.y - from.y) * p,
+    }
+    const amplitude = (to.shake ?? 0) * (1 - p)
+    draw(camera, p < 1 && amplitude !== 0 ? { x: (Math.random() * 2 - 1) * amplitude, y: (Math.random() * 2 - 1) * amplitude } : center)
+  })
 }

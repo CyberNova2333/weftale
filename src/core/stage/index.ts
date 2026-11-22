@@ -15,6 +15,7 @@ import type {
   BgOptions, CameraCommand, CastCommand, CompositionItem, EffectQuery, StageBackgroundRenderer, StageCastRenderer, StageCompositor,
   StageEffect, StageSnapshot, StageTransitionRenderer,
 } from './types'
+import type { PerformanceTier } from '../../shared/perf-tier'
 import { notify } from '../../shared/notify'
 
 export { contract }
@@ -74,7 +75,7 @@ function ordered<T>(slot: ImplSlot<T>, builtins: Record<string, T>): T[] {
 }
 
 export const name = 'stage'
-export const inject = ['kernel:loader', 'asset:acquire', 'asset:release']
+export const inject = ['kernel:loader', 'asset:acquire', 'asset:release', 'perf:tier']
 
 export function apply(ctx: Context): void {
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
@@ -105,6 +106,8 @@ export function apply(ctx: Context): void {
 
   const shared = {
     compositor: () => compositors.current()?.impl,
+    reduceShake: (compositor) => (compositor === canvasCompositor || compositor === pixiCompositor)
+      && (ctx.get('perf:tier') as PerformanceTier).current() === 'low',
     bgRenderers: () => ordered(bgs, BUILTIN_BG),
     castRenderers: () => ordered(casts, BUILTIN_CAST),
     transition: (n) => transitions.get(n),

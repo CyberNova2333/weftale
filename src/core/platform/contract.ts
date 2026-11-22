@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // Platform 大插件契约（设计文稿 §18 Platform、§24 Phase 0：宿主抽象双端骨架、capability 注入的平台侧）。
-// 只登记 Phase 0 已有真实实现的名字（TBD 4 防漂移）；首批输入路由提供只读动作判定，性能分级、无障碍与离线模式待后续登记，
+// 只登记 Phase 0 已有真实实现的名字（TBD 4 防漂移）；首批输入路由提供只读动作判定，性能分级提供前台帧观测，无障碍与离线模式待后续登记，
 // platform:resolve-asset-url 按 Phase 1 包内逻辑地址重定向方案登记（§18 Platform 六点契约，doc-v1.41.0）。
 // 界面层与皮肤（附录 D Q73／Q74，doc-v1.64.0）：ui:screen@1 以「注册＋选择」充当界面（L5），ui:navigator 管导航栈，ui:skins 登记皮肤。
 import { defineContract } from '../../shared/contract-decl'
@@ -24,6 +24,7 @@ export default defineContract({
       ],
     },
     { name: 'input:route', policy: 'closed', invokePolicy: 'public', methods: [{ name: 'resolve', mode: 'read', policy: 'public' }] },
+    { name: 'perf:tier', policy: 'closed', invokePolicy: 'public', methods: [{ name: 'current', mode: 'read', policy: 'public' }] },
     { name: 'ui:navigator', policy: 'trusted' },
   ],
   mechanismSlots: [{ name: 'platform:resolve-asset-url', policy: 'trusted' }],

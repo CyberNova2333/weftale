@@ -78,7 +78,7 @@ async function baseFixtureRpm(channel: BuildChannel, builtinPacks: RpmBuiltinPac
       { owner: 'kernel', id: 'caps:*', policy: 'closed' },
       { owner: 'kernel', id: 'guard:report', policy: 'closed' },
       { owner: 'sample', id: 'sample:engine', policy: 'public' },
-      ...contractEntries(platform.contract).services.filter((s) => s.id === 'platform:host'),
+      ...contractEntries(platform.contract).services.filter((s) => s.id === 'platform:host' || s.id === 'perf:tier'),
     ],
     slots: [
       { owner: 'kernel', id: 'kernel:pack-reader@1', policy: 'public', kind: 'registry' },

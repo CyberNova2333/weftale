@@ -19,6 +19,7 @@ export interface DirectorDeps {
   /** 舞台根节点（platform:host.surface() 里的那个元素）；没有播放区时为 undefined。 */
   root(): unknown
   compositor(): StageCompositor | undefined
+  reduceShake(compositor: StageCompositor): boolean
   /** 已按 Q62 排好：插件条目按登记先后在前，内置条目在后。 */
   bgRenderers(): readonly StageBackgroundRenderer[]
   castRenderers(): readonly StageCastRenderer[]
@@ -394,11 +395,12 @@ export class StageDirector {
       default:
         invalid(`未知的镜头动作：${String((cmd as { action?: unknown }).action)}`)
     }
-    const { scene } = await this.#scene()
+    const { scene, compositor } = await this.#scene()
     this.#interrupt('camera')
     this.#camera = { zoom: next.zoom, x: next.x, y: next.y }
     const ctl = this.#track('camera')
     try {
+      if (cmd.action === 'shake' && this.deps.reduceShake(compositor)) next = { ...next, shake: 0 }
       await scene.camera(next, { ms: cmd.ms ?? 0, signal: ctl.signal })
     } finally {
       this.#untrack('camera', ctl)

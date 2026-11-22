@@ -58,6 +58,7 @@ function setup(options: { composition?: (items: readonly CompositionItem[], impl
   let n = 0
   let root: unknown = 'root'
   const deps: DirectorDeps = {
+    reduceShake: () => false,
     root: () => root,
     compositor: () => current.compositor,
     bgRenderers: () => [current.bg],

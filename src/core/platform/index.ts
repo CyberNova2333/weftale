@@ -3,6 +3,8 @@
 // Platform 根插件入口（设计文稿 §18 Platform、§22.3 R1–R6）。
 // 不 import cordis（D5）；不判断运行环境（R1、R4）：宿主后端由 boot 选定后经配置交入。
 import type { Context } from 'cordis'
+import type { FrameTier, PerformanceTier } from '../../shared/perf-tier'
+import { sampleFrameIntervals } from './performance'
 import { standardInputRoute } from '../../shared/input-route'
 import type { HostBackend, HostFonts, HostTier } from '../../shared/host-types'
 import type { CapDescriptor } from '../../shared/guard-types'
@@ -191,6 +193,16 @@ export function apply(ctx: Context, config: PlatformConfig): void {
   }
   ctx.provide('platform:host', service)
   ctx.provide('input:route', standardInputRoute)
+
+  let tier: FrameTier = 'unknown'
+  let stopSampling: (() => void) | undefined
+  const currentTier = () => tier
+  // 只读访问器允许权限代理包装方法，同时阻止扩展替换读取函数。
+  ctx.provide('perf:tier', Object.freeze<PerformanceTier>({ get current() { return currentTier } }))
+  ctx.on('boot:settled', () => {
+    stopSampling ??= sampleFrameIntervals(globalThis.document, result => { tier = result })
+  })
+  ctx.effect(() => () => stopSampling?.())
 
   // 界面层（Q73／Q74）：界面条目以「注册＋选择」充当界面（L5），导航栈只记状态，画界面归外壳
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined

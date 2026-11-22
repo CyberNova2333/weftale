@@ -2,7 +2,7 @@
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 内置合成器 canvas（设计文稿附录 D Q55 D2、Q61，doc-v1.52.0）：DOM 元素分层 + Canvas 2D 绘制 ImageBitmap。
 // 逻辑画面 1280×720 按根节点尺寸等比缩放、居中留黑边；镜头作用在画面层上，黑幕不随镜头移动。
-import { animate } from './motion'
+import { animateCamera } from './motion'
 import { positionX, STAGE_HEIGHT, STAGE_WIDTH, type CameraState, type StageBackgroundRenderer, type StageCast, type StageCastRenderer, type StageCompositor, type StageHandle, type StageLayerKind, type StageScene } from './types'
 
 const RANK: Record<StageLayerKind, number> = { bg: 0, cast: 1, effect: 2 }
@@ -68,12 +68,9 @@ class CanvasScene implements StageScene {
   }
 
   async camera(state: CameraState, { ms, signal }: { ms: number; signal: AbortSignal }): Promise<void> {
-    const from = this.#state
-    const shake = state.shake ?? 0
-    await animate(ms, signal, (p) => {
-      this.#state = { zoom: from.zoom + (state.zoom - from.zoom) * p, x: from.x + (state.x - from.x) * p, y: from.y + (state.y - from.y) * p }
-      const a = shake * (1 - p)
-      this.#offset = p >= 1 ? { x: 0, y: 0 } : { x: (Math.random() * 2 - 1) * a, y: (Math.random() * 2 - 1) * a }
+    await animateCamera(this.#state, state, ms, signal, (camera, offset) => {
+      this.#state = camera
+      this.#offset = offset
       this.#apply()
     })
   }

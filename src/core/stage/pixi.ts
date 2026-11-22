@@ -4,7 +4,7 @@
 // 默认合成器是 canvas，PixiJS 只在用户选了 pixi 并首次挂载时才按需载入；mount 因此是异步的（Q61）。
 // 主页面 CSP 不放行 unsafe-eval：先载入 pixi.js/unsafe-eval，让 PixiJS 不生成动态代码。
 import type * as Pixi from 'pixi.js'
-import { animate } from './motion'
+import { animateCamera } from './motion'
 import { positionX, STAGE_HEIGHT, STAGE_WIDTH, type CameraState, type StageBackgroundRenderer, type StageCast, type StageCastRenderer, type StageCompositor, type StageHandle, type StageLayerKind, type StageScene } from './types'
 
 type PixiModule = typeof Pixi
@@ -52,12 +52,9 @@ class PixiScene implements StageScene {
   }
 
   async camera(state: CameraState, { ms, signal }: { ms: number; signal: AbortSignal }): Promise<void> {
-    const from = this.#state
-    const shake = state.shake ?? 0
-    await animate(ms, signal, (p) => {
-      this.#state = { zoom: from.zoom + (state.zoom - from.zoom) * p, x: from.x + (state.x - from.x) * p, y: from.y + (state.y - from.y) * p }
-      const a = shake * (1 - p)
-      this.#offset = p >= 1 ? { x: 0, y: 0 } : { x: (Math.random() * 2 - 1) * a, y: (Math.random() * 2 - 1) * a }
+    await animateCamera(this.#state, state, ms, signal, (camera, offset) => {
+      this.#state = camera
+      this.#offset = offset
       this.#apply()
     })
   }

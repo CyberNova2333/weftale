@@ -32,7 +32,7 @@ Platform consolidates disparities between standard web browsers and Tauri deskto
 
 - Does not probe runtime environments dynamically; host environments are determined once during boot and passed in via `PlatformConfig.host`.
 - Does not render UI components, manage modal overlay stacks, or persist player settings.
-- Performance tiers, accessibility services, and offline mode are planned.
+- Accessibility services and offline mode are planned.
 - Does not read asset bytes; file retrieval is performed by Kernel and Asset.
 
 ## Public Interfaces
@@ -43,6 +43,7 @@ Platform consolidates disparities between standard web browsers and Tauri deskto
 | :--- | :---: | :--- |
 | `platform:host` | Write edges `closed`; read methods `public`; `select` `closed` | `info()`, `surface()`, `language()`, `fonts()`, and `resolveAssetUrl()` permit read-only invocations; `select(name)` is restricted to control plane and blocked by Guard Proxy for extensions |
 | `input:route` | Closed write policy, public read-only `resolve` | `resolve(target, signal)` identifies advance, confirm, or back. Enter and Space confirm the focused choice. Taps and mouse clicks activate once. Back closes the topmost modal first. |
+| `perf:tier` | Public read-only `current` | Samples 15 consecutive foreground frame intervals after the first frame. A median of 40 ms or more gives `low`, otherwise `standard`. With insufficient samples, `unknown` uses standard visuals. In low tier, built-in stages omit shake offsets and preserve camera timing. |
 | `ui:navigator` | `trusted` | `open(name, params?)` pushes screen; `back()` pops screen, returning `false` at root; `current()`; `subscribe(listener)` |
 
 ### Mechanism Slots
@@ -228,7 +229,7 @@ Unreadable skin files fall back entirely to built-in styling; illegal fields rej
 
 **Unimplemented**:
 
-- Gamepad input, custom bindings, multi-touch gestures, performance tiers, accessibility services, and offline mode.
+- Gamepad input, custom bindings, multi-touch gestures, accessibility services, and offline mode.
 - Host backend scenario declarations and persistent selection storage are not yet wired.
 
 ## Related Links

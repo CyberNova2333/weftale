@@ -5,6 +5,8 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 # 当前状态与测试
 
+2026-11-22，内置镜头震动的性能分级专项在网页、Linux 原生、Windows 11 虚拟机（WebView2 157）和 Android 14 x86_64 模拟器（WebView 113）各通过 11 项。
+
 2026-11-18（Phase 4 第二轮）：Save 云存档宿主契约与云同步孤儿删除传播规则已全面落地——新增 `save:cloud` 服务（`status`/`conflicts`/`queue`/`pendingTombstones` `public`、`syncNow`/`exportBundle`/`importBundle` `ask-on-use`、`resolveConflict` `trusted`）、`save:on-sync` 与 `save:on-conflict` 通知，以及 `save:cloud@1` 单实现位（`onUnload: 'vacant'`）；IndexedDB 升至 `DB_VERSION = 4`（新增 `'syncMeta'`、`'syncQueue'`、`'syncConflicts'` 与 `'remoteTombstones'`）；以基线修订号和内容摘要识别冲突，支持三种裁决（保留本地、采用远端、保留两份），并提供带 JCS + SHA-256 摘要校验的跨端 `SaveBundle`（`format: 1`、`bundle: 'weftale-save-bundle'`）导出／导入，以及云端孤儿删除传播边界（`public` 块纯属单机缓存不产墓碑；`closed` 墓碑遵守「已认领优先」`claimed-wins` 与未装载 `pending-confirm` 待确认且默认不勾选；远端拉取自动保护本机孤儿命名空间与远端未装载命名空间）；`boot:settled` 的 `shell.settle()` 按 BS2 先异步执行 `cloud.syncNow()` 再扫描 `gc.scan()`，并在内置外壳存档弹窗与独立设置「存储与清理」面板提供应用内冲突裁决、存档包互导与远端墓碑忽略控件（`src/shell/cloud-modal.ts`），**Phase 4 状态保持「实现中」**。
 
 2026-11-17（Phase 4 首轮）：Save 完整孤儿 GC 已全面落地——`Provenance` 升级至 `schema: 2`（前迁 `schema: 1`，收录自清单 `unitName` 与中性 `summary`）、IndexedDB 升至 `DB_VERSION = 3`（`'gcConfig'` 与 `'publicBlocks'`）、`src/boot/main.ts` 首帧后异步发出 `boot:settled` 并调用 `shell.settle()`、新增应用内确认模态（`src/shell/gc-modal.ts`）与 `core:settings`「存储与清理」面板（默认开启、闲置 `30` 天／占用 `64 MiB`／冷却 `7` 天（`0`/`7`/`30` 可调）、关闭显式告警「孤儿数据将无限累积」），`public` 块默认可清而未装载单元存档槽中 `closed` 旗标块永不自动清理且支持显式勾选＋二次确认剥离、`save:on-gc-completed` 通知实发；同步交付 Linux WebKitGTK W3C WebDriver 自动化（`test/host/linux-webdriver.mjs`）与自定义协议子源 `hasTauri()` 修复，并新建 Android 14（API 34，WebView `113.0.5672.136`）模拟器跑通全套原生契约与首屏视觉核验，**Phase 4 状态更新为「实现中」**。
@@ -39,7 +41,7 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 | Phase 1 翻译层与剧本播放 | 已完成 | 剧本 IR、隔离翻译、VM、分支与存档的契约测试在两端通过 | [Phase 1](/phases/phase-1) |
 | Phase 2 演出与音频 | 已完成 | 真实章节功能、真实信任页与原生写出各 409 项通过；Android 13／WebView 109 的实际显示器截图可见背景与模型 | [Phase 2](/phases/phase-2) |
 | Phase 3 玩法与内容 | 已完成 | Battle（S5、AUTO、序列、策略替换、奖励领取、伤害实现与养成数值交界）、Explore（地图、会话内道具与剧情导航）、Growth（等级、觉醒、装备、技能强化与跨重启缺定义保护）、Collection（图鉴、任务与购买事务）、Extra（`gameplay:module@1` 受控生命周期）与 Platform（导航栈、主页／设置／剧情界面与默认皮肤）全部交付与通用出口已核验；双端回归 1411 项通过，Windows WebView2 157 共用契约 504 项与 MuMu Android 15／WebView 110 共用契约 499 项通过 | [Phase 3](/phases/phase-3) |
-| Phase 4 进度进阶与平台适配 | 实现中 | 已落地 Save 完整孤儿 GC（`boot:settled`、`schema: 2` 归属、`public` 块存储、应用内确认模态与「存储与清理」配置）、云存档宿主契约与同步（`save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 4` 离线同步队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播）、剧情输入 `input:route`、Linux WebDriver 自动化与 Android 14 原生回归；手柄输入、`perf:tier`、`a11y:*` 与 macOS／iOS 运行待完成 | [Phase 4–6](/phases/phase-4-6) |
+| Phase 4 进度进阶与平台适配 | 实现中 | 已落地 Save 完整孤儿 GC（`boot:settled`、`schema: 2` 归属、`public` 块存储、应用内确认模态与「存储与清理」配置）、云存档宿主契约与同步（`save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 4` 离线同步队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播）、剧情输入 `input:route`、Linux WebDriver 自动化与 Android 14 原生回归；内置舞台已接入 `perf:tier`。手柄输入、离线模式、`a11y:*` 与 macOS／iOS 运行待完成 | [Phase 4–6](/phases/phase-4-6) |
 | Phase 5 在线与运营 | 未实现 | 无本阶段实现 | [Phase 4–6](/phases/phase-4-6) |
 | Phase 6 创作与后台 | 未实现 | 仅有 Phase 1 的 `editor:doc` 文档模型 | [Phase 4–6](/phases/phase-4-6) |
 
@@ -154,7 +156,7 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 4. 把测试日期、代码范围、环境、结果与来源补进记录，避免把历史结果写成本轮重跑；
 5. 对照阶段出口逐项核验；只有两端证据与出口条件都齐备，才把状态改为「已完成」。
 
-Phase 2 与 Phase 3 均为「已完成」。Phase 2 在两种原生宿主的完整真实章节功能、真实信任页与磁盘读回各通过 409 项检查，标准 Android 13／WebView 109 的实际显示器截图可见背景与真实模型。Phase 3 的 Battle、Explore、Growth、Collection、Extra 与 Platform 均已完成双端与真实宿主核验；活动日程属于 Phase 5，任务奖励、兑换和持久续玩须另行登记，不作为 Phase 3 出口条件。当前 **Phase 4 处于「实现中」**，已落地 Save 完整孤儿 GC、Linux WebKitGTK W3C WebDriver 自动化与 Android 14（WebView 113）全套原生回归（双端回归 `1427 passed | 102 skipped`，Windows 11 与 Android 14 各 `511 passed | 4 skipped`，Linux WebKitGTK `503 passed / 12 skipped`）；手柄输入、`perf:tier`、`a11y:*` 与 macOS／iOS 完整窗口运行仍待后续完成。
+Phase 2 与 Phase 3 均为「已完成」。Phase 2 在两种原生宿主的完整真实章节功能、真实信任页与磁盘读回各通过 409 项检查，标准 Android 13／WebView 109 的实际显示器截图可见背景与真实模型。Phase 3 的 Battle、Explore、Growth、Collection、Extra 与 Platform 均已完成双端与真实宿主核验；活动日程属于 Phase 5，任务奖励、兑换和持久续玩须另行登记，不作为 Phase 3 出口条件。当前 **Phase 4 处于「实现中」**，已落地 Save 完整孤儿 GC、Linux WebKitGTK W3C WebDriver 自动化与 Android 14（WebView 113）全套原生回归（双端回归 `1427 passed | 102 skipped`，Windows 11 与 Android 14 各 `511 passed | 4 skipped`，Linux WebKitGTK `503 passed / 12 skipped`）；内置舞台已接入 `perf:tier`。手柄输入、离线模式、`a11y:*` 与 macOS／iOS 完整窗口运行仍待后续完成。
 
 ## 已知环境问题
 

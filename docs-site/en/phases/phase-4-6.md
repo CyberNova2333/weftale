@@ -13,7 +13,7 @@ Phases 4–6 cover the subsequent capabilities moving the framework from a stand
 
 **Status: Phase 4 is In Progress (full Save orphan GC, cloud save contracts / offline sync queue / 3-way conflict resolution / cross-host `SaveBundle` interchange / cloud orphan deletion propagation, and Linux/Android native host automation landed); Phase 5 and Phase 6 remain Planned.**
 
-Foundational interfaces currently landed include: Save slots, flag ownership, and the `progress:stats` visited set (Phase 1); Platform's `host:backend@1` host backend implementation position (Phase 0); and Author's `editor:doc` document model (Phase 1). New capabilities introduced across these phases include cloud save implementations, New Game+ inheritance, complete orphan GC, input routing, performance tiering, and accessibility; story controls now use `input:route`. Both `perf:tier` and `a11y:*` remain planned items without registered `contract.ts` contracts in the repository yet. These foundational interfaces do not constitute evidence of completion for subsequent phases.
+Foundational interfaces currently landed include: Save slots, flag ownership, and the `progress:stats` visited set (Phase 1); Platform's `host:backend@1` host backend implementation position (Phase 0); and Author's `editor:doc` document model (Phase 1). New capabilities introduced across these phases include cloud save implementations, New Game+ inheritance, complete orphan GC, input routing, performance tiering, and accessibility; story controls now use `input:route`. Stage reads the current session’s tier from `perf:tier.current()`. Accessibility services are still planned. These foundational interfaces do not constitute evidence of completion for subsequent phases.
 
 ## Phase 4: Advanced Progression & Platform Adaptation
 
@@ -49,13 +49,13 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 | New Game+ & Statistics | Save | `save:inheritance`, `save:slots`, and `progress:stats` | Completed |
 | Complete Orphan GC | Save | Scanner, prompt UI, cleanup engine, user preferences | Completed |
 | Multi-Host Matrix & Input | Platform | `host:backend@1` (Landed), Linux WebDriver automation & Android >= 109 verified; `input:route` covers advancing, confirming a choice, and going back. Gamepad support and live macOS/iOS runs are pending | In Progress |
-| Performance Tiers & Presets | Platform | `perf:tier` (Drafted, unregistered) | Planned |
+| Initial performance tiering | Platform, Stage | `perf:tier.current()` controls built-in camera shake on story and battle stages | Completed |
 | Accessibility & Offline Profile | Platform | `a11y:*` (Drafted, unregistered), offline resource strategy | Planned |
 
 ### Exit Criteria
 
 - [x] Identical save files function interchangeably across Web and Tauri, with deterministic conflict resolution.
-- [ ] Low-spec hardware presets automatically degrade visuals without altering narrative or battle simulation outcomes.
+- [x] Low tier omits built-in camera shake offsets. Replaying the same story and battle in both tiers produces identical branches, settlement, random state, and restored save data.
 - [ ] Tauri release artifacts pass contract test suites across all supported desktop platforms.
 - [x] Orphan GC triggers strictly after `boot:settled`, never blocking initial frame presentation.
 - [x] Users can permanently dismiss orphan GC prompts, after which reminders cease.
@@ -68,7 +68,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 | Cloud Save Service Boundary | Documentation defines strictly host contracts and sync semantics; specific server endpoints and deployment topologies do not belong to this documentation site. |
 | Orphan GC & Save Safety | Cleanup operations must target strictly confirmed orphans; missing extension units must never trigger deletion of player progress. |
 | Platform Matrix | Linux native Tauri now runs automated W3C WebDriver contracts and Android 14 (WebView 113) passes native suites, while macOS live window runs, iOS, and physical touch/controller hardware still lack native automation; browser passes cannot substitute for native platform verification. |
-| Performance Tiering Criteria | Hardware presets require verifiable, observable metrics; hardware capabilities must not be assumed without empirical profiling. |
+| Performance Tiering Criteria | The median of 15 consecutive foreground frame intervals selects low tier at 40 ms or above. Incomplete samples use standard visuals. |
 
 ## Phase 5: Online & Live Operations
 
@@ -178,7 +178,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 | Phase 5 | Planned | None | None |
 | Phase 6 | Planned | `editor:doc` document model (Phase 1) | None |
 
-Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for unfinished items. Phases 5–6 currently possess zero dedicated contract tests, and Phase 4 still awaits gamepad input and custom bindings, `perf:tier`, `a11y:*`, and live macOS/iOS execution.
+Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for unfinished items. Phases 5–6 currently possess zero dedicated contract tests, and Phase 4 still awaits gamepad input, custom bindings, multi-touch gestures, accessibility, offline mode, and native macOS and iOS verification.
 
 ## Shared Prerequisites for All Three Phases
 
