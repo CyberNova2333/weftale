@@ -2,13 +2,14 @@
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 独立设置界面 core:settings（设计文稿附录 D Q73、Q74、Q86、Q88；Phase 3 设计稿「独立设置界面与皮肤选择」，2026-10-18 放行）。
 // 由 Platform 以内置条目登记，画法在外壳；从主页经导航打开、返回键退栈。与播放中的设置抽屉共用同一份外壳本地设置，
-// 声音与文字两组的设置项与抽屉共用（settingsRows）。五组：声音、文字（含界面语言）、画面（主题、缩放、界面实现）、
+// 声音与文字两组的设置项与抽屉共用（settingsRows）。含声音、文字（含界面语言）、画面（主题、缩放、界面实现）、剧情键盘、存储与清理、
 // 下载线路与账号（随 Phase 5，此前置灰标「暂未提供」，Q40）。声音、文字、画面三组各有「恢复本组默认」，点击先确认。
 import type { Context } from 'cordis'
 import type { ScreenEntry } from '../core/platform/index'
 import type { GcScanResult, SaveCloudControl, SaveGcControl } from '../core/save/index'
 import { h, replace } from '../shared/dom'
 import { formatBytes, formatTime } from '../shared/format'
+import { createStoryKeyboard, storyKeyboardSection } from './story-keyboard'
 import { resetSettings, settingsRows, type PlaybackSettings, type RowTexts } from './settings'
 
 export type Theme = 'light' | 'dark'
@@ -93,10 +94,10 @@ const TEXTS: RowTexts = {
   fastUnread: { label: '快进跳过未读剧本', hint: '默认关闭；开启后遇到未读剧本不自动停顿' },
 }
 
-type Group = 'audio' | 'text' | 'display' | 'storage' | 'route' | 'account'
+type Group = 'keyboard' | 'audio' | 'text' | 'display' | 'storage' | 'route' | 'account'
 const NAV: ReadonlyArray<[Group, string, boolean]> = [
   ['audio', '声音通道', true], ['text', '文字与阅读', true], ['display', '画面与皮肤', true],
-  ['storage', '存储与清理', true], ['route', '下载线路', false], ['account', '账号', false],
+  ['keyboard', '剧情键盘', true], ['storage', '存储与清理', true], ['route', '下载线路', false], ['account', '账号', false],
 ]
 
 const languageName = (tag: string) => {
@@ -108,10 +109,11 @@ const languageName = (tag: string) => {
   }
 }
 
-export function settingsScreen(deps: SettingsScreenDeps): ScreenEntry {
+export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryKeyboard()): ScreenEntry {
   return {
     screen: 'core:settings',
     render(container) {
+      const keyboardGroup = storyKeyboardSection(keyboard)
       const root = h('div', { class: 'cs-screen', 'data-skin': 'settings.frame' })
       ;(container as HTMLElement).append(root)
       let active: Group = 'audio'
@@ -397,7 +399,7 @@ export function settingsScreen(deps: SettingsScreenDeps): ScreenEntry {
           const rows = settingsRows(ctx, settings, TEXTS, 'cs')
           body.push(audio(ctx, settings, rows), text(ctx, settings, rows))
         } else body.push(h('p', { class: 'note' }, '设置暂不可用：框架尚未就绪'))
-        body.push(display(), storageGroup(), placeholder('route', '资源下载线路偏好'), placeholder('account', '账号'))
+        body.push(display(), keyboardGroup, storageGroup(), placeholder('route', '资源下载线路偏好'), placeholder('account', '账号'))
         for (const el of body) {
           const group = (el.getAttribute('data-skin') ?? '').replace('settings.group.', '') as Group
           if (group) sections.set(group, el)

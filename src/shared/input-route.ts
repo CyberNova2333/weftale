@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 
+import { DEFAULT_STORY_KEYS, storyKeyAction, type StoryKeys } from './story-keys'
+
 export type InputTarget = 'story' | 'choice' | 'option' | 'back' | 'control'
 export type GamepadButtonSlot = 0 | 1 | 12 | 13
 export type InputSignal =
@@ -21,36 +23,49 @@ export const GAMEPAD_BUTTON_EVENT = 'adv-gamepad-button'
 const VALID_TARGETS: ReadonlySet<string> = new Set(['story', 'choice', 'option', 'back', 'control'])
 
 /** Platform 的默认输入规则。只解释一个信号，不持有界面、焦点或事件监听器。 */
-export const standardInputRoute: InputRoute = {
-  resolve(target, signal) {
-    if (!VALID_TARGETS.has(target)) return
-    if (signal?.type === 'gamepad') {
-      if (typeof signal.button !== 'number' || !Number.isInteger(signal.button)) return
-      if (signal.button === 1) return { type: 'back' }
-      if (signal.button === 12) return target === 'choice' || target === 'option' ? { type: 'focus', direction: -1 } : undefined
-      if (signal.button === 13) return target === 'choice' || target === 'option' ? { type: 'focus', direction: 1 } : undefined
-      if (signal.button !== 0) return
-      if (target === 'story') return { type: 'advance' }
-      if (target === 'option') return { type: 'confirm' }
-      return
-    }
-    if (signal?.type === 'key') {
-      if (typeof signal.key !== 'string') return
-      if (signal.key === 'Escape') return { type: 'back' }
-      if ((target === 'choice' || target === 'option') && /^[1-9]$/.test(signal.key)) {
-        return { type: 'confirm', index: Number(signal.key) - 1 }
-      }
-      if (signal.key !== 'Enter' && signal.key !== ' ') return
-    } else if (signal?.type !== 'click') return
-
-    if (target === 'back') return { type: 'back' }
+function resolveInput(keys: StoryKeys, target: InputTarget, signal: InputSignal): InputAction | undefined {
+  if (!VALID_TARGETS.has(target)) return
+  if (signal?.type === 'gamepad') {
+    if (typeof signal.button !== 'number' || !Number.isInteger(signal.button)) return
+    if (signal.button === 1) return { type: 'back' }
+    if (signal.button === 12) return target === 'choice' || target === 'option' ? { type: 'focus', direction: -1 } : undefined
+    if (signal.button === 13) return target === 'choice' || target === 'option' ? { type: 'focus', direction: 1 } : undefined
+    if (signal.button !== 0) return
     if (target === 'story') return { type: 'advance' }
     if (target === 'option') return { type: 'confirm' }
-  },
+    return
+  }
+  if (signal?.type === 'key') {
+    if (typeof signal.key !== 'string') return
+    const action = storyKeyAction(keys, signal.key)
+    if (action === 'back') return { type: 'back' }
+    if (action === 'previous' || action === 'next') {
+      return target === 'choice' || target === 'option' ? { type: 'focus', direction: action === 'previous' ? -1 : 1 } : undefined
+    }
+    if ((target === 'choice' || target === 'option') && /^[1-9]$/.test(signal.key)) {
+      return { type: 'confirm', index: Number(signal.key) - 1 }
+    }
+    if (action !== 'advance') return
+  } else if (signal?.type !== 'click') return
+
+  if (target === 'back') return { type: 'back' }
+  if (target === 'story') return { type: 'advance' }
+  if (target === 'option') return { type: 'confirm' }
 }
+
+export function createInputRoute(current: () => StoryKeys): InputRoute {
+  return { resolve: (target, signal) => resolveInput(current(), target, signal) }
+}
+
+export const standardInputRoute = createInputRoute(() => DEFAULT_STORY_KEYS)
 
 // 按住回车时浏览器会给当前按钮反复合成点击，焦点移到新界面后尤其要取消默认操作。
 export const repeatedActivation = (key: KeyboardEvent) => key.repeat && (key.key === 'Enter' || key.key === ' ')
+
+/** 可编辑控件和原生选择框使用宿主自身的键盘语义。 */
+export function isEditing(target: EventTarget | null): boolean {
+  return Boolean((target as Element | null)?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))
+}
 
 /** 键盘、指针、标准手柄与辅助设备在浏览器交付后进入同一个只读服务。单指点按只消费 click。 */
 export function readInput(route: InputRoute, target: InputTarget, event: Event): InputAction | undefined {
@@ -66,7 +81,7 @@ export function readInput(route: InputRoute, target: InputTarget, event: Event):
   }
   if (event.type !== 'keydown') return
   const key = event as KeyboardEvent
-  if (key.repeat || key.isComposing || key.ctrlKey || key.metaKey || key.altKey) return
+  if (key.repeat || key.isComposing || key.ctrlKey || key.metaKey || key.altKey || key.shiftKey) return
   return route.resolve(target, { type: 'key', key: key.key })
 }
 

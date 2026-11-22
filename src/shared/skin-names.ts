@@ -124,6 +124,11 @@ const SUPPLEMENT: ReadonlyArray<readonly [string, SkinNameEntry]> = [
   ['playback.export', { kind: 'control', states: [], group: '播放栏与演出' }], // 剪贴板不可用时供手动复制的文本框
   ['scale.modal.slider', { kind: 'control', states: [], group: '外壳顶栏' }], // 比例弹窗滑动条
   ['scale.modal.button', { kind: 'control', states: ['hover', 'pressed'], group: '外壳顶栏' }], // 比例弹窗调节按钮
+  ['settings.select.story-key', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }],
+  ['settings.button.save-keys', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }],
+  ['settings.button.reset-keys', { kind: 'control', states: ['hover', 'pressed'], group: '独立设置界面' }],
+  ['settings.nav.keyboard', { kind: 'control', states: ['hover', 'pressed', 'active'], group: '独立设置界面' }],
+  ['settings.group.keyboard', { kind: 'container', states: [], group: '独立设置界面' }],
   ['settings.nav.storage', { kind: 'control', states: ['hover', 'pressed', 'active'], group: '独立设置界面' }], // 存储与清理分组按钮
   ['settings.group.storage', { kind: 'container', states: [], group: '独立设置界面' }], // 存储与清理分组容器
   ['settings.button.reset-storage', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }], // 存储与清理恢复默认按钮

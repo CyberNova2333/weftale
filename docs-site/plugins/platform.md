@@ -38,7 +38,7 @@ Platform 把「网页」与「Tauri 宿主」的差异收在一个抽象后面�
 | 名称 | policy | 说明 |
 | :--- | :---: | :--- |
 | `platform:host` | 写边 `closed`；只读方法 `public`、`select` 为 `closed` | `info()` / `surface()` / `language()` / `fonts()` / `resolveAssetUrl()` 开放只读调用；`select(name)` 仅控制面可用，扩展调用由 Guard Proxy 拒绝 |
-| `input:route` | 写边 `closed`，`resolve` 只读公开 | `resolve(target, signal)` 判定推进、确认、返回或移动选项焦点。点按与鼠标共用一次点击，回车或空格确认焦点选项。弹窗打开时返回只关闭顶层。 |
+| `input:route` | 写边 `closed`，`resolve` 只读公开 | `resolve(target, signal)` 判定推进、确认、返回或移动选项焦点。点按与鼠标共用一次点击，默认使用回车或空格确认焦点选项。弹窗打开时返回只关闭顶层。 |
 | `perf:tier` | `current` 只读公开 | 首帧后采集 15 个连续前台帧间隔。中位数达到 40 毫秒返回 `low`，否则返回 `standard`。样本不足时返回 `unknown`，使用标准画面。低档只省去内置舞台的震动偏移，保留镜头指令时长。 |
 | `a11y:reduced-motion` | `current` 只读公开 | 系统请求减少动态效果时返回 `true`，系统未请求或宿主无法查询时返回 `false`。开关随系统生效。 |
 | `ui:navigator` | `trusted` | `open(name, params?)` 压栈；`back()` 弹栈，栈底返回 `false`；`current()`；`subscribe(listener)` |
@@ -226,9 +226,11 @@ settings.range.track.bgm:disabled
 
 剧情支持标准映射手柄。外壳将新按下的按键交给 `input:route`。上下方向键跳过禁用选项并首尾循环，确认键展开台词、推进剧情或选中焦点选项。每次按返回只处理一层，顺序是顶层弹窗、抽屉、剧情。独立信任页打开时暂停接收手柄，退出后须松开再按。
 
+剧情改键位于「设置 → 剧情键盘」。玩家可以交换推进／确认、返回、上一选项和下一选项的单键，再整组保存。同一个键分给两个动作时会提示动作名称。设置保存在本机，支持恢复默认。Esc 保留系统返回功能，独立信任页使用自身的按键。
+
 **未实现**：
 
-- 自定义输入映射与多指手势。
+- 第三方输入方案与多指手势。
 - 宿主后端的场景声明与选择持久化尚未接入。
 
 ## 相关链接

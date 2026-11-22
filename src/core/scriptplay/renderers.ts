@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 import type { Context } from 'cordis'
-import { GAMEPAD_BUTTON_EVENT, readInput, repeatedActivation, stepChoiceFocus, type InputRoute, type InputTarget } from '../../shared/input-route'
+import { GAMEPAD_BUTTON_EVENT, isEditing, readInput, repeatedActivation, stepChoiceFocus, type InputRoute, type InputTarget } from '../../shared/input-route'
 import type { IrText } from '../../shared/ir'
 import type { ChoiceRenderer, DialogRenderer } from './vm'
 import type { AutoplayPolicy } from './autoplay'
@@ -167,7 +167,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
           const { document, region, surface } = view
           region.classList.add('adv-dialog-view')
           region.tabIndex = 0
-          region.setAttribute('aria-label', '剧本对话，空格或回车继续')
+          region.setAttribute('aria-label', '剧本对话，点击或按推进键继续')
           const panel = document.createElement('div')
           panel.className = 'adv-dialog-panel'
           panel.dataset.skin = 'dialog.panel'
@@ -265,7 +265,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
           /** 显式设置显示状态：面板、标签与「隐藏」按钮读同一处，不用取反避免与 DOM 不同步。 */
           const setHidden = (value: boolean) => {
             panel.hidden = value
-            region.setAttribute('aria-label', value ? '点击恢复对话框，不推进剧本' : '剧本对话，空格或回车继续')
+            region.setAttribute('aria-label', value ? '点击恢复对话框，不推进剧本' : '剧本对话，点击或按推进键继续')
             region.focus()
             restoreAt = Date.now() + 150
           }
@@ -317,7 +317,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
             tools.fast.setAttribute('aria-pressed', String(mode === 'fast'))
             tools.auto.textContent = mode === 'auto' ? 'AUTO · 播中' : 'AUTO'
             tools.fast.textContent = mode === 'fast' ? 'SKIP · 快进中' : 'SKIP'
-            advance.textContent = mode === 'auto' ? '自动推进中' : mode === 'fast' ? '高速快进中' : '▼ 点击 / 空格继续'
+            advance.textContent = mode === 'auto' ? '自动推进中' : mode === 'fast' ? '高速快进中' : '▼ 点击或按推进键继续'
           }
           refreshTools()
           panel.append(header, body, advance)
@@ -349,8 +349,8 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
           view.listen(surface, 'keydown', (event) => {
             const key = event as KeyboardEvent
             if (repeatedActivation(key) && fromBackButton(key)) key.preventDefault()
-            if (!region.contains(key.target as Node) && key.target !== surface && !(key.key === 'Escape' && fromBackButton(key))) return
-            if (key.defaultPrevented || key.isComposing || key.repeat || !view.available()) return
+            if (!region.contains(key.target as Node) && key.target !== surface && !(fromBackButton(key) && view.input('control', key)?.type === 'back')) return
+            if (key.defaultPrevented || key.isComposing || key.repeat || isEditing(key.target) || !view.available()) return
             const control = (key.target as Element).closest('button, a, input, textarea, select, [contenteditable]')
             const action = view.input(control ? 'control' : 'story', key)
             if (action?.type === 'back') {
@@ -438,9 +438,9 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
           view.listen(surface, 'keydown', (event) => {
             const key = event as KeyboardEvent
             if (repeatedActivation(key) && fromBackButton(key)) key.preventDefault()
-            if (!region.contains(key.target as Node) && key.target !== surface && !(key.key === 'Escape' && fromBackButton(key))) return
+            if (!region.contains(key.target as Node) && key.target !== surface && !(fromBackButton(key) && view.input('control', key)?.type === 'back')) return
             const focused = buttons.indexOf(key.target as HTMLButtonElement)
-            if (key.defaultPrevented) return
+            if (key.defaultPrevented || isEditing(key.target)) return
             const action = view.input(focused >= 0 ? 'option' : 'choice', key)
             // 焦点按钮由路由确认；连发、输入法或防连击期间也不能让浏览器另合成点击。
             if (focused >= 0 && (key.key === 'Enter' || key.key === ' ')) key.preventDefault()
@@ -452,10 +452,10 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
               key.preventDefault()
               const index = action.index ?? focused
               if (request.options[index]?.enabled) view.finish(index)
-            } else if (!key.repeat && ['Tab', 'ArrowDown', 'ArrowUp'].includes(key.key)) {
+            } else if (action?.type === 'focus' || (key.key === 'Tab' && !key.ctrlKey && !key.altKey && !key.metaKey)) {
               key.preventDefault()
               const current = enabled.indexOf(document.activeElement as HTMLButtonElement)
-              const direction = key.key === 'ArrowUp' || (key.key === 'Tab' && key.shiftKey) ? -1 : 1
+              const direction = action?.type === 'focus' ? action.direction : key.shiftKey ? -1 : 1
               enabled[(current + direction + enabled.length) % enabled.length]!.focus()
             }
           })

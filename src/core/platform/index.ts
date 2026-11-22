@@ -6,7 +6,8 @@ import type { Context } from 'cordis'
 import type { FrameTier, PerformanceTier } from '../../shared/perf-tier'
 import type { ReducedMotion } from '../../shared/reduced-motion'
 import { sampleFrameIntervals } from './performance'
-import { standardInputRoute } from '../../shared/input-route'
+import type { StoryKeys } from '../../shared/story-keys'
+import { createInputRoute, standardInputRoute } from '../../shared/input-route'
 import type { HostBackend, HostFonts, HostTier } from '../../shared/host-types'
 import type { CapDescriptor } from '../../shared/guard-types'
 import { ImplSlot, MechanismSlot, SlotError, type WriteAuthorizer } from '../../shared/slots'
@@ -33,6 +34,7 @@ declare module 'cordis' {
 
 export interface PlatformConfig {
   host: HostBackend
+  storyKeys?: () => StoryKeys
   /** 内置外壳提供的播放区（附录 D Q46）；核心层不依赖 DOM 类型，只当不透明句柄转交给渲染器。 */
   surface?: unknown
   /**
@@ -193,7 +195,7 @@ export function apply(ctx: Context, config: PlatformConfig): void {
     },
   }
   ctx.provide('platform:host', service)
-  ctx.provide('input:route', standardInputRoute)
+  ctx.provide('input:route', config.storyKeys ? createInputRoute(config.storyKeys) : standardInputRoute)
 
   // matches 会随系统设置更新；保留同一个查询，播放期间无需反复创建或订阅。
   let motionQuery: MediaQueryList | undefined

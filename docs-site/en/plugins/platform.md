@@ -42,7 +42,7 @@ Platform consolidates disparities between standard web browsers and Tauri deskto
 | Name | Policy | Description |
 | :--- | :---: | :--- |
 | `platform:host` | Write edges `closed`; read methods `public`; `select` `closed` | `info()`, `surface()`, `language()`, `fonts()`, and `resolveAssetUrl()` permit read-only invocations; `select(name)` is restricted to control plane and blocked by Guard Proxy for extensions |
-| `input:route` | Closed write policy, public read-only `resolve` | `resolve(target, signal)` resolves advance, confirm, back, or choice focus movement. Enter and Space confirm the focused choice. Taps and mouse clicks activate once. Back closes the topmost modal first. |
+| `input:route` | Closed write policy, public read-only `resolve` | `resolve(target, signal)` resolves advance, confirm, back, or choice focus movement. By default, Enter and Space confirm the focused choice. Taps and mouse clicks activate once. Back closes the topmost modal first. |
 | `perf:tier` | Public read-only `current` | Samples 15 consecutive foreground frame intervals after the first frame. A median of 40 ms or more gives `low`, otherwise `standard`. With insufficient samples, `unknown` uses standard visuals. In low tier, built-in stages omit shake offsets and preserve camera timing. |
 | `a11y:reduced-motion` | Public read-only `current` | Returns `true` when the system requests reduced motion. With no request or no media query support, it returns `false`. Changes apply during playback. |
 | `ui:navigator` | `trusted` | `open(name, params?)` pushes screen; `back()` pops screen, returning `false` at root; `current()`; `subscribe(listener)` |
@@ -218,6 +218,8 @@ Unreadable skin files fall back entirely to built-in styling; illegal fields rej
 
 ## Current Implementation Scope
 
+Open Settings → Story Keyboard to change the story controls. Players can change advance/confirm, back, previous choice, and next choice as a group. Conflicts identify both actions. The settings persist on the device and can be reset to their defaults. Escape remains available for system Back. The independent trust page handles its own keyboard input.
+
 Story controls support standard-mapped gamepads. The shell sends fresh button presses to `input:route`. D-pad Up and Down cycle through enabled choices. Confirm reveals a line, advances the story, or selects the focused choice. Each Back press acts on one layer. It closes the top modal if present, otherwise the drawer, and reaches the story only when both are closed. Opening the independent trust page suspends gamepad input. A held button must be released and pressed again after dismissal.
 
 **Completed (Phase 3 scope)**:
@@ -232,7 +234,7 @@ Story controls support standard-mapped gamepads. The shell sends fresh button pr
 
 **Unimplemented**:
 
-- Custom input bindings and multi-touch gestures.
+- Third-party input schemes and multi-touch gestures.
 - Host backend scenario declarations and persistent selection storage are not yet wired.
 
 ## Related Links

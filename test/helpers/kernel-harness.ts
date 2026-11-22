@@ -1,5 +1,6 @@
 // 测试装置：扮演 boot 的角色（只有 boot 与测试才 import cordis），装上 Kernel 与夹具根插件，
 // 用内存信任存储代替信任页（写入逻辑与信任页共用 src/trust/logic.ts）。
+import type { StoryKeys } from '../../src/shared/story-keys'
 import { Context, type Fiber } from 'cordis'
 import * as kernel from '../../src/core/kernel/index'
 import type { KernelConfig, KernelControl, RootModuleRef } from '../../src/core/kernel/index'
@@ -130,12 +131,12 @@ export type _Fiber = Fiber
 
 export const sampleRoot = (bytes = SAMPLE_ENTRY_BYTES): RootModuleRef => ({ id: 'sample', contract: 'sample@2', bytes: async () => bytes, load: async () => sample })
 
-export const platformRoot = (host = testHost(), surface?: unknown, screens?: unknown): RootModuleRef => ({
+export const platformRoot = (host = testHost(), surface?: unknown, screens?: unknown, storyKeys?: () => StoryKeys): RootModuleRef => ({
   id: 'platform', contract: 'platform@1', bytes: async () => PLATFORM_ENTRY_BYTES,
-  load: async () => platform, config: { host, surface, ...(screens ? { screens } : {}) },
+  load: async () => platform, config: { host, surface, storyKeys, ...(screens ? { screens } : {}) },
 })
 
-export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; surface?: unknown; screens?: unknown; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode']; guardRules?: KernelConfig['guardRules']; builtinPacks?: RpmBuiltinPack[]; onSaveGcControl?: (gc: save.SaveGcControl) => void; onSaveCloudControl?: (cloud: save.SaveCloudControl) => void; hostKind?: string; scriptplay?: boolean; asset?: boolean; text?: boolean; save?: boolean; translate?: boolean; author?: boolean; audio?: boolean; stage?: boolean; battle?: boolean; extra?: boolean; explore?: boolean; growth?: boolean; collection?: boolean } = {}): Promise<Harness> {
+export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; surface?: unknown; screens?: unknown; storyKeys?: () => StoryKeys; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode']; guardRules?: KernelConfig['guardRules']; builtinPacks?: RpmBuiltinPack[]; onSaveGcControl?: (gc: save.SaveGcControl) => void; onSaveCloudControl?: (cloud: save.SaveCloudControl) => void; hostKind?: string; scriptplay?: boolean; asset?: boolean; text?: boolean; save?: boolean; translate?: boolean; author?: boolean; audio?: boolean; stage?: boolean; battle?: boolean; extra?: boolean; explore?: boolean; growth?: boolean; collection?: boolean } = {}): Promise<Harness> {
   const root = new Context()
   let store = options.store ?? emptyStore()
   let next: Answer = 'approved'
@@ -161,7 +162,7 @@ export async function startKernel(options: { channel?: BuildChannel; signingList
   const kf = root.plugin(kernel, {
     rpm: await fixtureRpm(channel, options.builtinPacks, extra), channel, host, trust: options.trust ?? trust,
     signingList: () => (options.trust ?? trust).signingList(),
-    roots: options.roots ?? [sampleRoot(), platformRoot(host, options.surface, options.screens), ...extra.map((id): RootModuleRef => ({
+    roots: options.roots ?? [sampleRoot(), platformRoot(host, options.surface, options.screens, options.storyKeys), ...extra.map((id): RootModuleRef => ({
       id, contract: OPTIONAL_ROOTS[id].module.contract.contract, bytes: async () => OPTIONAL_ROOTS[id].bytes, load: async () => OPTIONAL_ROOTS[id].module,
       ...(id === 'save' && (options.onSaveGcControl || options.onSaveCloudControl || options.hostKind)
         ? {

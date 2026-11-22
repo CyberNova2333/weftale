@@ -17,6 +17,7 @@ import type { SaveCloudControl, SaveGcControl } from '../core/save/index'
 import type { TrustFrame } from '../host/shared/trust-frame'
 import { watchDynamicCode } from '../host/shared/dynamic-code'
 import { mountShell, type PackPicker } from '../shell/index'
+import { createStoryKeyboard } from '../shell/story-keyboard'
 import { BOOT_DEADLINE_MS, withDeadline, type BootRun } from './deadline'
 
 declare const __ADV_BUILD_CHANNEL__: BuildChannel
@@ -33,7 +34,8 @@ export class BootRefused extends Error {
 let reportState: ((state: string) => Promise<void>) | undefined
 
 // 内置外壳最先挂载，校验失败、拒绝启动也能显示（附录 D Q41）
-const shell = mountShell(document.body)
+const storyKeyboard = createStoryKeyboard()
+const shell = mountShell(document.body, storyKeyboard)
 
 // 动态代码留痕（§15.8）：最先订阅，Kernel 就绪前的拦截先缓存，交给 Kernel 后补录；只留最近 1000 条（漏洞审计报告 P2-15）
 const EARLY_DYNAMIC_CODE_MAX = 1000
@@ -150,7 +152,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   run.live()
   const trust = frame.binding
   // 启动时先核验持久化与内嵌清单；无法核验不能带着空官方名单继续装载。
-  await trust.signingList()
+  await Promise.all([trust.signingList(), storyKeyboard.ready])
   run.live()
   let saveGc: SaveGcControl | undefined
   let saveCloud: SaveCloudControl | undefined
@@ -161,7 +163,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
       contract: p.contract,
       bytes: () => fetchBytes(coreUrl(p.id)),
       load: () => import(/* @vite-ignore */ coreUrl(p.id)) as Promise<Record<string, unknown>>,
-      ...(p.id === 'platform' ? { config: { host, surface: shell.surface, screens: shell.screens } } : {}),
+      ...(p.id === 'platform' ? { config: { host, surface: shell.surface, screens: shell.screens, storyKeys: shell.storyKeys } } : {}),
       ...(p.id === 'save' ? { config: { hostKind, onGcControl: (gc: SaveGcControl) => { saveGc = gc }, onCloudControl: (cloud: SaveCloudControl) => { saveCloud = cloud } } } : {}),
     }))
 

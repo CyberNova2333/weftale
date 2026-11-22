@@ -62,6 +62,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 - [x] Users can permanently dismiss orphan GC prompts, after which reminders cease.
 - [x] Built-in story controls use the same rules for keyboard, mouse, and single-tap input.
 - [x] Controlled gamepad presses pass the same contract on the web and four native hosts, covering choice focus, confirm, back, held buttons, and trust-page isolation. Physical controllers have a separate device check.
+- [x] All three story key remapping tests passed on the web and four native hosts. Packaged apps on Windows 11, the Android 14 emulator, and macOS 15.8.3 also saved the bindings, restored them after a process restart, and reset them to their defaults.
 
 ### Pending Items & Risks
 
@@ -180,7 +181,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 | Phase 5 | Planned | None | None |
 | Phase 6 | Planned | `editor:doc` document model (Phase 1) | None |
 
-Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for unfinished items. Phases 5–6 currently possess zero dedicated contract tests, and Phase 4 still awaits physical controller testing, custom bindings, multi-touch gestures, historical macOS Pixi WebGL reruns, and native iOS verification.
+Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for unfinished items. Phases 5–6 currently possess zero dedicated contract tests, and Phase 4 story key remapping passed on the web and four native hosts. Phase 4 still awaits physical controller testing, third-party input schemes, multi-touch gestures, historical macOS Pixi WebGL reruns, and native iOS verification.
 
 ## Shared Prerequisites for All Three Phases
 

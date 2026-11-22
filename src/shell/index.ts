@@ -20,7 +20,9 @@ import './explore.css'
 import './growth.css'
 import './collection.css'
 import { mountTranslateBoard } from './translate'
-import { GAMEPAD_BUTTON_EVENT, readInput, repeatedActivation, standardInputRoute, type InputRoute } from '../shared/input-route'
+import { GAMEPAD_BUTTON_EVENT, isEditing, readInput, repeatedActivation, standardInputRoute, type InputRoute } from '../shared/input-route'
+import { createStoryKeyboard } from './story-keyboard'
+import type { StoryKeys } from '../shared/story-keys'
 import { bindStandardGamepad } from './gamepad'
 import { h, replace } from '../shared/dom'
 import { formatTime } from '../shared/format'
@@ -65,6 +67,7 @@ export interface ShellAttach {
 }
 
 export interface Shell {
+  storyKeys(): StoryKeys
   surface: HTMLElement
   /** 内置界面（core:home 等，Q74、Q86）：由 boot 交给 Platform 以内置条目登记，画法在外壳。 */
   screens: ReadonlyArray<{ readonly name: string; readonly entry: ScreenEntry }>
@@ -125,7 +128,7 @@ const storedPicks = (): Record<string, string> => {
   }
 }
 
-export function mountShell(host: HTMLElement): Shell {
+export function mountShell(host: HTMLElement, storyKeyboard = createStoryKeyboard()): Shell {
   let theme: Theme = stored(THEME_KEY) === 'dark'
     ? 'dark'
     : (stored(THEME_KEY) === 'light'
@@ -201,7 +204,8 @@ export function mountShell(host: HTMLElement): Shell {
   const activeRoute = (): InputRoute => (attached ? attached.context.get('input:route') as InputRoute | undefined : undefined) ?? standardInputRoute
   // 启动期间也能关闭日志等弹窗；就绪后由 Cordis 上的 Platform 服务解释动作。
   const isBack = (event: Event) => {
-    return readInput(activeRoute(), event.type === 'click' ? 'back' : 'control', event)?.type === 'back'
+    const route = screenHost?.current()?.name === 'core:story' && !isEditing(event.target) ? activeRoute() : standardInputRoute
+    return readInput(route, event.type === 'click' ? 'back' : 'control', event)?.type === 'back'
   }
   const trustVisible = () => adjudicating || root.inert || attached?.trust.element?.hasAttribute('data-adv-trust-active') === true
   // bare：不画标题栏与按钮行，容器整个交给调用方画（history:view@1，Q65）；遮罩、焦点与 Esc 仍归外壳
@@ -221,7 +225,7 @@ export function mountShell(host: HTMLElement): Shell {
     }
     const foot = h('div', { class: 'modal-foot', 'data-skin': 'modal.foot' }, ...(options.bare ? [] : actions(close)))
     const handleKey = (ev: KeyboardEvent) => {
-      if (adjudicating || modals[modals.length - 1]?.mask !== mask) return
+      if (trustVisible() || modals[modals.length - 1]?.mask !== mask) return
       if (repeatedActivation(ev) && (ev.target as Element)?.closest?.('button')) { ev.preventDefault(); return }
       if (isBack(ev)) { ev.preventDefault(); ev.stopImmediatePropagation(); close(); return }
       if (ev.key === 'Tab') {
@@ -357,19 +361,36 @@ export function mountShell(host: HTMLElement): Shell {
   // 准入裁决或信任管理页显示期间外壳整体 inert，真实按键落在信任页里；落到外壳文档的 Esc（Android 返回键合成的那次）
   // 在这里截住、转给信任页，效果同在信任页里按 Esc（裁决页即拒绝、管理页即关闭，Q95），底下的剧情、菜单与导航栈不动
   const onTrustBackKey = (ev: KeyboardEvent) => {
-    if (!adjudicating || !isBack(ev)) return
+    if (!trustVisible()) return
+    const systemBack = readInput(standardInputRoute, 'control', ev)?.type === 'back'
+    if (!systemBack) {
+      if (ev.target instanceof Node && root.contains(ev.target)) ev.stopImmediatePropagation()
+      return
+    }
     ev.preventDefault()
     ev.stopImmediatePropagation()
     attached?.trust.ui.back().catch((error: unknown) => addLog(`返回键未能转给信任页：${error instanceof Error ? error.message : String(error)}`, true))
   }
+  const onDrawerKey = (ev: KeyboardEvent) => {
+    if (ev.defaultPrevented || !root.isConnected || trustVisible() || modals.length || !storyNavigation.active() || !playback?.hasOpenDrawer()) return
+    if (isBack(ev)) {
+      ev.preventDefault()
+      ev.stopImmediatePropagation()
+      playback.closeTopDrawer()
+    } else if (ev.target instanceof Node && surface.contains(ev.target) && !(ev.target instanceof Element && ev.target.closest('.settings-drawer, .degrade-drawer'))) {
+      ev.stopImmediatePropagation()
+      ev.preventDefault()
+    }
+  }
   const onScreenBackKey = (ev: KeyboardEvent) => {
-    if (!screenHost || modals.length > 0 || !isBack(ev)) return
+    if (trustVisible() || !screenHost || modals.length > 0 || !isBack(ev)) return
     // 剧情里由对话框与菜单处理；战斗里由战斗界面开关菜单、不退出战斗（Q96）
     if (screenHost.current()?.name === 'core:story' || screenHost.current()?.name === 'core:battle') return
     ev.preventDefault()
     if (!screenHost.atBottom()) navigator()?.back()
   }
   document.addEventListener('keydown', onTrustBackKey, true)
+  document.addEventListener('keydown', onDrawerKey, true)
   document.addEventListener('keydown', onScreenBackKey)
 
   // Phase 4 标准手柄首批：单点采样与分层消费（独立信任页完全隔离 > 栈顶弹窗 > 播放抽屉 > 剧情渲染区）
@@ -578,7 +599,7 @@ export function mountShell(host: HTMLElement): Shell {
       const ui = cloudUi()
       if (ui) openImportBundleModal(ui)
     },
-  })
+  }, storyKeyboard)
 
   const showExpired = () => openModal('官方签名清单已过期', h('div', {},
     h('p', {}, '当前未能取得更新的官方签名清单。框架继续沿用本地已核验的清单：清单内的发布者照常装载，清单外的发布者仍需你在信任页确认。'),
@@ -789,7 +810,7 @@ export function mountShell(host: HTMLElement): Shell {
   render()
 
   return {
-    surface,
+    surface, storyKeys: storyKeyboard.current,
     screens: [{ name: 'core:home', entry: home }, { name: 'core:settings', entry: settingsEntry }],
     setOfflineStatus(status) {
       offlineStatus = status
@@ -900,6 +921,7 @@ export function mountShell(host: HTMLElement): Shell {
       document.removeEventListener('visibilitychange', onVisibility)
       colorScheme?.removeEventListener('change', onColorScheme)
       document.removeEventListener('keydown', onTrustBackKey, true)
+      document.removeEventListener('keydown', onDrawerKey, true)
       document.removeEventListener('keydown', onScreenBackKey)
       root.remove()
     },
