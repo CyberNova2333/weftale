@@ -89,22 +89,25 @@ export function decisionDialog(p: PendingDecision, guard: VisibilityGuard, done:
   let finished = false
   let unlockAt = Date.now() + v.lockMs
   let confirming = false
+  const setDisabled = (next: boolean) => { if (approve.disabled !== next) approve.disabled = next }
+  const setLabel = (next: string) => { if (approve.textContent !== next) approve.textContent = next }
+  const setNote = (next: string) => { if (note.textContent !== next) note.textContent = next }
   const refresh = () => {
     if (finished) return
     const left = unlockAt - Date.now()
     const label = confirming ? '确认覆盖' : v.approve
     if (!guard.ok()) {
-      approve.disabled = true
-      approve.textContent = label
-      note.textContent = guard.reason()
+      setDisabled(true)
+      setLabel(label)
+      setNote(guard.reason())
     } else if (left > 0) {
-      approve.disabled = true
-      approve.textContent = `${label}（${(left / 1000).toFixed(1)}s）`
-      note.textContent = ''
+      setDisabled(true)
+      setLabel(`${label}（${(left / 1000).toFixed(1)}s）`)
+      setNote('')
     } else {
-      approve.disabled = false
-      approve.textContent = label
-      note.textContent = confirming ? v.confirm ?? '' : ''
+      setDisabled(false)
+      setLabel(label)
+      setNote(confirming ? v.confirm ?? '' : '')
     }
   }
   const timer = setInterval(refresh, 100)

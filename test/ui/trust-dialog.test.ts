@@ -75,6 +75,57 @@ describe('首次信任（TOFU）', () => {
     expect(d.approve().disabled).toBe(true)
     expect(d.handle.element.textContent).toContain('自检未通过')
   })
+  it('倒计时结束后连续刷新不替换按钮文字节点，点击只批准一次且守卫仍生效', () => {
+    vi.useFakeTimers()
+    let visible = true
+    const listeners = new Set<() => void>()
+    const guard: VisibilityGuard = {
+      ok: () => visible,
+      reason: () => '窗口暂时不可见',
+      subscribe: (l) => { listeners.add(l); return () => { listeners.delete(l) } },
+    }
+    const setVisible = (next: boolean) => { visible = next; for (const l of listeners) l() }
+
+    const p = pending({ codes: ['GUARD_UNSIGNED_UNAPPROVED'] })
+    const d = mount(p, guard)
+    const approve = d.approve()
+
+    // 倒计时未结束时按钮锁定、点击无效
+    vi.advanceTimersByTime(1000)
+    expect(approve.disabled).toBe(true)
+    approve.click()
+    expect(p.approve).not.toHaveBeenCalled()
+
+    // 倒计时结束后连续多个 100ms 刷新周期仍保留同一文字节点（避免按下到抬起跨过刷新周期时丢失 click）
+    vi.advanceTimersByTime(1200)
+    expect(approve.disabled).toBe(false)
+    const textNode = approve.firstChild
+    expect(textNode).not.toBeNull()
+    for (let i = 0; i < 5; i++) {
+      vi.advanceTimersByTime(100)
+      expect(approve.firstChild).toBe(textNode)
+    }
+
+    // 不可见守卫触发后立即重锁且拒绝批准；恢复可见后再次保持文字节点稳定
+    setVisible(false)
+    expect(approve.disabled).toBe(true)
+    expect(d.handle.element.textContent).toContain('窗口暂时不可见')
+    approve.click()
+    expect(p.approve).not.toHaveBeenCalled()
+    setVisible(true)
+    expect(approve.disabled).toBe(false)
+    const resumedTextNode = approve.firstChild
+    for (let i = 0; i < 3; i++) {
+      vi.advanceTimersByTime(100)
+      expect(approve.firstChild).toBe(resumedTextNode)
+    }
+
+    // 实际点击只批准一次，重复点击不再触发
+    approve.click()
+    approve.click()
+    expect(p.approve).toHaveBeenCalledTimes(1)
+    expect(approve.disabled).toBe(true)
+  })
   it('能力分级：T2 置顶并标出需要同意，宿主不提供的可选能力标为降级', () => {
     const p = pending({
       codes: ['GUARD_PUBLISHER_UNLISTED', 'GUARD_CONSENT_REQUIRED'],
