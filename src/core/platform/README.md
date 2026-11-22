@@ -9,6 +9,7 @@
 | `platform:host` | 服务 | `closed` | `info()` 查询平台宿主信息，`select(name)` 选择后续装载使用的后端（代用户选择，只属控制面，单元调用一律拒绝），`surface()` 只读返回外壳播放区，`language()` 返回当前后端报告的界面语言（取不到为 `und`），`fonts()` 返回当前后端的字体安装（不支持为 `undefined`，附录 D Q83），`resolveAssetUrl({ vpath, as, source })` 执行包内地址重定向（默认原样返回） |
 | `input:route` | 服务 | 写边 `closed`，`resolve` 只读公开 | 根据目标和一次点击或按键判定推进、确认、返回 |
 | `perf:tier` | 服务 | 写边 `closed`，`current` 只读公开 | 返回本次运行的舞台画质档位 `unknown`、`standard` 或 `low` |
+| `a11y:reduced-motion` | 服务 | 写边 `closed`，`current` 只读公开 | 返回系统当前是否请求减少动态效果。缺少媒体查询能力时返回 `false` |
 | `platform:on-ui-request` | 通知 | — | `{ view: 'save' \| 'menu' \| 'history' \| 'settings' }` 请求外壳打开对应界面，不携带回调，返回值不影响剧本 |
 | `platform:resolve-asset-url` | 机制插槽 | `trusted` | 输入 `{ vpath, as, source }`，输出包内来源 `{ scheme: 'pack', unit, version, path }`；目标由 Asset 按本次解析快照核对 |
 | `platform:on-asset-url-change` | 通知 | — | 无载荷：上述插槽的钩子登记、撤销，或生效宿主后端切换时发出；Asset 收到即清空资源缓存 |
@@ -62,7 +63,7 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 
 `input:route.resolve(target, signal)` 接收目标 `story`、`choice`、`option`、`back` 或 `control`，以及 `{ type: 'click' }` 或 `{ type: 'key', key }`。返回 `{ type: 'advance' }`、`{ type: 'confirm', index? }`、`{ type: 'back' }` 或 `undefined`。数字 1–9 返回从零开始的选项下标，焦点按钮由界面确定。调用只做判定，是否接收输入由当前界面决定。
 
-鼠标和单指点按均以一次点击为准。回车和空格推进对话或确认焦点选项。先显全文、再推进的逐字规则继续生效。Esc 与剧情播放栏的「返回」按同一顺序恢复隐藏对话、停止自动或快进、打开菜单。普通弹窗优先关闭最上层，信任页继续独立处理。手柄、自定义映射、无障碍服务及整包离线使用仍待实现。
+鼠标和单指点按均以一次点击为准。回车和空格推进对话或确认焦点选项。先显全文、再推进的逐字规则继续生效。Esc 与剧情播放栏的「返回」按同一顺序恢复隐藏对话、停止自动或快进、打开菜单。普通弹窗优先关闭最上层，信任页继续独立处理。手柄、自定义映射、多指手势与应用级离线模式仍待实现。
 
 ## 舞台画质档位
 
@@ -89,6 +90,8 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 外壳已通过 Cordis 接入导航栈与 `ui:skins`：内置 `core:home`、`core:settings` 与 ScriptPlay 提供的 `core:story` 在界面容器内切换，返回操作在栈底被吸收。独立设置接入声音、文字与画面设置，包含界面实现与皮肤选择；下载线路与账号仍置灰等待 Phase 5。界面实现选择与皮肤选择由外壳持久化。皮肤引擎应用设计变量、九宫格和控件样式，随主题、选择与单元卸载更新；信任页不参与皮肤管线。内置资源包 `framework.skins` 提供默认皮肤（数据包 `framework.sample` 登记的 `framework:default`），首次启动即套用；用户显式选「内置样式（不换皮）」后不再回落（附录 D Q92）；画面组的「恢复本组默认」清掉皮肤选择、回到首次启动时的状态（Q95）。Esc 与 Android 物理返回键按 Q84 路由；准入裁决或信任管理页显示期间，落到外壳的那次 Esc 转给信任页，效果同在信任页里按 Esc（裁决页即拒绝、管理页即关闭），外壳本身不响应（Q95）。
 
 ## 验证
+
+[减少动态效果用例](../../../test/contract/reduced-motion.test.ts)覆盖系统偏好查询、扩展只读访问，以及剧情和战斗舞台在震动中途切换偏好的实际画面。
 
 [Platform 契约用例](../../../test/contract/platform.test.ts)验证信息快照、选择、撤销与回落通知；[宿主切换联动用例](../../../test/contract/host-switch.test.ts)在真实 Kernel 与 Platform 上装载签名夹具，验证能力准入、模块执行、等待裁决期间切换或卸载、旧单元保留能力，以及后续装载回落。[界面层用例](../../../test/unit/ui-screens.test.ts)验证注册＋选择、卸载回落与导航栈；[皮肤用例](../../../test/unit/skin.test.ts)验证变量白名单、注入写法拒绝、九宫格逐项校验与皮肤名回退。
 

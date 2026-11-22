@@ -4,6 +4,7 @@
 // 不 import cordis（D5）；不判断运行环境（R1、R4）：宿主后端由 boot 选定后经配置交入。
 import type { Context } from 'cordis'
 import type { FrameTier, PerformanceTier } from '../../shared/perf-tier'
+import type { ReducedMotion } from '../../shared/reduced-motion'
 import { sampleFrameIntervals } from './performance'
 import { standardInputRoute } from '../../shared/input-route'
 import type { HostBackend, HostFonts, HostTier } from '../../shared/host-types'
@@ -193,6 +194,14 @@ export function apply(ctx: Context, config: PlatformConfig): void {
   }
   ctx.provide('platform:host', service)
   ctx.provide('input:route', standardInputRoute)
+
+  // matches 会随系统设置更新；保留同一个查询，播放期间无需反复创建或订阅。
+  let motionQuery: MediaQueryList | undefined
+  try {
+    motionQuery = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
+  } catch { /* 宿主无法查询偏好时按未请求处理。 */ }
+  const reducedMotion = () => motionQuery?.matches === true
+  ctx.provide('a11y:reduced-motion', Object.freeze<ReducedMotion>({ get current() { return reducedMotion } }))
 
   let tier: FrameTier = 'unknown'
   let stopSampling: (() => void) | undefined

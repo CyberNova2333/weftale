@@ -2,6 +2,7 @@
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 内置合成器 canvas（设计文稿附录 D Q55 D2、Q61，doc-v1.52.0）：DOM 元素分层 + Canvas 2D 绘制 ImageBitmap。
 // 逻辑画面 1280×720 按根节点尺寸等比缩放、居中留黑边；镜头作用在画面层上，黑幕不随镜头移动。
+import type { ReducedMotion } from '../../shared/reduced-motion'
 import { animateCamera } from './motion'
 import { positionX, STAGE_HEIGHT, STAGE_WIDTH, type CameraState, type StageBackgroundRenderer, type StageCast, type StageCastRenderer, type StageCompositor, type StageHandle, type StageLayerKind, type StageScene } from './types'
 
@@ -22,7 +23,7 @@ class CanvasScene implements StageScene {
   #state: CameraState = { zoom: 1, x: 0.5, y: 0.5 }
   #offset = { x: 0, y: 0 }
 
-  constructor(root: HTMLElement) {
+  constructor(root: HTMLElement, private readonly motion: ReducedMotion) {
     const doc = root.ownerDocument
     this.#root = root
     root.replaceChildren()
@@ -68,7 +69,7 @@ class CanvasScene implements StageScene {
   }
 
   async camera(state: CameraState, { ms, signal }: { ms: number; signal: AbortSignal }): Promise<void> {
-    await animateCamera(this.#state, state, ms, signal, (camera, offset) => {
+    await animateCamera(this.#state, state, ms, signal, this.motion, (camera, offset) => {
       this.#state = camera
       this.#offset = offset
       this.#apply()
@@ -169,7 +170,7 @@ export const canvasCastRenderer: StageCastRenderer = {
   unmount: (handle) => (handle as CanvasHandle).node.remove(),
 }
 
-export const canvasCompositor: StageCompositor = {
+export const createCanvasCompositor = (motion: ReducedMotion): StageCompositor => ({
   backend: 'canvas',
-  mount: (root) => new CanvasScene(element(root)),
-}
+  mount: (root) => new CanvasScene(element(root), motion),
+})

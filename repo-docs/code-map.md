@@ -9,6 +9,7 @@
 | `src/core/` | 内核七步装载/三态裁决与 15 个已实现大插件契约实现 | `src/core/kernel/loader.ts` | 受控挂载在 Cordis 根上下文的核心与业务插件 |
 | `src/core/platform/`、`src/shared/input-route.ts` | 判定当前剧情的推进、选项确认与返回动作 | `input:route.resolve` | 内置渲染器与外壳按焦点和层级消费输入 |
 | `src/core/platform/performance.ts`、`src/core/stage/director.ts` | Platform 观测首帧后的帧间隔，Stage 按当前档位执行镜头震动 | `perf:tier.current()`、`applyCamera` | `test/contract/performance-tier.test.ts` 对照两档的剧情、战斗与存读档结果 |
+| `src/core/platform/index.ts`、`src/core/stage/motion.ts` | Platform 读取系统减少动态效果偏好，内置舞台逐帧决定是否绘制震动偏移 | `a11y:reduced-motion.current()`、`animateCamera` | `test/contract/reduced-motion.test.ts` 在震动途中切换偏好并核对实际镜头位置 |
 | `src/core/save/`、`src/core/growth/` | 周目规则预检、养成依赖与新槽事务 | `src/core/save/inheritance.ts`、`src/core/growth/inheritance.ts`、`src/core/save/storage.ts` | `test/contract/save-inheritance.test.ts` 覆盖玩家入口和第三方插件中断恢复 |
 | `src-tauri/` | Tauri 2 桌面与 Android 原生外壳、静态路由表与文件守卫 | `src-tauri/tauri.conf.json` | 原生宿主能力提供方 |
 | `test/unit/` | 约束 60 秒期限回滚、RPM 摘要与四层依赖边界的单元测试 | `test/unit/layering.test.ts` | Vitest Node 侧机械防退化守卫 |

@@ -1,5 +1,6 @@
 // 在同一个宿主上重放两组前台帧，再经实际舞台、剧本、战斗与槽位服务比较结果。
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { frameSource } from '../helpers/animation-frames'
 import { startKernel, type Harness } from '../helpers/kernel-harness'
 import { baseManifest, makeUnit, newKeyPair } from '../helpers/packs'
 import { ENCOUNTER, RULESET, UNITS } from '../helpers/battle-pack'
@@ -27,23 +28,6 @@ async function start(game = false) {
   document.body.append(surface)
   kernel = await startKernel({ surface, stage: true, text: game, save: game, battle: game })
   return kernel.root
-}
-
-// 只替换浏览器的帧入口，Platform 仍通过 boot:settled 开始采样并自行判档。
-function frameSource() {
-  let id = 0
-  const callbacks = new Map<number, FrameRequestCallback>()
-  const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(cb => { callbacks.set(++id, cb); return id })
-  const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(key => { callbacks.delete(key) })
-  return {
-    callbacks,
-    at(time: number) {
-      for (const [key, cb] of [...callbacks]) {
-        if (callbacks.delete(key)) cb(time)
-      }
-    },
-    restore() { request.mockRestore(); cancel.mockRestore() },
-  }
 }
 
 function observe(intervals: number[]) {
@@ -128,6 +112,7 @@ describe.skipIf(!hasPage)('前台帧与舞台画质', () => {
   })
 
   it.each(['unknown', 'standard', 'low'] as const)('%s 档镜头保留时长、归位、中断与零时长行为', async tier => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
     const root = await start()
     if (tier !== 'unknown') observe(Array<number>(15).fill(tier === 'low' ? 50 : 16))
     const camera = root.get('stage:camera') as CameraService
@@ -327,4 +312,13 @@ it.skipIf(!hasPage || typeof indexedDB === 'undefined')('两档从相同选项�
   const slot = crypto.randomUUID()
   const standard = await runJourney(16, slot)
   expect(await runJourney(50, slot)).toEqual(standard)
+})
+
+it.skipIf(!hasPage || typeof indexedDB === 'undefined')('减少动态效果开关两侧的剧情分支、战斗结算与存档读回一致', async () => {
+  const slot = crypto.randomUUID()
+  const preference = { matches: false }
+  vi.stubGlobal('matchMedia', () => preference)
+  const ordinary = await runJourney(16, slot)
+  preference.matches = true
+  expect(await runJourney(16, slot)).toEqual(ordinary)
 })

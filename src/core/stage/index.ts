@@ -7,14 +7,15 @@ import type { Context } from 'cordis'
 import contract from './contract'
 import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slots'
 import type { ImplSlotDecl, MechanismSlotDecl } from '../../shared/contract-decl'
-import { canvasBgRenderer, canvasCastRenderer, canvasCompositor } from './canvas'
-import { pixiBgRenderer, pixiCastRenderer, pixiCompositor } from './pixi'
+import { canvasBgRenderer, canvasCastRenderer, createCanvasCompositor } from './canvas'
+import { pixiBgRenderer, pixiCastRenderer, createPixiCompositor } from './pixi'
 import { BUILTIN_TRANSITIONS } from './transitions'
 import { StageDirector, StageError, type DirectorDeps } from './director'
 import type {
   BgOptions, CameraCommand, CastCommand, CompositionItem, EffectQuery, StageBackgroundRenderer, StageCastRenderer, StageCompositor,
   StageEffect, StageSnapshot, StageTransitionRenderer,
 } from './types'
+import type { ReducedMotion } from '../../shared/reduced-motion'
 import type { PerformanceTier } from '../../shared/perf-tier'
 import { notify } from '../../shared/notify'
 
@@ -75,11 +76,14 @@ function ordered<T>(slot: ImplSlot<T>, builtins: Record<string, T>): T[] {
 }
 
 export const name = 'stage'
-export const inject = ['kernel:loader', 'asset:acquire', 'asset:release', 'perf:tier']
+export const inject = ['kernel:loader', 'asset:acquire', 'asset:release', 'perf:tier', 'a11y:reduced-motion']
 
 export function apply(ctx: Context): void {
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
   const compositors = new ImplSlot<StageCompositor>(implDecl('stage:compositor@1'), auth)
+  const motion = ctx.get('a11y:reduced-motion') as ReducedMotion
+  const canvasCompositor = createCanvasCompositor(motion)
+  const pixiCompositor = createPixiCompositor(motion)
   compositors.registerBuiltin('canvas', canvasCompositor)
   compositors.registerBuiltin('pixi', pixiCompositor)
   const casts = new ImplSlot<StageCastRenderer>(implDecl('stage:cast-renderer@1'), auth)

@@ -121,6 +121,7 @@ Backdrop Layer
 - The `from` / `to` parameters provided to transition renderers are proxy handles with read/write controls; writing to `opacity` after a transition completes or aborts is ignored with a one-time warning. `signal` notifies cooperative cancellation rather than forced termination; the director writes final states using concrete handles once transitions conclude.
 - Camera actions: `shake { amplitude?=12 }`, `zoom { scale, x?=0.5, y?=0.5 }`, `pan { x, y }`, `reset`; `ms` defaults to 0.
 - Screen shaking is a transient visual effect and does not persist in state; snapshots record only `zoom`, `x`, and `y`.
+- The built-in Canvas and Pixi stages suppress shake when the system requests reduced motion. A preference change takes effect on the next rendered frame. Panning, zoom, and instruction timing are preserved. Turning the preference off restores the current quality tier’s behavior.
 
 ### Compositor Switching and Invalidation
 

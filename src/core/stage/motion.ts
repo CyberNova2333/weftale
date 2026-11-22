@@ -3,6 +3,7 @@
 // 逐帧补间：有 requestAnimationFrame 用它，否则按约 60 帧/秒的定时器（单元测试与后台页）。
 // 被中止时直接跳到终值并兑现——后来的指令取代正在进行的过渡，画面停在该过渡的终态（Q61 E2）。
 
+import type { ReducedMotion } from '../../shared/reduced-motion'
 import type { CameraState } from './types'
 
 type Frame = (callback: (now: number) => void) => () => void
@@ -82,7 +83,7 @@ export function hold(ms: number, signal?: AbortSignal): Promise<void> {
 
 /** 两种内置合成器使用相同的镜头轨迹，抖动偏移与基础镜头的位置分别计算。 */
 export async function animateCamera(
-  from: CameraState, to: CameraState, ms: number, signal: AbortSignal,
+  from: CameraState, to: CameraState, ms: number, signal: AbortSignal, motion: ReducedMotion,
   draw: (camera: CameraState, offset: { x: number; y: number }) => void,
 ): Promise<void> {
   const center = { x: 0, y: 0 }
@@ -99,6 +100,10 @@ export async function animateCamera(
       y: from.y + (to.y - from.y) * p,
     }
     const amplitude = (to.shake ?? 0) * (1 - p)
-    draw(camera, p < 1 && amplitude !== 0 ? { x: (Math.random() * 2 - 1) * amplitude, y: (Math.random() * 2 - 1) * amplitude } : center)
+    const shake = p < 1 && amplitude !== 0 && !motion.current()
+    const offset = shake
+      ? { x: (Math.random() * 2 - 1) * amplitude, y: (Math.random() * 2 - 1) * amplitude }
+      : center
+    draw(camera, offset)
   })
 }

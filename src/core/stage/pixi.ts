@@ -4,6 +4,7 @@
 // 默认合成器是 canvas，PixiJS 只在用户选了 pixi 并首次挂载时才按需载入；mount 因此是异步的（Q61）。
 // 主页面 CSP 不放行 unsafe-eval：先载入 pixi.js/unsafe-eval，让 PixiJS 不生成动态代码。
 import type * as Pixi from 'pixi.js'
+import type { ReducedMotion } from '../../shared/reduced-motion'
 import { animateCamera } from './motion'
 import { positionX, STAGE_HEIGHT, STAGE_WIDTH, type CameraState, type StageBackgroundRenderer, type StageCast, type StageCastRenderer, type StageCompositor, type StageHandle, type StageLayerKind, type StageScene } from './types'
 
@@ -31,7 +32,10 @@ class PixiScene implements StageScene {
   #state: CameraState = { zoom: 1, x: 0.5, y: 0.5 }
   #offset = { x: 0, y: 0 }
 
-  constructor(readonly pixi: PixiModule, readonly app: Pixi.Application, readonly root: HTMLElement, readonly view: Pixi.Container, readonly black: Pixi.Graphics) {}
+  constructor(
+    readonly pixi: PixiModule, readonly app: Pixi.Application, readonly root: HTMLElement,
+    readonly view: Pixi.Container, readonly black: Pixi.Graphics, private readonly motion: ReducedMotion,
+  ) {}
 
   layer(kind: StageLayerKind, order: number): Pixi.Container {
     const key = `${kind}:${order}`
@@ -52,7 +56,7 @@ class PixiScene implements StageScene {
   }
 
   async camera(state: CameraState, { ms, signal }: { ms: number; signal: AbortSignal }): Promise<void> {
-    await animateCamera(this.#state, state, ms, signal, (camera, offset) => {
+    await animateCamera(this.#state, state, ms, signal, this.motion, (camera, offset) => {
       this.#state = camera
       this.#offset = offset
       this.#apply()
@@ -155,7 +159,7 @@ export const pixiCastRenderer: StageCastRenderer = {
   unmount: (handle) => (handle as PixiHandle).sprite.destroy({ texture: true }),
 }
 
-export const pixiCompositor: StageCompositor = {
+export const createPixiCompositor = (motion: ReducedMotion): StageCompositor => ({
   backend: 'pixi',
   async mount(root) {
     const host = element(root)
@@ -176,11 +180,11 @@ export const pixiCompositor: StageCompositor = {
       black.alpha = 0
       black.zIndex = 1
       app.stage.addChild(view, black)
-      return new PixiScene(pixi, app, host, view, black)
+      return new PixiScene(pixi, app, host, view, black, motion)
     } catch (error) {
       // init 失败前 Pixi 可能已建好渲染器（如 WebGL 不可用）：销毁它，免得 Stage 重试时泄漏 GPU 上下文与游离的画布
       try { app.destroy({ removeView: true }, { children: true }) } catch { /* best effort */ }
       throw error
     }
   },
-}
+})

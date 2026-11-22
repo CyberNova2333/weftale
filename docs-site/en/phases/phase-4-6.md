@@ -13,7 +13,7 @@ Phases 4–6 cover the subsequent capabilities moving the framework from a stand
 
 **Status: Phase 4 is In Progress (full Save orphan GC, cloud save contracts / offline sync queue / 3-way conflict resolution / cross-host `SaveBundle` interchange / cloud orphan deletion propagation, and Linux/Android native host automation landed); Phase 5 and Phase 6 remain Planned.**
 
-Foundational interfaces currently landed include: Save slots, flag ownership, and the `progress:stats` visited set (Phase 1); Platform's `host:backend@1` host backend implementation position (Phase 0); and Author's `editor:doc` document model (Phase 1). New capabilities introduced across these phases include cloud save implementations, New Game+ inheritance, complete orphan GC, input routing, performance tiering, and accessibility; story controls now use `input:route`. Stage reads the current session’s tier from `perf:tier.current()`. Accessibility services are still planned. These foundational interfaces do not constitute evidence of completion for subsequent phases.
+Foundational interfaces currently landed include: Save slots, flag ownership, and the `progress:stats` visited set (Phase 1); Platform's `host:backend@1` host backend implementation position (Phase 0); and Author's `editor:doc` document model (Phase 1). New capabilities introduced across these phases include cloud save implementations, New Game+ inheritance, complete orphan GC, input routing, performance tiering, and accessibility; story controls now use `input:route`. Stage reads the current session’s tier from `perf:tier.current()`. The first accessibility service exposes the system’s reduced-motion preference. These foundational interfaces do not constitute evidence of completion for subsequent phases.
 
 ## Phase 4: Advanced Progression & Platform Adaptation
 
@@ -48,9 +48,10 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 | Cloud Saves & Sync | Save | `save:cloud` / `save:cloud@1`, IDB `DB_VERSION = 4` offline sync queue, 3-way conflict resolution, cross-host `SaveBundle` interchange, cloud orphan deletion propagation | Completed |
 | New Game+ & Statistics | Save | `save:inheritance`, `save:slots`, and `progress:stats` | Completed |
 | Complete Orphan GC | Save | Scanner, prompt UI, cleanup engine, user preferences | Completed |
-| Multi-Host Matrix & Input | Platform | `host:backend@1` (Landed), Linux WebDriver automation & Android >= 109 verified; `input:route` covers advancing, confirming a choice, and going back. Gamepad support and iOS device testing are pending. The macOS rerun has two outstanding Pixi failures | In Progress |
+| Multi-Host Matrix & Input | Platform | `host:backend@1` (Landed), Linux WebDriver automation & Android >= 109 verified; `input:route` covers advancing, confirming a choice, and going back. Gamepad support and iOS device testing are pending. Pixi cases on macOS await a rerun with stable WebGL | In Progress |
 | Initial performance tiering | Platform, Stage | `perf:tier.current()` controls built-in camera shake on story and battle stages | Completed |
-| Accessibility & Offline Profile | Platform | `a11y:*` (Drafted, unregistered), offline resource strategy | Planned |
+| Initial accessibility support | Platform, Stage | `a11y:reduced-motion.current()` suppresses shake on built-in story and battle stages when requested by the system | Completed |
+| Application-wide offline mode | Platform | Offline resource policy | Planned |
 
 ### Exit Criteria
 
@@ -67,7 +68,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 | :--- | :--- |
 | Cloud Save Service Boundary | Documentation defines strictly host contracts and sync semantics; specific server endpoints and deployment topologies do not belong to this documentation site. |
 | Orphan GC & Save Safety | Cleanup operations must target strictly confirmed orphans; missing extension units must never trigger deletion of player progress. |
-| Platform Matrix | Linux and Android 14 have passed native suites. The macOS debug window ran the full suite. Two Pixi failures remain in the rerun after the fix. iOS, physical touchscreens, and controllers await testing. See [current status and tests](/en/phases/status) |
+| Platform Matrix | Linux and Android 14 have passed native suites. The macOS debug window ran the full suite. Its last full suite had two Pixi failures. The reduced-motion run had one additional Pixi failure. iOS, physical touchscreens, and controllers await testing. See [current status and tests](/en/phases/status) |
 | Performance Tiering Criteria | The median of 15 consecutive foreground frame intervals selects low tier at 40 ms or above. Incomplete samples use standard visuals. |
 
 ## Phase 5: Online & Live Operations
@@ -178,7 +179,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 | Phase 5 | Planned | None | None |
 | Phase 6 | Planned | `editor:doc` document model (Phase 1) | None |
 
-Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for unfinished items. Phases 5–6 currently possess zero dedicated contract tests, and Phase 4 still awaits gamepad input, custom bindings, multi-touch gestures, accessibility, offline mode, and native macOS and iOS verification.
+Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for unfinished items. Phases 5–6 currently possess zero dedicated contract tests, and Phase 4 still awaits gamepad input, custom bindings, multi-touch gestures, offline mode, and native macOS and iOS verification.
 
 ## Shared Prerequisites for All Three Phases
 

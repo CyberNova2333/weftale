@@ -9,7 +9,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 
 **状态：Phase 4 为实现中（已落地 Save 完整孤儿 GC、云存档宿主契约／离线同步队列／三路冲突裁决／跨端 `SaveBundle` 互导／云端孤儿删除传播，以及 Linux／Android 原生自动化）；Phase 5、Phase 6 为未实现。**
 
-已有可用的基础接口包括：Save 的槽位、旗标归属与 `progress:stats` 已读集合（Phase 1），Platform 的 `host:backend@1` 宿主后端实现位（Phase 0），以及 Author 的 `editor:doc` 文档模型（Phase 1）。本阶段新增的是云存档实现、周目继承、孤儿 GC 完整版、输入路由、性能分级与无障碍等扩展能力；首批剧情输入已接入 `input:route`。舞台从 `perf:tier.current()` 读取本次运行的画质档位。无障碍服务仍待实现。这些基础接口不构成后续阶段的完成证据。
+已有可用的基础接口包括：Save 的槽位、旗标归属与 `progress:stats` 已读集合（Phase 1），Platform 的 `host:backend@1` 宿主后端实现位（Phase 0），以及 Author 的 `editor:doc` 文档模型（Phase 1）。本阶段新增的是云存档实现、周目继承、孤儿 GC 完整版、输入路由、性能分级与无障碍等扩展能力；首批剧情输入已接入 `input:route`。舞台从 `perf:tier.current()` 读取本次运行的画质档位。首批无障碍服务提供系统「减少动态效果」偏好。这些基础接口不构成后续阶段的完成证据。
 
 ## Phase 4：进度进阶与平台适配
 
@@ -44,9 +44,10 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 | 云存档与跨端同步 | Save | `save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 4` 离线队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播 | 已完成 |
 | 周目继承与进度统计 | Save | `save:inheritance`、`save:slots` 与 `progress:stats` | 已完成 |
 | 孤儿 GC 完整版 | Save | 扫描、提示 UI、清理器、用户配置 | 已完成 |
-| 多端宿主与输入 | Platform | `host:backend@1`（已落地）、Linux WebDriver 自动化与 Android ≥ 109 原生回归已通过；`input:route` 已用于剧情推进、选项确认和返回。手柄输入待实现，macOS 复验仍有两项 Pixi 契约失败，iOS 待设备验收 | 实现中 |
+| 多端宿主与输入 | Platform | `host:backend@1`（已落地）、Linux WebDriver 自动化与 Android ≥ 109 原生回归已通过；`input:route` 已用于剧情推进、选项确认和返回。手柄输入待实现，macOS 仍有 Pixi 用例待有稳定 WebGL 的设备复验，iOS 待设备验收 | 实现中 |
 | 首批性能分级 | Platform、Stage | `perf:tier.current()`，内置剧情与战斗舞台按档位播放镜头震动 | 已完成 |
-| 无障碍与离线模式 | Platform | `a11y:*`（文稿登记，未登记契约）、离线资源策略 | 未实现 |
+| 首批无障碍 | Platform、Stage | `a11y:reduced-motion.current()`，剧情和战斗舞台跟随系统减少镜头抖动 | 已完成 |
+| 应用级离线模式 | Platform | 离线资源策略 | 未实现 |
 
 ### 出口条件
 
@@ -63,7 +64,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 | :--- | :--- |
 | 云存档的服务边界 | 文档只描述宿主契约与同步语义；具体服务端点与部署配置不进入本站。 |
 | 孤儿 GC 与存档安全 | 清理必须只针对已标记孤儿，不得因单元缺失删除用户进度。 |
-| 平台矩阵 | Linux 与 Android 14 已跑通原生契约。macOS 调试窗口已运行完整套件，修复后复验仍有两项 Pixi 渲染失败。iOS、实体触控和手柄待验。详见[当前状态与测试](/phases/status) |
+| 平台矩阵 | Linux 与 Android 14 已跑通原生契约。macOS 调试窗口已运行完整套件，上批完整契约有两项 Pixi 失败，本批减少动态效果专项另有一项 Pixi 失败。iOS、实体触控和手柄待验。详见[当前状态与测试](/phases/status) |
 | 性能分级的判定依据 | 取 15 个连续前台帧间隔的中位数，达到 40 毫秒进入低档。样本不足时使用标准画面。 |
 
 ## Phase 5：在线与运营
@@ -174,7 +175,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 | Phase 5 | 未实现 | 无 | 无 |
 | Phase 6 | 未实现 | `editor:doc` 文档模型（Phase 1） | 无 |
 
-前置能力只说明接口基础存在，不能当作本阶段的实现或测试证据。Phase 5–6 目前没有任何专属契约测试，Phase 4 仍需补齐手柄、自定义输入映射、多指手势、无障碍与离线模式，并在 macOS 和 iOS 原生宿主上验收。
+前置能力只说明接口基础存在，不能当作本阶段的实现或测试证据。Phase 5–6 目前没有任何专属契约测试，Phase 4 仍需补齐手柄、自定义输入映射、多指手势与应用级离线模式，并在 macOS 和 iOS 原生宿主上验收。
 
 ## 三阶段的共同前提
 

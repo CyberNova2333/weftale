@@ -5,6 +5,10 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 # 当前状态与测试
 
+2026-11-22，首批「减少动态效果」通过网页与 Linux 原生完整回归。Node 与网页共 1488 项通过、128 项按环境跳过，Linux WebKitGTK 原生窗口 544 项通过、12 项按环境跳过。Windows 11 虚拟机（WebView2 157）和 Android 14 x86_64 模拟器（WebView 113）各通过 17 项舞台专项，其中 6 项为本批新增。浏览器通过媒体偏好模拟在同一条震动指令中切换开关，画面随之归位、恢复抖动，随后可正常中断。
+
+Intel macOS 15.8.3 虚拟机在原生 WKWebView 中运行 6 项减少动态效果专项，5 项通过、1 项失败。偏好查询及回退、扩展只读访问、Canvas 剧情镜头中途切换，以及剧情、战斗和存档读回对照均通过。独立战斗舞台的 Pixi 用例在初始化渲染器时丢失 WebGL 上下文，未能执行画面断言。该机报告 0 个 Metal 设备。此项与上批完整契约中的 Pixi 画质分级、舞台重建共 3 项，待有稳定 WebGL 的 Mac 复验。
+
 2026-11-22，按提交 `2ddec349` 在 Intel macOS 15.8.3 虚拟机中启动调试版应用，通过原生握手，回到主页后也能收到就绪回执。其 WKWebView 运行 76 个文件的完整契约，534 项通过、10 项失败、4 项跳过。8 项网页产物写出用例遇到缺失的 `FileSystemFileHandle.createWritable` 方法。另 2 项 Pixi 用例在初始化时失去 WebGL 上下文，虚拟机报告 0 个 Metal 设备。单独运行的性能分级专项为 10 项通过、1 项失败，失败项与完整契约中的 Pixi 震动用例相同。通过 Tauri 原生文件接口写入、列出并读回的 6 个字节一致。
 
 修复网页写出能力判断后，各端在同一组 19 项专项中的结果如下。
@@ -55,7 +59,7 @@ macOS 完整契约复验为 536 项通过、2 项失败、12 项跳过。Pixi �
 | Phase 1 翻译层与剧本播放 | 已完成 | 剧本 IR、隔离翻译、VM、分支与存档的契约测试在两端通过 | [Phase 1](/phases/phase-1) |
 | Phase 2 演出与音频 | 已完成 | 真实章节功能、真实信任页与原生写出各 409 项通过；Android 13／WebView 109 的实际显示器截图可见背景与模型 | [Phase 2](/phases/phase-2) |
 | Phase 3 玩法与内容 | 已完成 | Battle（S5、AUTO、序列、策略替换、奖励领取、伤害实现与养成数值交界）、Explore（地图、会话内道具与剧情导航）、Growth（等级、觉醒、装备、技能强化与跨重启缺定义保护）、Collection（图鉴、任务与购买事务）、Extra（`gameplay:module@1` 受控生命周期）与 Platform（导航栈、主页／设置／剧情界面与默认皮肤）全部交付与通用出口已核验；双端回归 1411 项通过，Windows WebView2 157 共用契约 504 项与 MuMu Android 15／WebView 110 共用契约 499 项通过 | [Phase 3](/phases/phase-3) |
-| Phase 4 进度进阶与平台适配 | 实现中 | 已落地 Save 完整孤儿 GC（`boot:settled`、`schema: 2` 归属、`public` 块存储、应用内确认模态与「存储与清理」配置）、云存档宿主契约与同步（`save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 4` 离线同步队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播）、剧情输入 `input:route`、Linux WebDriver 自动化与 Android 14 原生回归；内置舞台已接入 `perf:tier`。手柄输入、离线模式、`a11y:*` 与 macOS 失败项复验、iOS 设备验收待完成 | [Phase 4–6](/phases/phase-4-6) |
+| Phase 4 进度进阶与平台适配 | 实现中 | 已落地 Save 完整孤儿 GC（`boot:settled`、`schema: 2` 归属、`public` 块存储、应用内确认模态与「存储与清理」配置）、云存档宿主契约与同步（`save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 4` 离线同步队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播）、剧情输入 `input:route`、Linux WebDriver 自动化与 Android 14 原生回归；内置舞台按画质档位和系统「减少动态效果」偏好播放震动。手柄输入、离线模式与 macOS 失败项复验、iOS 设备验收待完成 | [Phase 4–6](/phases/phase-4-6) |
 | Phase 5 在线与运营 | 未实现 | 无本阶段实现 | [Phase 4–6](/phases/phase-4-6) |
 | Phase 6 创作与后台 | 未实现 | 仅有 Phase 1 的 `editor:doc` 文档模型 | [Phase 4–6](/phases/phase-4-6) |
 
@@ -147,7 +151,7 @@ macOS 完整契约复验为 536 项通过、2 项失败、12 项跳过。Pixi �
 | Android armeabi-v7a 转译 | 冒烟 | 冒烟 | 未逐项记录 | 未逐项记录 | 仅启动及两个冒烟结果，不是 ARM 真机或完整契约证据 |
 | Linux：Node／WebKit／Firefox | 历史通过 | 历史通过 | 未完整记录 | Edge／Chromium 通过 | 当前 Linux 下 Node 与系统 Edge 157 无头完整回归 `1427 passed \| 102 skipped`；WebKit／Firefox 仍为早期基线 |
 | Linux：Tauri 原生 | WebDriver 自动化已通过 | WebDriver 自动化已通过 | 共用契约已通过 | 已通过 | `acgcore` 16 项与 `src-tauri` 49 项 Rust 测试通过；经 `WebKitWebDriver` + `tauri-driver`（`pnpm run test:tauri:linux*`）在真实 WebKitGTK 调试窗跑通共用契约 `503 passed / 12 skipped`（总 515）、宿主冒烟 `27/27` 与写出冒烟 `10/10` |
-| macOS 15.8.3（Intel 虚拟机） | 调试窗口启动与握手通过 | 完整契约见右栏 | 完整契约见右栏 | 完整契约见右栏 | 原生窗口已完成初验及修复后复验。复验剩余两项 Pixi 渲染失败，批次与条件见本页开头 |
+| macOS 15.8.3（Intel 虚拟机） | 调试窗口启动与握手通过 | 完整契约见右栏 | 完整契约见右栏 | 完整契约见右栏 | 上批完整契约有两项 Pixi 失败。本批减少动态效果专项 5 项通过、1 项 Pixi 失败。批次与条件见本页开头 |
 | iOS | 待验 | 待验 | 待验 | 待验 | 尚无设备上的原生运行记录 |
 
 ## 尚未覆盖的平台
@@ -157,7 +161,7 @@ macOS 完整契约复验为 536 项通过、2 项失败、12 项跳过。Pixi �
 - **Android 实体手机**。页面重建、系统返回与存读档已在 x86_64 模拟器验证，实体设备记录待补。
 - **Android 架构与低版本 WebView 范围**：`x86_64`、`aarch64`、`armv7`、`i686` 四架构均已通过离线编译检查；`armeabi-v7a` 的已有运行记录使用转译，不能据此宣称所有 ARM 真机已验证；未更新系统 WebView 的 Android 11 AOSP（WebView 83）不支持前端 ES2022 语法，运行环境需具备支持 ES2022 的现代 WebView（如已验证的 WebView 109／110／128）。
 - **Linux 版 Tauri 宿主自动化**：`acgcore` 16 项与 `src-tauri` 49 项 Rust 测试通过，且已通过 `test/host/linux-webdriver.mjs`（`pnpm run test:tauri:linux` / `test:tauri:linux:smoke` / `test:tauri:linux:pack-writer`）经 `WebKitWebDriver` + `tauri-driver` 在真实 WebKitGTK 调试窗跑通共用契约 `503 passed / 12 skipped`（总 515 项）、宿主冒烟 `27/27` 与写出冒烟 `10/10`（同步修复了自定义协议源 `trust://localhost` iframe 中 `hasTauri()` 未识别 `__ADV_HOST_INVOKE__` 的缺陷）。
-- **macOS 与 iOS**。macOS 已有完整窗口运行记录，剩余两项 Pixi 用例需要能稳定提供 WebGL 的 Mac 复验。iOS 尚待设备验收。
+- **macOS 与 iOS**。macOS 已有完整窗口运行记录，画质分级、舞台重建和战斗舞台减少动态效果这三项 Pixi 用例仍需在有稳定 WebGL 的 Mac 上复验。iOS 尚待设备验收。
 - **真实输入设备**：触摸、手柄与多指手势属于 Phase 4，尚无验证记录。
 - **真实在线环境**：账号、支付与热更新属于 Phase 5；未来也只能用可复现的替身服务做契约测试，不能把生产配置写进文档。
 
@@ -171,7 +175,7 @@ macOS 完整契约复验为 536 项通过、2 项失败、12 项跳过。Pixi �
 4. 把测试日期、代码范围、环境、结果与来源补进记录，避免把历史结果写成本轮重跑；
 5. 对照阶段出口逐项核验；只有两端证据与出口条件都齐备，才把状态改为「已完成」。
 
-Phase 2 与 Phase 3 均为「已完成」。Phase 2 在两种原生宿主的完整真实章节功能、真实信任页与磁盘读回各通过 409 项检查，标准 Android 13／WebView 109 的实际显示器截图可见背景与真实模型。Phase 3 的 Battle、Explore、Growth、Collection、Extra 与 Platform 均已完成双端与真实宿主核验；活动日程属于 Phase 5，任务奖励、兑换和持久续玩须另行登记，不作为 Phase 3 出口条件。当前 **Phase 4 处于「实现中」**，已落地 Save 完整孤儿 GC、Linux WebKitGTK W3C WebDriver 自动化与 Android 14（WebView 113）全套原生回归（双端回归 `1427 passed | 102 skipped`，Windows 11 与 Android 14 各 `511 passed | 4 skipped`，Linux WebKitGTK `503 passed / 12 skipped`）；内置舞台已接入 `perf:tier`。手柄输入、离线模式、`a11y:*` 与 macOS 失败项复验、iOS 设备验收仍待完成。
+Phase 2 与 Phase 3 均为「已完成」。Phase 2 在两种原生宿主的完整真实章节功能、真实信任页与磁盘读回各通过 409 项检查，标准 Android 13／WebView 109 的实际显示器截图可见背景与真实模型。Phase 3 的 Battle、Explore、Growth、Collection、Extra 与 Platform 均已完成双端与真实宿主核验；活动日程属于 Phase 5，任务奖励、兑换和持久续玩须另行登记，不作为 Phase 3 出口条件。当前 **Phase 4 处于「实现中」**，已落地 Save 完整孤儿 GC、Linux WebKitGTK W3C WebDriver 自动化与 Android 14（WebView 113）全套原生回归（双端回归 `1427 passed | 102 skipped`，Windows 11 与 Android 14 各 `511 passed | 4 skipped`，Linux WebKitGTK `503 passed / 12 skipped`）；内置舞台按画质档位和系统「减少动态效果」偏好播放震动。手柄输入、离线模式与 macOS 失败项复验、iOS 设备验收仍待完成。
 
 ## 已知环境问题
 

@@ -42,7 +42,7 @@
       "将外部内容按数据包、资源包、Plugin 与 Mod 四类区分管理，导入可执行脚本前需在独立页面手动确认",
       "存档支持按内容作者的规则在独立空槽开始新周目，旧档可继续游玩",
       "剧情支持键盘、鼠标或单指点按推进对话、确认分支和返回",
-      "画面帧率偏低时，内置舞台自动简化镜头震动，保留剧情节奏",
+      "画面帧率偏低或系统请求减少动态效果时，内置舞台省去镜头抖动，保留剧情节奏",
       "自带短篇示例剧本《一封晚到的信》，可直接测试对话、立绘、分支选项与存档读档"
     ],
     "en": [
@@ -50,7 +50,7 @@
       "Separates external content into Data, Asset, Plugin, and Mod tiers with user confirmation for executable mods",
       "Start New Game+ in a separate slot with author-defined carryover and keep playing the original save",
       "Story controls support keyboard, mouse, and touch for dialogue, choices, and back navigation",
-      "The built-in stage simplifies camera shake when startup frame sampling detects a low frame rate, preserving story timing",
+      "The built-in stage suppresses camera shake at low frame rates or when the system requests reduced motion, preserving story timing",
       "Includes a playable short demo script for testing dialogue, sprites, branching choices, and save states"
     ]
   },
