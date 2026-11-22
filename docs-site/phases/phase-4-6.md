@@ -44,7 +44,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 | 云存档与跨端同步 | Save | `save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 4` 离线队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播 | 已完成 |
 | 周目继承与进度统计 | Save | `save:inheritance`、`save:slots` 与 `progress:stats` | 已完成 |
 | 孤儿 GC 完整版 | Save | 扫描、提示 UI、清理器、用户配置 | 已完成 |
-| 多端宿主与输入 | Platform | `host:backend@1`（已落地）、Linux WebDriver 自动化与 Android ≥ 109 原生回归已通过；`input:route` 已用于剧情推进、选项确认和返回。手柄输入待实现，macOS／iOS 完整运行待验收 | 实现中 |
+| 多端宿主与输入 | Platform | `host:backend@1`（已落地）、Linux WebDriver 自动化与 Android ≥ 109 原生回归已通过；`input:route` 已用于剧情推进、选项确认和返回。手柄输入待实现，macOS 复验仍有两项 Pixi 契约失败，iOS 待设备验收 | 实现中 |
 | 首批性能分级 | Platform、Stage | `perf:tier.current()`，内置剧情与战斗舞台按档位播放镜头震动 | 已完成 |
 | 无障碍与离线模式 | Platform | `a11y:*`（文稿登记，未登记契约）、离线资源策略 | 未实现 |
 
@@ -63,7 +63,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 | :--- | :--- |
 | 云存档的服务边界 | 文档只描述宿主契约与同步语义；具体服务端点与部署配置不进入本站。 |
 | 孤儿 GC 与存档安全 | 清理必须只针对已标记孤儿，不得因单元缺失删除用户进度。 |
-| 平台矩阵 | Linux 原生 Tauri 已接入 W3C WebDriver 自动化且 Android 14（WebView 113）已跑通原生套件，macOS 完整窗口运行、iOS 与真实触控／手柄硬件仍缺自动化；浏览器结果不能替代原生验收。 |
+| 平台矩阵 | Linux 与 Android 14 已跑通原生契约。macOS 调试窗口已运行完整套件，修复后复验仍有两项 Pixi 渲染失败。iOS、实体触控和手柄待验。详见[当前状态与测试](/phases/status) |
 | 性能分级的判定依据 | 取 15 个连续前台帧间隔的中位数，达到 40 毫秒进入低档。样本不足时使用标准画面。 |
 
 ## Phase 5：在线与运营

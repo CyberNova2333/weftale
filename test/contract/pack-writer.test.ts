@@ -7,6 +7,8 @@ import { createWebHost } from '../../src/host/web/backend'
 import { createTauriHost } from '../../src/host/tauri/backend'
 import { fromBase64 } from '../../src/shared/bytes'
 import type { DirectorySource } from '../../src/shared/pack-source'
+import type { ImplSlot } from '../../src/shared/slots'
+import type { Emitter } from '../../src/core/translate'
 import { startKernel } from '../helpers/kernel-harness'
 import { baseManifest, makeUnit } from '../helpers/packs'
 
@@ -125,16 +127,60 @@ describe('Tauri 产物写出适配', () => {
     await expect(writer.put('file', new Uint8Array())).rejects.toThrow('磁盘写入失败')
     expect(invoke.mock.calls.map(call => call[0])).toEqual(['host.packs.create', 'host.packs.put', 'host.packs.abort'])
   })
-  it('两端均接入可选的写出入口；网页宿主缺 OPFS 或 Web Locks 时不提供（复核审计报告 P3-04）', () => {
-    const opfs = typeof navigator !== 'undefined' && !!navigator.storage?.getDirectory && !!navigator.locks
-    expect(createWebHost().createPack).toBeTypeOf(opfs ? 'function' : 'undefined')
+})
+
+// 从宿主实际提供的方法判断写出用例是否适用，无痕等会话还可能拒绝打开目录。
+const writable = typeof globalThis.navigator?.storage?.getDirectory === 'function'
+  && typeof globalThis.navigator?.locks?.request === 'function'
+  && typeof globalThis.FileSystemFileHandle?.prototype.createWritable === 'function'
+const opfs = writable
+  && await navigator.storage.getDirectory().then(() => true, () => false)
+
+describe('网页宿主的写出入口', () => {
+  it('当前网页宿主按实际写入能力提供入口，原生宿主使用自己的写出接口', () => {
+    expect(createWebHost().createPack).toBeTypeOf(writable ? 'function' : 'undefined')
     expect(createTauriHost('tauri-desktop').createPack).toBeTypeOf('function')
+  })
+
+  it('只有目录、锁和可写文件句柄都可用时才提供写出', () => {
+    vi.stubGlobal('FileSystemFileHandle', class { createWritable() {} })
+    vi.stubGlobal('navigator', { storage: {}, locks: { request: vi.fn() } })
+    expect(createWebHost().createPack).toBeUndefined()
+    vi.stubGlobal('navigator', { storage: { getDirectory: vi.fn() }, locks: {} })
+    expect(createWebHost().createPack).toBeUndefined()
+    vi.stubGlobal('navigator', { storage: { getDirectory: vi.fn() }, locks: { request: vi.fn() } })
+    expect(createWebHost().createPack).toBeTypeOf('function')
+  })
+
+  it('只能读取目录时，翻译明确报告不支持，列举既有产物仍可用', async () => {
+    const file = { getFile: async () => new Blob([Uint8Array.of(42)]) }
+    const pack = {
+      kind: 'directory',
+      getFileHandle: async () => ({ getFile: async () => new Blob(['1']) }),
+      getDirectoryHandle: async () => ({ getFileHandle: async () => file }),
+    }
+    const directory = { getDirectoryHandle: vi.fn(async () => new Map([['saved-pack', pack]])) }
+    const getDirectory = vi.fn(async () => directory)
+    vi.stubGlobal('navigator', { storage: { getDirectory }, locks: { request: vi.fn() } })
+    vi.stubGlobal('FileSystemFileHandle', class {})
+    const host = createWebHost()
+    expect(host.createPack).toBeUndefined()
+    const kernel = await startKernel({ host, translate: true })
+    try {
+      const emitters = kernel.root.get('translate:emitter@1') as ImplSlot<Emitter>
+      await expect(emitters.get('directory')!.emit({})).rejects.toThrow('当前宿主不支持写出产物')
+      await expect(createOpfsPack()).rejects.toThrow('当前宿主不支持写出产物')
+      expect(getDirectory).not.toHaveBeenCalled()
+      const packs = await listOpfsPacks()
+      expect(packs.map(item => item.name)).toEqual(['saved-pack'])
+      expect(await packs[0]!.source.read('item.bin')).toEqual(Uint8Array.of(42))
+      expect(directory.getDirectoryHandle).toHaveBeenCalledWith('adv-packs')
+    } finally {
+      await kernel.dispose()
+    }
   })
 })
 
-// 私有存储能否真正打开：WebKit 的临时会话（相当于无痕模式）里 getDirectory 直接拒绝，持久化会话正常
-const opfs = typeof navigator !== 'undefined' && !!navigator.storage?.getDirectory
-  && await navigator.storage.getDirectory().then(() => true, () => false)
 describe.skipIf(!opfs)('网页真实 OPFS 写出', () => {
   let root: FileSystemDirectoryHandle | undefined
   let name: string | undefined

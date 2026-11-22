@@ -8,8 +8,18 @@ import { checkOutputPath, managedPackWriter } from '../shared/pack-writer'
 
 const notFound = (error: unknown) => error instanceof DOMException && error.name === 'NotFoundError'
 
+function hasPackStorage(): boolean {
+  return typeof globalThis.navigator?.storage?.getDirectory === 'function'
+    && typeof globalThis.navigator?.locks?.request === 'function'
+}
+
+// 旧版 WebKit 能打开目录和读取文件，但文件句柄可能没有流式写入方法。
+export function canWriteOpfsPacks(): boolean {
+  return hasPackStorage() && typeof globalThis.FileSystemFileHandle?.prototype.createWritable === 'function'
+}
+
 async function storage(): Promise<FileSystemDirectoryHandle> {
-  if (!navigator.storage?.getDirectory || !navigator.locks) throw new Error('当前网页宿主不支持 OPFS 产物写出')
+  if (!hasPackStorage()) throw new Error('当前网页宿主不支持 OPFS 产物写出')
   try {
     return await navigator.storage.getDirectory()
   } catch (error) {
@@ -71,6 +81,7 @@ const packLock = (name: string) => `adv:opfs-pack:${name}`
 
 // §11：目录与锁使用同一代命名；旧目录不读取、不回收，避免旧窗口的写入失去互斥保护。
 export async function createOpfsPack(root?: FileSystemDirectoryHandle): Promise<PackWriter> {
+  if (!canWriteOpfsPacks()) throw new Error('当前宿主不支持写出产物')
   const home = await (root ?? await storage()).getDirectoryHandle('adv-packs', { create: true })
   // 写出期间一直持有本产物的锁：列举时的回收据此跳过正在写的目录（Q82）
   let finish!: () => void

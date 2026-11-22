@@ -111,7 +111,7 @@ Directory inputs enforce bounds during enumeration on file counts, directory cou
 ### Output Emission
 
 - Default emitter is `directory`, calling `createPack()` on `host:backend@1` to generate standard directory trees.
-- The web host exposes emission only when both OPFS and Web Locks are available; missing either reports that artifact emission is unsupported, though reading and loading remain available.
+- Web pack writing requires the OPFS directory method `getDirectory`, the file handle method `createWritable`, and the Web Locks method `request`. When the file write method is missing, translation should report that this host cannot write packs. Existing packs can still be listed, read, and loaded.
 - OPFS completion markers verify sizes under 4 KiB; completed artifacts cap at 10,000 listings. Emission acquires exclusive per-artifact locks before creating directories; initialization failures clean directories before releasing locks. Directories lacking completion markers are reclaimed only after confirming creation timestamps exceed 24 hours with zero active writers; indeterminate directories are retained.
 - Tauri writes to staging directories first before atomically renaming them to final pack paths; staging allows up to 16 concurrent folders totaling 4 GiB, reclaimed after 1 hour idle; space is reserved upfront, and commit/cancel cleanup keeps disk I/O outside global locks.
 - Emission does not grant trust or auto-load packs; users must manually select and load generated packs through standard admission checks.

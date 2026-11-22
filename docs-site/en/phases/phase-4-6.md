@@ -48,7 +48,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 | Cloud Saves & Sync | Save | `save:cloud` / `save:cloud@1`, IDB `DB_VERSION = 4` offline sync queue, 3-way conflict resolution, cross-host `SaveBundle` interchange, cloud orphan deletion propagation | Completed |
 | New Game+ & Statistics | Save | `save:inheritance`, `save:slots`, and `progress:stats` | Completed |
 | Complete Orphan GC | Save | Scanner, prompt UI, cleanup engine, user preferences | Completed |
-| Multi-Host Matrix & Input | Platform | `host:backend@1` (Landed), Linux WebDriver automation & Android >= 109 verified; `input:route` covers advancing, confirming a choice, and going back. Gamepad support and live macOS/iOS runs are pending | In Progress |
+| Multi-Host Matrix & Input | Platform | `host:backend@1` (Landed), Linux WebDriver automation & Android >= 109 verified; `input:route` covers advancing, confirming a choice, and going back. Gamepad support and iOS device testing are pending. The macOS rerun has two outstanding Pixi failures | In Progress |
 | Initial performance tiering | Platform, Stage | `perf:tier.current()` controls built-in camera shake on story and battle stages | Completed |
 | Accessibility & Offline Profile | Platform | `a11y:*` (Drafted, unregistered), offline resource strategy | Planned |
 
@@ -67,7 +67,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 | :--- | :--- |
 | Cloud Save Service Boundary | Documentation defines strictly host contracts and sync semantics; specific server endpoints and deployment topologies do not belong to this documentation site. |
 | Orphan GC & Save Safety | Cleanup operations must target strictly confirmed orphans; missing extension units must never trigger deletion of player progress. |
-| Platform Matrix | Linux native Tauri now runs automated W3C WebDriver contracts and Android 14 (WebView 113) passes native suites, while macOS live window runs, iOS, and physical touch/controller hardware still lack native automation; browser passes cannot substitute for native platform verification. |
+| Platform Matrix | Linux and Android 14 have passed native suites. The macOS debug window ran the full suite. Two Pixi failures remain in the rerun after the fix. iOS, physical touchscreens, and controllers await testing. See [current status and tests](/en/phases/status) |
 | Performance Tiering Criteria | The median of 15 consecutive foreground frame intervals selects low tier at 40 ms or above. Incomplete samples use standard visuals. |
 
 ## Phase 5: Online & Live Operations

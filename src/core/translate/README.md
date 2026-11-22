@@ -25,6 +25,8 @@
 3. 隔离运行：主 realm 代该单元读取本次输入；墙钟、输入、输出预算默认 30 分钟／1 GiB／1 GiB，可调高到 240 分钟／8 GiB／8 GiB。
 4. 逐包写出：单包提交，不含跨包事务；写出不授予信任，由用户逐个选择装载后走普通准入。
 
+网页写出需要 `navigator.storage.getDirectory`、`navigator.locks.request` 和文件句柄的 `createWritable`。缺少写入方法时，翻译报告「当前宿主不支持写出产物」，已提交的网页产物仍可列出和读取。
+
 ## 归档解压
 
 ZIP 由仓库内与游戏无关的 Rust crate [acgcore](../../../acgcore/src/lib.rs) 解析，只支持存储与 deflate，ZIP64、分卷与加密条目明确报不支持；
