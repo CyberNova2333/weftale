@@ -5,15 +5,34 @@ import { DEFAULT_STORY_KEYS, storyKeyAction, type StoryKeys } from './story-keys
 
 export type InputTarget = 'story' | 'choice' | 'option' | 'back' | 'control'
 export type GamepadButtonSlot = 0 | 1 | 12 | 13
+export type MultiTouchGesture =
+  | 'two-finger-tap'
+  | 'three-finger-tap'
+  | 'two-finger-long-press'
+  | 'two-finger-swipe-up'
+  | 'two-finger-swipe-down'
+  | 'two-finger-swipe-right'
 export type InputSignal =
   | { type: 'click' }
   | { type: 'key'; key: string }
   | { type: 'gamepad'; button: number }
-  | { type: 'two-finger-tap' }
+  | { type: MultiTouchGesture }
 export type InputAction =
-  | { type: 'advance' | 'back' }
+  | { type: 'advance' | 'back' | 'history' | 'toggle-hide' | 'toggle-auto' | 'toggle-fast' }
   | { type: 'confirm'; index?: number }
   | { type: 'focus'; direction: -1 | 1 }
+
+export const MULTI_TOUCH_GESTURES: ReadonlySet<MultiTouchGesture> = new Set([
+  'two-finger-tap',
+  'three-finger-tap',
+  'two-finger-long-press',
+  'two-finger-swipe-up',
+  'two-finger-swipe-down',
+  'two-finger-swipe-right',
+])
+
+export const isMultiTouchGesture = (value: unknown): value is MultiTouchGesture =>
+  typeof value === 'string' && MULTI_TOUCH_GESTURES.has(value as MultiTouchGesture)
 export interface InputRoute {
   resolve(target: InputTarget, signal: InputSignal): InputAction | undefined
 }
@@ -36,7 +55,7 @@ const VALID_TARGETS: ReadonlySet<string> = new Set(['story', 'choice', 'option',
 function freezeSignal(signal: InputSignal): InputSignal | undefined {
   if (!signal || typeof signal !== 'object') return undefined
   if (signal.type === 'click') return Object.freeze({ type: 'click' as const })
-  if (signal.type === 'two-finger-tap') return Object.freeze({ type: 'two-finger-tap' as const })
+  if (isMultiTouchGesture(signal.type)) return Object.freeze({ type: signal.type })
   if (signal.type === 'key') return typeof signal.key === 'string' ? Object.freeze({ type: 'key' as const, key: signal.key }) : undefined
   if (signal.type === 'gamepad') {
     return typeof signal.button === 'number' && Number.isInteger(signal.button)
@@ -46,12 +65,16 @@ function freezeSignal(signal: InputSignal): InputSignal | undefined {
   return undefined
 }
 
+const STORY_ONLY_ACTIONS: ReadonlySet<string> = new Set(['advance', 'history', 'toggle-hide', 'toggle-auto', 'toggle-fast'])
+
 /** 校验并清洗第三方输入方案返回的动作：按目标限定合法动作与字段，非法形状一律安全退化为 undefined。 */
 export function sanitizeInputAction(target: InputTarget, raw: unknown): InputAction | undefined {
   if (!VALID_TARGETS.has(target) || typeof raw !== 'object' || raw === null) return undefined
   const value = raw as Record<string, unknown>
   if (value.type === 'back') return { type: 'back' }
-  if (value.type === 'advance') return target === 'story' ? { type: 'advance' } : undefined
+  if (typeof value.type === 'string' && STORY_ONLY_ACTIONS.has(value.type)) {
+    return target === 'story' ? { type: value.type as 'advance' | 'history' | 'toggle-hide' | 'toggle-auto' | 'toggle-fast' } : undefined
+  }
   if (value.type === 'focus') {
     if (target !== 'choice' && target !== 'option') return undefined
     if (value.direction !== -1 && value.direction !== 1) return undefined
@@ -72,6 +95,11 @@ export function sanitizeInputAction(target: InputTarget, raw: unknown): InputAct
 function resolveInput(keys: StoryKeys, target: InputTarget, signal: InputSignal): InputAction | undefined {
   if (!VALID_TARGETS.has(target)) return
   if (signal?.type === 'two-finger-tap') return { type: 'back' }
+  if (signal?.type === 'two-finger-swipe-up') return target === 'story' ? { type: 'history' } : undefined
+  if (signal?.type === 'two-finger-swipe-down') return target === 'story' ? { type: 'toggle-hide' } : undefined
+  if (signal?.type === 'two-finger-swipe-right') return target === 'story' ? { type: 'toggle-auto' } : undefined
+  if (signal?.type === 'two-finger-long-press') return target === 'story' ? { type: 'toggle-fast' } : undefined
+  if (signal?.type === 'three-finger-tap') return target === 'story' ? { type: 'toggle-hide' } : undefined
   if (signal?.type === 'gamepad') {
     if (typeof signal.button !== 'number' || !Number.isInteger(signal.button)) return
     if (signal.button === 1) return { type: 'back' }
@@ -153,7 +181,7 @@ export function readInput(route: InputRoute, target: InputTarget, event: Event):
   }
   if (event.type === STORY_INPUT_EVENT) {
     const signal = (event as CustomEvent<InputSignal>).detail
-    if (signal?.type === 'two-finger-tap') return route.resolve(target, { type: 'two-finger-tap' })
+    if (isMultiTouchGesture(signal?.type)) return route.resolve(target, { type: signal.type })
     if (signal?.type === 'gamepad') return route.resolve(target, { type: 'gamepad', button: signal.button })
     return
   }

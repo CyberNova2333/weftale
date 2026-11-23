@@ -20,12 +20,12 @@ import './explore.css'
 import './growth.css'
 import './collection.css'
 import { mountTranslateBoard } from './translate'
-import { STORY_INPUT_EVENT, isEditing, readInput, repeatedActivation, standardInputRoute, type InputSignal, type InputRoute } from '../shared/input-route'
+import { STORY_INPUT_EVENT, isEditing, readInput, repeatedActivation, standardInputRoute, type InputSignal, type InputRoute, type MultiTouchGesture } from '../shared/input-route'
 import { createStoryKeyboard } from './story-keyboard'
 import { createInputSchemePreference } from './input-scheme'
 import { createHostBackendPreference } from './host-backend'
 import type { StoryKeys } from '../shared/story-keys'
-import { bindTwoFingerTap } from './two-finger-tap'
+import { bindStoryTouchGestures } from './touch-gestures'
 import { bindStandardGamepad } from './gamepad'
 import { h, replace } from '../shared/dom'
 import { formatTime } from '../shared/format'
@@ -403,11 +403,20 @@ export function mountShell(
   document.addEventListener('keydown', onDrawerKey, true)
   document.addEventListener('keydown', onScreenBackKey)
 
-  // 一次外壳输入只投递给最上层。剧情渲染器继续负责隐藏对话、自动播放和菜单的返回顺序。
-  function deliver(signal: Extract<InputSignal, { type: 'gamepad' | 'two-finger-tap' }>) {
+  // 一次外壳输入只投递给最上层。双指轻点与手柄返回优先处理顶层弹窗和抽屉；
+  // 其余五项剧情多指手势仅在纯剧情台词态（无弹窗、无抽屉、非选项、非信任页、非编辑区）投递。
+  const STORY_ONLY_GESTURES: ReadonlySet<string> = new Set([
+    'three-finger-tap',
+    'two-finger-long-press',
+    'two-finger-swipe-up',
+    'two-finger-swipe-down',
+    'two-finger-swipe-right',
+  ])
+  function deliver(signal: Extract<InputSignal, { type: 'gamepad' | MultiTouchGesture }>) {
     if (!root.isConnected || trustVisible()) return
     const modal = modals.at(-1)
     if (modal || playback?.topDrawer()) {
+      if (STORY_ONLY_GESTURES.has(signal.type)) return
       const route = storyNavigation.active() ? activeRoute() : standardInputRoute
       if (route.resolve('control', signal)?.type === 'back') {
         if (modal) modal.close()
@@ -416,16 +425,17 @@ export function mountShell(
       return
     }
     if (storyNavigation.active() && !surface.hidden && !surface.closest('[inert], [hidden]')) {
+      if (STORY_ONLY_GESTURES.has(signal.type) && surface.querySelector('.adv-choice-view')) return
       surface.dispatchEvent(new CustomEvent(STORY_INPUT_EVENT, { detail: signal, cancelable: true }))
     }
   }
   const gamepad = bindStandardGamepad({ isBlocked: trustVisible, onButton: button => deliver({ type: 'gamepad', button }) })
-  const touch = bindTwoFingerTap(root, target => {
+  const touch = bindStoryTouchGestures(root, target => {
     if (!storyNavigation.active() || trustVisible() || isEditing(target)) return
     const modal = modals.at(-1)?.mask
     if (modal) return modal.contains(target) ? modal : undefined
     if (!surface.hidden && !surface.closest('[inert], [hidden]') && surface.contains(target)) return playback?.topDrawer() ?? surface
-  }, () => deliver({ type: 'two-finger-tap' }))
+  }, gesture => deliver({ type: gesture }))
   const attachCleanups: Array<() => void> = []
   let disposed = false
 

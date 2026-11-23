@@ -44,7 +44,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 | 云存档与跨端同步 | Save | `save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 4` 离线队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播 | 已完成 |
 | 周目继承与进度统计 | Save | `save:inheritance`、`save:slots` 与 `progress:stats` | 已完成 |
 | 孤儿 GC 完整版 | Save | 扫描、提示 UI、清理器、用户配置 | 已完成 |
-| 多端宿主与输入 | Platform | `host:backend@1` 已补齐严格本机持久化与独立设置「宿主与平台」切换（不开放数据包自动声明）、Linux WebDriver 自动化与 Android ≥ 109 原生回归已通过；`input:route` 与 `input:scheme@1` 已用于剧情推进、选项确认、剧情改键、标准手柄、双指轻点返回与第三方输入方案切换。宿主后端持久化、双指轻点返回、剧情改键、标准手柄与第三方输入方案首批均已通过网页与四个原生宿主共享契约，实体手柄、Android 真机人手触控与其余多指手势待验或待补，macOS 仍有 Pixi 用例待有稳定 WebGL 的设备复验，iOS 待设备验收 | 实现中 |
+| 多端宿主与输入 | Platform | `host:backend@1` 已补齐严格本机持久化与独立设置「宿主与平台」切换（不开放数据包自动声明）、Linux WebDriver 自动化与 Android ≥ 109 原生回归已通过；`input:route` 与 `input:scheme@1` 已完整覆盖剧情推进、选项确认、剧情改键、标准手柄、六项剧情多指手势（双指轻点返回、双指上滑历史、双指下滑／三指轻点隐藏恢复、双指右滑 AUTO、双指长按 SKIP）与第三方输入方案切换。以上全部实现均已通过网页与四个原生宿主共享契约（Android 14 模拟器另完成自动化 CDP 实景多指验证）；剩余实体手柄、Android 物理真机人手触控、macOS 稳定 WebGL 设备 Pixi 复验与 iOS 真机验收 | 实现中 |
 | 首批性能分级 | Platform、Stage | `perf:tier.current()`，内置剧情与战斗舞台按档位播放镜头震动 | 已完成 |
 | 首批无障碍 | Platform、Stage | `a11y:reduced-motion.current()`，剧情和战斗舞台跟随系统减少镜头抖动 | 已完成 |
 | 应用级离线模式 | Platform | 双源准备后断网冷启动，原生安装后可离线玩内置故事、装包和存读档；实际断网专项与真实 WebView 云队列续传（模拟网络传输）已在网页及 Linux、Windows 11、Android 14、macOS 15.8.3 验收 | 已完成 |
@@ -62,6 +62,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 - [x] 双指轻点返回的 4 项共享契约在网页与四个原生宿主（Linux WebKitGTK、Windows 11 WebView2、Android 14 模拟器、macOS 15.8.3 WKWebView）均通过；Edge 双源网页与 Android 14 模拟器打包应用另以自动化多指输入验证剧情、分支与独立信任页隔离。Android 物理真机与人手触控单独记账并保留待验。
 - [x] 第三方输入方案实现位 `input:scheme@1` 首批 4 项共享契约（及 3 项剧情键盘回归）在网页与四个原生宿主（Linux WebKitGTK、Windows 11 WebView2、Android 14 模拟器、macOS 15.8.3 WKWebView）均通过，覆盖注册不抢占、Guard 权限拦截、信号冻结与目标动作清洗、异常退化、Esc 与返回按钮保底、独立设置切换与重启持久化恢复、卸载回落恢复剧情键盘与再装载自动恢复，以及编辑区／非剧情／独立信任页隔离。
 - [x] 宿主后端实现位 `host:backend@1` 选择持久化与独立设置「宿主与平台」切换的 3 项新增共享契约（及 `host-switch.test.ts` 7 项、`platform.test.ts` 9 项，共 19 项）在网页与四个原生宿主（Linux WebKitGTK、Windows 11 WebView2、Android 14 模拟器、macOS 15.8.3 WKWebView）均通过，覆盖「用户显式选择 ＞ 能力档位匹配 ＞ 内置默认」、不开放数据包声明、显式锁定内置压过能力档匹配、卸载回落内置（不被其他能力档后端顶替）与再装载自动恢复、严格本机持久化跨重启恢复，以及 Guard 拒绝扩展调用 `select`／`restore`。
+- [x] 剧情多指手势扩展（双指上滑历史、双指下滑／三指轻点隐藏恢复、双指右滑 AUTO、双指长按 SKIP）的 3 项新增共享契约（及 `two-finger-tap.test.ts` 4 项、`input-scheme.test.ts` 4 项，共 11 项）在网页与四个原生宿主（Linux WebKitGTK、Windows 11 WebView2、Android 14 模拟器、macOS 15.8.3 WKWebView）均通过，Android 14 模拟器打包应用另以自动化 CDP 多指输入在内置短篇实景通过全部五项手势、双指轻点关闭与捏合缩放拒收；物理真机人手触控单独记账并保留待验。
 
 ### 尚未完成与风险
 

@@ -376,6 +376,18 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
             } else if (action?.type === 'advance') {
               event.preventDefault()
               progress()
+            } else if (action?.type === 'history') {
+              event.preventDefault()
+              notify(ctx, 'platform:on-ui-request', { view: 'history' })
+            } else if (action?.type === 'toggle-hide') {
+              event.preventDefault()
+              hide()
+            } else if (action?.type === 'toggle-auto') {
+              event.preventDefault()
+              toggle('auto')
+            } else if (action?.type === 'toggle-fast') {
+              event.preventDefault()
+              toggle('fast')
             }
           })
         })
@@ -461,6 +473,8 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
           })
           view.listen(surface, STORY_INPUT_EVENT, (event) => {
             if (event.defaultPrevented || !view.available()) return
+            const detail = (event as CustomEvent<{ type?: string }>).detail
+            if (detail?.type !== 'gamepad' && detail?.type !== 'two-finger-tap') return
             const focused = buttons.indexOf(document.activeElement as HTMLButtonElement)
             const focusedEnabled = focused >= 0 && !buttons[focused]!.disabled && request.options[focused]?.enabled === true
             const action = view.input(focusedEnabled ? 'option' : 'choice', event)

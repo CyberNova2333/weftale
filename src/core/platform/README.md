@@ -62,7 +62,7 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 
 ## 剧情输入
 
-`input:route.resolve(target, signal)` 接收目标 `story`、`choice`、`option`、`back` 或 `control`，以及 `{ type: 'click' }`、`{ type: 'key', key }`、`{ type: 'gamepad', button }` 或 `{ type: 'two-finger-tap' }`。返回 `{ type: 'advance' }`、`{ type: 'confirm', index? }`、`{ type: 'back' }`、`{ type: 'focus', direction: -1 | 1 }` 或 `undefined`。数字 1–9 返回从零开始的选项下标，焦点按钮由界面确定。调用只做判定，不接收触点坐标，是否接收输入由当前界面决定。
+`input:route.resolve(target, signal)` 接收目标 `story`、`choice`、`option`、`back` 或 `control`，以及 `{ type: 'click' }`、`{ type: 'key', key }`、`{ type: 'gamepad', button }` 或六项多指手势信号（`two-finger-tap`、`two-finger-swipe-up`、`two-finger-swipe-down`、`two-finger-swipe-right`、`two-finger-long-press`、`three-finger-tap`）。返回 `{ type: 'advance' }`、`{ type: 'confirm', index? }`、`{ type: 'back' }`、`{ type: 'focus', direction: -1 | 1 }`、`{ type: 'history' }`、`{ type: 'toggle-hide' }`、`{ type: 'toggle-auto' }`、`{ type: 'toggle-fast' }` 或 `undefined`（`history` 与三项 `toggle-*` 及 `advance` 仅限 `story` 目标）。数字 1–9 返回从零开始的选项下标，焦点按钮由界面确定。调用只做判定，不接收触点坐标，是否接收输入由当前界面决定。
 
 鼠标和单指点按均以一次点击为准。使用默认键位时，回车和空格可推进对话或确认焦点选项。先显全文、再推进的逐字规则继续生效。Esc 与剧情播放栏的「返回」按同一顺序恢复隐藏对话、停止自动或快进、打开菜单。普通弹窗优先关闭最上层，信任页继续独立处理。
 
@@ -70,7 +70,12 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 
 玩家在独立设置的「剧情键盘」里整组保存四个动作的单键，或恢复默认。外壳保存本机偏好并在启动时提供只读键位，Platform 只负责判定。默认推进／确认为回车或空格，上一项与下一项为上下方向键。Esc 始终可以系统返回。独立信任页、编辑控件与普通界面使用自身的按键语义。冲突或保存失败时维持上次生效的键位，重开后损坏的键位记录回退为默认。
 
-外壳在内置剧情及其普通弹窗或播放抽屉上识别双指轻点（[src/shell/two-finger-tap.ts](../../shell/two-finger-tap.ts)），将识别结果交给 `input:route` 解释为一次返回。同一剧情层内恰好两指同时接触并在全部抬起时才消费一次：首指落下至末指抬起须短于 400 毫秒，每指位移与两指间距变化均不超过 8 CSS 像素。依次单点、超时、滑动、缩放、三指、触摸取消、层级切换、失焦或切后台均不触发，同时在抬指阶段阻止兼容单击以免误推进或误选分支。单指点按与浏览器原生滚动、缩放照常；独立信任页、编辑控件与非剧情界面不识别本手势。
+外壳在统一的多指手势识别器（[src/shell/touch-gestures.ts](../../shell/touch-gestures.ts)，[src/shell/two-finger-tap.ts](../../shell/two-finger-tap.ts) 保留双指轻点适配入口）中识别六项符号手势并交由 `input:route` 与当前 `input:scheme@1` 解释（不暴露触点坐标）：
+
+- **双指轻点返回**（`two-finger-tap` → `back`）：在内置剧情及其普通弹窗、播放抽屉与分支选项上生效。同一剧情层内恰好两指同时接触并在全部抬起时消费一次（首指落下至末指抬起短于 400 毫秒，每指位移与两指间距变化均不超过 8 CSS 像素），依次处理顶层弹窗、抽屉与剧情返回。
+- **五项纯剧情台词态手势**（仅在无弹窗、无抽屉、非分支选项、非编辑控件、非独立信任页的剧情台词界面投递）：**双指向上滑**（`two-finger-swipe-up` → `history`，打开剧情历史回顾）、**双指向下滑**（`two-finger-swipe-down` → `toggle-hide`，隐藏／恢复对话框，不推进台词）、**双指向右滑**（`two-finger-swipe-right` → `toggle-auto`，切换自动播放 AUTO）、**双指长按**（`two-finger-long-press` → `toggle-fast`，恰好双指静止保持达到 400 毫秒且位移与间距变化不超过 8 CSS 像素时切换快进／停止快进，松手保持且抬指不二次触发）与**三指轻点**（`three-finger-tap` → `toggle-hide`，恰好三指同时接触并于 400 毫秒内全部抬起、每指位移及任意两指间距变化不超过 8 CSS 像素时隐藏／恢复对话框；部分移动系统或触控板可能优先截获三指手势）。
+
+双指滑动要求双指在 800 毫秒内沿主方向同向位移均至少 48 CSS 像素、侧向偏移不超过主方向位移的 0.55 倍，且全程两指间距变化不超过 24 CSS 像素（且不超过主方向平均位移的 0.35 倍），同时核验无视口缩放变化与无祖先容器滚动，超容差即放弃识别以保护浏览器原生捏合缩放与滚动。`touchstart`/`touchmove`/`touchcancel` 保持 passive，仅在多指抬指阶段阻止兼容单击以免误推进或误选分支。四指及以上、抬指后再落指、滑出后折返起点、触摸取消、层级切换、失焦或切后台均不触发；独立信任页、编辑控件与非剧情界面完全隔离。
 
 第三方插件可通过 `input:scheme@1`（[input-scheme.ts](input-scheme.ts)）以唯一实现名登记 `{ label?, resolve(target, signal) }` 作为新的剧情输入解释方案。该实现位采用「注册＋用户选择」：插件登记后不自动替换内置方案 `builtin`，玩家须在独立设置的「剧情键盘」分组中手动切换，由外壳通过严格 IndexedDB 事务持久保存（[src/shell/input-scheme.ts](../../shell/input-scheme.ts)），损坏或无效记录启动时安全回落 `builtin`。选中 `builtin` 时沿用玩家已保存的剧情键盘与内置规则；选中第三方方案时仅递交剥离多余字段的冻结只读信号快照，返回值按目标做合法动作校验，异常或非法输出一律安全退化为 `undefined`。系统 Esc 返回与显式界面返回按钮点击始终保留；编辑控件、非剧情界面（含非剧情弹窗）与独立信任页始终不受第三方方案影响；扩展单元调用 `select`／`restore` 一律被 Guard 拒绝。已选插件卸载时立即回落 `builtin`（同时恢复玩家剧情键盘）并在设置中标「已卸载」，保留选择待该插件重新装载后自动恢复。
 
@@ -100,7 +105,7 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 
 ## 验证
 
-[第三方输入方案用例](../../../test/contract/input-scheme.test.ts)覆盖 `input:scheme@1` 的注册不抢占、Guard 权限拦截、信号冻结与目标动作清洗、异常退化、Esc 与返回按钮保底、独立设置切换与重启恢复、卸载回落恢复剧情键盘与再装载自动恢复，以及编辑区／非剧情／独立信任页隔离；[双指轻点返回用例](../../../test/contract/two-finger-tap.test.ts)覆盖只读路由判定、时长／位移／间距／多指／取消与层级切换边界，以及剧情、抽屉、弹窗与独立信任页隔离；[标准手柄用例](../../../test/contract/gamepad.test.ts)与[剧情键盘用例](../../../test/contract/story-keyboard.test.ts)分别覆盖手柄采样与改键保存。
+[剧情多指手势扩展用例](../../../test/contract/multi-touch-gestures.test.ts)覆盖双指上滑历史、双指下滑／三指轻点隐藏恢复、双指右滑 AUTO、双指长按 SKIP、捏合缩放与滚动保护、纯剧情台词态隔离及第三方输入方案重映射／屏蔽；[第三方输入方案用例](../../../test/contract/input-scheme.test.ts)覆盖 `input:scheme@1` 的注册不抢占、Guard 权限拦截、信号冻结与目标动作清洗、异常退化、Esc 与返回按钮保底、独立设置切换与重启恢复、卸载回落恢复剧情键盘与再装载自动恢复，以及编辑区／非剧情／独立信任页隔离；[双指轻点返回用例](../../../test/contract/two-finger-tap.test.ts)覆盖只读路由判定、时长／位移／间距／多指／取消与层级切换边界，以及剧情、抽屉、弹窗与独立信任页隔离；[标准手柄用例](../../../test/contract/gamepad.test.ts)与[剧情键盘用例](../../../test/contract/story-keyboard.test.ts)分别覆盖手柄采样与改键保存。
 
 [减少动态效果用例](../../../test/contract/reduced-motion.test.ts)覆盖系统偏好查询、扩展只读访问，以及剧情和战斗舞台在震动中途切换偏好的实际画面。
 
