@@ -65,6 +65,7 @@ describe('RPM 生成', () => {
     expect(isRpmShape(rpm)).toBe(true)
     expect(rpm.slots.find((s) => s.id === 'text:resolve-style')?.phasePolicies).toEqual({ before: 'public', after: 'public', replace: 'trusted' })
     expect(rpm.slots.find((s) => s.id === 'translate:codec@1')).toMatchObject({ isolatedOnly: true, exclusiveUnit: true, selectPolicy: 'never' })
+    expect(rpm.slots.find((s) => s.id === 'host:backend@1')).toEqual({ owner: 'platform', id: 'host:backend@1', policy: 'public', kind: 'registry', selectPolicy: 'never' })
     expect(rpm.slots.find((s) => s.id === 'input:scheme@1')).toEqual({ owner: 'platform', id: 'input:scheme@1', policy: 'public', kind: 'registry', selectPolicy: 'never' })
     expect(rpm.slots.find((s) => s.id === 'asset:decoder@1')?.decodePath).toBe(true)
     expect(rpm.slots.find((s) => s.id === 'asset:resolve-decoding')?.decodePath).toBe(true)

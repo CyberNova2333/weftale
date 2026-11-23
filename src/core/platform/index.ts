@@ -10,15 +10,17 @@ import type { StoryKeys } from '../../shared/story-keys'
 import { createInputRoute, createSchemeInputRoute, standardInputRoute } from '../../shared/input-route'
 import type { HostBackend, HostFonts, HostTier } from '../../shared/host-types'
 import type { CapDescriptor } from '../../shared/guard-types'
-import { ImplSlot, MechanismSlot, SlotError, type WriteAuthorizer } from '../../shared/slots'
+import { MechanismSlot, SlotError, type WriteAuthorizer } from '../../shared/slots'
 import { Registry } from '../../shared/registry'
 import { validateSkinEntry, type SkinEntry } from '../../shared/skin'
 import contract from './contract'
+import { HostBackendSlot } from './host-backend'
 import { InputSchemeSlot } from './input-scheme'
 import { Navigator, ScreenDefaults, ScreenSlot, validateScreenDefault, type ScreenDefault, type ScreenEntry } from './screens'
 import { notify as broadcast } from '../../shared/notify'
 
-export { contract, InputSchemeSlot }
+export { contract, HostBackendSlot, InputSchemeSlot }
+export type { HostBackendCandidate } from './host-backend'
 export type { InputScheme, InputSchemeCandidate } from './input-scheme'
 export type { ScreenEntry, ScreenState, NavigatorService } from './screens'
 export type { SkinEntry } from '../../shared/skin'
@@ -125,47 +127,26 @@ export const inject = ['kernel:loader']
 
 export function apply(ctx: Context, config: PlatformConfig): void {
   const decl = contract.implSlots[0]!
-  // 登记与撤销沿用调用方 effect；所有选择路径共用通知，避免直接操作实现位漏报。
-  class BackendSlot extends ImplSlot<HostBackend> {
-    override register(name: string, impl: HostBackend, options: { tiers?: readonly string[] } = {}): () => void {
-      if (!this.ctx) throw new SlotError('只能经服务代理调用 register')
-      const dispose = this.ctx.effect(() => {
-        const revoke = super.register(name, impl, options)
-        notify()
-        return () => {
-          revoke()
-          // 已选条目卸载时固定回落内置后端，已有单元继续持有原来的能力对象。
-          if (announced.name === name) backends.select('builtin')
-          else notify()
-        }
-      }, `platform:backend#${name}`)
-      return () => void (dispose as () => unknown)()
-    }
-
-    override select(name: string | undefined): void {
-      super.select(name)
-      notify()
-    }
-  }
-  const backends = new BackendSlot(decl, () => ctx.get('kernel:loader') as WriteAuthorizer | undefined)
-  backends.registerBuiltin('builtin', config.host)
-  ctx.provide('host:backend@1', backends)
-
-  const current = (): Partial<HostBackend> => backends.current(config.host.tier)?.impl ?? config.host
+  let announced = { name: 'builtin', impl: config.host }
   const info = (): PlatformHostInfo => {
     const cur = backends.current(config.host.tier)
     const host = cur?.impl ?? config.host
     return { backend: cur?.name ?? 'builtin', tier: host.tier, capabilities: host.capabilities().map(cap => ({ ...cap })) }
   }
-  let announced = { name: 'builtin', impl: config.host }
   const notify = () => {
-    const current = backends.current(config.host.tier)!
-    if (current.name === announced.name && current.impl === announced.impl) return
-    announced = current
+    const active = backends.current(config.host.tier)
+    if (!active) return
+    if (active.name === announced.name && active.impl === announced.impl) return
+    announced = active
     broadcast(ctx, 'platform:on-capability-change', info())
     // 生效宿主后端切换也可能改变包内地址的解析结果（契约 ⑤）
     broadcast(ctx, 'platform:on-asset-url-change')
   }
+  const backends = new HostBackendSlot(decl, () => ctx.get('kernel:loader') as WriteAuthorizer | undefined, notify)
+  backends.registerBuiltin('builtin', config.host)
+  ctx.provide('host:backend@1', backends)
+
+  const current = (): Partial<HostBackend> => backends.current(config.host.tier)?.impl ?? config.host
   const assetUrl = new AssetUrlSlot(contract.mechanismSlots[0]!, () => ctx.get('kernel:loader') as WriteAuthorizer | undefined, () => broadcast(ctx, 'platform:on-asset-url-change'))
   ctx.provide('platform:resolve-asset-url', assetUrl)
 

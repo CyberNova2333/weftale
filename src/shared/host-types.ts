@@ -17,6 +17,13 @@ export interface PackWriter {
 /** TBD 10 维度二：宿主能力档。 */
 export type HostTier = 'web' | 'tauri-desktop' | 'tauri-mobile'
 
+const HOST_TIERS: ReadonlySet<string> = new Set(['web', 'tauri-desktop', 'tauri-mobile'])
+export const isHostTier = (value: unknown): value is HostTier => typeof value === 'string' && HOST_TIERS.has(value)
+
+/** 宿主后端实现名格式（与清单 registers 的 IMPL_NAME 规则一致）。 */
+const HOST_BACKEND_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/
+export const isHostBackendName = (value: unknown): value is string => typeof value === 'string' && HOST_BACKEND_NAME.test(value)
+
 /** 宿主的字体安装（设计文稿附录 D Q83）：网页与 Tauri 由 document.fonts 实现；不支持的宿主不提供。 */
 export interface HostFonts {
   add(face: unknown): void

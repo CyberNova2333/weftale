@@ -107,7 +107,7 @@ Audio capabilities belong to Phase 2, which is completed; non-zero PCM decoding 
 
 ### Where are settings located? Why are there two settings buttons?
 
-"Settings" on the home view opens standalone settings to configure audio, typography, languages, themes, scaling, skins, and UI implementations. "Settings" in the playback toolbar or menu opens the audio & typography drawer without pausing the scene or BGM. Both share identical audio and reading values, persisted immediately upon change. Download routes and account grouping are currently grayed out.
+"Settings" on the home view opens standalone settings to configure audio, typography, languages, themes, scaling, skins, UI implementations, story keyboard / input schemes, storage & cleanup, and host backend selection. "Settings" in the playback toolbar or menu opens the audio & typography drawer without pausing the scene or BGM. Both share identical audio and reading values, persisted immediately upon change. Download routes and account grouping are currently grayed out.
 
 ### What is the difference between Default Skin and "Built-in Styles (No Skin)"?
 

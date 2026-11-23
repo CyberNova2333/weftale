@@ -8,6 +8,7 @@
 | `src/boot/` | 外壳挂载、唯一宿主环境判定、60 秒总时限与信任页入口 | `src/boot/main.ts` | 应用主入口与事务回滚统筹 |
 | `src/shared/` | 提供跨层共享的 RPM 结构、JCS+SHA-256、契约兼容与安全路径校验 | `src/shared/rpm.ts` | 构建期（含 `build/rpm-plugin.ts`）与运行期共用纯工具 |
 | `src/core/` | 内核七步装载/三态裁决与 15 个已实现大插件契约实现 | `src/core/kernel/loader.ts` | 受控挂载在 Cordis 根上下文的核心与业务插件 |
+| `src/shell/host-backend.ts`、`src/core/platform/host-backend.ts`、`src/shared/host-types.ts` | 宿主后端 `host:backend@1` 的「用户显式选择 ＞ 能力档位匹配 ＞ 内置默认」解析、卸载回落与严格 IndexedDB 持久化及独立设置「宿主与平台」切换 | `createHostBackendPreference`、`HostBackendSlot`、`isHostBackendName` | `test/contract/host-backend-persistence.test.ts` 与 `test/contract/host-switch.test.ts` 验证权限拦截、重启恢复与装载固定 |
 | `src/shell/story-keyboard.ts`、`src/shared/story-keys.ts`、`src/shell/input-scheme.ts`、`src/core/platform/input-scheme.ts` | 独立设置整组校验并保存剧情键位与第三方输入方案偏好（`input:scheme@1`），Platform 按「注册＋用户选择」分派 | `createStoryKeyboard`、`createInputSchemePreference`、`InputSchemeSlot`、`createSchemeInputRoute` | `test/contract/story-keyboard.test.ts` 与 `test/contract/input-scheme.test.ts` 从设置页切换、重启恢复并进入剧情验证 |
 | `src/shell/gamepad.ts`、`src/shell/two-finger-tap.ts`、`src/shared/input-route.ts`、`src/core/platform/` | 外壳采样标准手柄并识别剧情层双指轻点，路由判定剧情推进、选项焦点、确认与返回动作 | `input:route.resolve`、`bindTwoFingerTap` | 内置渲染器与外壳按焦点和层级消费输入 |
 | `src/core/platform/performance.ts`、`src/core/stage/director.ts` | Platform 观测首帧后的帧间隔，Stage 按当前档位执行镜头震动 | `perf:tier.current()`、`applyCamera` | `test/contract/performance-tier.test.ts` 对照两档的剧情、战斗与存读档结果 |

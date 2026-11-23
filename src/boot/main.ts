@@ -19,6 +19,7 @@ import { watchDynamicCode } from '../host/shared/dynamic-code'
 import { mountShell, type PackPicker } from '../shell/index'
 import { createStoryKeyboard } from '../shell/story-keyboard'
 import { createInputSchemePreference } from '../shell/input-scheme'
+import { createHostBackendPreference } from '../shell/host-backend'
 import { BOOT_DEADLINE_MS, withDeadline, type BootRun } from './deadline'
 
 declare const __ADV_BUILD_CHANNEL__: BuildChannel
@@ -37,7 +38,8 @@ let reportState: ((state: string) => Promise<void>) | undefined
 // 内置外壳最先挂载，校验失败、拒绝启动也能显示（附录 D Q41）
 const storyKeyboard = createStoryKeyboard()
 const inputScheme = createInputSchemePreference()
-const shell = mountShell(document.body, storyKeyboard, inputScheme)
+const hostBackend = createHostBackendPreference()
+const shell = mountShell(document.body, storyKeyboard, inputScheme, hostBackend)
 
 // 动态代码留痕（§15.8）：最先订阅，Kernel 就绪前的拦截先缓存，交给 Kernel 后补录；只留最近 1000 条（漏洞审计报告 P2-15）
 const EARLY_DYNAMIC_CODE_MAX = 1000
@@ -154,7 +156,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   run.live()
   const trust = frame.binding
   // 启动时先核验持久化与内嵌清单；无法核验不能带着空官方名单继续装载。
-  await Promise.all([trust.signingList(), storyKeyboard.ready, inputScheme.ready])
+  await Promise.all([trust.signingList(), storyKeyboard.ready, inputScheme.ready, hostBackend.ready])
   run.live()
   let saveGc: SaveGcControl | undefined
   let saveCloud: SaveCloudControl | undefined

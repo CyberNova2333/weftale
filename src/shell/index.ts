@@ -23,6 +23,7 @@ import { mountTranslateBoard } from './translate'
 import { STORY_INPUT_EVENT, isEditing, readInput, repeatedActivation, standardInputRoute, type InputSignal, type InputRoute } from '../shared/input-route'
 import { createStoryKeyboard } from './story-keyboard'
 import { createInputSchemePreference } from './input-scheme'
+import { createHostBackendPreference } from './host-backend'
 import type { StoryKeys } from '../shared/story-keys'
 import { bindTwoFingerTap } from './two-finger-tap'
 import { bindStandardGamepad } from './gamepad'
@@ -38,7 +39,7 @@ import { openGcModal } from './gc-modal'
 import { downloadSaveBundle, openConflictModal, openImportBundleModal, triggerCloudSync, type CloudUiDeps } from './cloud-modal'
 import type { TrustFrame } from '../host/shared/trust-frame'
 import { renderDock, renderSlot, type SlotModel } from './overlay'
-import type { NavigatorService, ScreenEntry } from '../core/platform/index'
+import type { HostBackendCandidate, NavigatorService, ScreenEntry } from '../core/platform/index'
 import type { FlowService } from '../core/scriptplay/index'
 import type { I18nService, TextViewService } from '../core/text/index'
 
@@ -134,6 +135,7 @@ export function mountShell(
   host: HTMLElement,
   storyKeyboard = createStoryKeyboard(),
   inputScheme = createInputSchemePreference(),
+  hostBackend = createHostBackendPreference(),
 ): Shell {
   let theme: Theme = stored(THEME_KEY) === 'dark'
     ? 'dark'
@@ -468,6 +470,17 @@ export function mountShell(
   }
   const inputSchemeSlot = () => attached?.context.get('input:scheme@1') as InputSchemeSlotView | undefined
   let schemeTouched = false
+  interface HostBackendSlotView {
+    candidates(): HostBackendCandidate[]
+    picked(): string | undefined
+    current(hostTier?: string): { name: string } | undefined
+    has(name: string): boolean
+    select(name: string | undefined): void
+    restore(name: string | undefined): void
+    subscribe(listener: () => void): () => void
+  }
+  const hostBackendSlot = () => attached?.context.get('host:backend@1') as HostBackendSlotView | undefined
+  let hostTouched = false
   const i18n = () => attached?.context.get('i18n:runtime') as I18nService | undefined
   const systemLanguage = () => (attached?.context.get('platform:host') as { language(): string } | undefined)?.language() ?? 'und'
   /** 二次确认（Q86「恢复本组默认」及 §20.8 GC3 不可逆操作）。 */
@@ -586,6 +599,25 @@ export function mountShell(
         if (!latest) return undefined
         if (next === undefined || latest.has(next)) latest.select(next)
         else latest.restore(next)
+        return undefined
+      },
+    },
+    hostBackends: {
+      candidates: () => hostBackendSlot()?.candidates() ?? [],
+      picked: () => hostBackendSlot()?.picked(),
+      active: () => hostBackendSlot()?.current(attached?.tier)?.name ?? 'builtin',
+      source: (name) => attached?.control.implSource('host:backend@1', name)?.name,
+      async choose(name) {
+        const slot = hostBackendSlot()
+        if (!slot) return '宿主后端服务尚未就绪。'
+        if (name !== undefined && !slot.has(name)) return '所选宿主后端当前未装载，请重新选择。'
+        hostTouched = true
+        const error = await hostBackend.save(name)
+        if (error) return error
+        const latest = hostBackendSlot()
+        if (!latest) return undefined
+        if (name === undefined || latest.has(name)) latest.select(name)
+        else latest.restore(name)
         return undefined
       },
     },
@@ -879,6 +911,7 @@ export function mountShell(
         }
       }
       const schemes = inputSchemeSlot()
+      schemeTouched = false
       const applySavedScheme = () => {
         if (attached !== a || schemeTouched) return
         const saved = inputScheme.current()
@@ -893,6 +926,22 @@ export function mountShell(
       void inputScheme.ready.then(applySavedScheme)
       const offSchemes = schemes?.subscribe(screensChanged)
       if (offSchemes) attachCleanups.push(offSchemes)
+      const hosts = hostBackendSlot()
+      hostTouched = false
+      const applySavedHost = () => {
+        if (attached !== a || hostTouched) return
+        const saved = hostBackend.current()
+        if (saved === undefined) return
+        try {
+          hosts?.restore(saved)
+        } catch {
+          // 写法不合格的记录丢弃
+        }
+      }
+      applySavedHost()
+      void hostBackend.ready.then(applySavedHost)
+      const offHosts = hosts?.subscribe(screensChanged)
+      if (offHosts) attachCleanups.push(offHosts)
       const language = stored(LANGUAGE_KEY)
       if (language && LANGUAGE_TAG.test(language)) {
         try {

@@ -62,7 +62,7 @@ Platform 把「网页」与「Tauri 宿主」的差异收在一个抽象后面�
 
 | 名称 | 类别 | policy | 基数／默认 | 说明 |
 | :--- | :--- | :---: | :--- | :--- |
-| `host:backend@1` | 实现位 | `public` | `single`／`builtin` | boot 选定的宿主后端以固定名 `builtin` 作为内置条目；网页与 Tauri 各自一份，名字相同；卸载回落 `fallback` |
+| `host:backend@1` | 实现位 | `public` | `single`／`builtin` | boot 选定的宿主后端以固定名 `builtin` 作为内置条目（`selectPolicy: never`）；网页与 Tauri 各自一份，名字相同；不开放数据包场景声明；支持独立设置手动切换与本机持久保存，卸载回落 `builtin` 并保留选择、再装自动恢复 |
 | `input:scheme@1` | 实现位 | `public` | `single`／`builtin` | 第三方剧情输入方案实现位（`selectPolicy: never`）；条目 `{ label?, resolve(target, signal) }`，按「注册＋用户选择」切换，不自动替换内置方案；卸载回落 `builtin` 并保留选择、再装自动恢复 |
 | `ui:screen@1` | 实现位 | `public` | `multi`／— | 条目 `{ screen, render(container, { params, navigate, back }) }`，以自己的实现名登记、声明所充当的界面名；卸载置空 |
 | `ui:skins` | registry | `public` | — | 条目 `{ name, tokens?, slices?, controls? }`；文件须为 `assets/<ns>/skin/` 下的 `.json`，至少一项 |
@@ -88,15 +88,15 @@ Platform 把「网页」与「Tauri 宿主」的差异收在一个抽象后面�
 
 调用方修改返回的数组或能力描述不会影响宿主原始能力表。能力不可用只表示事实，不表示宿主提供了替代实现。
 
-选择顺序目前为：
+选择顺序为：
 
-1. 显式调用 `select(name)` 选中的条目；
-2. 匹配宿主档的最早登记条目；
-3. 默认条目。
+1. 用户显式选择（`select(name)` / 启动恢复 `restore(name)`）：可显式锁定 `builtin`（忽略能力档自动匹配）或指定已装载第三方后端；
+2. 能力档位匹配（仅在用户设为「跟随自动」即 `undefined` 时生效，取匹配当前宿主档的最早登记条目）；
+3. 默认内置条目（`builtin`）。
 
-`select(undefined)` 清除显式选择；未知名称抛出 `SlotError`，现有选择保留。宿主后端的场景声明与选择持久化尚未接入。重复选择同一生效后端不重复广播；卸载未选中的条目不改变当前后端；选中条目卸载时回落 `builtin` 并广播。
+`host:backend@1` **不开放数据包场景声明**：宿主后端掌控 `caps:*` 与包内模块执行，不应由纯数据包静默改换。`select(undefined)` 回到跟随自动模式；未知名称在 `select` 时抛出 `SlotError` 且保留现有选择。玩家在独立设置的「宿主与平台」分组切换后，外壳经严格 IndexedDB 事务持久保存（不写入剧本存档），损坏记录安全回落自动模式，写入失败时提示并保持上次生效选择。重复选择同一生效后端不重复广播；卸载未选中的条目不改变当前后端；已选第三方后端卸载时回落 `builtin` 并广播 `platform:on-capability-change` 与 `platform:on-asset-url-change`，同时保留用户选择、在设置标「已卸载」（其间不被其他带能力档后端顶替），所属插件再装载后自动恢复。
 
-`platform:host.select` 与实现位的 `select` 都属于控制面。装载单元经服务代理代替用户选择会被拒绝；登记一个后端或界面实现不授予替用户选择的权限。
+`platform:host.select` 与实现位的 `select`、`restore` 都属于控制面（`selectPolicy: never`）。装载单元经服务代理代替用户选择会被 Guard 拒绝；登记一个后端或界面实现不授予替用户选择的权限。
 
 ### 装载期间的后端固定
 
@@ -155,7 +155,7 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 | 界面 | 登记方与行为 |
 | :--- | :--- |
 | `core:home` | Platform 登记，外壳绘制；作为启动时的栈底，展示实际章节与存读档、独立设置入口 |
-| `core:settings` | Platform 登记，外壳绘制；包含声音、文字、画面、下载线路与账号五组，后两组置灰 |
+| `core:settings` | Platform 登记，外壳绘制；包含声音、文字、画面、剧情键盘、存储与清理、宿主与平台，以及置灰的下载线路与账号分组 |
 | `core:story` | ScriptPlay 登记；参数只收 `{ chapter: <章节 ID> }` 或 `{ resume: true }`，挂载即播放，撤销即停播 |
 
 `core:story` 参数缺失、两种参数并用或含其他字段时拒绝打开；读档由外壳先调用 Save，再以 `{ resume: true }` 进入剧情。正常结束、未知指令停止和运行错误经 `script:on-flow-end` 通知外壳；主动停播不发该通知。完整载荷见 [ScriptPlay](/plugins/scriptplay)。
@@ -233,10 +233,11 @@ settings.range.track.bgm:disabled
 
 第三方输入方案实现位 `input:scheme@1` 已开放：插件可登记 `{ label?, resolve(target, signal) }` 提供自定义剧情输入解释方案，登记后不自动替换内置方案，玩家须在「设置 → 剧情键盘」中手动选择并本机持久保存。选中内置方案时沿用玩家已保存的剧情键盘；选中第三方方案时按该方案解释剧情信号，切回内置或所选插件卸载时立即恢复玩家剧情键盘（键位不丢失），卸载期间在设置页标「已卸载」并在重新装载后自动恢复。方案仅接收剥离多余字段的冻结只读信号快照（不含触点坐标），返回值按目标校验合法动作，异常或非法输出退化为无动作；系统 Esc 与显式返回按钮点击始终保留，编辑控件、非剧情界面与独立信任页始终受保护，扩展单元调用 `select`／`restore` 一律被 Guard 拒绝。
 
+宿主后端实现位 `host:backend@1`（`selectPolicy: never`）已补齐本机持久化与独立设置切换：在「设置 → 宿主与平台」中可显式选择「跟随自动（能力档位匹配 ＞ 内置）」「内置宿主（忽略能力档自动匹配）」或已装载的第三方后端，由外壳经严格事务本机持久保存并在重启后恢复；已选第三方后端卸载时回落 `builtin` 并标「已卸载」（其间不被其他带能力档后端顶替），重新装载后自动恢复；切换只影响后续新装载与新作业，已装载单元的能力对象不迁移；不开放数据包自动声明替换宿主后端。
+
 **未实现**：
 
 - 除双指轻点返回外的其余多指手势。
-- 宿主后端的场景声明与选择持久化尚未接入。
 
 ## 相关链接
 

@@ -135,6 +135,12 @@ const SUPPLEMENT: ReadonlyArray<readonly [string, SkinNameEntry]> = [
   ['settings.scheme.radio', { kind: 'list', states: ['checked'], group: '独立设置界面' }], // 剧情输入方案单选钮
   ['settings.nav.storage', { kind: 'control', states: ['hover', 'pressed', 'active'], group: '独立设置界面' }], // 存储与清理分组按钮
   ['settings.group.storage', { kind: 'container', states: [], group: '独立设置界面' }], // 存储与清理分组容器
+  ['settings.nav.platform', { kind: 'control', states: ['hover', 'pressed', 'active'], group: '独立设置界面' }], // 宿主与平台分组按钮
+  ['settings.group.platform', { kind: 'container', states: [], group: '独立设置界面' }], // 宿主与平台分组容器
+  ['settings.label.host-backend', { kind: 'element', states: [], group: '独立设置界面' }], // 宿主后端标题
+  ['settings.host.list', { kind: 'container', states: [], group: '独立设置界面' }], // 宿主后端候选框
+  ['settings.host.opt', { kind: 'list', states: [], group: '独立设置界面' }], // 宿主后端候选项
+  ['settings.host.radio', { kind: 'list', states: ['checked'], group: '独立设置界面' }], // 宿主后端单选钮
   ['settings.button.reset-storage', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }], // 存储与清理恢复默认按钮
   ['settings.gc.toggle', { kind: 'control', states: ['checked', 'disabled'], group: '独立设置界面' }], // 孤儿自动提醒总开关
   ['settings.gc.age', { kind: 'list', states: ['hover', 'pressed', 'active', 'disabled'], group: '独立设置界面' }], // 孤儿时长阈值选项

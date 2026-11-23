@@ -13,7 +13,7 @@
 | `platform:on-ui-request` | 通知 | — | `{ view: 'save' \| 'menu' \| 'history' \| 'settings' }` 请求外壳打开对应界面，不携带回调，返回值不影响剧本 |
 | `platform:resolve-asset-url` | 机制插槽 | `trusted` | 输入 `{ vpath, as, source }`，输出包内来源 `{ scheme: 'pack', unit, version, path }`；目标由 Asset 按本次解析快照核对 |
 | `platform:on-asset-url-change` | 通知 | — | 无载荷：上述插槽的钩子登记、撤销，或生效宿主后端切换时发出；Asset 收到即清空资源缓存 |
-| `host:backend@1` | 实现位 | `public` | `single`，默认 `builtin`，`onUnload: fallback` |
+| `host:backend@1` | 实现位 | `public` | `single`，默认 `builtin`，`onUnload: fallback`，`selectPolicy: never`；遵循「用户显式选择 ＞ 能力档位匹配 ＞ 内置默认」，不开放数据包场景声明；`select`／`restore` 仅属控制面，由外壳持久保存并在独立设置切换 |
 | `input:scheme@1` | 实现位 | `public` | `single`，默认 `builtin`，`onUnload: fallback`，`selectPolicy: never`；条目 `{ label?, resolve(target, signal) }`，按「注册＋用户选择」切换剧情输入方案 |
 | `ui:screen@1` | 实现位 | `public` | `multi`，`onUnload: vacant`；条目 `{ screen, render(container, { params, navigate, back }) }`，以自己的实现名登记、声明所充当的界面名 |
 | `ui:navigator` | 服务 | `trusted` | `open(name, params?)` 压栈、`back()` 弹栈（栈底返回 `false`）、`current()`、`subscribe(listener)` |
@@ -41,9 +41,9 @@ boot 只判断一次运行环境，把对应宿主实现以 `PlatformConfig.host
 
 调用方修改返回的数组或能力描述，不会修改宿主提供的原始能力表。能力不可用是报告事实，不表示宿主为它提供了替代实现。
 
-`select(name)` 选择已登记的实现；`select(undefined)` 清除显式选择。未知名称抛出 `SlotError`，现有选择保留。选择顺序目前是显式选择、匹配宿主档的最早登记条目、默认条目；场景声明与选择持久化尚未接入。
+`host:backend@1`（[host-backend.ts](host-backend.ts)）遵循「用户显式选择 ＞ 能力档位匹配 ＞ 内置默认」，不开放数据包场景声明（宿主后端掌控 `caps:*` 与代码执行，不应由纯数据包静默改换）。`select(name)` 显式选用已登记实现（传 `'builtin'` 显式锁定内置宿主，忽略能力档自动匹配；传 `undefined` 回到跟随自动，按能力档位匹配 ＞ 内置）；`restore(name)` 供启动时恢复本机持久化选择（所选第三方后端此时可尚未装载）。`select` 与 `restore` 仅属控制面，扩展单元经服务代理调用一律由 Guard 拒绝；未知名称在 `select` 时抛出 `SlotError` 且保留原选择。玩家在独立设置的「宿主与平台」分组切换后，外壳经严格 IndexedDB 事务持久保存（[src/shell/host-backend.ts](../../shell/host-backend.ts)，不写入剧本存档）；损坏或无效记录安全回落自动模式，写入失败时提示并保持上次生效选择。
 
-生效后端变化时广播 `platform:on-capability-change`，载荷与 `info()` 相同。直接操作实现位、按能力档自动选中、显式撤销登记和单元卸载均走同一通知路径。重复选择同一生效后端不重复广播；卸载未选中的条目不改变当前后端。选中条目卸载时回落 `builtin` 并广播通知。
+生效后端变化时广播 `platform:on-capability-change`（载荷与 `info()` 相同）与 `platform:on-asset-url-change`。直接操作实现位、按能力档自动选中、显式撤销登记和单元卸载均走同一通知路径。重复选择同一生效后端不重复广播；卸载未选中的条目不改变当前后端。已选第三方后端卸载时回落 `builtin` 并广播通知，同时保留用户选择、在设置页标「已卸载」（其间不被其他带能力档后端顶替），所属插件重新装载后自动恢复。
 
 Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条目，并在读取来源前固定该后端。本次准入、裁决后的重新判定、能力创建和模块执行都使用同一对象，分发包中的各单元也沿用本次选择。中途切换或撤销后端登记不改变这次装载的选择。后续装载使用新的当前后端；已装载单元保留原有能力对象，不迁移、不重新创建。无法取得当前后端时，装载以 `GUARD_INDETERMINATE` 拒绝。
 
@@ -104,6 +104,6 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 
 [减少动态效果用例](../../../test/contract/reduced-motion.test.ts)覆盖系统偏好查询、扩展只读访问，以及剧情和战斗舞台在震动中途切换偏好的实际画面。
 
-[Platform 契约用例](../../../test/contract/platform.test.ts)验证信息快照、选择、撤销与回落通知；[宿主切换联动用例](../../../test/contract/host-switch.test.ts)在真实 Kernel 与 Platform 上装载签名夹具，验证能力准入、模块执行、等待裁决期间切换或卸载、旧单元保留能力，以及后续装载回落。[界面层用例](../../../test/unit/ui-screens.test.ts)验证注册＋选择、卸载回落与导航栈；[皮肤用例](../../../test/unit/skin.test.ts)验证变量白名单、注入写法拒绝、九宫格逐项校验与皮肤名回退。
+[Platform 契约用例](../../../test/contract/platform.test.ts)验证信息快照、选择、撤销与回落通知；[宿主切换联动用例](../../../test/contract/host-switch.test.ts)在真实 Kernel 与 Platform 上装载签名夹具，验证能力准入、模块执行、等待裁决期间切换或卸载、旧单元保留能力，以及后续装载回落；[宿主后端持久化用例](../../../test/contract/host-backend-persistence.test.ts)验证选择优先序、禁止数据包声明、Guard 拦截、显式锁定内置、卸载回落内置且不被能力档顶替、再装载自动恢复、严格事务持久化与独立设置「宿主与平台」切换。[界面层用例](../../../test/unit/ui-screens.test.ts)验证注册＋选择、卸载回落与导航栈；[皮肤用例](../../../test/unit/skin.test.ts)验证变量白名单、注入写法拒绝、九宫格逐项校验与皮肤名回退。
 
 [界面容器用例](../../../test/ui/screen-host.test.ts)验证渲染与撤销生命周期；[皮肤引擎用例](../../../test/ui/skin-engine.test.ts)、[触控区域用例](../../../test/ui/skin-hit-area.test.ts)与[皮肤名覆盖用例](../../../test/ui/skin-coverage.test.ts)验证外壳接线、样式应用、可点区域与内置控件登记。[内置默认皮肤用例](../../../test/unit/builtin-skin.test.ts)核对默认皮肤的三份文件逐项合格、用到的皮肤名都已登记、贴图都在包里；[独立设置界面用例](../../../test/ui/settings-screen.test.ts)核对画面组恢复默认清掉皮肤选择而不是记成「不换皮」。具体运行环境和结果见[工程测试记录](../../../README.md#测试记录)，不以浏览器通过代替原生宿主实测。

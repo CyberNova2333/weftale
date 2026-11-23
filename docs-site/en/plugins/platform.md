@@ -66,7 +66,7 @@ Platform consolidates disparities between standard web browsers and Tauri deskto
 
 | Name | Category | Policy | Cardinality / Default | Description |
 | :--- | :--- | :---: | :--- | :--- |
-| `host:backend@1` | Implementation slot | `public` | `single` / `builtin` | Boot-selected host backend registered under fixed name `builtin`; web and Tauri provide separate implementations under same name; falls back to `fallback` on unmount |
+| `host:backend@1` | Implementation slot | `public` | `single` / `builtin` | Boot-selected host backend registered under fixed name `builtin` (`selectPolicy: never`); web and Tauri provide separate implementations under the same name; data-pack scenario declarations are intentionally disallowed; supports standalone Settings selection and strict local persistence, falling back to `builtin` on unmount while remembering the selection and restoring on reload |
 | `input:scheme@1` | Implementation slot | `public` | `single` / `builtin` | Third-party story input scheme slot (`selectPolicy: never`); entry `{ label?, resolve(target, signal) }`, uses "Registration + Selection" without replacing `builtin` automatically; falls back to `builtin` on unmount while remembering the selection and restoring on reload |
 | `ui:screen@1` | Implementation slot | `public` | `multi` / — | Entry `{ screen, render(container, { params, navigate, back }) }`, registered under its own implementation name, declaring served screen; vacant on unmount |
 | `ui:skins` | Registry | `public` | — | Entry `{ name, tokens?, slices?, controls? }`; files must be `.json` under `assets/<ns>/skin/`, containing at least one section |
@@ -94,13 +94,13 @@ Mutating returned arrays or capability descriptors does not affect the host's in
 
 Selection precedence order:
 
-1. Explicitly selected entry via `select(name)`;
-2. Earliest registered entry matching the host tier;
-3. Default built-in entry.
+1. Explicit user selection (`select(name)` / startup `restore(name)`): can lock `builtin` (ignoring tier auto-matching) or pick a loaded third-party backend;
+2. Tier matching (active only when set to "Follow Auto", i.e. `undefined`): earliest registered entry matching the current host tier;
+3. Default built-in entry (`builtin`).
 
-`select(undefined)` clears explicit selection; unknown names throw `SlotError`, preserving existing selection. Host backend scenario declarations and persistent selection storage are not yet wired. Selecting the currently active backend does not emit duplicate notifications; unmounting inactive entries leaves the active backend untouched; unmounting the active entry falls back to `builtin` and broadcasts changes.
+Data-pack scenario declarations are intentionally disallowed for `host:backend@1`: because the host backend governs `caps:*` and module execution, untrusted data packs must not silently switch it. `select(undefined)` returns to automatic mode; unknown names passed to `select` throw `SlotError` while preserving existing selection. Choices made under Settings → Host & Platform are saved via strict IndexedDB transactions on the device (never in story saves), invalid records safely fall back to automatic mode, and write failures display an error without changing the active choice. Selecting the already active backend does not emit duplicate notifications; unmounting inactive entries leaves the active backend untouched; unmounting a user-selected third-party backend falls back directly to `builtin` (never silently jumping to another tiered backend), broadcasts `platform:on-capability-change` and `platform:on-asset-url-change`, marks the remembered choice as "Unmounted" in Settings, and automatically restores it when the plugin reloads.
 
-Both `platform:host.select` and slot `select` belong exclusively to the control plane. Extension units attempting to select implementations on behalf of users via service proxies are rejected; registering a backend or screen implementation grants no authority to alter user preferences.
+`platform:host.select` as well as slot `select` and `restore` belong exclusively to the control plane (`selectPolicy: never`). Extension units attempting to select or restore implementations via service proxies are rejected by Guard; registering a backend or screen implementation grants no authority to alter user preferences.
 
 ### Pinning Backend During Loading
 
@@ -159,7 +159,7 @@ Current built-in screens:
 | Screen | Registrant and Behavior |
 | :--- | :--- |
 | `core:home` | Registered by Platform, rendered by shell; serves as root of navigation stack at boot, displaying chapters, save/load, and standalone settings |
-| `core:settings` | Registered by Platform, rendered by shell; features audio, text, display, download source, and account sections (latter two disabled) |
+| `core:settings` | Registered by Platform, rendered by shell; features Audio, Text, Display, Story Keyboard, Storage & Cleanup, Host & Platform, plus grayed-out Download Source and Account sections |
 | `core:story` | Registered by ScriptPlay; accepts `{ chapter: <chapterId> }` or `{ resume: true }` only, starting playback on mount, halting on unmount |
 
 `core:story` rejects invocations with missing arguments, combining both parameters, or passing unrecognized fields; loading saves requires the shell to call Save first before entering story mode with `{ resume: true }`. Normal scenario ends, halts on unknown instructions, and runtime errors emit `script:on-flow-end` to notify the shell; manual stops suppress this event. See [ScriptPlay](/en/plugins/scriptplay).
@@ -237,10 +237,11 @@ The third-party input scheme slot `input:scheme@1` is now open: plugins can regi
 - Android hardware back button routing and trust dialog interception integrated and verified on emulator; full test logs and remaining platform gaps are documented in [Current Status and Testing](/en/phases/status).
 - Standalone settings (`core:settings`) integrate the "Storage & Cleanup" tab for configuring orphan GC thresholds and cooldowns, launching manual scans, and triggering secondary-confirmed purges; `hasTauri()` and Linux W3C WebDriver automation are integrated.
 
+The host backend slot `host:backend@1` (`selectPolicy: never`) now supports strict local persistence and standalone Settings switching: under Settings → Host & Platform, players can choose "Follow Auto (Tier Match > Built-in)", explicitly lock `builtin`, or pick a loaded third-party backend. Choices persist across restarts; unloading a chosen third-party backend falls back to `builtin` without letting another tiered backend preempt it, marks the choice as "Unmounted", and auto-restores on reload. Switching affects only subsequent loads and translation write jobs without migrating existing units; data-pack scenario declarations are intentionally disallowed.
+
 **Unimplemented**:
 
 - Multi-touch gestures beyond two-finger tap Back.
-- Host backend scenario declarations and persistent selection storage are not yet wired.
 
 ## Related Links
 

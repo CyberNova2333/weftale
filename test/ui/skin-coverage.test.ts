@@ -71,6 +71,16 @@ describe('内置界面的皮肤名覆盖', () => {
         choose: async () => undefined,
         source: () => '示例输入插件',
       },
+      hostBackends: {
+        candidates: () => [
+          { name: 'builtin', tier: 'web', builtin: true },
+          { name: 'demo.alt', tier: 'web', builtin: false, tiers: ['web'] },
+        ],
+        picked: () => 'demo.host-gone',
+        active: () => 'builtin',
+        choose: async () => undefined,
+        source: () => '示例宿主插件',
+      },
       languages: { available: async () => ['en'], chosen: () => undefined, system: () => 'zh-CN', set() {} },
       skins: { list: () => [{ name: '夜色', source: '示例包 1.0.0' }], chosen: () => '夜色', active: () => '夜色', choose() {}, reset() {} },
       confirm() {}, subscribe: () => () => {},

@@ -85,7 +85,7 @@ async function baseFixtureRpm(channel: BuildChannel, builtinPacks: RpmBuiltinPac
       { owner: 'kernel', id: 'kernel:pack-reader@1', policy: 'public', kind: 'registry' },
       { owner: 'sample', id: 'sample:resolve-value', policy: 'public', kind: 'mechanism' },
       { owner: 'sample', id: 'sample:renderer@1', policy: 'public', kind: 'registry' },
-      { owner: 'platform', id: 'host:backend@1', policy: 'public', kind: 'registry' },
+      { owner: 'platform', id: 'host:backend@1', policy: 'public', kind: 'registry', selectPolicy: 'never' },
       { owner: 'platform', id: 'input:scheme@1', policy: 'public', kind: 'registry', selectPolicy: 'never' },
       { owner: 'platform', id: 'platform:resolve-asset-url', policy: 'trusted', kind: 'mechanism' },
     ],

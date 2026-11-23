@@ -5,7 +5,8 @@
 // 声音与文字两组的设置项与抽屉共用（settingsRows）。含声音、文字（含界面语言）、画面（主题、缩放、界面实现）、剧情键盘、存储与清理、
 // 下载线路与账号（随 Phase 5，此前置灰标「暂未提供」，Q40）。声音、文字、画面三组各有「恢复本组默认」，点击先确认。
 import type { Context } from 'cordis'
-import type { ScreenEntry } from '../core/platform/index'
+import type { HostBackendCandidate, ScreenEntry } from '../core/platform/index'
+import type { HostTier } from '../shared/host-types'
 import type { GcScanResult, SaveCloudControl, SaveGcControl } from '../core/save/index'
 import { h, replace } from '../shared/dom'
 import { formatBytes, formatTime } from '../shared/format'
@@ -65,6 +66,19 @@ export interface InputSchemeChoices {
   source(name: string): string | undefined
 }
 
+/** 宿主后端实现位（来自 host:backend@1，§18 Platform、§28 Phase 4、TBD 6）。 */
+export interface HostBackendChoices {
+  candidates(): HostBackendCandidate[]
+  /** 用户记下的选择：undefined 为跟随自动，'builtin' 为显式锁定内置宿主，其余为第三方后端名（可能已卸载）。 */
+  picked(): string | undefined
+  /** 当前实际生效的后端名（回落时为 builtin）。 */
+  active(): string
+  /** 用户改选；undefined 为跟随自动，'builtin' 为显式锁定内置宿主。由外壳严格事务持久保存，失败返回错误提示。 */
+  choose(name: string | undefined): Promise<string | undefined>
+  /** 登记该后端的单元名；框架内置的为 undefined。 */
+  source(name: string): string | undefined
+}
+
 export interface SettingsScreenDeps {
   skins: SkinChoices
   ctx(): Context | undefined
@@ -77,6 +91,8 @@ export interface SettingsScreenDeps {
   screens: ScreenChoices
   /** 剧情输入方案（input:scheme@1）；外壳交入。 */
   inputSchemes?: InputSchemeChoices
+  /** 宿主后端（host:backend@1）；外壳交入。 */
+  hostBackends?: HostBackendChoices
   languages: LanguageChoices
   /** 二次确认（模态层），确认后执行。 */
   confirm(title: string, body: string, onConfirm: () => void, confirmLabel?: string): void
@@ -109,10 +125,17 @@ const TEXTS: RowTexts = {
   fastUnread: { label: '快进跳过未读剧本', hint: '默认关闭；开启后遇到未读剧本不自动停顿' },
 }
 
-type Group = 'keyboard' | 'audio' | 'text' | 'display' | 'storage' | 'route' | 'account'
+const HOST_TIER_LABELS: Readonly<Record<HostTier, string>> = {
+  web: '网页基线',
+  'tauri-desktop': 'Tauri 桌面',
+  'tauri-mobile': 'Tauri 移动',
+}
+
+type Group = 'keyboard' | 'audio' | 'text' | 'display' | 'storage' | 'platform' | 'route' | 'account'
 const NAV: ReadonlyArray<[Group, string, boolean]> = [
   ['audio', '声音通道', true], ['text', '文字与阅读', true], ['display', '画面与皮肤', true],
-  ['keyboard', '剧情键盘', true], ['storage', '存储与清理', true], ['route', '下载线路', false], ['account', '账号', false],
+  ['keyboard', '剧情键盘', true], ['storage', '存储与清理', true], ['platform', '宿主与平台', true],
+  ['route', '下载线路', false], ['account', '账号', false],
 ]
 
 const languageName = (tag: string) => {
@@ -468,6 +491,91 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
       const placeholder = (group: 'route' | 'account', title: string) => h('section', { class: 'cs-group disabled', 'data-skin': `settings.group.${group}`, 'aria-label': title, 'aria-disabled': 'true' },
         h('div', { class: 'cs-group-head', 'data-skin': 'settings.group.head' }, h('h2', { class: 'cs-group-title' }, title), h('span', { class: 'cs-tag warn', 'data-skin': 'settings.tag.unavailable' }, '暂未提供')))
 
+      let hostBusy = false
+      let hostStatus = ''
+      const platformGroup = () => {
+        const section = h('section', { class: 'cs-group', 'data-skin': 'settings.group.platform', 'aria-label': '宿主与平台' },
+          groupHead('platform', '宿主后端与运行平台', '仅影响后续新装载与新作业 · 已装载单元不迁移'))
+        const choices = deps.hostBackends
+        if (!choices) {
+          section.append(h('p', { class: 'note' }, '当前运行未挂载宿主后端切换入口'))
+          return section
+        }
+        const candidates = choices.candidates()
+        const picked = choices.picked()
+        const activeName = choices.active()
+        const builtinCandidate = candidates.find((c) => c.builtin)
+        const thirdParty = candidates.filter((c) => !c.builtin)
+        const unloaded = picked !== undefined && picked !== 'builtin' && !candidates.some((c) => c.name === picked)
+        const summary = unloaded
+          ? `所选宿主后端「${picked}」所属插件已卸载，当前回落内置宿主（不转由其他带能力档后端顶替）；重新装载该插件后自动恢复。`
+          : picked === 'builtin'
+            ? '已显式锁定内置宿主，忽略第三方后端的能力档自动匹配；切换仅影响后续新装载与新作业。'
+            : picked !== undefined
+              ? `当前显式使用第三方宿主后端「${activeName}」；已装载单元保留原能力对象不迁移。`
+              : activeName === 'builtin'
+                ? '当前为「跟随自动」模式（优先级：用户显式选择 ＞ 能力档位匹配 ＞ 内置默认），不接受数据包自动声明切换。'
+                : `当前为「跟随自动」模式，按能力档位自动启用了「${activeName}」；可手动切回内置宿主锁定。`
+        const selectHost = async (value: string | undefined) => {
+          if (hostBusy) return
+          hostBusy = true
+          hostStatus = '正在保存宿主后端选择…'
+          draw()
+          const error = await choices.choose(value)
+          hostBusy = false
+          hostStatus = error ?? (value === undefined
+            ? '已切换为跟随自动，后续新装载生效。'
+            : value === 'builtin'
+              ? '已锁定内置宿主，后续新装载生效。'
+              : '宿主后端选择已保存并生效，仅影响后续新装载。')
+          draw()
+        }
+        const option = (
+          value: string | undefined,
+          radioValue: string,
+          labelNodes: Array<Node | false>,
+          checked: boolean,
+          disabled = false,
+        ) => h('label', { class: 'cs-radio', 'data-skin': 'settings.host.opt' },
+          h('input', {
+            type: 'radio',
+            name: 'cs-host-backend',
+            value: radioValue,
+            checked,
+            disabled: hostBusy || disabled,
+            'data-skin': 'settings.host.radio',
+            onchange: () => { void selectHost(value) },
+          }),
+          ...labelNodes)
+        section.append(
+          h('div', { class: 'cs-row cs-impl cs-host-backend' },
+            h('div', {},
+              h('span', { class: 'settings-label', 'data-skin': 'settings.label.host-backend' }, '宿主后端（host:backend@1）'),
+              h('p', { class: 'settings-hint' }, summary)),
+            h('fieldset', { class: 'cs-impl-screen', 'data-skin': 'settings.host.list' },
+              h('legend', {}, '宿主能力与模块执行后端'),
+              option(undefined, '', [
+                h('span', { class: 'cs-impl-name' }, '跟随自动（能力档位匹配 ＞ 内置）'),
+                h('span', { class: 'cs-impl-source' }, '不接受数据包自动声明 · 仅按能力档或回落内置'),
+              ], picked === undefined),
+              option('builtin', 'builtin', [
+                h('span', { class: 'cs-impl-name' }, `内置宿主（${HOST_TIER_LABELS[builtinCandidate?.tier ?? 'web']}）`),
+                activeName === 'builtin' && h('span', { class: 'cs-tag', 'data-skin': 'settings.tag.active' }, '当前已生效'),
+                h('span', { class: 'cs-impl-source' }, '登记单元：框架内置 · 显式选用时忽略能力档自动匹配'),
+              ], picked === 'builtin'),
+              ...thirdParty.map((c) => option(c.name, c.name, [
+                h('span', { class: 'cs-impl-name' }, `${c.name}（${HOST_TIER_LABELS[c.tier]}）`),
+                activeName === c.name && h('span', { class: 'cs-tag', 'data-skin': 'settings.tag.active' }, '当前已生效'),
+                h('span', { class: 'cs-impl-source' }, `登记单元：${choices.source(c.name) ?? '扩展单元'}${c.tiers?.length ? ` · 声明档位：${c.tiers.map((t) => HOST_TIER_LABELS[t]).join(' / ')}` : ''}`),
+              ], picked === c.name)),
+              unloaded && option(picked, picked, [
+                h('span', { class: 'cs-impl-name' }, picked),
+                h('span', { class: 'cs-tag warn', 'data-skin': 'settings.tag.unloaded' }, '已卸载'),
+              ], true, true)),
+            hostStatus && h('p', { class: 'settings-hint', role: 'status' }, hostStatus)))
+        return section
+      }
+
       function draw() {
         // 整体重画时保留内容区的滚动位置
         const scrolled = root.querySelector('.cs-content')?.scrollTop ?? 0
@@ -480,7 +588,7 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
           body.push(audio(ctx, settings, rows), text(ctx, settings, rows))
         } else body.push(h('p', { class: 'note' }, '设置暂不可用：框架尚未就绪'))
         renderInputSchemes()
-        body.push(display(), keyboardGroup, storageGroup(), placeholder('route', '资源下载线路偏好'), placeholder('account', '账号'))
+        body.push(display(), keyboardGroup, storageGroup(), platformGroup(), placeholder('route', '资源下载线路偏好'), placeholder('account', '账号'))
         for (const el of body) {
           const group = (el.getAttribute('data-skin') ?? '').replace('settings.group.', '') as Group
           if (group) sections.set(group, el)
