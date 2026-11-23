@@ -42,7 +42,7 @@ Platform consolidates disparities between standard web browsers and Tauri deskto
 | Name | Policy | Description |
 | :--- | :---: | :--- |
 | `platform:host` | Write edges `closed`; read methods `public`; `select` `closed` | `info()`, `surface()`, `language()`, `fonts()`, and `resolveAssetUrl()` permit read-only invocations; `select(name)` is restricted to control plane and blocked by Guard Proxy for extensions |
-| `input:route` | Closed write policy, public read-only `resolve` | `resolve(target, signal)` resolves advance, confirm, back, or choice focus movement. By default, Enter and Space confirm the focused choice. Taps and mouse clicks activate once. Back closes the topmost modal first. |
+| `input:route` | Closed write policy, public read-only `resolve` | `resolve(target, signal)` dispatches through the active `input:scheme@1` implementation to resolve advance, confirm, back, or choice focus movement. Defaults to `builtin` and player story keys; third-party schemes receive frozen read-only signal snapshots, outputs are sanitized per target (errors/invalid values safely fall back to `undefined`), and system Escape and explicit Back button clicks are always preserved. |
 | `perf:tier` | Public read-only `current` | Samples 15 consecutive foreground frame intervals after the first frame. A median of 40 ms or more gives `low`, otherwise `standard`. With insufficient samples, `unknown` uses standard visuals. In low tier, built-in stages omit shake offsets and preserve camera timing. |
 | `a11y:reduced-motion` | Public read-only `current` | Returns `true` when the system requests reduced motion. With no request or no media query support, it returns `false`. Changes apply during playback. |
 | `ui:navigator` | `trusted` | `open(name, params?)` pushes screen; `back()` pops screen, returning `false` at root; `current()`; `subscribe(listener)` |
@@ -67,6 +67,7 @@ Platform consolidates disparities between standard web browsers and Tauri deskto
 | Name | Category | Policy | Cardinality / Default | Description |
 | :--- | :--- | :---: | :--- | :--- |
 | `host:backend@1` | Implementation slot | `public` | `single` / `builtin` | Boot-selected host backend registered under fixed name `builtin`; web and Tauri provide separate implementations under same name; falls back to `fallback` on unmount |
+| `input:scheme@1` | Implementation slot | `public` | `single` / `builtin` | Third-party story input scheme slot (`selectPolicy: never`); entry `{ label?, resolve(target, signal) }`, uses "Registration + Selection" without replacing `builtin` automatically; falls back to `builtin` on unmount while remembering the selection and restoring on reload |
 | `ui:screen@1` | Implementation slot | `public` | `multi` / — | Entry `{ screen, render(container, { params, navigate, back }) }`, registered under its own implementation name, declaring served screen; vacant on unmount |
 | `ui:skins` | Registry | `public` | — | Entry `{ name, tokens?, slices?, controls? }`; files must be `.json` under `assets/<ns>/skin/`, containing at least one section |
 | `ui:screen-defaults` | Registry | `public` | — | Entry `{ screen, impl }`; data pack declaration of default screen implementation, taking last declaration in loading order |
@@ -224,6 +225,8 @@ Story controls support standard-mapped gamepads. The shell sends fresh button pr
 
 Two-finger tap Back is available on the built-in story surface, story modals, and playback drawers. Two simultaneous fingers within the same story layer trigger one Back action after both lift (under 400 ms from first touch down to last lift, with at most 8 CSS pixels of per-finger travel and inter-finger span change). It closes the top modal first, then the top drawer, then follows story Back rules. Sequential taps, timeouts, drags, pinches, a third finger, touch cancellation, layer changes, window blur, and backgrounding do not trigger Back and suppress accidental clicks. Single-finger taps, native scrolling, and pinch-zooming continue working; the independent trust page, editable controls, and non-story screens ignore this gesture.
 
+The third-party input scheme slot `input:scheme@1` is now open: plugins can register `{ label?, resolve(target, signal) }` to supply custom story input interpretation schemes without replacing `builtin` automatically. Players manually choose and persist schemes in Settings → Story Keyboard. Selecting `builtin` uses the player's saved story keyboard bindings; selecting a third-party scheme resolves story signals via that scheme while preserving story key bindings so switching back or unloading the plugin immediately restores them (marking the saved choice as "Unmounted" and auto-restoring on reload). Schemes receive only frozen, stripped read-only signal snapshots (no touch coordinates), outputs are validated per target, exceptions or invalid returns safely fall back to `undefined`, system Escape and explicit Back button clicks are always preserved, editable controls, non-story screens, and the isolated trust page remain protected, and Guard blocks extensions from calling `select` or `restore`.
+
 **Completed (Phase 3 scope)**:
 
 - Host abstraction dual-platform skeleton, capability snapshots, implementation slot selection and fallback notifications, and host switching reactivity.
@@ -236,7 +239,7 @@ Two-finger tap Back is available on the built-in story surface, story modals, an
 
 **Unimplemented**:
 
-- Third-party input schemes and multi-touch gestures beyond two-finger tap Back.
+- Multi-touch gestures beyond two-finger tap Back.
 - Host backend scenario declarations and persistent selection storage are not yet wired.
 
 ## Related Links

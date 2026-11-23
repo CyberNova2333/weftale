@@ -44,7 +44,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 | 云存档与跨端同步 | Save | `save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 4` 离线队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播 | 已完成 |
 | 周目继承与进度统计 | Save | `save:inheritance`、`save:slots` 与 `progress:stats` | 已完成 |
 | 孤儿 GC 完整版 | Save | 扫描、提示 UI、清理器、用户配置 | 已完成 |
-| 多端宿主与输入 | Platform | `host:backend@1`（已落地）、Linux WebDriver 自动化与 Android ≥ 109 原生回归已通过；`input:route` 已用于剧情推进、选项确认、剧情改键、标准手柄和双指轻点返回。双指轻点返回、剧情改键与标准手柄均已通过网页与四个原生宿主共享契约，实体手柄、Android 真机人手触控、其余多指手势与第三方输入方案待验或待补，macOS 仍有 Pixi 用例待有稳定 WebGL 的设备复验，iOS 待设备验收 | 实现中 |
+| 多端宿主与输入 | Platform | `host:backend@1`（已落地）、Linux WebDriver 自动化与 Android ≥ 109 原生回归已通过；`input:route` 与 `input:scheme@1` 已用于剧情推进、选项确认、剧情改键、标准手柄、双指轻点返回与第三方输入方案切换。双指轻点返回、剧情改键、标准手柄与第三方输入方案首批均已通过网页与四个原生宿主共享契约，实体手柄、Android 真机人手触控与其余多指手势待验或待补，macOS 仍有 Pixi 用例待有稳定 WebGL 的设备复验，iOS 待设备验收 | 实现中 |
 | 首批性能分级 | Platform、Stage | `perf:tier.current()`，内置剧情与战斗舞台按档位播放镜头震动 | 已完成 |
 | 首批无障碍 | Platform、Stage | `a11y:reduced-motion.current()`，剧情和战斗舞台跟随系统减少镜头抖动 | 已完成 |
 | 应用级离线模式 | Platform | 双源准备后断网冷启动，原生安装后可离线玩内置故事、装包和存读档；实际断网专项与真实 WebView 云队列续传（模拟网络传输）已在网页及 Linux、Windows 11、Android 14、macOS 15.8.3 验收 | 已完成 |
@@ -60,6 +60,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 - [x] 标准手柄在网页与四个原生宿主上通过受控按键契约，覆盖选项焦点、确认、返回、长按及信任页隔离。实体设备单独验收。
 - [x] 剧情键盘的 3 项改键契约在网页与四个原生宿主均通过。Windows 11、Android 14 模拟器和 macOS 15.8.3 的打包应用另通过保存、退出进程、重开和恢复默认的验收。
 - [x] 双指轻点返回的 4 项共享契约在网页与四个原生宿主（Linux WebKitGTK、Windows 11 WebView2、Android 14 模拟器、macOS 15.8.3 WKWebView）均通过；Edge 双源网页与 Android 14 模拟器打包应用另以自动化多指输入验证剧情、分支与独立信任页隔离。Android 物理真机与人手触控单独记账并保留待验。
+- [x] 第三方输入方案实现位 `input:scheme@1` 首批 4 项共享契约（及 3 项剧情键盘回归）在网页与四个原生宿主（Linux WebKitGTK、Windows 11 WebView2、Android 14 模拟器、macOS 15.8.3 WKWebView）均通过，覆盖注册不抢占、Guard 权限拦截、信号冻结与目标动作清洗、异常退化、Esc 与返回按钮保底、独立设置切换与重启持久化恢复、卸载回落恢复剧情键盘与再装载自动恢复，以及编辑区／非剧情／独立信任页隔离。
 
 ### 尚未完成与风险
 
@@ -178,7 +179,7 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 | Phase 5 | 未实现 | 无 | 无 |
 | Phase 6 | 未实现 | `editor:doc` 文档模型（Phase 1） | 无 |
 
-前置能力只说明接口基础存在，不能当作本阶段的实现或测试证据。Phase 5–6 目前没有任何专属契约测试，Phase 4 的玩家自定义剧情键盘、标准手柄首批与双指轻点返回均已通过网页和四个原生宿主共享契约；仍需补齐第三方输入方案与其余多指手势，完成实体手柄、Android 物理真机人手触控、macOS 历史 Pixi WebGL 复验与 iOS 原生宿主验收。
+前置能力只说明接口基础存在，不能当作本阶段的实现或测试证据。Phase 5–6 目前没有任何专属契约测试，Phase 4 的玩家自定义剧情键盘、标准手柄首批、双指轻点返回与第三方输入方案 `input:scheme@1` 首批均已通过网页和四个原生宿主共享契约；仍需补齐其余多指手势，完成实体手柄、Android 物理真机人手触控、macOS 历史 Pixi WebGL 复验与 iOS 原生宿主验收。
 
 ## 三阶段的共同前提
 

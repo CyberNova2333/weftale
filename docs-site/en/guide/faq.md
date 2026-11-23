@@ -129,7 +129,7 @@ Grayed-out items represent capabilities planned for future phases, not loading f
 
 - Top bar "Routes (Not yet available)", download routes, and account grouping in settings;
 - "Auto (Not yet available)" and "Quick (Not yet available)" save slots;
-- Third-party input schemes and multi-touch gestures beyond two-finger tap Back (Phase 4), plus online accounts (Phase 5);
+- Multi-touch gestures beyond two-finger tap Back (Phase 4), plus online accounts (Phase 5);
 - User accounts, live hot updates, social, events, billing (Phase 5);
 - Full authoring editor, localization studio, operations backend (Phase 6).
 

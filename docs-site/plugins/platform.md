@@ -38,7 +38,7 @@ Platform 把「网页」与「Tauri 宿主」的差异收在一个抽象后面�
 | 名称 | policy | 说明 |
 | :--- | :---: | :--- |
 | `platform:host` | 写边 `closed`；只读方法 `public`、`select` 为 `closed` | `info()` / `surface()` / `language()` / `fonts()` / `resolveAssetUrl()` 开放只读调用；`select(name)` 仅控制面可用，扩展调用由 Guard Proxy 拒绝 |
-| `input:route` | 写边 `closed`，`resolve` 只读公开 | `resolve(target, signal)` 判定推进、确认、返回或移动选项焦点。点按与鼠标共用一次点击，默认使用回车或空格确认焦点选项。弹窗打开时返回只关闭顶层。 |
+| `input:route` | 写边 `closed`，`resolve` 只读公开 | `resolve(target, signal)` 按当前生效的 `input:scheme@1` 方案判定推进、确认、返回或移动选项焦点。默认使用 `builtin` 与玩家剧情键盘；第三方方案只接收冻结信号快照并经目标合法性清洗，异常或非法输出退化为无动作，系统 Esc 与显式返回按钮点击始终保留。 |
 | `perf:tier` | `current` 只读公开 | 首帧后采集 15 个连续前台帧间隔。中位数达到 40 毫秒返回 `low`，否则返回 `standard`。样本不足时返回 `unknown`，使用标准画面。低档只省去内置舞台的震动偏移，保留镜头指令时长。 |
 | `a11y:reduced-motion` | `current` 只读公开 | 系统请求减少动态效果时返回 `true`，系统未请求或宿主无法查询时返回 `false`。开关随系统生效。 |
 | `ui:navigator` | `trusted` | `open(name, params?)` 压栈；`back()` 弹栈，栈底返回 `false`；`current()`；`subscribe(listener)` |
@@ -63,6 +63,7 @@ Platform 把「网页」与「Tauri 宿主」的差异收在一个抽象后面�
 | 名称 | 类别 | policy | 基数／默认 | 说明 |
 | :--- | :--- | :---: | :--- | :--- |
 | `host:backend@1` | 实现位 | `public` | `single`／`builtin` | boot 选定的宿主后端以固定名 `builtin` 作为内置条目；网页与 Tauri 各自一份，名字相同；卸载回落 `fallback` |
+| `input:scheme@1` | 实现位 | `public` | `single`／`builtin` | 第三方剧情输入方案实现位（`selectPolicy: never`）；条目 `{ label?, resolve(target, signal) }`，按「注册＋用户选择」切换，不自动替换内置方案；卸载回落 `builtin` 并保留选择、再装自动恢复 |
 | `ui:screen@1` | 实现位 | `public` | `multi`／— | 条目 `{ screen, render(container, { params, navigate, back }) }`，以自己的实现名登记、声明所充当的界面名；卸载置空 |
 | `ui:skins` | registry | `public` | — | 条目 `{ name, tokens?, slices?, controls? }`；文件须为 `assets/<ns>/skin/` 下的 `.json`，至少一项 |
 | `ui:screen-defaults` | registry | `public` | — | 条目 `{ screen, impl }`；数据包声明某个界面的默认实现，按装载层次取最后一条声明 |
@@ -230,9 +231,11 @@ settings.range.track.bgm:disabled
 
 剧情双指轻点返回已在内置剧情、剧情普通弹窗与播放抽屉中接入。同一剧情层内恰好两指同时接触并在全部抬起时执行一次返回（首指落下至末指抬起短于 400 毫秒，单指位移与两指间距变化均不超过 8 个 CSS 像素），依次处理顶层弹窗、抽屉与剧情返回。超时、滑动、缩放、三指、取消或中途切换层级、失焦、切后台均不触发，也不会误触单击推进或分支确认；单指点按、原生滚动与缩放照常，独立信任页、编辑控件与非剧情界面不识别本手势。
 
+第三方输入方案实现位 `input:scheme@1` 已开放：插件可登记 `{ label?, resolve(target, signal) }` 提供自定义剧情输入解释方案，登记后不自动替换内置方案，玩家须在「设置 → 剧情键盘」中手动选择并本机持久保存。选中内置方案时沿用玩家已保存的剧情键盘；选中第三方方案时按该方案解释剧情信号，切回内置或所选插件卸载时立即恢复玩家剧情键盘（键位不丢失），卸载期间在设置页标「已卸载」并在重新装载后自动恢复。方案仅接收剥离多余字段的冻结只读信号快照（不含触点坐标），返回值按目标校验合法动作，异常或非法输出退化为无动作；系统 Esc 与显式返回按钮点击始终保留，编辑控件、非剧情界面与独立信任页始终受保护，扩展单元调用 `select`／`restore` 一律被 Guard 拒绝。
+
 **未实现**：
 
-- 第三方输入方案与除双指轻点返回外的其余多指手势。
+- 除双指轻点返回外的其余多指手势。
 - 宿主后端的场景声明与选择持久化尚未接入。
 
 ## 相关链接

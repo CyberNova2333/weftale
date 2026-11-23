@@ -129,6 +129,10 @@ const SUPPLEMENT: ReadonlyArray<readonly [string, SkinNameEntry]> = [
   ['settings.button.reset-keys', { kind: 'control', states: ['hover', 'pressed'], group: '独立设置界面' }],
   ['settings.nav.keyboard', { kind: 'control', states: ['hover', 'pressed', 'active'], group: '独立设置界面' }],
   ['settings.group.keyboard', { kind: 'container', states: [], group: '独立设置界面' }],
+  ['settings.label.input-scheme', { kind: 'element', states: [], group: '独立设置界面' }], // 剧情输入方案标题
+  ['settings.scheme.list', { kind: 'container', states: [], group: '独立设置界面' }], // 剧情输入方案候选框
+  ['settings.scheme.opt', { kind: 'list', states: [], group: '独立设置界面' }], // 剧情输入方案候选项
+  ['settings.scheme.radio', { kind: 'list', states: ['checked'], group: '独立设置界面' }], // 剧情输入方案单选钮
   ['settings.nav.storage', { kind: 'control', states: ['hover', 'pressed', 'active'], group: '独立设置界面' }], // 存储与清理分组按钮
   ['settings.group.storage', { kind: 'container', states: [], group: '独立设置界面' }], // 存储与清理分组容器
   ['settings.button.reset-storage', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }], // 存储与清理恢复默认按钮

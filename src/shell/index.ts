@@ -22,6 +22,7 @@ import './collection.css'
 import { mountTranslateBoard } from './translate'
 import { STORY_INPUT_EVENT, isEditing, readInput, repeatedActivation, standardInputRoute, type InputSignal, type InputRoute } from '../shared/input-route'
 import { createStoryKeyboard } from './story-keyboard'
+import { createInputSchemePreference } from './input-scheme'
 import type { StoryKeys } from '../shared/story-keys'
 import { bindTwoFingerTap } from './two-finger-tap'
 import { bindStandardGamepad } from './gamepad'
@@ -129,7 +130,11 @@ const storedPicks = (): Record<string, string> => {
   }
 }
 
-export function mountShell(host: HTMLElement, storyKeyboard = createStoryKeyboard()): Shell {
+export function mountShell(
+  host: HTMLElement,
+  storyKeyboard = createStoryKeyboard(),
+  inputScheme = createInputSchemePreference(),
+): Shell {
   let theme: Theme = stored(THEME_KEY) === 'dark'
     ? 'dark'
     : (stored(THEME_KEY) === 'light'
@@ -401,7 +406,8 @@ export function mountShell(host: HTMLElement, storyKeyboard = createStoryKeyboar
     if (!root.isConnected || trustVisible()) return
     const modal = modals.at(-1)
     if (modal || playback?.topDrawer()) {
-      if (activeRoute().resolve('control', signal)?.type === 'back') {
+      const route = storyNavigation.active() ? activeRoute() : standardInputRoute
+      if (route.resolve('control', signal)?.type === 'back') {
         if (modal) modal.close()
         else { playback?.closeTopDrawer(); gamepad.sync() }
       }
@@ -451,6 +457,17 @@ export function mountShell(host: HTMLElement, storyKeyboard = createStoryKeyboar
     get(name: string): ScreenEntry | undefined
   }
   const screenSlot = () => attached?.context.get('ui:screen@1') as ScreenSlotView | undefined
+  interface InputSchemeSlotView {
+    candidates(): Array<{ name: string; label?: string; builtin: boolean }>
+    picked(): string | undefined
+    current(): { name: string } | undefined
+    has(name: string): boolean
+    select(name: string | undefined): void
+    restore(name: string | undefined): void
+    subscribe(listener: () => void): () => void
+  }
+  const inputSchemeSlot = () => attached?.context.get('input:scheme@1') as InputSchemeSlotView | undefined
+  let schemeTouched = false
   const i18n = () => attached?.context.get('i18n:runtime') as I18nService | undefined
   const systemLanguage = () => (attached?.context.get('platform:host') as { language(): string } | undefined)?.language() ?? 'und'
   /** 二次确认（Q86「恢复本组默认」及 §20.8 GC3 不可逆操作）。 */
@@ -551,6 +568,26 @@ export function mountShell(host: HTMLElement, storyKeyboard = createStoryKeyboar
         screenHost?.sync()
       },
       source: (name) => attached?.control.implSource('ui:screen@1', name)?.name,
+    },
+    inputSchemes: {
+      candidates: () => inputSchemeSlot()?.candidates() ?? [],
+      picked: () => inputSchemeSlot()?.picked(),
+      active: () => inputSchemeSlot()?.current()?.name ?? 'builtin',
+      source: (name) => attached?.control.implSource('input:scheme@1', name)?.name,
+      async choose(name) {
+        const slot = inputSchemeSlot()
+        if (!slot) return '输入方案服务尚未就绪。'
+        const next = name === undefined || name === 'builtin' ? undefined : name
+        if (next !== undefined && !slot.has(next)) return '所选输入方案当前未装载，请重新选择。'
+        schemeTouched = true
+        const error = await inputScheme.save(next)
+        if (error) return error
+        const latest = inputSchemeSlot()
+        if (!latest) return undefined
+        if (next === undefined || latest.has(next)) latest.select(next)
+        else latest.restore(next)
+        return undefined
+      },
     },
     languages: {
       async available() {
@@ -841,6 +878,21 @@ export function mountShell(host: HTMLElement, storyKeyboard = createStoryKeyboar
           // 写法不合格的记录丢弃
         }
       }
+      const schemes = inputSchemeSlot()
+      const applySavedScheme = () => {
+        if (attached !== a || schemeTouched) return
+        const saved = inputScheme.current()
+        if (!saved) return
+        try {
+          schemes?.restore(saved)
+        } catch {
+          // 写法不合格的记录丢弃
+        }
+      }
+      applySavedScheme()
+      void inputScheme.ready.then(applySavedScheme)
+      const offSchemes = schemes?.subscribe(screensChanged)
+      if (offSchemes) attachCleanups.push(offSchemes)
       const language = stored(LANGUAGE_KEY)
       if (language && LANGUAGE_TAG.test(language)) {
         try {

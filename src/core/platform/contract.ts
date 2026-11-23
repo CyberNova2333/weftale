@@ -38,6 +38,8 @@ export default defineContract({
   implSlots: [
     // boot 选定的宿主后端以固定名 builtin 作为内置条目（网页与 Tauri 各自一份，名字相同）
     { name: 'host:backend@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin' },
+    // 第三方剧情输入方案（§18 Platform、§28 Phase 4，doc-v1.126.0）：注册＋用户选择，不自动替换内置方案，select／restore 只属控制面
+    { name: 'input:scheme@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin', selectPolicy: 'never' },
     // 条目以自己的实现名登记，声明所充当的界面名；同一界面名下按 TBD 6 选择，卸载即回落内置条目（Q74）
     { name: 'ui:screen@1', policy: 'public', cardinality: 'multi', onUnload: 'vacant' },
   ],

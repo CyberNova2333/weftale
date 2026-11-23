@@ -7,17 +7,19 @@ import type { FrameTier, PerformanceTier } from '../../shared/perf-tier'
 import type { ReducedMotion } from '../../shared/reduced-motion'
 import { sampleFrameIntervals } from './performance'
 import type { StoryKeys } from '../../shared/story-keys'
-import { createInputRoute, standardInputRoute } from '../../shared/input-route'
+import { createInputRoute, createSchemeInputRoute, standardInputRoute } from '../../shared/input-route'
 import type { HostBackend, HostFonts, HostTier } from '../../shared/host-types'
 import type { CapDescriptor } from '../../shared/guard-types'
 import { ImplSlot, MechanismSlot, SlotError, type WriteAuthorizer } from '../../shared/slots'
 import { Registry } from '../../shared/registry'
 import { validateSkinEntry, type SkinEntry } from '../../shared/skin'
 import contract from './contract'
+import { InputSchemeSlot } from './input-scheme'
 import { Navigator, ScreenDefaults, ScreenSlot, validateScreenDefault, type ScreenDefault, type ScreenEntry } from './screens'
 import { notify as broadcast } from '../../shared/notify'
 
-export { contract }
+export { contract, InputSchemeSlot }
+export type { InputScheme, InputSchemeCandidate } from './input-scheme'
 export type { ScreenEntry, ScreenState, NavigatorService } from './screens'
 export type { SkinEntry } from '../../shared/skin'
 
@@ -195,7 +197,12 @@ export function apply(ctx: Context, config: PlatformConfig): void {
     },
   }
   ctx.provide('platform:host', service)
-  ctx.provide('input:route', config.storyKeys ? createInputRoute(config.storyKeys) : standardInputRoute)
+  const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
+  const builtinRoute = config.storyKeys ? createInputRoute(config.storyKeys) : standardInputRoute
+  const schemes = new InputSchemeSlot(contract.implSlots.find((s) => s.name === 'input:scheme@1')!, auth)
+  schemes.registerBuiltin('builtin', { label: '内置方案', resolve: (target, signal) => builtinRoute.resolve(target, signal) })
+  ctx.provide('input:scheme@1', schemes)
+  ctx.provide('input:route', createSchemeInputRoute(() => schemes.current(), builtinRoute))
 
   // matches 会随系统设置更新；保留同一个查询，播放期间无需反复创建或订阅。
   let motionQuery: MediaQueryList | undefined
@@ -216,7 +223,6 @@ export function apply(ctx: Context, config: PlatformConfig): void {
   ctx.effect(() => () => stopSampling?.())
 
   // 界面层（Q73／Q74）：界面条目以「注册＋选择」充当界面（L5），导航栈只记状态，画界面归外壳
-  const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
   // 数据包声明（Q84）：registry 的层次只交给这里，用来按「最后装载者」取舍
   let screenDefaults: Registry<ScreenDefault> | undefined
   const declarations = new ScreenDefaults((id) => screenDefaults?.get(id))

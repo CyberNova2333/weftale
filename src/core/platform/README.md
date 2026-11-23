@@ -7,13 +7,14 @@
 | 名称 | 类别 | policy | 当前行为 |
 | --- | --- | --- | --- |
 | `platform:host` | 服务 | `closed` | `info()` 查询平台宿主信息，`select(name)` 选择后续装载使用的后端（代用户选择，只属控制面，单元调用一律拒绝），`surface()` 只读返回外壳播放区，`language()` 返回当前后端报告的界面语言（取不到为 `und`），`fonts()` 返回当前后端的字体安装（不支持为 `undefined`，附录 D Q83），`resolveAssetUrl({ vpath, as, source })` 执行包内地址重定向（默认原样返回） |
-| `input:route` | 服务 | 写边 `closed`，`resolve` 只读公开 | 根据目标和输入信号判定推进、确认、返回或移动选项焦点 |
+| `input:route` | 服务 | 写边 `closed`，`resolve` 只读公开 | 按当前生效的 `input:scheme@1` 方案根据目标和输入信号判定推进、确认、返回或移动选项焦点；系统 Esc 与显式返回按钮点击始终保留 |
 | `perf:tier` | 服务 | 写边 `closed`，`current` 只读公开 | 返回本次运行的舞台画质档位 `unknown`、`standard` 或 `low` |
 | `a11y:reduced-motion` | 服务 | 写边 `closed`，`current` 只读公开 | 返回系统当前是否请求减少动态效果。缺少媒体查询能力时返回 `false` |
 | `platform:on-ui-request` | 通知 | — | `{ view: 'save' \| 'menu' \| 'history' \| 'settings' }` 请求外壳打开对应界面，不携带回调，返回值不影响剧本 |
 | `platform:resolve-asset-url` | 机制插槽 | `trusted` | 输入 `{ vpath, as, source }`，输出包内来源 `{ scheme: 'pack', unit, version, path }`；目标由 Asset 按本次解析快照核对 |
 | `platform:on-asset-url-change` | 通知 | — | 无载荷：上述插槽的钩子登记、撤销，或生效宿主后端切换时发出；Asset 收到即清空资源缓存 |
 | `host:backend@1` | 实现位 | `public` | `single`，默认 `builtin`，`onUnload: fallback` |
+| `input:scheme@1` | 实现位 | `public` | `single`，默认 `builtin`，`onUnload: fallback`，`selectPolicy: never`；条目 `{ label?, resolve(target, signal) }`，按「注册＋用户选择」切换剧情输入方案 |
 | `ui:screen@1` | 实现位 | `public` | `multi`，`onUnload: vacant`；条目 `{ screen, render(container, { params, navigate, back }) }`，以自己的实现名登记、声明所充当的界面名 |
 | `ui:navigator` | 服务 | `trusted` | `open(name, params?)` 压栈、`back()` 弹栈（栈底返回 `false`）、`current()`、`subscribe(listener)` |
 | `ui:on-navigate` | 通知 | — | `{ from?, to }`：导航栈每次变化发出，只广播事实 |
@@ -71,6 +72,8 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 
 外壳在内置剧情及其普通弹窗或播放抽屉上识别双指轻点（[src/shell/two-finger-tap.ts](../../shell/two-finger-tap.ts)），将识别结果交给 `input:route` 解释为一次返回。同一剧情层内恰好两指同时接触并在全部抬起时才消费一次：首指落下至末指抬起须短于 400 毫秒，每指位移与两指间距变化均不超过 8 CSS 像素。依次单点、超时、滑动、缩放、三指、触摸取消、层级切换、失焦或切后台均不触发，同时在抬指阶段阻止兼容单击以免误推进或误选分支。单指点按与浏览器原生滚动、缩放照常；独立信任页、编辑控件与非剧情界面不识别本手势。
 
+第三方插件可通过 `input:scheme@1`（[input-scheme.ts](input-scheme.ts)）以唯一实现名登记 `{ label?, resolve(target, signal) }` 作为新的剧情输入解释方案。该实现位采用「注册＋用户选择」：插件登记后不自动替换内置方案 `builtin`，玩家须在独立设置的「剧情键盘」分组中手动切换，由外壳通过严格 IndexedDB 事务持久保存（[src/shell/input-scheme.ts](../../shell/input-scheme.ts)），损坏或无效记录启动时安全回落 `builtin`。选中 `builtin` 时沿用玩家已保存的剧情键盘与内置规则；选中第三方方案时仅递交剥离多余字段的冻结只读信号快照，返回值按目标做合法动作校验，异常或非法输出一律安全退化为 `undefined`。系统 Esc 返回与显式界面返回按钮点击始终保留；编辑控件、非剧情界面（含非剧情弹窗）与独立信任页始终不受第三方方案影响；扩展单元调用 `select`／`restore` 一律被 Guard 拒绝。已选插件卸载时立即回落 `builtin`（同时恢复玩家剧情键盘）并在设置中标「已卸载」，保留选择待该插件重新装载后自动恢复。
+
 ## 舞台画质档位
 
 首帧完成后，Platform 收集页面可见期间连续 15 个动画帧间隔。将间隔按长短排序，第 8 个达到 40 毫秒时，`perf:tier.current()` 返回 `low`，否则返回 `standard`。采样中途切到后台或时钟异常时重新计数。缺少帧数据时返回 `unknown`，舞台照常播放。取到结果即停止采样，本次运行内沿用该档位。
@@ -97,7 +100,7 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 
 ## 验证
 
-[双指轻点返回用例](../../../test/contract/two-finger-tap.test.ts)覆盖只读路由判定、时长／位移／间距／多指／取消与层级切换边界，以及剧情、抽屉、弹窗与独立信任页隔离；[标准手柄用例](../../../test/contract/gamepad.test.ts)与[剧情键盘用例](../../../test/contract/story-keyboard.test.ts)分别覆盖手柄采样与改键保存。
+[第三方输入方案用例](../../../test/contract/input-scheme.test.ts)覆盖 `input:scheme@1` 的注册不抢占、Guard 权限拦截、信号冻结与目标动作清洗、异常退化、Esc 与返回按钮保底、独立设置切换与重启恢复、卸载回落恢复剧情键盘与再装载自动恢复，以及编辑区／非剧情／独立信任页隔离；[双指轻点返回用例](../../../test/contract/two-finger-tap.test.ts)覆盖只读路由判定、时长／位移／间距／多指／取消与层级切换边界，以及剧情、抽屉、弹窗与独立信任页隔离；[标准手柄用例](../../../test/contract/gamepad.test.ts)与[剧情键盘用例](../../../test/contract/story-keyboard.test.ts)分别覆盖手柄采样与改键保存。
 
 [减少动态效果用例](../../../test/contract/reduced-motion.test.ts)覆盖系统偏好查询、扩展只读访问，以及剧情和战斗舞台在震动中途切换偏好的实际画面。
 

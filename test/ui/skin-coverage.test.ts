@@ -64,6 +64,13 @@ describe('内置界面的皮肤名覆盖', () => {
         picked: (s) => (s === 'core:story' ? 'demo.story-gone' : undefined),
         resolve: (s) => ({ name: s }), choose() {}, source: () => '示例包',
       },
+      inputSchemes: {
+        candidates: () => [{ name: 'builtin', label: '内置方案', builtin: true }, { name: 'demo.zx', label: 'ZX 方案', builtin: false }],
+        picked: () => 'demo.gone',
+        active: () => 'builtin',
+        choose: async () => undefined,
+        source: () => '示例输入插件',
+      },
       languages: { available: async () => ['en'], chosen: () => undefined, system: () => 'zh-CN', set() {} },
       skins: { list: () => [{ name: '夜色', source: '示例包 1.0.0' }], chosen: () => '夜色', active: () => '夜色', choose() {}, reset() {} },
       confirm() {}, subscribe: () => () => {},

@@ -52,6 +52,19 @@ export interface SkinChoices {
   reset(): void
 }
 
+/** 第三方剧情输入方案（来自 input:scheme@1，§18 Platform、§28 Phase 4）。 */
+export interface InputSchemeChoices {
+  candidates(): Array<{ name: string; label?: string; builtin: boolean }>
+  /** 用户记下的第三方方案名（使用内置方案时为 undefined；可能已卸载）。 */
+  picked(): string | undefined
+  /** 当前实际生效的方案名（回落时为 builtin）。 */
+  active(): string
+  /** 用户改选；undefined 或 builtin 切回内置方案。由外壳持久保存，失败返回错误提示。 */
+  choose(name: string | undefined): Promise<string | undefined>
+  /** 登记该方案的单元名；框架内置的为 undefined。 */
+  source(name: string): string | undefined
+}
+
 export interface SettingsScreenDeps {
   skins: SkinChoices
   ctx(): Context | undefined
@@ -62,6 +75,8 @@ export interface SettingsScreenDeps {
   setScale(scale: number): void
   scales: readonly number[]
   screens: ScreenChoices
+  /** 剧情输入方案（input:scheme@1）；外壳交入。 */
+  inputSchemes?: InputSchemeChoices
   languages: LanguageChoices
   /** 二次确认（模态层），确认后执行。 */
   confirm(title: string, body: string, onConfirm: () => void, confirmLabel?: string): void
@@ -114,6 +129,71 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
     screen: 'core:settings',
     render(container) {
       const keyboardGroup = storyKeyboardSection(keyboard)
+      const schemeHost = deps.inputSchemes ? h('div', { class: 'cs-row cs-impl cs-input-scheme' }) : undefined
+      if (schemeHost) keyboardGroup.append(schemeHost)
+      let schemeBusy = false
+      let schemeStatus = ''
+      const renderInputSchemes = () => {
+        if (!schemeHost || !deps.inputSchemes) return
+        const choices = deps.inputSchemes
+        const candidates = choices.candidates()
+        const picked = choices.picked()
+        const activeName = choices.active()
+        const thirdParty = candidates.filter((c) => !c.builtin)
+        const unloaded = picked !== undefined && !candidates.some((c) => c.name === picked)
+        const summary = unloaded
+          ? `所选方案「${picked}」所属插件已卸载，暂按内置方案与上方剧情键盘响应；重新装载该插件后自动恢复。`
+          : activeName !== 'builtin'
+            ? `当前按第三方方案解释剧情输入；上方剧情键盘设置已保留，切回内置方案后立即恢复。系统 Esc、编辑区与独立信任页始终受保护。`
+            : '当前使用内置方案与上方剧情键盘。第三方插件登记新方案后不会自动替换，需由你在此手动选用。'
+        const selectScheme = async (value: string | undefined) => {
+          if (schemeBusy) return
+          schemeBusy = true
+          schemeStatus = '正在保存输入方案…'
+          renderInputSchemes()
+          const error = await choices.choose(value)
+          schemeBusy = false
+          schemeStatus = error ?? (value === undefined ? '已切换为内置方案，剧情键盘设置已生效。' : '输入方案已保存并生效。')
+          draw()
+        }
+        const option = (
+          value: string | undefined,
+          labelNodes: Array<Node | false>,
+          checked: boolean,
+          disabled = false,
+        ) => h('label', { class: 'cs-radio', 'data-skin': 'settings.scheme.opt' },
+          h('input', {
+            type: 'radio',
+            name: 'cs-input-scheme',
+            value: value ?? 'builtin',
+            checked,
+            disabled: schemeBusy || disabled,
+            'data-skin': 'settings.scheme.radio',
+            onchange: () => { void selectScheme(value) },
+          }),
+          ...labelNodes)
+        replace(schemeHost,
+          h('div', {},
+            h('span', { class: 'settings-label', 'data-skin': 'settings.label.input-scheme' }, '剧情输入方案（input:scheme@1）'),
+            h('p', { class: 'settings-hint' }, summary)),
+          h('fieldset', { class: 'cs-impl-screen', 'data-skin': 'settings.scheme.list' },
+            h('legend', {}, '输入解释方案'),
+            option(undefined, [
+              h('span', { class: 'cs-impl-name' }, '内置方案'),
+              activeName === 'builtin' && h('span', { class: 'cs-tag', 'data-skin': 'settings.tag.active' }, '当前已生效'),
+              h('span', { class: 'cs-impl-source' }, '登记单元：框架内置 · 使用上方剧情键盘'),
+            ], picked === undefined),
+            ...thirdParty.map((c) => option(c.name, [
+              h('span', { class: 'cs-impl-name' }, c.label ? `${c.label}（${c.name}）` : c.name),
+              activeName === c.name && h('span', { class: 'cs-tag', 'data-skin': 'settings.tag.active' }, '当前已生效'),
+              h('span', { class: 'cs-impl-source' }, `登记单元：${choices.source(c.name) ?? '扩展单元'}`),
+            ], picked === c.name)),
+            unloaded && option(picked, [
+              h('span', { class: 'cs-impl-name' }, picked),
+              h('span', { class: 'cs-tag warn', 'data-skin': 'settings.tag.unloaded' }, '已卸载'),
+            ], true, true)),
+          schemeStatus && h('p', { class: 'settings-hint', role: 'status' }, schemeStatus))
+      }
       const root = h('div', { class: 'cs-screen', 'data-skin': 'settings.frame' })
       ;(container as HTMLElement).append(root)
       let active: Group = 'audio'
@@ -399,6 +479,7 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
           const rows = settingsRows(ctx, settings, TEXTS, 'cs')
           body.push(audio(ctx, settings, rows), text(ctx, settings, rows))
         } else body.push(h('p', { class: 'note' }, '设置暂不可用：框架尚未就绪'))
+        renderInputSchemes()
         body.push(display(), keyboardGroup, storageGroup(), placeholder('route', '资源下载线路偏好'), placeholder('account', '账号'))
         for (const el of body) {
           const group = (el.getAttribute('data-skin') ?? '').replace('settings.group.', '') as Group
