@@ -7,7 +7,8 @@
 | `build/offline-plugin.ts`、`build/offline-worker.js`、`src/host/web/offline.ts` | 生成两源的版本目录、原子缓存发布文件并核对可用版本 | `prepareOfflineWorker` | 外壳就绪后后台准备，断网重开时提供配套文件 |
 | `src/boot/` | 外壳挂载、唯一宿主环境判定、60 秒总时限与信任页入口 | `src/boot/main.ts` | 应用主入口与事务回滚统筹 |
 | `src/shared/` | 提供跨层共享的 RPM 结构、JCS+SHA-256、契约兼容与安全路径校验 | `src/shared/rpm.ts` | 构建期（含 `build/rpm-plugin.ts`）与运行期共用纯工具 |
-| `src/core/` | 内核七步装载/三态裁决与 15 个已实现大插件契约实现 | `src/core/kernel/loader.ts` | 受控挂载在 Cordis 根上下文的核心与业务插件 |
+| `src/core/` | 内核七步装载/三态裁决与 16 个已实现大插件契约实现 | `src/core/kernel/loader.ts` | 受控挂载在 Cordis 根上下文的核心与业务插件 |
+| `src/core/online/`、`src/shared/online-*.ts`、`src-tauri/src/online_vault.rs`、`src/trust/online-vault.ts` | Online 根插件（`online@1`）开放 REST/JSON v1 协议、集中错误码、`net:transport@1` 传输层切换、`online:resolve-endpoint` 端点解析与宿主持有凭据保险库（`account:auth`） | `NetTransportSlot`、`createIsolatedOnlineVault`、`online_vault::login` | `test/contract/online-protocol.test.ts` 与 `test/contract/online-account.test.ts` 验收协议版本协商、错误码、令牌零泄漏、登录引继实名与设置联动 |
 | `src/shell/host-backend.ts`、`src/core/platform/host-backend.ts`、`src/shared/host-types.ts` | 宿主后端 `host:backend@1` 的「用户显式选择 ＞ 能力档位匹配 ＞ 内置默认」解析、卸载回落与严格 IndexedDB 持久化及独立设置「宿主与平台」切换 | `createHostBackendPreference`、`HostBackendSlot`、`isHostBackendName` | `test/contract/host-backend-persistence.test.ts` 与 `test/contract/host-switch.test.ts` 验证权限拦截、重启恢复与装载固定 |
 | `src/shell/story-keyboard.ts`、`src/shared/story-keys.ts`、`src/shell/input-scheme.ts`、`src/core/platform/input-scheme.ts` | 独立设置整组校验并保存剧情键位与第三方输入方案偏好（`input:scheme@1`），Platform 按「注册＋用户选择」分派 | `createStoryKeyboard`、`createInputSchemePreference`、`InputSchemeSlot`、`createSchemeInputRoute` | `test/contract/story-keyboard.test.ts` 与 `test/contract/input-scheme.test.ts` 从设置页切换、重启恢复并进入剧情验证 |
 | `src/shell/gamepad.ts`、`src/shell/touch-gestures.ts`、`src/shell/two-finger-tap.ts`、`src/shared/input-route.ts`、`src/core/platform/` | 外壳采样标准手柄并识别剧情层六项多指手势（双指轻点返回、双指上滑历史、双指下滑／三指轻点隐藏恢复、双指右滑 AUTO、双指长按 SKIP），路由与第三方 `input:scheme@1` 只读判定动作 | `input:route.resolve`、`bindStoryTouchGestures`、`bindTwoFingerTap` | 内置渲染器与外壳按焦点和层级消费输入；`test/contract/multi-touch-gestures.test.ts` 与 `test/contract/two-finger-tap.test.ts` 验收手势阈值、捏合保护与隔离边界 |
@@ -42,7 +43,7 @@
 
 ## `src/core/`
 
-承担除内置宿主以外的全部扩展单元与根结构安全准入，将「只读取证」与「无状态三态裁决」严格隔离；其余 14 个业务大插件同样位于 `src/core/*/contract.ts` 并彼此禁止直接导入，仅通过容器交互。
+承担除内置宿主以外的全部扩展单元与根结构安全准入，将「只读取证」与「无状态三态裁决」严格隔离；其余 15 个业务大插件同样位于 `src/core/*/contract.ts` 并彼此禁止直接导入，仅通过容器交互。
 
 | 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
 | --- | --- | --- | --- |
@@ -54,7 +55,7 @@
 | `src/core/kernel/guard/judge.ts` | 无状态 `fail-closed` 判定纯函数，输出三态 `Verdict` 与 `UnitPolicyGrant` | `evaluateGuard / judge / DEFAULT_BUDGET / Verdict` | `src/core/kernel/loader.ts`、`src/core/kernel/index.ts` |
 | `src/core/kernel/guard/proxy.ts` | 统一 Cordis 内核级 AOP 代理拦截层与 `ask-on-use` 混合异步提权 | `KernelGuard / createGuardedUnitState` | `src/core/kernel/loader.ts` |
 | `src/core/kernel/loader.ts` | 编排七步单元装载、作用域注入、数据挂载、审计报告与卸载回滚 | `LoaderConfig / LoadOutcome / ReportEntry` | Kernel 内部与外壳有限控制面 |
-| `src/core/*/contract.ts` | 声明 15 个已实现大插件（`runtime` 14、`editor` 15）的服务方法、阶段策略与插槽 | 各根插件契约导出 | `build/rpm-plugin.ts` 与 `Kernel` |
+| `src/core/*/contract.ts` | 声明 16 个已实现大插件（`runtime` 15、`editor` 16）的服务方法、阶段策略与插槽 | 各根插件契约导出 | `build/rpm-plugin.ts` 与 `Kernel` |
 
 相关专题：[七步单元装载管线与三态 guard 裁决](modules/loader-and-guard.md)；相关验证：`pnpm run test:node -- rpm`、`pnpm run test:node -- layering`。
 
@@ -83,6 +84,6 @@
 
 ## 覆盖范围
 
-本代码地图覆盖 `build/`、`src/boot/`、`src/shared/`、`src/core/kernel/`、`src/host/`、`src/trust/` 及 `test/unit/` 中的启动主链与核心准入模块，并标明其余 14 个已落地业务根插件（`asset`、`audio`、`author`、`battle`、`collection`、`explore`、`extra`、`growth`、`platform`、`save`、`scriptplay`、`stage`、`text`、`translate`）与 1 个规划中模块（`Online`）的所在位置。其余业务大插件的细节契约、剧本 IR 格式与阶段进度见文档站；构建生成目录（`dist/`、`dist-editor/`）、依赖安装目录（`node_modules/`）与文档站（`docs-site/`）不在第一方内核代码地图展开。
+本代码地图覆盖 `build/`、`src/boot/`、`src/shared/`、`src/core/kernel/`、`src/host/`、`src/trust/` 及 `test/unit/` 中的启动主链与核心准入模块，并标明其余 15 个已落地业务根插件（`asset`、`audio`、`author`、`battle`、`collection`、`explore`、`extra`、`growth`、`online`、`platform`、`save`、`scriptplay`、`stage`、`text`、`translate`）的所在位置。其余业务大插件的细节契约、剧本 IR 格式与阶段进度见文档站；构建生成目录（`dist/`、`dist-editor/`）、依赖安装目录（`node_modules/`）与文档站（`docs-site/`）不在第一方内核代码地图展开。
 
 证据状态：除特别标注外，本页基于当前源码已确认。

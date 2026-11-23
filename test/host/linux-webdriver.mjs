@@ -240,6 +240,8 @@ async function runSmoke(wd) {
   check(refused(await invokeInCurrentFrame(wd, 'host.trust.load', {}, 'missing'), 'host.trust.load'), '缺少口令等同未注册命令')
   check(refused(await invokeInCurrentFrame(wd, 'host.trust.load', {}, 'wrong'), 'host.trust.load'), '错误口令等同未注册命令')
   check((await invokeInCurrentFrame(wd, 'host.trust.load')).ok, '信任页可读取 Rust 持有的信任存储')
+  const onlineVaultRes = await invokeInCurrentFrame(wd, 'host.online.status')
+  check(onlineVaultRes.ok && onlineVaultRes.value?.ok === true && onlineVaultRes.value?.data?.vaultIsolation === 'host-native', '信任页可访问 Rust 持有的 Online 凭据保险库且返回脱敏摘要')
   const trustToken = await wd.evalAsync(() => window.__ADV_CALLER_TOKEN__)
 
   // 信任页缺失资源应 404 不回退到 HTML
@@ -256,6 +258,7 @@ async function runSmoke(wd) {
 
   await wd.switchToParent()
   check(refused(await invokeInCurrentFrame(wd, 'host.trust.load'), 'host.trust.load'), '外壳口令不能读取信任库')
+  check(refused(await invokeInCurrentFrame(wd, 'host.online.status'), 'host.online.status'), '外壳口令不能直接调用 Online 凭据保险库路由')
   const unknown = `host.absent.${Date.now()}`
   check(refused(await invokeInCurrentFrame(wd, unknown), unknown), '随机未知命令保留原生错误格式')
   const shellToken = await wd.evalAsync(() => window.__ADV_CALLER_TOKEN__)

@@ -15,7 +15,7 @@
 反证检查（Falsifying check）：如果构建期与运行期对 RPM 算出不同的 `manifestHash`、或者校验未通过时依然报告 `ready`、或者核心层插件绕过 `test/unit/layering.test.ts` 直接导入宿主实现，则本指南的行为描述必须推翻重写。
 
 后续问题与剩余风险：
-1. 除启动链与 Kernel 准入外，其余 14 个业务大插件的内部运行机制由[官方文档站](../../docs-site/index.md)维护，不在 `repo-docs/modules/` 重复铺陈。
+1. 除启动链与 Kernel 准入外，其余 15 个业务大插件的内部运行机制由[官方文档站](../../docs-site/index.md)维护，不在 `repo-docs/modules/` 重复铺陈。
 2. 全文严格排除仅限本机保留的设计草稿、内部规则索引、私有服务端点与本机路径；当前已补齐 Linux WebKitGTK WebDriver 自动化与 Android 14（API 34）模拟器原生回归，具体批次、macOS 完整窗口契约中的失败项与尚待验证的 iOS 设备按提交锚点记在[指南同步记录](../change-log.md)。
 
 需要追溯声明与源码的对应关系时，请查阅[源码证据与两遍调查](source-evidence.md)。

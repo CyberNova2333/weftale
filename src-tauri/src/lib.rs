@@ -21,6 +21,7 @@ mod bridge_message;
 mod debug;
 mod fsguard;
 mod limits;
+mod online_vault;
 mod owner;
 mod pack_writer;
 mod packs;
@@ -58,6 +59,9 @@ pub struct HostState {
     pub handshake: Mutex<Handshake>,
     pub trust_file: Option<PathBuf>,
     pub trust_write: Mutex<()>,
+    /// Online 宿主持有凭据保险库文件（仅 TrustFrame 路由可达，doc-v1.129.0）。
+    pub online_vault_file: Option<PathBuf>,
+    pub online_vault_lock: Mutex<()>,
     /// 已暂存、尚未被 import 取走的包内模块（地址一次性，见 routes::StagedModules）。
     pub modules: Mutex<routes::StagedModules>,
     /// 应用数据目录下的 packs/（附录 D Q27）。
@@ -299,6 +303,12 @@ pub fn run() {
                     .ok()
                     .map(|d| d.join("trust-store.json")),
                 trust_write: Mutex::new(()),
+                online_vault_file: app
+                    .path()
+                    .app_local_data_dir()
+                    .ok()
+                    .map(|d| d.join("online-vault.json")),
+                online_vault_lock: Mutex::new(()),
                 modules: Mutex::default(),
                 packs_dir: app.path().app_local_data_dir().ok().map(|d| d.join("packs")),
                 pack_handles: Mutex::default(),
@@ -347,6 +357,8 @@ mod tests {
             handshake: Mutex::new(Handshake::Pending),
             trust_file: None,
             trust_write: Mutex::new(()),
+            online_vault_file: None,
+            online_vault_lock: Mutex::new(()),
             modules: Mutex::default(),
             packs_dir: None,
             pack_handles: Mutex::default(),

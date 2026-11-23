@@ -39,6 +39,9 @@ async (page) => {
     const unknown = `host.absent.${Date.now()}`
     check(refused(await call(app, unknown), unknown), '随机未知命令保留 Tauri 原生错误格式')
     check((await call(frame, 'host.trust.load')).ok, '信任页可读取 Rust 持有的信任存储')
+    const onlineVaultRes = await call(frame, 'host.online.status')
+    check(onlineVaultRes.ok && onlineVaultRes.value?.ok === true && onlineVaultRes.value?.data?.vaultIsolation === 'host-native', '信任页可访问 Rust 持有的 Online 凭据保险库且返回脱敏摘要')
+    check(refused(await call(app, 'host.online.status'), 'host.online.status'), '外壳口令不能直接调用 Online 凭据保险库路由')
     const trustToken = await frame.evaluate(() => window.__ADV_CALLER_TOKEN__)
     const shellToken = await app.evaluate(() => window.__ADV_CALLER_TOKEN__)
     const otherToken = (target, command, token, origin) => target.evaluate(async ({ command, token, origin }) => {

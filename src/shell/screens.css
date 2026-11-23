@@ -715,6 +715,34 @@ html.theme-dark .home-btn:hover:not(:disabled) {
   }
 }
 
+.cs-online-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 420px;
+}
+.cs-online-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cs-input {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card-bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+}
+.cs-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 @media (max-width: 600px) {
   .home-screen {
     grid-template-columns: minmax(0, 1fr);

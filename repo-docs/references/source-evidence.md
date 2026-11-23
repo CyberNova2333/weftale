@@ -6,14 +6,14 @@
 
 | 轮次 | 目的 | 已核查源码与配置证据 | 对行为模型的修正与确认 |
 | --- | --- | --- | --- |
-| 第 1 轮（Pass 1） | 建立输入、状态转移与主输出路径 | `package.json`、`vite.config.ts`、`build/rpm-plugin.ts`、`src/boot/main.ts`、`src/boot/trust.ts`、`src/core/kernel/index.ts` | 确认 `runtime`（14 根插件）与 `editor`（15 根插件含 `author`）构建清单差异；确认单点宿主判定位于 `src/boot/` |
+| 第 1 轮（Pass 1） | 建立输入、状态转移与主输出路径 | `package.json`、`vite.config.ts`、`build/rpm-plugin.ts`、`src/boot/main.ts`、`src/boot/trust.ts`、`src/core/kernel/index.ts` | 确认 `runtime`（15 根插件）与 `editor`（16 根插件含 `author`）构建清单差异；确认单点宿主判定位于 `src/boot/` |
 | 第 2 轮（Pass 2） | 反查异常分支、孤儿依赖与核心不变式 | `src/boot/deadline.ts`、`src/shared/rpm.ts`、`src/core/kernel/manifest.ts`、`src/core/kernel/inspect.ts`、`src/core/kernel/guard/judge.ts`、`src/core/kernel/loader.ts`、`test/unit/layering.test.ts`、`test/unit/rpm.test.ts`、`test/unit/boot-deadline.test.ts` | 确认 `BootRun` 对超时后滞后登记撤销的就地阻断机制；确认 `inspect` 与无状态 `judge` 的职责拆解及 `test/unit/layering.test.ts` 机械守卫 |
 
 ## 证据表
 
 | Claim | Evidence | Confidence | Caveat | Used by |
 | --- | --- | --- | --- | --- |
-| `runtime` 含 14 个根插件，`editor` 额外含 `author` 共 15 个 | `build/rpm-plugin.ts` 与 `test/unit/rpm.test.ts`（`loadContracts('runtime')` / `loadContracts('editor')`） | Confirmed | 当前代码实际清单；`Online` 尚无源码目录，不进 RPM | [构建期 RPM 与 60 秒启动期限](../modules/rpm-and-boot.md) |
+| `runtime` 含 15 个根插件，`editor` 额外含 `author` 共 16 个 | `build/rpm-plugin.ts` 与 `test/unit/rpm.test.ts`（`loadContracts('runtime')` / `loadContracts('editor')`） | Confirmed | 当前代码全部 16 个根插件均已建立 `contract.ts` 并进入 RPM | [构建期 RPM 与 60 秒启动期限](../modules/rpm-and-boot.md) |
 | 构建期与运行期对 RPM 计算同一 JCS + SHA-256 摘要 | `src/shared/rpm.ts`（`computeManifestHash`、`hashedRpmFields`、`isRpmShape`） | Confirmed | 形状中出现任何未知字段即 fail-closed 拒绝 | [构建期 RPM 与 60 秒启动期限](../modules/rpm-and-boot.md) |
 | 全启动共享 60 秒时限且按 LIFO 逆序清理，滞后登记立即撤销 | `src/boot/deadline.ts`（`BOOT_DEADLINE_MS`、`withDeadline`）及 `test/unit/boot-deadline.test.ts` | Confirmed | 仅约束启动交接链；就绪后各插件运行时另受生命周期管理 | [主流程](../walkthroughs/one-real-run.md)、[构建期 RPM 与 60 秒启动期限](../modules/rpm-and-boot.md) |
 | 单元装载拆为清单校验、逐文件取证、无状态三态裁决与裁剪挂载 | `src/core/kernel/{manifest,inspect,guard/judge,loader}.ts` | Confirmed | 代码单元缺失 `persistence` 或隔离插槽缺 `formats` 均直接拒绝 | [七步单元装载管线与三态 guard 裁决](../modules/loader-and-guard.md) |

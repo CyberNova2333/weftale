@@ -1,0 +1,382 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
+// Online 通用开放 REST/JSON v1 协议规则：端点元数据、URL 安全校验、敏感头剥离、版本协商与幂等重试（§32.2／§32.3，doc-v1.129.0）。
+
+import { OnlineError, deserializeOnlineError, statusToOnlineErrorCode } from './online-errors'
+import { ONLINE_PROTOCOL_VERSION, type OnlineRouteInfo, type OnlineWireResponse } from './online-types'
+
+export type OnlineEndpointId =
+  | 'online.routes'
+  | 'account.login'
+  | 'account.session'
+  | 'account.refresh'
+  | 'account.logout'
+  | 'account.transfer.issue'
+  | 'account.transfer.redeem'
+  | 'account.realname.status'
+  | 'account.realname.submit'
+
+export interface OnlineEndpointSpec {
+  readonly id: OnlineEndpointId
+  readonly method: 'GET' | 'POST'
+  readonly path: string
+  readonly idempotent: boolean
+  readonly maxRetries: number
+  readonly baseBackoffMs: number
+  readonly requiresAuth: boolean
+  readonly usesIdempotencyKey: boolean
+  readonly introducedVersion: number
+  readonly compatibleRange: string
+  readonly defaultTimeoutMs: number
+}
+
+/** 第 1 批端点声明表（与 §32.3 端点文档及集中错误码表严格一一对应）。 */
+export const ONLINE_ENDPOINTS: Readonly<Record<OnlineEndpointId, OnlineEndpointSpec>> = Object.freeze({
+  'online.routes': Object.freeze({
+    id: 'online.routes',
+    method: 'GET',
+    path: '/v1/routes',
+    idempotent: true,
+    maxRetries: 2,
+    baseBackoffMs: 300,
+    requiresAuth: false,
+    usesIdempotencyKey: false,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 10_000,
+  }),
+  'account.login': Object.freeze({
+    id: 'account.login',
+    method: 'POST',
+    path: '/v1/account/login',
+    idempotent: false,
+    maxRetries: 0,
+    baseBackoffMs: 0,
+    requiresAuth: false,
+    usesIdempotencyKey: false,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 15_000,
+  }),
+  'account.session': Object.freeze({
+    id: 'account.session',
+    method: 'GET',
+    path: '/v1/account/session',
+    idempotent: true,
+    maxRetries: 2,
+    baseBackoffMs: 300,
+    requiresAuth: true,
+    usesIdempotencyKey: false,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 10_000,
+  }),
+  'account.refresh': Object.freeze({
+    id: 'account.refresh',
+    method: 'POST',
+    path: '/v1/account/refresh',
+    idempotent: true,
+    maxRetries: 1,
+    baseBackoffMs: 300,
+    requiresAuth: true,
+    usesIdempotencyKey: true,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 12_000,
+  }),
+  'account.logout': Object.freeze({
+    id: 'account.logout',
+    method: 'POST',
+    path: '/v1/account/logout',
+    idempotent: true,
+    maxRetries: 1,
+    baseBackoffMs: 200,
+    requiresAuth: true,
+    usesIdempotencyKey: false,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 8_000,
+  }),
+  'account.transfer.issue': Object.freeze({
+    id: 'account.transfer.issue',
+    method: 'POST',
+    path: '/v1/account/transfer/issue',
+    idempotent: true,
+    maxRetries: 0,
+    baseBackoffMs: 0,
+    requiresAuth: true,
+    usesIdempotencyKey: true,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 12_000,
+  }),
+  'account.transfer.redeem': Object.freeze({
+    id: 'account.transfer.redeem',
+    method: 'POST',
+    path: '/v1/account/transfer/redeem',
+    idempotent: false,
+    maxRetries: 0,
+    baseBackoffMs: 0,
+    requiresAuth: false,
+    usesIdempotencyKey: false,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 15_000,
+  }),
+  'account.realname.status': Object.freeze({
+    id: 'account.realname.status',
+    method: 'GET',
+    path: '/v1/account/realname',
+    idempotent: true,
+    maxRetries: 2,
+    baseBackoffMs: 300,
+    requiresAuth: true,
+    usesIdempotencyKey: false,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 10_000,
+  }),
+  'account.realname.submit': Object.freeze({
+    id: 'account.realname.submit',
+    method: 'POST',
+    path: '/v1/account/realname',
+    idempotent: true,
+    maxRetries: 0,
+    baseBackoffMs: 0,
+    requiresAuth: true,
+    usesIdempotencyKey: true,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 15_000,
+  }),
+})
+
+/** online:resolve-endpoint 与调用方一律不得覆写的敏感／协议保留头。 */
+const FORBIDDEN_HEADER_NAMES: ReadonlySet<string> = new Set([
+  'authorization',
+  'proxy-authorization',
+  'cookie',
+  'set-cookie',
+  'host',
+  'origin',
+  'referer',
+  'content-length',
+  'transfer-encoding',
+  'connection',
+  'x-api-version',
+  'idempotency-key',
+  'adv-caller-token',
+  'adv-command',
+])
+
+const HEADER_NAME_RE = /^[A-Za-z0-9-]+$/
+const HEADER_VALUE_FORBIDDEN = /[\r\n\0]/
+
+export function isLoopbackHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase()
+  if (lower === 'localhost' || lower === '::1' || lower === '[::1]') return true
+  if (lower.startsWith('127.')) {
+    const parts = lower.split('.')
+    return parts.length === 4 && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) >= 0 && Number(p) <= 255)
+  }
+  return false
+}
+
+export interface ValidatedUrl {
+  readonly href: string
+  readonly origin: string
+}
+
+/** 校验在线端点 URL：默认仅放行 https；仅在显式允许的调试／测试环境放行回环 http。 */
+export function validateEndpointUrl(
+  rawUrl: string,
+  options: { allowLoopbackHttp?: boolean; endpointId?: string } = {},
+): ValidatedUrl {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    throw new OnlineError('ONLINE_ENDPOINT_INVALID', `端点地址格式无效：${rawUrl}`, { endpointId: options.endpointId })
+  }
+  if (parsed.username || parsed.password) {
+    throw new OnlineError('ONLINE_ENDPOINT_INVALID', '端点地址不得包含内嵌账号密码', { endpointId: options.endpointId })
+  }
+  const proto = parsed.protocol.toLowerCase()
+  if (proto === 'https:') {
+    return { href: parsed.href, origin: parsed.origin }
+  }
+  if (proto === 'http:' && options.allowLoopbackHttp === true && isLoopbackHostname(parsed.hostname)) {
+    return { href: parsed.href, origin: parsed.origin }
+  }
+  throw new OnlineError(
+    'ONLINE_ENDPOINT_INVALID',
+    proto === 'http:' ? '生产端点必须使用 https，拒绝明文 http' : `不支持的端点协议：${proto}`,
+    { endpointId: options.endpointId },
+  )
+}
+
+/** 组合 baseUrl 与逻辑路径，并做安全校验。 */
+export function buildEndpointUrl(
+  baseUrl: string,
+  path: string,
+  options: { allowLoopbackHttp?: boolean; endpointId?: string } = {},
+): ValidatedUrl {
+  const base = validateEndpointUrl(baseUrl, options)
+  if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//') || /[\r\n\0]/.test(path)) {
+    throw new OnlineError('ONLINE_ENDPOINT_INVALID', `端点路径不合法：${String(path)}`, { endpointId: options.endpointId })
+  }
+  const basePath = base.href.endsWith('/') ? base.href.slice(0, -1) : base.href
+  const full = validateEndpointUrl(`${basePath}${path}`, options)
+  if (full.origin !== base.origin) {
+    throw new OnlineError('ONLINE_ENDPOINT_INVALID', '端点路径不得跳转到不同源', { endpointId: options.endpointId })
+  }
+  return full
+}
+
+/** 过滤并标准化外部自定义头，严格剔除敏感头、协议保留头与非法字符。 */
+export function sanitizeCustomHeaders(headers: Readonly<Record<string, string>> | undefined): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (!headers || typeof headers !== 'object') return out
+  let count = 0
+  for (const [k, v] of Object.entries(headers)) {
+    if (count >= 24) break
+    if (typeof k !== 'string' || typeof v !== 'string') continue
+    const key = k.trim()
+    if (!key || key.length > 64 || !HEADER_NAME_RE.test(key)) continue
+    if (FORBIDDEN_HEADER_NAMES.has(key.toLowerCase())) continue
+    if (v.length > 1024 || HEADER_VALUE_FORBIDDEN.test(v)) continue
+    out[key] = v.trim()
+    count++
+  }
+  return out
+}
+
+/** 核验响应头 X-Api-Version 的主版本号是否兼容当前客户端（v1）。 */
+export function checkResponseProtocolVersion(
+  headers: Readonly<Record<string, string>>,
+  endpointId?: string,
+): void {
+  const raw = readHeaderCaseInsensitive(headers, 'x-api-version')
+  if (raw === undefined || raw.trim() === '') return
+  const majorText = raw.trim().split('.')[0] ?? ''
+  const major = Number(majorText)
+  if (!Number.isInteger(major) || major !== ONLINE_PROTOCOL_VERSION) {
+    throw new OnlineError(
+      'PROTOCOL_VERSION_UNSUPPORTED',
+      `服务端返回不兼容的协议版本 X-Api-Version=${raw}（客户端仅支持 v${ONLINE_PROTOCOL_VERSION}）`,
+      { status: 426, endpointId },
+    )
+  }
+}
+
+export function readHeaderCaseInsensitive(headers: Readonly<Record<string, string>>, target: string): string | undefined {
+  const lower = target.toLowerCase()
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === lower) return v
+  }
+  return undefined
+}
+
+export function parseRetryAfterSec(raw: string | undefined): number | undefined {
+  if (!raw) return undefined
+  const trimmed = raw.trim()
+  if (/^\d+$/.test(trimmed)) {
+    const n = Number(trimmed)
+    return Number.isFinite(n) ? Math.min(3600, Math.max(0, n)) : undefined
+  }
+  const dateMs = Date.parse(trimmed)
+  if (Number.isFinite(dateMs)) {
+    const deltaSec = Math.ceil((dateMs - Date.now()) / 1000)
+    return Math.min(3600, Math.max(0, deltaSec))
+  }
+  return undefined
+}
+
+/** 检查原始协议响应：核验版本头、将非 2xx 映射为标准 OnlineError。 */
+export function assertWireSuccess(res: OnlineWireResponse, endpointId: string): unknown {
+  checkResponseProtocolVersion(res.headers, endpointId)
+  if (res.status >= 200 && res.status < 300) {
+    return res.body
+  }
+  const bodyObj = res.body && typeof res.body === 'object' ? (res.body as Record<string, unknown>) : {}
+  const errObj = bodyObj.error && typeof bodyObj.error === 'object' ? (bodyObj.error as Record<string, unknown>) : bodyObj
+  const code = statusToOnlineErrorCode(res.status, errObj.code)
+  const message = typeof errObj.message === 'string' ? errObj.message : undefined
+  const retryAfterSec = parseRetryAfterSec(readHeaderCaseInsensitive(res.headers, 'retry-after'))
+  throw new OnlineError(code, message, { status: res.status, retryAfterSec, endpointId })
+}
+
+export function parseRoutesResponse(raw: unknown, allowLoopbackHttp: boolean): OnlineRouteInfo[] {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const list = Array.isArray(obj.routes) ? obj.routes : Array.isArray(raw) ? raw : []
+  const out: OnlineRouteInfo[] = []
+  const seen = new Set<string>()
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue
+    const rec = item as Record<string, unknown>
+    const id = typeof rec.id === 'string' ? rec.id.trim() : ''
+    const label = typeof rec.label === 'string' ? rec.label.trim() : id
+    const baseUrl = typeof rec.baseUrl === 'string' ? rec.baseUrl.trim() : ''
+    if (!id || !baseUrl || seen.has(id)) continue
+    try {
+      const valid = validateEndpointUrl(baseUrl, { allowLoopbackHttp })
+      seen.add(id)
+      out.push(Object.freeze({
+        id: id.slice(0, 64),
+        label: (label || id).slice(0, 128),
+        baseUrl: valid.href.replace(/\/$/, ''),
+        ...(typeof rec.region === 'string' && rec.region.trim() ? { region: rec.region.trim().slice(0, 64) } : {}),
+        ...(typeof rec.priority === 'number' && Number.isFinite(rec.priority) ? { priority: Math.floor(rec.priority) } : {}),
+        ...(typeof rec.healthy === 'boolean' ? { healthy: rec.healthy } : {}),
+        ...(typeof rec.latencyMs === 'number' && Number.isFinite(rec.latencyMs) && rec.latencyMs >= 0 ? { latencyMs: Math.round(rec.latencyMs) } : {}),
+      }))
+    } catch {
+      // 非法或明文非回环线路直接忽略，不污染线路表
+    }
+  }
+  return out
+}
+
+export interface RetryOptions {
+  readonly sleep?: (ms: number) => Promise<void>
+  readonly maxRetryWaitMs?: number
+}
+
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/** 按端点声明的幂等与退避策略执行请求；非幂等端点（maxRetries=0）绝不自动重试。 */
+export async function executeWithRetry<T>(
+  spec: OnlineEndpointSpec,
+  attemptFn: (attempt: number) => Promise<T>,
+  options: RetryOptions = {},
+): Promise<T> {
+  const sleep = options.sleep ?? defaultSleep
+  const maxWait = options.maxRetryWaitMs ?? 5_000
+  let lastError: OnlineError | undefined
+  for (let attempt = 0; attempt <= spec.maxRetries; attempt++) {
+    try {
+      return await attemptFn(attempt)
+    } catch (rawError) {
+      const err = deserializeOnlineError(rawError, spec.id)
+      lastError = err
+      const canRetry = spec.maxRetries > 0 && attempt < spec.maxRetries && err.retryable
+      if (!canRetry) throw err
+      const waitMs = err.retryAfterSec !== undefined
+        ? Math.min(maxWait, err.retryAfterSec * 1000)
+        : Math.min(maxWait, spec.baseBackoffMs * (2 ** attempt))
+      if (waitMs > 0) await sleep(waitMs)
+    }
+  }
+  throw lastError ?? new OnlineError('ONLINE_SERVER_ERROR', undefined, { endpointId: spec.id })
+}
+
+/** 生成 32 位十六进制随机请求／幂等标识（优先 Web Crypto）。 */
+export function createOnlineNonce(): string {
+  const bytes = new Uint8Array(16)
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes)
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256)
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+}

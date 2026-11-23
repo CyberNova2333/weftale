@@ -26,6 +26,7 @@ import * as extra from '../../src/core/extra/index'
 import * as explore from '../../src/core/explore/index'
 import * as growth from '../../src/core/growth/index'
 import * as collection from '../../src/core/collection/index'
+import * as online from '../../src/core/online/index'
 import { browserFonts } from '../../src/host/shared/browser'
 
 const H = (c: string) => `sha256:${c.repeat(64).slice(0, 64)}` as TaggedHash
@@ -49,6 +50,7 @@ const OPTIONAL_ROOTS = {
   explore: { module: explore, bytes: toBytes('fixture:explore@1') },
   growth: { module: growth, bytes: toBytes('fixture:growth@1') },
   collection: { module: collection, bytes: toBytes('fixture:collection@1') },
+  online: { module: online, bytes: toBytes('fixture:online@1') },
 } as const
 export type OptionalRoot = keyof typeof OPTIONAL_ROOTS
 
@@ -137,7 +139,7 @@ export const platformRoot = (host = testHost(), surface?: unknown, screens?: unk
   load: async () => platform, config: { host, surface, storyKeys, ...(screens ? { screens } : {}) },
 })
 
-export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; surface?: unknown; screens?: unknown; storyKeys?: () => StoryKeys; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode']; guardRules?: KernelConfig['guardRules']; builtinPacks?: RpmBuiltinPack[]; onSaveGcControl?: (gc: save.SaveGcControl) => void; onSaveCloudControl?: (cloud: save.SaveCloudControl) => void; hostKind?: string; scriptplay?: boolean; asset?: boolean; text?: boolean; save?: boolean; translate?: boolean; author?: boolean; audio?: boolean; stage?: boolean; battle?: boolean; extra?: boolean; explore?: boolean; growth?: boolean; collection?: boolean } = {}): Promise<Harness> {
+export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; surface?: unknown; screens?: unknown; storyKeys?: () => StoryKeys; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode']; guardRules?: KernelConfig['guardRules']; builtinPacks?: RpmBuiltinPack[]; onSaveGcControl?: (gc: save.SaveGcControl) => void; onSaveCloudControl?: (cloud: save.SaveCloudControl) => void; hostKind?: string; onlineConfig?: online.OnlinePluginConfig; scriptplay?: boolean; asset?: boolean; text?: boolean; save?: boolean; translate?: boolean; author?: boolean; audio?: boolean; stage?: boolean; battle?: boolean; extra?: boolean; explore?: boolean; growth?: boolean; collection?: boolean; online?: boolean } = {}): Promise<Harness> {
   const root = new Context()
   let store = options.store ?? emptyStore()
   let next: Answer = 'approved'
@@ -157,7 +159,7 @@ export async function startKernel(options: { channel?: BuildChannel; signingList
   const channel = options.channel ?? 'release'
   const events: Harness['events'] = []
   const host = options.host ?? testHost()
-  const extra: OptionalRoot[] = [...(options.scriptplay || options.save || options.explore || options.growth || options.collection ? ['scriptplay' as const] : []), ...(options.asset || options.text || options.audio || options.stage || options.explore || options.collection ? ['asset' as const] : []), ...(options.audio ? ['audio' as const] : []), ...(options.stage || options.explore || options.collection ? ['stage' as const] : []), ...(options.text ? ['text' as const] : []), ...(options.save ? ['save' as const] : []), ...(options.translate ? ['translate' as const] : []), ...(options.author ? ['author' as const] : []), ...(options.battle ? ['battle' as const] : []), ...(options.extra ? ['extra' as const] : []), ...(options.explore || options.collection ? ['explore' as const] : []), ...(options.growth ? ['growth' as const] : []), ...(options.collection ? ['collection' as const] : [])]
+  const extra: OptionalRoot[] = [...(options.scriptplay || options.save || options.explore || options.growth || options.collection ? ['scriptplay' as const] : []), ...(options.asset || options.text || options.audio || options.stage || options.explore || options.collection ? ['asset' as const] : []), ...(options.audio ? ['audio' as const] : []), ...(options.stage || options.explore || options.collection ? ['stage' as const] : []), ...(options.text ? ['text' as const] : []), ...(options.save ? ['save' as const] : []), ...(options.translate ? ['translate' as const] : []), ...(options.author ? ['author' as const] : []), ...(options.battle ? ['battle' as const] : []), ...(options.extra ? ['extra' as const] : []), ...(options.explore || options.collection ? ['explore' as const] : []), ...(options.growth ? ['growth' as const] : []), ...(options.collection ? ['collection' as const] : []), ...(options.online || options.onlineConfig ? ['online' as const] : [])]
   root.on('kernel:on-unit-loaded', (p) => void events.push({ type: 'loaded', payload: p }))
   root.on('kernel:on-unit-rejected', (p) => void events.push({ type: 'rejected', payload: p }))
   const kf = root.plugin(kernel, {
@@ -174,6 +176,7 @@ export async function startKernel(options: { channel?: BuildChannel; signingList
             },
           }
         : {}),
+      ...(id === 'online' && options.onlineConfig ? { config: options.onlineConfig } : {}),
     }))],
     onControl: (c: KernelControl) => { control = c },
     ...(options.watchDynamicCode ? { watchDynamicCode: options.watchDynamicCode } : {}),

@@ -4,13 +4,13 @@ import { finishRpm, loadContracts, rpmBody } from '../../build/rpm-plugin'
 import { computeManifestHash, isRpmShape } from '../../src/shared/rpm'
 
 describe('RPM 生成', () => {
-  it('扫描到的契约都通过 §21 校验，且含 Asset、Audio、Battle、Collection、Explore、Extra、Growth、Kernel、Platform、Save、ScriptPlay、Stage、Text 与 Translate', async () => {
+  it('扫描到的契约都通过 §21 校验，且含 Asset、Audio、Battle、Collection、Explore、Extra、Growth、Kernel、Online、Platform、Save、ScriptPlay、Stage、Text 与 Translate', async () => {
     const contracts = await loadContracts()
-    expect(contracts.map((c) => c.id)).toEqual(['asset', 'audio', 'battle', 'collection', 'explore', 'extra', 'growth', 'kernel', 'platform', 'save', 'scriptplay', 'stage', 'text', 'translate'])
+    expect(contracts.map((c) => c.id)).toEqual(['asset', 'audio', 'battle', 'collection', 'explore', 'extra', 'growth', 'kernel', 'online', 'platform', 'save', 'scriptplay', 'stage', 'text', 'translate'])
   })
   it('构建目标：游戏运行时不含 Author，editor 目标含 Author（附录 D Q54）', async () => {
     expect((await loadContracts('runtime')).map((c) => c.id)).not.toContain('author')
-    expect((await loadContracts('editor')).map((c) => c.id)).toEqual(['asset', 'audio', 'author', 'battle', 'collection', 'explore', 'extra', 'growth', 'kernel', 'platform', 'save', 'scriptplay', 'stage', 'text', 'translate'])
+    expect((await loadContracts('editor')).map((c) => c.id)).toEqual(['asset', 'audio', 'author', 'battle', 'collection', 'explore', 'extra', 'growth', 'kernel', 'online', 'platform', 'save', 'scriptplay', 'stage', 'text', 'translate'])
   })
   it('RPM 列出各大插件登记的 registry（TBD 5）', async () => {
     const contracts = await loadContracts()
@@ -67,6 +67,11 @@ describe('RPM 生成', () => {
     expect(rpm.slots.find((s) => s.id === 'translate:codec@1')).toMatchObject({ isolatedOnly: true, exclusiveUnit: true, selectPolicy: 'never' })
     expect(rpm.slots.find((s) => s.id === 'host:backend@1')).toEqual({ owner: 'platform', id: 'host:backend@1', policy: 'public', kind: 'registry', selectPolicy: 'never' })
     expect(rpm.slots.find((s) => s.id === 'input:scheme@1')).toEqual({ owner: 'platform', id: 'input:scheme@1', policy: 'public', kind: 'registry', selectPolicy: 'never' })
+    expect(rpm.slots.find((s) => s.id === 'net:transport@1')).toEqual({ owner: 'online', id: 'net:transport@1', policy: 'trusted', kind: 'registry', selectPolicy: 'never' })
+    expect(rpm.slots.find((s) => s.id === 'online:resolve-endpoint')).toEqual({ owner: 'online', id: 'online:resolve-endpoint', policy: 'trusted', kind: 'mechanism' })
+    expect(rpm.services.find((s) => s.id === 'account:auth')?.policy).toBe('closed')
+    expect(rpm.services.find((s) => s.id === 'account:auth')?.methods?.find((m) => m.name === 'session')).toEqual({ name: 'session', mode: 'read', policy: 'public', async: true })
+    expect(rpm.services.find((s) => s.id === 'account:auth')?.methods?.find((m) => m.name === 'login')).toEqual({ name: 'login', mode: 'admin', policy: 'closed', async: true })
     expect(rpm.slots.find((s) => s.id === 'asset:decoder@1')?.decodePath).toBe(true)
     expect(rpm.slots.find((s) => s.id === 'asset:resolve-decoding')?.decodePath).toBe(true)
     expect(rpm.services.find((s) => s.id === 'save:slots')?.methods).toEqual([

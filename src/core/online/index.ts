@@ -1,0 +1,676 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
+// Online 根插件入口（设计文稿 §18 Online、§29 Phase 5 第 1 批、§32.2／§32.3、TBD 12／13，doc-v1.129.0）。
+//
+// - 不 import cordis（D5），不判断运行环境（R1、R4），不引入 src/host 或 src/boot；
+// - 宿主持有凭据保险库由 boot 经配置注入（Tauri 为 Rust 侧保险库，网页为独立信任页源隔离保险库）；
+//   缺失时如实退化为 ONLINE_VAULT_UNSUPPORTED（R2），绝不将敏感凭据写入主壳同源存储；
+// - 对外暴露 account:auth 服务（只读摘要 public，管理操作 closed）、online:resolve-endpoint 机制插槽（trusted）、
+//   account:on-login 通知型插槽与 net:transport@1 实现位（trusted、single、fallback、default: builtin、selectPolicy: never）。
+
+import type { Context } from 'cordis'
+import { notify } from '../../shared/notify'
+import { OnlineError } from '../../shared/online-errors'
+import {
+  ONLINE_ENDPOINTS,
+  assertWireSuccess,
+  buildEndpointUrl,
+  createOnlineNonce,
+  executeWithRetry,
+  parseRoutesResponse,
+  sanitizeCustomHeaders,
+  validateEndpointUrl,
+  type OnlineEndpointId,
+} from '../../shared/online-protocol'
+import {
+  ONLINE_PROTOCOL_VERSION,
+  sanitizeAccountSessionSummary,
+  sanitizeRealnameStatus,
+  type AccountLoginEvent,
+  type AccountSessionSummary,
+  type EndpointResolveInput,
+  type EndpointResolvePatch,
+  type LoginInput,
+  type NetTransport,
+  type OnlineHostVault,
+  type OnlineRouteInfo,
+  type OnlineRouteSnapshot,
+  type OnlineWireRequest,
+  type RealnameStatus,
+  type RealnameSubmitInput,
+  type TransferIssueInput,
+  type TransferIssueResult,
+  type TransferRedeemInput,
+} from '../../shared/online-types'
+import { MechanismSlot, type WriteAuthorizer } from '../../shared/slots'
+import contract from './contract'
+import { NetTransportSlot, type NetTransportCandidate } from './transport-slot'
+
+export { contract, NetTransportSlot }
+export type { NetTransportCandidate }
+export { OnlineError, ONLINE_ERROR_CODES, ONLINE_ERROR_REGISTRY } from '../../shared/online-errors'
+export type { OnlineErrorCode } from '../../shared/online-errors'
+export { ONLINE_ENDPOINTS } from '../../shared/online-protocol'
+export type { OnlineEndpointId, OnlineEndpointSpec } from '../../shared/online-protocol'
+export type {
+  AccountLoginEvent,
+  AccountSessionSummary,
+  EndpointResolveInput,
+  EndpointResolvePatch,
+  LoginInput,
+  NetTransport,
+  OnlineHostVault,
+  OnlineRouteInfo,
+  OnlineRouteSnapshot,
+  OnlineVaultIsolation,
+  OnlineWireRequest,
+  OnlineWireResponse,
+  RealnameState,
+  RealnameStatus,
+  RealnameSubmitInput,
+  TransferIssueInput,
+  TransferIssueResult,
+  TransferRedeemInput,
+} from '../../shared/online-types'
+
+declare module 'cordis' {
+  interface Events {
+    /** 仅广播脱敏会话摘要与事件类型，绝不携带任何令牌或凭据。 */
+    'account:on-login'(payload: AccountLoginEvent): void
+  }
+}
+
+export interface AccountAuthService {
+  /** 读取脱敏后的会话摘要；默认读本地保险库，remote: true 时同步远端 GET /v1/account/session。 */
+  session(options?: { remote?: boolean }): Promise<AccountSessionSummary>
+  /** 读取脱敏后的实名核验状态；remote: true 时同步远端 GET /v1/account/realname。 */
+  realnameStatus(options?: { remote?: boolean }): Promise<RealnameStatus>
+  /** 获取可用线路列表；remote: true 时向当前线路拉取 GET /v1/routes。 */
+  routes(options?: { remote?: boolean }): Promise<readonly OnlineRouteInfo[]>
+  /** 当前线路与传输适配器状态快照。 */
+  activeRoute(): Promise<OnlineRouteSnapshot>
+  /** 账号密码登录（closed：仅内置外壳与根插件可调，凭据直达宿主保险库）。 */
+  login(input: LoginInput): Promise<AccountSessionSummary>
+  /** 退出登录并清空宿主保险库（closed：离线时同样清空本地会话）。 */
+  logout(): Promise<AccountSessionSummary>
+  /** 使用宿主持有的 refreshToken 刷新会话（closed：同飞合并防并发竞态）。 */
+  refresh(): Promise<AccountSessionSummary>
+  /** 签发一次性跨端引继码（closed）。 */
+  issueTransfer(input: TransferIssueInput): Promise<TransferIssueResult>
+  /** 核销引继码换取会话（closed）。 */
+  redeemTransfer(input: TransferRedeemInput): Promise<AccountSessionSummary>
+  /** 提交实名核验（closed：证件号直传远端，不落盘不回传）。 */
+  submitRealname(input: RealnameSubmitInput): Promise<RealnameStatus>
+  /** 切换当前生效线路（closed）。 */
+  selectRoute(routeId: string | undefined): Promise<OnlineRouteSnapshot>
+}
+
+/** 仅由 boot 交予内置外壳的封闭控制面（不进入 ctx，扩展单元不可访问）。 */
+export interface OnlineControl extends AccountAuthService {
+  /** 配置或清除自定义在线服务线路（非敏感配置，支持离线模式清空）。 */
+  setCustomRoute(baseUrl: string | undefined, label?: string): Promise<OnlineRouteSnapshot>
+  /** 替换或预置线路清单（忽略非法或非 https 线路）。 */
+  setRoutes(routes: readonly OnlineRouteInfo[], activeId?: string): OnlineRouteSnapshot
+  /** 列出 net:transport@1 候选实现。 */
+  transports(): NetTransportCandidate[]
+  /** 用户记下的传输适配器选择（undefined 为内置）。 */
+  pickedTransport(): string | undefined
+  /** 当前实际生效的传输适配器名。 */
+  activeTransport(): string
+  /** 手动切换 net:transport@1 传输适配器（undefined 切回内置）。 */
+  selectTransport(name: string | undefined): void
+  /** 启动恢复持久化的传输适配器选择。 */
+  restoreTransport(name: string | undefined): void
+  /** 订阅线路、传输或会话变化（供设置页与顶栏刷新）。 */
+  subscribe(listener: () => void): () => void
+}
+
+export interface OnlinePluginConfig {
+  /** boot 注入的宿主持有凭据保险库；缺失时按 R2 如实报 ONLINE_VAULT_UNSUPPORTED。 */
+  readonly vault?: OnlineHostVault
+  /** 仅调试与自动化测试允许回环 http://127.0.0.1；生产构建固定 false。 */
+  readonly allowLoopbackHttp?: boolean
+  /** 将封闭控制面交予内置外壳（与 Save 的 onGcControl／onCloudControl 一致）。 */
+  onOnlineControl?(control: OnlineControl): void
+  /** 预置线路列表（可选）。 */
+  readonly initialRoutes?: readonly OnlineRouteInfo[]
+  readonly initialRouteId?: string
+  readonly deviceId?: () => string
+  readonly sleep?: (ms: number) => Promise<void>
+  readonly now?: () => number
+}
+
+/** 缺少受隔离宿主保险库时的 R2 诚实退化实现：绝不落盘主壳 localStorage。 */
+export function unsupportedOnlineVault(now: () => number = Date.now): OnlineHostVault {
+  const unsupported = (endpointId?: string) =>
+    Promise.reject(new OnlineError('ONLINE_VAULT_UNSUPPORTED', undefined, { endpointId }))
+  return {
+    isolation: 'unsupported',
+    status: async () => sanitizeAccountSessionSummary({ authenticated: false, vaultIsolation: 'unsupported', updatedAt: now() }, 'unsupported'),
+    login: (req) => unsupported(req.endpointId),
+    session: (req) => unsupported(req.endpointId),
+    refresh: (req) => unsupported(req.endpointId),
+    logout: async () => sanitizeAccountSessionSummary({ authenticated: false, vaultIsolation: 'unsupported', updatedAt: now() }, 'unsupported'),
+    issueTransfer: (req) => unsupported(req.endpointId),
+    redeemTransfer: (req) => unsupported(req.endpointId),
+    realnameStatus: (req) => unsupported(req.endpointId),
+    submitRealname: (req) => unsupported(req.endpointId),
+    publicRequest: (req) => unsupported(req.endpointId),
+  }
+}
+
+export const name = 'online'
+export const inject = ['kernel:loader']
+
+const CUSTOM_ROUTE_ID = 'custom'
+
+export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
+  const authorizer = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
+  const now = config.now ?? Date.now
+  const allowLoopbackHttp = config.allowLoopbackHttp === true
+  const vault: OnlineHostVault = config.vault ?? unsupportedOnlineVault(now)
+  const listeners = new Set<() => void>()
+  const emitUiChange = () => {
+    for (const fn of [...listeners]) {
+      try {
+        fn()
+      } catch (error) {
+        console.warn('[online] 控制面订阅者出错', error)
+      }
+    }
+  }
+
+  let cachedDeviceId: string | undefined
+  const resolveDeviceId = (explicit?: string): string => {
+    if (explicit && explicit.trim()) return explicit.trim().slice(0, 128)
+    if (config.deviceId) {
+      const provided = config.deviceId().trim()
+      if (provided) return provided.slice(0, 128)
+    }
+    if (!cachedDeviceId) cachedDeviceId = `dev-${createOnlineNonce()}`
+    return cachedDeviceId
+  }
+
+  // —— 线路状态 ——
+  let routes: OnlineRouteInfo[] = []
+  let activeRouteId: string | undefined
+
+  const normalizeRouteList = (items: readonly OnlineRouteInfo[]): OnlineRouteInfo[] => {
+    const out: OnlineRouteInfo[] = []
+    const seen = new Set<string>()
+    for (const item of items) {
+      const id = item.id?.trim()
+      const baseUrl = item.baseUrl?.trim()
+      if (!id || !baseUrl || seen.has(id)) continue
+      try {
+        const valid = validateEndpointUrl(baseUrl, { allowLoopbackHttp })
+        seen.add(id)
+        out.push(Object.freeze({
+          id: id.slice(0, 64),
+          label: (item.label?.trim() || id).slice(0, 128),
+          baseUrl: valid.href.replace(/\/$/, ''),
+          ...(item.region?.trim() ? { region: item.region.trim().slice(0, 64) } : {}),
+          ...(item.priority !== undefined && Number.isFinite(item.priority) ? { priority: Math.floor(item.priority) } : {}),
+          ...(typeof item.healthy === 'boolean' ? { healthy: item.healthy } : {}),
+          ...(item.latencyMs !== undefined && Number.isFinite(item.latencyMs) && item.latencyMs >= 0 ? { latencyMs: Math.round(item.latencyMs) } : {}),
+        }))
+      } catch {
+        // 丢弃非法或非 https 线路
+      }
+    }
+    return out
+  }
+
+  if (config.initialRoutes?.length) {
+    routes = normalizeRouteList(config.initialRoutes)
+    if (config.initialRouteId && routes.some((r) => r.id === config.initialRouteId)) {
+      activeRouteId = config.initialRouteId
+    } else if (routes.length > 0) {
+      activeRouteId = routes[0]!.id
+    }
+  }
+
+  const activeRouteEntry = (): OnlineRouteInfo | undefined =>
+    activeRouteId ? routes.find((r) => r.id === activeRouteId) : undefined
+
+  // —— 机制插槽：online:resolve-endpoint（trusted） ——
+  interface ResolvedEndpoint {
+    readonly baseUrl: string
+    readonly path: string
+    readonly headers: Readonly<Record<string, string>>
+    readonly timeoutMs: number
+  }
+  const resolveEndpointSlot = new MechanismSlot<EndpointResolveInput, ResolvedEndpoint>(
+    contract.mechanismSlots[0]!,
+    authorizer,
+  )
+  ctx.provide('online:resolve-endpoint', resolveEndpointSlot)
+
+  // —— 实现位：net:transport@1（trusted、single、fallback、default: builtin、selectPolicy: never） ——
+  const builtinTransport: NetTransport = Object.freeze({
+    name: 'builtin',
+    label: '框架内置传输（宿主持有凭据保险库）',
+    send: (req: OnlineWireRequest) => vault.publicRequest(req),
+  })
+  const transports = new NetTransportSlot(contract.implSlots[0]!, authorizer, emitUiChange)
+  transports.registerBuiltin('builtin', builtinTransport)
+  ctx.provide('net:transport@1', transports)
+
+  const currentTransportEntry = () => transports.current() ?? { name: 'builtin', impl: builtinTransport }
+  const usingExternalAdapter = () => currentTransportEntry().name !== 'builtin'
+
+  const effectiveIsolation = () =>
+    usingExternalAdapter() ? ('external-adapter' as const) : vault.isolation
+
+  const buildRouteSnapshot = (): OnlineRouteSnapshot => {
+    const active = activeRouteEntry()
+    return Object.freeze({
+      activeRouteId: active?.id,
+      activeBaseUrl: active?.baseUrl,
+      routes: Object.freeze([...routes]),
+      activeTransport: currentTransportEntry().name,
+      vaultIsolation: effectiveIsolation(),
+      protocolVersion: ONLINE_PROTOCOL_VERSION,
+    })
+  }
+
+  function resolveEndpoint(endpointId: OnlineEndpointId, explicitBaseUrl?: string): {
+    url: string
+    origin: string
+    headers: Record<string, string>
+    timeoutMs: number
+  } {
+    const spec = ONLINE_ENDPOINTS[endpointId]
+    const base = explicitBaseUrl ?? activeRouteEntry()?.baseUrl
+    if (!base) {
+      throw new OnlineError('ONLINE_OFFLINE', '尚未配置在线服务线路，当前处于离线模式', { endpointId })
+    }
+    const input: EndpointResolveInput = Object.freeze({
+      endpointId,
+      method: spec.method,
+      baseUrl: base,
+      path: spec.path,
+      ...(activeRouteId ? { routeId: activeRouteId } : {}),
+      protocolVersion: ONLINE_PROTOCOL_VERSION,
+      headers: Object.freeze({}),
+      timeoutMs: spec.defaultTimeoutMs,
+    })
+    const resolved = resolveEndpointSlot.run(input, (inp) => ({
+      baseUrl: inp.baseUrl,
+      path: inp.path,
+      headers: inp.headers,
+      timeoutMs: inp.timeoutMs,
+    })) as EndpointResolvePatch | undefined
+    const nextBase = typeof resolved?.baseUrl === 'string' && resolved.baseUrl.trim() ? resolved.baseUrl.trim() : base
+    const nextPath = typeof resolved?.path === 'string' && resolved.path.trim() ? resolved.path.trim() : spec.path
+    const validated = buildEndpointUrl(nextBase, nextPath, { allowLoopbackHttp, endpointId })
+    const safeHeaders = sanitizeCustomHeaders(resolved?.headers)
+    const timeoutMs = typeof resolved?.timeoutMs === 'number' && Number.isFinite(resolved.timeoutMs)
+      ? Math.min(30_000, Math.max(1_000, Math.floor(resolved.timeoutMs)))
+      : spec.defaultTimeoutMs
+    return { url: validated.href, origin: validated.origin, headers: safeHeaders, timeoutMs }
+  }
+
+  const pickAccountBackend = (endpointId?: string) => {
+    const entry = currentTransportEntry()
+    if (entry.name === 'builtin') {
+      return { isolation: vault.isolation, backend: vault }
+    }
+    if (!entry.impl.account) {
+      throw new OnlineError(
+        'ONLINE_VAULT_UNSUPPORTED',
+        `所选第三方传输适配器「${entry.name}」未实现账号操作（且绝不回落访问内置凭据保险库）`,
+        { endpointId },
+      )
+    }
+    return { isolation: 'external-adapter' as const, backend: entry.impl.account }
+  }
+
+  let cachedSession: AccountSessionSummary = sanitizeAccountSessionSummary(
+    { authenticated: false, vaultIsolation: effectiveIsolation(), updatedAt: now() },
+    effectiveIsolation(),
+    activeRouteId,
+  )
+
+  const sameSession = (a: AccountSessionSummary, b: AccountSessionSummary): boolean =>
+    a.authenticated === b.authenticated
+    && a.accountId === b.accountId
+    && a.displayName === b.displayName
+    && a.expiresAt === b.expiresAt
+    && a.apiOrigin === b.apiOrigin
+    && a.vaultIsolation === b.vaultIsolation
+    && a.routeId === b.routeId
+    && a.realname?.status === b.realname?.status
+    && a.realname?.ageBracket === b.realname?.ageBracket
+    && a.realname?.verifiedAt === b.realname?.verifiedAt
+    && a.realname?.reason === b.realname?.reason
+
+  const recordSession = (raw: unknown, isolation = effectiveIsolation(), forceNotify = false): AccountSessionSummary => {
+    const next = sanitizeAccountSessionSummary(raw, isolation, activeRouteId)
+    if (!forceNotify && sameSession(cachedSession, next)) {
+      return cachedSession
+    }
+    cachedSession = next
+    emitUiChange()
+    return cachedSession
+  }
+
+  const broadcastLogin = (
+    event: AccountLoginEvent['event'],
+    session: AccountSessionSummary,
+  ): void => {
+    const payload: AccountLoginEvent = Object.freeze({
+      event,
+      session,
+      at: now(),
+    })
+    notify(ctx, 'account:on-login', payload)
+  }
+
+  let inflightRefresh: Promise<AccountSessionSummary> | undefined
+
+  const authImpl: AccountAuthService = {
+    async session(options) {
+      const entry = currentTransportEntry()
+      if (!options?.remote) {
+        if (entry.name === 'builtin') {
+          try {
+            return recordSession(await vault.status(), vault.isolation)
+          } catch {
+            return cachedSession
+          }
+        }
+        if (entry.impl.account) {
+          try {
+            return recordSession(await entry.impl.account.status(), 'external-adapter')
+          } catch {
+            return cachedSession
+          }
+        }
+        return cachedSession
+      }
+      const spec = ONLINE_ENDPOINTS['account.session']
+      const { isolation, backend } = pickAccountBackend(spec.id)
+      const result = await executeWithRetry(spec, async () => {
+        const ep = resolveEndpoint(spec.id)
+        return backend.session({
+          endpointId: spec.id,
+          url: ep.url,
+          headers: ep.headers,
+          timeoutMs: ep.timeoutMs,
+        })
+      }, { sleep: config.sleep })
+      return recordSession(result, isolation)
+    },
+
+    async realnameStatus(options) {
+      if (!options?.remote) {
+        const cur = await authImpl.session()
+        return cur.realname ?? sanitizeRealnameStatus({ status: 'unverified' })
+      }
+      const spec = ONLINE_ENDPOINTS['account.realname.status']
+      const { isolation, backend } = pickAccountBackend(spec.id)
+      const rn = await executeWithRetry(spec, async () => {
+        const ep = resolveEndpoint(spec.id)
+        return backend.realnameStatus({
+          endpointId: spec.id,
+          url: ep.url,
+          headers: ep.headers,
+          timeoutMs: ep.timeoutMs,
+        })
+      }, { sleep: config.sleep })
+      const sanitized = sanitizeRealnameStatus(rn)
+      if (cachedSession.authenticated) {
+        recordSession({ ...cachedSession, realname: sanitized, updatedAt: now() }, isolation)
+      }
+      return sanitized
+    },
+
+    async routes(options) {
+      if (!options?.remote) {
+        return Object.freeze([...routes])
+      }
+      const spec = ONLINE_ENDPOINTS['online.routes']
+      const entry = currentTransportEntry()
+      const data = await executeWithRetry(spec, async () => {
+        const ep = resolveEndpoint(spec.id)
+        const wireRes = await entry.impl.send({
+          endpointId: spec.id,
+          method: spec.method,
+          url: ep.url,
+          headers: ep.headers,
+          timeoutMs: ep.timeoutMs,
+        })
+        return assertWireSuccess(wireRes, spec.id)
+      }, { sleep: config.sleep })
+      const fetched = parseRoutesResponse(data, allowLoopbackHttp)
+      if (fetched.length > 0) {
+        const custom = routes.find((r) => r.id === CUSTOM_ROUTE_ID)
+        routes = custom && !fetched.some((r) => r.id === CUSTOM_ROUTE_ID) ? [...fetched, custom] : fetched
+        if (!activeRouteId || !routes.some((r) => r.id === activeRouteId)) {
+          activeRouteId = routes[0]!.id
+        }
+        emitUiChange()
+      }
+      return Object.freeze([...routes])
+    },
+
+    async activeRoute() {
+      return buildRouteSnapshot()
+    },
+
+    async login(input) {
+      const spec = ONLINE_ENDPOINTS['account.login']
+      const username = input?.username?.trim()
+      const password = input?.password?.trim()
+      if (!username || !password) {
+        throw new OnlineError('ONLINE_INVALID_REQUEST', '请输入账号和密码', { endpointId: spec.id })
+      }
+      const { isolation, backend } = pickAccountBackend(spec.id)
+      const ep = resolveEndpoint(spec.id)
+      const summary = await executeWithRetry(spec, () => backend.login({
+        endpointId: spec.id,
+        url: ep.url,
+        headers: ep.headers,
+        timeoutMs: ep.timeoutMs,
+        username,
+        password,
+        deviceId: resolveDeviceId(input.deviceId),
+      }), { sleep: config.sleep })
+      const clean = recordSession(summary, isolation)
+      broadcastLogin('login', clean)
+      return clean
+    },
+
+    async logout() {
+      const spec = ONLINE_ENDPOINTS['account.logout']
+      const { isolation, backend } = pickAccountBackend(spec.id)
+      let url = ''
+      let headers: Record<string, string> = {}
+      let timeoutMs = spec.defaultTimeoutMs
+      try {
+        const ep = resolveEndpoint(spec.id)
+        url = ep.url
+        headers = ep.headers
+        timeoutMs = ep.timeoutMs
+      } catch {
+        // 离线或未配置线路时仍继续清空本地保险库
+      }
+      const summary = await backend.logout({
+        endpointId: spec.id,
+        url,
+        headers,
+        timeoutMs,
+      })
+      const clean = recordSession({ ...summary, authenticated: false }, isolation)
+      broadcastLogin('logout', clean)
+      return clean
+    },
+
+    async refresh() {
+      if (inflightRefresh) return inflightRefresh
+      const spec = ONLINE_ENDPOINTS['account.refresh']
+      const { isolation, backend } = pickAccountBackend(spec.id)
+      const idempotencyKey = `refresh-${createOnlineNonce()}`
+      const task = (async () => {
+        const summary = await executeWithRetry(spec, async () => {
+          const ep = resolveEndpoint(spec.id)
+          return backend.refresh({
+            endpointId: spec.id,
+            url: ep.url,
+            headers: ep.headers,
+            timeoutMs: ep.timeoutMs,
+            idempotencyKey,
+          })
+        }, { sleep: config.sleep })
+        const clean = recordSession(summary, isolation)
+        broadcastLogin('refresh', clean)
+        return clean
+      })()
+      inflightRefresh = task
+      try {
+        return await task
+      } finally {
+        if (inflightRefresh === task) inflightRefresh = undefined
+      }
+    },
+
+    async issueTransfer(input) {
+      const spec = ONLINE_ENDPOINTS['account.transfer.issue']
+      const transferPassword = input?.transferPassword?.trim()
+      if (!transferPassword) {
+        throw new OnlineError('ONLINE_INVALID_REQUEST', '请设置引继密码', { endpointId: spec.id })
+      }
+      const { backend } = pickAccountBackend(spec.id)
+      const ep = resolveEndpoint(spec.id)
+      const idempotencyKey = input.idempotencyKey?.trim() || `transfer-${createOnlineNonce()}`
+      const raw = await executeWithRetry(spec, () => backend.issueTransfer({
+        endpointId: spec.id,
+        url: ep.url,
+        headers: ep.headers,
+        timeoutMs: ep.timeoutMs,
+        transferPassword,
+        idempotencyKey,
+      }), { sleep: config.sleep })
+      return Object.freeze({
+        transferCode: String(raw.transferCode),
+        expiresAt: Number.isFinite(raw.expiresAt) ? Math.floor(raw.expiresAt) : 0,
+      })
+    },
+
+    async redeemTransfer(input) {
+      const spec = ONLINE_ENDPOINTS['account.transfer.redeem']
+      const transferCode = input?.transferCode?.trim()
+      const transferPassword = input?.transferPassword?.trim()
+      if (!transferCode || !transferPassword) {
+        throw new OnlineError('ONLINE_INVALID_REQUEST', '请输入引继码与引继密码', { endpointId: spec.id })
+      }
+      const { isolation, backend } = pickAccountBackend(spec.id)
+      const ep = resolveEndpoint(spec.id)
+      const summary = await executeWithRetry(spec, () => backend.redeemTransfer({
+        endpointId: spec.id,
+        url: ep.url,
+        headers: ep.headers,
+        timeoutMs: ep.timeoutMs,
+        transferCode,
+        transferPassword,
+        deviceId: resolveDeviceId(input.deviceId),
+      }), { sleep: config.sleep })
+      const clean = recordSession(summary, isolation)
+      broadcastLogin('transfer-redeem', clean)
+      return clean
+    },
+
+    async submitRealname(input) {
+      const spec = ONLINE_ENDPOINTS['account.realname.submit']
+      const legalName = input?.legalName?.trim()
+      const idNumber = input?.idNumber?.trim()
+      if (!legalName || !idNumber) {
+        throw new OnlineError('ONLINE_INVALID_REQUEST', '请输入真实姓名与证件号码', { endpointId: spec.id })
+      }
+      const { isolation, backend } = pickAccountBackend(spec.id)
+      const ep = resolveEndpoint(spec.id)
+      const idempotencyKey = input.idempotencyKey?.trim() || `realname-${createOnlineNonce()}`
+      const rn = await executeWithRetry(spec, () => backend.submitRealname({
+        endpointId: spec.id,
+        url: ep.url,
+        headers: ep.headers,
+        timeoutMs: ep.timeoutMs,
+        legalName,
+        idNumber,
+        idType: input.idType ?? 'national_id',
+        idempotencyKey,
+      }), { sleep: config.sleep })
+      const sanitized = sanitizeRealnameStatus(rn)
+      const nextSession = recordSession(
+        { ...cachedSession, authenticated: true, realname: sanitized, updatedAt: now() },
+        isolation,
+      )
+      broadcastLogin('realname-updated', nextSession)
+      return sanitized
+    },
+
+    async selectRoute(routeId) {
+      if (routeId === undefined || routeId === '') {
+        activeRouteId = undefined
+        emitUiChange()
+        return buildRouteSnapshot()
+      }
+      if (!routes.some((r) => r.id === routeId)) {
+        throw new OnlineError('ONLINE_NOT_FOUND', `未找到线路：${routeId}`)
+      }
+      activeRouteId = routeId
+      emitUiChange()
+      return buildRouteSnapshot()
+    },
+  }
+
+  ctx.provide('account:auth', authImpl)
+
+  const control: OnlineControl = {
+    ...authImpl,
+    async setCustomRoute(baseUrl, label) {
+      if (baseUrl === undefined || baseUrl.trim() === '') {
+        routes = routes.filter((r) => r.id !== CUSTOM_ROUTE_ID)
+        if (activeRouteId === CUSTOM_ROUTE_ID) activeRouteId = routes[0]?.id
+        emitUiChange()
+        return buildRouteSnapshot()
+      }
+      const valid = validateEndpointUrl(baseUrl.trim(), { allowLoopbackHttp })
+      const entry: OnlineRouteInfo = Object.freeze({
+        id: CUSTOM_ROUTE_ID,
+        label: (label?.trim() || '自定义线路').slice(0, 128),
+        baseUrl: valid.href.replace(/\/$/, ''),
+      })
+      routes = [...routes.filter((r) => r.id !== CUSTOM_ROUTE_ID), entry]
+      activeRouteId = CUSTOM_ROUTE_ID
+      emitUiChange()
+      return buildRouteSnapshot()
+    },
+    setRoutes(nextRoutes, nextActiveId) {
+      routes = normalizeRouteList(nextRoutes)
+      if (nextActiveId !== undefined) {
+        activeRouteId = routes.some((r) => r.id === nextActiveId) ? nextActiveId : undefined
+      } else if (activeRouteId && !routes.some((r) => r.id === activeRouteId)) {
+        activeRouteId = routes[0]?.id
+      }
+      emitUiChange()
+      return buildRouteSnapshot()
+    },
+    transports: () => transports.candidates(),
+    pickedTransport: () => transports.picked(),
+    activeTransport: () => currentTransportEntry().name,
+    selectTransport: (target) => transports.select(target),
+    restoreTransport: (target) => transports.restore(target),
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
+    },
+  }
+
+  config.onOnlineControl?.(control)
+
+  ctx.effect(() => () => {
+    listeners.clear()
+  })
+}

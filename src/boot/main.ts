@@ -13,6 +13,7 @@ import { fromBase64 } from '../shared/bytes'
 import type { RejectCode } from '../shared/codes'
 import type { HostBackend, HostTier } from '../shared/host-types'
 import type { KernelConfig, KernelControl, RootModuleRef } from '../core/kernel/index'
+import type { OnlineControl } from '../core/online/index'
 import type { SaveCloudControl, SaveGcControl } from '../core/save/index'
 import type { TrustFrame } from '../host/shared/trust-frame'
 import { watchDynamicCode } from '../host/shared/dynamic-code'
@@ -20,6 +21,7 @@ import { mountShell, type PackPicker } from '../shell/index'
 import { createStoryKeyboard } from '../shell/story-keyboard'
 import { createInputSchemePreference } from '../shell/input-scheme'
 import { createHostBackendPreference } from '../shell/host-backend'
+import { createOnlinePreference } from '../shell/online-pref'
 import { BOOT_DEADLINE_MS, withDeadline, type BootRun } from './deadline'
 
 declare const __ADV_BUILD_CHANNEL__: BuildChannel
@@ -39,7 +41,8 @@ let reportState: ((state: string) => Promise<void>) | undefined
 const storyKeyboard = createStoryKeyboard()
 const inputScheme = createInputSchemePreference()
 const hostBackend = createHostBackendPreference()
-const shell = mountShell(document.body, storyKeyboard, inputScheme, hostBackend)
+const onlinePref = createOnlinePreference()
+const shell = mountShell(document.body, storyKeyboard, inputScheme, hostBackend, onlinePref)
 
 // 动态代码留痕（§15.8）：最先订阅，Kernel 就绪前的拦截先缓存，交给 Kernel 后补录；只留最近 1000 条（漏洞审计报告 P2-15）
 const EARLY_DYNAMIC_CODE_MAX = 1000
@@ -94,7 +97,7 @@ async function selectHost(rpm: Rpm): Promise<SelectedHost> {
     const { createTauriHost } = await import('../host/tauri/backend')
     const { tauriPackPicker } = await import('../host/tauri/pack-source')
     const trustOrigin = tauriOrigin('trust')
-    const frame = await connectTrustFrame(`${trustOrigin}/trust.html`, trustOrigin)
+    const frame = await connectTrustFrame(`${trustOrigin}/trust.html`, trustOrigin, undefined, 'host-native')
     return { hostKind: 'tauri', host: createTauriHost(tier), trust: frame, picker: tauriPackPicker() }
   }
   const { createWebHost } = await import('../host/web/backend')
@@ -105,7 +108,7 @@ async function selectHost(rpm: Rpm): Promise<SelectedHost> {
   const appVersion = /\/offline-app\/([a-f0-9]{64})\/$/.exec(new URL(document.baseURI).pathname)?.[1]
   const offlineRelease = appVersion && trustVersion && /^[a-f0-9]{64}$/.test(trustVersion)
   const trustPage = offlineRelease ? new URL(`/offline-trust/${trustVersion}/trust.html`, __ADV_TRUST_ORIGIN__).href : __ADV_TRUST_PAGE__
-  const frame = await connectTrustFrame(trustPage, __ADV_TRUST_ORIGIN__)
+  const frame = await connectTrustFrame(trustPage, __ADV_TRUST_ORIGIN__, undefined, 'isolated-origin')
   const prepareOffline = offlineRelease ? async () => {
     if (await frame.offlineVersion() !== trustVersion) return false
     const { prepareOfflineWorker } = await import('../host/web/offline')
@@ -156,10 +159,11 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   run.live()
   const trust = frame.binding
   // 启动时先核验持久化与内嵌清单；无法核验不能带着空官方名单继续装载。
-  await Promise.all([trust.signingList(), storyKeyboard.ready, inputScheme.ready, hostBackend.ready])
+  await Promise.all([trust.signingList(), storyKeyboard.ready, inputScheme.ready, hostBackend.ready, onlinePref.ready])
   run.live()
   let saveGc: SaveGcControl | undefined
   let saveCloud: SaveCloudControl | undefined
+  let onlineControl: OnlineControl | undefined
   const roots: RootModuleRef[] = rpm.rootPlugins
     .filter((p) => p.id !== 'kernel')
     .map((p) => ({
@@ -169,6 +173,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
       load: () => import(/* @vite-ignore */ coreUrl(p.id)) as Promise<Record<string, unknown>>,
       ...(p.id === 'platform' ? { config: { host, surface: shell.surface, screens: shell.screens, storyKeys: shell.storyKeys } } : {}),
       ...(p.id === 'save' ? { config: { hostKind, onGcControl: (gc: SaveGcControl) => { saveGc = gc }, onCloudControl: (cloud: SaveCloudControl) => { saveCloud = cloud } } } : {}),
+      ...(p.id === 'online' ? { config: { vault: frame.onlineVault, allowLoopbackHttp: __ADV_BUILD_CHANNEL__ === 'debug', onOnlineControl: (online: OnlineControl) => { onlineControl = online } } } : {}),
     }))
 
   setState('loading')
@@ -201,7 +206,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   }
   run.live()
   // 控制面只交给内置外壳（L11），不进 ctx
-  shell.attach({ context: root, control, trust: frame, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker, gc: saveGc, cloud: saveCloud })
+  shell.attach({ context: root, control, trust: frame, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker, gc: saveGc, cloud: saveCloud, online: onlineControl })
   setState('ready')
   if (prepareOffline) {
     shell.setOfflineStatus('正在准备离线使用')

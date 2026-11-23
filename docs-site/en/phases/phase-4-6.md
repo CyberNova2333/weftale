@@ -11,7 +11,7 @@ This document was translated by an AI language model. In case of any discrepanci
 
 Phases 4–6 cover the subsequent capabilities moving the framework from a standalone offline game to a multi-platform, online-connected, and authorable ecosystem. The shared foundation among these three phases is that they all build upon stable contracts from prior phases, and all involve environments or services external to the framework; thus, isolated standalone tests can never substitute for real-world environmental acceptance.
 
-**Status: Phase 4 is In Progress (full Save orphan GC, cloud save contracts / offline sync queue / 3-way conflict resolution / cross-host `SaveBundle` interchange / cloud orphan deletion propagation, and Linux/Android native host automation landed); Phase 5 and Phase 6 remain Planned.**
+**Status: Phase 4 and Phase 5 are In Progress (Phase 4 has landed full Save orphan GC, cloud save contracts / offline sync queue / 3-way conflict resolution / cross-host `SaveBundle` interchange / cloud orphan deletion propagation, host backend persistence, unified story input with six multi-touch gestures, `input:scheme@1`, performance tiering, reduced motion, and application-wide offline mode; Phase 5 has landed Batch 1 `online@1` foundation, open REST/JSON v1 protocol, host-owned credential vault, and `account:auth` account login / transfer / real-name verification); Phase 6 remains Planned.**
 
 Foundational interfaces currently landed include: Save slots, flag ownership, and the `progress:stats` visited set (Phase 1); Platform's `host:backend@1` host backend implementation position (Phase 0); and Author's `editor:doc` document model (Phase 1). New capabilities introduced across these phases include cloud save implementations, New Game+ inheritance, complete orphan GC, input routing, performance tiering, and accessibility; story controls now use `input:route`. Stage reads the current session’s tier from `perf:tier.current()`. The first accessibility service exposes the system’s reduced-motion preference. These foundational interfaces do not constitute evidence of completion for subsequent phases.
 
@@ -104,21 +104,21 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 
 | Deliverable | Key Interface or Artifact | Status |
 | :--- | :--- | :---: |
-| Accounts, Auth & Identity | `account:auth` | Planned |
-| Asset Hotfix Distribution | `update:hotfix` | Planned |
-| Social Features | `social:*` | Planned |
-| Events & Schedules | `liveops:schedule` | Planned |
-| Gacha & Payments | `gacha:*`, `payment:*` | Planned |
-| Mail & Announcements | `liveops:on-event` | Planned |
+| Accounts, Auth & Identity (Batch 1 Foundation) | `online@1`, `account:auth`, `account:on-login`, `online:resolve-endpoint`, `net:transport@1`, open REST/JSON v1 protocol, centralized error codes, host-owned credential vault (Tauri Rust `online-vault.json` + `ureq` and web isolated trust origin IndexedDB), topbar route capsule, and standalone Settings "Download Routes" / "Account" | Completed |
+| Asset Hotfix Distribution (Batch 2) | `update:hotfix` | Planned |
+| Events & Schedules (Batch 3) | `liveops:schedule` | Planned |
+| Mail & Announcements (Batch 3) | `liveops:on-event` | Planned |
+| Social Features (Batch 3) | `social:*` | Planned |
+| Gacha & Payments (Batch 4) | `gacha:*`, `payment:*` | Planned |
 
 ### Exit Criteria
 
-- [ ] Player accounts can log in and successfully execute an account transfer workflow.
+- [x] Player accounts can log in and successfully execute an account transfer workflow (`account:auth` login, session restoration, refresh, logout, one-time transfer-code issuance/redemption, and real-name status query/submission passed shared contracts across Web and four native hosts, with raw tokens isolated inside the host credential vault).
 - [ ] Assets can be hot-updated, with updates provably restricted from touching large plugins or the RPM.
 - [ ] Payment callbacks resolve within the host process, keeping sensitive credentials outside the WebView.
 - [ ] Automated tests verify that hotfixes cannot alter large plugins or the RPM.
-- [ ] All external-facing interfaces have documentation and sample invocations, free of proprietary internal endpoints.
-- [ ] Online contract test suites pass across Web and host environments (using local mock services).
+- [ ] All external-facing interfaces have documentation and sample invocations, free of proprietary internal endpoints (all 9 Batch 1 endpoints are documented with `https://api.example.invalid` in [Online Large Plugin](/en/plugins/online); Batches 2–4 follow with their implementations).
+- [ ] Online contract test suites pass across Web and host environments (Batch 1 `online-protocol.test.ts` 4 tests and `online-account.test.ts` 6 tests passed across Web and four native hosts; Batches 2–4 remain planned).
 
 ### Pending Items & Risks
 
@@ -182,10 +182,10 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 | Phase | Status | Existing Prerequisites | Phase-Specific Evidence |
 | :--- | :---: | :--- | :--- |
 | Phase 4 | In Progress | Save slots, flag ownership, `progress:stats`, and Platform `host:backend@1` (Phases 0–1) | Cloud save and orphan GC (`save-cloud.test.ts`, `save-gc.test.ts`, `save-indexeddb.test.ts`, `gc-modal.test.ts`), `test/host/linux-webdriver.mjs` (WebKitGTK `503/515`), and Android 14 (API 34) emulator native verification (`511/515`) |
-| Phase 5 | Planned | None | None |
+| Phase 5 | In Progress | Platform standalone Settings framework and isolated trust channel (Phases 0–3) | Batch 1 `online@1` foundation and host-owned credential vault (`online-protocol.test.ts` 4 tests, `online-account.test.ts` 6 tests, `src-tauri` `online_vault` Rust loopback tests, and Linux / Windows 11 / Android 14 / macOS 15.8.3 native shared contracts & host smoke) |
 | Phase 6 | Planned | `editor:doc` document model (Phase 1) | None |
 
-Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for unfinished items. Phases 5–6 currently possess zero dedicated contract tests; Phase 4 story key remapping, standard gamepad support, two-finger tap Back, and the initial third-party input scheme slot (`input:scheme@1`) have passed shared contracts on the web and four native hosts. Phase 4 still awaits physical controller testing, physical Android phone human-touch verification, remaining multi-touch gestures, historical macOS Pixi WebGL reruns, and native iOS verification.
+Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for unfinished items. Phase 5 Batch 1 (`online@1` foundation, open protocol v1, host credential vault, and `account:auth`) has passed shared contracts across Web and four native hosts, while Batches 2–4 (hotfix, live-ops/social, gacha/payment) remain planned; Phase 6 currently possesses zero dedicated contract tests. Phase 4 story key remapping, standard gamepad support, all six story multi-touch gestures, the third-party input scheme slot (`input:scheme@1`), and host backend (`host:backend@1`) local persistence have passed shared contracts on the web and four native hosts. Phase 4 still awaits physical controller testing, physical Android phone human-touch verification, historical macOS Pixi WebGL reruns, and native iOS verification.
 
 ## Shared Prerequisites for All Three Phases
 
@@ -203,6 +203,7 @@ Existing prerequisites indicate strictly the presence of interface foundations; 
 - [Current Status & Tests](/en/phases/status)
 - [Save Large Plugin](/en/plugins/save)
 - [Platform Large Plugin](/en/plugins/platform)
+- [Online Large Plugin](/en/plugins/online)
 - [Author Large Plugin](/en/plugins/author)
 - [Planned Large Plugins](/en/plugins/planned)
 - [Orphan Marking & GC](/en/architecture/orphans)

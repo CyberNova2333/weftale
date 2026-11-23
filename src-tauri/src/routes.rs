@@ -5,7 +5,7 @@
 //! 前端可调用的一切都在这张静态表里：`Route { name, callers, channel }`。
 //! - 来源由原生传输层传入，与口令分别核验；拒绝与同名 Tauri 未注册命令逐字相同。
 //! - `Debug` 路由连同处理函数只在 `debug-channel` 特性下编译（见 debug.rs），release 里不存在。
-use crate::{consts, limits, pack_writer, packs, trust_store, Handshake, HostState};
+use crate::{consts, limits, online_vault, pack_writer, packs, trust_store, Handshake, HostState};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use tauri::ipc::InvokeBody;
@@ -74,6 +74,18 @@ pub fn table() -> Vec<Route> {
             channel: Channel::Release,
             handler: trust_store::save,
         },
+        // Online 宿主持有凭据保险库与鉴权代理（§18 Online、§32.2 #6，doc-v1.129.0）：
+        // 仅允许独立源 TrustFrame 经启动前建立的专用通道调用，主外壳与扩展单元均不可直调。
+        Route { name: "host.online.status", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::status },
+        Route { name: "host.online.login", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::login },
+        Route { name: "host.online.session", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::session },
+        Route { name: "host.online.refresh", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::refresh },
+        Route { name: "host.online.logout", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::logout },
+        Route { name: "host.online.transfer.issue", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::issue_transfer },
+        Route { name: "host.online.transfer.redeem", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::redeem_transfer },
+        Route { name: "host.online.realname.status", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::realname_status },
+        Route { name: "host.online.realname.submit", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::realname_submit },
+        Route { name: "host.online.public", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::public_request },
     ];
     #[cfg(feature = "debug-channel")]
     routes.extend(crate::debug::routes());
@@ -244,7 +256,7 @@ mod tests {
     #[test]
     fn trust_routes_are_trust_frame_only() {
         for r in table() {
-            if r.name.starts_with("host.trust.") {
+            if r.name.starts_with("host.trust.") || r.name.starts_with("host.online.") {
                 assert_eq!(r.callers, Callers::TrustFrame, "{}", r.name);
             }
         }

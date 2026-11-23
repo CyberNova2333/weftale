@@ -5,6 +5,16 @@
 // 个人信任仅能查询相关快照、请求用户裁决；官方清单另经根签名授权更新，不能改写个人批准。
 import type { DecisionRequest, TrustBinding, TrustQuery } from '../../shared/trust-types'
 import type { SigningListView, TrustSnapshot } from '../../shared/guard-types'
+import { deserializeOnlineError } from '../../shared/online-errors'
+import type {
+  AccountSessionSummary,
+  HostVaultEnvelope,
+  OnlineHostVault,
+  OnlineVaultIsolation,
+  OnlineWireResponse,
+  RealnameStatus,
+  TransferIssueResult,
+} from '../../shared/online-types'
 
 interface Pending {
   resolve(value: unknown): void
@@ -25,6 +35,8 @@ export interface TrustFrameUi {
 
 export interface TrustFrame {
   binding: TrustBinding
+  /** 仅 boot 交予 Online 根插件的宿主持有凭据保险库通道（不进 ctx，扩展不可触达）。 */
+  onlineVault: OnlineHostVault
   offlineVersion(): Promise<string | undefined>
   /** 信任页 iframe；需要用户操作时带 data-adv-trust-active 属性。 */
   element: HTMLIFrameElement
@@ -35,8 +47,14 @@ export interface TrustFrame {
 
 /** 信任页加载并应答的期限。 */
 export const TRUST_READY_MS = 10_000
+const ONLINE_VAULT_CALL_MS = 35_000
 
-export async function connectTrustFrame(trustPageUrl: string, trustOrigin: string, readyMs = TRUST_READY_MS): Promise<TrustFrame> {
+export async function connectTrustFrame(
+  trustPageUrl: string,
+  trustOrigin: string,
+  readyMs = TRUST_READY_MS,
+  vaultIsolation: OnlineVaultIsolation = 'isolated-origin',
+): Promise<TrustFrame> {
   const frame = document.createElement('iframe')
   frame.src = trustPageUrl
   frame.title = '信任与权限确认'
@@ -141,6 +159,25 @@ export async function connectTrustFrame(trustPageUrl: string, trustOrigin: strin
     snapshot: (query: TrustQuery) => call<TrustSnapshot>('snapshot', query, readyMs),
     decide: (request: DecisionRequest) => whileActive(() => call<'approved' | 'declined'>('decide', request)),
   }
+  const unwrapVault = async <T>(method: string, params: unknown, endpointId?: string): Promise<T> => {
+    const env = await call<HostVaultEnvelope<T>>(method, params, ONLINE_VAULT_CALL_MS)
+    if (env && typeof env === 'object' && env.ok === true) return env.data
+    const err = env && typeof env === 'object' && 'error' in env ? env.error : undefined
+    throw deserializeOnlineError(err, endpointId)
+  }
+  const onlineVault: OnlineHostVault = {
+    isolation: vaultIsolation,
+    status: () => unwrapVault<AccountSessionSummary>('online.status', {}),
+    login: (req) => unwrapVault<AccountSessionSummary>('online.login', req, req.endpointId),
+    session: (req) => unwrapVault<AccountSessionSummary>('online.session', req, req.endpointId),
+    refresh: (req) => unwrapVault<AccountSessionSummary>('online.refresh', req, req.endpointId),
+    logout: (req) => unwrapVault<AccountSessionSummary>('online.logout', req, req.endpointId),
+    issueTransfer: (req) => unwrapVault<TransferIssueResult>('online.transfer.issue', req, req.endpointId),
+    redeemTransfer: (req) => unwrapVault<AccountSessionSummary>('online.transfer.redeem', req, req.endpointId),
+    realnameStatus: (req) => unwrapVault<RealnameStatus>('online.realname.status', req, req.endpointId),
+    submitRealname: (req) => unwrapVault<RealnameStatus>('online.realname.submit', req, req.endpointId),
+    publicRequest: (req) => unwrapVault<OnlineWireResponse>('online.public', req, req.endpointId),
+  }
   const ui: TrustFrameUi = {
     setTheme: async (theme) => {
       await call<boolean>('theme', theme, readyMs)
@@ -154,5 +191,5 @@ export async function connectTrustFrame(trustPageUrl: string, trustOrigin: strin
       return () => void listeners.delete(listener)
     },
   }
-  return { binding, offlineVersion: () => call<string | undefined>('offlineVersion', undefined, 120_000), element: frame, ui, dispose: () => close(new Error('信任页通道已关闭')) }
+  return { binding, onlineVault, offlineVersion: () => call<string | undefined>('offlineVersion', undefined, 120_000), element: frame, ui, dispose: () => close(new Error('信任页通道已关闭')) }
 }

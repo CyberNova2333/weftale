@@ -43,3 +43,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 getrandom = "0.3"
 sha2 = "0.10"
+# 宿主持有凭据保险库与鉴权代理（设计文稿 §18 Online、§32.2 #6，2026-11-23 开发者批准）：
+# 纯同步 HTTP/1.1 + rustls（ring + webpki-roots），零 OpenSSL 与 Android JNI 额外依赖。
+ureq = { version = "=3.5.2", default-features = false, features = ["rustls", "json"] }

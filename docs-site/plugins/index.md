@@ -7,8 +7,7 @@ description: Weftale 的 16 个大插件、契约版本、实现状态与主要�
 
 Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建期由根插件名单（RPM）写死，第三方不能新增大插件；可替换的是各插件登记的实现位，可介入的是机制插槽与写边。
 
-- **15 个已落地**：仓库中有 `src/core/<id>/contract.ts` 与真实实现，参与 RPM 生成与启动核验。
-- **1 个规划中**：当前仅处于远期阶段规划，尚无 `src/core/online/` 目录、契约或实现；框架不为「以后大概会有」预留空服务。
+- **16 个已落地**：仓库中全部 16 个大插件均已具备 `src/core/<id>/contract.ts` 与真实实现，参与 RPM 生成与启动核验（`runtime` 目标包含除 Author 外的 15 个运行时根插件，`editor` 目标包含全部 16 个）。
 
 ## 状态分布
 
@@ -17,8 +16,8 @@ Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建�
 | 状态 | 数量 | 大插件 |
 | :--- | :---: | :--- |
 | 已完成 | 11 | Kernel、Asset、ScriptPlay、Stage、Audio、Text、Save、Translate、Explore、Collection、Extra |
-| 实现中 | 4 | Platform、Battle、Author、Growth |
-| 未实现 | 1 | Online |
+| 实现中 | 5 | Platform、Battle、Author、Growth、Online |
+| 未实现 | 0 | — |
 
 ## 总表
 
@@ -39,7 +38,7 @@ Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建�
 | **Growth** | `growth@1` | 实现中（等级与强化范围已验收；觉醒、装备与技能强化已接入，跨重启缺定义保护已接入） | `growth:stats`、`growth:items`、`growth:equipments`、`growth:skill-ups`、`growth:resolve-cost`、`growth:resolve-cap`、`growth:formula@1` | [/plugins/growth](/plugins/growth) |
 | **Collection** | `collection@1` | 已完成（图鉴、任务、商店与购买事务范围） | `archive:gallery`、`quest:registry`、`vendor:shop`、`quest:resolve-completion`、`vendor:resolve-price`、`gallery:layout@1`、`quest:tracker@1` | [/plugins/collection](/plugins/collection) |
 | **Extra** | `extra@1` | 已完成（受控生命周期范围） | `extra:modules`、`extra:resolve-module`、`gameplay:module@1` | [/plugins/extra](/plugins/extra) |
-| **Online** | — | 未实现 | 远期规划：`account:auth`、`update:hotfix`、`social:*`、`liveops:schedule`、`gacha:*`、`payment:*` | [/plugins/planned](/plugins/planned) |
+| **Online** | `online@1` | 实现中（第 1 批底座、开放 REST/JSON v1 协议、宿主持有凭据保险库与账号认证已验收；第 2–4 批热更新、活动社交、扭蛋支付待实现） | `account:auth`、`online:resolve-endpoint`、`account:on-login`、`net:transport@1` | [/plugins/online](/plugins/online) |
 
 ## 契约字段怎么读
 

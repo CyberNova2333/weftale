@@ -7,13 +7,13 @@
 构建脚本在打包前扫描实现目录下的契约声明，将允许进入当前目标的根插件收口到同一份结构化清单中：
 
 - **构建入口**：由 `build/rpm-plugin.ts` 的 `loadContracts(target)`、`rpmBody(...)` 与 `finishRpm(...)` 完成契约收集、字段规整与哈希签名摘要计算；通过 Vite 虚拟模块注入应用包。
-- **目标裁剪**：`runtime` 目标收集 14 个运行时根插件（`asset`、`audio`、`battle`、`collection`、`explore`、`extra`、`growth`、`kernel`、`platform`、`save`、`scriptplay`、`stage`、`text`、`translate`）；`editor` 目标在此基础上额外包含 `author`（共 15 个）。规划中的联网模块尚无 `contract.ts` 目录，因此不进入任何目标的 RPM。
+- **目标裁剪**：`runtime` 目标收集 15 个运行时根插件（`asset`、`audio`、`battle`、`collection`、`explore`、`extra`、`growth`、`kernel`、`online`、`platform`、`save`、`scriptplay`、`stage`、`text`、`translate`）；`editor` 目标在此基础上额外包含 `author`（共 16 个）。
 - **摘要冻结**：`computeManifestHash(body)`（定义于 `src/shared/rpm.ts`）对除 `manifestHash` 自身外的全部字段执行 JCS 规范化后计算 SHA-256。构建期（Node）与运行期（浏览器或 WebView）必须对同一份 RPM 算出完全一致的 `manifestHash`。
 
 | 构建目标 | 包含根插件数 | 是否含 `author` | 典型开发/构建命令 |
 | --- | --- | --- | --- |
-| `runtime` | 14 | 否 | `pnpm run dev` / `pnpm run build:release` |
-| `editor` | 15 | 是 | `pnpm run dev:editor` / `pnpm run build:editor` |
+| `runtime` | 15 | 否 | `pnpm run dev` / `pnpm run build:release` |
+| `editor` | 16 | 是 | `pnpm run dev:editor` / `pnpm run build:editor` |
 
 ## 启动期限与逆序回滚
 

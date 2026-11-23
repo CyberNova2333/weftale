@@ -5,22 +5,30 @@
 import '../trust/trust.css'
 import { preparedTrustVersion } from '../host/web/offline'
 import { serveTrustPage } from '../trust/page'
+import { createIsolatedOnlineVault } from '../trust/online-vault'
 import { startTrustUi } from '../trust/ui/app'
 import { indexedDbTrustStorage } from '../host/web/trust-store'
+import { indexedDbOnlineVaultStore } from '../host/web/online-vault'
 import { tauriTrustStorage } from '../host/tauri/trust-store'
+import { tauriTrustOnlineVault } from '../host/tauri/online-vault'
 import { hasTauri, tauriOrigin } from '../host/tauri/ipc'
 import { EMBEDDED_SIGNING_LIST, SIGNING_ROOT_KEY } from 'virtual:adv-build'
 import { decodeRootPublicKey } from '../shared/signing-list'
 
 declare const __ADV_SHELL_ORIGIN__: string
+declare const __ADV_BUILD_CHANNEL__: string
 
 // 信任页自己的运行环境判断（本文档唯一一处）
 const tauri = hasTauri()
 const ui = startTrustUi(document.body)
+const allowLoopbackHttp = typeof __ADV_BUILD_CHANNEL__ !== 'undefined' && __ADV_BUILD_CHANNEL__ === 'debug'
 
 serveTrustPage({
   shellOrigin: tauri ? tauriOrigin('tauri') : __ADV_SHELL_ORIGIN__,
   storage: tauri ? tauriTrustStorage() : indexedDbTrustStorage(),
+  onlineVault: tauri
+    ? tauriTrustOnlineVault()
+    : createIsolatedOnlineVault({ store: indexedDbOnlineVaultStore(), allowLoopbackHttp }),
   rootKey: SIGNING_ROOT_KEY === undefined ? undefined : decodeRootPublicKey(SIGNING_ROOT_KEY),
   embeddedSigningList: EMBEDDED_SIGNING_LIST,
   onDecision: (pending) => ui.decision(pending),

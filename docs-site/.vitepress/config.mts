@@ -42,7 +42,7 @@ const zhSidebar = [
       { text: '剧本 IR', link: '/concepts/ir' },
       { text: '分发包与包结构', link: '/concepts/packaging' },
       {
-        text: '大插件契约（15）',
+        text: '大插件契约（16）',
         collapsed: true,
         items: [
           { text: '大插件总表', link: '/plugins/' },
@@ -60,6 +60,7 @@ const zhSidebar = [
           { text: 'Growth（养成）', link: '/plugins/growth' },
           { text: 'Collection（图鉴与商店）', link: '/plugins/collection' },
           { text: 'Extra（附加内容）', link: '/plugins/extra' },
+          { text: 'Online（在线与运营）', link: '/plugins/online' },
           { text: 'Author（创作）', link: '/plugins/author' },
         ],
       },
@@ -161,7 +162,7 @@ const enSidebar = [
       { text: 'Script IR', link: '/en/concepts/ir' },
       { text: 'Distribution & Packaging', link: '/en/concepts/packaging' },
       {
-        text: 'Large Plugins (15)',
+        text: 'Large Plugins (16)',
         collapsed: true,
         items: [
           { text: 'Plugins Summary', link: '/en/plugins/' },
@@ -179,6 +180,7 @@ const enSidebar = [
           { text: 'Growth', link: '/en/plugins/growth' },
           { text: 'Collection', link: '/en/plugins/collection' },
           { text: 'Extra', link: '/en/plugins/extra' },
+          { text: 'Online', link: '/en/plugins/online' },
           { text: 'Author', link: '/en/plugins/author' },
         ],
       },

@@ -83,8 +83,87 @@ describe('内置界面的皮肤名覆盖', () => {
       },
       languages: { available: async () => ['en'], chosen: () => undefined, system: () => 'zh-CN', set() {} },
       skins: { list: () => [{ name: '夜色', source: '示例包 1.0.0' }], chosen: () => '夜色', active: () => '夜色', choose() {}, reset() {} },
+      online: {
+        control: {
+          session: async () => ({ authenticated: false, vaultIsolation: 'isolated-origin', updatedAt: 1 }),
+          realnameStatus: async () => ({ status: 'unverified' }),
+          routes: async () => [{ id: 'main', label: '主线路', baseUrl: 'https://api.example.invalid', region: 'global', latencyMs: 42 }],
+          activeRoute: async () => ({
+            activeRouteId: 'main',
+            activeBaseUrl: 'https://api.example.invalid',
+            routes: [{ id: 'main', label: '主线路', baseUrl: 'https://api.example.invalid', region: 'global', latencyMs: 42 }],
+            activeTransport: 'builtin',
+            vaultIsolation: 'isolated-origin',
+            protocolVersion: 1,
+          }),
+          login: async () => ({ authenticated: true, accountId: 'u1', vaultIsolation: 'isolated-origin', updatedAt: 2 }),
+          logout: async () => ({ authenticated: false, vaultIsolation: 'isolated-origin', updatedAt: 3 }),
+          refresh: async () => ({ authenticated: true, accountId: 'u1', vaultIsolation: 'isolated-origin', updatedAt: 4 }),
+          issueTransfer: async () => ({ transferCode: 'TRF-1', expiresAt: 100 }),
+          redeemTransfer: async () => ({ authenticated: true, accountId: 'u1', vaultIsolation: 'isolated-origin', updatedAt: 5 }),
+          submitRealname: async () => ({ status: 'verified' }),
+          selectRoute: async () => ({ activeRouteId: 'main', activeBaseUrl: 'https://api.example.invalid', routes: [], activeTransport: 'builtin', vaultIsolation: 'isolated-origin', protocolVersion: 1 }),
+          setCustomRoute: async () => ({ activeRouteId: 'custom', activeBaseUrl: 'https://api.example.invalid', routes: [], activeTransport: 'builtin', vaultIsolation: 'isolated-origin', protocolVersion: 1 }),
+          setRoutes: () => ({ activeRouteId: 'main', activeBaseUrl: 'https://api.example.invalid', routes: [], activeTransport: 'builtin', vaultIsolation: 'isolated-origin', protocolVersion: 1 }),
+          transports: () => [{ name: 'builtin', label: '内置', builtin: true, supportsAccount: true }, { name: 'demo.net', label: '自定义传输', builtin: false, supportsAccount: true }],
+          pickedTransport: () => 'demo.net-gone',
+          activeTransport: () => 'builtin',
+          selectTransport() {},
+          restoreTransport() {},
+          subscribe: () => () => {},
+        },
+        transportSource: () => '示例网络插件',
+        saveRoutePref: async () => undefined,
+        saveTransportPref: async () => undefined,
+      },
       confirm() {}, subscribe: () => () => {},
     }).render(el, { params: {}, navigate() {}, back: () => false })
+    expectCovered(el)
+  })
+  it('独立设置界面（已登录账号态全皮肤覆盖）', async () => {
+    const el = host()
+    const ctx = services()
+    settingsScreen({
+      ctx: () => ctx, settings, theme: () => 'light', setTheme() {}, scale: () => 100, setScale() {}, scales: [90, 100, 110, 125],
+      screens: { screens: () => [], candidates: () => [], picked: () => undefined, resolve: () => undefined, choose() {}, source: () => undefined },
+      languages: { available: async () => [], chosen: () => undefined, system: () => 'zh-CN', set() {} },
+      skins: { list: () => [], chosen: () => undefined, active: () => undefined, choose() {}, reset() {} },
+      online: {
+        control: {
+          session: async () => ({ authenticated: true, accountId: 'uid-99', displayName: '织叙旅人', expiresAt: 1890000000, realname: { status: 'verified', ageBracket: 'adult' }, vaultIsolation: 'host-native', updatedAt: 1 }),
+          realnameStatus: async () => ({ status: 'verified', ageBracket: 'adult' }),
+          routes: async () => [{ id: 'main', label: '主线路', baseUrl: 'https://api.example.invalid' }],
+          activeRoute: async () => ({
+            activeRouteId: 'main',
+            activeBaseUrl: 'https://api.example.invalid',
+            routes: [{ id: 'main', label: '主线路', baseUrl: 'https://api.example.invalid' }],
+            activeTransport: 'builtin',
+            vaultIsolation: 'host-native',
+            protocolVersion: 1,
+          }),
+          login: async () => ({ authenticated: true, accountId: 'uid-99', vaultIsolation: 'host-native', updatedAt: 2 }),
+          logout: async () => ({ authenticated: false, vaultIsolation: 'host-native', updatedAt: 3 }),
+          refresh: async () => ({ authenticated: true, accountId: 'uid-99', vaultIsolation: 'host-native', updatedAt: 4 }),
+          issueTransfer: async () => ({ transferCode: 'TRF-99', expiresAt: 1890000000 }),
+          redeemTransfer: async () => ({ authenticated: true, accountId: 'uid-99', vaultIsolation: 'host-native', updatedAt: 5 }),
+          submitRealname: async () => ({ status: 'verified', ageBracket: 'adult' }),
+          selectRoute: async () => ({ activeRouteId: 'main', activeBaseUrl: 'https://api.example.invalid', routes: [], activeTransport: 'builtin', vaultIsolation: 'host-native', protocolVersion: 1 }),
+          setCustomRoute: async () => ({ activeRouteId: 'custom', activeBaseUrl: 'https://api.example.invalid', routes: [], activeTransport: 'builtin', vaultIsolation: 'host-native', protocolVersion: 1 }),
+          setRoutes: () => ({ activeRouteId: 'main', activeBaseUrl: 'https://api.example.invalid', routes: [], activeTransport: 'builtin', vaultIsolation: 'host-native', protocolVersion: 1 }),
+          transports: () => [{ name: 'builtin', label: '内置', builtin: true, supportsAccount: true }],
+          pickedTransport: () => undefined,
+          activeTransport: () => 'builtin',
+          selectTransport() {},
+          restoreTransport() {},
+          subscribe: () => () => {},
+        },
+        transportSource: () => undefined,
+        saveRoutePref: async () => undefined,
+        saveTransportPref: async () => undefined,
+      },
+      confirm() {}, subscribe: () => () => {},
+    }).render(el, { params: { group: 'account' }, navigate() {}, back: () => false })
+    await new Promise((r) => setTimeout(r, 20))
     expectCovered(el)
   })
   it('播放中的设置抽屉', () => {

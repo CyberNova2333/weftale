@@ -7,6 +7,8 @@
 import type { Context } from 'cordis'
 import type { HostBackendCandidate, ScreenEntry } from '../core/platform/index'
 import type { HostTier } from '../shared/host-types'
+import type { OnlineControl } from '../core/online/index'
+import type { AccountSessionSummary, OnlineRouteSnapshot, OnlineVaultIsolation } from '../shared/online-types'
 import type { GcScanResult, SaveCloudControl, SaveGcControl } from '../core/save/index'
 import { h, replace } from '../shared/dom'
 import { formatBytes, formatTime } from '../shared/format'
@@ -79,6 +81,16 @@ export interface HostBackendChoices {
   source(name: string): string | undefined
 }
 
+export interface OnlineSettingsBridge {
+  readonly control: OnlineControl
+  /** 登记该 net:transport@1 适配器的单元名；内置为 undefined。 */
+  transportSource(name: string): string | undefined
+  /** 持久化用户输入的自定义线路地址（非敏感配置）；undefined 表示清除。 */
+  saveRoutePref(baseUrl: string | undefined, routeId: string | undefined): Promise<string | undefined>
+  /** 持久化用户选定的 net:transport@1 适配器；undefined 表示内置。 */
+  saveTransportPref(name: string | undefined): Promise<string | undefined>
+}
+
 export interface SettingsScreenDeps {
   skins: SkinChoices
   ctx(): Context | undefined
@@ -107,6 +119,8 @@ export interface SettingsScreenDeps {
   openConflicts?(): void
   openExport?(): void
   openImport?(): void
+  /** §29 Phase 5 Online 线路、传输与账号封闭控制面（仅内置外壳交入）。 */
+  online?: OnlineSettingsBridge
 }
 
 const SCREEN_TITLES: Readonly<Record<string, string>> = { 'core:home': '主页', 'core:settings': '设置', 'core:story': '剧情', 'core:explore': '地图', 'core:gallery': '图鉴', 'core:quests': '任务', 'core:shop': '商店' }
@@ -131,11 +145,25 @@ const HOST_TIER_LABELS: Readonly<Record<HostTier, string>> = {
   'tauri-mobile': 'Tauri 移动',
 }
 
+const VAULT_ISOLATION_LABELS: Readonly<Record<OnlineVaultIsolation, string>> = {
+  'host-native': '原生宿主隔离（Tauri Rust 凭据保险库 · 令牌原文不进入 WebView）',
+  'isolated-origin': '独立源隔离（浏览器独立信任页源 IndexedDB · 主壳不可读写）',
+  'external-adapter': '第三方传输适配（已选用扩展适配器 · 不接触内置保险库令牌）',
+  unsupported: '不支持持久化（当前无独立源保险库 · 按 R2 拒绝将凭据落盘主壳存储）',
+}
+
+const REALNAME_LABELS: Readonly<Record<string, string>> = {
+  unverified: '未实名',
+  pending: '审核中',
+  verified: '已实名',
+  rejected: '未通过',
+}
+
 type Group = 'keyboard' | 'audio' | 'text' | 'display' | 'storage' | 'platform' | 'route' | 'account'
-const NAV: ReadonlyArray<[Group, string, boolean]> = [
+const baseNav = (hasOnline: boolean): ReadonlyArray<[Group, string, boolean]> => [
   ['audio', '声音通道', true], ['text', '文字与阅读', true], ['display', '画面与皮肤', true],
   ['keyboard', '剧情键盘', true], ['storage', '存储与清理', true], ['platform', '宿主与平台', true],
-  ['route', '下载线路', false], ['account', '账号', false],
+  ['route', '下载线路', hasOnline], ['account', '账号', hasOnline],
 ]
 
 const languageName = (tag: string) => {
@@ -150,7 +178,7 @@ const languageName = (tag: string) => {
 export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryKeyboard()): ScreenEntry {
   return {
     screen: 'core:settings',
-    render(container) {
+    render(container, screenCtx) {
       const keyboardGroup = storyKeyboardSection(keyboard)
       const schemeHost = deps.inputSchemes ? h('div', { class: 'cs-row cs-impl cs-input-scheme' }) : undefined
       if (schemeHost) keyboardGroup.append(schemeHost)
@@ -219,7 +247,10 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
       }
       const root = h('div', { class: 'cs-screen', 'data-skin': 'settings.frame' })
       ;(container as HTMLElement).append(root)
-      let active: Group = 'audio'
+      const requestedGroup = screenCtx?.params?.group
+      let active: Group = requestedGroup === 'route' || requestedGroup === 'account' || requestedGroup === 'storage' || requestedGroup === 'platform' || requestedGroup === 'keyboard' || requestedGroup === 'display' || requestedGroup === 'text'
+        ? requestedGroup
+        : 'audio'
       const sections = new Map<Group, HTMLElement>()
 
       const groupHead = (group: Group, title: string, hint: string, reset?: { title: string; body: string; run: () => void }) => h('div', { class: 'cs-group-head', 'data-skin': 'settings.group.head' },
@@ -491,6 +522,406 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
       const placeholder = (group: 'route' | 'account', title: string) => h('section', { class: 'cs-group disabled', 'data-skin': `settings.group.${group}`, 'aria-label': title, 'aria-disabled': 'true' },
         h('div', { class: 'cs-group-head', 'data-skin': 'settings.group.head' }, h('h2', { class: 'cs-group-title' }, title), h('span', { class: 'cs-tag warn', 'data-skin': 'settings.tag.unavailable' }, '暂未提供')))
 
+      // —— Phase 5 第 1 批：下载线路、网络传输（net:transport@1）与账号（account:auth） ——
+      let onlineBusy = false
+      let routeStatus = ''
+      let routeInputDraft = ''
+      let routeSnapshot: OnlineRouteSnapshot | undefined
+      let accountSession: AccountSessionSummary | undefined
+      let accountFeedback = ''
+      let transferResult = ''
+
+      const refreshOnlineState = () => {
+        const bridge = deps.online
+        if (!bridge) return
+        void Promise.all([
+          bridge.control.activeRoute().catch(() => undefined),
+          bridge.control.session().catch(() => undefined),
+        ]).then(([snap, sess]) => {
+          routeSnapshot = snap
+          accountSession = sess
+          if (!routeInputDraft && snap?.activeBaseUrl) routeInputDraft = snap.activeBaseUrl
+          if (root.isConnected) draw()
+        })
+      }
+
+      const routeGroup = () => {
+        const bridge = deps.online
+        if (!bridge) return placeholder('route', '资源下载线路偏好')
+        const snap = routeSnapshot
+        const candidates = bridge.control.transports()
+        const pickedTransport = bridge.control.pickedTransport()
+        const activeTransport = bridge.control.activeTransport()
+        const thirdPartyTransports = candidates.filter((c) => !c.builtin)
+        const unloadedTransport = pickedTransport !== undefined && !candidates.some((c) => c.name === pickedTransport)
+        const urlInput = h('input', {
+          type: 'url',
+          class: 'cs-input',
+          placeholder: 'https://api.example.invalid',
+          value: routeInputDraft || snap?.activeBaseUrl || '',
+          disabled: onlineBusy,
+          'aria-label': '在线服务线路地址',
+          'data-skin': 'settings.route.url',
+          oninput: () => { routeInputDraft = urlInput.value },
+        }) as HTMLInputElement
+
+        const runRouteTask = async (label: string, fn: () => Promise<void>) => {
+          if (onlineBusy) return
+          onlineBusy = true
+          routeStatus = label
+          draw()
+          try {
+            await fn()
+            routeSnapshot = await bridge.control.activeRoute()
+            accountSession = await bridge.control.session()
+          } catch (error) {
+            routeStatus = error instanceof Error ? error.message : String(error)
+          } finally {
+            onlineBusy = false
+            draw()
+          }
+        }
+
+        const section = h('section', { class: 'cs-group', 'data-skin': 'settings.group.route', 'aria-label': '下载线路' },
+          groupHead('route', '下载线路与网络传输', `开放协议 v${snap?.protocolVersion ?? 1} · 离线时单机功能照常可用`))
+
+        const statusSummary = snap?.activeBaseUrl
+          ? `当前线路：${snap.routes.find((r) => r.id === snap.activeRouteId)?.label ?? snap.activeRouteId}（${snap.activeBaseUrl}）`
+          : '当前处于离线模式（未配置在线线路，单机与离线导入照常运行）'
+
+        section.append(
+          h('div', { class: 'cs-row cs-impl' },
+            h('div', {},
+              h('span', { class: 'settings-label' }, '在线服务线路（https）'),
+              h('p', { class: 'settings-hint', 'data-skin': 'settings.route.status' }, routeStatus || statusSummary)),
+            h('div', { class: 'cs-online-form' },
+              urlInput,
+              h('div', { class: 'cs-online-actions' },
+                h('button', {
+                  class: 'btn primary',
+                  type: 'button',
+                  disabled: onlineBusy,
+                  'data-skin': 'settings.route.save',
+                  onclick: () => {
+                    void runRouteTask('正在校验并应用线路…', async () => {
+                      const next = await bridge.control.setCustomRoute(urlInput.value.trim() || undefined)
+                      routeInputDraft = next.activeBaseUrl ?? ''
+                      const err = await bridge.saveRoutePref(next.activeBaseUrl, next.activeRouteId)
+                      routeStatus = err ?? (next.activeBaseUrl ? `已切换到线路：${next.activeBaseUrl}` : '已切回离线模式')
+                    })
+                  },
+                }, '应用线路'),
+                h('button', {
+                  class: 'btn',
+                  type: 'button',
+                  disabled: onlineBusy || !snap?.activeBaseUrl,
+                  'data-skin': 'settings.route.clear',
+                  onclick: () => {
+                    void runRouteTask('正在切回离线模式…', async () => {
+                      await bridge.control.setCustomRoute(undefined)
+                      await bridge.control.selectRoute(undefined)
+                      routeInputDraft = ''
+                      await bridge.saveRoutePref(undefined, undefined)
+                      routeStatus = '已切回离线模式'
+                    })
+                  },
+                }, '切回离线'),
+                h('button', {
+                  class: 'btn',
+                  type: 'button',
+                  disabled: onlineBusy || !snap?.activeBaseUrl,
+                  'data-skin': 'settings.route.probe',
+                  onclick: () => {
+                    void runRouteTask('正在向服务端探测线路（GET /v1/routes）…', async () => {
+                      const fetched = await bridge.control.routes({ remote: true })
+                      routeStatus = `探测成功，服务端返回 ${fetched.length} 条可用线路`
+                    })
+                  },
+                }, '探测线路')))))
+
+        if (snap && snap.routes.length > 0) {
+          section.append(
+            h('fieldset', { class: 'cs-impl-screen', 'data-skin': 'settings.route.list' },
+              h('legend', {}, '已发现与已配置线路'),
+              ...snap.routes.map((r) => h('label', { class: 'cs-radio', 'data-skin': 'settings.route.opt' },
+                h('input', {
+                  type: 'radio',
+                  name: 'cs-online-route',
+                  value: r.id,
+                  checked: snap.activeRouteId === r.id,
+                  disabled: onlineBusy,
+                  'data-skin': 'settings.route.radio',
+                  onchange: () => {
+                    void runRouteTask(`正在切换线路「${r.label}」…`, async () => {
+                      const next = await bridge.control.selectRoute(r.id)
+                      routeInputDraft = next.activeBaseUrl ?? ''
+                      await bridge.saveRoutePref(next.activeBaseUrl, next.activeRouteId)
+                      routeStatus = `已切换至线路：${r.label}`
+                    })
+                  },
+                }),
+                h('span', { class: 'cs-impl-name' }, r.label),
+                snap.activeRouteId === r.id && h('span', { class: 'cs-tag', 'data-skin': 'settings.tag.active' }, '当前已生效'),
+                h('span', { class: 'cs-impl-source' }, `${r.baseUrl}${r.region ? ` · ${r.region}` : ''}${r.latencyMs !== undefined ? ` · ${r.latencyMs} ms` : ''}`)))))
+        }
+
+        const transportOpt = (
+          value: string | undefined,
+          labelNodes: Array<Node | false>,
+          checked: boolean,
+          disabled = false,
+        ) => h('label', { class: 'cs-radio', 'data-skin': 'settings.transport.opt' },
+          h('input', {
+            type: 'radio',
+            name: 'cs-online-transport',
+            value: value ?? 'builtin',
+            checked,
+            disabled: onlineBusy || disabled,
+            'data-skin': 'settings.transport.radio',
+            onchange: () => {
+              void runRouteTask('正在保存网络传输适配器选择…', async () => {
+                const err = await bridge.saveTransportPref(value)
+                if (err) {
+                  routeStatus = err
+                  return
+                }
+                bridge.control.selectTransport(value)
+                routeStatus = value ? `已切换至第三方传输适配器：${value}` : '已切回框架内置传输（宿主持有凭据保险库）'
+              })
+            },
+          }),
+          ...labelNodes)
+
+        section.append(
+          h('div', { class: 'cs-row cs-impl' },
+            h('div', {},
+              h('span', { class: 'settings-label' }, '网络传输适配器（net:transport@1）'),
+              h('p', { class: 'settings-hint' }, '注册第三方适配器不会自动替换内置传输；第三方适配器拿不到内置凭据保险库的令牌。')),
+            h('fieldset', { class: 'cs-impl-screen', 'data-skin': 'settings.transport.list' },
+              h('legend', {}, '传输实现'),
+              transportOpt(undefined, [
+                h('span', { class: 'cs-impl-name' }, '框架内置传输（宿主持有凭据保险库）'),
+                activeTransport === 'builtin' && h('span', { class: 'cs-tag', 'data-skin': 'settings.tag.active' }, '当前已生效'),
+                h('span', { class: 'cs-impl-source' }, '登记单元：框架内置 · 开放 REST/JSON v1 协议'),
+              ], pickedTransport === undefined),
+              ...thirdPartyTransports.map((c) => transportOpt(c.name, [
+                h('span', { class: 'cs-impl-name' }, c.label ? `${c.label}（${c.name}）` : c.name),
+                activeTransport === c.name && h('span', { class: 'cs-tag', 'data-skin': 'settings.tag.active' }, '当前已生效'),
+                h('span', { class: 'cs-impl-source' }, `登记单元：${bridge.transportSource(c.name) ?? '扩展单元'}${c.supportsAccount ? ' · 含账号适配' : ' · 仅公开请求'}`),
+              ], pickedTransport === c.name)),
+              unloadedTransport && transportOpt(pickedTransport, [
+                h('span', { class: 'cs-impl-name' }, pickedTransport),
+                h('span', { class: 'cs-tag warn', 'data-skin': 'settings.tag.unloaded' }, '已卸载'),
+              ], true, true))))
+
+        return section
+      }
+
+      const accountGroup = () => {
+        const bridge = deps.online
+        if (!bridge) return placeholder('account', '账号')
+        const sess = accountSession
+        const isolation = sess?.vaultIsolation ?? routeSnapshot?.vaultIsolation ?? 'unsupported'
+        const authenticated = sess?.authenticated === true
+        const hasRoute = Boolean(routeSnapshot?.activeBaseUrl)
+        const rnLabel = sess?.realname ? (REALNAME_LABELS[sess.realname.status] ?? sess.realname.status) : '未实名'
+
+        const runAccountTask = async (label: string, fn: () => Promise<void>) => {
+          if (onlineBusy) return
+          onlineBusy = true
+          accountFeedback = label
+          draw()
+          try {
+            await fn()
+            accountSession = await bridge.control.session()
+            routeSnapshot = await bridge.control.activeRoute()
+          } catch (error) {
+            accountFeedback = error instanceof Error ? error.message : String(error)
+          } finally {
+            onlineBusy = false
+            draw()
+          }
+        }
+
+        const section = h('section', { class: 'cs-group', 'data-skin': 'settings.group.account', 'aria-label': '账号' },
+          groupHead('account', '账号与宿主持有凭据', '密码、令牌与证件号直达宿主保险库，绝不写入主壳存储'))
+
+        section.append(
+          h('div', { class: 'cs-row cs-impl' },
+            h('div', {},
+              h('span', { class: 'settings-label' }, '凭据隔离边界'),
+              h('p', { class: 'settings-hint', 'data-skin': 'settings.account.isolation' }, VAULT_ISOLATION_LABELS[isolation])),
+            h('p', { class: 'settings-hint', 'data-skin': 'settings.account.summary' }, authenticated
+              ? `已登录账号：${sess?.displayName ? `${sess.displayName}（${sess.accountId}）` : (sess?.accountId ?? '未知')} · 实名状态：${rnLabel}${sess?.expiresAt ? ` · 有效期至 ${formatTime(sess.expiresAt * 1000) ?? String(sess.expiresAt)}` : ''}`
+              : '当前未登录（单机阅读、离线导入与本地存档不受影响）')))
+
+        if (!authenticated) {
+          const userInput = h('input', {
+            type: 'text', class: 'cs-input', placeholder: '账号', autocomplete: 'username', disabled: onlineBusy,
+            'aria-label': '登录账号', 'data-skin': 'settings.account.username',
+          }) as HTMLInputElement
+          const passInput = h('input', {
+            type: 'password', class: 'cs-input', placeholder: '密码（直传宿主保险库）', autocomplete: 'off', disabled: onlineBusy,
+            'aria-label': '登录密码', 'data-skin': 'settings.account.password',
+          }) as HTMLInputElement
+          const trfCodeInput = h('input', {
+            type: 'text', class: 'cs-input', placeholder: '一次性引继码', autocomplete: 'off', disabled: onlineBusy,
+            'aria-label': '引继码', 'data-skin': 'settings.account.transfer-code',
+          }) as HTMLInputElement
+          const trfPassInput = h('input', {
+            type: 'password', class: 'cs-input', placeholder: '引继密码', autocomplete: 'off', disabled: onlineBusy,
+            'aria-label': '引继密码', 'data-skin': 'settings.account.transfer-pass',
+          }) as HTMLInputElement
+
+          section.append(
+            h('div', { class: 'cs-row cs-impl' },
+              h('span', { class: 'settings-label' }, '账号密码登录'),
+              h('div', { class: 'cs-online-form' },
+                userInput,
+                passInput,
+                h('div', { class: 'cs-online-actions' },
+                  h('button', {
+                    class: 'btn primary',
+                    type: 'button',
+                    disabled: onlineBusy || !hasRoute,
+                    'data-skin': 'settings.account.login',
+                    onclick: () => {
+                      const username = userInput.value.trim()
+                      const password = passInput.value
+                      passInput.value = ''
+                      void runAccountTask('正在经宿主保险库登录…', async () => {
+                        const s = await bridge.control.login({ username, password })
+                        accountFeedback = `登录成功：${s.displayName ?? s.accountId ?? '已登录'}`
+                      })
+                    },
+                  }, '登录')))),
+            h('div', { class: 'cs-row cs-impl' },
+              h('span', { class: 'settings-label' }, '跨端引继码登录'),
+              h('div', { class: 'cs-online-form' },
+                trfCodeInput,
+                trfPassInput,
+                h('div', { class: 'cs-online-actions' },
+                  h('button', {
+                    class: 'btn',
+                    type: 'button',
+                    disabled: onlineBusy || !hasRoute,
+                    'data-skin': 'settings.account.transfer-redeem',
+                    onclick: () => {
+                      const transferCode = trfCodeInput.value.trim()
+                      const transferPassword = trfPassInput.value
+                      trfPassInput.value = ''
+                      void runAccountTask('正在核销引继码…', async () => {
+                        const s = await bridge.control.redeemTransfer({ transferCode, transferPassword })
+                        accountFeedback = `引继登录成功：${s.displayName ?? s.accountId ?? '已登录'}`
+                      })
+                    },
+                  }, '引继码登录')))))
+        } else {
+          const issuePassInput = h('input', {
+            type: 'password', class: 'cs-input', placeholder: '设定本次引继密码（不落盘本地）', autocomplete: 'off', disabled: onlineBusy,
+            'aria-label': '签发引继密码', 'data-skin': 'settings.account.transfer-pass',
+          }) as HTMLInputElement
+          const rnNameInput = h('input', {
+            type: 'text', class: 'cs-input', placeholder: '实名姓名（直传远端不落盘）', autocomplete: 'off', disabled: onlineBusy,
+            'aria-label': '实名姓名', 'data-skin': 'settings.account.realname-name',
+          }) as HTMLInputElement
+          const rnIdInput = h('input', {
+            type: 'password', class: 'cs-input', placeholder: '证件号码（直传远端不落盘）', autocomplete: 'off', disabled: onlineBusy,
+            'aria-label': '证件号码', 'data-skin': 'settings.account.realname-id',
+          }) as HTMLInputElement
+
+          section.append(
+            h('div', { class: 'cs-row cs-impl' },
+              h('span', { class: 'settings-label' }, '会话管理'),
+              h('div', { class: 'cs-online-actions' },
+                h('button', {
+                  class: 'btn',
+                  type: 'button',
+                  disabled: onlineBusy || !hasRoute,
+                  'data-skin': 'settings.account.refresh',
+                  onclick: () => {
+                    void runAccountTask('正在刷新宿主持有会话…', async () => {
+                      await bridge.control.refresh()
+                      accountFeedback = '会话已刷新（新令牌保留在宿主保险库）'
+                    })
+                  },
+                }, '刷新会话'),
+                h('button', {
+                  class: 'btn',
+                  type: 'button',
+                  disabled: onlineBusy,
+                  'data-skin': 'settings.account.logout',
+                  onclick: () => deps.confirm('确认退出登录', '确定退出当前账号并清空本地宿主持有的会话令牌吗？', () => {
+                    void runAccountTask('正在退出并清空宿主保险库…', async () => {
+                      await bridge.control.logout()
+                      transferResult = ''
+                      accountFeedback = '已退出登录并清空本地凭据保险库'
+                    })
+                  }, '退出登录'),
+                }, '退出登录'))),
+            h('div', { class: 'cs-row cs-impl' },
+              h('span', { class: 'settings-label' }, '签发跨端引继码'),
+              h('div', { class: 'cs-online-form' },
+                issuePassInput,
+                h('div', { class: 'cs-online-actions' },
+                  h('button', {
+                    class: 'btn',
+                    type: 'button',
+                    disabled: onlineBusy || !hasRoute,
+                    'data-skin': 'settings.account.transfer-issue',
+                    onclick: () => {
+                      const transferPassword = issuePassInput.value
+                      issuePassInput.value = ''
+                      void runAccountTask('正在签发引继码…', async () => {
+                        const res = await bridge.control.issueTransfer({ transferPassword })
+                        transferResult = `已签发引继码：${res.transferCode}${res.expiresAt ? `（有效期至 ${formatTime(res.expiresAt * 1000) ?? String(res.expiresAt)}）` : ''}`
+                        accountFeedback = '引继码签发成功，请妥善记录'
+                      })
+                    },
+                  }, '签发引继码'))),
+              transferResult && h('p', { class: 'settings-hint', 'data-skin': 'settings.account.transfer-result' }, transferResult)),
+            h('div', { class: 'cs-row cs-impl' },
+              h('span', { class: 'settings-label' }, '实名核验'),
+              h('div', { class: 'cs-online-form' },
+                rnNameInput,
+                rnIdInput,
+                h('div', { class: 'cs-online-actions' },
+                  h('button', {
+                    class: 'btn',
+                    type: 'button',
+                    disabled: onlineBusy || !hasRoute,
+                    'data-skin': 'settings.account.realname-sync',
+                    onclick: () => {
+                      void runAccountTask('正在同步实名核验状态…', async () => {
+                        const rn = await bridge.control.realnameStatus({ remote: true })
+                        accountFeedback = `实名状态：${REALNAME_LABELS[rn.status] ?? rn.status}`
+                      })
+                    },
+                  }, '同步实名状态'),
+                  h('button', {
+                    class: 'btn primary',
+                    type: 'button',
+                    disabled: onlineBusy || !hasRoute,
+                    'data-skin': 'settings.account.realname-submit',
+                    onclick: () => {
+                      const legalName = rnNameInput.value.trim()
+                      const idNumber = rnIdInput.value.trim()
+                      rnNameInput.value = ''
+                      rnIdInput.value = ''
+                      void runAccountTask('正在提交实名核验…', async () => {
+                        const rn = await bridge.control.submitRealname({ legalName, idNumber })
+                        accountFeedback = `实名核验已提交，当前状态：${REALNAME_LABELS[rn.status] ?? rn.status}`
+                      })
+                    },
+                  }, '提交实名核验')))))
+        }
+
+        if (accountFeedback) {
+          section.append(h('p', { class: 'settings-hint', role: 'status', 'data-skin': 'settings.account.feedback' }, accountFeedback))
+        }
+        return section
+      }
+
       let hostBusy = false
       let hostStatus = ''
       const platformGroup = () => {
@@ -588,15 +1019,16 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
           body.push(audio(ctx, settings, rows), text(ctx, settings, rows))
         } else body.push(h('p', { class: 'note' }, '设置暂不可用：框架尚未就绪'))
         renderInputSchemes()
-        body.push(display(), keyboardGroup, storageGroup(), platformGroup(), placeholder('route', '资源下载线路偏好'), placeholder('account', '账号'))
+        body.push(display(), keyboardGroup, storageGroup(), platformGroup(), routeGroup(), accountGroup())
         for (const el of body) {
           const group = (el.getAttribute('data-skin') ?? '').replace('settings.group.', '') as Group
           if (group) sections.set(group, el)
         }
+        const navItems = baseNav(Boolean(deps.online))
         replace(root,
           h('div', { class: 'cs-head', 'data-skin': 'settings.head' }, h('h1', { class: 'cs-title', 'data-skin': 'settings.title' }, '系统偏好与设置')),
           h('div', { class: 'cs-body' },
-            h('nav', { class: 'cs-nav', 'aria-label': '设置分组' }, ...NAV.map(([group, label, enabled]) => h('button', {
+            h('nav', { class: 'cs-nav', 'aria-label': '设置分组' }, ...navItems.map(([group, label, enabled]) => h('button', {
               class: `cs-nav-item${group === active ? ' active' : ''}`, type: 'button', 'data-skin': `settings.nav.${group}`,
               'aria-current': group === active ? 'true' : undefined, disabled: !enabled,
               onclick: () => {
@@ -609,9 +1041,12 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
         root.querySelector('.cs-content')!.scrollTop = scrolled
       }
       draw()
+      refreshOnlineState()
       const unsubscribe = deps.subscribe(draw)
+      const unsubscribeOnline = deps.online?.control.subscribe(() => refreshOnlineState())
       return () => {
         unsubscribe()
+        unsubscribeOnline?.()
         root.remove()
       }
     },

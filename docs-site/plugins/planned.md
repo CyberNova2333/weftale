@@ -3,61 +3,59 @@ title: 规划中的大插件
 description: Online 大插件的登记接口、所属阶段与当前状态。
 ---
 
-# 规划中的大插件
+# 规划中的大插件与后续批次接口
 
-本页只汇总尚未进入代码的 Online。它目前仅属于 Phase 5 远期规划范围，仓库内没有对应的 `contract.ts`，也没有进入根插件名单。已落地的图鉴、任务与商店见 [Collection 大插件](/plugins/collection)。
+随着 Phase 5 第 1 批（Online 底座、开放 REST/JSON v1 协议、宿主持有凭据保险库与 `account:auth` 账号认证）落地，仓库内全部 16 个大插件均已建立 `contract.ts` 并进入根插件名单（RPM）。**Online** 的已落地契约与第 1 批 9 个端点规范见 [Online 大插件](/plugins/online)；本页保留用于汇总 Online 第 2–4 批尚未进入 `src/core/online/contract.ts` 的后续阶段接口。
 
 ## 顶部信息表
 
 | 大插件 | 所属阶段 | 契约版本 | 当前状态 | 源码目录 |
 | --- | :---: | :---: | :---: | --- |
-| **Online** | Phase 5 | — | 未实现 | 未建立 |
+| **Online** | Phase 5 | `online@1` | 实现中（第 1 批已验收；第 2–4 批未实现） | `src/core/online/`（详见 [Online 大插件](/plugins/online)） |
 
-Online 尚无 `contract.ts`，未进入根插件名单，因此没有可用的契约版本。下表汇总规划中的服务、通知、机制插槽与实现位；具体字段、调用顺序、错误行为与写边规则尚未定稿，本页不推测。
+Online 第 1 批仅在 `src/core/online/contract.ts` 中登记了已有真实实现的 `account:auth`、`online:resolve-endpoint`、`account:on-login` 与 `net:transport@1`。下表区分已落地的第 1 批接口与第 2–4 批尚未登记的规划接口。
 
 ## 共同边界
 
-- Online 未进入根插件名单；启动时的清单与入口哈希校验不包含它。
+- 规划中的后续批次接口在进入 `src/core/online/contract.ts` 前不写入 RPM；框架不为尚未实现的批次预留空服务。
 - 第三方不能新增大插件。新玩法只能落在 Extra 的 `gameplay:module@1` 实现位下，以小的插件或 Mod 形式提供。
-- 规划接口不等于可用接口；在对应 `contract.ts` 建立前，不应在代码或包清单中引用这些名称。
-- 状态统一为「未实现」，不按单个接口拆分「测试中」或「实现中」。
+- 规划接口不等于可用接口；在对应批次实现并登记进 `contract.ts` 前，不应在代码或包清单中引用未实现的名称。
 
-## Online（在线与运营）
+## Online（在线与运营）接口批次划分
 
 ### 职责
 
-负责账号与登录、分发与热更新、社交、活动与日程、扭蛋、支付、邮件与公告；不负责本地存档与本地进度，在线状态与本地进度的合并规则尚未登记。
+负责账号与登录、分发与热更新、社交、活动与日程、扭蛋、支付、邮件与公告；不负责本地存档与本地进度。
 
 ### 对外接口
 
 | 名称 | 类别 | policy | 说明 |
 | --- | --- | --- | --- |
-| `account:auth` | 服务 | 尚未确定 | 账号与登录 |
-| `update:hotfix` | 服务 | 尚未确定 | 热更新 |
-| `social:*` | 服务族 | 尚未确定 | 社交 |
-| `liveops:schedule` | 服务 | 尚未确定 | 活动与日程 |
-| `gacha:*` | 服务族 | 尚未确定 | 扭蛋 |
-| `payment:*` | 服务族 | 尚未确定 | 支付 |
-| `online:resolve-endpoint` | 机制插槽 | `trusted` | 端点解析 |
-| `gacha:resolve-pool` | 机制插槽 | `trusted` | 卡池解析 |
-| `liveops:on-event` | 通知 | — | 活动事件 |
-| `account:on-login` | 通知 | — | 登录 |
-| `net:transport@1` | 实现位 | 尚未确定 | 网络传输 |
-| `gacha:rng@1` | 实现位 | 尚未确定 | 扭蛋随机 |
-| `payment:provider@1` | 实现位 | 尚未确定 | 支付提供方 |
+| `account:auth` | 服务 | 方法级（`read: public`、`write: ask-on-use`、`admin: trusted`） | 账号、登录、引继与实名（**第 1 批已落地**，见 [Online 大插件](/plugins/online)） |
+| `online:resolve-endpoint` | 机制插槽 | `trusted` | 逻辑端点解析（**第 1 批已落地**） |
+| `account:on-login` | 通知 | — | 登录态变更通知（**第 1 批已落地**） |
+| `net:transport@1` | 实现位 | `public`（`selectPolicy: 'never'`） | 网络传输实现位（**第 1 批已落地**） |
+| `update:hotfix` | 服务 | 尚未确定 | 热更新（第 2 批规划，未实现） |
+| `liveops:schedule` | 服务 | 尚未确定 | 活动与日程（第 3 批规划，未实现） |
+| `liveops:on-event` | 通知 | — | 活动、邮件与公告事件（第 3 批规划，未实现） |
+| `social:*` | 服务族 | 尚未确定 | 社交（第 3 批规划，未实现） |
+| `gacha:*` | 服务族 | 尚未确定 | 扭蛋（第 4 批规划，未实现） |
+| `payment:*` | 服务族 | 尚未确定 | 支付（第 4 批规划，未实现） |
+| `gacha:resolve-pool` | 机制插槽 | `trusted` | 卡池解析（第 4 批规划，未实现） |
+| `gacha:rng@1` | 实现位 | 尚未确定 | 扭蛋随机（第 4 批规划，未实现） |
+| `payment:provider@1` | 实现位 | 尚未确定 | 支付提供方（第 4 批规划，未实现） |
 
 ### 关键语义与边界
 
-- 凭据与敏感能力必须放在宿主侧，网页侧只拿结果；本页不记录任何端点、协议或服务器配置。
+- 凭据与敏感能力必须放在宿主侧，网页侧只拿脱敏结果；开放协议示例统一使用保留测试域名 `https://api.example.invalid`，不记录任何私有端点或服务器配置。
 - `update:hotfix` 不得更新大插件，也不得更新根插件名单；热更新只能覆盖允许更新的内容与资源。
 - 账号、扭蛋与支付涉及信任与用户知情权，具体权限、审计与失败回滚规则须在实现前登记。
 - 支付提供方的凭据不得进入网页 realm、插件清单或文档。
 
 ### 当前实现范围
 
-- 未实现：全部服务、机制插槽、通知与实现位。
-- 未实现：账号协议、热更新边界、社交、活动、扭蛋、支付与邮件公告。
-- 所属阶段为 Phase 5；Phase 4 的平台适配完成后才进入该阶段。
+- **已完成（第 1 批）**：`online@1` 底座、开放 REST/JSON v1 协议、集中错误码、宿主持有凭据保险库（Tauri Rust `online-vault.json` + `ureq` 与网页独立信任源 IndexedDB）、`account:auth`、`account:on-login`、`online:resolve-endpoint`、`net:transport@1`、顶栏线路胶囊及独立设置「下载线路」「账号」分组。
+- **未实现（第 2–4 批）**：热更新（`update:hotfix`）、活动日程与邮件公告（`liveops:schedule`、`liveops:on-event`）、社交（`social:*`）、扭蛋与支付（`gacha:*`、`payment:*`）。
 
 ## 相关链接
 

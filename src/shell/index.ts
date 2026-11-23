@@ -24,6 +24,7 @@ import { STORY_INPUT_EVENT, isEditing, readInput, repeatedActivation, standardIn
 import { createStoryKeyboard } from './story-keyboard'
 import { createInputSchemePreference } from './input-scheme'
 import { createHostBackendPreference } from './host-backend'
+import { createOnlinePreference } from './online-pref'
 import type { StoryKeys } from '../shared/story-keys'
 import { bindStoryTouchGestures } from './touch-gestures'
 import { bindStandardGamepad } from './gamepad'
@@ -33,6 +34,7 @@ import { GENERIC_MESSAGES, type PendingCode, type RejectCode } from '../shared/c
 import type { BuildChannel } from '../shared/rpm'
 import type { HostTier } from '../shared/host-types'
 import type { KernelControl } from '../core/kernel/index'
+import type { OnlineControl } from '../core/online/index'
 import type { SaveCloudControl, SaveGcControl } from '../core/save/index'
 import type { LoadOutcome, PackSourceRef } from '../core/kernel/loader'
 import { openGcModal } from './gc-modal'
@@ -67,6 +69,8 @@ export interface ShellAttach {
   gc?: SaveGcControl
   /** §28 云存档与跨端包互通控制面（仅 boot 传入，不进入 ctx）。 */
   cloud?: SaveCloudControl
+  /** §29 Phase 5 Online 线路、传输与账号封闭控制面（仅 boot 传入，不进入 ctx）。 */
+  online?: OnlineControl
 }
 
 export interface Shell {
@@ -136,6 +140,7 @@ export function mountShell(
   storyKeyboard = createStoryKeyboard(),
   inputScheme = createInputSchemePreference(),
   hostBackend = createHostBackendPreference(),
+  onlinePref = createOnlinePreference(),
 ): Shell {
   let theme: Theme = stored(THEME_KEY) === 'dark'
     ? 'dark'
@@ -145,6 +150,7 @@ export function mountShell(
   let scale = Number(stored(SCALE_KEY)) || 100
   if (Number.isNaN(scale) || scale < 50 || scale > 200) scale = 100
   let offlineStatus = ''
+  let onlineRouteLabel = '离线'
   let bootState = 'verifying'
   let attached: ShellAttach | undefined
   let adjudicating = false
@@ -680,6 +686,18 @@ export function mountShell(
       const ui = cloudUi()
       if (ui) openImportBundleModal(ui)
     },
+    get online() {
+      const control = attached?.online
+      if (!control) return undefined
+      return {
+        control,
+        transportSource: (name: string) => attached?.control.implSource('net:transport@1', name)?.name,
+        saveRoutePref: (baseUrl: string | undefined, routeId: string | undefined) =>
+          onlinePref.save({ customBaseUrl: baseUrl, routeId }),
+        saveTransportPref: (name: string | undefined) =>
+          onlinePref.save({ transport: name }),
+      }
+    },
   }, storyKeyboard)
 
   const showExpired = () => openModal('官方签名清单已过期', h('div', {},
@@ -770,8 +788,16 @@ export function mountShell(
       capsule('import', '离线导入', a ? showImport : undefined),
       capsule('translate', '离线翻译', translateBoard ? () => translateBoard!.open() : undefined, { title: '把游戏资源翻译成框架的数据包与资源包' }),
       capsule('trust', '信任管理', a ? () => { void a.trust.ui.manage().catch(() => addLog('信任页未能打开撤销入口', true)) } : undefined),
-      // 所属功能尚未交付的入口：置灰并标「暂未提供」（附录 D Q40）；音量等设置在播放时从对话框的「设置」打开（Q69）
-      capsule('route', '线路（暂未提供）', undefined, { title: '下载线路随 Phase 5 提供' }),
+      // 顶栏线路胶囊（Phase 5 第 1 批解锁；未挂载 Online 控制面时保持置灰）
+      capsule(
+        'route',
+        a?.online ? `线路：${onlineRouteLabel}` : '线路（暂未提供）',
+        a?.online ? () => {
+          const nav = navigator()
+          if (nav) nav.open('core:settings', { group: 'route' })
+        } : undefined,
+        { title: a?.online ? '配置在线服务线路与网络传输适配器' : '下载线路随 Phase 5 提供' },
+      ),
       expired && capsule('trust-warning', '⚠ 签名清单已过期 · 沿用本地清单', showExpired, { class: 'warning' }),
       h('span', { class: 'spacer' }),
       capsule('scale', `Aa ${scale}%`, showScaleModal, { title: '调整显示比例与字号' }),
@@ -952,6 +978,39 @@ export function mountShell(
       void hostBackend.ready.then(applySavedHost)
       const offHosts = hosts?.subscribe(screensChanged)
       if (offHosts) attachCleanups.push(offHosts)
+      if (a.online) {
+        const online = a.online
+        const syncRouteBadge = () => {
+          void online.activeRoute().then((snap) => {
+            if (attached !== a) return
+            const active = snap.routes.find((r) => r.id === snap.activeRouteId)
+            onlineRouteLabel = active ? active.label : '离线'
+            renderTopbar()
+          }).catch(() => {})
+        }
+        const applySavedOnline = () => {
+          if (attached !== a) return
+          const saved = onlinePref.current()
+          if (saved.transport) {
+            try {
+              online.restoreTransport(saved.transport)
+            } catch {
+              // 忽略非法记录
+            }
+          }
+          if (saved.customBaseUrl) {
+            void online.setCustomRoute(saved.customBaseUrl, saved.customLabel).then(syncRouteBadge).catch(() => {})
+          } else {
+            syncRouteBadge()
+          }
+        }
+        applySavedOnline()
+        void onlinePref.ready.then(applySavedOnline)
+        attachCleanups.push(online.subscribe(() => {
+          syncRouteBadge()
+          screensChanged()
+        }))
+      }
       const language = stored(LANGUAGE_KEY)
       if (language && LANGUAGE_TAG.test(language)) {
         try {

@@ -8,6 +8,7 @@
 // - theme：只接受 light／dark 枚举值，切换本页自带的内置样式；
 // - manage：请本页打开撤销入口（TF5），用户关闭后回复；清除记录同样只在本页点击后写入。
 import type { DecisionRequest, TrustQuery, TrustStorage } from '../shared/trust-types'
+import type { TrustOnlineVaultHandler } from './online-vault'
 import { applyApproval, querySnapshot, revokePublisher, type ApprovalEntry, type PublisherEntry, type TrustStoreData } from './logic'
 import { signingListAccess } from './signing-list'
 import { canonicalize } from '../shared/jcs'
@@ -42,6 +43,8 @@ export interface TrustPageOptions {
   /** 外壳转来的返回键（Android 物理返回键，Q95）：效果同在本页按 Esc，只会拒绝或关闭、不会批准；返回是否有页接手。 */
   offlineVersion?(): Promise<string | undefined>
   onBack?(): boolean
+  /** 宿主持有凭据保险库处理器（§18 Online、§32.2 #6，doc-v1.129.0）。 */
+  onlineVault?: TrustOnlineVaultHandler
   now?: () => number
   rootKey?: Uint8Array
   embeddedSigningList?: unknown
@@ -99,6 +102,30 @@ export function serveTrustPage(options: TrustPageOptions): void {
         if (!options.onManage) return fail('本页未提供撤销入口')
         await options.onManage(manager)
         reply(true)
+      } else if (msg.method.startsWith('online.')) {
+        const vault = options.onlineVault
+        if (!vault) {
+          return reply({
+            ok: false,
+            error: {
+              code: 'ONLINE_VAULT_UNSUPPORTED',
+              message: '当前运行环境缺少受隔离的宿主凭据保险库',
+              status: 0,
+            },
+          })
+        }
+        const action = msg.method.slice('online.'.length)
+        if (action === 'status') reply(await vault.status())
+        else if (action === 'login') reply(await vault.login(msg.params as never))
+        else if (action === 'session') reply(await vault.session(msg.params as never))
+        else if (action === 'refresh') reply(await vault.refresh(msg.params as never))
+        else if (action === 'logout') reply(await vault.logout(msg.params as never))
+        else if (action === 'transfer.issue') reply(await vault.issueTransfer(msg.params as never))
+        else if (action === 'transfer.redeem') reply(await vault.redeemTransfer(msg.params as never))
+        else if (action === 'realname.status') reply(await vault.realnameStatus(msg.params as never))
+        else if (action === 'realname.submit') reply(await vault.submitRealname(msg.params as never))
+        else if (action === 'public') reply(await vault.publicRequest(msg.params as never))
+        else fail('未知在线保险库请求')
       } else if (msg.method === 'snapshot') {
         await writes
         reply(querySnapshot(await options.storage.load(), msg.params as TrustQuery))

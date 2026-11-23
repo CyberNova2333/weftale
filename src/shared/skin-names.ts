@@ -185,6 +185,35 @@ const SUPPLEMENT: ReadonlyArray<readonly [string, SkinNameEntry]> = [
   ['cloud.import.textarea', { kind: 'control', states: [], group: '云存档与跨端包模态窗' }], // 存档包 JSON 粘贴框
   ['cloud.import.apply', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '云存档与跨端包模态窗' }], // 开始校验并导入按钮
   ['cloud.warning', { kind: 'element', states: [], group: '云存档与跨端包模态窗' }], // 导入或裁决错误提示条
+  // Phase 5 第 1 批：独立设置界面「下载线路」与「账号」分组（doc-v1.129.0）
+  ['settings.route.status', { kind: 'element', states: [], group: '独立设置界面' }],
+  ['settings.route.url', { kind: 'control', states: [], group: '独立设置界面' }],
+  ['settings.route.save', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }],
+  ['settings.route.clear', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }],
+  ['settings.route.probe', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }],
+  ['settings.route.list', { kind: 'container', states: [], group: '独立设置界面' }],
+  ['settings.route.opt', { kind: 'list', states: [], group: '独立设置界面' }],
+  ['settings.route.radio', { kind: 'list', states: ['checked'], group: '独立设置界面' }],
+  ['settings.transport.list', { kind: 'container', states: [], group: '独立设置界面' }],
+  ['settings.transport.opt', { kind: 'list', states: [], group: '独立设置界面' }],
+  ['settings.transport.radio', { kind: 'list', states: ['checked'], group: '独立设置界面' }],
+  ['settings.account.isolation', { kind: 'element', states: [], group: '独立设置界面' }],
+  ['settings.account.summary', { kind: 'element', states: [], group: '独立设置界面' }],
+  ['settings.account.username', { kind: 'control', states: [], group: '独立设置界面' }],
+  ['settings.account.password', { kind: 'control', states: [], group: '独立设置界面' }],
+  ['settings.account.login', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }],
+  ['settings.account.transfer-code', { kind: 'control', states: [], group: '独立设置界面' }],
+  ['settings.account.transfer-pass', { kind: 'control', states: [], group: '独立设置界面' }],
+  ['settings.account.transfer-redeem', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }],
+  ['settings.account.refresh', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }],
+  ['settings.account.logout', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }],
+  ['settings.account.transfer-issue', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }],
+  ['settings.account.transfer-result', { kind: 'element', states: [], group: '独立设置界面' }],
+  ['settings.account.realname-name', { kind: 'control', states: [], group: '独立设置界面' }],
+  ['settings.account.realname-id', { kind: 'control', states: [], group: '独立设置界面' }],
+  ['settings.account.realname-submit', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }],
+  ['settings.account.realname-sync', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }],
+  ['settings.account.feedback', { kind: 'element', states: [], group: '独立设置界面' }],
 ]
 
 export const SKIN_NAMES: ReadonlyMap<string, SkinNameEntry> = new Map<string, SkinNameEntry>([
