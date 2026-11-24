@@ -26,6 +26,7 @@ export function tauriTrustOnlineVault(): TrustOnlineVaultHandler {
     realnameStatus: (req) => invoke<HostVaultEnvelope<RealnameStatus>>('host.online.realname.status', req),
     submitRealname: (req) => invoke<HostVaultEnvelope<RealnameStatus>>('host.online.realname.submit', req),
     publicRequest: (req) => invoke<HostVaultEnvelope<OnlineWireResponse>>('host.online.public', req),
+    authedRequest: (req) => invoke<HostVaultEnvelope<OnlineWireResponse>>('host.online.authed', req),
     downloadStart: (req) => invoke<HostVaultEnvelope<{ readonly downloadId: string }>>('host.online.download.start', req),
     downloadPoll: (req) => invoke<HostVaultEnvelope<OnlineDownloadPollReply>>('host.online.download.poll', req),
     downloadCancel: (req) => invoke<HostVaultEnvelope<{ readonly cancelled: boolean }>>('host.online.download.cancel', req),

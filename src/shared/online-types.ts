@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
-// Online 大插件（online@1）双端共享类型与脱敏边界（设计文稿 §18 Online、§32.2、TBD 12／13，doc-v1.129.0）。
+// Online 大插件（online@1）双端共享类型与脱敏边界（设计文稿 §18 Online、§32.2、TBD 12／13，doc-v1.131.0）。
 //
 // 严格约束：
 // - 会话令牌、刷新令牌、账号密码、引继密码与实名证件号一律不得出现在 AccountSessionSummary、RealnameStatus、
-//   AccountLoginEvent 或任何扩展单元可读的返回值中；
+//   AccountLoginEvent、LiveOps 或 Social 公开摘要及任何扩展单元可读的返回值中；
 // - 本模块只放纯类型与脱敏工具，不依赖 Node／Tauri／DOM／src/core。
 
 import type { SerializedOnlineError } from './online-errors'
@@ -323,6 +323,8 @@ export interface OnlineHostVault {
   realnameStatus(req: HostVaultEndpointRequest): Promise<RealnameStatus>
   submitRealname(req: HostVaultRealnameSubmitRequest): Promise<RealnameStatus>
   publicRequest(req: OnlineWireRequest): Promise<OnlineWireResponse>
+  /** Phase 5 第 3 批：受限鉴权代理请求（仅放行 /v1/liveops/ 与 /v1/social/ 前缀，绑定已登录 apiOrigin）。 */
+  authedRequest?(req: OnlineWireRequest): Promise<OnlineWireResponse>
   /** Phase 5 第 2 批：流式下载热更新二进制归档（不附会话令牌；Tauri 落盘 packs/ 返回不透明句柄，网页返回字节）。 */
   downloadArtifact?(
     req: OnlineDownloadRequest,
@@ -340,6 +342,8 @@ export interface NetTransport {
   readonly label?: string
   /** 公开非鉴权请求（如线路探测 GET /v1/routes、签名清单与热更新清单）。 */
   send(req: OnlineWireRequest): Promise<OnlineWireResponse>
+  /** 可选：受限鉴权请求适配器（供 LiveOps 邮箱与 Social 社交使用；第三方适配器绝不可访问内置保险库令牌）。 */
+  sendAuthed?(req: OnlineWireRequest): Promise<OnlineWireResponse>
   /** 可选：自定义二进制制品流式下载适配器（用于热更新包下载或测试替身）。 */
   downloadArtifact?(
     req: OnlineDownloadRequest,
@@ -426,5 +430,405 @@ export function sanitizeAccountSessionSummary(
     vaultIsolation,
     ...(finalRoute ? { routeId: finalRoute } : {}),
     updatedAt,
+  })
+}
+
+// ============================================================================
+// Phase 5 第 3 批：LiveOps（活动日程／公告／邮箱）与 Social（好友／公开名片／助战）
+// ============================================================================
+
+export type LiveopsEventStatus = 'upcoming' | 'active' | 'ended'
+
+export interface LiveopsEventItem {
+  readonly id: string
+  readonly title: string
+  readonly kind?: string
+  readonly summary?: string
+  readonly startAt: number
+  readonly endAt: number
+  readonly bannerUrl?: string
+  readonly status: LiveopsEventStatus
+  readonly unitId?: string
+  readonly tags?: readonly string[]
+}
+
+export interface LiveopsAnnouncement {
+  readonly id: string
+  readonly title: string
+  readonly body: string
+  readonly category?: string
+  readonly publishedAt: number
+  readonly pinned: boolean
+  readonly url?: string
+  readonly read: boolean
+}
+
+export interface LiveopsScheduleSnapshot {
+  readonly syncedAt?: number
+  readonly events: readonly LiveopsEventItem[]
+  readonly announcements: readonly LiveopsAnnouncement[]
+}
+
+export interface MailAttachment {
+  readonly itemId: string
+  readonly kind: string
+  readonly amount: number
+  readonly label?: string
+}
+
+export interface LiveopsMailItem {
+  readonly mailId: string
+  readonly title: string
+  readonly body: string
+  readonly sender?: string
+  readonly sentAt: number
+  readonly expiresAt?: number
+  readonly read: boolean
+  readonly claimed: boolean
+  readonly attachments: readonly MailAttachment[]
+}
+
+export interface LiveopsMailSnapshot {
+  readonly total: number
+  readonly unreadCount: number
+  readonly unclaimedCount: number
+  readonly nextCursor?: string
+  readonly items: readonly LiveopsMailItem[]
+  readonly syncedAt?: number
+}
+
+export interface MailClaimResult {
+  readonly claimedIds: readonly string[]
+  readonly attachments: readonly MailAttachment[]
+  readonly idempotencyKey: string
+  readonly alreadyClaimed?: readonly string[]
+  readonly serverReceiptId?: string
+}
+
+export interface LiveopsEventPayload {
+  readonly kind: 'schedule' | 'announcement-read' | 'mail' | 'mail-claim'
+  readonly at: number
+  readonly unreadCount: number
+  readonly unclaimedCount: number
+  readonly activeEventCount: number
+  readonly announcementCount: number
+  readonly claim?: MailClaimResult
+}
+
+export interface SocialSupportSlot {
+  readonly slotIndex: number
+  readonly unitId: string
+  readonly label?: string
+  readonly power?: number
+}
+
+export interface SocialProfile {
+  readonly accountId: string
+  readonly displayName: string
+  readonly bio?: string
+  readonly avatarUrl?: string
+  readonly rank?: number
+  readonly updatedAt: number
+  readonly supports: readonly SocialSupportSlot[]
+}
+
+export interface SocialProfileUpdateInput {
+  readonly displayName?: string
+  readonly bio?: string
+  readonly avatarUrl?: string
+  readonly supports?: readonly SocialSupportSlot[]
+}
+
+export interface SocialFriendEntry {
+  readonly accountId: string
+  readonly displayName: string
+  readonly bio?: string
+  readonly avatarUrl?: string
+  readonly rank?: number
+  readonly addedAt: number
+  readonly lastActiveAt?: number
+  readonly supports: readonly SocialSupportSlot[]
+}
+
+export interface SocialFriendRequest {
+  readonly requestId: string
+  readonly direction: 'incoming' | 'outgoing'
+  readonly accountId: string
+  readonly displayName: string
+  readonly message?: string
+  readonly createdAt: number
+}
+
+export interface SocialBlockedEntry {
+  readonly accountId: string
+  readonly displayName?: string
+  readonly blockedAt: number
+}
+
+export interface SocialFriendsSnapshot {
+  readonly friends: readonly SocialFriendEntry[]
+  readonly incoming: readonly SocialFriendRequest[]
+  readonly outgoing: readonly SocialFriendRequest[]
+  readonly blocked: readonly SocialBlockedEntry[]
+  readonly nextCursor?: string
+  readonly syncedAt?: number
+}
+
+export interface SocialUpdatePayload {
+  readonly kind: 'profile' | 'supports' | 'friends' | 'requests' | 'blocked'
+  readonly at: number
+  readonly friendCount: number
+  readonly incomingCount: number
+  readonly blockedCount: number
+  readonly profile?: SocialProfile
+}
+
+function sanitizeSafePublicUrl(raw: unknown, allowLoopbackHttp: boolean): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed.length > 1024) return undefined
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.username || parsed.password) return undefined
+    const proto = parsed.protocol.toLowerCase()
+    if (proto === 'https:') return parsed.href
+    if (proto === 'http:' && allowLoopbackHttp) {
+      const host = parsed.hostname.toLowerCase()
+      if (host === 'localhost' || host === '::1' || host === '[::1]' || host.startsWith('127.')) {
+        return parsed.href
+      }
+    }
+    return undefined
+  } catch {
+    return undefined
+  }
+}
+
+function cleanText(raw: unknown, maxLen: number): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const t = raw.trim()
+  return t ? t.slice(0, maxLen) : undefined
+}
+
+function cleanInt(raw: unknown): number | undefined {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined
+  return Math.floor(raw)
+}
+
+export function computeLiveopsEventStatus(startAt: number, endAt: number, nowMs: number): LiveopsEventStatus {
+  if (nowMs < startAt) return 'upcoming'
+  if (nowMs >= endAt) return 'ended'
+  return 'active'
+}
+
+export function sanitizeLiveopsEvent(
+  raw: unknown,
+  options: { readonly allowLoopbackHttp?: boolean; readonly nowMs?: number } = {},
+): LiveopsEventItem | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const obj = raw as Record<string, unknown>
+  const id = cleanText(obj.id ?? obj.eventId, 128)
+  const title = cleanText(obj.title, 200)
+  const startAt = cleanInt(obj.startAt)
+  const endAt = cleanInt(obj.endAt)
+  if (!id || !title || startAt === undefined || endAt === undefined || startAt < 0 || endAt < startAt) {
+    return undefined
+  }
+  const nowMs = options.nowMs ?? Date.now()
+  const bannerUrl = sanitizeSafePublicUrl(obj.bannerUrl, options.allowLoopbackHttp === true)
+  const kind = cleanText(obj.kind, 64)
+  const summary = cleanText(obj.summary, 1000)
+  const unitId = cleanText(obj.unitId, 128)
+  const tagsRaw = Array.isArray(obj.tags)
+    ? obj.tags.map((t) => cleanText(t, 48)).filter((t): t is string => Boolean(t)).slice(0, 12)
+    : undefined
+  return Object.freeze({
+    id,
+    title,
+    ...(kind ? { kind } : {}),
+    ...(summary ? { summary } : {}),
+    startAt,
+    endAt,
+    ...(bannerUrl ? { bannerUrl } : {}),
+    status: computeLiveopsEventStatus(startAt, endAt, nowMs),
+    ...(unitId ? { unitId } : {}),
+    ...(tagsRaw && tagsRaw.length > 0 ? { tags: Object.freeze(tagsRaw) } : {}),
+  })
+}
+
+export function sanitizeLiveopsAnnouncement(
+  raw: unknown,
+  options: { readonly allowLoopbackHttp?: boolean; readonly locallyRead?: boolean } = {},
+): LiveopsAnnouncement | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const obj = raw as Record<string, unknown>
+  const id = cleanText(obj.id ?? obj.announcementId, 128)
+  const title = cleanText(obj.title, 200)
+  const body = cleanText(obj.body, 8000) ?? ''
+  if (!id || !title) return undefined
+  const category = cleanText(obj.category, 64)
+  const publishedAt = cleanInt(obj.publishedAt) ?? 0
+  const url = sanitizeSafePublicUrl(obj.url, options.allowLoopbackHttp === true)
+  return Object.freeze({
+    id,
+    title,
+    body,
+    ...(category ? { category } : {}),
+    publishedAt: Math.max(0, publishedAt),
+    pinned: obj.pinned === true,
+    ...(url ? { url } : {}),
+    read: obj.read === true || options.locallyRead === true,
+  })
+}
+
+export function sanitizeMailAttachment(raw: unknown): MailAttachment | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const obj = raw as Record<string, unknown>
+  const itemId = cleanText(obj.itemId ?? obj.id, 128)
+  const kind = cleanText(obj.kind, 64) ?? 'item'
+  const amountRaw = cleanInt(obj.amount ?? obj.count)
+  if (!itemId || amountRaw === undefined || amountRaw <= 0) return undefined
+  const label = cleanText(obj.label, 128)
+  return Object.freeze({
+    itemId,
+    kind,
+    amount: amountRaw,
+    ...(label ? { label } : {}),
+  })
+}
+
+export function sanitizeMailItem(raw: unknown): LiveopsMailItem | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const obj = raw as Record<string, unknown>
+  const mailId = cleanText(obj.mailId ?? obj.id, 128)
+  const title = cleanText(obj.title, 200)
+  if (!mailId || !title) return undefined
+  const body = cleanText(obj.body, 8000) ?? ''
+  const sender = cleanText(obj.sender, 128)
+  const sentAt = Math.max(0, cleanInt(obj.sentAt) ?? 0)
+  const expiresAtRaw = cleanInt(obj.expiresAt)
+  const attachments = Array.isArray(obj.attachments)
+    ? obj.attachments.map(sanitizeMailAttachment).filter((a): a is MailAttachment => Boolean(a)).slice(0, 32)
+    : []
+  return Object.freeze({
+    mailId,
+    title,
+    body,
+    ...(sender ? { sender } : {}),
+    sentAt,
+    ...(expiresAtRaw !== undefined && expiresAtRaw >= 0 ? { expiresAt: expiresAtRaw } : {}),
+    read: obj.read === true,
+    claimed: obj.claimed === true,
+    attachments: Object.freeze(attachments),
+  })
+}
+
+export function sanitizeSocialSupportSlot(raw: unknown): SocialSupportSlot | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const obj = raw as Record<string, unknown>
+  const slotIndex = cleanInt(obj.slotIndex)
+  const unitId = cleanText(obj.unitId, 128)
+  if (slotIndex === undefined || slotIndex < 0 || slotIndex > 15 || !unitId) return undefined
+  const label = cleanText(obj.label, 128)
+  const power = cleanInt(obj.power)
+  return Object.freeze({
+    slotIndex,
+    unitId,
+    ...(label ? { label } : {}),
+    ...(power !== undefined && power >= 0 ? { power } : {}),
+  })
+}
+
+export function sanitizeSocialSupportsList(raw: unknown): readonly SocialSupportSlot[] {
+  if (!Array.isArray(raw)) return Object.freeze([])
+  const seen = new Set<number>()
+  const out: SocialSupportSlot[] = []
+  for (const item of raw) {
+    const clean = sanitizeSocialSupportSlot(item)
+    if (!clean || seen.has(clean.slotIndex)) continue
+    seen.add(clean.slotIndex)
+    out.push(clean)
+    if (out.length >= 8) break
+  }
+  out.sort((a, b) => a.slotIndex - b.slotIndex)
+  return Object.freeze(out)
+}
+
+export function sanitizeSocialProfile(
+  raw: unknown,
+  options: { readonly allowLoopbackHttp?: boolean; readonly nowMs?: number } = {},
+): SocialProfile | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const obj = raw as Record<string, unknown>
+  const accountId = cleanText(obj.accountId ?? obj.id, 128)
+  const displayName = cleanText(obj.displayName ?? obj.nickname, 128)
+  if (!accountId || !displayName) return undefined
+  const bio = cleanText(obj.bio, 300)
+  const avatarUrl = sanitizeSafePublicUrl(obj.avatarUrl, options.allowLoopbackHttp === true)
+  const rank = cleanInt(obj.rank)
+  const updatedAt = cleanInt(obj.updatedAt) ?? options.nowMs ?? Date.now()
+  return Object.freeze({
+    accountId,
+    displayName,
+    ...(bio ? { bio } : {}),
+    ...(avatarUrl ? { avatarUrl } : {}),
+    ...(rank !== undefined && rank >= 0 ? { rank } : {}),
+    updatedAt: Math.max(0, updatedAt),
+    supports: sanitizeSocialSupportsList(obj.supports),
+  })
+}
+
+export function sanitizeSocialFriend(
+  raw: unknown,
+  options: { readonly allowLoopbackHttp?: boolean; readonly nowMs?: number } = {},
+): SocialFriendEntry | undefined {
+  const profile = sanitizeSocialProfile(raw, options)
+  if (!profile) return undefined
+  const obj = raw as Record<string, unknown>
+  const addedAt = cleanInt(obj.addedAt) ?? profile.updatedAt
+  const lastActiveAt = cleanInt(obj.lastActiveAt)
+  return Object.freeze({
+    accountId: profile.accountId,
+    displayName: profile.displayName,
+    ...(profile.bio ? { bio: profile.bio } : {}),
+    ...(profile.avatarUrl ? { avatarUrl: profile.avatarUrl } : {}),
+    ...(profile.rank !== undefined ? { rank: profile.rank } : {}),
+    addedAt: Math.max(0, addedAt),
+    ...(lastActiveAt !== undefined && lastActiveAt >= 0 ? { lastActiveAt } : {}),
+    supports: profile.supports,
+  })
+}
+
+export function sanitizeSocialFriendRequest(raw: unknown): SocialFriendRequest | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const obj = raw as Record<string, unknown>
+  const requestId = cleanText(obj.requestId ?? obj.id, 128)
+  const accountId = cleanText(obj.accountId ?? obj.fromAccountId ?? obj.toAccountId, 128)
+  const displayName = cleanText(obj.displayName, 128)
+  if (!requestId || !accountId || !displayName) return undefined
+  const direction: 'incoming' | 'outgoing' = obj.direction === 'outgoing' ? 'outgoing' : 'incoming'
+  const message = cleanText(obj.message, 200)
+  const createdAt = Math.max(0, cleanInt(obj.createdAt) ?? 0)
+  return Object.freeze({
+    requestId,
+    direction,
+    accountId,
+    displayName,
+    ...(message ? { message } : {}),
+    createdAt,
+  })
+}
+
+export function sanitizeSocialBlocked(raw: unknown): SocialBlockedEntry | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const obj = raw as Record<string, unknown>
+  const accountId = cleanText(obj.accountId ?? obj.id, 128)
+  if (!accountId) return undefined
+  const displayName = cleanText(obj.displayName, 128)
+  const blockedAt = Math.max(0, cleanInt(obj.blockedAt) ?? 0)
+  return Object.freeze({
+    accountId,
+    ...(displayName ? { displayName } : {}),
+    blockedAt,
   })
 }

@@ -39,6 +39,7 @@ import type { SaveCloudControl, SaveGcControl } from '../core/save/index'
 import type { LoadOutcome, PackSourceRef } from '../core/kernel/loader'
 import { openGcModal } from './gc-modal'
 import { downloadSaveBundle, openConflictModal, openImportBundleModal, triggerCloudSync, type CloudUiDeps } from './cloud-modal'
+import { openOnlineHubModal } from './online-hub-modal'
 import type { TrustFrame } from '../host/shared/trust-frame'
 import { renderDock, renderSlot, type SlotModel } from './overlay'
 import type { HostBackendCandidate, NavigatorService, ScreenEntry } from '../core/platform/index'
@@ -152,6 +153,7 @@ export function mountShell(
   let offlineStatus = ''
   let onlineRouteLabel = '离线'
   let onlineHasRoute = false
+  let onlineMailUnread = 0
   let hotfixStatus: HotfixStatusSnapshot | undefined
   let hotfixPreviousPercent: number | undefined
   let hotfixBusy = false
@@ -803,6 +805,22 @@ export function mountShell(
         } : undefined,
         { title: a?.online ? '配置在线服务线路与网络传输适配器' : '下载线路随 Phase 5 提供' },
       ),
+      capsule(
+        'online-hub',
+        a?.online ? '在线中心' : '在线中心（暂未提供）',
+        a?.online ? () => {
+          void openOnlineHubModal({
+            online: a.online!,
+            openModal,
+            addLog,
+            onChanged: screensChanged,
+          })
+        } : undefined,
+        { title: a?.online ? '查看活动日程、公告、邮箱与好友社交' : '在线中心随 Phase 5 第 3 批提供' },
+        ...(a?.online && onlineMailUnread > 0
+          ? [h('span', { class: 'count', 'data-skin': 'shell.capsule.online-hub.badge' }, String(onlineMailUnread))]
+          : []),
+      ),
       expired && capsule('trust-warning', '⚠ 签名清单已过期 · 沿用本地清单', showExpired, { class: 'warning' }),
       h('span', { class: 'spacer' }),
       capsule('scale', `Aa ${scale}%`, showScaleModal, { title: '调整显示比例与字号' }),
@@ -1119,6 +1137,13 @@ export function mountShell(
             renderSlots()
           }).catch(() => {})
         }
+        const syncMailUnread = () => {
+          void online.liveops.mail.unreadCount().then((n) => {
+            if (attached !== a || n === onlineMailUnread) return
+            onlineMailUnread = n
+            renderTopbar()
+          }).catch(() => {})
+        }
         const applySavedOnline = () => {
           if (attached !== a) return
           const saved = onlinePref.current()
@@ -1137,11 +1162,27 @@ export function mountShell(
         }
         applySavedOnline()
         syncHotfixState()
+        syncMailUnread()
         void onlinePref.ready.then(applySavedOnline)
         attachCleanups.push(online.subscribe(() => {
           syncRouteBadge()
           syncHotfixState()
+          syncMailUnread()
           screensChanged()
+        }))
+        attachCleanups.push(a.context.on('account:on-login', (ev) => {
+          if (attached !== a) return
+          if (!ev.session.authenticated && onlineMailUnread !== 0) {
+            onlineMailUnread = 0
+            renderTopbar()
+          }
+        }))
+        attachCleanups.push(a.context.on('liveops:on-event', (ev) => {
+          if (attached !== a) return
+          if (ev.unreadCount !== onlineMailUnread) {
+            onlineMailUnread = ev.unreadCount
+            renderTopbar()
+          }
         }))
         attachCleanups.push(a.context.on('update:on-progress', (ev) => {
           if (attached !== a) return
@@ -1259,7 +1300,7 @@ export function mountShell(
             addLog(`启动期云同步跳过：${errorText(error)}`, true)
           }
         }
-        // BS2（doc-v1.130.0）：仅在已配置在线线路时静默同步远程签名清单与热更新清单，不静默下载大包；未配置或离线零请求
+        // BS2（doc-v1.131.0）：仅在已配置在线线路时静默同步远程签名清单与热更新清单、刷新公开活动公告并在已登录时刷新邮箱未读数；离线零请求
         if (online && attached === a) {
           try {
             const routeSnap = await online.activeRoute()
@@ -1278,11 +1319,21 @@ export function mountShell(
                 if (st.forbiddenCount > 0) {
                   addLog(`热更新安全守卫已拦截 ${st.forbiddenCount} 项越权条目`, true)
                 }
-                render()
               }
+              const sched = await online.liveops.schedule.refresh({ silentOffline: true }).catch(() => undefined)
+              if (sched && attached === a && sched.events.length > 0) {
+                const activeCount = sched.events.filter((e) => e.status === 'active').length
+                if (activeCount > 0) addLog(`当前有 ${activeCount} 项在线活动进行中，可打开顶栏「在线中心」查看`)
+              }
+              const sess = await online.session().catch(() => undefined)
+              if (sess?.authenticated && attached === a) {
+                const mail = await online.liveops.mail.refresh({ silentOffline: true }).catch(() => undefined)
+                if (mail && attached === a) onlineMailUnread = mail.unreadCount
+              }
+              if (attached === a) render()
             }
           } catch (error: unknown) {
-            addLog(`启动期热更新检查已跳过：${errorText(error)}`, true)
+            addLog(`启动期在线巡检已跳过：${errorText(error)}`, true)
           }
         }
         if (gc) {

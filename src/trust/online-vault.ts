@@ -11,9 +11,11 @@ import { OnlineError, statusToOnlineErrorCode } from '../shared/online-errors'
 import {
   checkResponseProtocolVersion,
   createOnlineNonce,
+  isAllowedAuthedVaultPath,
   parseRetryAfterSec,
   readHeaderCaseInsensitive,
   sanitizeCustomHeaders,
+  stripCredentialKeys,
   validateEndpointUrl,
 } from '../shared/online-protocol'
 import {
@@ -68,6 +70,7 @@ export interface TrustOnlineVaultHandler {
   realnameStatus(req: HostVaultEndpointRequest): Promise<HostVaultEnvelope<RealnameStatus>>
   submitRealname(req: HostVaultRealnameSubmitRequest): Promise<HostVaultEnvelope<RealnameStatus>>
   publicRequest(req: OnlineWireRequest): Promise<HostVaultEnvelope<OnlineWireResponse>>
+  authedRequest(req: OnlineWireRequest): Promise<HostVaultEnvelope<OnlineWireResponse>>
   downloadStart(req: OnlineDownloadRequest): Promise<HostVaultEnvelope<{ readonly downloadId: string }>>
   downloadPoll(req: { readonly downloadId: string }): Promise<HostVaultEnvelope<OnlineDownloadPollReply>>
   downloadCancel(req: { readonly downloadId: string }): Promise<HostVaultEnvelope<{ readonly cancelled: boolean }>>
@@ -669,6 +672,40 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
         body: reply.body,
       }
     }),
+
+    authedRequest: (req) => wrap(() => serial(async () => {
+      if (req.method !== 'GET' && req.method !== 'POST') {
+        throw new OnlineError('ONLINE_INVALID_REQUEST', '受限鉴权代理仅支持 GET 或 POST 方法', { endpointId: req.endpointId })
+      }
+      const valid = validateEndpointUrl(req.url, { allowLoopbackHttp, endpointId: req.endpointId })
+      const parsedPath = new URL(valid.href).pathname
+      if (!isAllowedAuthedVaultPath(parsedPath)) {
+        throw new OnlineError('ONLINE_ENDPOINT_INVALID', `受限鉴权路由拒绝未列入白名单的路径：${parsedPath}`, { endpointId: req.endpointId })
+      }
+      const current = await requireBoundSession(valid.origin, req.endpointId)
+      const reply = await sendHttp({
+        endpointId: req.endpointId,
+        method: req.method,
+        url: valid.href,
+        headers: req.headers,
+        bearer: current.accessToken,
+        idempotencyKey: req.idempotencyKey,
+        body: req.method === 'POST' ? (req.body ?? {}) : undefined,
+        timeoutMs: req.timeoutMs,
+      })
+      if (reply.status === 401) {
+        const bodyObj = reply.body && typeof reply.body === 'object' ? (reply.body as Record<string, unknown>) : {}
+        const errObj = bodyObj.error && typeof bodyObj.error === 'object' ? (bodyObj.error as Record<string, unknown>) : bodyObj
+        if (errObj.code === 'AUTH_TOKEN_REVOKED') {
+          await options.store.clear()
+        }
+      }
+      return {
+        status: reply.status,
+        headers: reply.headers,
+        body: stripCredentialKeys(reply.body),
+      }
+    })),
 
     downloadStart: (req) => wrap(async () => {
       const valid = validateEndpointUrl(req.url, { allowLoopbackHttp, endpointId: req.endpointId })

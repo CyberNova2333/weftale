@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
-// Online 通用开放 REST/JSON v1 协议规则：端点元数据、URL 安全校验、敏感头剥离、版本协商与幂等重试（§32.2／§32.3，doc-v1.129.0）。
+// Online 通用开放 REST/JSON v1 协议规则：端点元数据、URL 安全校验、敏感头剥离、版本协商与幂等重试（§32.2／§32.3，doc-v1.131.0）。
 
 import { OnlineError, deserializeOnlineError, statusToOnlineErrorCode } from './online-errors'
 import { ONLINE_PROTOCOL_VERSION, type OnlineRouteInfo, type OnlineWireResponse } from './online-types'
@@ -18,6 +18,20 @@ export type OnlineEndpointId =
   | 'account.transfer.redeem'
   | 'account.realname.status'
   | 'account.realname.submit'
+  | 'liveops.schedule'
+  | 'liveops.announcements'
+  | 'liveops.mail.list'
+  | 'liveops.mail.read'
+  | 'liveops.mail.claim'
+  | 'liveops.mail.delete'
+  | 'social.profile.get'
+  | 'social.profile.update'
+  | 'social.friends.list'
+  | 'social.friends.search'
+  | 'social.friends.request'
+  | 'social.friends.respond'
+  | 'social.friends.remove'
+  | 'social.friends.block'
 
 export interface OnlineEndpointSpec {
   readonly id: OnlineEndpointId
@@ -33,7 +47,7 @@ export interface OnlineEndpointSpec {
   readonly defaultTimeoutMs: number
 }
 
-/** 第 1 批端点声明表（与 §32.3 端点文档及集中错误码表严格一一对应）。 */
+/** 第 1–3 批端点声明表（与 §32.3 端点文档及集中错误码表严格一一对应）。 */
 export const ONLINE_ENDPOINTS: Readonly<Record<OnlineEndpointId, OnlineEndpointSpec>> = Object.freeze({
   'online.routes': Object.freeze({
     id: 'online.routes',
@@ -191,6 +205,188 @@ export const ONLINE_ENDPOINTS: Readonly<Record<OnlineEndpointId, OnlineEndpointS
     compatibleRange: '^1',
     defaultTimeoutMs: 15_000,
   }),
+  'liveops.schedule': Object.freeze({
+    id: 'liveops.schedule',
+    method: 'GET',
+    path: '/v1/liveops/schedule',
+    idempotent: true,
+    maxRetries: 2,
+    baseBackoffMs: 300,
+    requiresAuth: false,
+    usesIdempotencyKey: false,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 12_000,
+  }),
+  'liveops.announcements': Object.freeze({
+    id: 'liveops.announcements',
+    method: 'GET',
+    path: '/v1/liveops/announcements',
+    idempotent: true,
+    maxRetries: 2,
+    baseBackoffMs: 300,
+    requiresAuth: false,
+    usesIdempotencyKey: false,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 12_000,
+  }),
+  'liveops.mail.list': Object.freeze({
+    id: 'liveops.mail.list',
+    method: 'GET',
+    path: '/v1/liveops/mail',
+    idempotent: true,
+    maxRetries: 2,
+    baseBackoffMs: 300,
+    requiresAuth: true,
+    usesIdempotencyKey: false,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 12_000,
+  }),
+  'liveops.mail.read': Object.freeze({
+    id: 'liveops.mail.read',
+    method: 'POST',
+    path: '/v1/liveops/mail/read',
+    idempotent: true,
+    maxRetries: 1,
+    baseBackoffMs: 300,
+    requiresAuth: true,
+    usesIdempotencyKey: true,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 10_000,
+  }),
+  'liveops.mail.claim': Object.freeze({
+    id: 'liveops.mail.claim',
+    method: 'POST',
+    path: '/v1/liveops/mail/claim',
+    idempotent: true,
+    maxRetries: 0,
+    baseBackoffMs: 0,
+    requiresAuth: true,
+    usesIdempotencyKey: true,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 12_000,
+  }),
+  'liveops.mail.delete': Object.freeze({
+    id: 'liveops.mail.delete',
+    method: 'POST',
+    path: '/v1/liveops/mail/delete',
+    idempotent: true,
+    maxRetries: 1,
+    baseBackoffMs: 300,
+    requiresAuth: true,
+    usesIdempotencyKey: true,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 10_000,
+  }),
+  'social.profile.get': Object.freeze({
+    id: 'social.profile.get',
+    method: 'GET',
+    path: '/v1/social/profile',
+    idempotent: true,
+    maxRetries: 2,
+    baseBackoffMs: 300,
+    requiresAuth: true,
+    usesIdempotencyKey: false,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 10_000,
+  }),
+  'social.profile.update': Object.freeze({
+    id: 'social.profile.update',
+    method: 'POST',
+    path: '/v1/social/profile',
+    idempotent: true,
+    maxRetries: 0,
+    baseBackoffMs: 0,
+    requiresAuth: true,
+    usesIdempotencyKey: true,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 12_000,
+  }),
+  'social.friends.list': Object.freeze({
+    id: 'social.friends.list',
+    method: 'GET',
+    path: '/v1/social/friends',
+    idempotent: true,
+    maxRetries: 2,
+    baseBackoffMs: 300,
+    requiresAuth: true,
+    usesIdempotencyKey: false,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 12_000,
+  }),
+  'social.friends.search': Object.freeze({
+    id: 'social.friends.search',
+    method: 'GET',
+    path: '/v1/social/friends/search',
+    idempotent: true,
+    maxRetries: 1,
+    baseBackoffMs: 300,
+    requiresAuth: true,
+    usesIdempotencyKey: false,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 10_000,
+  }),
+  'social.friends.request': Object.freeze({
+    id: 'social.friends.request',
+    method: 'POST',
+    path: '/v1/social/friends/request',
+    idempotent: true,
+    maxRetries: 0,
+    baseBackoffMs: 0,
+    requiresAuth: true,
+    usesIdempotencyKey: true,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 12_000,
+  }),
+  'social.friends.respond': Object.freeze({
+    id: 'social.friends.respond',
+    method: 'POST',
+    path: '/v1/social/friends/respond',
+    idempotent: true,
+    maxRetries: 0,
+    baseBackoffMs: 0,
+    requiresAuth: true,
+    usesIdempotencyKey: true,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 12_000,
+  }),
+  'social.friends.remove': Object.freeze({
+    id: 'social.friends.remove',
+    method: 'POST',
+    path: '/v1/social/friends/remove',
+    idempotent: true,
+    maxRetries: 0,
+    baseBackoffMs: 0,
+    requiresAuth: true,
+    usesIdempotencyKey: true,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 12_000,
+  }),
+  'social.friends.block': Object.freeze({
+    id: 'social.friends.block',
+    method: 'POST',
+    path: '/v1/social/friends/block',
+    idempotent: true,
+    maxRetries: 0,
+    baseBackoffMs: 0,
+    requiresAuth: true,
+    usesIdempotencyKey: true,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 12_000,
+  }),
 })
 
 /** online:resolve-endpoint 与调用方一律不得覆写的敏感／协议保留头。 */
@@ -273,6 +469,57 @@ export function buildEndpointUrl(
     throw new OnlineError('ONLINE_ENDPOINT_INVALID', '端点路径不得跳转到不同源', { endpointId: options.endpointId })
   }
   return full
+}
+
+const AUTHED_PATH_PREFIXES = ['/v1/liveops/', '/v1/social/'] as const
+const CREDENTIAL_RESPONSE_KEYS = new Set(['token', 'accessToken', 'refreshToken', 'password'])
+
+/**
+ * 校验受限鉴权代理路由 `host.online.authed` 允许的请求路径前缀：
+ * 严格限定 `/v1/liveops/` 与 `/v1/social/`，拒绝 `..`、反斜杠、编码斜杠/点及控制字符。
+ */
+export function isAllowedAuthedVaultPath(pathname: string): boolean {
+  if (typeof pathname !== 'string' || !pathname.startsWith('/')) return false
+  if (pathname.includes('..') || pathname.includes('\\') || /[\x00-\x1f\x7f\r\n]/.test(pathname)) return false
+  const lower = pathname.toLowerCase()
+  if (lower.includes('%2e') || lower.includes('%2f') || lower.includes('%5c')) return false
+  return AUTHED_PATH_PREFIXES.some((prefix) => pathname.startsWith(prefix))
+}
+
+/** 构造带 URL 编码查询参数的相对路径（供 `buildEndpointUrl` 复用）。 */
+export function buildQueryPath(
+  basePath: string,
+  query: Readonly<Record<string, string | number | boolean | undefined>>,
+): string {
+  const params = new URLSearchParams()
+  for (const [key, val] of Object.entries(query)) {
+    if (val === undefined) continue
+    const text = typeof val === 'string' ? val.trim() : String(val)
+    if (!text) continue
+    params.set(key, text)
+  }
+  const encoded = params.toString()
+  if (!encoded) return basePath
+  return `${basePath}${basePath.includes('?') ? '&' : '?'}${encoded}`
+}
+
+/** 防御性剥离服务端在普通业务响应体中意外附带的凭据字段。 */
+export function stripCredentialKeys(body: unknown): unknown {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return body
+  const src = body as Record<string, unknown>
+  let changed = false
+  for (const k of Object.keys(src)) {
+    if (CREDENTIAL_RESPONSE_KEYS.has(k)) {
+      changed = true
+      break
+    }
+  }
+  if (!changed) return body
+  const cleaned: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(src)) {
+    if (!CREDENTIAL_RESPONSE_KEYS.has(k)) cleaned[k] = v
+  }
+  return cleaned
 }
 
 /** 过滤并标准化外部自定义头，严格剔除敏感头、协议保留头与非法字符。 */

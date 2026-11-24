@@ -42,7 +42,7 @@
       "将外部内容按数据包、资源包、Plugin 与 Mod 四类区分管理，导入可执行脚本前需在独立页面手动确认",
       "存档支持按内容作者的规则在独立空槽开始新周目，旧档可继续游玩",
       "剧情支持键盘、鼠标、单指点按、多指手势（双指轻点返回、上滑历史、下滑／三指轻点隐藏、右滑自动、长按快进）和标准手柄，可自定义剧情键盘、切换第三方输入方案与宿主后端",
-      "在线底座采用开放 REST/JSON v1 协议与宿主持有凭据保险库（Tauri Rust 侧文件守卫与网页独立信任源隔离），支持下载线路切换、账号登录／引继／实名核验、远程签名清单同步，以及严禁触及大插件与 RPM 的资源热更新",
+      "在线底座采用开放 REST/JSON v1 协议与宿主持有凭据保险库及受限鉴权代理（Tauri Rust 侧文件守卫与网页独立信任源隔离），支持下载线路切换、账号登录／引继／实名核验、远程签名清单同步、禁改大插件与 RPM 的资源热更新，以及活动日程、公告邮箱（不改动单机 Save）与好友名片社交",
       "画面帧率偏低或系统请求减少动态效果时，内置舞台省去镜头抖动，保留剧情节奏",
       "网页准备成功后、原生应用安装后，可断网启动、装载本机包并读档续玩",
       "自带短篇示例剧本《一封晚到的信》，可直接测试对话、立绘、分支选项与存档读档"
@@ -52,7 +52,7 @@
       "Separates external content into Data, Asset, Plugin, and Mod tiers with user confirmation for executable mods",
       "Start New Game+ in a separate slot with author-defined carryover and keep playing the original save",
       "Story controls support keyboard, mouse, multi-touch gestures (two-finger tap back, swipe-up history, swipe-down / three-finger hide, swipe-right auto, long-press skip), and standard gamepads, with configurable story keys, selectable third-party input schemes, and persistent host backend switching",
-      "Online foundation uses an open REST/JSON v1 protocol with host-isolated credential vaults (Tauri Rust file-guarded vault and web isolated trust origin), supporting route switching, account login/transfer/real-name verification, remote signing-list sync, and hotfix distribution strictly forbidden from modifying large plugins or the RPM",
+      "Online foundation uses an open REST/JSON v1 protocol with host-isolated credential vaults and restricted auth proxy (Tauri Rust file-guarded vault and web isolated trust origin), supporting route switching, account login/transfer/real-name verification, remote signing-list sync, hotfix distribution strictly forbidden from modifying large plugins or the RPM, and live-ops schedules, mailbox (never mutating local Save), and friends/profile social",
       "The built-in stage suppresses camera shake at low frame rates or when the system requests reduced motion, preserving story timing",
       "Start offline after web preparation or native installation, load local packs, and resume saved stories",
       "Includes a playable short demo script for testing dialogue, sprites, branching choices, and save states"

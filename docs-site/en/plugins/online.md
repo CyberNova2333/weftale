@@ -1,6 +1,6 @@
 ---
 title: Online (Live Services & Operations)
-description: Responsibilities, host-isolated credential vault, open REST/JSON v1 protocol, centralized error codes, Batch 1 account auth, and Batch 2 hotfix distribution reference for the Online large plugin (online@1).
+description: Responsibilities, host-isolated credential vault, restricted authenticated proxy, open REST/JSON v1 protocol, 27 centralized error codes, Batches 1–3 interfaces, and Online Hub UI reference for the Online large plugin (online@1).
 ---
 
 ::: warning AI Translation Notice
@@ -15,32 +15,39 @@ This document was translated by an AI language model. In case of any discrepanci
 | :--- | :--- |
 | **Large Plugin** | `Online` |
 | **Contract Version** | `online@1` |
-| **Milestone Phase** | Phase 5 (delivered in 4 sequential batches; Batch 1 foundation / open protocol v1 / host-owned credential vault / account auth and Batch 2 hotfix distribution / remote signing-list sync have landed) |
-| **Current Status** | In Progress (`account:auth`, `update:hotfix`, `online:resolve-endpoint`, `account:on-login`, `update:on-progress`, and `net:transport@1` passed shared contracts across Web and all four native hosts; Batches 3–4 live-ops/social and gacha/payment remain planned) |
-| **Source Directories** | `src/core/online/`, `src/shared/online-*.ts`, `src/shared/hotfix-guard.ts`, `src-tauri/src/online_vault.rs`, `src/trust/online-vault.ts` |
+| **Milestone Phase** | Phase 5 (delivered in 4 sequential batches; Batch 1 foundation / open protocol v1 / host-owned credential vault / account auth, Batch 2 hotfix distribution / remote signing-list sync, and Batch 3 live-ops schedule / announcements / mail / friends / profile & restricted auth proxy have landed) |
+| **Current Status** | In Progress (`account:auth`, `update:hotfix`, `liveops:schedule`, `liveops:mail`, `social:friends`, `social:profile`, `online:resolve-endpoint`, `account:on-login`, `update:on-progress`, `liveops:on-event`, `social:on-update`, and `net:transport@1` passed shared contracts across Web and all four native hosts; Batch 4 gacha/payment remains planned) |
+| **Source Directories** | `src/core/online/`, `src/shared/online-*.ts`, `src/shared/hotfix-guard.ts`, `src-tauri/src/online_vault.rs`, `src/trust/online-vault.ts`, `src/shell/online-hub-modal.ts` |
 
 ## Responsibilities and Boundaries
 
 - **Responsibilities**:
-  - Provides the open REST/JSON v1 protocol client, 23 centralized error codes, download route and custom network transport switching (`net:transport@1`), and the endpoint resolution mechanism slot (`online:resolve-endpoint`).
+  - Provides the open REST/JSON v1 protocol client (26 endpoints), 27 centralized error codes, download route and custom network transport switching (`net:transport@1`), and the endpoint resolution mechanism slot (`online:resolve-endpoint`).
   - Provides host-isolated account login, session restoration, token refresh, logout, one-time transfer-code issuance/redemption, real-name status query/submission (`account:auth`), and login state notifications (`account:on-login`).
   - Provides hotfix manifest checks, concurrent streaming downloads, SHA-256 verification, remote signed publisher list synchronization (`update:hotfix`), and live progress broadcasts (`update:on-progress`).
-  - Subsequent batches extend live-ops schedules, announcements, social features, and gacha/payments.
+  - Provides public live-ops schedules/announcements, restricted authenticated mail claiming/cleanup, and friends/profile/support management (`liveops:schedule`, `liveops:mail`, `social:friends`, `social:profile`) plus `liveops:on-event` / `social:on-update`.
+  - Batch 4 extends gacha and payments next.
 - **Non-Goals**:
-  - Does not manage local save slots or orphan garbage collection (owned by [Save](/en/plugins/save)).
+  - Does not manage local save slots or orphan garbage collection (owned by [Save](/en/plugins/save)); mail `claim` / `claimAll` return server receipts only and **never modify** any local `Save` slot.
   - Never persists access tokens, refresh tokens, transfer passwords, or real-name ID numbers in the shell origin's `localStorage`, `sessionStorage`, or IndexedDB, and never exposes raw token strings to the shell or extensions.
   - Hotfixes can **never** modify, replace, or overwrite any large plugin, the Root Plugin Manifest (RPM), bundled built-in packs, or security-critical trust UI; dual manifest and archive hard guards reject forbidden targets before loading.
   - When online services are unavailable, unconfigured, or lack an isolated credential vault, single-player flows, built-in chapters, and local packs continue operating normally with zero post-boot network requests.
 
-## Public Interfaces (`online@1` Batches 1–2)
+## Public Interfaces (`online@1` Batches 1–3)
 
 | Name | Category | Policy | Description |
 | :--- | :--- | :--- | :--- |
 | `account:auth` | Service | Write edge `closed`; invokePolicy `public` (see method table) | Account login, sanitized session summary, refresh, logout, transfer, real-name verification, and route queries |
 | `update:hotfix` | Service | Write edge `closed`; invokePolicy `public` (see method table) | Hotfix checks, bounded concurrent streaming downloads and loading, cancel/retry/redownload/verify, and remote signing-list sync |
+| `liveops:schedule` | Service | Write edge `closed`; invokePolicy `public` (reads `public`, admin `closed`) | Public event schedule time-window filtering, pinned announcement sorting, and local announcement read retention |
+| `liveops:mail` | Service | Write edge `closed`; invokePolicy `public` (reads `public`, admin `closed`) | Cursor-paginated mailbox list, unread count, mark-read, single-flight idempotent attachment claims, and read cleanup |
+| `social:friends` | Service | Write edge `closed`; invokePolicy `public` (reads `public`, admin `closed`) | Friends list, player search, incoming/outgoing friend requests, friend removal, and block/unblock |
+| `social:profile` | Service | Write edge `closed`; invokePolicy `public` (reads `public`, admin `closed`) | Own and peer public profile summaries and support squad queries/updates |
 | `online:resolve-endpoint` | Mechanism slot | `trusted` (`before` / `after` / `replace` all `trusted`) | Resolves logical endpoint identifiers into validated URLs, paths, and safe custom headers |
 | `account:on-login` | Notification | — | Broadcasts `{ event, session, at }` whenever login, refresh, logout, transfer redemption, or real-name update changes the session summary |
 | `update:on-progress` | Notification | — | Broadcasts `{ status, at }` for hotfix checks, slot transfer progress/speed, hash checks, security rejections, and installation status |
+| `liveops:on-event` | Notification | — | Broadcasts `{ kind, at, ... }` on schedule updates, announcement read changes, mailbox updates, or attachment claim receipts |
+| `social:on-update` | Notification | — | Broadcasts `{ kind, at, ... }` when friends, friend requests, blocklist, or profile/support slots update |
 | `net:transport@1` | Implementation slot | `trusted` (`single`, `onUnload: 'fallback'`, `default: 'builtin'`, `selectPolicy: 'never'`) | Network transport adapter slot; registration never preempts `builtin`, and switching is restricted to Settings → "Download Routes" |
 
 ### `account:auth` Method Policies
@@ -74,6 +81,15 @@ This document was translated by an AI language model. In case of any discrepanci
 | `verify(key)` | `admin` | `closed` | Restricted to built-in shell and root plugins; verifies an `unchecked` matching-version entry against the manifest |
 | `syncSigningList()` | `admin` | `closed` | Restricted to built-in shell and root plugins; fetches the remote signed publisher list and delegates root-key verification and monotonic sequence update to the isolated trust frame |
 
+### `liveops:schedule`, `liveops:mail`, `social:friends`, and `social:profile` Method Policies
+
+| Service | `read` (`public`, readable by extensions) | `admin` (`closed`, restricted to built-in shell and root plugins) |
+| :--- | :--- | :--- |
+| `liveops:schedule` | `events(options?)`, `activeEvents(at?)`, `announcements(options?)`, `status()` | `refresh(options?)`, `markAnnouncementRead(announcementId)` |
+| `liveops:mail` | `list(options?)`, `unreadCount()` | `refresh(options?)`, `markRead(mailIds)`, `claim(mailId)`, `claimAll()`, `deleteRead(mailIds?)` |
+| `social:friends` | `list()`, `requests()`, `blocked()` | `refresh(options?)`, `search(query, limit?)`, `sendRequest(input)`, `respondRequest(input)`, `removeFriend(accountId)`, `block(input)`, `unblock(targetAccountId)` |
+| `social:profile` | `mine()`, `get(accountId, options?)`, `supports(accountId?)` | `refresh(options?)`, `updateProfile(input)`, `setSupports(supports)` |
+
 ## Mechanism Slot vs. Implementation Slot Boundaries
 
 | Dimension | `online:resolve-endpoint` (Mechanism Slot) | `net:transport@1` (Implementation Slot) |
@@ -87,9 +103,9 @@ This document was translated by an AI language model. In case of any discrepanci
 
 1. **Tauri Native Host (`host-native`)**:
    - Access tokens and refresh tokens are stored exclusively on the Rust host side in `online-vault.json` (under the application local data directory, Unix permissions `0600`, protected by `fsguard::no_follow` and cross-process file locks).
-   - All **13** `host.online.*` static routes (10 account/public routes plus 3 streaming download routes: `host.online.download.start`, `host.online.download.poll`, `host.online.download.cancel`) enforce `Callers::TrustFrame`. Code in the shell realm cannot invoke them directly and must go through the single-use `MessageChannel` established by `boot` to the isolated trust frame. Rust executes HTTPS requests via `ureq` + `rustls` with redirects disabled and `apiOrigin` binding, injecting `Authorization: Bearer <token>` only on authenticated routes and never on hotfix downloads. Raw tokens never cross IPC into any WebView JavaScript realm.
+   - All **14** `host.online.*` static routes (10 account/public routes, the restricted authenticated proxy `host.online.authed`, plus 3 streaming download routes: `host.online.download.start`, `host.online.download.poll`, `host.online.download.cancel`) enforce `Callers::TrustFrame`. Code in the shell realm cannot invoke them directly and must go through the single-use `MessageChannel` established by `boot` to the isolated trust frame. Rust executes HTTPS requests via `ureq` + `rustls` with redirects disabled and `apiOrigin` binding, injecting `Authorization: Bearer <token>` only on authenticated routes and never on public or hotfix download routes. `host.online.authed` additionally enforces `GET`/`POST`, strict `/v1/liveops/` and `/v1/social/` path prefixes (rejecting traversal/encoding/control chars), clears the vault automatically on `401 AUTH_TOKEN_REVOKED`, and strips any accidental credential keys from JSON responses so raw tokens never enter any WebView JavaScript realm.
 2. **Web Dual-Origin Host (`isolated-origin` / `unsupported`)**:
-   - When an isolated trust origin distinct from the shell origin is configured (such as `5173` / `5174` in dev or separate production origins), tokens reside solely in the trust origin's IndexedDB (`adv-online-vault`), while authenticated requests and hotfix artifact downloads execute inside the trust frame.
+   - When an isolated trust origin distinct from the shell origin is configured (such as `5173` / `5174` in dev or separate production origins), tokens reside solely in the trust origin's IndexedDB (`adv-online-vault`), while authenticated requests, restricted `/v1/liveops/` & `/v1/social/` requests, and hotfix artifact downloads execute inside the trust frame. Selecting a third-party `net:transport@1` adapter without `sendAuthed` **never falls back** to the built-in vault.
    - When no isolated trust origin is available, the vault honestly reports `ONLINE_VAULT_UNSUPPORTED` and never falls back to shell-origin `localStorage`.
 
 ## Hotfix Hard Boundaries & Remote Signing-List Sync
@@ -132,10 +148,14 @@ All requests send `X-Api-Version: 1`; any response reporting a major version oth
 | `HOTFIX_HASH_MISMATCH` | 422 | Manual retry/redownload only | Hotfix archive SHA-256 or byte size mismatched the manifest |
 | `HOTFIX_MANIFEST_INVALID` | 422 | No | Remote hotfix manifest or archive structure is invalid |
 | `HOTFIX_CANCELLED` | 0 | Manual retry | Hotfix download was cancelled by the user |
+| `LIVEOPS_MAIL_ALREADY_CLAIMED` | 409 | No | Mail attachments have already been claimed |
+| `LIVEOPS_MAIL_EXPIRED` | 410 | No | Mail has expired and cannot be claimed |
+| `SOCIAL_USER_BLOCKED` | 403 | No | Action denied because one of the users blocked the other |
+| `SOCIAL_LIMIT_REACHED` | 422 | No | Friend, pending request, or blocklist limit reached |
 
-## Open REST/JSON v1 Protocol & Batches 1–2 Endpoint Reference
+## Open REST/JSON v1 Protocol & Batches 1–3 Endpoint Reference
 
-All 12 endpoints use the RFC 2606 reserved domain `https://api.example.invalid`, free of proprietary endpoints or live operational configs. Idempotent write endpoints include an `Idempotency-Key` header.
+All 26 endpoints use the RFC 2606 reserved domain `https://api.example.invalid`, free of proprietary endpoints or live operational configs. Idempotent write endpoints include an `Idempotency-Key` header.
 
 1. **`online.routes`** (`GET /v1/routes`, public, idempotent, up to 2 retries): Returns `{ "routes": [{ "id", "label", "baseUrl", "region"?, "priority"?, "healthy"?, "latencyMs"? }] }`.
 2. **`account.login`** (`POST /v1/account/login`, host vault proxy, non-idempotent): Sends `{ "username", "password", "deviceId" }`; host vault retains `token` and `refreshToken` and returns sanitized `AccountSessionSummary`.
@@ -149,10 +169,25 @@ All 12 endpoints use the RFC 2606 reserved domain `https://api.example.invalid`,
 10. **`online.signing-list`** (`GET /v1/trust/signing-list`, public, unauthenticated, idempotent, up to 2 retries): Returns `{ "list": { "format": 1, "seq", "issuedAt", "expiresAt", "publishers", "revoked" }, "alg": "ed25519", "signature" }`, verified by the isolated trust frame against the root key.
 11. **`hotfix.manifest`** (`GET /v1/hotfix/manifest`, public, unauthenticated, idempotent, up to 2 retries): Returns `{ "format": 1, "releaseId", "publishedAt", "minFrameworkBuild"?, "packages": [{ "id", "version", "name", "kind", "format": "zip", "url", "sha256", "size"?, "required"?, "notes"? }] }`.
 12. **`hotfix.artifact`** (`GET <validated artifact URL>`, public, unauthenticated, redirects disabled, 1 GiB cap): Streams binary ZIP payload verified incrementally against declared `sha256` and `size`, then double-checked for forbidden paths and unit IDs prior to kernel loading.
+13. **`liveops.schedule`** (`GET /v1/liveops/schedule`, public, unauthenticated, idempotent, up to 2 retries): Returns `{ "events": [...] }` with local time-window status classification and banner URL sanitization.
+14. **`liveops.announcements`** (`GET /v1/liveops/announcements`, public, unauthenticated, idempotent, up to 2 retries): Returns `{ "announcements": [...] }` sorted pinned-first while preserving local read flags.
+15. **`liveops.mail.list`** (`GET /v1/liveops/mail`, restricted auth `Bearer`, idempotent, up to 2 retries): Cursor-paginated mailbox list (`cursor`, `limit`).
+16. **`liveops.mail.read`** (`POST /v1/liveops/mail/read`, restricted auth `Bearer` + `Idempotency-Key`, up to 1 retry): Marks `{ "mailIds" }` read.
+17. **`liveops.mail.claim`** (`POST /v1/liveops/mail/claim`, restricted auth `Bearer` + `Idempotency-Key`, no auto-retry, in-flight deduped): Claims single mail or all mails and returns server receipt without mutating local `Save` slots.
+18. **`liveops.mail.delete`** (`POST /v1/liveops/mail/delete`, restricted auth `Bearer` + `Idempotency-Key`, up to 1 retry): Deletes read mails (`mailIds` optional).
+19. **`social.profile.get`** (`GET /v1/social/profile`, restricted auth `Bearer`, idempotent, up to 2 retries): Fetches own or queried `accountId` public profile and support squad.
+20. **`social.profile.update`** (`POST /v1/social/profile`, restricted auth `Bearer` + `Idempotency-Key`, no auto-retry): Updates display name/bio/support squad.
+21. **`social.friends.list`** (`GET /v1/social/friends`, restricted auth `Bearer`, idempotent, up to 2 retries): Cursor-paginated friends, incoming/outgoing requests, and blocklist.
+22. **`social.friends.search`** (`GET /v1/social/friends/search`, restricted auth `Bearer`, idempotent, up to 1 retry): Searches public player summaries by `q` and `limit`.
+23. **`social.friends.request`** (`POST /v1/social/friends/request`, restricted auth `Bearer` + `Idempotency-Key`, no auto-retry): Sends a friend request to `{ "targetAccountId", "message"? }`.
+24. **`social.friends.respond`** (`POST /v1/social/friends/respond`, restricted auth `Bearer` + `Idempotency-Key`, no auto-retry): Accepts, rejects, or cancels `{ "requestId", "action" }`.
+25. **`social.friends.remove`** (`POST /v1/social/friends/remove`, restricted auth `Bearer` + `Idempotency-Key`, no auto-retry): Removes friend `{ "accountId" }`.
+26. **`social.friends.block`** (`POST /v1/social/friends/block`, restricted auth `Bearer` + `Idempotency-Key`, no auto-retry): Blocks or unblocks `{ "targetAccountId", "blocked" }`.
 
 ## Shell UI Integration
 
 - **Topbar Route Capsule** (`[data-skin="shell.capsule.route"]`): Displays the active download route and opens Settings directly on the "Download Routes" group when clicked.
+- **Topbar Online Hub & Three-Tab Modal** (`[data-skin="shell.capsule.online-hub"]`, `[data-skin="shell.capsule.online-hub.badge"]`, `[data-skin="online-hub.frame"]`): Opens the "Online Hub" three-tab modal covering Live-Ops & Announcements (`online-hub.tab.liveops`), Mailbox (`online-hub.tab.mail`), and Friends & Profile (`online-hub.tab.social`); the badge tracks unread announcements and mail, while post-boot startup quietly refreshes schedule only when a route is configured (plus unread mail if signed in), remaining zero-request offline.
 - **Hotfix Control Bar & Download Overlay** (`[data-skin="hotfix.bar"]`, `[data-skin="hotfix.summary"]`, `[data-skin="hotfix.button.check"]`, `[data-skin="hotfix.button.apply"]`, `[data-skin="hotfix.button.cancel"]`):
   - Displays pending hotfix summaries and check/apply/cancel actions on non-fullscreen views, automatically hiding on fullscreen modes (Settings, Battle, Explore, Growth, Collection).
   - Drives live concurrent transfer slots and a monotonic bottom aggregate progress bar (smoothed throughput and ETA), with per-slot cancel, retry, two-click redownload, and `unchecked` verification controls.

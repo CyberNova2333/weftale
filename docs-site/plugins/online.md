@@ -1,6 +1,6 @@
 ---
 title: Online（在线与运营）
-description: Online 大插件（online@1）的职责边界、宿主持有凭据保险库、开放 REST/JSON v1 协议、集中错误码、第 1 批账号认证与第 2 批分发热更新参考。
+description: Online 大插件（online@1）的职责边界、宿主持有凭据保险库与受限鉴权代理、开放 REST/JSON v1 协议、27 项集中错误码、第 1–3 批服务与在线中心界面参考。
 ---
 
 # Online（在线与运营）
@@ -11,32 +11,39 @@ description: Online 大插件（online@1）的职责边界、宿主持有凭据�
 | :--- | :--- |
 | **大插件** | `Online` |
 | **契约版本** | `online@1` |
-| **所属阶段** | Phase 5（分四批推进；第 1 批底座／开放协议 v1／宿主持有凭据保险库／账号认证与第 2 批分发热更新／远程签名清单同步已落地） |
-| **当前状态** | 实现中（`account:auth`、`update:hotfix`、`online:resolve-endpoint`、`account:on-login`、`update:on-progress`、`net:transport@1` 已通过网页与四端原生宿主共享契约；第 3–4 批活动社交、扭蛋支付待实现） |
-| **源码目录** | `src/core/online/`、`src/shared/online-*.ts`、`src/shared/hotfix-guard.ts`、`src-tauri/src/online_vault.rs`、`src/trust/online-vault.ts` |
+| **所属阶段** | Phase 5（分四批推进；第 1 批底座／开放协议 v1／宿主持有凭据保险库／账号认证、第 2 批分发热更新／远程签名清单同步，以及第 3 批活动日程／公告邮件／好友社交与受限鉴权代理均已落地） |
+| **当前状态** | 实现中（`account:auth`、`update:hotfix`、`liveops:schedule`、`liveops:mail`、`social:friends`、`social:profile`、`online:resolve-endpoint`、`account:on-login`、`update:on-progress`、`liveops:on-event`、`social:on-update`、`net:transport@1` 已通过网页与四端原生宿主共享契约；第 4 批扭蛋支付待实现） |
+| **源码目录** | `src/core/online/`、`src/shared/online-*.ts`、`src/shared/hotfix-guard.ts`、`src-tauri/src/online_vault.rs`、`src/trust/online-vault.ts`、`src/shell/online-hub-modal.ts` |
 
 ## 职责与边界
 
 - **职责**：
-  - 提供在线开放 REST/JSON v1 协议客户端与 23 项集中错误码、下载线路与自定义网络传输层切换（`net:transport@1`）、端点解析机制插槽（`online:resolve-endpoint`）。
+  - 提供在线开放 REST/JSON v1 协议客户端（26 个标准端点）与 27 项集中错误码、下载线路与自定义网络传输层切换（`net:transport@1`）、端点解析机制插槽（`online:resolve-endpoint`）。
   - 提供宿主持有凭据的账号登录、会话恢复、令牌刷新、退出、一次性引继码签发与核销、实名状态查询与提交（`account:auth`）及登录态变更通知（`account:on-login`）。
   - 提供四类可变单元与分发包的热更新检查、并发流式下载、哈希校验、远程签名清单同步（`update:hotfix`）与实时进度通知（`update:on-progress`）。
-  - 后续批次按阶段继续扩展活动公告、社交与扭蛋支付。
+  - 提供公开活动日程／公告与受限鉴权代理驱动的邮箱领附件、好友／名片助战（`liveops:schedule`、`liveops:mail`、`social:friends`、`social:profile`）及状态通知（`liveops:on-event`、`social:on-update`）。
+  - 第 4 批按阶段继续扩展扭蛋与支付。
 - **不做什么**：
-  - 不负责单机存档读写与孤儿清理（由 [Save](/plugins/save) 负责）。
+  - 不负责单机存档读写与孤儿清理（由 [Save](/plugins/save) 负责）；邮箱领附件（`claim` / `claimAll`）仅返回服务端确认回执，**绝不直接改写**任何单机存档槽位。
   - 不把访问令牌、刷新令牌、引继密码或实名证件号写入外壳同源 `localStorage`／`sessionStorage`／IndexedDB，也不向外壳或扩展暴露令牌原文。
   - 热更新**绝不能**修改、替换或覆盖任何大插件、根插件名单（RPM）、随构建打包的内置包或安全关键信任界面；清单与归档双重硬守卫会在装载前直接拒绝。
   - 在线能力不可用、未配置线路或缺少独立凭据源时，单机流程、内置章节与本机包照常运行，且启动后静默保持零网络请求。
 
-## 对外接口（`online@1` 第 1–2 批）
+## 对外接口（`online@1` 第 1–3 批）
 
 | 名称 | 类别 | policy | 说明 |
 | :--- | :--- | :--- | :--- |
 | `account:auth` | 服务 | 写边 `closed`；调用策略 `public`（见方法表） | 账号登录、脱敏会话摘要、刷新、退出、引继、实名认证与线路查询 |
 | `update:hotfix` | 服务 | 写边 `closed`；调用策略 `public`（见方法表） | 热更新检查、并发流式下载与装载、取消／重试／两击重下／未验包核验与远程签名清单同步 |
+| `liveops:schedule` | 服务 | 写边 `closed`；调用策略 `public`（读 `public`、管理 `closed`） | 公开活动日程时间窗筛选、置顶公告排序与本地公告已读状态维护 |
+| `liveops:mail` | 服务 | 写边 `closed`；调用策略 `public`（读 `public`、管理 `closed`） | 邮件分页列表、未读统计、已读标记、幂等领附件（同飞去重）与清理已读 |
+| `social:friends` | 服务 | 写边 `closed`；调用策略 `public`（读 `public`、管理 `closed`） | 好友列表、用户搜索、好友申请收发与回应、移除好友与拉黑／解黑 |
+| `social:profile` | 服务 | 写边 `closed`；调用策略 `public`（读 `public`、管理 `closed`） | 本人及他人公开名片摘要与助战编队查询与更新 |
 | `online:resolve-endpoint` | 机制插槽 | `trusted`（`before`／`after`／`replace` 均为 `trusted`） | 将逻辑端点标识解析为受控 URL、路径与附加请求头 |
 | `account:on-login` | 通知 | — | 登录、刷新、退出、引继核销或实名更新导致会话摘要变化时广播 `{ event, session, at }` |
 | `update:on-progress` | 通知 | — | 热更新检查、槽位下载速率／字节进度、哈希校验、安全边界拒绝与安装状态变化时广播 `{ status, at }` |
+| `liveops:on-event` | 通知 | — | 活动日程刷新、公告标已读、邮箱状态变化或领附件回执产生时广播 `{ kind, at, ... }` |
+| `social:on-update` | 通知 | — | 好友列表、申请队列、黑名单或名片／助战编队变化时广播 `{ kind, at, ... }` |
 | `net:transport@1` | 实现位 | `trusted`（`single`，`onUnload: 'fallback'`，`default: 'builtin'`，`selectPolicy: 'never'`） | 网络传输实现位；注册后不自动抢占 `builtin`，仅允许玩家在独立设置「下载线路」手动切换 |
 
 ### `account:auth` 方法级权限
@@ -70,6 +77,15 @@ description: Online 大插件（online@1）的职责边界、宿主持有凭据�
 | `verify(key)` | `admin` | `closed` | 仅内置外壳与根插件可调；核验待确认（`unchecked`）的同版本包并按清单重新校验安装 |
 | `syncSigningList()` | `admin` | `closed` | 仅内置外壳与根插件可调；拉取远端签名清单并交由独立信任页做框架根验签与单调序号更新 |
 
+### `liveops:schedule`、`liveops:mail`、`social:friends` 与 `social:profile` 方法级权限
+
+| 服务 | `read`（`public`，扩展只读可用） | `admin`（`closed`，仅内置外壳与根插件可用） |
+| :--- | :--- | :--- |
+| `liveops:schedule` | `events(options?)`、`activeEvents(at?)`、`announcements(options?)`、`status()` | `refresh(options?)`、`markAnnouncementRead(announcementId)` |
+| `liveops:mail` | `list(options?)`、`unreadCount()` | `refresh(options?)`、`markRead(mailIds)`、`claim(mailId)`、`claimAll()`、`deleteRead(mailIds?)` |
+| `social:friends` | `list()`、`requests()`、`blocked()` | `refresh(options?)`、`search(query, limit?)`、`sendRequest(input)`、`respondRequest(input)`、`removeFriend(accountId)`、`block(input)`、`unblock(targetAccountId)` |
+| `social:profile` | `mine()`、`get(accountId, options?)`、`supports(accountId?)` | `refresh(options?)`、`updateProfile(input)`、`setSupports(supports)` |
+
 ## 机制插槽与实现位边界
 
 | 维度 | `online:resolve-endpoint`（机制插槽） | `net:transport@1`（实现位） |
@@ -83,9 +99,9 @@ description: Online 大插件（online@1）的职责边界、宿主持有凭据�
 
 1. **Tauri 原生宿主（`host-native`）**：
    - 访问令牌与刷新令牌完全保存在 Rust 宿主侧的 `online-vault.json`（位于应用本地数据目录，Unix 权限 `0600`、全程经 `fsguard::no_follow` 防符号链接与跨进程文件锁保护）。
-   - 全部 **13 条** `host.online.*` 静态路由（10 条账号与公开请求路由 + 3 条流式下载路由 `host.online.download.start`／`poll`／`cancel`）均限定 `Callers::TrustFrame`：外壳与扩展所在页面无法直接调用，必须经 `boot` 建立的单次 `MessageChannel` 由独立信任页转发。Rust 使用内置 `ureq` + `rustls` 直接发起 HTTPS 请求、禁用自动重定向、绑定 `apiOrigin` 并注入 `Authorization: Bearer <token>`；热更新下载路由绝不附加任何会话令牌。令牌原文永不跨过 IPC 进入任何 WebView JavaScript 上下文。
+   - 全部 **14 条** `host.online.*` 静态路由（10 条账号与公开请求路由 + 1 条受限鉴权代理路由 `host.online.authed` + 3 条流式下载路由 `host.online.download.start`／`poll`／`cancel`）均限定 `Callers::TrustFrame`：外壳与扩展所在页面无法直接调用，必须经 `boot` 建立的单次 `MessageChannel` 由独立信任页转发。Rust 使用内置 `ureq` + `rustls` 直接发起 HTTPS 请求、禁用自动重定向、绑定 `apiOrigin` 并注入 `Authorization: Bearer <token>`（热更新下载与公开端点绝不附会话令牌）；`host.online.authed` 额外强制 `GET`／`POST` 与路径前缀白名单（仅放行 `/v1/liveops/` 与 `/v1/social/`，拒绝 `..`、反斜杠、编码穿越及控制字符），并在 `401 AUTH_TOKEN_REVOKED` 时自动清空保险库、剥离响应中意外出现的凭据键名，确保令牌原文永不进入 WebView JavaScript 上下文。
 2. **纯浏览器双源宿主（`isolated-origin` / `unsupported`）**：
-   - 当配置了与外壳不同源的独立信任页（如开发模式 `5173`／`5174` 或生产双域名）时，令牌仅保存在独立信任页源的 IndexedDB（`adv-online-vault`），鉴权请求与热更新二进制流下载由独立信任页执行，主壳只收到白名单清洗后的 `AccountSessionSummary` 或已过校验的制品字节。
+   - 当配置了与外壳不同源的独立信任页（如开发模式 `5173`／`5174` 或生产双域名）时，令牌仅保存在独立信任页源的 IndexedDB（`adv-online-vault`），公开请求、受限鉴权请求（`/v1/liveops/`、`/v1/social/`）与热更新二进制流下载均由独立信任页执行，主壳只收到白名单清洗后的摘要或已过校验的制品字节；选用未提供 `sendAuthed` 的第三方 `net:transport@1` 适配器时，**绝不回落**调用内置保险库。
    - 若运行环境未提供受隔离的独立信任页源，按宿主能力诚实报告原则返回 `ONLINE_VAULT_UNSUPPORTED`，绝不退化到主壳同源 `localStorage`。
 
 ## 热更新安全硬边界与远程签名清单
@@ -128,10 +144,14 @@ description: Online 大插件（online@1）的职责边界、宿主持有凭据�
 | `HOTFIX_HASH_MISMATCH` | 422 | 仅手动重试／重下 | 热更新归档 SHA-256 或字节大小与清单声明不符 |
 | `HOTFIX_MANIFEST_INVALID` | 422 | 否 | 远端热更新清单或归档结构无效 |
 | `HOTFIX_CANCELLED` | 0 | 可手动重试 | 热更新下载任务已被用户主动取消 |
+| `LIVEOPS_MAIL_ALREADY_CLAIMED` | 409 | 否 | 该邮件附件已领取 |
+| `LIVEOPS_MAIL_EXPIRED` | 410 | 否 | 该邮件已过期，无法领取或操作 |
+| `SOCIAL_USER_BLOCKED` | 403 | 否 | 对方或当前账号已设置拉黑，无法执行该社交操作 |
+| `SOCIAL_LIMIT_REACHED` | 422 | 否 | 好友数量、待处理申请或黑名单已达到上限 |
 
-## 开放 REST/JSON v1 协议与第 1–2 批端点规范
+## 开放 REST/JSON v1 协议与第 1–3 批端点规范
 
-以下 12 个端点统一使用 RFC 2606 保留测试域名 `https://api.example.invalid`，不包含任何私有地址或运营配置。幂等写端点额外附带 `Idempotency-Key` 请求头。
+以下 26 个端点统一使用 RFC 2606 保留测试域名 `https://api.example.invalid`，不包含任何私有地址或运营配置。幂等写端点额外附带 `Idempotency-Key` 请求头。
 
 ### 1. `online.routes` — 查询可用下载线路
 
@@ -320,9 +340,66 @@ description: Online 大插件（online@1）的职责边界、宿主持有凭据�
   const result = await hotfix.apply({ ids: ['demo.story-ep2'] })
   ```
 
+### 13. `liveops.schedule` — 拉取公开活动日程
+
+- **方法与路径**：`GET /v1/liveops/schedule`（公开非鉴权，幂等：是，最多自动重试 2 次；按本地时间计算 `upcoming` / `active` / `ended` 并清洗图片 URL）
+
+### 14. `liveops.announcements` — 拉取系统公告列表
+
+- **方法与路径**：`GET /v1/liveops/announcements`（公开非鉴权，幂等：是，最多自动重试 2 次；置顶公告优先，本地保持已读状态）
+
+### 15. `liveops.mail.list` — 分页拉取收件箱
+
+- **方法与路径**：`GET /v1/liveops/mail`（受限鉴权代理 `Bearer`，支持 `cursor` / `limit` 分页，幂等：是，最多自动重试 2 次）
+
+### 16. `liveops.mail.read` — 批量标记邮件已读
+
+- **方法与路径**：`POST /v1/liveops/mail/read`（受限鉴权代理 `Bearer` + `Idempotency-Key`，请求体 `{ "mailIds": string[] }`，最多自动重试 1 次）
+
+### 17. `liveops.mail.claim` — 领取单封或一键全部邮件附件
+
+- **方法与路径**：`POST /v1/liveops/mail/claim`（受限鉴权代理 `Bearer` + `Idempotency-Key`，同飞去重且不自动重试；仅返回服务端确认回执，不改动单机存档）
+
+### 18. `liveops.mail.delete` — 批量删除已读邮件
+
+- **方法与路径**：`POST /v1/liveops/mail/delete`（受限鉴权代理 `Bearer` + `Idempotency-Key`，请求体 `{ "mailIds"?: string[] }`，最多自动重试 1 次）
+
+### 19. `social.profile.get` — 查询本人或他人公开名片与助战编队
+
+- **方法与路径**：`GET /v1/social/profile`（受限鉴权代理 `Bearer`，可选查询参数 `accountId`，幂等：是，最多自动重试 2 次）
+
+### 20. `social.profile.update` — 更新本人昵称／签名或助战编队
+
+- **方法与路径**：`POST /v1/social/profile`（受限鉴权代理 `Bearer` + `Idempotency-Key`，不自动重试）
+
+### 21. `social.friends.list` — 拉取好友、申请队列与黑名单
+
+- **方法与路径**：`GET /v1/social/friends`（受限鉴权代理 `Bearer`，支持 `cursor` / `limit` 分页，幂等：是，最多自动重试 2 次）
+
+### 22. `social.friends.search` — 搜索玩家公开名片
+
+- **方法与路径**：`GET /v1/social/friends/search`（受限鉴权代理 `Bearer`，查询参数 `q` / `limit`，幂等：是，最多自动重试 1 次）
+
+### 23. `social.friends.request` — 发送好友申请
+
+- **方法与路径**：`POST /v1/social/friends/request`（受限鉴权代理 `Bearer` + `Idempotency-Key`，请求体 `{ "targetAccountId", "message"? }`，不自动重试）
+
+### 24. `social.friends.respond` — 接受、拒绝或撤回好友申请
+
+- **方法与路径**：`POST /v1/social/friends/respond`（受限鉴权代理 `Bearer` + `Idempotency-Key`，请求体 `{ "requestId", "action": "accept" | "reject" | "cancel" }`，不自动重试）
+
+### 25. `social.friends.remove` — 移除好友
+
+- **方法与路径**：`POST /v1/social/friends/remove`（受限鉴权代理 `Bearer` + `Idempotency-Key`，请求体 `{ "accountId" }`，不自动重试）
+
+### 26. `social.friends.block` — 拉黑或解除拉黑用户
+
+- **方法与路径**：`POST /v1/social/friends/block`（受限鉴权代理 `Bearer` + `Idempotency-Key`，请求体 `{ "targetAccountId", "blocked": boolean }`，不自动重试）
+
 ## 外壳界面集成
 
 - **顶栏线路胶囊**（`[data-skin="shell.capsule.route"]`）：显示 `线路：<当前线路名>`，点击直接打开独立设置「下载线路」分组。
+- **顶栏在线中心入口与三页签弹窗**（`[data-skin="shell.capsule.online-hub"]`、`[data-skin="shell.capsule.online-hub.badge"]`、`[data-skin="online-hub.frame"]`）：点击胶囊弹出「在线中心」三页签界面——「活动与公告」（`[data-skin="online-hub.tab.liveops"]`）、「邮箱」（`[data-skin="online-hub.tab.mail"]`）与「好友与名片」（`[data-skin="online-hub.tab.social"]`）；顶栏徽标汇总未读公告与未读邮件总数，离线或未登录时温和展示单机不受影响提示。首帧稳定后仅在已配置在线线路时静默刷新公开活动日程，仅在已登录时补充同步未读邮件数。
 - **热更新控制栏与下载浮层**（`[data-skin="hotfix.bar"]`、`[data-skin="hotfix.summary"]`、`[data-skin="hotfix.button.check"]`、`[data-skin="hotfix.button.apply"]`、`[data-skin="hotfix.button.cancel"]`）：
   - 在主页与非全屏界面展示待更新摘要与一键检查／更新／取消入口；进入设置、战斗、探索、养成、图鉴等全屏界面时自动隐藏。
   - 下载期间实时驱动多并发任务槽与吸底总进度栏（总百分比单调不减，指数平滑速率与剩余时间估算），支持单槽取消、可恢复失败重试、两击确认重下及 `unchecked` 待确认项核验；被安全边界拒绝的条目直接标注不可重试原因。

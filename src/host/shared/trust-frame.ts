@@ -181,6 +181,7 @@ export async function connectTrustFrame(
     realnameStatus: (req) => unwrapVault<RealnameStatus>('online.realname.status', req, req.endpointId),
     submitRealname: (req) => unwrapVault<RealnameStatus>('online.realname.submit', req, req.endpointId),
     publicRequest: (req) => unwrapVault<OnlineWireResponse>('online.public', req, req.endpointId),
+    authedRequest: (req) => unwrapVault<OnlineWireResponse>('online.authed', req, req.endpointId),
     async downloadArtifact(
       req: OnlineDownloadRequest,
       onProgress?: (progress: OnlineDownloadProgress) => void,

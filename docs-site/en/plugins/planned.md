@@ -9,15 +9,15 @@ This document was translated by an AI language model. In case of any discrepanci
 
 # Planned Large Plugins & Subsequent Batch Interfaces
 
-With Phase 5 Batches 1–2 landed (Online foundation, open REST/JSON v1 protocol, host-owned credential vault, `account:auth` authentication, `update:hotfix` hotfix distribution, and remote signing-list sync), all 16 large plugins in the repository now have a `contract.ts` and participate in the Root Plugin Manifest (RPM). For the landed `online@1` contract and Batches 1–2 endpoint reference (12 endpoints), see [Online Large Plugin](/en/plugins/online); this page summarizes the remaining Phase 5 Batches 3–4 interfaces that have not yet entered `src/core/online/contract.ts`.
+With Phase 5 Batches 1–3 landed (Online foundation, open REST/JSON v1 protocol, host-owned credential vault & restricted auth proxy, `account:auth` authentication, `update:hotfix` hotfix distribution, remote signing-list sync, live-ops/mail, and friends/profile), all 16 large plugins in the repository now have a `contract.ts` and participate in the Root Plugin Manifest (RPM). For the landed `online@1` contract and Batches 1–3 endpoint reference (26 endpoints), see [Online Large Plugin](/en/plugins/online); this page summarizes the remaining Phase 5 Batch 4 interfaces that have not yet entered `src/core/online/contract.ts`.
 
 ## Summary Table
 
 | Large Plugin | Milestone Phase | Contract Version | Current Status | Source Directory |
 | --- | :---: | :---: | :---: | --- |
-| **Online** | Phase 5 | `online@1` | In Progress (Batches 1–2 verified; Batches 3–4 unimplemented) | `src/core/online/` (see [Online](/en/plugins/online)) |
+| **Online** | Phase 5 | `online@1` | In Progress (Batches 1–3 verified; Batch 4 unimplemented) | `src/core/online/` (see [Online](/en/plugins/online)) |
 
-Batches 1–2 register only the concretely implemented `account:auth`, `update:hotfix`, `online:resolve-endpoint`, `account:on-login`, `update:on-progress`, and `net:transport@1` in `src/core/online/contract.ts`. The table below distinguishes the landed Batches 1–2 surface from planned Batches 3–4 interfaces.
+Batches 1–3 register `account:auth`, `update:hotfix`, `liveops:schedule`, `liveops:mail`, `social:friends`, `social:profile`, `online:resolve-endpoint`, `account:on-login`, `update:on-progress`, `liveops:on-event`, `social:on-update`, and `net:transport@1` in `src/core/online/contract.ts`. The table below distinguishes the landed Batches 1–3 surface from planned Batch 4 interfaces.
 
 ## Common Boundaries
 
@@ -41,9 +41,12 @@ Responsible for user accounts and authentication, distribution and hotfixes, soc
 | `account:on-login` | Notification | — | Session state change notification (**Batch 1 landed**) |
 | `update:on-progress` | Notification | — | Live hotfix transfer and installation progress (**Batch 2 landed**) |
 | `net:transport@1` | Implementation slot | `trusted` (`selectPolicy: 'never'`) | Network transport adapter (**Batch 1 landed**) |
-| `liveops:schedule` | Service | Pending specification | Events and operational schedules (Batch 3 planned, unimplemented) |
-| `liveops:on-event` | Notification | — | Live-ops, mail, and announcement events (Batch 3 planned, unimplemented) |
-| `social:*` | Service family | Pending specification | Social features (Batch 3 planned, unimplemented) |
+| `liveops:schedule` | Service | Method-level (`read: public`, `admin: closed`) | Events and operational schedules (**Batch 3 landed**; see [Online](/en/plugins/online)) |
+| `liveops:mail` | Service | Method-level (`read: public`, `admin: closed`) | System mailbox and idempotent claim receipts without modifying local Save (**Batch 3 landed**) |
+| `liveops:on-event` | Notification | — | Live-ops, mail, and announcement events (**Batch 3 landed**) |
+| `social:friends` | Service | Method-level (`read: public`, `admin: closed`) | Friends, search, requests, and blocklist (**Batch 3 landed**; see [Online](/en/plugins/online)) |
+| `social:profile` | Service | Method-level (`read: public`, `admin: closed`) | Own and peer public profiles and support squads (**Batch 3 landed**) |
+| `social:on-update` | Notification | — | Friends and profile change events (**Batch 3 landed**) |
 | `gacha:*` | Service family | Pending specification | Gacha lottery mechanisms (Batch 4 planned, unimplemented) |
 | `payment:*` | Service family | Pending specification | Payment transactions (Batch 4 planned, unimplemented) |
 | `gacha:resolve-pool` | Mechanism slot | `trusted` | Gacha pool resolution (Batch 4 planned, unimplemented) |
@@ -59,8 +62,8 @@ Responsible for user accounts and authentication, distribution and hotfixes, soc
 
 ### Current Implementation Scope
 
-- **Completed (Batches 1–2)**: `online@1` foundation, open REST/JSON v1 protocol (12 endpoints), 23 centralized error codes, host-owned credential vault (Tauri Rust `online-vault.json` + `ureq` + streaming staging downloads and web isolated trust origin IndexedDB), `account:auth`, `account:on-login`, `online:resolve-endpoint`, `net:transport@1`, `update:hotfix`, `update:on-progress`, remote signing-list sync, download overlay and monotonic aggregate progress bar, topbar route capsule, and standalone Settings "Download Routes" and "Account" panels.
-- **Unimplemented (Batches 3–4)**: Live events and announcements (`liveops:schedule`, `liveops:on-event`), social features (`social:*`), and gacha/payments (`gacha:*`, `payment:*`).
+- **Completed (Batches 1–3)**: `online@1` foundation, open REST/JSON v1 protocol (26 endpoints), 27 centralized error codes, host-owned credential vault & restricted auth proxy (Tauri Rust `online-vault.json` + `ureq` + streaming staging downloads + `host.online.authed` prefix-allowlisted proxy and web isolated trust origin IndexedDB), `account:auth`, `account:on-login`, `online:resolve-endpoint`, `net:transport@1`, `update:hotfix`, `update:on-progress`, remote signing-list sync, download overlay and monotonic aggregate progress bar, `liveops:schedule`, `liveops:mail`, `liveops:on-event`, `social:friends`, `social:profile`, `social:on-update`, topbar Online Hub three-tab modal & route capsule, and standalone Settings "Download Routes" and "Account" panels.
+- **Unimplemented (Batch 4)**: Gacha and payments (`gacha:*`, `payment:*`).
 
 ## Related Links
 

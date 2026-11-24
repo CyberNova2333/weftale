@@ -846,6 +846,67 @@ html.theme-dark .btn.primary:hover:not(:disabled) {
   resize: vertical;
 }
 
+/* Phase 5 第 3 批：顶栏「在线中心」三页签弹窗 */
+.online-hub-dialog { width: min(760px, 100%); }
+.online-hub-modal { display: flex; flex-direction: column; gap: 12px; }
+.online-hub-tabs { display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+.online-hub-tab {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--card-bg);
+  color: var(--fg-sub);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.online-hub-tab.active {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+.online-hub-body { display: flex; flex-direction: column; gap: 10px; max-height: 54vh; overflow-y: auto; }
+.online-hub-status { margin: 0; font-size: 12.5px; color: var(--fg-sub); line-height: 1.5; }
+.online-hub-feedback {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--card-bg);
+  font-size: 12.5px;
+  color: var(--fg);
+  line-height: 1.5;
+}
+.online-hub-feedback.error { border-color: var(--danger); color: var(--danger); background: var(--danger-bg, rgba(207, 34, 46, 0.08)); }
+.online-hub-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.online-hub-section-title { margin: 4px 0 0; font-size: 13px; font-weight: 700; color: var(--fg); }
+.online-hub-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.online-hub-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg-surface);
+}
+.online-hub-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.online-hub-card-title { font-size: 13.5px; font-weight: 600; color: var(--fg); }
+.online-hub-card-meta { font-size: 11.5px; color: var(--fg-muted); }
+.online-hub-card-body { margin: 0; font-size: 12.5px; color: var(--fg-sub); line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
+.online-hub-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; align-items: end; }
+.online-hub-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--fg-sub); }
+.online-hub-input {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg-surface);
+  color: var(--fg);
+  font-size: 13px;
+}
+
 @keyframes shell-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes shell-pop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
 
@@ -909,5 +970,5 @@ iframe[data-adv-trust-frame][data-adv-trust-active] { width: 100%; height: 100%;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .modal-mask, .modal, .bar-fill, .app-shell, .capsule, .btn, .slot-btn { animation: none !important; transition: none !important; }
+  .modal-mask, .modal, .bar-fill, .app-shell, .capsule, .btn, .slot-btn, .online-hub-tab { animation: none !important; transition: none !important; }
 }

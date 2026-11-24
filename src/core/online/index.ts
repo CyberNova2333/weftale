@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
-// Online 根插件入口（设计文稿 §18 Online、§29 Phase 5 第 1 批、§32.2／§32.3、TBD 12／13，doc-v1.129.0）。
+// Online 根插件入口（设计文稿 §18 Online、§29 Phase 5 第 1–3 批、§32.2／§32.3、TBD 12／13，doc-v1.131.0）。
 //
 // - 不 import cordis（D5），不判断运行环境（R1、R4），不引入 src/host 或 src/boot；
 // - 宿主持有凭据保险库由 boot 经配置注入（Tauri 为 Rust 侧保险库，网页为独立信任页源隔离保险库）；
 //   缺失时如实退化为 ONLINE_VAULT_UNSUPPORTED（R2），绝不将敏感凭据写入主壳同源存储；
-// - 对外暴露 account:auth 服务（只读摘要 public，管理操作 closed）、online:resolve-endpoint 机制插槽（trusted）、
-//   account:on-login 通知型插槽与 net:transport@1 实现位（trusted、single、fallback、default: builtin、selectPolicy: never）。
+// - 对外暴露 account:auth、update:hotfix、liveops:schedule、liveops:mail、social:friends、social:profile 服务，
+//   online:resolve-endpoint 机制插槽，account:on-login、update:on-progress、liveops:on-event、social:on-update 通知型插槽，
+//   与 net:transport@1 实现位（trusted、single、fallback、default: builtin、selectPolicy: never）。
 
 import type { Context } from 'cordis'
 import { notify } from '../../shared/notify'
-import { OnlineError } from '../../shared/online-errors'
+import { OnlineError, isOnlineErrorCode } from '../../shared/online-errors'
 import {
   ONLINE_ENDPOINTS,
   assertWireSuccess,
@@ -19,6 +20,7 @@ import {
   executeWithRetry,
   parseRoutesResponse,
   sanitizeCustomHeaders,
+  stripCredentialKeys,
   validateEndpointUrl,
   type OnlineEndpointId,
 } from '../../shared/online-protocol'
@@ -32,6 +34,7 @@ import {
   type EndpointResolvePatch,
   type HotfixPackageEntry,
   type HotfixProgressEvent,
+  type LiveopsEventPayload,
   type LoginInput,
   type NetTransport,
   type OnlineDownloadProgress,
@@ -40,8 +43,10 @@ import {
   type OnlineRouteInfo,
   type OnlineRouteSnapshot,
   type OnlineWireRequest,
+  type OnlineWireResponse,
   type RealnameStatus,
   type RealnameSubmitInput,
+  type SocialUpdatePayload,
   type TransferIssueInput,
   type TransferIssueResult,
   type TransferRedeemInput,
@@ -57,13 +62,33 @@ import {
   type HotfixInstallOutcome,
   type HotfixService,
 } from './hotfix'
+import {
+  createLiveopsManager,
+  type LiveopsMailService,
+  type LiveopsScheduleService,
+} from './liveops'
+import {
+  createSocialManager,
+  type SocialFriendsService,
+  type SocialProfileService,
+} from './social'
 import { NetTransportSlot, type NetTransportCandidate } from './transport-slot'
 
 export { contract, NetTransportSlot }
-export type { NetTransportCandidate, HotfixApplyOptions, HotfixCheckOptions, HotfixInstallOutcome, HotfixService }
+export type {
+  NetTransportCandidate,
+  HotfixApplyOptions,
+  HotfixCheckOptions,
+  HotfixInstallOutcome,
+  HotfixService,
+  LiveopsScheduleService,
+  LiveopsMailService,
+  SocialFriendsService,
+  SocialProfileService,
+}
 export { OnlineError, ONLINE_ERROR_CODES, ONLINE_ERROR_REGISTRY } from '../../shared/online-errors'
 export type { OnlineErrorCode } from '../../shared/online-errors'
-export { ONLINE_ENDPOINTS } from '../../shared/online-protocol'
+export { ONLINE_ENDPOINTS, isAllowedAuthedVaultPath, buildQueryPath, stripCredentialKeys } from '../../shared/online-protocol'
 export type { OnlineEndpointId, OnlineEndpointSpec } from '../../shared/online-protocol'
 export {
   HOTFIX_ALLOWED_KINDS,
@@ -88,7 +113,16 @@ export type {
   HotfixTaskSnapshot,
   HotfixTaskState,
   HotfixUnitKind,
+  LiveopsAnnouncement,
+  LiveopsEventItem,
+  LiveopsEventPayload,
+  LiveopsEventStatus,
+  LiveopsMailItem,
+  LiveopsMailSnapshot,
+  LiveopsScheduleSnapshot,
   LoginInput,
+  MailAttachment,
+  MailClaimResult,
   NetTransport,
   OnlineDownloadPollReply,
   OnlineDownloadProgress,
@@ -103,6 +137,14 @@ export type {
   RealnameState,
   RealnameStatus,
   RealnameSubmitInput,
+  SocialBlockedEntry,
+  SocialFriendEntry,
+  SocialFriendRequest,
+  SocialFriendsSnapshot,
+  SocialProfile,
+  SocialProfileUpdateInput,
+  SocialSupportSlot,
+  SocialUpdatePayload,
   TransferIssueInput,
   TransferIssueResult,
   TransferRedeemInput,
@@ -114,6 +156,10 @@ declare module 'cordis' {
     'account:on-login'(payload: AccountLoginEvent): void
     /** 热更新进度与状态快照广播（供下载浮层与扩展只读订阅）。 */
     'update:on-progress'(payload: HotfixProgressEvent): void
+    /** LiveOps 活动、公告已读、邮箱与领附件回执事实广播。 */
+    'liveops:on-event'(payload: LiveopsEventPayload): void
+    /** Social 名片、助战槽位、好友与黑名单变更事实广播。 */
+    'social:on-update'(payload: SocialUpdatePayload): void
   }
 }
 
@@ -158,10 +204,20 @@ export interface OnlineControl extends AccountAuthService {
   selectTransport(name: string | undefined): void
   /** 启动恢复持久化的传输适配器选择。 */
   restoreTransport(name: string | undefined): void
-  /** 订阅线路、传输、会话或热更新变化（供设置页、顶栏与下载浮层刷新）。 */
+  /** 订阅线路、传输、会话、热更新、LiveOps 或 Social 变化（供设置页、顶栏、下载浮层与在线中心刷新）。 */
   subscribe(listener: () => void): () => void
   /** Phase 5 第 2 批：分发与热更新控制面（仅内置外壳与根插件可调）。 */
   readonly hotfix: HotfixService
+  /** Phase 5 第 3 批：活动日程、公告与邮箱控制面（仅内置外壳与根插件可调）。 */
+  readonly liveops: {
+    readonly schedule: LiveopsScheduleService
+    readonly mail: LiveopsMailService
+  }
+  /** Phase 5 第 3 批：好友、申请、拉黑与公开名片／助战控制面（仅内置外壳与根插件可调）。 */
+  readonly social: {
+    readonly friends: SocialFriendsService
+    readonly profile: SocialProfileService
+  }
 }
 
 export interface OnlinePluginConfig {
@@ -218,6 +274,7 @@ export function unsupportedOnlineVault(now: () => number = Date.now): OnlineHost
     realnameStatus: (req) => unsupported(req.endpointId),
     submitRealname: (req) => unsupported(req.endpointId),
     publicRequest: (req) => unsupported(req.endpointId),
+    authedRequest: (req) => unsupported(req.endpointId),
     downloadArtifact: (req) => unsupported(req.endpointId),
   }
 }
@@ -314,6 +371,16 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
     name: 'builtin',
     label: '框架内置传输（宿主持有凭据保险库）',
     send: (req: OnlineWireRequest) => vault.publicRequest(req),
+    sendAuthed: (req: OnlineWireRequest) => {
+      if (!vault.authedRequest) {
+        return Promise.reject(
+          new OnlineError('ONLINE_VAULT_UNSUPPORTED', '当前宿主保险库未实现受限鉴权代理路由', {
+            endpointId: req.endpointId,
+          }),
+        )
+      }
+      return vault.authedRequest(req)
+    },
     downloadArtifact: (
       req: OnlineDownloadRequest,
       onProgress?: (progress: OnlineDownloadProgress) => void,
@@ -556,6 +623,8 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
         deviceId: resolveDeviceId(input.deviceId),
       }), { sleep: config.sleep })
       const clean = recordSession(summary, isolation)
+      liveopsMgr.clearAccountState()
+      socialMgr.clearAccountState()
       broadcastLogin('login', clean)
       return clean
     },
@@ -581,6 +650,8 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
         timeoutMs,
       })
       const clean = recordSession({ ...summary, authenticated: false }, isolation)
+      liveopsMgr.clearAccountState()
+      socialMgr.clearAccountState()
       broadcastLogin('logout', clean)
       return clean
     },
@@ -655,6 +726,8 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
         deviceId: resolveDeviceId(input.deviceId),
       }), { sleep: config.sleep })
       const clean = recordSession(summary, isolation)
+      liveopsMgr.clearAccountState()
+      socialMgr.clearAccountState()
       broadcastLogin('transfer-redeem', clean)
       return clean
     },
@@ -738,9 +811,78 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
   // 注意：不可对暴露给 Guard 代理的服务对象 Object.freeze（ES Proxy get 陷阱不变量）
   ctx.provide('update:hotfix', hotfixMgr.service)
 
+  const sendAuthed = async (req: OnlineWireRequest): Promise<OnlineWireResponse> => {
+    const entry = currentTransportEntry()
+    let rawRes: OnlineWireResponse
+    if (entry.name === 'builtin') {
+      if (!vault.authedRequest) {
+        throw new OnlineError('ONLINE_VAULT_UNSUPPORTED', '当前运行环境缺少受限鉴权代理路由', {
+          endpointId: req.endpointId,
+        })
+      }
+      rawRes = await vault.authedRequest(req)
+    } else if (entry.impl.sendAuthed) {
+      rawRes = await entry.impl.sendAuthed(req)
+    } else {
+      throw new OnlineError(
+        'ONLINE_VAULT_UNSUPPORTED',
+        `所选第三方传输适配器「${entry.name}」未实现受限鉴权请求（且绝不回落访问内置凭据保险库）`,
+        { endpointId: req.endpointId },
+      )
+    }
+    const cleanBody = stripCredentialKeys(rawRes.body)
+    if (rawRes.status === 401) {
+      const obj = cleanBody && typeof cleanBody === 'object' ? (cleanBody as Record<string, unknown>) : {}
+      const errObj = obj.error && typeof obj.error === 'object' ? (obj.error as Record<string, unknown>) : obj
+      const code = isOnlineErrorCode(errObj.code) ? errObj.code : undefined
+      if (code === 'AUTH_TOKEN_REVOKED') {
+        liveopsMgr.clearAccountState()
+        socialMgr.clearAccountState()
+        const revokedSession = recordSession({ authenticated: false, updatedAt: now() }, effectiveIsolation())
+        broadcastLogin('logout', revokedSession)
+      }
+    }
+    return cleanBody === rawRes.body ? rawRes : { ...rawRes, body: cleanBody }
+  }
+
+  const liveopsMgr = createLiveopsManager({
+    allowLoopbackHttp,
+    now,
+    sleep: config.sleep,
+    hasActiveRoute: () => Boolean(activeRouteEntry()?.baseUrl),
+    resolveEndpoint,
+    sendPublic: (req) => currentTransportEntry().impl.send(req),
+    sendAuthed,
+    emitEvent: (ev) => notify(ctx, 'liveops:on-event', ev),
+    emitUiChange,
+  })
+  const socialMgr = createSocialManager({
+    allowLoopbackHttp,
+    now,
+    sleep: config.sleep,
+    hasActiveRoute: () => Boolean(activeRouteEntry()?.baseUrl),
+    resolveEndpoint,
+    sendAuthed,
+    emitUpdate: (ev) => notify(ctx, 'social:on-update', ev),
+    emitUiChange,
+  })
+  // 注意：不可对暴露给 Guard 代理的服务对象 Object.freeze（ES Proxy get 陷阱不变量）
+  ctx.provide('liveops:schedule', liveopsMgr.scheduleService)
+  ctx.provide('liveops:mail', liveopsMgr.mailService)
+  ctx.provide('social:friends', socialMgr.friendsService)
+  ctx.provide('social:profile', socialMgr.profileService)
+
   const control: OnlineControl = {
     ...authImpl,
     hotfix: hotfixMgr.service,
+    liveops: Object.freeze({
+      schedule: liveopsMgr.scheduleService,
+      mail: liveopsMgr.mailService,
+    }),
+    social: Object.freeze({
+      friends: socialMgr.friendsService,
+      profile: socialMgr.profileService,
+    }),
     async setCustomRoute(baseUrl, label) {
       if (baseUrl === undefined || baseUrl.trim() === '') {
         routes = routes.filter((r) => r.id !== CUSTOM_ROUTE_ID)
@@ -784,6 +926,8 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
 
   ctx.effect(() => () => {
     hotfixMgr.dispose()
+    liveopsMgr.dispose()
+    socialMgr.dispose()
     listeners.clear()
   })
 }

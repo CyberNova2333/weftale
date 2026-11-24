@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
-//! Online 宿主持有凭据保险库与受控鉴权代理（设计文稿 §18 Online、§32.2 #6，doc-v1.129.0）。
+//! Online 宿主持有凭据保险库与受控鉴权代理（设计文稿 §18 Online、§32.2 #6，doc-v1.131.0）。
 //!
 //! - 仅接受来自 `Callers::TrustFrame` 的静态路由调用（见 routes.rs），外壳与扩展脚本无权直接触达；
 //! - 会话令牌、刷新令牌原子保存于应用本地数据目录 `online-vault.json`（Unix 0600 权限、no_follow、跨进程文件锁），
@@ -468,6 +468,10 @@ fn status_to_code(status: u16, body_code: Option<&str>) -> String {
                 | "HOTFIX_HASH_MISMATCH"
                 | "HOTFIX_MANIFEST_INVALID"
                 | "HOTFIX_CANCELLED"
+                | "LIVEOPS_MAIL_ALREADY_CLAIMED"
+                | "LIVEOPS_MAIL_EXPIRED"
+                | "SOCIAL_USER_BLOCKED"
+                | "SOCIAL_LIMIT_REACHED"
         ) {
             return code.to_string();
         }
@@ -1032,7 +1036,7 @@ pub fn realname_submit(state: &HostState, body: &InvokeBody) -> Result<Value, St
     })())
 }
 
-/// 公开非鉴权协议请求（如 GET /v1/routes、GET /v1/trust/signing-list、GET /v1/hotfix/manifest），绝不附加本地会话令牌。
+/// 公开非鉴权协议请求（如 GET /v1/routes、GET /v1/trust/signing-list、GET /v1/hotfix/manifest、GET /v1/liveops/schedule），绝不附加本地会话令牌。
 pub fn public_request(_state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     finish((|| {
         let map = json_body(body)?;
@@ -1047,6 +1051,104 @@ pub fn public_request(_state: &HostState, body: &InvokeBody) -> Result<Value, St
             "status": reply.status,
             "headers": reply.headers,
             "body": reply.body,
+        }))
+    })())
+}
+
+fn is_allowed_authed_path(path: &str) -> bool {
+    if !path.starts_with('/') {
+        return false;
+    }
+    if path.contains("..")
+        || path.contains('\\')
+        || path.bytes().any(|b| b < 0x20 || b == 0x7f)
+    {
+        return false;
+    }
+    let lower = path.to_ascii_lowercase();
+    if lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c") {
+        return false;
+    }
+    path.starts_with("/v1/liveops/") || path.starts_with("/v1/social/")
+}
+
+fn strip_credential_keys(body: Value) -> Value {
+    match body {
+        Value::Object(mut map) => {
+            map.remove("token");
+            map.remove("accessToken");
+            map.remove("refreshToken");
+            map.remove("password");
+            Value::Object(map)
+        }
+        other => other,
+    }
+}
+
+/// 第 3 批受限鉴权代理（doc-v1.131.0）：
+/// 仅放行 GET/POST 与 `/v1/liveops/`、`/v1/social/` 前缀，强绑定已登录 `apiOrigin`，
+/// 自动注入宿主持有 Bearer 与可选 `Idempotency-Key`，遇 401 `AUTH_TOKEN_REVOKED` 自动清库。
+pub fn authed_request(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
+    finish((|| {
+        let map = json_body(body)?;
+        let method = required_str(map, "method")?;
+        if method != "GET" && method != "POST" {
+            return Err(VaultError::new(
+                "ONLINE_INVALID_REQUEST",
+                "受限鉴权代理仅支持 GET 或 POST 方法",
+                400,
+            ));
+        }
+        let (url, origin) = validate_url(required_str(map, "url")?)?;
+        let parsed = Url::parse(&url)
+            .map_err(|_| VaultError::new("ONLINE_ENDPOINT_INVALID", "端点地址格式无效", 0))?;
+        if !is_allowed_authed_path(parsed.path()) {
+            return Err(VaultError::new(
+                "ONLINE_ENDPOINT_INVALID",
+                format!("受限鉴权路由拒绝未列入白名单的路径：{}", parsed.path()),
+                0,
+            ));
+        }
+        let headers = sanitize_headers(map);
+        let idempotency_key = optional_str(map, "idempotencyKey");
+        let timeout = timeout_from(map);
+        let empty_obj = json!({});
+        let payload = if method == "POST" {
+            Some(map.get("body").filter(|v| !v.is_null()).unwrap_or(&empty_obj))
+        } else {
+            None
+        };
+        let vault = with_vault_lock(state, |file| require_bound_session(file, &origin))?;
+        let reply = send_http(
+            method,
+            &url,
+            &headers,
+            Some(&vault.access_token),
+            idempotency_key,
+            payload,
+            timeout,
+        )?;
+        if reply.status == 401 {
+            let err_obj = reply
+                .body
+                .get("error")
+                .and_then(Value::as_object)
+                .or_else(|| reply.body.as_object());
+            if err_obj
+                .and_then(|m| m.get("code"))
+                .and_then(Value::as_str)
+                == Some("AUTH_TOKEN_REVOKED")
+            {
+                let _ = with_vault_lock(state, |file| {
+                    clear_vault_unlocked(file);
+                    Ok(())
+                });
+            }
+        }
+        Ok(json!({
+            "status": reply.status,
+            "headers": reply.headers,
+            "body": strip_credential_keys(reply.body),
         }))
     })())
 }
@@ -2161,6 +2263,131 @@ mod tests {
         assert_eq!(fs::read_dir(dir.join("packs-staging")).unwrap().count(), 0);
         assert_eq!(fs::read_dir(dir.join("packs")).unwrap().count(), 1);
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn authed_request_enforces_origin_path_allowlist_and_revocation() {
+        let (base, seen) = spawn_mock_server(|req| {
+            if req.request_line.starts_with("POST /v1/account/login ") {
+                (
+                    200,
+                    vec![("X-Api-Version".into(), "1".into())],
+                    json!({
+                        "token": "scoped-access-tok",
+                        "refreshToken": "scoped-refresh-tok",
+                        "account": { "id": "u-b3", "displayName": "三批旅人" }
+                    })
+                    .to_string(),
+                )
+            } else if req.request_line.starts_with("POST /v1/liveops/mail/claim ") {
+                (
+                    200,
+                    vec![("X-Api-Version".into(), "1".into())],
+                    json!({
+                        "claimedIds": ["m-1"],
+                        "token": "should-be-stripped",
+                        "password": "secret"
+                    })
+                    .to_string(),
+                )
+            } else if req.request_line.starts_with("GET /v1/social/revoked ") {
+                (
+                    401,
+                    vec![("X-Api-Version".into(), "1".into())],
+                    json!({ "error": { "code": "AUTH_TOKEN_REVOKED", "message": "revoked" } })
+                        .to_string(),
+                )
+            } else {
+                (200, vec![("X-Api-Version".into(), "1".into())], json!({ "items": [] }).to_string())
+            }
+        });
+
+        let (state, dir) = temp_vault_state();
+        let l = login(
+            &state,
+            &InvokeBody::Json(json!({
+                "url": format!("{base}/v1/account/login"),
+                "username": "u-b3",
+                "password": "pw",
+                "deviceId": "dev-b3"
+            })),
+        )
+        .unwrap();
+        assert_eq!(l["ok"], Value::Bool(true));
+
+        // 1. 允许的路径（/v1/liveops/mail/claim）：注入 Bearer 与 Idempotency-Key，且剥离响应中的意外凭据字段
+        let claim = authed_request(
+            &state,
+            &InvokeBody::Json(json!({
+                "method": "POST",
+                "url": format!("{base}/v1/liveops/mail/claim"),
+                "idempotencyKey": "idem-mail-1",
+                "body": { "mailId": "m-1" }
+            })),
+        )
+        .unwrap();
+        assert_eq!(claim["ok"], Value::Bool(true));
+        assert_eq!(claim["data"]["status"], 200);
+        assert_eq!(claim["data"]["body"]["claimedIds"], json!(["m-1"]));
+        assert!(claim["data"]["body"].get("token").is_none());
+        assert!(claim["data"]["body"].get("password").is_none());
+
+        // 2. 非白名单路径（/v1/account/session）与路径穿越被立即拒绝，且不发出网络请求
+        for bad_path in [
+            "/v1/account/session",
+            "/v1/liveops/../account/session",
+            "/v1/social/%2e%2e/account/login",
+            "/v1/payment/order",
+        ] {
+            let denied = authed_request(
+                &state,
+                &InvokeBody::Json(json!({
+                    "method": "GET",
+                    "url": format!("{base}{bad_path}")
+                })),
+            )
+            .unwrap();
+            assert_eq!(denied["ok"], Value::Bool(false), "{bad_path}");
+            assert_eq!(denied["error"]["code"], "ONLINE_ENDPOINT_INVALID", "{bad_path}");
+        }
+
+        // 3. 跨源地址被拒绝，绝不向不同源发送 Bearer 令牌
+        let cross = authed_request(
+            &state,
+            &InvokeBody::Json(json!({
+                "method": "GET",
+                "url": "https://other.example.invalid/v1/social/friends"
+            })),
+        )
+        .unwrap();
+        assert_eq!(cross["ok"], Value::Bool(false));
+        assert_eq!(cross["error"]["code"], "ONLINE_ENDPOINT_INVALID");
+
+        // 4. 401 AUTH_TOKEN_REVOKED 自动清空本地保险库
+        let rev = authed_request(
+            &state,
+            &InvokeBody::Json(json!({
+                "method": "GET",
+                "url": format!("{base}/v1/social/revoked")
+            })),
+        )
+        .unwrap();
+        assert_eq!(rev["ok"], Value::Bool(true));
+        assert_eq!(rev["data"]["status"], 401);
+        assert!(!dir.join("online-vault.json").exists());
+
+        let captured = seen.lock().unwrap();
+        // login + /v1/liveops/mail/claim + /v1/social/revoked = 3 次 HTTP
+        assert_eq!(captured.len(), 3);
+        assert_eq!(
+            captured[1].headers.get("authorization").map(String::as_str),
+            Some("Bearer scoped-access-tok")
+        );
+        assert_eq!(
+            captured[1].headers.get("idempotency-key").map(String::as_str),
+            Some("idem-mail-1")
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

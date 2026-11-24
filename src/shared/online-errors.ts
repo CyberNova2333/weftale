@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
-// Online 通用开放 REST/JSON v1 协议集中错误码表（设计文稿 §32.2 #4、TBD 12，doc-v1.129.0）。
+// Online 通用开放 REST/JSON v1 协议集中错误码表（设计文稿 §32.2 #4、TBD 12，doc-v1.131.0）。
 
 export interface OnlineErrorSpec {
   readonly code: OnlineErrorCode
@@ -33,6 +33,10 @@ export const ONLINE_ERROR_CODES = [
   'HOTFIX_HASH_MISMATCH',
   'HOTFIX_MANIFEST_INVALID',
   'HOTFIX_CANCELLED',
+  'LIVEOPS_MAIL_ALREADY_CLAIMED',
+  'LIVEOPS_MAIL_EXPIRED',
+  'SOCIAL_USER_BLOCKED',
+  'SOCIAL_LIMIT_REACHED',
 ] as const
 
 export type OnlineErrorCode = (typeof ONLINE_ERROR_CODES)[number]
@@ -180,6 +184,30 @@ export const ONLINE_ERROR_REGISTRY: Readonly<Record<OnlineErrorCode, OnlineError
     defaultStatus: 0,
     retryable: true,
     message: '热更新任务已取消',
+  }),
+  LIVEOPS_MAIL_ALREADY_CLAIMED: Object.freeze({
+    code: 'LIVEOPS_MAIL_ALREADY_CLAIMED',
+    defaultStatus: 409,
+    retryable: false,
+    message: '该邮件附件已领取',
+  }),
+  LIVEOPS_MAIL_EXPIRED: Object.freeze({
+    code: 'LIVEOPS_MAIL_EXPIRED',
+    defaultStatus: 410,
+    retryable: false,
+    message: '该邮件已过期，无法领取或操作',
+  }),
+  SOCIAL_USER_BLOCKED: Object.freeze({
+    code: 'SOCIAL_USER_BLOCKED',
+    defaultStatus: 403,
+    retryable: false,
+    message: '对方或当前账号已设置拉黑，无法执行该社交操作',
+  }),
+  SOCIAL_LIMIT_REACHED: Object.freeze({
+    code: 'SOCIAL_LIMIT_REACHED',
+    defaultStatus: 422,
+    retryable: false,
+    message: '好友数量、待处理申请或黑名单已达到上限',
   }),
 })
 

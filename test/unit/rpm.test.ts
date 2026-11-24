@@ -75,9 +75,23 @@ describe('RPM 生成', () => {
     expect(rpm.services.find((s) => s.id === 'update:hotfix')?.policy).toBe('closed')
     expect(rpm.services.find((s) => s.id === 'update:hotfix')?.methods?.find((m) => m.name === 'status')).toEqual({ name: 'status', mode: 'read', policy: 'public', async: true })
     expect(rpm.services.find((s) => s.id === 'update:hotfix')?.methods?.find((m) => m.name === 'apply')).toEqual({ name: 'apply', mode: 'admin', policy: 'closed', async: true })
+    expect(rpm.services.find((s) => s.id === 'liveops:schedule')?.policy).toBe('closed')
+    expect(rpm.services.find((s) => s.id === 'liveops:schedule')?.methods?.find((m) => m.name === 'activeEvents')).toEqual({ name: 'activeEvents', mode: 'read', policy: 'public', async: true })
+    expect(rpm.services.find((s) => s.id === 'liveops:schedule')?.methods?.find((m) => m.name === 'refresh')).toEqual({ name: 'refresh', mode: 'admin', policy: 'closed', async: true })
+    expect(rpm.services.find((s) => s.id === 'liveops:mail')?.policy).toBe('closed')
+    expect(rpm.services.find((s) => s.id === 'liveops:mail')?.methods?.find((m) => m.name === 'unreadCount')).toEqual({ name: 'unreadCount', mode: 'read', policy: 'public', async: true })
+    expect(rpm.services.find((s) => s.id === 'liveops:mail')?.methods?.find((m) => m.name === 'claim')).toEqual({ name: 'claim', mode: 'admin', policy: 'closed', async: true })
+    expect(rpm.services.find((s) => s.id === 'social:friends')?.policy).toBe('closed')
+    expect(rpm.services.find((s) => s.id === 'social:friends')?.methods?.find((m) => m.name === 'list')).toEqual({ name: 'list', mode: 'read', policy: 'public', async: true })
+    expect(rpm.services.find((s) => s.id === 'social:friends')?.methods?.find((m) => m.name === 'block')).toEqual({ name: 'block', mode: 'admin', policy: 'closed', async: true })
+    expect(rpm.services.find((s) => s.id === 'social:profile')?.policy).toBe('closed')
+    expect(rpm.services.find((s) => s.id === 'social:profile')?.methods?.find((m) => m.name === 'mine')).toEqual({ name: 'mine', mode: 'read', policy: 'public', async: true })
+    expect(rpm.services.find((s) => s.id === 'social:profile')?.methods?.find((m) => m.name === 'updateProfile')).toEqual({ name: 'updateProfile', mode: 'admin', policy: 'closed', async: true })
     expect(contracts.find((c) => c.id === 'online')?.notifySlots).toEqual([
       { name: 'account:on-login' },
       { name: 'update:on-progress' },
+      { name: 'liveops:on-event' },
+      { name: 'social:on-update' },
     ])
     expect(rpm.slots.find((s) => s.id === 'asset:decoder@1')?.decodePath).toBe(true)
     expect(rpm.slots.find((s) => s.id === 'asset:resolve-decoding')?.decodePath).toBe(true)

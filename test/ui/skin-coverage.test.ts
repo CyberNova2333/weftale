@@ -12,6 +12,7 @@ import { settingsScreen } from '../../src/shell/settings-screen'
 import { DEFAULT_SETTINGS, mountSettingsDrawer, type PlaybackSettings } from '../../src/shell/settings'
 import { builtinAutoplay } from '../../src/core/scriptplay/autoplay'
 import { mountShell } from '../../src/shell/index'
+import { openOnlineHubModal } from '../../src/shell/online-hub-modal'
 import { builtinRenderers } from '../../src/core/scriptplay/renderers'
 import { builtinHistoryView } from '../../src/core/scriptplay/history-view'
 import { HistoryLog } from '../../src/core/scriptplay/history'
@@ -123,6 +124,47 @@ describe('内置界面的皮肤名覆盖', () => {
             verify: async () => ({ applied: [], skipped: [], failed: [] }),
             syncSigningList: async () => ({ updated: false }),
           },
+          liveops: {
+            schedule: {
+              events: async () => [],
+              activeEvents: async () => [],
+              announcements: async () => [],
+              status: async () => ({ events: [], announcements: [] }),
+              refresh: async () => ({ events: [], announcements: [] }),
+              markAnnouncementRead: async () => false,
+            },
+            mail: {
+              list: async () => ({ total: 0, unreadCount: 0, unclaimedCount: 0, items: [] }),
+              unreadCount: async () => 0,
+              refresh: async () => ({ total: 0, unreadCount: 0, unclaimedCount: 0, items: [] }),
+              markRead: async () => ({ total: 0, unreadCount: 0, unclaimedCount: 0, items: [] }),
+              claim: async () => ({ claimedIds: [], attachments: [], idempotencyKey: 'k' }),
+              claimAll: async () => ({ claimedIds: [], attachments: [], idempotencyKey: 'k' }),
+              deleteRead: async () => ({ total: 0, unreadCount: 0, unclaimedCount: 0, items: [] }),
+            },
+          },
+          social: {
+            friends: {
+              list: async () => ({ friends: [], incoming: [], outgoing: [], blocked: [] }),
+              requests: async () => ({ incoming: [], outgoing: [] }),
+              blocked: async () => [],
+              refresh: async () => ({ friends: [], incoming: [], outgoing: [], blocked: [] }),
+              search: async () => [],
+              sendRequest: async () => undefined,
+              respondRequest: async () => ({ friends: [], incoming: [], outgoing: [], blocked: [] }),
+              removeFriend: async () => ({ friends: [], incoming: [], outgoing: [], blocked: [] }),
+              block: async () => ({ friends: [], incoming: [], outgoing: [], blocked: [] }),
+              unblock: async () => ({ friends: [], incoming: [], outgoing: [], blocked: [] }),
+            },
+            profile: {
+              mine: async () => undefined,
+              get: async () => undefined,
+              supports: async () => [],
+              refresh: async () => undefined,
+              updateProfile: async () => ({ accountId: 'u1', displayName: '旅人', updatedAt: 1, supports: [] }),
+              setSupports: async () => [],
+            },
+          },
         },
         transportSource: () => '示例网络插件',
         saveRoutePref: async () => undefined,
@@ -180,6 +222,47 @@ describe('内置界面的皮肤名覆盖', () => {
             verify: async () => ({ applied: [], skipped: [], failed: [] }),
             syncSigningList: async () => ({ updated: false }),
           },
+          liveops: {
+            schedule: {
+              events: async () => [],
+              activeEvents: async () => [],
+              announcements: async () => [],
+              status: async () => ({ events: [], announcements: [] }),
+              refresh: async () => ({ events: [], announcements: [] }),
+              markAnnouncementRead: async () => false,
+            },
+            mail: {
+              list: async () => ({ total: 0, unreadCount: 0, unclaimedCount: 0, items: [] }),
+              unreadCount: async () => 0,
+              refresh: async () => ({ total: 0, unreadCount: 0, unclaimedCount: 0, items: [] }),
+              markRead: async () => ({ total: 0, unreadCount: 0, unclaimedCount: 0, items: [] }),
+              claim: async () => ({ claimedIds: [], attachments: [], idempotencyKey: 'k' }),
+              claimAll: async () => ({ claimedIds: [], attachments: [], idempotencyKey: 'k' }),
+              deleteRead: async () => ({ total: 0, unreadCount: 0, unclaimedCount: 0, items: [] }),
+            },
+          },
+          social: {
+            friends: {
+              list: async () => ({ friends: [], incoming: [], outgoing: [], blocked: [] }),
+              requests: async () => ({ incoming: [], outgoing: [] }),
+              blocked: async () => [],
+              refresh: async () => ({ friends: [], incoming: [], outgoing: [], blocked: [] }),
+              search: async () => [],
+              sendRequest: async () => undefined,
+              respondRequest: async () => ({ friends: [], incoming: [], outgoing: [], blocked: [] }),
+              removeFriend: async () => ({ friends: [], incoming: [], outgoing: [], blocked: [] }),
+              block: async () => ({ friends: [], incoming: [], outgoing: [], blocked: [] }),
+              unblock: async () => ({ friends: [], incoming: [], outgoing: [], blocked: [] }),
+            },
+            profile: {
+              mine: async () => undefined,
+              get: async () => undefined,
+              supports: async () => [],
+              refresh: async () => undefined,
+              updateProfile: async () => ({ accountId: 'uid-99', displayName: '织叙旅人', updatedAt: 1, supports: [] }),
+              setSupports: async () => [],
+            },
+          },
         },
         transportSource: () => undefined,
         saveRoutePref: async () => undefined,
@@ -229,5 +312,152 @@ describe('内置界面的皮肤名覆盖', () => {
     builtinHistoryView(ctx, new HistoryLog()).render(empty, { close() {} })
     await new Promise((r) => setTimeout(r, 30))
     expectCovered(empty)
+  })
+  it('在线中心弹窗（活动与公告／邮箱／社交与名片三页签全皮肤覆盖）', async () => {
+    const el = host()
+    const mountModal = (title: string, bodyNode: Node, actions: (close: () => void) => Node[], opts?: { className?: string }) => {
+      const dialog = document.createElement('div')
+      dialog.className = opts?.className ? `modal ${opts.className}` : 'modal'
+      dialog.setAttribute('data-skin', 'modal.frame')
+      const head = document.createElement('div')
+      head.className = 'modal-head'
+      head.setAttribute('data-skin', 'modal.head')
+      const h2 = document.createElement('h2')
+      h2.className = 'modal-title'
+      h2.setAttribute('data-skin', 'modal.title')
+      h2.textContent = title
+      head.append(h2)
+      const body = document.createElement('div')
+      body.className = 'modal-body'
+      body.setAttribute('data-skin', 'modal.body')
+      body.append(bodyNode)
+      const foot = document.createElement('div')
+      foot.className = 'modal-foot'
+      foot.setAttribute('data-skin', 'modal.foot')
+      foot.append(...actions(() => mask.remove()))
+      dialog.append(head, body, foot)
+      const mask = document.createElement('div')
+      mask.className = 'modal-mask'
+      mask.setAttribute('data-skin', 'modal.mask')
+      mask.append(dialog)
+      el.append(mask)
+      return () => mask.remove()
+    }
+    const stubControl: Parameters<typeof openOnlineHubModal>[0]['online'] = {
+      session: async () => ({ authenticated: true, accountId: 'uid-99', displayName: '织叙旅人', vaultIsolation: 'host-native', updatedAt: 1 }),
+      realnameStatus: async () => ({ status: 'verified' }),
+      routes: async () => [{ id: 'main', label: '主线路', baseUrl: 'https://api.example.invalid' }],
+      activeRoute: async () => ({
+        activeRouteId: 'main',
+        activeBaseUrl: 'https://api.example.invalid',
+        routes: [{ id: 'main', label: '主线路', baseUrl: 'https://api.example.invalid' }],
+        activeTransport: 'builtin',
+        vaultIsolation: 'host-native',
+        protocolVersion: 1,
+      }),
+      login: async () => ({ authenticated: true, accountId: 'uid-99', vaultIsolation: 'host-native', updatedAt: 1 }),
+      logout: async () => ({ authenticated: false, vaultIsolation: 'host-native', updatedAt: 2 }),
+      refresh: async () => ({ authenticated: true, accountId: 'uid-99', vaultIsolation: 'host-native', updatedAt: 3 }),
+      issueTransfer: async () => ({ transferCode: 'T', expiresAt: 10 }),
+      redeemTransfer: async () => ({ authenticated: true, accountId: 'uid-99', vaultIsolation: 'host-native', updatedAt: 4 }),
+      submitRealname: async () => ({ status: 'verified' }),
+      selectRoute: async () => ({ activeRouteId: 'main', activeBaseUrl: 'https://api.example.invalid', routes: [], activeTransport: 'builtin', vaultIsolation: 'host-native', protocolVersion: 1 }),
+      setCustomRoute: async () => ({ activeRouteId: 'custom', activeBaseUrl: 'https://api.example.invalid', routes: [], activeTransport: 'builtin', vaultIsolation: 'host-native', protocolVersion: 1 }),
+      setRoutes: () => ({ activeRouteId: 'main', activeBaseUrl: 'https://api.example.invalid', routes: [], activeTransport: 'builtin', vaultIsolation: 'host-native', protocolVersion: 1 }),
+      transports: () => [{ name: 'builtin', label: '内置', builtin: true, supportsAccount: true }],
+      pickedTransport: () => undefined,
+      activeTransport: () => 'builtin',
+      selectTransport() {},
+      restoreTransport() {},
+      subscribe: () => () => {},
+      hotfix: {
+        status: async () => ({ phase: 'idle', pendingCount: 0, completedCount: 0, failedCount: 0, forbiddenCount: 0, tasks: [] }),
+        manifest: async () => undefined,
+        tasks: async () => [],
+        check: async () => ({ phase: 'complete', pendingCount: 0, completedCount: 0, failedCount: 0, forbiddenCount: 0, tasks: [] }),
+        apply: async () => ({ applied: [], skipped: [], failed: [] }),
+        cancel: async () => {},
+        retry: async () => ({ applied: [], skipped: [], failed: [] }),
+        redownload: async () => ({ applied: [], skipped: [], failed: [] }),
+        verify: async () => ({ applied: [], skipped: [], failed: [] }),
+        syncSigningList: async () => ({ updated: false }),
+      },
+      liveops: {
+        schedule: {
+          events: async () => [{ id: 'ev-1', title: '限时活动', summary: '活动说明', startAt: 1000, endAt: 2_000_000_000_000, status: 'active' }],
+          activeEvents: async () => [],
+          announcements: async () => [{ id: 'ann-1', title: '维护公告', body: '公告正文', publishedAt: 1000, pinned: true, read: false }],
+          status: async () => ({
+            syncedAt: 1000,
+            events: [{ id: 'ev-1', title: '限时活动', summary: '活动说明', startAt: 1000, endAt: 2_000_000_000_000, status: 'active' }],
+            announcements: [{ id: 'ann-1', title: '维护公告', body: '公告正文', publishedAt: 1000, pinned: true, read: false }],
+          }),
+          refresh: async () => ({ events: [], announcements: [] }),
+          markAnnouncementRead: async () => true,
+        },
+        mail: {
+          list: async () => ({
+            total: 1,
+            unreadCount: 1,
+            unclaimedCount: 1,
+            items: [{
+              mailId: 'm-1',
+              title: '欢迎补给',
+              body: '附赠道具',
+              sender: '运营组',
+              sentAt: 1000,
+              read: false,
+              claimed: false,
+              attachments: [{ itemId: 'gem', kind: 'currency', amount: 10, label: '结晶' }],
+            }],
+          }),
+          unreadCount: async () => 1,
+          refresh: async () => ({ total: 0, unreadCount: 0, unclaimedCount: 0, items: [] }),
+          markRead: async () => ({ total: 0, unreadCount: 0, unclaimedCount: 0, items: [] }),
+          claim: async () => ({ claimedIds: ['m-1'], attachments: [], idempotencyKey: 'k' }),
+          claimAll: async () => ({ claimedIds: [], attachments: [], idempotencyKey: 'k' }),
+          deleteRead: async () => ({ total: 0, unreadCount: 0, unclaimedCount: 0, items: [] }),
+        },
+      },
+      social: {
+        friends: {
+          list: async () => ({
+            friends: [{ accountId: 'f-1', displayName: '好友甲', addedAt: 1000, supports: [{ slotIndex: 0, unitId: 'demo.hero', label: '主力' }] }],
+            incoming: [{ requestId: 'r-1', direction: 'incoming', accountId: 'u-2', displayName: '来信旅人', message: '加个好友', createdAt: 1000 }],
+            outgoing: [{ requestId: 'r-2', direction: 'outgoing', accountId: 'u-3', displayName: '去信旅人', createdAt: 1000 }],
+            blocked: [{ accountId: 'b-1', displayName: '屏蔽者', blockedAt: 1000 }],
+          }),
+          requests: async () => ({ incoming: [], outgoing: [] }),
+          blocked: async () => [],
+          refresh: async () => ({ friends: [], incoming: [], outgoing: [], blocked: [] }),
+          search: async () => [{ accountId: 'u-4', displayName: '检索旅人', bio: '简介', updatedAt: 1000, supports: [] }],
+          sendRequest: async () => undefined,
+          respondRequest: async () => ({ friends: [], incoming: [], outgoing: [], blocked: [] }),
+          removeFriend: async () => ({ friends: [], incoming: [], outgoing: [], blocked: [] }),
+          block: async () => ({ friends: [], incoming: [], outgoing: [], blocked: [] }),
+          unblock: async () => ({ friends: [], incoming: [], outgoing: [], blocked: [] }),
+        },
+        profile: {
+          mine: async () => ({ accountId: 'uid-99', displayName: '织叙旅人', bio: '签名', updatedAt: 1000, supports: [{ slotIndex: 0, unitId: 'demo.hero', label: '主力' }] }),
+          get: async () => undefined,
+          supports: async () => [],
+          refresh: async () => undefined,
+          updateProfile: async () => ({ accountId: 'uid-99', displayName: '织叙旅人', updatedAt: 1000, supports: [] }),
+          setSupports: async () => [],
+        },
+      },
+    }
+    await openOnlineHubModal({ online: stubControl, openModal: mountModal, addLog() {} }, 'liveops')
+    expectCovered(el)
+    ;(el.querySelector('[data-skin="online-hub.tab.mail"]') as HTMLButtonElement).click()
+    await new Promise((r) => setTimeout(r, 15))
+    expectCovered(el)
+    ;(el.querySelector('[data-skin="online-hub.tab.social"]') as HTMLButtonElement).click()
+    await new Promise((r) => setTimeout(r, 15))
+    const searchInput = el.querySelector('[data-skin="online-hub.social.search-input"]') as HTMLInputElement
+    searchInput.value = '旅人'
+    ;(el.querySelector('[data-skin="online-hub.social.search-btn"]') as HTMLButtonElement).click()
+    await new Promise((r) => setTimeout(r, 30))
+    expectCovered(el)
   })
 })

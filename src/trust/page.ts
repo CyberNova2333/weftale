@@ -125,6 +125,7 @@ export function serveTrustPage(options: TrustPageOptions): void {
         else if (action === 'realname.status') reply(await vault.realnameStatus(msg.params as never))
         else if (action === 'realname.submit') reply(await vault.submitRealname(msg.params as never))
         else if (action === 'public') reply(await vault.publicRequest(msg.params as never))
+        else if (action === 'authed') reply(await vault.authedRequest(msg.params as never))
         else if (action === 'download.start') reply(await vault.downloadStart(msg.params as never))
         else if (action === 'download.poll') reply(await vault.downloadPoll(msg.params as never))
         else if (action === 'download.cancel') reply(await vault.downloadCancel(msg.params as never))
