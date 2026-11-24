@@ -5,10 +5,14 @@
 // 个人信任仅能查询相关快照、请求用户裁决；官方清单另经根签名授权更新，不能改写个人批准。
 import type { DecisionRequest, TrustBinding, TrustQuery } from '../../shared/trust-types'
 import type { SigningListView, TrustSnapshot } from '../../shared/guard-types'
-import { deserializeOnlineError } from '../../shared/online-errors'
+import { OnlineError, deserializeOnlineError } from '../../shared/online-errors'
 import type {
   AccountSessionSummary,
   HostVaultEnvelope,
+  OnlineDownloadPollReply,
+  OnlineDownloadProgress,
+  OnlineDownloadRequest,
+  OnlineDownloadResult,
   OnlineHostVault,
   OnlineVaultIsolation,
   OnlineWireResponse,
@@ -177,6 +181,57 @@ export async function connectTrustFrame(
     realnameStatus: (req) => unwrapVault<RealnameStatus>('online.realname.status', req, req.endpointId),
     submitRealname: (req) => unwrapVault<RealnameStatus>('online.realname.submit', req, req.endpointId),
     publicRequest: (req) => unwrapVault<OnlineWireResponse>('online.public', req, req.endpointId),
+    async downloadArtifact(
+      req: OnlineDownloadRequest,
+      onProgress?: (progress: OnlineDownloadProgress) => void,
+      signal?: AbortSignal,
+    ): Promise<OnlineDownloadResult> {
+      if (signal?.aborted) {
+        throw new OnlineError('HOTFIX_CANCELLED', '热更新下载已取消', { endpointId: req.endpointId })
+      }
+      const { downloadId } = await unwrapVault<{ readonly downloadId: string }>('online.download.start', req, req.endpointId)
+      const cancelRemote = () => {
+        void call('online.download.cancel', { downloadId }, readyMs).catch(() => {})
+      }
+      const onAbort = () => cancelRemote()
+      signal?.addEventListener('abort', onAbort, { once: true })
+      if (signal?.aborted) cancelRemote()
+      try {
+        for (;;) {
+          if (signal?.aborted) {
+            cancelRemote()
+            throw new OnlineError('HOTFIX_CANCELLED', '热更新下载已取消', { endpointId: req.endpointId })
+          }
+          const poll = await unwrapVault<OnlineDownloadPollReply>('online.download.poll', { downloadId }, req.endpointId)
+          onProgress?.({
+            receivedBytes: poll.receivedBytes,
+            ...(poll.totalBytes !== undefined ? { totalBytes: poll.totalBytes } : {}),
+          })
+          if (poll.status === 'complete' && poll.result) {
+            return poll.result
+          }
+          if (poll.status === 'cancelled') {
+            throw new OnlineError('HOTFIX_CANCELLED', '热更新下载已取消', { endpointId: req.endpointId })
+          }
+          if (poll.status === 'error') {
+            throw deserializeOnlineError(poll.error, req.endpointId)
+          }
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(() => {
+              signal?.removeEventListener('abort', wake)
+              resolve()
+            }, 120)
+            const wake = () => {
+              clearTimeout(timer)
+              resolve()
+            }
+            signal?.addEventListener('abort', wake, { once: true })
+          })
+        }
+      } finally {
+        signal?.removeEventListener('abort', onAbort)
+      }
+    },
   }
   const ui: TrustFrameUi = {
     setTheme: async (theme) => {

@@ -7,6 +7,9 @@ import { ONLINE_PROTOCOL_VERSION, type OnlineRouteInfo, type OnlineWireResponse 
 
 export type OnlineEndpointId =
   | 'online.routes'
+  | 'online.signing-list'
+  | 'hotfix.manifest'
+  | 'hotfix.artifact'
   | 'account.login'
   | 'account.session'
   | 'account.refresh'
@@ -44,6 +47,45 @@ export const ONLINE_ENDPOINTS: Readonly<Record<OnlineEndpointId, OnlineEndpointS
     introducedVersion: 1,
     compatibleRange: '^1',
     defaultTimeoutMs: 10_000,
+  }),
+  'online.signing-list': Object.freeze({
+    id: 'online.signing-list',
+    method: 'GET',
+    path: '/v1/trust/signing-list',
+    idempotent: true,
+    maxRetries: 2,
+    baseBackoffMs: 300,
+    requiresAuth: false,
+    usesIdempotencyKey: false,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 12_000,
+  }),
+  'hotfix.manifest': Object.freeze({
+    id: 'hotfix.manifest',
+    method: 'GET',
+    path: '/v1/hotfix/manifest',
+    idempotent: true,
+    maxRetries: 2,
+    baseBackoffMs: 300,
+    requiresAuth: false,
+    usesIdempotencyKey: false,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 12_000,
+  }),
+  'hotfix.artifact': Object.freeze({
+    id: 'hotfix.artifact',
+    method: 'GET',
+    path: '/v1/hotfix/artifact',
+    idempotent: true,
+    maxRetries: 1,
+    baseBackoffMs: 400,
+    requiresAuth: false,
+    usesIdempotencyKey: false,
+    introducedVersion: 1,
+    compatibleRange: '^1',
+    defaultTimeoutMs: 60_000,
   }),
   'account.login': Object.freeze({
     id: 'account.login',

@@ -259,6 +259,7 @@ async function runSmoke(wd) {
   await wd.switchToParent()
   check(refused(await invokeInCurrentFrame(wd, 'host.trust.load'), 'host.trust.load'), '外壳口令不能读取信任库')
   check(refused(await invokeInCurrentFrame(wd, 'host.online.status'), 'host.online.status'), '外壳口令不能直接调用 Online 凭据保险库路由')
+  check(refused(await invokeInCurrentFrame(wd, 'host.online.download.start'), 'host.online.download.start'), '外壳口令不能直接调用 Online 热更新下载路由')
   const unknown = `host.absent.${Date.now()}`
   check(refused(await invokeInCurrentFrame(wd, unknown), unknown), '随机未知命令保留原生错误格式')
   const shellToken = await wd.evalAsync(() => window.__ADV_CALLER_TOKEN__)

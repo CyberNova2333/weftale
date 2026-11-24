@@ -86,6 +86,9 @@ pub fn table() -> Vec<Route> {
         Route { name: "host.online.realname.status", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::realname_status },
         Route { name: "host.online.realname.submit", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::realname_submit },
         Route { name: "host.online.public", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::public_request },
+        Route { name: "host.online.download.start", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::download_start },
+        Route { name: "host.online.download.poll", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::download_poll },
+        Route { name: "host.online.download.cancel", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::download_cancel },
     ];
     #[cfg(feature = "debug-channel")]
     routes.extend(crate::debug::routes());

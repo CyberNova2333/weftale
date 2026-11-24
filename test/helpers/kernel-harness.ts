@@ -162,9 +162,11 @@ export async function startKernel(options: { channel?: BuildChannel; signingList
   const extra: OptionalRoot[] = [...(options.scriptplay || options.save || options.explore || options.growth || options.collection ? ['scriptplay' as const] : []), ...(options.asset || options.text || options.audio || options.stage || options.explore || options.collection ? ['asset' as const] : []), ...(options.audio ? ['audio' as const] : []), ...(options.stage || options.explore || options.collection ? ['stage' as const] : []), ...(options.text ? ['text' as const] : []), ...(options.save ? ['save' as const] : []), ...(options.translate ? ['translate' as const] : []), ...(options.author ? ['author' as const] : []), ...(options.battle ? ['battle' as const] : []), ...(options.extra ? ['extra' as const] : []), ...(options.explore || options.collection ? ['explore' as const] : []), ...(options.growth ? ['growth' as const] : []), ...(options.collection ? ['collection' as const] : []), ...(options.online || options.onlineConfig ? ['online' as const] : [])]
   root.on('kernel:on-unit-loaded', (p) => void events.push({ type: 'loaded', payload: p }))
   root.on('kernel:on-unit-rejected', (p) => void events.push({ type: 'rejected', payload: p }))
+  const rpm = await fixtureRpm(channel, options.builtinPacks, extra)
+  const effectiveTrust = options.trust ?? trust
   const kf = root.plugin(kernel, {
-    rpm: await fixtureRpm(channel, options.builtinPacks, extra), channel, host, trust: options.trust ?? trust,
-    signingList: () => (options.trust ?? trust).signingList(),
+    rpm, channel, host, trust: effectiveTrust,
+    signingList: () => effectiveTrust.signingList(),
     roots: options.roots ?? [sampleRoot(), platformRoot(host, options.surface, options.screens, options.storyKeys), ...extra.map((id): RootModuleRef => ({
       id, contract: OPTIONAL_ROOTS[id].module.contract.contract, bytes: async () => OPTIONAL_ROOTS[id].bytes, load: async () => OPTIONAL_ROOTS[id].module,
       ...(id === 'save' && (options.onSaveGcControl || options.onSaveCloudControl || options.hostKind)
@@ -176,7 +178,24 @@ export async function startKernel(options: { channel?: BuildChannel; signingList
             },
           }
         : {}),
-      ...(id === 'online' && options.onlineConfig ? { config: options.onlineConfig } : {}),
+      ...(id === 'online'
+        ? {
+            config: {
+              rpm,
+              loadedUnits: () => control?.units() ?? [],
+              updateSigningList: (raw: unknown) => effectiveTrust.updateSigningList(raw),
+              installHotfixPack: async (_pkg: unknown, source: unknown, unitIds: readonly string[]) => {
+                if (!control) return [{ status: 'rejected' as const, code: 'GUARD_INDETERMINATE', detail: '内核控制面尚未就绪' }]
+                const existing = new Set(control.units().map((u) => u.id))
+                for (const unitId of unitIds) {
+                  if (existing.has(unitId)) await control.unload(unitId)
+                }
+                return control.load({ form: 'zip', source: source as never })
+              },
+              ...options.onlineConfig,
+            },
+          }
+        : {}),
     }))],
     onControl: (c: KernelControl) => { control = c },
     ...(options.watchDynamicCode ? { watchDynamicCode: options.watchDynamicCode } : {}),

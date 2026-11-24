@@ -34,7 +34,7 @@ import { GENERIC_MESSAGES, type PendingCode, type RejectCode } from '../shared/c
 import type { BuildChannel } from '../shared/rpm'
 import type { HostTier } from '../shared/host-types'
 import type { KernelControl } from '../core/kernel/index'
-import type { OnlineControl } from '../core/online/index'
+import type { HotfixStatusSnapshot, OnlineControl } from '../core/online/index'
 import type { SaveCloudControl, SaveGcControl } from '../core/save/index'
 import type { LoadOutcome, PackSourceRef } from '../core/kernel/loader'
 import { openGcModal } from './gc-modal'
@@ -151,6 +151,10 @@ export function mountShell(
   if (Number.isNaN(scale) || scale < 50 || scale > 200) scale = 100
   let offlineStatus = ''
   let onlineRouteLabel = '离线'
+  let onlineHasRoute = false
+  let hotfixStatus: HotfixStatusSnapshot | undefined
+  let hotfixPreviousPercent: number | undefined
+  let hotfixBusy = false
   let bootState = 'verifying'
   let attached: ShellAttach | undefined
   let adjudicating = false
@@ -181,13 +185,14 @@ export function mountShell(
   const meta = h('dl', { class: 'meta-list' })
   const left = h('aside', { class: 'pane-left', 'data-skin': 'shell.pane.left' })
   const phase = h('div', { class: 'phase', 'aria-live': 'polite', 'data-skin': 'shell.phase' })
+  const hotfixBar = h('div', { class: 'hotfix-bar', 'data-skin': 'hotfix.bar' })
   const slots = h('ul', { class: 'slots', 'data-skin': 'shell.slots' })
   const dock = h('div', { class: 'dock', 'data-skin': 'dock.frame' })
   const footer = h('div', { class: 'footer', 'data-skin': 'shell.footer' })
   // 界面容器（Q74）：core:home、core:settings 等挂在这里；栈底之上的界面左上角有返回胶囊（Phase 3 设计稿 03 §3.1）
   const screenBar = h('div', { class: 'screen-bar', hidden: true })
   const screenArea = h('section', { class: 'screen-area', 'aria-label': '界面' })
-  const main = h('main', { class: 'main' }, h('div', { class: 'card', 'data-skin': 'shell.card' }, left, h('section', { class: 'pane-right', 'data-skin': 'shell.pane.right' }, phase, screenBar, screenArea, slots, dock)))
+  const main = h('main', { class: 'main' }, h('div', { class: 'card', 'data-skin': 'shell.card' }, left, h('section', { class: 'pane-right', 'data-skin': 'shell.pane.right' }, phase, screenBar, screenArea, hotfixBar, slots, dock)))
   const surface = h('section', { class: 'playback-stage', hidden: true, 'aria-label': '剧本播放区', 'data-skin': 'playback.stage' })
   // core:story 的容器（播放区即其容器，Q74）：演出与对话框照旧画在播放区里，这个空容器只供界面容器撤换
   const storyArea = h('div', { class: 'story-area', hidden: true })
@@ -872,15 +877,124 @@ export function mountShell(
     replace(phase, h('h1', { class: 'phase-title', 'data-skin': 'shell.phase.title' }, title), h('p', { class: 'phase-detail', 'data-skin': 'shell.phase.detail' }, detail))
   }
 
+  function runHotfixTask(label: string, fn: (online: OnlineControl) => Promise<void>) {
+    const a = attached
+    if (!a?.online || hotfixBusy) return
+    hotfixBusy = true
+    addLog(label)
+    renderHotfixBar()
+    void fn(a.online)
+      .then(async () => {
+        if (attached !== a) return
+        hotfixStatus = await a.online!.hotfix.status()
+        const view = await a.trust.binding.signingList().catch(() => undefined)
+        if (view) expired = view.expired
+      })
+      .catch((error: unknown) => {
+        addLog(`热更新操作未完成：${errorText(error)}`, true)
+      })
+      .finally(() => {
+        hotfixBusy = false
+        render()
+      })
+  }
+
+  function renderHotfixBar() {
+    const a = attached
+    const online = a?.online
+    const st = hotfixStatus
+    const isDownloading = st?.phase === 'downloading'
+    const hasActionable = Boolean(st && st.tasks.some((t) => t.state === 'wait' || t.state === 'error-retry'))
+    let summaryText: string
+    if (!online) {
+      summaryText = '热更新：启动中…'
+    } else if (!onlineHasRoute) {
+      summaryText = '热更新：未配置在线线路（离线模式，仅可更新可变扩展包）'
+    } else if (st?.phase === 'checking') {
+      summaryText = '热更新：正在检查清单与官方签名清单…'
+    } else if (isDownloading) {
+      summaryText = `热更新：正在下载并核验（批次 ${st?.releaseId ?? '默认'}）`
+    } else if (st?.error) {
+      summaryText = `热更新异常：${st.error}`
+    } else if (st && st.pendingCount > 0) {
+      summaryText = `热更新：发现 ${st.pendingCount} 项待更新包（批次 ${st.releaseId ?? '默认'}）${st.forbiddenCount > 0 ? ` · 已拦截 ${st.forbiddenCount} 项越权条目` : ''}`
+    } else if (st?.checkedAt) {
+      summaryText = `热更新：已是最新（批次 ${st.releaseId ?? '默认'}）${st.signingListUpdated ? ' · 签名清单已同步' : ''}${st.forbiddenCount > 0 ? ` · 已拦截 ${st.forbiddenCount} 项越权条目` : ''}`
+    } else {
+      summaryText = `热更新：当前线路「${onlineRouteLabel}」就绪`
+    }
+
+    const controls: Node[] = [
+      h('span', { class: 'hotfix-summary', 'data-skin': 'hotfix.summary' }, summaryText),
+      h('button', {
+        class: 'slot-btn',
+        type: 'button',
+        disabled: !online || !onlineHasRoute || hotfixBusy || isDownloading,
+        'data-skin': 'hotfix.button.check',
+        onclick: () => runHotfixTask('正在检查远端热更新与签名清单…', async (o) => {
+          const next = await o.hotfix.check()
+          addLog(`热更新检查完成（批次 ${next.releaseId ?? '默认'}）：待更新 ${next.pendingCount} 项${next.forbiddenCount > 0 ? `，拦截 ${next.forbiddenCount} 项越权条目` : ''}`)
+        }),
+      }, '检查更新'),
+    ]
+    if (online && hasActionable && !isDownloading) {
+      controls.push(h('button', {
+        class: 'slot-btn primary',
+        type: 'button',
+        disabled: hotfixBusy,
+        'data-skin': 'hotfix.button.apply',
+        onclick: () => runHotfixTask('开始下载并应用热更新…', async (o) => {
+          const res = await o.hotfix.apply()
+          addLog(`热更新应用完成：成功 ${res.applied.length} 项、跳过 ${res.skipped.length} 项、失败 ${res.failed.length} 项`, res.failed.length > 0)
+        }),
+      }, '立即更新'))
+    }
+    if (online && isDownloading) {
+      controls.push(h('button', {
+        class: 'slot-btn danger',
+        type: 'button',
+        'data-skin': 'hotfix.button.cancel',
+        onclick: () => {
+          addLog('正在取消热更新下载…')
+          void online.hotfix.cancel()
+        },
+      }, '取消更新'))
+    }
+    replace(hotfixBar, ...controls)
+  }
+
   function renderSlots() {
     const a = attached
     const shown = tasks.map((t) => (adjudicating && t.state === 'verifying' ? { ...t, state: 'pending-adjudication' as const } : t))
+    const hotfixSlots: SlotModel[] = (hotfixStatus?.tasks ?? []).map((t) => ({
+      key: t.key,
+      name: t.name,
+      state: adjudicating && t.state === 'verifying' ? 'pending-adjudication' : t.state,
+      done: t.done,
+      ...(t.total !== undefined ? { total: t.total } : {}),
+      ...(t.speed !== undefined ? { speed: t.speed } : {}),
+      ...(t.sampledSeconds !== undefined ? { sampledSeconds: t.sampledSeconds } : {}),
+      ...(t.detail !== undefined ? { detail: t.detail } : {}),
+    }))
     const loaded = a?.control.units() ?? []
     const unitSlots = loaded.map((u): SlotModel => ({
       key: `unit-${u.id}`, name: `${u.name}（${u.id}@${u.version}）`, state: 'complete', meta: KIND_LABEL[u.kind] ?? u.kind,
       detail: `已通过准入并装载${u.signed ? '' : ' · 未签名，名称未经核验'}`,
     }))
     const items = [
+      ...hotfixSlots.map((s) => renderSlot(s, {
+        retry: (key) => runHotfixTask(`正在重试热更新：${key}`, async (o) => { await o.hotfix.retry(key) }),
+        redownload: (key) => runHotfixTask(`正在重下热更新：${key}`, async (o) => { await o.hotfix.redownload(key) }),
+        verify: (key) => runHotfixTask(`正在核验热更新：${key}`, async (o) => { await o.hotfix.verify(key) }),
+        extra: (slot) => (slot.state === 'running' || slot.state === 'wait'
+          ? h('button', {
+            class: 'slot-btn',
+            type: 'button',
+            'data-skin': 'slots.item.button',
+            onclick: () => { void a?.online?.hotfix.cancel(slot.key) },
+          }, '取消')
+          : undefined),
+      })),
       ...shown.map((s) => renderSlot(s)),
       ...unitSlots.map((s) => renderSlot(s, {
         extra: (slot) => h('button', {
@@ -894,7 +1008,12 @@ export function mountShell(
     ]
     if (items.length === 0) replace(slots, h('li', { class: 'slots-empty', 'data-skin': 'slots.empty' }, a ? '尚未装载扩展单元。' : '启动中…'))
     else replace(slots, ...items)
-    renderDock(dock, { slots: [] })
+    hotfixPreviousPercent = renderDock(dock, {
+      slots: hotfixSlots,
+      previousPercent: hotfixPreviousPercent,
+      speed: hotfixStatus?.speed,
+      sampledSeconds: hotfixStatus?.sampledSeconds,
+    })
   }
 
   function renderFooter() {
@@ -908,6 +1027,7 @@ export function mountShell(
     renderTopbar()
     renderLeft()
     renderPhase()
+    renderHotfixBar()
     renderSlots()
     renderFooter()
   }
@@ -985,7 +1105,18 @@ export function mountShell(
             if (attached !== a) return
             const active = snap.routes.find((r) => r.id === snap.activeRouteId)
             onlineRouteLabel = active ? active.label : '离线'
+            onlineHasRoute = Boolean(snap.activeBaseUrl)
             renderTopbar()
+            renderHotfixBar()
+          }).catch(() => {})
+        }
+        const syncHotfixState = () => {
+          void online.hotfix.status().then((st) => {
+            if (attached !== a) return
+            if (st.releaseId !== hotfixStatus?.releaseId) hotfixPreviousPercent = undefined
+            hotfixStatus = st
+            renderHotfixBar()
+            renderSlots()
           }).catch(() => {})
         }
         const applySavedOnline = () => {
@@ -1005,10 +1136,19 @@ export function mountShell(
           }
         }
         applySavedOnline()
+        syncHotfixState()
         void onlinePref.ready.then(applySavedOnline)
         attachCleanups.push(online.subscribe(() => {
           syncRouteBadge()
+          syncHotfixState()
           screensChanged()
+        }))
+        attachCleanups.push(a.context.on('update:on-progress', (ev) => {
+          if (attached !== a) return
+          if (ev.status.releaseId !== hotfixStatus?.releaseId) hotfixPreviousPercent = undefined
+          hotfixStatus = ev.status
+          renderHotfixBar()
+          renderSlots()
         }))
       }
       const language = stored(LANGUAGE_KEY)
@@ -1103,8 +1243,10 @@ export function mountShell(
     settle() {
       if (settledTriggered) return
       settledTriggered = true
-      const cloud = attached?.cloud
-      const gc = attached?.gc
+      const a = attached
+      const cloud = a?.cloud
+      const online = a?.online
+      const gc = a?.gc
       void (async () => {
         if (cloud) {
           try {
@@ -1115,6 +1257,32 @@ export function mountShell(
             if (sync.pulled > 0 || sync.conflicts > 0 || sync.remoteTombstonesPending > 0) screensChanged()
           } catch (error: unknown) {
             addLog(`启动期云同步跳过：${errorText(error)}`, true)
+          }
+        }
+        // BS2（doc-v1.130.0）：仅在已配置在线线路时静默同步远程签名清单与热更新清单，不静默下载大包；未配置或离线零请求
+        if (online && attached === a) {
+          try {
+            const routeSnap = await online.activeRoute()
+            if (routeSnap.activeBaseUrl) {
+              const st = await online.hotfix.check({ silentOffline: true })
+              if (attached === a) {
+                hotfixStatus = st
+                if (st.signingListUpdated) {
+                  const view = await a.trust.binding.signingList().catch(() => undefined)
+                  if (view) expired = view.expired
+                  addLog('启动期已自动同步并验签最新官方签名清单')
+                }
+                if (st.pendingCount > 0) {
+                  addLog(`检测到 ${st.pendingCount} 项可用热更新（批次 ${st.releaseId ?? '默认'}），可在下载浮层点击「立即更新」`)
+                }
+                if (st.forbiddenCount > 0) {
+                  addLog(`热更新安全守卫已拦截 ${st.forbiddenCount} 项越权条目`, true)
+                }
+                render()
+              }
+            }
+          } catch (error: unknown) {
+            addLog(`启动期热更新检查已跳过：${errorText(error)}`, true)
           }
         }
         if (gc) {

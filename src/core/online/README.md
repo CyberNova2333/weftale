@@ -1,15 +1,17 @@
 # Online 大插件（`online@1`）接口与通用开放 REST/JSON v1 协议规范
 
-`Online` 是 Weftale · 织叙的在线与运营根插件（契约 `online@1`）。第 1 批实现通用开放 REST/JSON v1 协议底座、宿主持有凭据保险库与账号认证子域，并在离线或未配置线路时保证单机功能平稳可用。
+`Online` 是 Weftale · 织叙的在线与运营根插件（契约 `online@1`）。第 1 批实现通用开放 REST/JSON v1 协议底座、宿主持有凭据保险库与账号认证子域；第 2 批实现分发与热更新（`update:hotfix`、`update:on-progress`、远程签名清单同步、流式下载与下载浮层、以及严禁触及大插件／RPM 的硬边界），并在离线或未配置线路时保证单机功能平稳可用。
 
 ## 机制插槽 vs 实现位对照表
 
 | 类别 | 名称 | 保护档位 | 形态 / 约束 | 职责与扩展边界 |
 | --- | --- | --- | --- | --- |
 | 对外服务 | `account:auth` | 写边 `closed`；调用策略 `public`（读方法 `public`，管理方法 `closed`） | 只读：`session`、`realnameStatus`、`routes`、`activeRoute`；管理：`login`、`logout`、`refresh`、`issueTransfer`、`redeemTransfer`、`submitRealname`、`selectRoute` | 只读方法仅返回脱敏会话／实名／线路摘要，绝不泄露令牌或密码；管理方法仅内置外壳与根插件可调，扩展单元调用一律经 Guard 拦截拒绝。 |
+| 对外服务 | `update:hotfix` | 写边 `closed`；调用策略 `public`（读方法 `public`，管理方法 `closed`） | 只读：`status`、`manifest`、`tasks`；管理：`check`、`apply`、`cancel`、`retry`、`redownload`、`verify`、`syncSigningList` | 仅允许更新四类可变单元（`datapack` / `resourcepack` / `plugin` / `mod`）与分发包（`bundle`），经清单与归档双重硬守卫严禁触及大插件、RPM、内置包或安全关键 UI；所有归档经 SHA-256 核验后统一交由 `KernelControl.load()` 装载。 |
 | 机制插槽 | `online:resolve-endpoint` | `trusted` | `before` / `after` / `replace` | 允许受信插件改写端点的 `baseUrl`、`path`、非敏感自定义头或超时；`Authorization`、`Cookie`、`Host`、`X-Api-Version`、`Idempotency-Key`、`Adv-Caller-Token` 等保留或敏感头会被强制剥离。 |
 | 通知型插槽 | `account:on-login` | 只读订阅 | 事件类型：`login` / `refresh` / `logout` / `transfer-redeem` / `realname-updated` | 仅广播脱敏后的 `AccountSessionSummary` 与时间戳，绝不携带任何凭据或令牌原文。 |
-| 实现位 | `net:transport@1` | `trusted` | `single`、`onUnload: fallback`、`default: builtin`、`selectPolicy: never` | 默认 `builtin` 经宿主持有凭据保险库执行（Tauri 走 Rust `ureq` + 原子文件保险库，网页走独立信任页源隔离 IndexedDB，缺失时如实报 `ONLINE_VAULT_UNSUPPORTED`）；第三方适配器由用户在独立设置中手动选用，卸载自动回落内置且绝不触及内置保险库令牌。 |
+| 通知型插槽 | `update:on-progress` | 只读订阅 | 载荷：`{ status: HotfixStatusSnapshot, at: number }` | 实时广播热更新检查、并发槽位下载速率／字节进度、哈希校验、安全边界拒绝与准入安装状态，驱动下载浮层与吸底总进度栏。 |
+| 实现位 | `net:transport@1` | `trusted` | `single`、`onUnload: fallback`、`default: builtin`、`selectPolicy: never` | 默认 `builtin` 经宿主持有凭据保险库执行（Tauri 走 Rust `ureq` + 原子文件保险库 + `packs-staging/` 流式下载落盘，网页走独立信任页源隔离 IndexedDB + 流式 `fetch`，缺失时如实报 `ONLINE_VAULT_UNSUPPORTED`）；第三方适配器由用户在独立设置中手动选用，卸载自动回落内置且绝不触及内置保险库令牌。 |
 
 ## 凭据隔离与安全边界
 
@@ -41,6 +43,10 @@
 | `ONLINE_VAULT_LOCKED` | 0 | 否 | 本地保险库文件不可读写或损坏 |
 | `ONLINE_CONFLICT` | 409 | 否 | 服务端状态冲突 |
 | `ONLINE_NOT_FOUND` | 404 | 否 | 请求的资源或端点不存在 |
+| `HOTFIX_FORBIDDEN_TARGET` | 403 | 否 | 热更新目标触及大插件、RPM、内置包或安全关键 UI（不可重试） |
+| `HOTFIX_HASH_MISMATCH` | 0 | 仅重试/重下 | 热更新归档 SHA-256 或字节大小与清单声明不符 |
+| `HOTFIX_MANIFEST_INVALID` | 422 | 否 | 热更新清单或归档结构不合法 |
+| `HOTFIX_CANCELLED` | 0 | 可重试 | 热更新下载已被用户主动取消 |
 
 ---
 
@@ -386,3 +392,109 @@
 
 - 版本与兼容：v1 引入；兼容范围 `^1`
 - 幂等与重试：携带 `Idempotency-Key`，禁止客户端自动重试
+
+---
+
+## 第 2 批端点详解与调用示例（分发、热更新与远程签名清单）
+
+### `online.signing-list`
+
+- 端点 ID：`online.signing-list`
+- 路径与方法：`GET /v1/trust/signing-list`
+- 所属大插件：Online / `update:hotfix`
+- 用途：拉取带框架根签名的官方发布者签名清单（包含发布者公钥列表、撤销名单、有效期与严格单调递增序号 `seq`）；交由独立信任页验签并原子覆盖持久化，验签不通过或 `seq` 回滚一律拒绝
+- 请求参数：无请求体（公开非鉴权，绝不附加本地会话令牌；附带 `X-Api-Version: 1`）
+- 响应结构：
+
+  | 字段 | 类型 | 说明 |
+  | --- | --- | --- |
+  | `list.format` | `1` | 官方签名清单格式版本 |
+  | `list.seq` | `number` | 严格递增的清单序号（仅大于本地已存 `seq` 时才自动接受） |
+  | `list.issuedAt` / `list.expiresAt` | `number` | 签发与过期时间戳（UTC 秒） |
+  | `list.publishers` | `Array<{ name, publicKey, fingerprint }>` | 官方登记发布者公钥与 SHA-256 指纹表 |
+  | `list.revoked` | `Array<{ fingerprint, revokedAt, reason }>` | 已撤销公钥指纹列表（撤销仅阻断后续新装载，不影响已装载单元） |
+  | `alg` | `'ed25519'` | 签名算法 |
+  | `signature` | `string` | 对应框架根公钥的 Base64 Ed25519 签名 |
+
+- 错误码：`PROTOCOL_VERSION_UNSUPPORTED`、`RATE_LIMITED`、`ONLINE_OFFLINE`、`ONLINE_TIMEOUT`、`ONLINE_SERVER_ERROR`、`ONLINE_NOT_FOUND`
+- 完整调用示例：
+
+  HTTP：
+  ```http
+  GET /v1/trust/signing-list HTTP/1.1
+  Host: api.example.invalid
+  Accept: application/json
+  X-Api-Version: 1
+  ```
+
+  TypeScript：
+  ```ts
+  const sync = await ctx['update:hotfix'].syncSigningList()
+  ```
+
+- 版本与兼容：v1 引入；兼容范围 `^1`
+- 幂等与重试：幂等，可自动重试最多 2 次；指数退避 300ms × 2^n，遇 `429` 遵循 `Retry-After`
+
+### `hotfix.manifest`
+
+- 端点 ID：`hotfix.manifest`
+- 路径与方法：`GET /v1/hotfix/manifest`
+- 所属大插件：Online / `update:hotfix`
+- 用途：拉取当前线路发布的四类可变单元／分发包热更新清单；客户端会在清单层直接拒绝任何企图触及大插件、RPM 或内置包的条目（`HOTFIX_FORBIDDEN_TARGET`），并在 `boot:settled` 阶段仅做检查展示而不静默下载大包
+- 请求参数：无请求体（公开非鉴权，附带 `X-Api-Version: 1`）
+- 响应结构：
+
+  | 字段 | 类型 | 说明 |
+  | --- | --- | --- |
+  | `format` | `1` | 清单格式版本 |
+  | `releaseId` | `string` | 本次热更新批次标识 |
+  | `publishedAt` | `number` | 发布时间戳（UTC 毫秒） |
+  | `minFrameworkBuild` | `string?` | 建议最低框架构建号（可选） |
+  | `packages` | `Array<{ id, version, name, kind, format, url, sha256, size?, required?, notes? }>` | 可更新包列表；`kind` 仅允许 `datapack` / `resourcepack` / `plugin` / `mod` / `bundle`，`format` 仅允许 `zip`，`sha256` 必为 `sha256:<64位小写hex>` |
+
+- 错误码：`HOTFIX_MANIFEST_INVALID`、`HOTFIX_FORBIDDEN_TARGET`、`PROTOCOL_VERSION_UNSUPPORTED`、`RATE_LIMITED`、`ONLINE_OFFLINE`、`ONLINE_TIMEOUT`
+- 完整调用示例：
+
+  HTTP：
+  ```http
+  GET /v1/hotfix/manifest HTTP/1.1
+  Host: api.example.invalid
+  Accept: application/json
+  X-Api-Version: 1
+  ```
+
+  TypeScript：
+  ```ts
+  const status = await ctx['update:hotfix'].check()
+  const applied = await ctx['update:hotfix'].apply()
+  ```
+
+- 版本与兼容：v1 引入；兼容范围 `^1`
+- 幂等与重试：幂等，可自动重试最多 2 次；指数退避 300ms × 2^n
+
+### `hotfix.artifact`
+
+- 端点 ID：`hotfix.artifact`
+- 路径与方法：`GET <manifest 校验后的制品地址>`
+- 所属大插件：Online / `update:hotfix`
+- 用途：按包流式下载热更新 ZIP 归档（默认并发 3 槽位），下载期间绝不附加会话令牌、禁用自动重定向并强制单包体积上限（1 GiB）；Tauri 端流式写盘至 `packs-staging/hotfix-<token>.zip.part` 校验 SHA-256 通过后原子改名发布至 `packs/` 并登记不透明句柄，网页端在独立信任页源内流式下载验哈希；落盘后逐文件二次校验归档路径与 `pack.json` 绝不触及大插件／RPM／内置包／SUI，最后交由 `KernelControl.load()` 装载
+- 请求参数：无请求体（公开非鉴权，`Accept: application/zip, application/octet-stream`，`X-Api-Version: 1`）
+- 响应结构：二进制 ZIP 字节流（可选返回 `Content-Length` 与 `Last-Modified` 响应头，用于进度估算与来源记录）
+- 错误码：`HOTFIX_HASH_MISMATCH`、`HOTFIX_FORBIDDEN_TARGET`、`HOTFIX_MANIFEST_INVALID`、`HOTFIX_CANCELLED`、`ONLINE_ENDPOINT_INVALID`、`ONLINE_OFFLINE`、`ONLINE_TIMEOUT`、`RATE_LIMITED`
+- 完整调用示例：
+
+  HTTP：
+  ```http
+  GET /packs/story-ep2-1.1.0.zip HTTP/1.1
+  Host: api.example.invalid
+  Accept: application/zip, application/octet-stream
+  X-Api-Version: 1
+  ```
+
+  TypeScript：
+  ```ts
+  const result = await ctx['update:hotfix'].apply({ ids: ['demo.story-ep2'] })
+  ```
+
+- 版本与兼容：v1 引入；兼容范围 `^1`
+- 幂等与重试：下载流由任务槽手动重试（`retry`）或两击重下（`redownload`）控制，取消或校验失败立即清理暂存文件

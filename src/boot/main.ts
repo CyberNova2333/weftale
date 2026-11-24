@@ -15,6 +15,7 @@ import type { HostBackend, HostTier } from '../shared/host-types'
 import type { KernelConfig, KernelControl, RootModuleRef } from '../core/kernel/index'
 import type { OnlineControl } from '../core/online/index'
 import type { SaveCloudControl, SaveGcControl } from '../core/save/index'
+import type { ZipSource } from '../shared/pack-source'
 import type { TrustFrame } from '../host/shared/trust-frame'
 import { watchDynamicCode } from '../host/shared/dynamic-code'
 import { mountShell, type PackPicker } from '../shell/index'
@@ -75,6 +76,14 @@ interface SelectedHost {
   hostKind: 'tauri' | 'web'
   trust: TrustFrame
   picker: PackPicker
+  openHotfixHostPack?: (pack: {
+    readonly handle: string
+    readonly form: 'zip'
+    readonly name: string
+    readonly url: string
+    readonly modifiedAt?: number
+    readonly tlsSubject?: string
+  }) => Promise<ZipSource>
   prepareOffline?: () => Promise<boolean>
 }
 
@@ -95,10 +104,31 @@ async function selectHost(rpm: Rpm): Promise<SelectedHost> {
       reportState = (state) => reportToHost('boot', { state })
     }
     const { createTauriHost } = await import('../host/tauri/backend')
-    const { tauriPackPicker } = await import('../host/tauri/pack-source')
+    const { openHostPack, tauriPackPicker } = await import('../host/tauri/pack-source')
     const trustOrigin = tauriOrigin('trust')
     const frame = await connectTrustFrame(`${trustOrigin}/trust.html`, trustOrigin, undefined, 'host-native')
-    return { hostKind: 'tauri', host: createTauriHost(tier), trust: frame, picker: tauriPackPicker() }
+    const openHotfixHostPack: SelectedHost['openHotfixHostPack'] = async (pack) => {
+      const opened = await openHostPack({ handle: pack.handle, form: 'zip', name: pack.name })
+      if (opened.form !== 'zip') throw new Error('热更新归档必须是 ZIP 形态')
+      const base = opened.source as ZipSource
+      return {
+        size: base.size,
+        read: (offset, length) => base.read(offset, length),
+        sourceInfo: async () => {
+          const info = await base.sourceInfo?.()
+          return {
+            ...info,
+            archive: {
+              ...info?.archive,
+              ...(pack.modifiedAt !== undefined && info?.archive?.modifiedAt === undefined ? { modifiedAt: pack.modifiedAt } : {}),
+              url: pack.url,
+              ...(pack.tlsSubject ? { tlsSubject: pack.tlsSubject } : {}),
+            },
+          }
+        },
+      }
+    }
+    return { hostKind: 'tauri', host: createTauriHost(tier), trust: frame, picker: tauriPackPicker(), openHotfixHostPack }
   }
   const { createWebHost } = await import('../host/web/backend')
   const { webPackPicker } = await import('../host/web/pack-picker')
@@ -154,7 +184,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   const kernel = (await import(/* @vite-ignore */ coreUrl('kernel'))) as Record<string, unknown>
   run.live()
 
-  const { host, hostKind, trust: frame, picker, prepareOffline } = await selectHost(rpm)
+  const { host, hostKind, trust: frame, picker, openHotfixHostPack, prepareOffline } = await selectHost(rpm)
   run.add(() => frame.dispose())
   run.live()
   const trust = frame.binding
@@ -164,6 +194,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   let saveGc: SaveGcControl | undefined
   let saveCloud: SaveCloudControl | undefined
   let onlineControl: OnlineControl | undefined
+  let control: KernelControl | undefined
   const roots: RootModuleRef[] = rpm.rootPlugins
     .filter((p) => p.id !== 'kernel')
     .map((p) => ({
@@ -173,12 +204,31 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
       load: () => import(/* @vite-ignore */ coreUrl(p.id)) as Promise<Record<string, unknown>>,
       ...(p.id === 'platform' ? { config: { host, surface: shell.surface, screens: shell.screens, storyKeys: shell.storyKeys } } : {}),
       ...(p.id === 'save' ? { config: { hostKind, onGcControl: (gc: SaveGcControl) => { saveGc = gc }, onCloudControl: (cloud: SaveCloudControl) => { saveCloud = cloud } } } : {}),
-      ...(p.id === 'online' ? { config: { vault: frame.onlineVault, allowLoopbackHttp: __ADV_BUILD_CHANNEL__ === 'debug', onOnlineControl: (online: OnlineControl) => { onlineControl = online } } } : {}),
+      ...(p.id === 'online'
+        ? {
+          config: {
+            vault: frame.onlineVault,
+            allowLoopbackHttp: __ADV_BUILD_CHANNEL__ === 'debug',
+            rpm,
+            loadedUnits: () => control?.units() ?? [],
+            updateSigningList: (raw: unknown) => trust.updateSigningList(raw),
+            ...(openHotfixHostPack ? { openHostPack: openHotfixHostPack } : {}),
+            installHotfixPack: async (_pkg: unknown, source: ZipSource, unitIds: readonly string[]) => {
+              if (!control) return [{ status: 'rejected' as const, code: 'GUARD_INDETERMINATE', detail: '内核控制面尚未就绪' }]
+              const existing = new Set(control.units().map((u) => u.id))
+              for (const id of unitIds) {
+                if (existing.has(id)) await control.unload(id)
+              }
+              return control.load({ form: 'zip', source })
+            },
+            onOnlineControl: (online: OnlineControl) => { onlineControl = online },
+          },
+        }
+        : {}),
     }))
 
   setState('loading')
   const root = new Context()
-  let control: KernelControl | undefined
   const config: KernelConfig = {
     rpm, channel: __ADV_BUILD_CHANNEL__, host, trust,
     signingList: () => trust.signingList(),

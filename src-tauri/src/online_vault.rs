@@ -8,13 +8,17 @@
 //! - 所有出站请求禁用自动重定向（`max_redirects(0)`）、强制 `X-Api-Version: 1`、校验响应版本兼容，
 //!   release 构建禁止任何明文 `http://`，且带鉴权请求严格校验目标源与已绑定 `apiOrigin` 一致。
 
-use crate::{fsguard, HostState};
+use crate::{fsguard, limits, packs, HostState};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, VecDeque};
+use std::ffi::OsStr;
 use std::fs;
-use std::io::{Read, Write};
-use std::path::Path;
+use std::io::{ErrorKind, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::ipc::InvokeBody;
 use tauri::Url;
@@ -25,6 +29,11 @@ const MAX_VAULT_BYTES: u64 = 1024 * 1024;
 const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 const DEFAULT_TIMEOUT_MS: u64 = 15_000;
 const MAX_TIMEOUT_MS: u64 = 30_000;
+const MAX_CONCURRENT_DOWNLOADS: usize = 4;
+const MAX_TRACKED_DOWNLOADS: usize = 32;
+const DOWNLOAD_CHUNK_BYTES: usize = 64 * 1024;
+const DEFAULT_DOWNLOAD_TIMEOUT_MS: u64 = 120_000;
+const MAX_DOWNLOAD_TIMEOUT_MS: u64 = 600_000;
 
 const FORBIDDEN_HEADERS: &[&str] = &[
     "authorization",
@@ -73,7 +82,7 @@ struct VaultRecord {
     updated_at: u64,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct VaultError {
     code: String,
     message: String,
@@ -96,7 +105,7 @@ impl VaultError {
         self
     }
 
-    fn to_envelope(&self) -> Value {
+    fn to_error_value(&self) -> Value {
         let mut err = Map::new();
         err.insert("code".into(), Value::String(self.code.clone()));
         err.insert("message".into(), Value::String(self.message.clone()));
@@ -104,7 +113,11 @@ impl VaultError {
         if let Some(sec) = self.retry_after_sec {
             err.insert("retryAfterSec".into(), Value::Number(sec.into()));
         }
-        json!({ "ok": false, "error": Value::Object(err) })
+        Value::Object(err)
+    }
+
+    fn to_envelope(&self) -> Value {
+        json!({ "ok": false, "error": self.to_error_value() })
     }
 }
 
@@ -451,6 +464,10 @@ fn status_to_code(status: u16, body_code: Option<&str>) -> String {
                 | "ONLINE_VAULT_LOCKED"
                 | "ONLINE_CONFLICT"
                 | "ONLINE_NOT_FOUND"
+                | "HOTFIX_FORBIDDEN_TARGET"
+                | "HOTFIX_HASH_MISMATCH"
+                | "HOTFIX_MANIFEST_INVALID"
+                | "HOTFIX_CANCELLED"
         ) {
             return code.to_string();
         }
@@ -1015,7 +1032,7 @@ pub fn realname_submit(state: &HostState, body: &InvokeBody) -> Result<Value, St
     })())
 }
 
-/// 公开非鉴权协议请求（如 GET /v1/routes），绝不附加本地会话令牌。
+/// 公开非鉴权协议请求（如 GET /v1/routes、GET /v1/trust/signing-list、GET /v1/hotfix/manifest），绝不附加本地会话令牌。
 pub fn public_request(_state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     finish((|| {
         let map = json_body(body)?;
@@ -1031,6 +1048,585 @@ pub fn public_request(_state: &HostState, body: &InvokeBody) -> Result<Value, St
             "headers": reply.headers,
             "body": reply.body,
         }))
+    })())
+}
+
+// ============================================================================
+// Phase 5 第 2 批：热更新二进制归档流式下载（doc-v1.130.0）
+// - 复用 ureq = "=3.5.2"，绝不附带本地会话令牌，禁用自动重定向；
+// - 流式写入 packs-staging/hotfix-<token>.zip.part 并增量计算 SHA-256、强制 PACK_BYTES 上限；
+// - 校验通过后经 fsguard::rename_child_new 原子发布至 packs/hotfix-<token>.zip 并登记为不透明包句柄；
+// - 校验不符或取消立即删除 .part，绝不在 packs/ 残留坏包。
+// ============================================================================
+
+#[derive(Clone, Debug)]
+enum DownloadPhase {
+    Running,
+    Verifying,
+    Ready {
+        path: PathBuf,
+        name: String,
+        sha256: String,
+        size: u64,
+        modified_at: Option<u64>,
+    },
+    Completed {
+        result: Value,
+    },
+    Cancelled,
+    Error(VaultError),
+}
+
+struct DownloadProgressState {
+    phase: DownloadPhase,
+    received_bytes: u64,
+    total_bytes: Option<u64>,
+}
+
+struct DownloadJob {
+    url: String,
+    cancel: AtomicBool,
+    progress: Mutex<DownloadProgressState>,
+}
+
+impl DownloadJob {
+    fn is_active(&self) -> bool {
+        let g = self.progress.lock().unwrap();
+        matches!(g.phase, DownloadPhase::Running | DownloadPhase::Verifying)
+    }
+}
+
+#[derive(Default)]
+pub struct HotfixDownloads {
+    jobs: HashMap<String, Arc<DownloadJob>>,
+    order: VecDeque<String>,
+}
+
+impl HotfixDownloads {
+    fn sweep(&mut self) {
+        while self.jobs.len() >= MAX_TRACKED_DOWNLOADS {
+            let Some(oldest) = self.order.front().cloned() else {
+                break;
+            };
+            if self.jobs.get(&oldest).is_some_and(|j| j.is_active()) {
+                break;
+            }
+            self.order.pop_front();
+            self.jobs.remove(&oldest);
+        }
+    }
+
+    fn active_count(&self) -> usize {
+        self.jobs.values().filter(|j| j.is_active()).count()
+    }
+}
+
+fn is_valid_sha256_tag(raw: &str) -> bool {
+    raw.strip_prefix("sha256:")
+        .is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+fn ensure_dir_no_link(path: &Path) -> Result<PathBuf, VaultError> {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => match fs::create_dir(path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(VaultError::new("ONLINE_VAULT_LOCKED", e.to_string(), 0)),
+        },
+        Err(e) => return Err(VaultError::new("ONLINE_VAULT_LOCKED", e.to_string(), 0)),
+        Ok(_) => {}
+    }
+    let meta = fs::symlink_metadata(path)
+        .map_err(|e| VaultError::new("ONLINE_VAULT_LOCKED", e.to_string(), 0))?;
+    if !meta.is_dir() || fsguard::is_link(&meta) {
+        return Err(VaultError::new(
+            "ONLINE_VAULT_LOCKED",
+            "包目录或暂存目录不存在或为符号链接",
+            0,
+        ));
+    }
+    fs::canonicalize(path).map_err(|e| VaultError::new("ONLINE_VAULT_LOCKED", e.to_string(), 0))
+}
+
+fn ensure_hotfix_dirs(state: &HostState) -> Result<(PathBuf, PathBuf), VaultError> {
+    let packs_dir = state.packs_dir.as_ref().ok_or_else(|| {
+        VaultError::new(
+            "ONLINE_VAULT_UNSUPPORTED",
+            "无法定位应用包目录，无法落地热更新归档",
+            0,
+        )
+    })?;
+    let parent = packs_dir.parent().ok_or_else(|| {
+        VaultError::new("ONLINE_VAULT_LOCKED", "应用包目录缺少父目录", 0)
+    })?;
+    fs::create_dir_all(parent)
+        .map_err(|e| VaultError::new("ONLINE_VAULT_LOCKED", e.to_string(), 0))?;
+    let destination_root = ensure_dir_no_link(packs_dir)?;
+    let staging_root = ensure_dir_no_link(&parent.join("packs-staging"))?;
+    Ok((staging_root, destination_root))
+}
+
+fn run_download_job(
+    job: &Arc<DownloadJob>,
+    url: &str,
+    headers: &[(String, String)],
+    expected_sha256: &str,
+    expected_size: Option<u64>,
+    max_bytes: u64,
+    timeout: Duration,
+    staging_root: &Path,
+    destination_root: &Path,
+) -> Result<DownloadPhase, VaultError> {
+    if job.cancel.load(Ordering::SeqCst) {
+        return Ok(DownloadPhase::Cancelled);
+    }
+
+    let config = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(15).min(timeout)))
+        .timeout_global(Some(timeout))
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .build();
+    let agent = ureq::Agent::new_with_config(config);
+
+    let mut req = agent
+        .get(url)
+        .header("Accept", "application/zip, application/octet-stream")
+        .header("X-Api-Version", &PROTOCOL_VERSION.to_string());
+    for (k, v) in headers {
+        req = req.header(k.as_str(), v.as_str());
+    }
+
+    let response = req.call().map_err(|e| {
+        if job.cancel.load(Ordering::SeqCst) {
+            return VaultError::new("HOTFIX_CANCELLED", "热更新下载已取消", 0);
+        }
+        match e {
+            ureq::Error::Timeout(_) => VaultError::new("ONLINE_TIMEOUT", "热更新下载超时", 504),
+            ureq::Error::Tls(_) => {
+                VaultError::new("ONLINE_ENDPOINT_INVALID", "TLS 握手或证书校验失败", 0)
+            }
+            _ => VaultError::new("ONLINE_OFFLINE", "下载连接失败或网络不可达", 0),
+        }
+    })?;
+
+    if job.cancel.load(Ordering::SeqCst) {
+        return Ok(DownloadPhase::Cancelled);
+    }
+
+    let status = response.status().as_u16();
+    let mut resp_headers = HashMap::new();
+    for (k, v) in response.headers() {
+        if let Ok(val) = v.to_str() {
+            resp_headers.insert(k.as_str().to_ascii_lowercase(), val.to_string());
+        }
+    }
+
+    if (300..400).contains(&status) {
+        return Err(VaultError::new(
+            "ONLINE_ENDPOINT_INVALID",
+            "安全策略禁止热更新下载地址自动重定向",
+            status,
+        ));
+    }
+
+    if let Some(ver) = resp_headers.get("x-api-version") {
+        let major = ver.trim().split('.').next().unwrap_or("");
+        if major.parse::<u32>().ok() != Some(PROTOCOL_VERSION) {
+            return Err(VaultError::new(
+                "PROTOCOL_VERSION_UNSUPPORTED",
+                format!("服务端协议版本 X-Api-Version={ver} 不兼容 v{PROTOCOL_VERSION}"),
+                426,
+            ));
+        }
+    }
+
+    if !(200..300).contains(&status) {
+        let err_bytes = response
+            .into_body()
+            .with_config()
+            .limit(64 * 1024)
+            .read_to_vec()
+            .unwrap_or_default();
+        let body = serde_json::from_slice::<Value>(&err_bytes).unwrap_or(Value::Null);
+        let reply = HttpReply {
+            status,
+            headers: resp_headers,
+            body,
+        };
+        check_reply_ok(&reply)?;
+        return Err(VaultError::new(
+            &status_to_code(status, None),
+            "热更新下载响应异常",
+            status,
+        ));
+    }
+
+    let content_length = resp_headers
+        .get("content-length")
+        .and_then(|s| s.trim().parse::<u64>().ok());
+    if let Some(cl) = content_length {
+        if cl > max_bytes {
+            return Err(VaultError::new(
+                "HOTFIX_MANIFEST_INVALID",
+                "热更新归档体积超出单包上限",
+                0,
+            ));
+        }
+        if let Some(exp) = expected_size {
+            if cl != exp {
+                return Err(VaultError::new(
+                    "HOTFIX_HASH_MISMATCH",
+                    "下载归档响应体积与清单声明不一致",
+                    0,
+                ));
+            }
+        }
+    }
+    {
+        let mut g = job.progress.lock().unwrap();
+        g.total_bytes = content_length.or(expected_size);
+    }
+
+    let staging_dir = fsguard::open_dir_exact(staging_root)
+        .map_err(|e| VaultError::new("ONLINE_VAULT_LOCKED", e, 0))?;
+    let part_name = format!("hotfix-{}.zip.part", crate::random_token());
+    let mut file = fsguard::create_file_in(&staging_dir, staging_root, &[part_name.as_str()])
+        .map_err(|e| VaultError::new("ONLINE_VAULT_LOCKED", e, 0))?;
+    let cleanup_part = |f: Option<fs::File>| {
+        drop(f);
+        let _ = fsguard::remove_child(&staging_dir, staging_root, OsStr::new(&part_name));
+    };
+
+    let mut reader = response.into_body().into_reader();
+    let mut buf = vec![0u8; DOWNLOAD_CHUNK_BYTES];
+    let mut hasher = Sha256::new();
+    let mut received: u64 = 0;
+
+    loop {
+        if job.cancel.load(Ordering::SeqCst) {
+            cleanup_part(Some(file));
+            return Ok(DownloadPhase::Cancelled);
+        }
+        let n = match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) => {
+                cleanup_part(Some(file));
+                if job.cancel.load(Ordering::SeqCst) {
+                    return Ok(DownloadPhase::Cancelled);
+                }
+                if e.kind() == ErrorKind::TimedOut {
+                    return Err(VaultError::new("ONLINE_TIMEOUT", "热更新流式读取超时", 504));
+                }
+                return Err(VaultError::new(
+                    "ONLINE_OFFLINE",
+                    format!("热更新下载中断：{e}"),
+                    0,
+                ));
+            }
+        };
+        received = received.saturating_add(n as u64);
+        if received > max_bytes {
+            cleanup_part(Some(file));
+            return Err(VaultError::new(
+                "HOTFIX_MANIFEST_INVALID",
+                "热更新下载字节超出单包上限",
+                0,
+            ));
+        }
+        if let Err(e) = file.write_all(&buf[..n]) {
+            cleanup_part(Some(file));
+            return Err(VaultError::new("ONLINE_VAULT_LOCKED", e.to_string(), 0));
+        }
+        hasher.update(&buf[..n]);
+        {
+            let mut g = job.progress.lock().unwrap();
+            g.received_bytes = received;
+        }
+    }
+
+    {
+        let mut g = job.progress.lock().unwrap();
+        g.phase = DownloadPhase::Verifying;
+        g.received_bytes = received;
+        g.total_bytes = Some(received);
+    }
+
+    if job.cancel.load(Ordering::SeqCst) {
+        cleanup_part(Some(file));
+        return Ok(DownloadPhase::Cancelled);
+    }
+
+    if let Err(e) = file.sync_all() {
+        cleanup_part(Some(file));
+        return Err(VaultError::new("ONLINE_VAULT_LOCKED", e.to_string(), 0));
+    }
+    drop(file);
+
+    if let Some(exp) = expected_size {
+        if received != exp {
+            cleanup_part(None);
+            return Err(VaultError::new(
+                "HOTFIX_HASH_MISMATCH",
+                format!("下载归档实际大小（{received}）与声明（{exp}）不符"),
+                0,
+            ));
+        }
+    }
+
+    let actual_sha256 = format!(
+        "sha256:{}",
+        hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    );
+    if actual_sha256 != expected_sha256 {
+        cleanup_part(None);
+        return Err(VaultError::new(
+            "HOTFIX_HASH_MISMATCH",
+            "下载归档 SHA-256 校验未通过，已自动清理暂存文件",
+            0,
+        ));
+    }
+
+    let dest_dir = fsguard::open_dir_exact(destination_root)
+        .map_err(|e| {
+            cleanup_part(None);
+            VaultError::new("ONLINE_VAULT_LOCKED", e, 0)
+        })?;
+    let final_name = format!("hotfix-{}.zip", crate::random_token());
+    if let Err(e) = fsguard::rename_child_new(
+        &staging_dir,
+        staging_root,
+        OsStr::new(&part_name),
+        &dest_dir,
+        destination_root,
+        OsStr::new(&final_name),
+    ) {
+        cleanup_part(None);
+        return Err(VaultError::new("ONLINE_VAULT_LOCKED", e, 0));
+    }
+
+    let published = match fsguard::open_child(destination_root, OsStr::new(&final_name)) {
+        Ok(Some(c)) if !fsguard::is_link(&c.meta) && c.meta.is_file() => c,
+        _ => {
+            let _ = fsguard::remove_child(&dest_dir, destination_root, OsStr::new(&final_name));
+            return Err(VaultError::new(
+                "ONLINE_VAULT_LOCKED",
+                "热更新归档发布核验未通过",
+                0,
+            ));
+        }
+    };
+    let modified_at = published
+        .meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64);
+
+    Ok(DownloadPhase::Ready {
+        path: published.path,
+        name: final_name,
+        sha256: actual_sha256,
+        size: received,
+        modified_at,
+    })
+}
+
+/// 启动后台流式下载任务（`host.online.download.start`，仅 TrustFrame 源可达）。
+pub fn download_start(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
+    finish((|| {
+        let map = json_body(body)?;
+        let (url, _origin) = validate_url(required_str(map, "url")?)?;
+        let expected_sha256 = required_str(map, "expectedSha256")?.to_ascii_lowercase();
+        if !is_valid_sha256_tag(&expected_sha256) {
+            return Err(VaultError::new(
+                "HOTFIX_MANIFEST_INVALID",
+                "缺少合法的 expectedSha256 校验值",
+                400,
+            ));
+        }
+        let max_bytes = map
+            .get("maxBytes")
+            .and_then(Value::as_u64)
+            .unwrap_or(limits::PACK_BYTES)
+            .clamp(1, limits::PACK_BYTES);
+        let expected_size = match map.get("expectedSize") {
+            None | Some(Value::Null) => None,
+            Some(v) => {
+                let n = v.as_u64().ok_or_else(|| {
+                    VaultError::new("HOTFIX_MANIFEST_INVALID", "expectedSize 须为正整数", 400)
+                })?;
+                if n == 0 || n > max_bytes {
+                    return Err(VaultError::new(
+                        "HOTFIX_MANIFEST_INVALID",
+                        "expectedSize 超出单包上限",
+                        400,
+                    ));
+                }
+                Some(n)
+            }
+        };
+        let timeout_ms = map
+            .get("timeoutMs")
+            .and_then(Value::as_u64)
+            .unwrap_or(DEFAULT_DOWNLOAD_TIMEOUT_MS)
+            .clamp(5_000, MAX_DOWNLOAD_TIMEOUT_MS);
+        let timeout = Duration::from_millis(timeout_ms);
+        let headers = sanitize_headers(map);
+        let (staging_root, destination_root) = ensure_hotfix_dirs(state)?;
+
+        let id = crate::random_token();
+        let job = Arc::new(DownloadJob {
+            url: url.clone(),
+            cancel: AtomicBool::new(false),
+            progress: Mutex::new(DownloadProgressState {
+                phase: DownloadPhase::Running,
+                received_bytes: 0,
+                total_bytes: expected_size,
+            }),
+        });
+        {
+            let mut table = state.hotfix_downloads.lock().unwrap();
+            table.sweep();
+            if table.active_count() >= MAX_CONCURRENT_DOWNLOADS {
+                return Err(VaultError::new(
+                    "RATE_LIMITED",
+                    "并发热更新下载任务已达上限，请稍后重试",
+                    429,
+                ));
+            }
+            table.order.push_back(id.clone());
+            table.jobs.insert(id.clone(), job.clone());
+        }
+
+        std::thread::spawn(move || {
+            let outcome = run_download_job(
+                &job,
+                &url,
+                &headers,
+                &expected_sha256,
+                expected_size,
+                max_bytes,
+                timeout,
+                &staging_root,
+                &destination_root,
+            );
+            let mut g = job.progress.lock().unwrap();
+            match outcome {
+                Ok(phase) => g.phase = phase,
+                Err(err) => {
+                    if job.cancel.load(Ordering::SeqCst) || err.code == "HOTFIX_CANCELLED" {
+                        g.phase = DownloadPhase::Cancelled;
+                    } else {
+                        g.phase = DownloadPhase::Error(err);
+                    }
+                }
+            }
+        });
+
+        Ok(json!({ "downloadId": id }))
+    })())
+}
+
+/// 轮询热更新下载进度并在首次完成后向 packs::register 登记不透明 ZIP 句柄。
+pub fn download_poll(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
+    finish((|| {
+        let map = json_body(body)?;
+        let id = required_str(map, "downloadId")?;
+        let job = state
+            .hotfix_downloads
+            .lock()
+            .unwrap()
+            .jobs
+            .get(id)
+            .cloned()
+            .ok_or_else(|| VaultError::new("ONLINE_NOT_FOUND", "未找到对应的下载任务", 404))?;
+
+        let (phase, received_bytes, total_bytes) = {
+            let g = job.progress.lock().unwrap();
+            (g.phase.clone(), g.received_bytes, g.total_bytes)
+        };
+
+        let mut out = Map::new();
+        out.insert("receivedBytes".into(), Value::Number(received_bytes.into()));
+        if let Some(total) = total_bytes {
+            out.insert("totalBytes".into(), Value::Number(total.into()));
+        }
+
+        match phase {
+            DownloadPhase::Running => {
+                out.insert("status".into(), Value::String("running".into()));
+            }
+            DownloadPhase::Verifying => {
+                out.insert("status".into(), Value::String("verifying".into()));
+            }
+            DownloadPhase::Ready {
+                path,
+                name,
+                sha256,
+                size,
+                modified_at,
+            } => {
+                let reg = packs::register(state, path, packs::Form::Zip)
+                    .map_err(|e| VaultError::new("ONLINE_VAULT_LOCKED", e, 0))?;
+                let handle = reg["handle"]
+                    .as_str()
+                    .ok_or_else(|| VaultError::new("ONLINE_VAULT_LOCKED", "登记热更新包句柄失败", 0))?
+                    .to_string();
+                let mut res = Map::new();
+                res.insert("kind".into(), Value::String("host-pack".into()));
+                res.insert("handle".into(), Value::String(handle));
+                res.insert("name".into(), Value::String(name));
+                res.insert("form".into(), Value::String("zip".into()));
+                res.insert("sha256".into(), Value::String(sha256));
+                res.insert("size".into(), Value::Number(size.into()));
+                res.insert("url".into(), Value::String(job.url.clone()));
+                if let Some(ms) = modified_at {
+                    res.insert("modifiedAt".into(), Value::Number(ms.into()));
+                }
+                let result = Value::Object(res);
+                {
+                    let mut g = job.progress.lock().unwrap();
+                    g.phase = DownloadPhase::Completed {
+                        result: result.clone(),
+                    };
+                }
+                out.insert("status".into(), Value::String("complete".into()));
+                out.insert("result".into(), result);
+            }
+            DownloadPhase::Completed { result } => {
+                out.insert("status".into(), Value::String("complete".into()));
+                out.insert("result".into(), result);
+            }
+            DownloadPhase::Cancelled => {
+                out.insert("status".into(), Value::String("cancelled".into()));
+            }
+            DownloadPhase::Error(err) => {
+                out.insert("status".into(), Value::String("error".into()));
+                out.insert("error".into(), err.to_error_value());
+            }
+        }
+
+        Ok(Value::Object(out))
+    })())
+}
+
+/// 取消指定下载任务（立即置取消标记，工作线程将在下一块中断并清理 .part）。
+pub fn download_cancel(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
+    finish((|| {
+        let map = json_body(body)?;
+        let id = required_str(map, "downloadId")?;
+        if let Some(job) = state.hotfix_downloads.lock().unwrap().jobs.get(id).cloned() {
+            job.cancel.store(true, Ordering::SeqCst);
+            Ok(json!({ "cancelled": true }))
+        } else {
+            Ok(json!({ "cancelled": false }))
+        }
     })())
 }
 
@@ -1380,6 +1976,191 @@ mod tests {
         .unwrap();
         assert_eq!(ver["ok"], Value::Bool(false));
         assert_eq!(ver["error"]["code"], "PROTOCOL_VERSION_UNSUPPORTED");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn spawn_binary_mock_server(
+        handler: impl Fn(CapturedRequest) -> (u16, Vec<(String, String)>, Vec<u8>, Option<Duration>)
+            + Send
+            + Sync
+            + 'static,
+    ) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handler = Arc::new(handler);
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let handler = handler.clone();
+                thread::spawn(move || {
+                    let mut reader = BufReader::new(stream.try_clone().unwrap());
+                    let mut request_line = String::new();
+                    if reader.read_line(&mut request_line).is_err() || request_line.is_empty() {
+                        return;
+                    }
+                    let mut headers = HashMap::new();
+                    loop {
+                        let mut line = String::new();
+                        if reader.read_line(&mut line).is_err() {
+                            break;
+                        }
+                        let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
+                        if trimmed.is_empty() {
+                            break;
+                        }
+                        if let Some((k, v)) = trimmed.split_once(':') {
+                            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+                        }
+                    }
+                    let captured = CapturedRequest {
+                        request_line: request_line.trim().to_string(),
+                        headers,
+                        body: String::new(),
+                    };
+                    let (status, resp_headers, payload, slow_delay) = handler(captured);
+                    let mut head = format!(
+                        "HTTP/1.1 {status} OK\r\nContent-Type: application/zip\r\nContent-Length: {}\r\nConnection: close\r\n",
+                        payload.len()
+                    );
+                    for (k, v) in resp_headers {
+                        head.push_str(&format!("{k}: {v}\r\n"));
+                    }
+                    head.push_str("\r\n");
+                    let mut writer = stream;
+                    if writer.write_all(head.as_bytes()).is_err() {
+                        return;
+                    }
+                    if let Some(delay) = slow_delay {
+                        for chunk in payload.chunks(16 * 1024) {
+                            if writer.write_all(chunk).is_err() {
+                                return;
+                            }
+                            let _ = writer.flush();
+                            thread::sleep(delay);
+                        }
+                    } else {
+                        let _ = writer.write_all(&payload);
+                        let _ = writer.flush();
+                    }
+                });
+            }
+        });
+        format!("http://127.0.0.1:{}", addr.port())
+    }
+
+    #[test]
+    fn hotfix_download_streams_verifies_sha256_registers_pack_and_cleans_on_mismatch_or_cancel() {
+        let good_bytes = b"PK\x03\x04weftale-hotfix-sample-bytes".to_vec();
+        let good_hash = crate::sha256_tagged(&good_bytes);
+        let slow_bytes = vec![0x5Au8; 256 * 1024];
+        let slow_hash = crate::sha256_tagged(&slow_bytes);
+        let good_clone = good_bytes.clone();
+        let slow_clone = slow_bytes.clone();
+
+        let base = spawn_binary_mock_server(move |req| {
+            // 热更新下载绝不附带会话令牌
+            assert!(!req.headers.contains_key("authorization"));
+            assert_eq!(req.headers.get("x-api-version").map(String::as_str), Some("1"));
+            if req.request_line.starts_with("GET /packs/good.zip ") {
+                (200, vec![("X-Api-Version".into(), "1".into())], good_clone.clone(), None)
+            } else if req.request_line.starts_with("GET /packs/slow.zip ") {
+                (
+                    200,
+                    vec![("X-Api-Version".into(), "1".into())],
+                    slow_clone.clone(),
+                    Some(Duration::from_millis(25)),
+                )
+            } else {
+                (404, vec![], b"{}".to_vec(), None)
+            }
+        });
+
+        let (mut state, dir) = temp_vault_state();
+        state.packs_dir = Some(dir.join("packs"));
+
+        // 1. 正常下载：验哈希、原子发布至 packs/、登记为不透明 ZIP 句柄，且 packs-staging 无残留
+        let started = download_start(
+            &state,
+            &InvokeBody::Json(json!({
+                "url": format!("{base}/packs/good.zip"),
+                "expectedSha256": good_hash,
+                "expectedSize": good_bytes.len(),
+                "headers": { "Authorization": "Bearer forged-should-strip" }
+            })),
+        )
+        .unwrap();
+        assert_eq!(started["ok"], Value::Bool(true));
+        let dl_id = started["data"]["downloadId"].as_str().unwrap().to_string();
+        let mut final_poll = Value::Null;
+        for _ in 0..200 {
+            let p = download_poll(&state, &InvokeBody::Json(json!({ "downloadId": dl_id }))).unwrap();
+            assert_eq!(p["ok"], Value::Bool(true));
+            if p["data"]["status"] == "complete" {
+                final_poll = p;
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(final_poll["data"]["status"], "complete");
+        assert_eq!(final_poll["data"]["result"]["kind"], "host-pack");
+        assert_eq!(final_poll["data"]["result"]["sha256"], good_hash);
+        let handle = final_poll["data"]["result"]["handle"].as_str().unwrap();
+        // 句柄可经 packs::archive 与 packs::range 正常读取
+        let arch = packs::archive(&state, &InvokeBody::Json(json!({ "handle": handle }))).unwrap();
+        assert_eq!(arch["size"], json!(good_bytes.len()));
+        assert_eq!(fs::read_dir(dir.join("packs-staging")).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(dir.join("packs")).unwrap().count(), 1);
+
+        // 2. SHA-256 不匹配：拒绝、删除暂存 .part、绝不污染 packs/
+        let wrong_hash = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+        let bad = download_start(
+            &state,
+            &InvokeBody::Json(json!({
+                "url": format!("{base}/packs/good.zip"),
+                "expectedSha256": wrong_hash
+            })),
+        )
+        .unwrap();
+        let bad_id = bad["data"]["downloadId"].as_str().unwrap().to_string();
+        let mut bad_poll = Value::Null;
+        for _ in 0..200 {
+            let p = download_poll(&state, &InvokeBody::Json(json!({ "downloadId": bad_id }))).unwrap();
+            if p["data"]["status"] == "error" {
+                bad_poll = p;
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(bad_poll["data"]["status"], "error");
+        assert_eq!(bad_poll["data"]["error"]["code"], "HOTFIX_HASH_MISMATCH");
+        assert_eq!(fs::read_dir(dir.join("packs-staging")).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(dir.join("packs")).unwrap().count(), 1);
+
+        // 3. 中途取消：立即停止并清理 .part
+        let slow = download_start(
+            &state,
+            &InvokeBody::Json(json!({
+                "url": format!("{base}/packs/slow.zip"),
+                "expectedSha256": slow_hash
+            })),
+        )
+        .unwrap();
+        let slow_id = slow["data"]["downloadId"].as_str().unwrap().to_string();
+        thread::sleep(Duration::from_millis(20));
+        let cancelled = download_cancel(&state, &InvokeBody::Json(json!({ "downloadId": slow_id }))).unwrap();
+        assert_eq!(cancelled["data"]["cancelled"], Value::Bool(true));
+        let mut cancel_poll = Value::Null;
+        for _ in 0..200 {
+            let p = download_poll(&state, &InvokeBody::Json(json!({ "downloadId": slow_id }))).unwrap();
+            if p["data"]["status"] == "cancelled" {
+                cancel_poll = p;
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        assert_eq!(cancel_poll["data"]["status"], "cancelled");
+        assert_eq!(fs::read_dir(dir.join("packs-staging")).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(dir.join("packs")).unwrap().count(), 1);
+
         let _ = fs::remove_dir_all(&dir);
     }
 }

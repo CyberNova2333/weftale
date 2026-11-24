@@ -72,6 +72,13 @@ describe('RPM 生成', () => {
     expect(rpm.services.find((s) => s.id === 'account:auth')?.policy).toBe('closed')
     expect(rpm.services.find((s) => s.id === 'account:auth')?.methods?.find((m) => m.name === 'session')).toEqual({ name: 'session', mode: 'read', policy: 'public', async: true })
     expect(rpm.services.find((s) => s.id === 'account:auth')?.methods?.find((m) => m.name === 'login')).toEqual({ name: 'login', mode: 'admin', policy: 'closed', async: true })
+    expect(rpm.services.find((s) => s.id === 'update:hotfix')?.policy).toBe('closed')
+    expect(rpm.services.find((s) => s.id === 'update:hotfix')?.methods?.find((m) => m.name === 'status')).toEqual({ name: 'status', mode: 'read', policy: 'public', async: true })
+    expect(rpm.services.find((s) => s.id === 'update:hotfix')?.methods?.find((m) => m.name === 'apply')).toEqual({ name: 'apply', mode: 'admin', policy: 'closed', async: true })
+    expect(contracts.find((c) => c.id === 'online')?.notifySlots).toEqual([
+      { name: 'account:on-login' },
+      { name: 'update:on-progress' },
+    ])
     expect(rpm.slots.find((s) => s.id === 'asset:decoder@1')?.decodePath).toBe(true)
     expect(rpm.slots.find((s) => s.id === 'asset:resolve-decoding')?.decodePath).toBe(true)
     expect(rpm.services.find((s) => s.id === 'save:slots')?.methods).toEqual([

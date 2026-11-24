@@ -136,6 +136,141 @@ export interface OnlineWireResponse {
   readonly body: unknown
 }
 
+/** Phase 5 第 2 批：热更新仅允许覆盖四类可变单元或分发包（§14.5 硬约束，严禁大插件／RPM）。 */
+export type HotfixUnitKind = 'datapack' | 'resourcepack' | 'plugin' | 'mod' | 'bundle'
+
+export type HotfixTaskState =
+  | 'wait'
+  | 'running'
+  | 'verifying'
+  | 'error-retry'
+  | 'error-fatal'
+  | 'cancelling'
+  | 'complete'
+  | 'pending-adjudication'
+  | 'unchecked'
+
+export interface HotfixPackageEntry {
+  readonly id: string
+  readonly version: string
+  readonly name: string
+  readonly kind: HotfixUnitKind
+  readonly format: 'zip'
+  readonly url: string
+  readonly sha256: string
+  readonly size?: number
+  readonly required: boolean
+  readonly notes?: string
+}
+
+export interface HotfixManifest {
+  readonly format: 1
+  readonly releaseId: string
+  readonly publishedAt: number
+  readonly minFrameworkBuild?: string
+  readonly packages: readonly HotfixPackageEntry[]
+}
+
+export interface HotfixTaskSnapshot {
+  readonly key: string
+  readonly id: string
+  readonly version: string
+  readonly name: string
+  readonly kind: HotfixUnitKind
+  readonly state: HotfixTaskState
+  readonly done: number
+  readonly total?: number
+  readonly speed?: number
+  readonly sampledSeconds?: number
+  readonly detail?: string
+  readonly errorCode?: string
+  readonly sha256: string
+  readonly url: string
+  readonly required: boolean
+}
+
+export interface HotfixStatusSnapshot {
+  readonly phase: 'idle' | 'checking' | 'available' | 'downloading' | 'complete' | 'error'
+  readonly releaseId?: string
+  readonly checkedAt?: number
+  readonly signingListUpdated?: boolean
+  readonly signingListSyncedAt?: number
+  readonly pendingCount: number
+  readonly completedCount: number
+  readonly failedCount: number
+  readonly forbiddenCount: number
+  readonly overallPercent?: number
+  readonly speed?: number
+  readonly sampledSeconds?: number
+  readonly error?: string
+  readonly errorCode?: string
+  readonly tasks: readonly HotfixTaskSnapshot[]
+}
+
+export interface HotfixProgressEvent {
+  readonly status: HotfixStatusSnapshot
+  readonly at: number
+}
+
+export interface HotfixApplyResult {
+  readonly releaseId?: string
+  readonly applied: readonly string[]
+  readonly skipped: readonly string[]
+  readonly failed: ReadonlyArray<{ readonly id: string; readonly code: string; readonly message: string }>
+}
+
+export interface HotfixSigningSyncResult {
+  readonly updated: boolean
+  readonly skippedOffline?: boolean
+  readonly error?: string
+}
+
+/** 二进制热更新制品流式下载请求（公开非鉴权，严禁附加会话令牌）。 */
+export interface OnlineDownloadRequest {
+  readonly endpointId: string
+  readonly url: string
+  readonly headers?: Readonly<Record<string, string>>
+  readonly expectedSha256: string
+  readonly expectedSize?: number
+  readonly maxBytes?: number
+  readonly timeoutMs?: number
+}
+
+export interface OnlineDownloadProgress {
+  readonly receivedBytes: number
+  readonly totalBytes?: number
+}
+
+export type OnlineDownloadResult =
+  | {
+    readonly kind: 'bytes'
+    readonly bytes: Uint8Array
+    readonly sha256: string
+    readonly size: number
+    readonly url: string
+    readonly modifiedAt?: number
+    readonly tlsSubject?: string
+  }
+  | {
+    readonly kind: 'host-pack'
+    readonly handle: string
+    readonly name: string
+    readonly form: 'zip'
+    readonly sha256: string
+    readonly size: number
+    readonly url: string
+    readonly modifiedAt?: number
+    readonly tlsSubject?: string
+  }
+
+export interface OnlineDownloadPollReply {
+  readonly status: 'running' | 'verifying' | 'complete' | 'error' | 'cancelled'
+  readonly receivedBytes: number
+  readonly totalBytes?: number
+  readonly result?: OnlineDownloadResult
+  readonly error?: SerializedOnlineError
+}
+
 /** 传给宿主保险库的已解析端点调用载荷。 */
 export interface HostVaultEndpointRequest {
   readonly endpointId: string
@@ -188,6 +323,12 @@ export interface OnlineHostVault {
   realnameStatus(req: HostVaultEndpointRequest): Promise<RealnameStatus>
   submitRealname(req: HostVaultRealnameSubmitRequest): Promise<RealnameStatus>
   publicRequest(req: OnlineWireRequest): Promise<OnlineWireResponse>
+  /** Phase 5 第 2 批：流式下载热更新二进制归档（不附会话令牌；Tauri 落盘 packs/ 返回不透明句柄，网页返回字节）。 */
+  downloadArtifact?(
+    req: OnlineDownloadRequest,
+    onProgress?: (progress: OnlineDownloadProgress) => void,
+    signal?: AbortSignal,
+  ): Promise<OnlineDownloadResult>
 }
 
 /**
@@ -197,8 +338,14 @@ export interface OnlineHostVault {
 export interface NetTransport {
   readonly name: string
   readonly label?: string
-  /** 公开非鉴权请求（如线路探测 GET /v1/routes）。 */
+  /** 公开非鉴权请求（如线路探测 GET /v1/routes、签名清单与热更新清单）。 */
   send(req: OnlineWireRequest): Promise<OnlineWireResponse>
+  /** 可选：自定义二进制制品流式下载适配器（用于热更新包下载或测试替身）。 */
+  downloadArtifact?(
+    req: OnlineDownloadRequest,
+    onProgress?: (progress: OnlineDownloadProgress) => void,
+    signal?: AbortSignal,
+  ): Promise<OnlineDownloadResult>
   /** 可选：适配器自行承接账号操作（切换后会话隔离级别标注为 external-adapter，绝不读取内置保险库）。 */
   readonly account?: {
     status(): Promise<AccountSessionSummary>

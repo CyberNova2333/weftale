@@ -1,6 +1,6 @@
 ---
 title: Online（在线与运营）
-description: Online 大插件（online@1）的职责边界、宿主持有凭据保险库、开放 REST/JSON v1 协议、集中错误码与第 1 批账号端点参考。
+description: Online 大插件（online@1）的职责边界、宿主持有凭据保险库、开放 REST/JSON v1 协议、集中错误码、第 1 批账号认证与第 2 批分发热更新参考。
 ---
 
 # Online（在线与运营）
@@ -11,90 +11,135 @@ description: Online 大插件（online@1）的职责边界、宿主持有凭据�
 | :--- | :--- |
 | **大插件** | `Online` |
 | **契约版本** | `online@1` |
-| **所属阶段** | Phase 5（分四批推进；第 1 批底座、开放协议 v1、宿主持有凭据保险库与账号认证已落地） |
-| **当前状态** | 实现中（`account:auth`、`account:on-login`、`online:resolve-endpoint`、`net:transport@1` 已通过网页与四端原生宿主共享契约；第 2–4 批热更新、活动社交、扭蛋支付待实现） |
-| **源码目录** | `src/core/online/`、`src/shared/online-*.ts`、`src-tauri/src/online_vault.rs`、`src/trust/online-vault.ts` |
+| **所属阶段** | Phase 5（分四批推进；第 1 批底座／开放协议 v1／宿主持有凭据保险库／账号认证与第 2 批分发热更新／远程签名清单同步已落地） |
+| **当前状态** | 实现中（`account:auth`、`update:hotfix`、`online:resolve-endpoint`、`account:on-login`、`update:on-progress`、`net:transport@1` 已通过网页与四端原生宿主共享契约；第 3–4 批活动社交、扭蛋支付待实现） |
+| **源码目录** | `src/core/online/`、`src/shared/online-*.ts`、`src/shared/hotfix-guard.ts`、`src-tauri/src/online_vault.rs`、`src/trust/online-vault.ts` |
 
 ## 职责与边界
 
-- **职责**：提供在线协议客户端与集中错误码、下载线路与自定义网络传输层切换（`net:transport@1`）、端点解析机制插槽（`online:resolve-endpoint`）、宿主持有凭据的账号登录／会话恢复／令牌刷新／退出／引继码签发与核销／实名状态查询与提交（`account:auth`）及登录态变更通知（`account:on-login`）；后续批次按阶段继续扩展热更新、活动公告、社交与扭蛋支付。
+- **职责**：
+  - 提供在线开放 REST/JSON v1 协议客户端与 23 项集中错误码、下载线路与自定义网络传输层切换（`net:transport@1`）、端点解析机制插槽（`online:resolve-endpoint`）。
+  - 提供宿主持有凭据的账号登录、会话恢复、令牌刷新、退出、一次性引继码签发与核销、实名状态查询与提交（`account:auth`）及登录态变更通知（`account:on-login`）。
+  - 提供四类可变单元与分发包的热更新检查、并发流式下载、哈希校验、远程签名清单同步（`update:hotfix`）与实时进度通知（`update:on-progress`）。
+  - 后续批次按阶段继续扩展活动公告、社交与扭蛋支付。
 - **不做什么**：
   - 不负责单机存档读写与孤儿清理（由 [Save](/plugins/save) 负责）。
-  - 不把访问令牌、刷新令牌、引继码密码或实名摘要写入外壳同源 `localStorage`／`sessionStorage`／IndexedDB，也不向外壳或扩展暴露令牌原文。
-  - 在线能力不可用或无独立凭据源时，单机流程、内置章节与本机包照常运行。
+  - 不把访问令牌、刷新令牌、引继密码或实名证件号写入外壳同源 `localStorage`／`sessionStorage`／IndexedDB，也不向外壳或扩展暴露令牌原文。
+  - 热更新**绝不能**修改、替换或覆盖任何大插件、根插件名单（RPM）、随构建打包的内置包或安全关键信任界面；清单与归档双重硬守卫会在装载前直接拒绝。
+  - 在线能力不可用、未配置线路或缺少独立凭据源时，单机流程、内置章节与本机包照常运行，且启动后静默保持零网络请求。
 
-## 对外接口（`online@1` 第 1 批）
+## 对外接口（`online@1` 第 1–2 批）
 
 | 名称 | 类别 | policy | 说明 |
 | :--- | :--- | :--- | :--- |
-| `account:auth` | 服务 | 见方法表 | 账号登录、会话脱敏摘要、刷新、退出、引继与实名认证 |
-| `online:resolve-endpoint` | 机制插槽 | `trusted`（`before`/`after`/`replace` 均为 `trusted`） | 将逻辑端点标识解析为受控 URL、路径与附加请求头 |
-| `account:on-login` | 通知 | — | 登录、引继核销、刷新或退出导致会话摘要变化时广播 `{ session }` |
-| `net:transport@1` | 实现位 | `public`（`single`，`onUnload: 'fallback'`，`selectPolicy: 'never'`） | 网络传输实现位；注册后不自动抢占 `builtin`，仅允许玩家在独立设置「下载线路」切换 |
+| `account:auth` | 服务 | 写边 `closed`；调用策略 `public`（见方法表） | 账号登录、脱敏会话摘要、刷新、退出、引继、实名认证与线路查询 |
+| `update:hotfix` | 服务 | 写边 `closed`；调用策略 `public`（见方法表） | 热更新检查、并发流式下载与装载、取消／重试／两击重下／未验包核验与远程签名清单同步 |
+| `online:resolve-endpoint` | 机制插槽 | `trusted`（`before`／`after`／`replace` 均为 `trusted`） | 将逻辑端点标识解析为受控 URL、路径与附加请求头 |
+| `account:on-login` | 通知 | — | 登录、刷新、退出、引继核销或实名更新导致会话摘要变化时广播 `{ event, session, at }` |
+| `update:on-progress` | 通知 | — | 热更新检查、槽位下载速率／字节进度、哈希校验、安全边界拒绝与安装状态变化时广播 `{ status, at }` |
+| `net:transport@1` | 实现位 | `trusted`（`single`，`onUnload: 'fallback'`，`default: 'builtin'`，`selectPolicy: 'never'`） | 网络传输实现位；注册后不自动抢占 `builtin`，仅允许玩家在独立设置「下载线路」手动切换 |
 
 ### `account:auth` 方法级权限
 
 | 方法 | 分类 | policy | 说明 |
 | :--- | :--- | :--- | :--- |
-| `status()` | `read` | `public` | 返回宿主凭据保险库可用性、隔离形态与当前脱敏会话摘要 |
-| `session()` | `read` | `public` | 返回当前脱敏会话摘要（`AccountSessionSummary \| null`），不含令牌原文 |
-| `routes()` | `read` | `public` | 拉取服务端或当前传输层公布的可用下载线路列表 |
-| `realnameStatus()` | `read` | `public` | 查询当前账号实名状态（`unverified`／`adult`／`minor`） |
-| `login(req)` | `write` | `ask-on-use` | 由宿主凭据保险库执行登录并持留令牌，只向调用方返回脱敏会话摘要 |
-| `refresh()` | `write` | `ask-on-use` | 由宿主使用持留的刷新令牌续期会话 |
-| `logout()` | `write` | `ask-on-use` | 撤销远端会话并清空宿主凭据保险库 |
-| `issueTransfer(req)` | `admin` | `trusted` | 签发一次性引继码（密码仅在宿主发起请求时直传，不落盘） |
-| `redeemTransfer(req)` | `admin` | `trusted` | 核销引继码并切换宿主凭据保险库中的当前账号会话 |
-| `submitRealname(req)` | `admin` | `trusted` | 在宿主侧对姓名与证件号做 SHA-256 摘要后提交实名核验，原文不落盘 |
+| `session(options?)` | `read` | `public` | 返回当前脱敏会话摘要（`AccountSessionSummary`），不含令牌原文；`remote: true` 时向服务端校验 |
+| `realnameStatus(options?)` | `read` | `public` | 查询当前账号脱敏实名状态（`unverified`／`pending`／`verified`／`rejected`） |
+| `routes(options?)` | `read` | `public` | 拉取当前或远端公布的可用下载线路列表 |
+| `activeRoute()` | `read` | `public` | 返回当前生效线路、基础 URL、传输适配器名与凭据隔离形态快照 |
+| `login(input)` | `admin` | `closed` | 仅内置外壳与根插件可调；由宿主凭据保险库执行登录并持留令牌，只返回脱敏会话摘要 |
+| `logout()` | `admin` | `closed` | 仅内置外壳与根插件可调；通知远端注销并无条件清空宿主凭据保险库 |
+| `refresh()` | `admin` | `closed` | 仅内置外壳与根插件可调；由宿主以持留刷新令牌同飞合并续期会话 |
+| `issueTransfer(input)` | `admin` | `closed` | 仅内置外壳与根插件可调；签发一次性引继码（引继密码不落盘） |
+| `redeemTransfer(input)` | `admin` | `closed` | 仅内置外壳与根插件可调；核销引继码并切换宿主凭据保险库中的当前会话 |
+| `submitRealname(input)` | `admin` | `closed` | 仅内置外壳与根插件可调；经宿主直传远端核验，姓名与证件号不落盘也不回传 |
+| `selectRoute(routeId)` | `admin` | `closed` | 仅内置外壳与根插件可调；切换当前生效线路 |
+
+### `update:hotfix` 方法级权限
+
+| 方法 | 分类 | policy | 说明 |
+| :--- | :--- | :--- | :--- |
+| `status()` | `read` | `public` | 返回热更新聚合状态快照（阶段、版本号、槽位计数、单调总百分比、平滑速率与任务表） |
+| `manifest()` | `read` | `public` | 返回最近一次拉取并通过清单层安全校验的 `HotfixManifest`（或 `null`） |
+| `tasks()` | `read` | `public` | 返回当前热更新任务槽只读快照数组 |
+| `check(options?)` | `admin` | `closed` | 仅内置外壳与根插件可调；拉取热更新清单（可选同步签名清单）并识别待装、已装或被硬约束拦截项，不自动下载大包 |
+| `apply(options?)` | `admin` | `closed` | 仅内置外壳与根插件可调；按有界并发池（默认 3 槽）流式下载、验 SHA-256、做归档硬校验并经内核标准管线装载 |
+| `cancel(key?)` | `admin` | `closed` | 仅内置外壳与根插件可调；取消单个任务或全部进行中任务，立即中止流并清理暂存 `.part` 文件 |
+| `retry(key)` | `admin` | `closed` | 仅内置外壳与根插件可调；重试可恢复失败（`error-retry`）或已取消任务；不可重试的 `error-fatal` 保持拒绝 |
+| `redownload(key)` | `admin` | `closed` | 仅内置外壳与根插件可调；清空单槽状态重新拉取完整归档（下载浮层采用两击防误触） |
+| `verify(key)` | `admin` | `closed` | 仅内置外壳与根插件可调；核验待确认（`unchecked`）的同版本包并按清单重新校验安装 |
+| `syncSigningList()` | `admin` | `closed` | 仅内置外壳与根插件可调；拉取远端签名清单并交由独立信任页做框架根验签与单调序号更新 |
 
 ## 机制插槽与实现位边界
 
 | 维度 | `online:resolve-endpoint`（机制插槽） | `net:transport@1`（实现位） |
 | :--- | :--- | :--- |
-| **定位** | 在发起请求前对逻辑端点（如 `'account.login'`）的解析结果做 `before`／`after`／`replace` 改写 | 提供完整 HTTP/JSON 传输实现（如自定义网关或测试替身传输层） |
-| **四档归属** | 介入此插槽的单元归类为 **Mod**（`policy: 'trusted'`，触发审计报告） | 登记此实现位的单元归类为 **Plugin**（`policy: 'public'`，不触发 Mod 审计） |
-| **安全护栏** | 改写结果必须通过 `validateEndpointUrl`（仅允许 `https:` 或本地开发回环 `http://127.0.0.1`／`http://localhost`／`http://[::1]`，拒绝非安全协议与内嵌凭据）与 `sanitizeCustomHeaders`（禁止覆盖 `Authorization`、`Cookie`、`Host` 等受保护头） | 注册后**不自动替换**内置传输层（`selectPolicy: 'never'`），须由玩家在独立设置「下载线路」手动切换；卸载时自动回落 `builtin` 并保留偏好，重装后自动恢复 |
-| **凭据边界** | 只接触逻辑端点名与公开 URL／自定义安全头，不接触令牌 | 仅用于公开端点或独立源委托请求；Tauri 原生宿主的鉴权请求固定由 Rust 保险库直接发起 |
+| **定位** | 在发起请求前对逻辑端点（如 `'account.login'`、`'hotfix.manifest'`）的解析结果做 `before`／`after`／`replace` 改写 | 提供 HTTP/JSON 与可选二进制制品流式下载传输适配器（如自定义网关或测试替身） |
+| **四档归属** | 介入此插槽的单元归类为 **Mod**（`policy: 'trusted'`，触发审计报告） | 登记此实现位的单元归类为 **Plugin**（`policy: 'trusted'`，仍须走信任审批，不自动抢占内置） |
+| **安全护栏** | 改写结果须通过 `validateEndpointUrl`（仅允许 `https:` 或显式测试开关下的回环 `http://127.0.0.1`／`localhost`／`[::1]`，拒绝非安全协议与内嵌凭据）与 `sanitizeCustomHeaders`（禁止覆写 `Authorization`、`Cookie`、`Host`、`X-Api-Version`、`Idempotency-Key`、`Adv-Caller-Token` 等保留头） | 注册后**不自动替换**内置传输层（`selectPolicy: 'never'`），须由玩家在独立设置「下载线路」手动切换；卸载时自动回落 `builtin` 并保留偏好，重装后自动恢复 |
+| **凭据边界** | 只接触逻辑端点名与公开 URL／安全自定义头，不接触令牌 | 第三方适配器切换后隔离级别标注为 `external-adapter`，**绝不读取**内置保险库持有的任何令牌 |
 
 ## 宿主持有凭据与同源隔离
 
-1. **Tauri 原生宿主（`native-rust-vault`）**：
-   - 访问令牌与刷新令牌完全保存在 Rust 宿主侧的 `online-vault.json`（位于 `app_local_data_dir`，Unix 权限 `0600`、全程经 `fsguard::no_follow` 守卫与跨进程文件锁保护）。
-   - 全部 10 条 `host.online.*` 静态路由均限定 `Callers::TrustFrame`：外壳与扩展所在页面无法直接调用 `host.online.*`，必须经 `boot` 建立的单次 `MessageChannel` 由独立信任页转发，且 Rust 使用内置 `ureq` + `rustls` 直接向服务端发起 HTTPS 请求并注入 `Authorization: Bearer <accessToken>`。令牌原文永不跨过 IPC 进入任何 WebView JavaScript 上下文。
-2. **纯浏览器双源宿主（`web-isolated-origin`）**：
-   - 当配置了与外壳不同源的独立信任页（如开发模式 `5173`／`5174` 或生产双域名）时，令牌仅保存在独立信任页源的 IndexedDB（`adv-online-vault`），并由独立信任页代发鉴权请求，主壳只收到白名单清洗后的 `AccountSessionSummary`。
-   - 若运行环境未提供独立信任页源，按宿主能力诚实报告原则返回 `ONLINE_VAULT_UNSUPPORTED`，绝不退化到主壳同源 `localStorage`。
+1. **Tauri 原生宿主（`host-native`）**：
+   - 访问令牌与刷新令牌完全保存在 Rust 宿主侧的 `online-vault.json`（位于应用本地数据目录，Unix 权限 `0600`、全程经 `fsguard::no_follow` 防符号链接与跨进程文件锁保护）。
+   - 全部 **13 条** `host.online.*` 静态路由（10 条账号与公开请求路由 + 3 条流式下载路由 `host.online.download.start`／`poll`／`cancel`）均限定 `Callers::TrustFrame`：外壳与扩展所在页面无法直接调用，必须经 `boot` 建立的单次 `MessageChannel` 由独立信任页转发。Rust 使用内置 `ureq` + `rustls` 直接发起 HTTPS 请求、禁用自动重定向、绑定 `apiOrigin` 并注入 `Authorization: Bearer <token>`；热更新下载路由绝不附加任何会话令牌。令牌原文永不跨过 IPC 进入任何 WebView JavaScript 上下文。
+2. **纯浏览器双源宿主（`isolated-origin` / `unsupported`）**：
+   - 当配置了与外壳不同源的独立信任页（如开发模式 `5173`／`5174` 或生产双域名）时，令牌仅保存在独立信任页源的 IndexedDB（`adv-online-vault`），鉴权请求与热更新二进制流下载由独立信任页执行，主壳只收到白名单清洗后的 `AccountSessionSummary` 或已过校验的制品字节。
+   - 若运行环境未提供受隔离的独立信任页源，按宿主能力诚实报告原则返回 `ONLINE_VAULT_UNSUPPORTED`，绝不退化到主壳同源 `localStorage`。
+
+## 热更新安全硬边界与远程签名清单
+
+- **严禁触及大插件、RPM、内置包与安全关键界面**：
+  - **清单层守卫**（`parseHotfixManifest`）：每个更新项的 `kind` 仅允许 `datapack`／`resourcepack`／`plugin`／`mod`／`bundle`，`format` 仅允许 `zip`，`sha256` 必为 `sha256:<64位小写hex>`；凡 `id` 命中大插件 ID、内置包 ID 或保留系统标识（如 `rpm`、`boot`、`shell`、`trust`、`sui`、`core`、`root` 等），立即标记 `HOTFIX_FORBIDDEN_TARGET`（`error-fatal`，不可重试）并禁止发起下载。
+  - **流式写盘与完整性校验**：Tauri 端通过 `host.online.download.*` 后台流式写入 `packs-staging/hotfix-<token>.zip.part`，边收边算增量 `SHA-256` 并强制单包 1 GiB 上限；哈希或字节数不符或被取消时立即删除 `.part` 暂存文件；通过后原子改名发布到 `packs/` 并登记为不透明包句柄。
+  - **归档层二次守卫**（`assertHotfixArchiveSafe`）：下载完成并落盘后，逐条检查 ZIP 内部路径与所有 `pack.json`，拒绝任何含 `rpm.json`、`src/core/`、`src/boot/`、`src/trust/`、`src/shell/`、`src-tauri/` 等路径或大插件／内置包 ID 的归档；验证通过后统一走内核标准七步装载与 Guard 裁决，未签名或可执行的插件／Mod 仍须经独立信任页人工审批，并向信任卡片透传来源地址（`url`）与可用时的证书主体（`tlsSubject`；环境未提供时如实省略，不猜值）。
+  - **同 ID 无缝升级**：当更新目标单元已装载时，先卸载旧版本再装载新包，全程不修改运行时 RPM 摘要。
+- **远程签名清单同步与启动后静默检查**：
+  - `syncSigningList()` 向 `GET /v1/trust/signing-list` 拉取带框架根 Ed25519 签名的官方发布者清单，并交由独立信任页验签与原子覆写；仅严格大于当前已存序号 `seq` 的合法清单会被自动接受，篡改签名或 `seq` 回滚一律拒绝；新撤销的发布者密钥仅阻断后续新装载，不影响已装载单元。
+  - 应用首帧渲染后（`boot:settled`），仅当玩家已配置在线线路时才异步同步签名清单并检查热更新清单（只展示待更新摘要，**不静默下载大包**）；离线或未配置线路时保持零网络请求。
 
 ## 集中错误码
 
-| 错误码 | 触发场景 | 是否可自动重试 | 用户提示 |
-| :--- | :--- | :---: | :--- |
-| `ONLINE_VAULT_UNSUPPORTED` | 当前环境未提供独立于外壳源的凭据保险库 | 否 | 当前运行环境未启用独立凭据保险库，无法执行账号凭据操作。 |
-| `ONLINE_TRANSPORT_UNAVAILABLE` | 当前选中的网络传输实现不可用 | 否 | 当前选中的网络传输层不可用，请在设置中切回默认线路。 |
-| `ONLINE_ENDPOINT_INVALID` | 端点 URL 协议不安全、含内嵌凭据或路径非法 | 否 | 在线服务端点地址不受支持或未通过安全校验。 |
-| `ONLINE_NETWORK_ERROR` | 底层连接失败或 DNS／TLS 握手异常 | 是（仅幂等端点） | 网络连接失败，请检查网络或切换下载线路后重试。 |
-| `ONLINE_TIMEOUT` | 请求超过超时预算 | 是（仅幂等端点） | 在线服务响应超时，请稍后重试或切换下载线路。 |
-| `ONLINE_PROTOCOL_MISMATCH` | 响应头 `X-Api-Version` 与框架协议主版本（`1`）不兼容 | 否 | 客户端与在线服务协议版本不兼容，请更新应用版本。 |
-| `ONLINE_HTTP_ERROR` | 未映射为专属业务码的 4xx/5xx 响应 | 502/503/504 且幂等端点可重试 | 在线服务返回异常状态，请稍后重试。 |
-| `ONLINE_RESPONSE_MALFORMED` | 响应不是合法 JSON 或缺少必需契约字段 | 否 | 在线服务响应格式无效。 |
-| `ONLINE_AUTH_INVALID_CREDENTIALS` | 账号名或密码错误 | 否 | 账号或密码不正确。 |
-| `ONLINE_AUTH_SESSION_EXPIRED` | 访问令牌或刷新令牌已过期／被吊销（HTTP 401） | 否 | 登录状态已过期，请重新登录。 |
-| `ONLINE_AUTH_TRANSFER_INVALID` | 引继码无效、已核销、已过期或引继密码不匹配 | 否 | 引继码或引继密码无效，或该引继码已被使用。 |
-| `ONLINE_AUTH_REALNAME_REJECTED` | 实名认证参数不合法或核验未通过 | 否 | 实名认证未通过，请核对所填信息。 |
-| `ONLINE_RATE_LIMITED` | 触发服务端限流（HTTP 429） | 是（仅幂等端点） | 请求过于频繁，请稍后再试。 |
-| `ONLINE_SERVICE_UNAVAILABLE` | 服务端维护或网关不可达（HTTP 502/503/504） | 是（仅幂等端点） | 在线服务暂时不可用，请稍后重试。 |
+所有请求统一携带 `X-Api-Version: 1`；服务端若返回 `X-Api-Version` 且主版本号不等于 `1`，客户端立即以 `PROTOCOL_VERSION_UNSUPPORTED` 拒绝。集中错误码表定义于 `src/shared/online-errors.ts`：
 
-## 开放 REST/JSON v1 协议与第 1 批端点规范
+| 错误码 | 默认 HTTP 状态 | 是否可自动重试 | 说明 |
+| :--- | :---: | :---: | :--- |
+| `AUTH_INVALID_CREDENTIAL` | 401 | 否 | 账号或凭据不正确 |
+| `AUTH_TOKEN_EXPIRED` | 401 | 否 | 会话令牌已过期，需刷新或重新登录 |
+| `AUTH_TOKEN_REVOKED` | 401 | 否 | 会话已被服务端撤销（同时自动清空本地保险库） |
+| `AUTH_LOCKED` | 423 | 否 | 账号已锁定 |
+| `AUTH_TRANSFER_INVALID` | 400 | 否 | 引继码或引继密码无效 |
+| `AUTH_TRANSFER_EXPIRED` | 410 | 否 | 引继码已过期或已被核销 |
+| `AUTH_REALNAME_REQUIRED` | 403 | 否 | 需完成实名核验后才可继续 |
+| `AUTH_REALNAME_REJECTED` | 422 | 否 | 实名信息未通过核验 |
+| `PROTOCOL_VERSION_UNSUPPORTED` | 426 | 否 | 服务端协议主版本与客户端 `v1` 不兼容 |
+| `RATE_LIMITED` | 429 | 仅幂等端点 | 请求触发限流，遵循 `Retry-After` 退避 |
+| `ONLINE_INVALID_REQUEST` | 400 | 否 | 请求参数不合法 |
+| `ONLINE_ENDPOINT_INVALID` | 0 | 否 | 端点非 `https`、含内嵌凭据、跨源使用令牌或触发重定向 |
+| `ONLINE_OFFLINE` | 0 | 仅幂等端点 | 当前处于离线或网络不可达状态，单机功能不受影响 |
+| `ONLINE_TIMEOUT` | 504 | 仅幂等端点 | 在线请求超时 |
+| `ONLINE_SERVER_ERROR` | 500 | 仅幂等端点 | 在线服务暂时不可用 |
+| `ONLINE_VAULT_UNSUPPORTED` | 0 | 否 | 当前运行环境缺少受隔离的宿主凭据保险库 |
+| `ONLINE_VAULT_LOCKED` | 0 | 否 | 本地凭据保险库文件不可读写或已损坏 |
+| `ONLINE_CONFLICT` | 409 | 否 | 服务端状态冲突 |
+| `ONLINE_NOT_FOUND` | 404 | 否 | 请求的在线资源或端点不存在 |
+| `HOTFIX_FORBIDDEN_TARGET` | 403 | 否 | 热更新目标触及大插件、RPM、内置包或安全关键路径（不可重试） |
+| `HOTFIX_HASH_MISMATCH` | 422 | 仅手动重试／重下 | 热更新归档 SHA-256 或字节大小与清单声明不符 |
+| `HOTFIX_MANIFEST_INVALID` | 422 | 否 | 远端热更新清单或归档结构无效 |
+| `HOTFIX_CANCELLED` | 0 | 可手动重试 | 热更新下载任务已被用户主动取消 |
 
-所有请求统一携带 `X-Api-Version: 1` 与 `Accept: application/json`；非 GET 请求额外携带 `X-Request-Id: <nonce>`。响应若携带 `X-Api-Version` 且不等于 `'1'`，客户端立即以 `ONLINE_PROTOCOL_MISMATCH` 拒绝。以下示例统一使用 RFC 2606 保留测试域名 `https://api.example.invalid`。
+## 开放 REST/JSON v1 协议与第 1–2 批端点规范
+
+以下 12 个端点统一使用 RFC 2606 保留测试域名 `https://api.example.invalid`，不包含任何私有地址或运营配置。幂等写端点额外附带 `Idempotency-Key` 请求头。
 
 ### 1. `online.routes` — 查询可用下载线路
 
-- **方法与路径**：`GET /v1/online/routes`（公开端点，幂等：是，最多自动重试 2 次）
-- **认证**：无
+- **方法与路径**：`GET /v1/routes`（公开端点，幂等：是，最多自动重试 2 次）
 - **HTTP 示例**：
   ```http
-  GET https://api.example.invalid/v1/online/routes HTTP/1.1
+  GET /v1/routes HTTP/1.1
+  Host: api.example.invalid
   Accept: application/json
   X-Api-Version: 1
   ```
@@ -112,67 +157,30 @@ description: Online 大插件（online@1）的职责边界、宿主持有凭据�
   ```
 - **TypeScript 调用示例**：
   ```ts
-  const routes = await auth.routes()
+  const routes = await auth.routes({ remote: true })
   ```
 
 ### 2. `account.login` — 账号密码登录
 
-- **方法与路径**：`POST /v1/account/login`（宿主保险库代理，幂等：否，禁止自动重试）
-- **请求体**：`{ "account": string, "password": string, "deviceLabel"?: string }`
-- **HTTP 示例**：
-  ```http
-  POST https://api.example.invalid/v1/account/login HTTP/1.1
-  Accept: application/json
-  Content-Type: application/json
-  X-Api-Version: 1
-  X-Request-Id: req-1700000000000-1
-  ```
-  ```json
-  {
-    "userId": "u_1001",
-    "displayName": "旅人",
-    "accessToken": "held-inside-host-vault-only",
-    "refreshToken": "held-inside-host-vault-only",
-    "expiresAt": 1893456000000,
-    "realnameStatus": "adult"
-  }
-  ```
-  > 宿主保险库在内部截留 `accessToken` 与 `refreshToken`，只向调用方返回 `{ userId, displayName, expiresAt, realnameStatus, lastVerifiedAt }`。
+- **方法与路径**：`POST /v1/account/login`（宿主保险库代理，非幂等，禁止自动重试）
+- **请求体**：`{ "username": string, "password": string, "deviceId": string }`
+- **响应体**：`{ "token": string, "refreshToken"?: string, "expiresAt"?: number, "account": { "id": string, "displayName"?: string, "realname"?: RealnameStatus } }`（令牌由宿主保险库截留持久化，调用方仅获脱敏 `AccountSessionSummary`）
 - **TypeScript 调用示例**：
   ```ts
-  const summary = await auth.login({
-    baseUrl: 'https://api.example.invalid',
-    account: 'traveler',
-    password: 'secret-password',
-  })
+  const summary = await auth.login({ username: 'traveler', password: '***', deviceId: 'dev-01' })
   ```
 
 ### 3. `account.session` — 会话校验与摘要拉取
 
-- **方法与路径**：`GET /v1/account/session`（宿主保险库注入 Bearer 令牌，幂等：是，最多重试 1 次）
-- **HTTP 示例**：
-  ```http
-  GET https://api.example.invalid/v1/account/session HTTP/1.1
-  Accept: application/json
-  Authorization: Bearer <host-vault-access-token>
-  X-Api-Version: 1
-  ```
+- **方法与路径**：`GET /v1/account/session`（宿主保险库向绑定 `apiOrigin` 注入 `Authorization: Bearer <token>`，幂等：是，最多重试 2 次）
 - **TypeScript 调用示例**：
   ```ts
-  const current = await auth.session()
+  const current = await auth.session({ remote: true })
   ```
 
 ### 4. `account.refresh` — 刷新会话令牌
 
-- **方法与路径**：`POST /v1/account/refresh`（宿主保险库以持留的 `refreshToken` 请求，幂等：否）
-- **HTTP 示例**：
-  ```http
-  POST https://api.example.invalid/v1/account/refresh HTTP/1.1
-  Accept: application/json
-  Content-Type: application/json
-  X-Api-Version: 1
-  X-Request-Id: req-1700000000000-2
-  ```
+- **方法与路径**：`POST /v1/account/refresh`（宿主保险库以持留 `refreshToken` 同飞合并续期，携带 `Idempotency-Key`，最多自动重试 1 次）
 - **TypeScript 调用示例**：
   ```ts
   const refreshed = await auth.refresh()
@@ -180,15 +188,7 @@ description: Online 大插件（online@1）的职责边界、宿主持有凭据�
 
 ### 5. `account.logout` — 退出登录并销毁凭据
 
-- **方法与路径**：`POST /v1/account/logout`（宿主保险库注入 Bearer 令牌并在本地无条件清空凭据，幂等：是）
-- **HTTP 示例**：
-  ```http
-  POST https://api.example.invalid/v1/account/logout HTTP/1.1
-  Accept: application/json
-  Authorization: Bearer <host-vault-access-token>
-  Content-Type: application/json
-  X-Api-Version: 1
-  ```
+- **方法与路径**：`POST /v1/account/logout`（宿主保险库注入 Bearer 令牌并无条件清空本地保险库，幂等：是）
 - **TypeScript 调用示例**：
   ```ts
   await auth.logout()
@@ -196,54 +196,138 @@ description: Online 大插件（online@1）的职责边界、宿主持有凭据�
 
 ### 6. `account.transfer.issue` — 签发一次性引继码
 
-- **方法与路径**：`POST /v1/account/transfer/issue`（宿主保险库注入 Bearer 令牌，幂等：否）
-- **请求体**：`{ "pin": string }`（长度至少 6 位）
+- **方法与路径**：`POST /v1/account/transfer/issue`（宿主保险库注入 Bearer 令牌，携带 `Idempotency-Key`，禁止自动重试）
+- **请求体**：`{ "transferPassword": string }`
 - **响应体**：`{ "transferCode": string, "expiresAt": number }`
 - **TypeScript 调用示例**：
   ```ts
-  const receipt = await auth.issueTransfer({ pin: '839201' })
+  const receipt = await auth.issueTransfer({ transferPassword: '***' })
   ```
 
 ### 7. `account.transfer.redeem` — 核销引继码并切换账号
 
-- **方法与路径**：`POST /v1/account/transfer/redeem`（宿主保险库代理并替换内部令牌，幂等：否）
-- **请求体**：`{ "transferCode": string, "pin": string, "deviceLabel"?: string }`
+- **方法与路径**：`POST /v1/account/transfer/redeem`（宿主保险库代理并替换内部令牌，非幂等，禁止自动重试）
+- **请求体**：`{ "transferCode": string, "transferPassword": string, "deviceId": string }`
 - **TypeScript 调用示例**：
   ```ts
   const summary = await auth.redeemTransfer({
-    baseUrl: 'https://api.example.invalid',
-    transferCode: 'TR-9081-ABCD',
-    pin: '839201',
+    transferCode: 'TRF-8821-XYZ',
+    transferPassword: '***',
+    deviceId: 'dev-02',
   })
   ```
 
 ### 8. `account.realname.status` — 查询实名认证状态
 
-- **方法与路径**：`GET /v1/account/realname/status`（宿主保险库注入 Bearer 令牌，幂等：是）
-- **响应体**：`{ "status": "unverified" | "adult" | "minor", "verifiedAt"?: number, "ageBracket"?: "18+" | "16-17" | "8-15" | "0-7" }`
+- **方法与路径**：`GET /v1/account/realname`（宿主保险库注入 Bearer 令牌，幂等：是，最多重试 2 次）
+- **响应体**：`{ "status": "unverified" | "pending" | "verified" | "rejected", "ageBracket"?: "adult" | "minor" | "unknown", "verifiedAt"?: number, "reason"?: string }`
 - **TypeScript 调用示例**：
   ```ts
-  const info = await auth.realnameStatus()
+  const info = await auth.realnameStatus({ remote: true })
   ```
 
 ### 9. `account.realname.submit` — 提交实名认证
 
-- **方法与路径**：`POST /v1/account/realname/submit`（宿主保险库在本地将 `fullName` 与 `idNumber` 计算为 `sha256:<hex>` 后发送，幂等：否）
-- **宿主出站请求体**：`{ "nameDigest": "sha256:...", "idDigest": "sha256:...", "region"?: string }`
+- **方法与路径**：`POST /v1/account/realname`（宿主保险库直传远端，姓名与证件号不落盘也不写日志，携带 `Idempotency-Key`，禁止自动重试）
+- **请求体**：`{ "legalName": string, "idNumber": string, "idType"?: "national_id" | "passport" | "other" }`
 - **TypeScript 调用示例**：
   ```ts
   const info = await auth.submitRealname({
-    fullName: '测试用户',
-    idNumber: '11010119900101001X',
-    region: 'CN',
+    legalName: '***',
+    idNumber: '***',
+    idType: 'national_id',
   })
+  ```
+
+### 10. `online.signing-list` — 同步官方发布者签名清单
+
+- **方法与路径**：`GET /v1/trust/signing-list`（公开非鉴权，不附会话令牌，幂等：是，最多自动重试 2 次）
+- **HTTP 示例**：
+  ```http
+  GET /v1/trust/signing-list HTTP/1.1
+  Host: api.example.invalid
+  Accept: application/json
+  X-Api-Version: 1
+  ```
+  ```json
+  {
+    "list": {
+      "format": 1,
+      "seq": 2,
+      "issuedAt": 1764000000,
+      "expiresAt": 1795536000,
+      "publishers": [
+        { "name": "示例发布者", "publicKey": "<base64-ed25519>", "fingerprint": "sha256:..." }
+      ],
+      "revoked": []
+    },
+    "alg": "ed25519",
+    "signature": "<base64-root-signature>"
+  }
+  ```
+- **TypeScript 调用示例**：
+  ```ts
+  const sync = await hotfix.syncSigningList()
+  ```
+
+### 11. `hotfix.manifest` — 拉取热更新清单
+
+- **方法与路径**：`GET /v1/hotfix/manifest`（公开非鉴权，幂等：是，最多自动重试 2 次）
+- **HTTP 示例**：
+  ```http
+  GET /v1/hotfix/manifest HTTP/1.1
+  Host: api.example.invalid
+  Accept: application/json
+  X-Api-Version: 1
+  ```
+  ```json
+  {
+    "format": 1,
+    "releaseId": "hf-20261124-01",
+    "publishedAt": 1764000000000,
+    "packages": [
+      {
+        "id": "demo.story-ep2",
+        "version": "1.1.0",
+        "name": "第二章增补包",
+        "kind": "datapack",
+        "format": "zip",
+        "url": "https://api.example.invalid/packs/story-ep2-1.1.0.zip",
+        "sha256": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "size": 1048576,
+        "required": true
+      }
+    ]
+  }
+  ```
+- **TypeScript 调用示例**：
+  ```ts
+  const status = await hotfix.check()
+  ```
+
+### 12. `hotfix.artifact` — 流式下载热更新归档
+
+- **方法与路径**：`GET <清单中经安全校验的归档地址>`（公开非鉴权、绝不附会话令牌、禁用自动重定向、强制单包 1 GiB 上限）
+- **HTTP 示例**：
+  ```http
+  GET /packs/story-ep2-1.1.0.zip HTTP/1.1
+  Host: api.example.invalid
+  Accept: application/zip, application/octet-stream
+  X-Api-Version: 1
+  ```
+- **TypeScript 调用示例**：
+  ```ts
+  const result = await hotfix.apply({ ids: ['demo.story-ep2'] })
   ```
 
 ## 外壳界面集成
 
 - **顶栏线路胶囊**（`[data-skin="shell.capsule.route"]`）：显示 `线路：<当前线路名>`，点击直接打开独立设置「下载线路」分组。
-- **独立设置「下载线路」**（`[data-skin="settings.nav.route"]`）：支持配置 HTTPS 基础端点 URL、拉取服务端线路列表、切换内置或已装载的 `net:transport@1` 传输层实现，并由外壳经严格 IndexedDB 事务持久保存。
-- **独立设置「账号」**（`[data-skin="settings.nav.account"]`）：展示当前宿主凭据隔离形态（`原生宿主隔离` 或 `独立信任源隔离`）、脱敏会话摘要、登录／刷新／退出表单、一次性引继码签发与核销，以及实名状态查询与提交；密码与引继密码输入框在提交后立即清空。
+- **热更新控制栏与下载浮层**（`[data-skin="hotfix.bar"]`、`[data-skin="hotfix.summary"]`、`[data-skin="hotfix.button.check"]`、`[data-skin="hotfix.button.apply"]`、`[data-skin="hotfix.button.cancel"]`）：
+  - 在主页与非全屏界面展示待更新摘要与一键检查／更新／取消入口；进入设置、战斗、探索、养成、图鉴等全屏界面时自动隐藏。
+  - 下载期间实时驱动多并发任务槽与吸底总进度栏（总百分比单调不减，指数平滑速率与剩余时间估算），支持单槽取消、可恢复失败重试、两击确认重下及 `unchecked` 待确认项核验；被安全边界拒绝的条目直接标注不可重试原因。
+- **独立设置「下载线路」**（`[data-skin="settings.nav.route"]`、`[data-skin="settings.route.check-hotfix"]`）：支持配置 HTTPS 基础端点 URL、拉取服务端线路列表、切换内置或已装载的 `net:transport@1` 传输层实现，以及手动触发「检查更新与签名清单」。
+- **独立设置「账号」**（`[data-skin="settings.nav.account"]`）：展示当前宿主凭据隔离形态（`原生宿主隔离`、`独立信任源隔离`、`外部适配器` 或 `不支持`）、脱敏会话摘要、登录／刷新／退出表单、一次性引继码签发与核销，以及实名状态查询与提交；密码与引继密码输入框在提交后立即清空。
 
 ## 相关页面
 

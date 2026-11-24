@@ -42,7 +42,7 @@ Status values are strictly "Completed / In Testing / In Progress / Unimplemented
 | **Growth** | `growth@1` | In Progress (Level, awakening, equipment and skill enhancement implemented; restart protection implemented) | `growth:stats`, `growth:items`, `growth:equipments`, `growth:skill-ups`, `growth:resolve-cost`, `growth:resolve-cap`, `growth:formula@1` | [/en/plugins/growth](/en/plugins/growth) |
 | **Collection** | `collection@1` | Completed (Gallery, quests, shop, and purchase transaction scope) | `archive:gallery`, `quest:registry`, `vendor:shop`, `quest:resolve-completion`, `vendor:resolve-price`, `gallery:layout@1`, `quest:tracker@1` | [/en/plugins/collection](/en/plugins/collection) |
 | **Extra** | `extra@1` | Completed (Controlled lifecycle scope) | `extra:modules`, `extra:resolve-module`, `gameplay:module@1` | [/en/plugins/extra](/en/plugins/extra) |
-| **Online** | `online@1` | In Progress (Batch 1 foundation, open REST/JSON v1 protocol, host-owned credential vault, and account authentication verified; Batches 2–4 hotfix, live-ops/social, and gacha/payment remain planned) | `account:auth`, `online:resolve-endpoint`, `account:on-login`, `net:transport@1` | [/en/plugins/online](/en/plugins/online) |
+| **Online** | `online@1` | In Progress (Batches 1–2 foundation, open REST/JSON v1 protocol, host-owned credential vault, account authentication, hotfix distribution, and remote signing-list sync verified; Batches 3–4 live-ops/social and gacha/payment remain planned) | `account:auth`, `update:hotfix`, `online:resolve-endpoint`, `account:on-login`, `update:on-progress`, `net:transport@1` | [/en/plugins/online](/en/plugins/online) |
 
 ## How to Read Contract Fields
 

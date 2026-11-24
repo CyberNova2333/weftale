@@ -29,6 +29,10 @@ export const ONLINE_ERROR_CODES = [
   'ONLINE_VAULT_LOCKED',
   'ONLINE_CONFLICT',
   'ONLINE_NOT_FOUND',
+  'HOTFIX_FORBIDDEN_TARGET',
+  'HOTFIX_HASH_MISMATCH',
+  'HOTFIX_MANIFEST_INVALID',
+  'HOTFIX_CANCELLED',
 ] as const
 
 export type OnlineErrorCode = (typeof ONLINE_ERROR_CODES)[number]
@@ -152,6 +156,30 @@ export const ONLINE_ERROR_REGISTRY: Readonly<Record<OnlineErrorCode, OnlineError
     defaultStatus: 404,
     retryable: false,
     message: '请求的在线资源或端点不存在',
+  }),
+  HOTFIX_FORBIDDEN_TARGET: Object.freeze({
+    code: 'HOTFIX_FORBIDDEN_TARGET',
+    defaultStatus: 403,
+    retryable: false,
+    message: '热更新目标被禁止：热更新只能更新四类可变单元，严禁触及大插件、RPM、内置包或安全关键路径',
+  }),
+  HOTFIX_HASH_MISMATCH: Object.freeze({
+    code: 'HOTFIX_HASH_MISMATCH',
+    defaultStatus: 422,
+    retryable: true,
+    message: '热更新归档完整性校验未通过（SHA-256 或字节大小不符）',
+  }),
+  HOTFIX_MANIFEST_INVALID: Object.freeze({
+    code: 'HOTFIX_MANIFEST_INVALID',
+    defaultStatus: 422,
+    retryable: false,
+    message: '远端热更新清单格式无效或缺少必要字段',
+  }),
+  HOTFIX_CANCELLED: Object.freeze({
+    code: 'HOTFIX_CANCELLED',
+    defaultStatus: 0,
+    retryable: true,
+    message: '热更新任务已取消',
   }),
 })
 

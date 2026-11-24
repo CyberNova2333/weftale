@@ -30,8 +30,12 @@ import {
   type AccountSessionSummary,
   type EndpointResolveInput,
   type EndpointResolvePatch,
+  type HotfixPackageEntry,
+  type HotfixProgressEvent,
   type LoginInput,
   type NetTransport,
+  type OnlineDownloadProgress,
+  type OnlineDownloadRequest,
   type OnlineHostVault,
   type OnlineRouteInfo,
   type OnlineRouteSnapshot,
@@ -42,23 +46,54 @@ import {
   type TransferIssueResult,
   type TransferRedeemInput,
 } from '../../shared/online-types'
+import type { ZipSource } from '../../shared/pack-source'
+import type { Rpm } from '../../shared/rpm'
 import { MechanismSlot, type WriteAuthorizer } from '../../shared/slots'
 import contract from './contract'
+import {
+  createHotfixManager,
+  type HotfixApplyOptions,
+  type HotfixCheckOptions,
+  type HotfixInstallOutcome,
+  type HotfixService,
+} from './hotfix'
 import { NetTransportSlot, type NetTransportCandidate } from './transport-slot'
 
 export { contract, NetTransportSlot }
-export type { NetTransportCandidate }
+export type { NetTransportCandidate, HotfixApplyOptions, HotfixCheckOptions, HotfixInstallOutcome, HotfixService }
 export { OnlineError, ONLINE_ERROR_CODES, ONLINE_ERROR_REGISTRY } from '../../shared/online-errors'
 export type { OnlineErrorCode } from '../../shared/online-errors'
 export { ONLINE_ENDPOINTS } from '../../shared/online-protocol'
 export type { OnlineEndpointId, OnlineEndpointSpec } from '../../shared/online-protocol'
+export {
+  HOTFIX_ALLOWED_KINDS,
+  HOTFIX_RESERVED_IDS,
+  assertHotfixArchiveSafe,
+  isForbiddenHotfixPath,
+  isForbiddenHotfixUnitId,
+  parseHotfixManifest,
+} from '../../shared/hotfix-guard'
+export type { HotfixRejectedEntry, ParsedHotfixManifest } from '../../shared/hotfix-guard'
 export type {
   AccountLoginEvent,
   AccountSessionSummary,
   EndpointResolveInput,
   EndpointResolvePatch,
+  HotfixApplyResult,
+  HotfixManifest,
+  HotfixPackageEntry,
+  HotfixProgressEvent,
+  HotfixSigningSyncResult,
+  HotfixStatusSnapshot,
+  HotfixTaskSnapshot,
+  HotfixTaskState,
+  HotfixUnitKind,
   LoginInput,
   NetTransport,
+  OnlineDownloadPollReply,
+  OnlineDownloadProgress,
+  OnlineDownloadRequest,
+  OnlineDownloadResult,
   OnlineHostVault,
   OnlineRouteInfo,
   OnlineRouteSnapshot,
@@ -77,6 +112,8 @@ declare module 'cordis' {
   interface Events {
     /** 仅广播脱敏会话摘要与事件类型，绝不携带任何令牌或凭据。 */
     'account:on-login'(payload: AccountLoginEvent): void
+    /** 热更新进度与状态快照广播（供下载浮层与扩展只读订阅）。 */
+    'update:on-progress'(payload: HotfixProgressEvent): void
   }
 }
 
@@ -121,8 +158,10 @@ export interface OnlineControl extends AccountAuthService {
   selectTransport(name: string | undefined): void
   /** 启动恢复持久化的传输适配器选择。 */
   restoreTransport(name: string | undefined): void
-  /** 订阅线路、传输或会话变化（供设置页与顶栏刷新）。 */
+  /** 订阅线路、传输、会话或热更新变化（供设置页、顶栏与下载浮层刷新）。 */
   subscribe(listener: () => void): () => void
+  /** Phase 5 第 2 批：分发与热更新控制面（仅内置外壳与根插件可调）。 */
+  readonly hotfix: HotfixService
 }
 
 export interface OnlinePluginConfig {
@@ -130,6 +169,29 @@ export interface OnlinePluginConfig {
   readonly vault?: OnlineHostVault
   /** 仅调试与自动化测试允许回环 http://127.0.0.1；生产构建固定 false。 */
   readonly allowLoopbackHttp?: boolean
+  /** boot 注入的只读 RPM 清单，用于 §14.5 热更新禁改大插件／RPM／内置包硬校验。 */
+  readonly rpm?: Rpm
+  /** 热更新默认并发下载槽位数（默认 3，范围 1–6）。 */
+  readonly maxHotfixConcurrency?: number
+  /** 查询当前已装载的扩展单元列表（供判定 unchecked 与更新版本提示）。 */
+  readonly loadedUnits?: () => ReadonlyArray<{ readonly id: string; readonly version: string; readonly kind: string }>
+  /** Tauri 端将宿主落盘的不透明 ZIP 句柄打开为 ZipSource（由 boot 注入）。 */
+  readonly openHostPack?: (pack: {
+    readonly handle: string
+    readonly form: 'zip'
+    readonly name: string
+    readonly url: string
+    readonly modifiedAt?: number
+    readonly tlsSubject?: string
+  }) => Promise<ZipSource>
+  /** 将通过 SHA-256 与 §14.5 安全检查的热更新归档交给 KernelControl.load() 安装（由 boot 注入）。 */
+  readonly installHotfixPack?: (
+    pkg: HotfixPackageEntry,
+    source: ZipSource,
+    unitIds: readonly string[],
+  ) => Promise<readonly HotfixInstallOutcome[]>
+  /** 将远端拉取的签名清单交给信任页根签名验签与原子写入（SG3 / TBD 18，由 boot 注入）。 */
+  readonly updateSigningList?: (raw: unknown) => Promise<boolean>
   /** 将封闭控制面交予内置外壳（与 Save 的 onGcControl／onCloudControl 一致）。 */
   onOnlineControl?(control: OnlineControl): void
   /** 预置线路列表（可选）。 */
@@ -156,6 +218,7 @@ export function unsupportedOnlineVault(now: () => number = Date.now): OnlineHost
     realnameStatus: (req) => unsupported(req.endpointId),
     submitRealname: (req) => unsupported(req.endpointId),
     publicRequest: (req) => unsupported(req.endpointId),
+    downloadArtifact: (req) => unsupported(req.endpointId),
   }
 }
 
@@ -251,6 +314,16 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
     name: 'builtin',
     label: '框架内置传输（宿主持有凭据保险库）',
     send: (req: OnlineWireRequest) => vault.publicRequest(req),
+    downloadArtifact: (
+      req: OnlineDownloadRequest,
+      onProgress?: (progress: OnlineDownloadProgress) => void,
+      signal?: AbortSignal,
+    ) => {
+      if (!vault.downloadArtifact) {
+        return Promise.reject(new OnlineError('ONLINE_VAULT_UNSUPPORTED', '当前宿主保险库未实现二进制流式下载通道', { endpointId: req.endpointId }))
+      }
+      return vault.downloadArtifact(req, onProgress, signal)
+    },
   })
   const transports = new NetTransportSlot(contract.implSlots[0]!, authorizer, emitUiChange)
   transports.registerBuiltin('builtin', builtinTransport)
@@ -274,7 +347,11 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
     })
   }
 
-  function resolveEndpoint(endpointId: OnlineEndpointId, explicitBaseUrl?: string): {
+  function resolveEndpoint(
+    endpointId: OnlineEndpointId,
+    explicitBaseUrl?: string,
+    explicitPath?: string,
+  ): {
     url: string
     origin: string
     headers: Record<string, string>
@@ -282,6 +359,7 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
   } {
     const spec = ONLINE_ENDPOINTS[endpointId]
     const base = explicitBaseUrl ?? activeRouteEntry()?.baseUrl
+    const initialPath = explicitPath ?? spec.path
     if (!base) {
       throw new OnlineError('ONLINE_OFFLINE', '尚未配置在线服务线路，当前处于离线模式', { endpointId })
     }
@@ -289,7 +367,7 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
       endpointId,
       method: spec.method,
       baseUrl: base,
-      path: spec.path,
+      path: initialPath,
       ...(activeRouteId ? { routeId: activeRouteId } : {}),
       protocolVersion: ONLINE_PROTOCOL_VERSION,
       headers: Object.freeze({}),
@@ -302,11 +380,11 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
       timeoutMs: inp.timeoutMs,
     })) as EndpointResolvePatch | undefined
     const nextBase = typeof resolved?.baseUrl === 'string' && resolved.baseUrl.trim() ? resolved.baseUrl.trim() : base
-    const nextPath = typeof resolved?.path === 'string' && resolved.path.trim() ? resolved.path.trim() : spec.path
+    const nextPath = typeof resolved?.path === 'string' && resolved.path.trim() ? resolved.path.trim() : initialPath
     const validated = buildEndpointUrl(nextBase, nextPath, { allowLoopbackHttp, endpointId })
     const safeHeaders = sanitizeCustomHeaders(resolved?.headers)
     const timeoutMs = typeof resolved?.timeoutMs === 'number' && Number.isFinite(resolved.timeoutMs)
-      ? Math.min(30_000, Math.max(1_000, Math.floor(resolved.timeoutMs)))
+      ? Math.min(endpointId === 'hotfix.artifact' ? 600_000 : 30_000, Math.max(1_000, Math.floor(resolved.timeoutMs)))
       : spec.defaultTimeoutMs
     return { url: validated.href, origin: validated.origin, headers: safeHeaders, timeoutMs }
   }
@@ -627,8 +705,42 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
 
   ctx.provide('account:auth', authImpl)
 
+  const hotfixMgr = createHotfixManager({
+    rpm: config.rpm,
+    allowLoopbackHttp,
+    maxConcurrency: config.maxHotfixConcurrency,
+    now,
+    sleep: config.sleep,
+    hasActiveRoute: () => Boolean(activeRouteEntry()?.baseUrl),
+    activeBaseUrl: () => activeRouteEntry()?.baseUrl,
+    resolveEndpoint,
+    sendPublic: (req) => currentTransportEntry().impl.send(req),
+    downloadArtifact: (req, onProgress, signal) => {
+      const entry = currentTransportEntry()
+      if (!entry.impl.downloadArtifact) {
+        return Promise.reject(
+          new OnlineError(
+            'ONLINE_VAULT_UNSUPPORTED',
+            `当前网络传输适配器「${entry.name}」未实现热更新流式下载`,
+            { endpointId: req.endpointId },
+          ),
+        )
+      }
+      return entry.impl.downloadArtifact(req, onProgress, signal)
+    },
+    openHostPack: config.openHostPack,
+    loadedUnits: config.loadedUnits,
+    installHotfixPack: config.installHotfixPack,
+    updateSigningList: config.updateSigningList,
+    emitProgress: (ev) => notify(ctx, 'update:on-progress', ev),
+    emitUiChange,
+  })
+  // 注意：不可对暴露给 Guard 代理的服务对象 Object.freeze（ES Proxy get 陷阱不变量）
+  ctx.provide('update:hotfix', hotfixMgr.service)
+
   const control: OnlineControl = {
     ...authImpl,
+    hotfix: hotfixMgr.service,
     async setCustomRoute(baseUrl, label) {
       if (baseUrl === undefined || baseUrl.trim() === '') {
         routes = routes.filter((r) => r.id !== CUSTOM_ROUTE_ID)
@@ -671,6 +783,7 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
   config.onOnlineControl?.(control)
 
   ctx.effect(() => () => {
+    hotfixMgr.dispose()
     listeners.clear()
   })
 }

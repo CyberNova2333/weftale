@@ -214,6 +214,13 @@ const SUPPLEMENT: ReadonlyArray<readonly [string, SkinNameEntry]> = [
   ['settings.account.realname-submit', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }],
   ['settings.account.realname-sync', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }],
   ['settings.account.feedback', { kind: 'element', states: [], group: '独立设置界面' }],
+  // Phase 5 第 2 批：分发与热更新操作栏及设置检查入口（doc-v1.130.0）
+  ['hotfix.bar', { kind: 'container', states: [], group: '外壳常驻区' }],
+  ['hotfix.summary', { kind: 'element', states: [], group: '外壳常驻区' }],
+  ['hotfix.button.check', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '外壳常驻区' }],
+  ['hotfix.button.apply', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '外壳常驻区' }],
+  ['hotfix.button.cancel', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '外壳常驻区' }],
+  ['settings.route.check-hotfix', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '独立设置界面' }],
 ]
 
 export const SKIN_NAMES: ReadonlyMap<string, SkinNameEntry> = new Map<string, SkinNameEntry>([

@@ -6,9 +6,11 @@
 // - 与 Rust 侧 online_vault.rs 保持完全一致的安全不变量：禁用自动重定向（redirect: 'manual'）、
 //   强制 X-Api-Version: 1、按 apiOrigin 绑定令牌、禁止生产明文 HTTP、绝不向调用方返回任何凭据原文。
 
+import { sha256 } from '../shared/hash'
 import { OnlineError, statusToOnlineErrorCode } from '../shared/online-errors'
 import {
   checkResponseProtocolVersion,
+  createOnlineNonce,
   parseRetryAfterSec,
   readHeaderCaseInsensitive,
   sanitizeCustomHeaders,
@@ -25,11 +27,17 @@ import {
   type HostVaultRealnameSubmitRequest,
   type HostVaultTransferIssueRequest,
   type HostVaultTransferRedeemRequest,
+  type OnlineDownloadPollReply,
+  type OnlineDownloadRequest,
+  type OnlineDownloadResult,
   type OnlineWireRequest,
   type OnlineWireResponse,
   type RealnameStatus,
   type TransferIssueResult,
 } from '../shared/online-types'
+
+/** 与 TBD 15 单包上限（1 GiB）一致，避免信任页引入 pack-source / paths 闭包（SUI1–SUI3）。 */
+const MAX_DOWNLOAD_BYTES = 1024 * 1024 * 1024
 
 export interface VaultStoredSession {
   readonly format: 1
@@ -60,6 +68,9 @@ export interface TrustOnlineVaultHandler {
   realnameStatus(req: HostVaultEndpointRequest): Promise<HostVaultEnvelope<RealnameStatus>>
   submitRealname(req: HostVaultRealnameSubmitRequest): Promise<HostVaultEnvelope<RealnameStatus>>
   publicRequest(req: OnlineWireRequest): Promise<HostVaultEnvelope<OnlineWireResponse>>
+  downloadStart(req: OnlineDownloadRequest): Promise<HostVaultEnvelope<{ readonly downloadId: string }>>
+  downloadPoll(req: { readonly downloadId: string }): Promise<HostVaultEnvelope<OnlineDownloadPollReply>>
+  downloadCancel(req: { readonly downloadId: string }): Promise<HostVaultEnvelope<{ readonly cancelled: boolean }>>
 }
 
 export interface IsolatedVaultOptions {
@@ -242,6 +253,189 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
       return { ok: true, data: await fn() }
     } catch (error) {
       return toErrorEnvelope<T>(error)
+    }
+  }
+
+  interface LocalDownloadJob {
+    status: OnlineDownloadPollReply['status']
+    receivedBytes: number
+    totalBytes?: number
+    result?: OnlineDownloadResult
+    error?: OnlineError
+    cancelled: boolean
+    controller?: AbortController
+  }
+
+  const MAX_CONCURRENT_DOWNLOADS = 4
+  const MAX_TRACKED_DOWNLOADS = 32
+  const SHA256_TAG_RE = /^sha256:[a-f0-9]{64}$/
+  const downloads = new Map<string, LocalDownloadJob>()
+  const downloadOrder: string[] = []
+
+  const sweepDownloads = () => {
+    while (downloads.size >= MAX_TRACKED_DOWNLOADS && downloadOrder.length > 0) {
+      const oldest = downloadOrder[0]!
+      const job = downloads.get(oldest)
+      if (job && (job.status === 'running' || job.status === 'verifying')) break
+      downloadOrder.shift()
+      downloads.delete(oldest)
+    }
+  }
+
+  const runWebDownload = async (
+    job: LocalDownloadJob,
+    url: string,
+    req: OnlineDownloadRequest,
+    expectedSha256: string,
+    maxBytes: number,
+  ): Promise<void> => {
+    if (!fetchFn) {
+      job.status = 'error'
+      job.error = new OnlineError('ONLINE_OFFLINE', '当前环境不支持网络请求', { endpointId: req.endpointId })
+      return
+    }
+    const timeoutMs = Math.min(600_000, Math.max(5_000, req.timeoutMs ?? 120_000))
+    const controller = typeof AbortController === 'function' ? new AbortController() : undefined
+    job.controller = controller
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined
+    try {
+      const headers: Record<string, string> = {
+        Accept: 'application/zip, application/octet-stream',
+        'X-Api-Version': String(ONLINE_PROTOCOL_VERSION),
+        ...sanitizeCustomHeaders(req.headers),
+      }
+      let response: Response
+      try {
+        response = await fetchFn(url, {
+          method: 'GET',
+          headers,
+          credentials: 'omit',
+          redirect: 'manual',
+          ...(controller ? { signal: controller.signal } : {}),
+        })
+      } catch (err) {
+        if (job.cancelled) {
+          job.status = 'cancelled'
+          return
+        }
+        if (controller?.signal.aborted) {
+          throw new OnlineError('ONLINE_TIMEOUT', '热更新下载超时', { status: 504, endpointId: req.endpointId })
+        }
+        throw new OnlineError('ONLINE_OFFLINE', err instanceof Error ? err.message : '网络不可达', { endpointId: req.endpointId })
+      }
+      if (job.cancelled) {
+        job.status = 'cancelled'
+        return
+      }
+      if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
+        throw new OnlineError('ONLINE_ENDPOINT_INVALID', '安全策略禁止热更新下载地址自动重定向', {
+          status: response.status,
+          endpointId: req.endpointId,
+        })
+      }
+      const respHeaders: Record<string, string> = {}
+      response.headers.forEach((v, k) => {
+        respHeaders[k.toLowerCase()] = v
+      })
+      checkResponseProtocolVersion(respHeaders, req.endpointId)
+      if (!response.ok) {
+        let bodyObj: Record<string, unknown> = {}
+        try {
+          const parsed: unknown = JSON.parse(await response.text())
+          if (parsed && typeof parsed === 'object') bodyObj = parsed as Record<string, unknown>
+        } catch {
+          // 忽略非 JSON 错误体
+        }
+        const errObj = bodyObj.error && typeof bodyObj.error === 'object' ? (bodyObj.error as Record<string, unknown>) : bodyObj
+        const code = statusToOnlineErrorCode(response.status, errObj.code)
+        const message = typeof errObj.message === 'string' ? errObj.message : undefined
+        const retryAfterSec = parseRetryAfterSec(readHeaderCaseInsensitive(respHeaders, 'retry-after'))
+        throw new OnlineError(code, message, { status: response.status, retryAfterSec, endpointId: req.endpointId })
+      }
+      const rawLen = readHeaderCaseInsensitive(respHeaders, 'content-length')
+      const contentLen = rawLen && /^\d+$/.test(rawLen.trim()) ? Number(rawLen.trim()) : undefined
+      if (contentLen !== undefined) {
+        if (contentLen > maxBytes) {
+          throw new OnlineError('HOTFIX_MANIFEST_INVALID', '热更新归档体积超出单包上限', { endpointId: req.endpointId })
+        }
+        if (req.expectedSize !== undefined && contentLen !== req.expectedSize) {
+          throw new OnlineError('HOTFIX_HASH_MISMATCH', '下载归档响应体积与清单声明不一致', { endpointId: req.endpointId })
+        }
+        job.totalBytes = contentLen
+      }
+      let bytes: Uint8Array
+      const reader = response.body?.getReader?.()
+      if (reader) {
+        const chunks: Uint8Array[] = []
+        let received = 0
+        for (;;) {
+          if (job.cancelled) {
+            void reader.cancel().catch(() => {})
+            job.status = 'cancelled'
+            return
+          }
+          const { done, value } = await reader.read()
+          if (done) break
+          if (value && value.byteLength > 0) {
+            received += value.byteLength
+            if (received > maxBytes) {
+              void reader.cancel().catch(() => {})
+              throw new OnlineError('HOTFIX_MANIFEST_INVALID', '热更新下载字节超出单包上限', { endpointId: req.endpointId })
+            }
+            chunks.push(value)
+            job.receivedBytes = received
+          }
+        }
+        bytes = new Uint8Array(received)
+        let offset = 0
+        for (const c of chunks) {
+          bytes.set(c, offset)
+          offset += c.byteLength
+        }
+      } else {
+        const buf = new Uint8Array(await response.arrayBuffer())
+        if (buf.byteLength > maxBytes) {
+          throw new OnlineError('HOTFIX_MANIFEST_INVALID', '热更新下载字节超出单包上限', { endpointId: req.endpointId })
+        }
+        bytes = buf
+        job.receivedBytes = bytes.byteLength
+      }
+      if (job.cancelled) {
+        job.status = 'cancelled'
+        return
+      }
+      job.status = 'verifying'
+      job.totalBytes = bytes.byteLength
+      if (req.expectedSize !== undefined && bytes.byteLength !== req.expectedSize) {
+        throw new OnlineError('HOTFIX_HASH_MISMATCH', '下载归档实际大小与清单声明不符', { endpointId: req.endpointId })
+      }
+      const actualSha256 = await sha256(bytes)
+      if (actualSha256 !== expectedSha256) {
+        throw new OnlineError('HOTFIX_HASH_MISMATCH', '下载归档 SHA-256 校验未通过', { endpointId: req.endpointId })
+      }
+      const lastModRaw = readHeaderCaseInsensitive(respHeaders, 'last-modified')
+      const lastModMs = lastModRaw ? Date.parse(lastModRaw) : Number.NaN
+      job.result = {
+        kind: 'bytes',
+        bytes,
+        sha256: actualSha256,
+        size: bytes.byteLength,
+        url,
+        ...(Number.isFinite(lastModMs) && lastModMs >= 0 ? { modifiedAt: Math.floor(lastModMs) } : {}),
+      }
+      job.status = 'complete'
+    } catch (error) {
+      if (job.cancelled || (error instanceof OnlineError && error.code === 'HOTFIX_CANCELLED')) {
+        job.status = 'cancelled'
+        return
+      }
+      job.status = 'error'
+      job.error = error instanceof OnlineError
+        ? error
+        : new OnlineError('ONLINE_OFFLINE', error instanceof Error ? error.message : '热更新下载失败', { endpointId: req.endpointId })
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
+      job.controller = undefined
     }
   }
 
@@ -474,6 +668,75 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
         headers: reply.headers,
         body: reply.body,
       }
+    }),
+
+    downloadStart: (req) => wrap(async () => {
+      const valid = validateEndpointUrl(req.url, { allowLoopbackHttp, endpointId: req.endpointId })
+      const expectedSha256 = req.expectedSha256?.trim().toLowerCase() ?? ''
+      if (!SHA256_TAG_RE.test(expectedSha256)) {
+        throw new OnlineError('HOTFIX_MANIFEST_INVALID', '缺少合法的 expectedSha256 校验值', { endpointId: req.endpointId })
+      }
+      const maxBytes = Math.min(MAX_DOWNLOAD_BYTES, Math.max(1, Math.floor(req.maxBytes ?? MAX_DOWNLOAD_BYTES)))
+      if (req.expectedSize !== undefined && (!Number.isInteger(req.expectedSize) || req.expectedSize <= 0 || req.expectedSize > maxBytes)) {
+        throw new OnlineError('HOTFIX_MANIFEST_INVALID', 'expectedSize 超出单包上限', { endpointId: req.endpointId })
+      }
+      sweepDownloads()
+      let active = 0
+      for (const j of downloads.values()) {
+        if (j.status === 'running' || j.status === 'verifying') active++
+      }
+      if (active >= MAX_CONCURRENT_DOWNLOADS) {
+        throw new OnlineError('RATE_LIMITED', '并发热更新下载任务已达上限，请稍后重试', { status: 429, endpointId: req.endpointId })
+      }
+      const downloadId = createOnlineNonce()
+      const job: LocalDownloadJob = {
+        status: 'running',
+        receivedBytes: 0,
+        ...(req.expectedSize !== undefined ? { totalBytes: req.expectedSize } : {}),
+        cancelled: false,
+      }
+      downloads.set(downloadId, job)
+      downloadOrder.push(downloadId)
+      void runWebDownload(job, valid.href, req, expectedSha256, maxBytes)
+      return { downloadId }
+    }),
+
+    downloadPoll: (req) => wrap(async () => {
+      const id = req?.downloadId?.trim()
+      const job = id ? downloads.get(id) : undefined
+      if (!job) {
+        throw new OnlineError('ONLINE_NOT_FOUND', '未找到对应的下载任务', { status: 404 })
+      }
+      const reply: OnlineDownloadPollReply = {
+        status: job.status,
+        receivedBytes: job.receivedBytes,
+        ...(job.totalBytes !== undefined ? { totalBytes: job.totalBytes } : {}),
+        ...(job.status === 'complete' && job.result ? { result: job.result } : {}),
+        ...(job.status === 'error' && job.error
+          ? {
+            error: {
+              code: job.error.code,
+              message: job.error.message,
+              status: job.error.status,
+              ...(job.error.retryAfterSec !== undefined ? { retryAfterSec: job.error.retryAfterSec } : {}),
+            },
+          }
+          : {}),
+      }
+      if (job.status === 'complete' && job.result?.kind === 'bytes') {
+        // 交出字节后立即释放信任页侧缓存，避免多份大包滞留内存
+        downloads.delete(id)
+      }
+      return reply
+    }),
+
+    downloadCancel: (req) => wrap(async () => {
+      const id = req?.downloadId?.trim()
+      const job = id ? downloads.get(id) : undefined
+      if (!job) return { cancelled: false }
+      job.cancelled = true
+      job.controller?.abort()
+      return { cancelled: true }
     }),
   }
 }

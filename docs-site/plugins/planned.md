@@ -5,15 +5,15 @@ description: Online 大插件的登记接口、所属阶段与当前状态。
 
 # 规划中的大插件与后续批次接口
 
-随着 Phase 5 第 1 批（Online 底座、开放 REST/JSON v1 协议、宿主持有凭据保险库与 `account:auth` 账号认证）落地，仓库内全部 16 个大插件均已建立 `contract.ts` 并进入根插件名单（RPM）。**Online** 的已落地契约与第 1 批 9 个端点规范见 [Online 大插件](/plugins/online)；本页保留用于汇总 Online 第 2–4 批尚未进入 `src/core/online/contract.ts` 的后续阶段接口。
+随着 Phase 5 第 1–2 批（Online 底座、开放 REST/JSON v1 协议、宿主持有凭据保险库、`account:auth` 账号认证、分发与热更新 `update:hotfix` 及远程签名清单同步）落地，仓库内全部 16 个大插件均已建立 `contract.ts` 并进入根插件名单（RPM）。**Online** 的已落地契约与第 1–2 批 12 个端点规范见 [Online 大插件](/plugins/online)；本页保留用于汇总 Online 第 3–4 批尚未进入 `src/core/online/contract.ts` 的后续阶段接口。
 
 ## 顶部信息表
 
 | 大插件 | 所属阶段 | 契约版本 | 当前状态 | 源码目录 |
 | --- | :---: | :---: | :---: | --- |
-| **Online** | Phase 5 | `online@1` | 实现中（第 1 批已验收；第 2–4 批未实现） | `src/core/online/`（详见 [Online 大插件](/plugins/online)） |
+| **Online** | Phase 5 | `online@1` | 实现中（第 1–2 批已验收；第 3–4 批未实现） | `src/core/online/`（详见 [Online 大插件](/plugins/online)） |
 
-Online 第 1 批仅在 `src/core/online/contract.ts` 中登记了已有真实实现的 `account:auth`、`online:resolve-endpoint`、`account:on-login` 与 `net:transport@1`。下表区分已落地的第 1 批接口与第 2–4 批尚未登记的规划接口。
+Online 第 1–2 批仅在 `src/core/online/contract.ts` 中登记了已有真实实现的 `account:auth`、`update:hotfix`、`online:resolve-endpoint`、`account:on-login`、`update:on-progress` 与 `net:transport@1`。下表区分已落地的第 1–2 批接口与第 3–4 批尚未登记的规划接口。
 
 ## 共同边界
 
@@ -31,11 +31,12 @@ Online 第 1 批仅在 `src/core/online/contract.ts` 中登记了已有真实实
 
 | 名称 | 类别 | policy | 说明 |
 | --- | --- | --- | --- |
-| `account:auth` | 服务 | 方法级（`read: public`、`write: ask-on-use`、`admin: trusted`） | 账号、登录、引继与实名（**第 1 批已落地**，见 [Online 大插件](/plugins/online)） |
+| `account:auth` | 服务 | 方法级（`read: public`、`admin: closed`） | 账号、登录、引继与实名（**第 1 批已落地**，见 [Online 大插件](/plugins/online)） |
+| `update:hotfix` | 服务 | 方法级（`read: public`、`admin: closed`） | 分发与热更新、远程签名清单同步（**第 2 批已落地**，见 [Online 大插件](/plugins/online)） |
 | `online:resolve-endpoint` | 机制插槽 | `trusted` | 逻辑端点解析（**第 1 批已落地**） |
 | `account:on-login` | 通知 | — | 登录态变更通知（**第 1 批已落地**） |
-| `net:transport@1` | 实现位 | `public`（`selectPolicy: 'never'`） | 网络传输实现位（**第 1 批已落地**） |
-| `update:hotfix` | 服务 | 尚未确定 | 热更新（第 2 批规划，未实现） |
+| `update:on-progress` | 通知 | — | 热更新下载与安装进度广播（**第 2 批已落地**） |
+| `net:transport@1` | 实现位 | `trusted`（`selectPolicy: 'never'`） | 网络传输实现位（**第 1 批已落地**） |
 | `liveops:schedule` | 服务 | 尚未确定 | 活动与日程（第 3 批规划，未实现） |
 | `liveops:on-event` | 通知 | — | 活动、邮件与公告事件（第 3 批规划，未实现） |
 | `social:*` | 服务族 | 尚未确定 | 社交（第 3 批规划，未实现） |
@@ -48,14 +49,14 @@ Online 第 1 批仅在 `src/core/online/contract.ts` 中登记了已有真实实
 ### 关键语义与边界
 
 - 凭据与敏感能力必须放在宿主侧，网页侧只拿脱敏结果；开放协议示例统一使用保留测试域名 `https://api.example.invalid`，不记录任何私有端点或服务器配置。
-- `update:hotfix` 不得更新大插件，也不得更新根插件名单；热更新只能覆盖允许更新的内容与资源。
+- `update:hotfix` 不得更新大插件，也不得更新根插件名单；热更新只能覆盖允许更新的四类可变单元与分发包（已在第 2 批经清单与归档双重硬守卫落地并由自动化测试验证）。
 - 账号、扭蛋与支付涉及信任与用户知情权，具体权限、审计与失败回滚规则须在实现前登记。
 - 支付提供方的凭据不得进入网页 realm、插件清单或文档。
 
 ### 当前实现范围
 
-- **已完成（第 1 批）**：`online@1` 底座、开放 REST/JSON v1 协议、集中错误码、宿主持有凭据保险库（Tauri Rust `online-vault.json` + `ureq` 与网页独立信任源 IndexedDB）、`account:auth`、`account:on-login`、`online:resolve-endpoint`、`net:transport@1`、顶栏线路胶囊及独立设置「下载线路」「账号」分组。
-- **未实现（第 2–4 批）**：热更新（`update:hotfix`）、活动日程与邮件公告（`liveops:schedule`、`liveops:on-event`）、社交（`social:*`）、扭蛋与支付（`gacha:*`、`payment:*`）。
+- **已完成（第 1–2 批）**：`online@1` 底座、开放 REST/JSON v1 协议（12 个端点）、23 项集中错误码、宿主持有凭据保险库（Tauri Rust `online-vault.json` + `ureq` + 流式下载暂存发布与网页独立信任源 IndexedDB）、`account:auth`、`account:on-login`、`online:resolve-endpoint`、`net:transport@1`、`update:hotfix`、`update:on-progress`、远程签名清单同步、下载浮层与吸底总进度栏、顶栏线路胶囊及独立设置「下载线路」「账号」分组。
+- **未实现（第 3–4 批）**：活动日程与邮件公告（`liveops:schedule`、`liveops:on-event`）、社交（`social:*`）、扭蛋与支付（`gacha:*`、`payment:*`）。
 
 ## 相关链接
 

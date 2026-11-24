@@ -42,6 +42,7 @@ async (page) => {
     const onlineVaultRes = await call(frame, 'host.online.status')
     check(onlineVaultRes.ok && onlineVaultRes.value?.ok === true && onlineVaultRes.value?.data?.vaultIsolation === 'host-native', '信任页可访问 Rust 持有的 Online 凭据保险库且返回脱敏摘要')
     check(refused(await call(app, 'host.online.status'), 'host.online.status'), '外壳口令不能直接调用 Online 凭据保险库路由')
+    check(refused(await call(app, 'host.online.download.start'), 'host.online.download.start'), '外壳口令不能直接调用 Online 热更新下载路由')
     const trustToken = await frame.evaluate(() => window.__ADV_CALLER_TOKEN__)
     const shellToken = await app.evaluate(() => window.__ADV_CALLER_TOKEN__)
     const otherToken = (target, command, token, origin) => target.evaluate(async ({ command, token, origin }) => {

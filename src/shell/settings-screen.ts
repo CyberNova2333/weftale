@@ -637,7 +637,23 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
                       routeStatus = `探测成功，服务端返回 ${fetched.length} 条可用线路`
                     })
                   },
-                }, '探测线路')))))
+                }, '探测线路'),
+                h('button', {
+                  class: 'btn',
+                  type: 'button',
+                  disabled: onlineBusy || !snap?.activeBaseUrl,
+                  'data-skin': 'settings.route.check-hotfix',
+                  onclick: () => {
+                    void runRouteTask('正在检查远端热更新与签名清单…', async () => {
+                      const st = await bridge.control.hotfix.check()
+                      const signNote = st.signingListUpdated ? ' · 官方签名清单已同步' : ''
+                      const forbidNote = st.forbiddenCount > 0 ? ` · 已拦截 ${st.forbiddenCount} 项越权条目` : ''
+                      routeStatus = st.pendingCount > 0
+                        ? `发现 ${st.pendingCount} 项可更新包（批次 ${st.releaseId ?? '默认'}），请返回外壳下载浮层点击「立即更新」${signNote}${forbidNote}`
+                        : `当前已是最新（批次 ${st.releaseId ?? '默认'}）${signNote}${forbidNote}`
+                    })
+                  },
+                }, '检查更新与签名清单')))))
 
         if (snap && snap.routes.length > 0) {
           section.append(

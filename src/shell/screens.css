@@ -635,25 +635,30 @@ html.theme-dark .home-btn:hover:not(:disabled) {
   gap: 12px;
 }
 
-/* 独立设置界面与全屏玩法：外壳常驻区（左栏、启动状态、任务槽、停靠栏）暂时隐去 */
+/* 独立设置界面与全屏玩法：外壳常驻区（左栏、启动状态、热更新栏、任务槽、停靠栏）暂时隐去 */
 .app-shell.screen-settings .pane-left,
 .app-shell.screen-settings .phase,
+.app-shell.screen-settings .hotfix-bar,
 .app-shell.screen-settings .slots,
 .app-shell.screen-settings .dock,
 .app-shell.screen-battle .pane-left,
 .app-shell.screen-battle .phase,
+.app-shell.screen-battle .hotfix-bar,
 .app-shell.screen-battle .slots,
 .app-shell.screen-battle .dock,
 .app-shell.screen-explore .pane-left,
 .app-shell.screen-explore .phase,
+.app-shell.screen-explore .hotfix-bar,
 .app-shell.screen-explore .slots,
 .app-shell.screen-explore .dock,
 .app-shell.screen-growth .pane-left,
 .app-shell.screen-growth .phase,
+.app-shell.screen-growth .hotfix-bar,
 .app-shell.screen-growth .slots,
 .app-shell.screen-growth .dock,
 .app-shell.screen-collection .pane-left,
 .app-shell.screen-collection .phase,
+.app-shell.screen-collection .hotfix-bar,
 .app-shell.screen-collection .slots,
 .app-shell.screen-collection .dock {
   display: none;

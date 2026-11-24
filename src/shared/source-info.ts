@@ -12,6 +12,10 @@ export interface FileSourceInfo {
   owner?: FileOwner
   /** UTC 毫秒；查不到时缺省，不以当前时间替代。 */
   modifiedAt?: number
+  /** Phase 5 热更新下载来源 URL（经安全校验、不含凭据；本地导入时缺省）。 */
+  url?: string
+  /** 仅在底层 TLS 层真实可读出对端证书主体时提供；不可得时省略，绝不猜值。 */
+  tlsSubject?: string
 }
 
 /** 外部归档文件的信息，与归档内部逐文件的信息分开。 */
@@ -24,6 +28,8 @@ export function copyFileSourceInfo(info: FileSourceInfo): FileSourceInfo {
   return {
     ...(info.owner === undefined ? {} : { owner: { ...info.owner } }),
     ...(info.modifiedAt === undefined ? {} : { modifiedAt: info.modifiedAt }),
+    ...(info.url === undefined ? {} : { url: info.url }),
+    ...(info.tlsSubject === undefined ? {} : { tlsSubject: info.tlsSubject }),
   }
 }
 
