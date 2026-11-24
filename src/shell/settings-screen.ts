@@ -85,10 +85,18 @@ export interface OnlineSettingsBridge {
   readonly control: OnlineControl
   /** 登记该 net:transport@1 适配器的单元名；内置为 undefined。 */
   transportSource(name: string): string | undefined
+  /** 登记该 gacha:rng@1 实现的单元名；内置为 undefined。 */
+  gachaRngSource?(name: string): string | undefined
+  /** 登记该 payment:provider@1 提供方的单元名；内置为 undefined。 */
+  paymentProviderSource?(name: string): string | undefined
   /** 持久化用户输入的自定义线路地址（非敏感配置）；undefined 表示清除。 */
   saveRoutePref(baseUrl: string | undefined, routeId: string | undefined): Promise<string | undefined>
   /** 持久化用户选定的 net:transport@1 适配器；undefined 表示内置。 */
   saveTransportPref(name: string | undefined): Promise<string | undefined>
+  /** 持久化用户选定的 gacha:rng@1 实现；undefined 表示内置。 */
+  saveGachaRngPref?(name: string | undefined): Promise<string | undefined>
+  /** 持久化用户选定的 payment:provider@1 提供方；undefined 表示内置。 */
+  savePaymentProviderPref?(name: string | undefined): Promise<string | undefined>
 }
 
 export interface SettingsScreenDeps {
@@ -727,6 +735,114 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
               ], pickedTransport === c.name)),
               unloadedTransport && transportOpt(pickedTransport, [
                 h('span', { class: 'cs-impl-name' }, pickedTransport),
+                h('span', { class: 'cs-tag warn', 'data-skin': 'settings.tag.unloaded' }, '已卸载'),
+              ], true, true))))
+
+        const rngCandidates = bridge.control.gachaRngs()
+        const pickedRng = bridge.control.pickedGachaRng()
+        const activeRng = bridge.control.activeGachaRng()
+        const thirdPartyRngs = rngCandidates.filter((c) => !c.builtin)
+        const unloadedRng = pickedRng !== undefined && !rngCandidates.some((c) => c.name === pickedRng)
+        const rngOpt = (
+          value: string | undefined,
+          labelNodes: Array<Node | false>,
+          checked: boolean,
+          disabled = false,
+        ) => h('label', { class: 'cs-radio', 'data-skin': 'settings.gacha.rng.opt' },
+          h('input', {
+            type: 'radio',
+            name: 'cs-online-gacha-rng',
+            value: value ?? 'builtin',
+            checked,
+            disabled: onlineBusy || disabled,
+            'data-skin': 'settings.gacha.rng.radio',
+            onchange: () => {
+              void runRouteTask('正在保存扭蛋模拟随机实现选择…', async () => {
+                const err = bridge.saveGachaRngPref ? await bridge.saveGachaRngPref(value) : undefined
+                if (err) {
+                  routeStatus = err
+                  return
+                }
+                bridge.control.selectGachaRng(value)
+                routeStatus = value ? `已切换模拟随机实现：${value}` : '已切回框架内置模拟随机实现'
+              })
+            },
+          }),
+          ...labelNodes)
+
+        section.append(
+          h('div', { class: 'cs-row cs-impl' },
+            h('div', {},
+              h('span', { class: 'settings-label' }, '扭蛋模拟随机实现（gacha:rng@1）'),
+              h('p', { class: 'settings-hint' }, '仅用于本地模拟抽卡预览，绝不替代服务端真实抽卡判定。')),
+            h('fieldset', { class: 'cs-impl-screen', 'data-skin': 'settings.gacha.rng.list' },
+              h('legend', {}, '模拟随机实现'),
+              rngOpt(undefined, [
+                h('span', { class: 'cs-impl-name' }, '框架内置模拟随机实现'),
+                activeRng === 'builtin' && h('span', { class: 'cs-tag', 'data-skin': 'settings.tag.active' }, '当前已生效'),
+                h('span', { class: 'cs-impl-source' }, '登记单元：框架内置'),
+              ], pickedRng === undefined),
+              ...thirdPartyRngs.map((c) => rngOpt(c.name, [
+                h('span', { class: 'cs-impl-name' }, c.label ? `${c.label}（${c.name}）` : c.name),
+                activeRng === c.name && h('span', { class: 'cs-tag', 'data-skin': 'settings.tag.active' }, '当前已生效'),
+                h('span', { class: 'cs-impl-source' }, `登记单元：${bridge.gachaRngSource?.(c.name) ?? '扩展单元'}`),
+              ], pickedRng === c.name)),
+              unloadedRng && rngOpt(pickedRng, [
+                h('span', { class: 'cs-impl-name' }, pickedRng),
+                h('span', { class: 'cs-tag warn', 'data-skin': 'settings.tag.unloaded' }, '已卸载'),
+              ], true, true))))
+
+        const payCandidates = bridge.control.paymentProviders()
+        const pickedPay = bridge.control.pickedPaymentProvider()
+        const activePay = bridge.control.activePaymentProvider()
+        const thirdPartyPay = payCandidates.filter((c) => !c.builtin)
+        const unloadedPay = pickedPay !== undefined && !payCandidates.some((c) => c.name === pickedPay)
+        const payOpt = (
+          value: string | undefined,
+          labelNodes: Array<Node | false>,
+          checked: boolean,
+          disabled = false,
+        ) => h('label', { class: 'cs-radio', 'data-skin': 'settings.payment.provider.opt' },
+          h('input', {
+            type: 'radio',
+            name: 'cs-online-payment-provider',
+            value: value ?? 'builtin',
+            checked,
+            disabled: onlineBusy || disabled,
+            'data-skin': 'settings.payment.provider.radio',
+            onchange: () => {
+              void runRouteTask('正在保存支付提供方选择…', async () => {
+                const err = bridge.savePaymentProviderPref ? await bridge.savePaymentProviderPref(value) : undefined
+                if (err) {
+                  routeStatus = err
+                  return
+                }
+                bridge.control.selectPaymentProvider(value)
+                routeStatus = value ? `已切换支付提供方：${value}（不访问内置保险库）` : '已切回框架内置支付通道'
+              })
+            },
+          }),
+          ...labelNodes)
+
+        section.append(
+          h('div', { class: 'cs-row cs-impl' },
+            h('div', {},
+              h('span', { class: 'settings-label' }, '支付提供方（payment:provider@1）'),
+              h('p', { class: 'settings-hint' }, '第三方提供方仅由用户手动选用且严禁读取内置凭据保险库或宿主回调秘钥。')),
+            h('fieldset', { class: 'cs-impl-screen', 'data-skin': 'settings.payment.provider.list' },
+              h('legend', {}, '支付通道实现'),
+              payOpt(undefined, [
+                h('span', { class: 'cs-impl-name' }, '框架内置支付通道（宿主持有凭据）'),
+                activePay === 'builtin' && h('span', { class: 'cs-tag', 'data-skin': 'settings.tag.active' }, '当前已生效'),
+                h('span', { class: 'cs-impl-source' }, '登记单元：框架内置'),
+              ], pickedPay === undefined),
+              ...thirdPartyPay.map((c) => payOpt(c.name, [
+                h('span', { class: 'cs-impl-name' }, c.label ? `${c.label}（${c.name}）` : c.name),
+                activePay === c.name && h('span', { class: 'cs-tag', 'data-skin': 'settings.tag.active' }, '当前已生效'),
+                h('span', { class: 'cs-impl-source' }, `登记单元：${bridge.paymentProviderSource?.(c.name) ?? '扩展单元'} · ${c.channelKind}`),
+              ], pickedPay === c.name)),
+              unloadedPay && payOpt(pickedPay, [
+                h('span', { class: 'cs-impl-name' }, pickedPay),
                 h('span', { class: 'cs-tag warn', 'data-skin': 'settings.tag.unloaded' }, '已卸载'),
               ], true, true))))
 

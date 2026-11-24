@@ -87,6 +87,9 @@ pub fn table() -> Vec<Route> {
         Route { name: "host.online.realname.submit", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::realname_submit },
         Route { name: "host.online.public", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::public_request },
         Route { name: "host.online.authed", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::authed_request },
+        Route { name: "host.online.payment.request", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::payment_request },
+        Route { name: "host.online.payment.callback.start", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::payment_callback_start },
+        Route { name: "host.online.payment.callback.poll", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::payment_callback_poll },
         Route { name: "host.online.download.start", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::download_start },
         Route { name: "host.online.download.poll", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::download_poll },
         Route { name: "host.online.download.cancel", callers: Callers::TrustFrame, channel: Channel::Release, handler: online_vault::download_cancel },
@@ -259,11 +262,16 @@ mod tests {
 
     #[test]
     fn trust_routes_are_trust_frame_only() {
+        let mut online_count = 0usize;
         for r in table() {
+            if r.name.starts_with("host.online.") {
+                online_count += 1;
+            }
             if r.name.starts_with("host.trust.") || r.name.starts_with("host.online.") {
                 assert_eq!(r.callers, Callers::TrustFrame, "{}", r.name);
             }
         }
+        assert_eq!(online_count, 17);
     }
 
     #[test]

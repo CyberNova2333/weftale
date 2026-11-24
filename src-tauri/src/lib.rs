@@ -64,6 +64,8 @@ pub struct HostState {
     pub online_vault_lock: Mutex<()>,
     /// Phase 5 第 2 批：热更新流式下载任务表（仅 TrustFrame 路由可达，doc-v1.130.0）。
     pub hotfix_downloads: Mutex<online_vault::HotfixDownloads>,
+    /// Phase 5 第 4 批：支付秘密暂存与回环回调会话表（仅 TrustFrame 路由可达，doc-v1.132.0）。
+    pub payment_sessions: Mutex<online_vault::PaymentSessions>,
     /// 已暂存、尚未被 import 取走的包内模块（地址一次性，见 routes::StagedModules）。
     pub modules: Mutex<routes::StagedModules>,
     /// 应用数据目录下的 packs/（附录 D Q27）。
@@ -312,6 +314,7 @@ pub fn run() {
                     .map(|d| d.join("online-vault.json")),
                 online_vault_lock: Mutex::new(()),
                 hotfix_downloads: Mutex::default(),
+                payment_sessions: Mutex::default(),
                 modules: Mutex::default(),
                 packs_dir: app.path().app_local_data_dir().ok().map(|d| d.join("packs")),
                 pack_handles: Mutex::default(),
@@ -363,6 +366,7 @@ mod tests {
             online_vault_file: None,
             online_vault_lock: Mutex::new(()),
             hotfix_downloads: Mutex::default(),
+            payment_sessions: Mutex::default(),
             modules: Mutex::default(),
             packs_dir: None,
             pack_handles: Mutex::default(),

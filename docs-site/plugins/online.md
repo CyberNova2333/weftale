@@ -1,6 +1,6 @@
 ---
 title: Online（在线与运营）
-description: Online 大插件（online@1）的职责边界、宿主持有凭据保险库与受限鉴权代理、开放 REST/JSON v1 协议、27 项集中错误码、第 1–3 批服务与在线中心界面参考。
+description: Online 大插件（online@1）的职责边界、宿主持有凭据保险库、受限鉴权代理与支付通道、开放 REST/JSON v1 协议（36 端点 / 32 错误码）、全四批服务与界面参考。
 ---
 
 # Online（在线与运营）
@@ -11,25 +11,25 @@ description: Online 大插件（online@1）的职责边界、宿主持有凭据�
 | :--- | :--- |
 | **大插件** | `Online` |
 | **契约版本** | `online@1` |
-| **所属阶段** | Phase 5（分四批推进；第 1 批底座／开放协议 v1／宿主持有凭据保险库／账号认证、第 2 批分发热更新／远程签名清单同步，以及第 3 批活动日程／公告邮件／好友社交与受限鉴权代理均已落地） |
-| **当前状态** | 实现中（`account:auth`、`update:hotfix`、`liveops:schedule`、`liveops:mail`、`social:friends`、`social:profile`、`online:resolve-endpoint`、`account:on-login`、`update:on-progress`、`liveops:on-event`、`social:on-update`、`net:transport@1` 已通过网页与四端原生宿主共享契约；第 4 批扭蛋支付待实现） |
-| **源码目录** | `src/core/online/`、`src/shared/online-*.ts`、`src/shared/hotfix-guard.ts`、`src-tauri/src/online_vault.rs`、`src/trust/online-vault.ts`、`src/shell/online-hub-modal.ts` |
+| **所属阶段** | Phase 5（全部四批均已落地：第 1 批底座／开放协议 v1／凭据保险库／账号认证、第 2 批分发热更新／远程签名清单同步、第 3 批活动日程／邮箱／社交与受限鉴权代理，以及第 4 批扭蛋与宿主持有凭据支付通道） |
+| **当前状态** | 已完成（全四批服务、机制插槽、通知与实现位已通过网页与 Linux／Windows 11／Android 14／macOS 15.8.3 原生宿主共享契约） |
+| **源码目录** | `src/core/online/`、`src/shared/online-*.ts`、`src/shared/hotfix-guard.ts`、`src-tauri/src/online_vault.rs`、`src/trust/online-vault.ts`、`src/shell/{online-hub-modal,gacha-modal,payment-modal}.ts` |
 
 ## 职责与边界
 
 - **职责**：
-  - 提供在线开放 REST/JSON v1 协议客户端（26 个标准端点）与 27 项集中错误码、下载线路与自定义网络传输层切换（`net:transport@1`）、端点解析机制插槽（`online:resolve-endpoint`）。
+  - 提供在线开放 REST/JSON v1 协议客户端（36 个标准端点）与 32 项集中错误码、下载线路与自定义网络传输层切换（`net:transport@1`）、端点解析机制插槽（`online:resolve-endpoint`）。
   - 提供宿主持有凭据的账号登录、会话恢复、令牌刷新、退出、一次性引继码签发与核销、实名状态查询与提交（`account:auth`）及登录态变更通知（`account:on-login`）。
   - 提供四类可变单元与分发包的热更新检查、并发流式下载、哈希校验、远程签名清单同步（`update:hotfix`）与实时进度通知（`update:on-progress`）。
   - 提供公开活动日程／公告与受限鉴权代理驱动的邮箱领附件、好友／名片助战（`liveops:schedule`、`liveops:mail`、`social:friends`、`social:profile`）及状态通知（`liveops:on-event`、`social:on-update`）。
-  - 第 4 批按阶段继续扩展扭蛋与支付。
+  - 提供扭蛋卡池公示、卡池改写插槽、服务端抽卡／天井兑换／离线模拟抽卡（`gacha:pools`、`gacha:draw`、`gacha:resolve-pool`、`gacha:on-result`、`gacha:rng@1`）与宿主持有凭据支付通道、本地回环／独立信任源 HMAC-SHA256 回调核验（`payment:catalog`、`payment:orders`、`payment:on-order`、`payment:provider@1`）。
 - **不做什么**：
-  - 不负责单机存档读写与孤儿清理（由 [Save](/plugins/save) 负责）；邮箱领附件（`claim` / `claimAll`）仅返回服务端确认回执，**绝不直接改写**任何单机存档槽位。
-  - 不把访问令牌、刷新令牌、引继密码或实名证件号写入外壳同源 `localStorage`／`sessionStorage`／IndexedDB，也不向外壳或扩展暴露令牌原文。
+  - 不负责单机存档读写与孤儿清理（由 [Save](/plugins/save) 负责）；邮箱领附件、服务端抽卡、天井兑换与支付发奖仅返回服务端确认回执或更新在线货币余额，**绝不直接改写**任何单机存档槽位。
+  - 不把访问令牌、刷新令牌、引继密码、实名证件号或支付回调密钥／提供方令牌写入外壳同源 `localStorage`／`sessionStorage`／IndexedDB，也不向外壳或扩展暴露敏感凭据原文。
   - 热更新**绝不能**修改、替换或覆盖任何大插件、根插件名单（RPM）、随构建打包的内置包或安全关键信任界面；清单与归档双重硬守卫会在装载前直接拒绝。
-  - 在线能力不可用、未配置线路或缺少独立凭据源时，单机流程、内置章节与本机包照常运行，且启动后静默保持零网络请求。
+  - 在线能力不可用、未配置线路或缺少独立凭据源时，单机流程、内置章节与本机包照常运行，且启动后静默保持零网络请求（扭蛋模拟可使用离线本地随机）。
 
-## 对外接口（`online@1` 第 1–3 批）
+## 对外接口（`online@1` 全部四批）
 
 | 名称 | 类别 | policy | 说明 |
 | :--- | :--- | :--- | :--- |
@@ -39,12 +39,21 @@ description: Online 大插件（online@1）的职责边界、宿主持有凭据�
 | `liveops:mail` | 服务 | 写边 `closed`；调用策略 `public`（读 `public`、管理 `closed`） | 邮件分页列表、未读统计、已读标记、幂等领附件（同飞去重）与清理已读 |
 | `social:friends` | 服务 | 写边 `closed`；调用策略 `public`（读 `public`、管理 `closed`） | 好友列表、用户搜索、好友申请收发与回应、移除好友与拉黑／解黑 |
 | `social:profile` | 服务 | 写边 `closed`；调用策略 `public`（读 `public`、管理 `closed`） | 本人及他人公开名片摘要与助战编队查询与更新 |
+| `gacha:pools` | 服务 | 写边 `closed`；调用策略 `public`（读 `public`、管理 `closed`） | 扭蛋卡池目录、概率公示、保底／天井信息读取与公开列表刷新 |
+| `gacha:draw` | 服务 | 写边 `closed`；调用策略 `public`（读 `public`、管理 `closed`） | 服务端抽卡、天井兑换、离线模拟抽卡（经 `gacha:rng@1`，不触网）与抽卡记录查询 |
+| `payment:catalog` | 服务 | 写边 `closed`；调用策略 `public`（读 `public`、管理 `closed`） | 商城在售商品目录读取与在线货币余额查询（经支付专属隔离通道） |
+| `payment:orders` | 服务 | 写边 `closed`；调用策略 `public`（读 `public`、管理 `closed`） | 支付订单创建、隔离回调监听／核验（Rust 回环或独立源 HMAC-SHA256）、状态查询与取消 |
 | `online:resolve-endpoint` | 机制插槽 | `trusted`（`before`／`after`／`replace` 均为 `trusted`） | 将逻辑端点标识解析为受控 URL、路径与附加请求头 |
+| `gacha:resolve-pool` | 机制插槽 | `trusted`（`before`／`after`／`replace` 均为 `trusted`） | 改写卡池展示标题、简介、`bannerUrl`、单十连消耗或概率（经 `sanitizeGachaPool` 清洗，禁改 `poolId`/`pityCount`/`sparkPt`） |
 | `account:on-login` | 通知 | — | 登录、刷新、退出、引继核销或实名更新导致会话摘要变化时广播 `{ event, session, at }` |
 | `update:on-progress` | 通知 | — | 热更新检查、槽位下载速率／字节进度、哈希校验、安全边界拒绝与安装状态变化时广播 `{ status, at }` |
 | `liveops:on-event` | 通知 | — | 活动日程刷新、公告标已读、邮箱状态变化或领附件回执产生时广播 `{ kind, at, ... }` |
 | `social:on-update` | 通知 | — | 好友列表、申请队列、黑名单或名片／助战编队变化时广播 `{ kind, at, ... }` |
+| `gacha:on-result` | 通知 | — | 卡池刷新、服务端抽卡、离线模拟、天井兑换与历史刷新时广播 `{ kind, at, ... }` |
+| `payment:on-order` | 通知 | — | 商品目录、在线余额、下单、回调结算、核验或撤单产生脱敏订单变更时广播 `{ kind, at, ... }` |
 | `net:transport@1` | 实现位 | `trusted`（`single`，`onUnload: 'fallback'`，`default: 'builtin'`，`selectPolicy: 'never'`） | 网络传输实现位；注册后不自动抢占 `builtin`，仅允许玩家在独立设置「下载线路」手动切换 |
+| `gacha:rng@1` | 实现位 | `trusted`（`single`，`onUnload: 'fallback'`，`default: 'builtin'`，`selectPolicy: 'never'`） | 扭蛋本地模拟随机器实现位；注册后不自动抢占 `builtin`，卸载自动回落并保留用户选择 |
+| `payment:provider@1` | 实现位 | `trusted`（`single`，`onUnload: 'fallback'`，`default: 'builtin'`，`selectPolicy: 'never'`） | 支付提供方实现位；切换第三方提供方后绝不访问内置保险库且缺方法时绝不静默回落内置，卸载自动回落 `builtin` |
 
 ### `account:auth` 方法级权限
 
@@ -85,23 +94,27 @@ description: Online 大插件（online@1）的职责边界、宿主持有凭据�
 | `liveops:mail` | `list(options?)`、`unreadCount()` | `refresh(options?)`、`markRead(mailIds)`、`claim(mailId)`、`claimAll()`、`deleteRead(mailIds?)` |
 | `social:friends` | `list()`、`requests()`、`blocked()` | `refresh(options?)`、`search(query, limit?)`、`sendRequest(input)`、`respondRequest(input)`、`removeFriend(accountId)`、`block(input)`、`unblock(targetAccountId)` |
 | `social:profile` | `mine()`、`get(accountId, options?)`、`supports(accountId?)` | `refresh(options?)`、`updateProfile(input)`、`setSupports(supports)` |
+| `gacha:pools` | `list(options?)`、`get(poolId)` | `refresh(options?)` |
+| `gacha:draw` | `history(options?)` | `draw(input)`、`simulate(input)`、`exchange(input)`、`refreshHistory(options?)` |
+| `payment:catalog` | `products(options?)`、`balances()` | `refresh(options?)`、`refreshBalances()` |
+| `payment:orders` | `list()`、`get(orderId)` | `status(orderId)`、`create(input)`、`checkout(input)`、`pollCheckout(callbackId)`、`verify(input)`、`cancel(orderId)` |
 
 ## 机制插槽与实现位边界
 
-| 维度 | `online:resolve-endpoint`（机制插槽） | `net:transport@1`（实现位） |
+| 维度 | 机制插槽（`online:resolve-endpoint`、`gacha:resolve-pool`） | 实现位（`net:transport@1`、`gacha:rng@1`、`payment:provider@1`） |
 | :--- | :--- | :--- |
-| **定位** | 在发起请求前对逻辑端点（如 `'account.login'`、`'hotfix.manifest'`）的解析结果做 `before`／`after`／`replace` 改写 | 提供 HTTP/JSON 与可选二进制制品流式下载传输适配器（如自定义网关或测试替身） |
-| **四档归属** | 介入此插槽的单元归类为 **Mod**（`policy: 'trusted'`，触发审计报告） | 登记此实现位的单元归类为 **Plugin**（`policy: 'trusted'`，仍须走信任审批，不自动抢占内置） |
-| **安全护栏** | 改写结果须通过 `validateEndpointUrl`（仅允许 `https:` 或显式测试开关下的回环 `http://127.0.0.1`／`localhost`／`[::1]`，拒绝非安全协议与内嵌凭据）与 `sanitizeCustomHeaders`（禁止覆写 `Authorization`、`Cookie`、`Host`、`X-Api-Version`、`Idempotency-Key`、`Adv-Caller-Token` 等保留头） | 注册后**不自动替换**内置传输层（`selectPolicy: 'never'`），须由玩家在独立设置「下载线路」手动切换；卸载时自动回落 `builtin` 并保留偏好，重装后自动恢复 |
-| **凭据边界** | 只接触逻辑端点名与公开 URL／安全自定义头，不接触令牌 | 第三方适配器切换后隔离级别标注为 `external-adapter`，**绝不读取**内置保险库持有的任何令牌 |
+| **定位** | `online:resolve-endpoint` 在发起请求前对逻辑端点做 `before`／`after`／`replace` 改写；`gacha:resolve-pool` 改写卡池展示名称、简介、`bannerUrl`、消耗或概率摘要 | `net:transport@1` 提供 HTTP/JSON 与流式下载适配器；`gacha:rng@1` 提供本地模拟抽卡随机器；`payment:provider@1` 提供外部支付网关提供方适配器 |
+| **四档归属** | 介入任一机制插槽的单元归类为 **Mod**（`policy: 'trusted'`，触发审计报告） | 登记任一实现位的单元归类为 **Plugin**（`policy: 'trusted'`，仍须走信任审批，不自动抢占内置） |
+| **安全护栏** | `online:resolve-endpoint` 结果须过 `validateEndpointUrl` 与 `sanitizeCustomHeaders`（禁覆写 `Authorization`／`Cookie`／`Host`／`X-Api-Version`／`Idempotency-Key`／`Adv-Caller-Token`）；`gacha:resolve-pool` 输出再经 `sanitizeGachaPool` 清洗并锁死 `poolId`、`pityCount` 与 `sparkPt` | 三者均为 `single`、`onUnload: 'fallback'`、`default: 'builtin'`、`selectPolicy: 'never'`：注册后**不自动抢占**内置实现，仅可在设置「下载线路」手动切换；卸载时自动回落 `builtin` 并保留偏好，重装后自动恢复 |
+| **凭据边界** | 只接触逻辑端点名或公开展示字段，绝不接触会话令牌或支付回调密钥 | 切换第三方 `net:transport@1` 或 `payment:provider@1` 后**绝不触及**内置保险库令牌与宿主密钥；第三方 `payment:provider@1` 缺方法时如实报 `PAYMENT_PROVIDER_UNSUPPORTED`，**绝不静默回落**内置通道 |
 
 ## 宿主持有凭据与同源隔离
 
 1. **Tauri 原生宿主（`host-native`）**：
    - 访问令牌与刷新令牌完全保存在 Rust 宿主侧的 `online-vault.json`（位于应用本地数据目录，Unix 权限 `0600`、全程经 `fsguard::no_follow` 防符号链接与跨进程文件锁保护）。
-   - 全部 **14 条** `host.online.*` 静态路由（10 条账号与公开请求路由 + 1 条受限鉴权代理路由 `host.online.authed` + 3 条流式下载路由 `host.online.download.start`／`poll`／`cancel`）均限定 `Callers::TrustFrame`：外壳与扩展所在页面无法直接调用，必须经 `boot` 建立的单次 `MessageChannel` 由独立信任页转发。Rust 使用内置 `ureq` + `rustls` 直接发起 HTTPS 请求、禁用自动重定向、绑定 `apiOrigin` 并注入 `Authorization: Bearer <token>`（热更新下载与公开端点绝不附会话令牌）；`host.online.authed` 额外强制 `GET`／`POST` 与路径前缀白名单（仅放行 `/v1/liveops/` 与 `/v1/social/`，拒绝 `..`、反斜杠、编码穿越及控制字符），并在 `401 AUTH_TOKEN_REVOKED` 时自动清空保险库、剥离响应中意外出现的凭据键名，确保令牌原文永不进入 WebView JavaScript 上下文。
+   - 全部 **17 条** `host.online.*` 静态路由（10 条账号与公开请求路由 + 1 条受限鉴权代理路由 `host.online.authed` + 3 条支付专属隔离路由 `host.online.payment.{request,callback.start,callback.poll}` + 3 条流式下载路由 `host.online.download.{start,poll,cancel}`）均限定 `Callers::TrustFrame`：外壳与扩展所在页面无法直接调用，必须经 `boot` 建立的单次 `MessageChannel` 由独立信任页转发。Rust 使用内置 `ureq` + `rustls` 直接发起 HTTPS 请求、禁用自动重定向、绑定 `apiOrigin` 并注入 `Authorization: Bearer <token>`（热更新下载与公开端点绝不附会话令牌）；`host.online.authed` 强制 `GET`／`POST` 与 `/v1/liveops/`、`/v1/social/`、`/v1/gacha/` 前缀白名单并**显式拒绝 `/v1/payment/`**；支付路由通过 `std::net::TcpListener::bind("127.0.0.1:0")` + 随机防重放口令 + RFC 2104 HMAC-SHA256 在 Rust 侧验证本地回调后直连绑定源 `/v1/payment/orders/verify`，并截留且剥离响应中 `callbackSecret`、`providerToken`、`clientSecret`、`webhookSecret`、`receiptRaw`、`providerSignature`、`callbackPayload` 等高敏字段，并在 `401 AUTH_TOKEN_REVOKED` 时自动清空保险库与支付回调状态，确保令牌与密钥原文永不进入 WebView JavaScript 上下文。
 2. **纯浏览器双源宿主（`isolated-origin` / `unsupported`）**：
-   - 当配置了与外壳不同源的独立信任页（如开发模式 `5173`／`5174` 或生产双域名）时，令牌仅保存在独立信任页源的 IndexedDB（`adv-online-vault`），公开请求、受限鉴权请求（`/v1/liveops/`、`/v1/social/`）与热更新二进制流下载均由独立信任页执行，主壳只收到白名单清洗后的摘要或已过校验的制品字节；选用未提供 `sendAuthed` 的第三方 `net:transport@1` 适配器时，**绝不回落**调用内置保险库。
+   - 当配置了与外壳不同源的独立信任页（如开发模式 `5173`／`5174` 或生产双域名）时，令牌与待核验支付密钥仅保存在独立信任页源（`adv-online-vault` IndexedDB 与内存态，登录／登出／刷新／引继切换即时清空），公开请求、受限鉴权请求（`/v1/liveops/`、`/v1/social/`、`/v1/gacha/`）、热更新二进制流下载及 `trust-origin-redirect` + WebCrypto HMAC-SHA256 支付回调核验均由独立信任页执行，主壳只收到白名单清洗后的摘要或已过校验的制品字节；选用未实现对应方法的第三方 `net:transport@1` 或 `payment:provider@1` 适配器时，**绝不回落**调用内置保险库。
    - 若运行环境未提供受隔离的独立信任页源，按宿主能力诚实报告原则返回 `ONLINE_VAULT_UNSUPPORTED`，绝不退化到主壳同源 `localStorage`。
 
 ## 热更新安全硬边界与远程签名清单
@@ -148,10 +161,15 @@ description: Online 大插件（online@1）的职责边界、宿主持有凭据�
 | `LIVEOPS_MAIL_EXPIRED` | 410 | 否 | 该邮件已过期，无法领取或操作 |
 | `SOCIAL_USER_BLOCKED` | 403 | 否 | 对方或当前账号已设置拉黑，无法执行该社交操作 |
 | `SOCIAL_LIMIT_REACHED` | 422 | 否 | 好友数量、待处理申请或黑名单已达到上限 |
+| `GACHA_POOL_CLOSED` | 410 | 否 | 当前扭蛋卡池未开放或已结束 |
+| `GACHA_INSUFFICIENT_CURRENCY` | 402 | 否 | 抽卡货币、抽卡券或天井点数不足 |
+| `PAYMENT_CANCELLED` | 0 | 否 | 支付流程已取消或回调超时 |
+| `PAYMENT_VERIFY_FAILED` | 422 | 否 | 支付回调签名、防重放口令或票据核验失败 |
+| `PAYMENT_PROVIDER_UNSUPPORTED` | 0 | 否 | 当前宿主环境或支付提供方不支持该支付动作 |
 
-## 开放 REST/JSON v1 协议与第 1–3 批端点规范
+## 开放 REST/JSON v1 协议与全四批端点规范
 
-以下 26 个端点统一使用 RFC 2606 保留测试域名 `https://api.example.invalid`，不包含任何私有地址或运营配置。幂等写端点额外附带 `Idempotency-Key` 请求头。
+以下 36 个端点统一使用 RFC 2606 保留测试域名 `https://api.example.invalid`，不包含任何私有地址或运营配置。幂等写端点额外附带 `Idempotency-Key` 请求头。
 
 ### 1. `online.routes` — 查询可用下载线路
 
@@ -396,14 +414,57 @@ description: Online 大插件（online@1）的职责边界、宿主持有凭据�
 
 - **方法与路径**：`POST /v1/social/friends/block`（受限鉴权代理 `Bearer` + `Idempotency-Key`，请求体 `{ "targetAccountId", "blocked": boolean }`，不自动重试）
 
+### 27. `gacha.pools` — 拉取公开扭蛋卡池与概率公示
+
+- **方法与路径**：`GET /v1/gacha/pools`（公开非鉴权，幂等：是，最多自动重试 2 次）
+
+### 28. `gacha.draw` — 服务端扭蛋抽卡（1 连／10 连）
+
+- **方法与路径**：`POST /v1/gacha/draw`（受限鉴权代理 `Bearer` + `Idempotency-Key`，请求体 `{ "poolId", "count": 1 | 10, "currency"? }`，不自动重试；绝不改动单机 Save）
+
+### 29. `gacha.exchange` — 卡池天井点数兑换
+
+- **方法与路径**：`POST /v1/gacha/exchange`（受限鉴权代理 `Bearer` + `Idempotency-Key`，请求体 `{ "poolId", "itemId", "quantity"? }`，不自动重试）
+
+### 30. `gacha.history` — 分页读取服务端抽卡与兑换记录
+
+- **方法与路径**：`GET /v1/gacha/history`（受限鉴权代理 `Bearer`，查询参数 `poolId` / `cursor` / `limit`，幂等：是，最多自动重试 2 次）
+
+### 31. `payment.products` — 拉取公开商城商品清单
+
+- **方法与路径**：`GET /v1/payment/products`（公开非鉴权，幂等：是，最多自动重试 2 次）
+
+### 32. `payment.balance` — 读取在线货币余额摘要
+
+- **方法与路径**：`GET /v1/payment/balance`（支付专属通道 `Bearer`，幂等：是，最多自动重试 2 次）
+
+### 33. `payment.order.create` — 创建支付订单
+
+- **方法与路径**：`POST /v1/payment/orders`（支付专属通道 `Bearer` + `Idempotency-Key`，请求体 `{ "productId", "quantity"? }`，不自动重试；高敏 `callbackSecret`/`providerToken` 在隔离边界截留不回传前端）
+
+### 34. `payment.order.status` — 查询指定订单支付状态
+
+- **方法与路径**：`GET /v1/payment/orders/status`（支付专属通道 `Bearer`，查询参数 `orderId`，幂等：是，最多自动重试 2 次）
+
+### 35. `payment.order.verify` — 提交支付回调签名核验与发奖入账
+
+- **方法与路径**：`POST /v1/payment/orders/verify`（支付专属通道 `Bearer` + `Idempotency-Key`，通常由 Rust `127.0.0.1:0` 回环监听或独立信任源验证 HMAC-SHA256 与防重放口令后直连触发，不自动重试；绝不改动单机 Save）
+
+### 36. `payment.order.cancel` — 取消待支付订单
+
+- **方法与路径**：`POST /v1/payment/orders/cancel`（支付专属通道 `Bearer` + `Idempotency-Key`，请求体 `{ "orderId" }`，不自动重试；同步中止本地宿主回调监听）
+
 ## 外壳界面集成
 
 - **顶栏线路胶囊**（`[data-skin="shell.capsule.route"]`）：显示 `线路：<当前线路名>`，点击直接打开独立设置「下载线路」分组。
 - **顶栏在线中心入口与三页签弹窗**（`[data-skin="shell.capsule.online-hub"]`、`[data-skin="shell.capsule.online-hub.badge"]`、`[data-skin="online-hub.frame"]`）：点击胶囊弹出「在线中心」三页签界面——「活动与公告」（`[data-skin="online-hub.tab.liveops"]`）、「邮箱」（`[data-skin="online-hub.tab.mail"]`）与「好友与名片」（`[data-skin="online-hub.tab.social"]`）；顶栏徽标汇总未读公告与未读邮件总数，离线或未登录时温和展示单机不受影响提示。首帧稳定后仅在已配置在线线路时静默刷新公开活动日程，仅在已登录时补充同步未读邮件数。
+- **顶栏独立「扭蛋」与「商城」入口及弹窗**（`[data-skin="shell.capsule.gacha"]`、`[data-skin="gacha.frame"]`、`[data-skin="shell.capsule.payment"]`、`[data-skin="payment.frame"]`）：
+  - 「扭蛋」弹窗展示卡池目录、概率公示、保底／天井进度、服务端 1/10 连抽、天井兑换、离线模拟抽卡（走 `gacha:rng@1`，零网络请求）与历史记录，明确提示离线单机不受影响、绝不改动单机 Save。
+  - 「商城」弹窗顶部展示当前支付隔离通道形态（`[data-skin="payment.isolation"]`：Tauri Rust 本地回环 / 网页独立信任源 / 外部适配器 / 不支持）、实名入口跳转与「仅记录在线余额与订单回执，绝不修改本地 Save 存档」边界说明（`[data-skin="payment.save-boundary"]`），支持目录浏览、下单、回调轮询核验与撤单。
 - **热更新控制栏与下载浮层**（`[data-skin="hotfix.bar"]`、`[data-skin="hotfix.summary"]`、`[data-skin="hotfix.button.check"]`、`[data-skin="hotfix.button.apply"]`、`[data-skin="hotfix.button.cancel"]`）：
   - 在主页与非全屏界面展示待更新摘要与一键检查／更新／取消入口；进入设置、战斗、探索、养成、图鉴等全屏界面时自动隐藏。
   - 下载期间实时驱动多并发任务槽与吸底总进度栏（总百分比单调不减，指数平滑速率与剩余时间估算），支持单槽取消、可恢复失败重试、两击确认重下及 `unchecked` 待确认项核验；被安全边界拒绝的条目直接标注不可重试原因。
-- **独立设置「下载线路」**（`[data-skin="settings.nav.route"]`、`[data-skin="settings.route.check-hotfix"]`）：支持配置 HTTPS 基础端点 URL、拉取服务端线路列表、切换内置或已装载的 `net:transport@1` 传输层实现，以及手动触发「检查更新与签名清单」。
+- **独立设置「下载线路」**（`[data-skin="settings.nav.route"]`、`[data-skin="settings.route.check-hotfix"]`、`[data-skin="settings.gacha.rng.list"]`、`[data-skin="settings.payment.provider.list"]`）：支持配置 HTTPS 基础端点 URL、拉取服务端线路列表、手动触发「检查更新与签名清单」，以及分别单选切换 `net:transport@1`、`gacha:rng@1` 与 `payment:provider@1` 实现（均设 `selectPolicy: 'never'`，不自动抢占 `builtin`）。
 - **独立设置「账号」**（`[data-skin="settings.nav.account"]`）：展示当前宿主凭据隔离形态（`原生宿主隔离`、`独立信任源隔离`、`外部适配器` 或 `不支持`）、脱敏会话摘要、登录／刷新／退出表单、一次性引继码签发与核销，以及实名状态查询与提交；密码与引继密码输入框在提交后立即清空。
 
 ## 相关页面

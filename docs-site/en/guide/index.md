@@ -22,7 +22,7 @@ This page answers three main questions: what this is, what is required, and how 
 | Runtime | Pure browser serves as the functional baseline; Tauri 2 host complements differences beyond browser capabilities |
 | Extension Units | Four tiers: Data Packs, Asset Packs, Plugins, and Mods, unified under admission checks at load time |
 | Content Policy | Repository contains zero third-party content; built-in original sample "A Belated Letter" provides a complete walkthrough of core workflows |
-| Current Phase | Phase 0, Phase 1, Phase 2, and Phase 3 completed; Phase 4 In Progress (orphan GC, cloud save host contracts / offline sync queue / 3-way conflict resolution / cross-host `SaveBundle` interchange / cloud orphan deletion propagation & Linux/Android native automation landed); Phase 5–6 planned |
+| Current Phase | Phase 0, Phase 1, Phase 2, Phase 3, and Phase 5 (all 4 `Online` batches) completed; Phase 4 In Progress (orphan GC, cloud save host contracts / offline sync queue / 3-way conflict resolution / cross-host `SaveBundle` interchange / cloud orphan deletion propagation & Linux/Android native automation landed); Phase 6 planned |
 
 The most fundamental architectural tradeoff of the framework is "Large Plugins immutably sealed, Small Plugins swappable": the collection of Large Plugins is fixed at build time by the Root Plugin Manifest (RPM), with manifest and entry hashes validated during startup; third parties cannot inject new Large Plugins and can only extend capabilities via Data Packs, Asset Packs, Plugins, and Mods. For details, see [Root Plugin Manifest (RPM)](/en/architecture/rpm) and [Large & Small Plugins](/en/architecture/large-plugins).
 
@@ -30,8 +30,8 @@ The most fundamental architectural tradeoff of the framework is "Large Plugins i
 
 | Dimension | What Weftale Delivers | Explicit Non-Goals & Hard Bounds |
 | :--- | :--- | :--- |
-| Kernel & RPM | 15 implemented root plugins (`14` in `runtime`, `15` in `editor` with `Author`) verified via JCS + SHA-256 within 60s | Third-party units cannot register new large plugins or modify `closed` contracts; no cross-plugin static imports |
-| Four-Tier Units & Caps | Data Packs / Asset Packs / Plugins / Mods via 7-step loader + stateless `judge`; provides `caps:raw-bytes` and `caps:fs-read` | `caps:net-fetch` is **currently unavailable**; built-in remote cloud account backends, `Online` (Phase 5), and full studio (Phase 6) stay planned; never hands raw capability handles |
+| Kernel & RPM | 16 implemented root plugins (`15` in `runtime`, `16` in `editor` with `Author`) verified via JCS + SHA-256 within 60s | Third-party units cannot register new large plugins or modify `closed` contracts; no cross-plugin static imports |
+| Four-Tier Units & Caps | Data Packs / Asset Packs / Plugins / Mods via 7-step loader + stateless `judge`; provides `caps:raw-bytes` and `caps:fs-read` | `caps:net-fetch` is **currently unavailable** (network I/O uses `online@1` isolated channels); full studio (Phase 6) stays planned; never hands raw capability handles |
 | Isolation & Trust Origin | Worker + `acgcore` sandboxed codec translation; split Web origins (`5173` shell / `5174` trust) and Tauri `64 MiB` chunk guard | Blocks `assets/sui/` overrides; `release` rejects unsigned code unconditionally; bundles zero external assets or legacy auto-migration |
 
 > Want interactive schemas, slot rules, `pack.json` specs, and guard reason codes? Jump directly to the [API & Component Reference](/en/api-reference/).
@@ -85,7 +85,7 @@ pnpm test
 | Standalone Settings | Quick entry on home view | Adjusts audio, typography, themes, UI scaling, skins, and UI implementations; back action returns to home |
 | Settings Drawer | Inside playback view | Shares 5-channel audio volumes, CPS text speed, auto-wait duration, and fast-forward skip policy with standalone settings |
 
-The "Routes (Not yet available)" capsule in the top bar as well as download routes and account grouping in standalone settings are grayed out, representing capabilities planned for subsequent phases. The home view, standalone settings, and script playback are driven by a unified navigation stack; entering standalone settings temporarily hides shell runtime telemetry, phase cards, and unit lists, restoring them upon return. For more interface details, see [First Run](/en/guide/first-run).
+Top bar controls include Route, Online Hub, Gacha, and Store capsules, alongside unlocked "Download Routes" and "Account" tabs in standalone Settings (dual-origin web separation keeps credentials isolated, while offline or unconfigured sessions issue zero network requests). The home view, standalone settings, and script playback are driven by a unified navigation stack; entering standalone settings temporarily hides shell runtime telemetry, phase cards, and unit lists, restoring them upon return. For more interface details, see [First Run](/en/guide/first-run).
 
 ## Current Roadmap Progress
 
@@ -98,7 +98,7 @@ Status values strictly follow: `Completed / Testing / In Progress / Planned`. "C
 | Phase 2 | Staging & Audio | Completed |
 | Phase 3 | Gameplay & Content | Completed |
 | Phase 4 | Advanced Progression & Platform Adaptation | In Progress |
-| Phase 5 | Online Services & Operations | Planned |
+| Phase 5 | Online Services & Operations | Completed |
 | Phase 6 | Authoring Tools & Studio | Planned |
 
 For phase scope and exit criteria, see [Phases Overview](/en/phases/) and [Current Status & Tests](/en/phases/status). Passing individual tests is not treated as aggregate acceptance.

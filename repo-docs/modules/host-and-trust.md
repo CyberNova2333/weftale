@@ -18,7 +18,7 @@
 整套前端架构把「当前运行在 Tauri 原生 WebView 还是纯浏览器」的判断收敛在 `src/boot/` 两个入口文档中：
 
 - **主界面入口（`src/boot/main.ts`）**：调用宿主判定选择 `host/tauri` 适配器或 `host/web` 适配器，读取运行通道后挂载 Cordis 根上下文与 RPM 中的根插件。
-- **信任页入口（`src/boot/trust.ts`）**：作为独立 HTML 文档的入口运行在单独源上，通过 `src/host/tauri/ipc.ts` 的 `hasTauri()`（同时检查 `'__TAURI_INTERNALS__' in globalThis || '__ADV_HOST_INVOKE__' in globalThis`，以兼容 Linux WebKitGTK／macOS 下 `trust://localhost` 自定义协议子 iframe 未注入 `__TAURI_INTERNALS__` 的情形）选择 `tauriTrustStorage()`（Rust 侧应用数据文件）或 `indexedDbTrustStorage()`（独立源下的 IndexedDB），并绑定宿主持有的 Online 凭据保险库（Tauri 下转发至 `Callers::TrustFrame` 专属 `host.online.*` Rust 路由，网页端使用独立源 `adv-online-vault` IndexedDB），调用 `serveTrustPage(...)` 渲染决策界面、已签名发布者列表管理、在线凭据代理与主题同步。
+- **信任页入口（`src/boot/trust.ts`）**：作为独立 HTML 文档的入口运行在单独源上，通过 `src/host/tauri/ipc.ts` 的 `hasTauri()`（同时检查 `'__TAURI_INTERNALS__' in globalThis || '__ADV_HOST_INVOKE__' in globalThis`，以兼容 Linux WebKitGTK／macOS 下 `trust://localhost` 自定义协议子 iframe 未注入 `__TAURI_INTERNALS__` 的情形）选择 `tauriTrustStorage()`（Rust 侧应用数据文件）或 `indexedDbTrustStorage()`（独立源下的 IndexedDB），并绑定宿主持有的 Online 凭据保险库（Tauri 下转发至 17 条 `Callers::TrustFrame` 专属 `host.online.*` Rust 路由——含受限代理 `host.online.authed` 与 Rust 回环 HMAC-SHA256 支付隔离路由 `host.online.payment.*`；网页端使用独立源 `adv-online-vault` IndexedDB 与 `trust-origin-redirect` WebCrypto 支付验签），调用 `serveTrustPage(...)` 渲染决策界面、已签名发布者列表管理、在线凭据与支付隔离代理及主题同步。
 
 ## 独立双源与调试隔离
 

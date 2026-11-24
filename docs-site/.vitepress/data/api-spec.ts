@@ -3,7 +3,7 @@ import type { ApiCatalogSpec } from './api-types'
 export const apiSpecZh: ApiCatalogSpec = {
   project: 'Weftale · 契约、插槽与核心组件参考',
   subtitle:
-    '围绕「大插件构建期冻结（RPM 15 已落地 + 1 规划）+ 四档运行期单元 + fail-closed guard 准入 + 隔离翻译 Worker」梳理全部公开契约与扩展接口。',
+    '围绕「大插件构建期冻结（RPM 16 个全部落地）+ 四档运行期单元 + fail-closed guard 准入 + 隔离翻译 Worker」梳理全部公开契约与扩展接口。',
   environments: [
     { label: '浏览器外壳开发源', value: 'http://localhost:5173' },
     { label: '浏览器独立信任源', value: 'http://localhost:5174' },
@@ -48,15 +48,15 @@ export const apiSpecZh: ApiCatalogSpec = {
       group: 'rpm',
       kind: 'PLUGIN',
       title: '构建期冻结根插件名单 (RPM / rpm.json)',
-      signature: 'defineContract({ id, ... }) -> rpm.json (runtime: 14 / editor: 15)',
+      signature: 'defineContract({ id, ... }) -> rpm.json (runtime: 15 / editor: 16)',
       auth: 'JCS + SHA-256 60 秒启动核验',
       stability: '主干冻结核心',
       summary:
-        '从 src/core/*/contract.ts 生成的不可变清单。runtime 目标（index.html）锁定 14 个根插件，editor 目标（editor.html）加入 author@1 构成 15 个；第 16 个 online 模块仍在 Phase 5 规划中。',
+        '从 src/core/*/contract.ts 生成的不可变清单。runtime 目标（index.html）锁定 15 个根插件（含 online@1），editor 目标（editor.html）加入 author@1 构成全部 16 个。',
       relatedLink: '/architecture/rpm',
       relatedLabel: '查看 RPM 构建链路',
       capabilities: [
-        '涵盖 kernel@1、platform@1、asset@1、scriptplay@1、stage@1、audio@1、text@1、save@1、translate@1、battle@1、explore@1、growth@1、collection@1、extra@1 与 editor 专属 author@1',
+        '涵盖 kernel@1、platform@1、asset@1、scriptplay@1、stage@1、audio@1、text@1、save@1、translate@1、battle@1、explore@1、growth@1、collection@1、extra@1、online@1 与 editor 专属 author@1',
         '启动时以 no-store 拉取 rpm.json，在 60 秒总限期内先后校验 manifestHash、kernel entryHash 与各根插件字节完整性',
       ],
       limitations: [
@@ -112,9 +112,9 @@ export const apiSpecZh: ApiCatalogSpec = {
         {
           label: '双目标开发启动',
           lang: 'sh',
-          code: `# 14 根插件 runtime 目标（5173 外壳 + 5174 信任源）
+          code: `# 15 根插件 runtime 目标（5173 外壳 + 5174 信任源）
 pnpm run dev
-# 15 根插件 editor 目标（含 Author）
+# 16 根插件 editor 目标（含 Author）
 pnpm run dev:editor`,
         },
       ],
@@ -136,7 +136,7 @@ pnpm run dev:editor`,
         '支持在 pack.json 中标记 optional: true，宿主不支持时仅发出降级提示而非直接拒载',
       ],
       limitations: [
-        'caps:net-fetch（T2 网络抓取能力）在当前版本双端均不可用（在线能力属 Phase 5 规划）',
+        'caps:net-fetch（T2 网络抓取能力）对未信任扩展保持不可用（联网通道统一收归 online@1 隔离保险库与代理）',
         '必需（非 optional）能力缺失直接返回 GUARD_CAP_UNAVAILABLE；且宿主永不向任何扩展代码交出原生能力句柄',
       ],
       params: [
@@ -601,7 +601,7 @@ pnpm run scan:release -- dist/`,
 export const apiSpecEn: ApiCatalogSpec = {
   project: 'Weftale · Contracts, Slots & Component Reference',
   subtitle:
-    'Interactive reference for Weftale’s build-sealed Root Plugin Manifest (15 implemented / 1 planned), four-tier units, fail-closed guard adjudicator, sandboxed translation codecs, and neutral Script IR v1.',
+    'Interactive reference for Weftale’s build-sealed Root Plugin Manifest (all 16 large plugins landed), four-tier units, fail-closed guard adjudicator, sandboxed translation codecs, and neutral Script IR v1.',
   environments: [
     { label: 'Web Shell Origin (Dev)', value: 'http://localhost:5173' },
     { label: 'Isolated Trust Origin (Dev)', value: 'http://localhost:5174' },
@@ -646,15 +646,15 @@ export const apiSpecEn: ApiCatalogSpec = {
       group: 'rpm',
       kind: 'PLUGIN',
       title: 'Build-Sealed Root Plugin Manifest (rpm.json)',
-      signature: 'defineContract({ id, ... }) -> rpm.json (runtime: 14 / editor: 15)',
+      signature: 'defineContract({ id, ... }) -> rpm.json (runtime: 15 / editor: 16)',
       auth: 'JCS + SHA-256 60s Boot Deadline',
       stability: 'Build-Frozen Core',
       summary:
-        'Immutable build manifest generated from src/core/*/contract.ts. runtime freezes 14 root plugins while editor includes author@1 to reach 15; Online stays planned in Phase 5.',
+        'Immutable build manifest generated from src/core/*/contract.ts. runtime freezes 15 root plugins (incl. online@1) while editor includes author@1 to reach all 16.',
       relatedLink: '/en/architecture/rpm',
       relatedLabel: 'Inspect RPM pipeline',
       capabilities: [
-        'Covers kernel@1, platform@1, asset@1, scriptplay@1, stage@1, audio@1, text@1, save@1, translate@1, battle@1, explore@1, growth@1, collection@1, extra@1, plus editor-only author@1',
+        'Covers kernel@1, platform@1, asset@1, scriptplay@1, stage@1, audio@1, text@1, save@1, translate@1, battle@1, explore@1, growth@1, collection@1, extra@1, online@1, plus editor-only author@1',
         'Fetches rpm.json with no-store and verifies manifestHash, kernel bytes, and every root plugin entryHash within 60 seconds',
       ],
       limitations: [
@@ -694,8 +694,8 @@ export const apiSpecEn: ApiCatalogSpec = {
         {
           label: 'Run Targets',
           lang: 'sh',
-          code: `pnpm run dev          # 14 runtime root plugins (5173 + 5174)
-pnpm run dev:editor   # 15 editor root plugins incl. author@1`,
+          code: `pnpm run dev          # 15 runtime root plugins (5173 + 5174)
+pnpm run dev:editor   # 16 editor root plugins incl. author@1`,
         },
       ],
     },
@@ -716,7 +716,7 @@ pnpm run dev:editor   # 15 editor root plugins incl. author@1`,
         'Allows optional: true so unsupported hosts downgrade gracefully instead of rejecting',
       ],
       limitations: [
-        'caps:net-fetch (T2) is explicitly unavailable in the current Web and Tauri builds',
+        'caps:net-fetch (T2) remains unavailable to untrusted units; online I/O routes strictly through online@1 isolated vaults and proxies',
         'Missing required capabilities fail with GUARD_CAP_UNAVAILABLE; T3 caps are granted only to isolated units',
       ],
       params: [

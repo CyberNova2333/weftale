@@ -7,17 +7,17 @@ description: Registration interfaces, milestone phases, and active status for th
 This document was translated by an AI language model. In case of any discrepancies or ambiguities, please refer to the [original Chinese documentation](/plugins/planned) as the authoritative reference.
 :::
 
-# Planned Large Plugins & Subsequent Batch Interfaces
+# Planned Large Plugins & Subsequent Batch Archive
 
-With Phase 5 Batches 1–3 landed (Online foundation, open REST/JSON v1 protocol, host-owned credential vault & restricted auth proxy, `account:auth` authentication, `update:hotfix` hotfix distribution, remote signing-list sync, live-ops/mail, and friends/profile), all 16 large plugins in the repository now have a `contract.ts` and participate in the Root Plugin Manifest (RPM). For the landed `online@1` contract and Batches 1–3 endpoint reference (26 endpoints), see [Online Large Plugin](/en/plugins/online); this page summarizes the remaining Phase 5 Batch 4 interfaces that have not yet entered `src/core/online/contract.ts`.
+With all four batches of Phase 5 landed (open REST/JSON v1 foundation, account auth, hotfix distribution & remote signing-list sync, live-ops/mail/social, and Batch 4 gacha & payments), all 16 large plugins in the repository have a `contract.ts`, participate in the Root Plugin Manifest (RPM), and **Online** is now marked **Completed**. See [Online Large Plugin](/en/plugins/online) for the complete `online@1` reference and all 36 endpoints; this page remains as a batch rollout archive with zero unimplemented Online batches remaining (Phase 6 studio tooling belongs to `Author`).
 
 ## Summary Table
 
 | Large Plugin | Milestone Phase | Contract Version | Current Status | Source Directory |
 | --- | :---: | :---: | :---: | --- |
-| **Online** | Phase 5 | `online@1` | In Progress (Batches 1–3 verified; Batch 4 unimplemented) | `src/core/online/` (see [Online](/en/plugins/online)) |
+| **Online** | Phase 5 | `online@1` | Completed (All Batches 1–4 verified; no remaining Online batches) | `src/core/online/` (see [Online](/en/plugins/online)) |
 
-Batches 1–3 register `account:auth`, `update:hotfix`, `liveops:schedule`, `liveops:mail`, `social:friends`, `social:profile`, `online:resolve-endpoint`, `account:on-login`, `update:on-progress`, `liveops:on-event`, `social:on-update`, and `net:transport@1` in `src/core/online/contract.ts`. The table below distinguishes the landed Batches 1–3 surface from planned Batch 4 interfaces.
+Batches 1–4 register `account:auth`, `update:hotfix`, `liveops:schedule`, `liveops:mail`, `social:friends`, `social:profile`, `gacha:pools`, `gacha:draw`, `payment:catalog`, `payment:orders`, `online:resolve-endpoint`, `gacha:resolve-pool`, `account:on-login`, `update:on-progress`, `liveops:on-event`, `social:on-update`, `gacha:on-result`, `payment:on-order`, `net:transport@1`, `gacha:rng@1`, and `payment:provider@1` in `src/core/online/contract.ts`. The table below summarizes the delivered rollout.
 
 ## Common Boundaries
 
@@ -47,23 +47,24 @@ Responsible for user accounts and authentication, distribution and hotfixes, soc
 | `social:friends` | Service | Method-level (`read: public`, `admin: closed`) | Friends, search, requests, and blocklist (**Batch 3 landed**; see [Online](/en/plugins/online)) |
 | `social:profile` | Service | Method-level (`read: public`, `admin: closed`) | Own and peer public profiles and support squads (**Batch 3 landed**) |
 | `social:on-update` | Notification | — | Friends and profile change events (**Batch 3 landed**) |
-| `gacha:*` | Service family | Pending specification | Gacha lottery mechanisms (Batch 4 planned, unimplemented) |
-| `payment:*` | Service family | Pending specification | Payment transactions (Batch 4 planned, unimplemented) |
-| `gacha:resolve-pool` | Mechanism slot | `trusted` | Gacha pool resolution (Batch 4 planned, unimplemented) |
-| `gacha:rng@1` | Implementation slot | Pending specification | Gacha randomness generator (Batch 4 planned, unimplemented) |
-| `payment:provider@1` | Implementation slot | Pending specification | Payment gateway provider (Batch 4 planned, unimplemented) |
+| `gacha:pools`, `gacha:draw` | Service | Method-level (`read: public`, `admin: closed`) | Gacha pool catalog, rate disclosure, server draw, spark exchange, and offline simulation (**Batch 4 landed**, never mutates local Save) |
+| `payment:catalog`, `payment:orders` | Service | Method-level (`read: public`, `admin: closed`) | Storefront catalog, isolated currency balances, orders & Rust loopback / trust-origin HMAC-SHA256 callback verification (**Batch 4 landed**) |
+| `gacha:resolve-pool` | Mechanism slot | `trusted` | Pool display metadata override (**Batch 4 landed**, re-sanitized via `sanitizeGachaPool`) |
+| `gacha:on-result`, `payment:on-order` | Notification | — | Draw/spark result and sanitized order status broadcasts (**Batch 4 landed**) |
+| `gacha:rng@1` | Implementation slot | `trusted` (`selectPolicy: 'never'`) | Local simulation RNG slot (**Batch 4 landed**) |
+| `payment:provider@1` | Implementation slot | `trusted` (`selectPolicy: 'never'`) | Payment provider slot (**Batch 4 landed**, never silently falls back to built-in vault) |
 
 ### Key Semantics and Boundaries
 
 - Credentials and sensitive capabilities must reside on the host side, with the web realm receiving sanitized results only; protocol examples use the reserved domain `https://api.example.invalid` and record zero proprietary endpoints or server configurations.
 - `update:hotfix` may not update large plugins, nor may it update the Root Plugin Manifest; hotfixes may patch only the four mutable unit tiers and bundles (enforced via dual manifest and archive hard guards and verified by automated tests in Batch 2).
-- Accounts, gacha, and payments involve user trust and transparency rights; explicit permissions, auditing, and failure rollback policies must be registered before implementation.
-- Payment provider credentials must never enter the browser realm, plugin manifests, or documentation.
+- Permission boundaries, callback rollback rules, and zero-local-Save-mutation invariants for accounts, gacha, and payments are registered in `contract.ts` and verified by automated shared contracts.
+- Payment provider credentials and one-time callback secrets stay strictly inside the Rust host or isolated trust origin channel and never enter the browser shell realm, manifests, or documentation.
 
 ### Current Implementation Scope
 
-- **Completed (Batches 1–3)**: `online@1` foundation, open REST/JSON v1 protocol (26 endpoints), 27 centralized error codes, host-owned credential vault & restricted auth proxy (Tauri Rust `online-vault.json` + `ureq` + streaming staging downloads + `host.online.authed` prefix-allowlisted proxy and web isolated trust origin IndexedDB), `account:auth`, `account:on-login`, `online:resolve-endpoint`, `net:transport@1`, `update:hotfix`, `update:on-progress`, remote signing-list sync, download overlay and monotonic aggregate progress bar, `liveops:schedule`, `liveops:mail`, `liveops:on-event`, `social:friends`, `social:profile`, `social:on-update`, topbar Online Hub three-tab modal & route capsule, and standalone Settings "Download Routes" and "Account" panels.
-- **Unimplemented (Batch 4)**: Gacha and payments (`gacha:*`, `payment:*`).
+- **Completed (Batches 1–4)**: `online@1` foundation, open REST/JSON v1 protocol (36 endpoints), 32 centralized error codes, host-owned credential vault, restricted auth proxy & 17 `Callers::TrustFrame`-restricted `host.online.*` Rust routes (incl. `host.online.payment.*` loopback HMAC-SHA256 verification and Web `trust-origin-redirect` WebCrypto verification), `account:auth`, `account:on-login`, `online:resolve-endpoint`, `net:transport@1`, `update:hotfix`, `update:on-progress`, remote signing-list sync, download overlay & monotonic aggregate progress bar, `liveops:*`, `social:*`, `gacha:*`, `payment:*`, `gacha:resolve-pool`, `gacha:on-result`, `payment:on-order`, `gacha:rng@1`, `payment:provider@1`, topbar Online Hub / Gacha / Store modals & route capsule, and standalone Settings "Download Routes" and "Account" panels.
+- **Unimplemented**: None (all four batches of Phase 5 are closed; full authoring studio work belongs to Phase 6 `Author`).
 
 ## Related Links
 

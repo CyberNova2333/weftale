@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
-// Online 大插件契约（设计文稿 §18 Online、§29 Phase 5、TBD 12／13，doc-v1.131.0）。
+// Online 大插件契约（设计文稿 §18 Online、§29 Phase 5、TBD 12／13，doc-v1.132.0）。
 //
 // 遵循 TBD 4 防漂移原则，仅登记已有真实实现的接口：
 // - 第 1 批：account:auth、online:resolve-endpoint、account:on-login、net:transport@1；
@@ -8,7 +8,9 @@
 //   update:on-progress（通知型）；
 // - 第 3 批：liveops:schedule、liveops:mail、social:friends、social:profile（写边 closed；只读方法 public，管理方法 closed）、
 //   liveops:on-event 与 social:on-update（通知型）；
-// - 其余 gacha:*、payment:* 随 Phase 5 第 4 批登记。
+// - 第 4 批：gacha:pools、gacha:draw、payment:catalog、payment:orders（写边 closed；只读方法 public，管理方法 closed），
+//   gacha:resolve-pool（mechanism，trusted）、gacha:on-result 与 payment:on-order（通知型），
+//   gacha:rng@1 与 payment:provider@1（impl，trusted、single、onUnload: fallback、default: builtin、selectPolicy: never）。
 import { defineContract } from '../../shared/contract-decl'
 
 export default defineContract({
@@ -107,19 +109,86 @@ export default defineContract({
         { name: 'setSupports', mode: 'admin', policy: 'closed', async: true },
       ],
     },
+    {
+      name: 'gacha:pools',
+      policy: 'closed',
+      invokePolicy: 'public',
+      methods: [
+        { name: 'list', mode: 'read', policy: 'public', async: true },
+        { name: 'get', mode: 'read', policy: 'public', async: true },
+        { name: 'refresh', mode: 'admin', policy: 'closed', async: true },
+      ],
+    },
+    {
+      name: 'gacha:draw',
+      policy: 'closed',
+      invokePolicy: 'public',
+      methods: [
+        { name: 'history', mode: 'read', policy: 'public', async: true },
+        { name: 'draw', mode: 'admin', policy: 'closed', async: true },
+        { name: 'simulate', mode: 'admin', policy: 'closed', async: true },
+        { name: 'exchange', mode: 'admin', policy: 'closed', async: true },
+        { name: 'refreshHistory', mode: 'admin', policy: 'closed', async: true },
+      ],
+    },
+    {
+      name: 'payment:catalog',
+      policy: 'closed',
+      invokePolicy: 'public',
+      methods: [
+        { name: 'products', mode: 'read', policy: 'public', async: true },
+        { name: 'balances', mode: 'read', policy: 'public', async: true },
+        { name: 'refresh', mode: 'admin', policy: 'closed', async: true },
+        { name: 'refreshBalances', mode: 'admin', policy: 'closed', async: true },
+      ],
+    },
+    {
+      name: 'payment:orders',
+      policy: 'closed',
+      invokePolicy: 'public',
+      methods: [
+        { name: 'list', mode: 'read', policy: 'public', async: true },
+        { name: 'get', mode: 'read', policy: 'public', async: true },
+        { name: 'status', mode: 'admin', policy: 'closed', async: true },
+        { name: 'create', mode: 'admin', policy: 'closed', async: true },
+        { name: 'checkout', mode: 'admin', policy: 'closed', async: true },
+        { name: 'pollCheckout', mode: 'admin', policy: 'closed', async: true },
+        { name: 'verify', mode: 'admin', policy: 'closed', async: true },
+        { name: 'cancel', mode: 'admin', policy: 'closed', async: true },
+      ],
+    },
   ],
   mechanismSlots: [
     { name: 'online:resolve-endpoint', policy: 'trusted' },
+    { name: 'gacha:resolve-pool', policy: 'trusted' },
   ],
   notifySlots: [
     { name: 'account:on-login' },
     { name: 'update:on-progress' },
     { name: 'liveops:on-event' },
     { name: 'social:on-update' },
+    { name: 'gacha:on-result' },
+    { name: 'payment:on-order' },
   ],
   implSlots: [
     {
       name: 'net:transport@1',
+      policy: 'trusted',
+      cardinality: 'single',
+      onUnload: 'fallback',
+      default: 'builtin',
+      selectPolicy: 'never',
+    },
+    {
+      name: 'gacha:rng@1',
+      policy: 'trusted',
+      cardinality: 'single',
+      onUnload: 'fallback',
+      default: 'builtin',
+      selectPolicy: 'never',
+    },
+    {
+      name: 'payment:provider@1',
       policy: 'trusted',
       cardinality: 'single',
       onUnload: 'fallback',

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
-// Online 通用开放 REST/JSON v1 协议集中错误码表（设计文稿 §32.2 #4、TBD 12，doc-v1.131.0）。
+// Online 通用开放 REST/JSON v1 协议集中错误码表（设计文稿 §32.2 #4、TBD 12，doc-v1.132.0）。
 
 export interface OnlineErrorSpec {
   readonly code: OnlineErrorCode
@@ -37,6 +37,11 @@ export const ONLINE_ERROR_CODES = [
   'LIVEOPS_MAIL_EXPIRED',
   'SOCIAL_USER_BLOCKED',
   'SOCIAL_LIMIT_REACHED',
+  'GACHA_POOL_CLOSED',
+  'GACHA_INSUFFICIENT_CURRENCY',
+  'PAYMENT_CANCELLED',
+  'PAYMENT_VERIFY_FAILED',
+  'PAYMENT_PROVIDER_UNSUPPORTED',
 ] as const
 
 export type OnlineErrorCode = (typeof ONLINE_ERROR_CODES)[number]
@@ -208,6 +213,36 @@ export const ONLINE_ERROR_REGISTRY: Readonly<Record<OnlineErrorCode, OnlineError
     defaultStatus: 422,
     retryable: false,
     message: '好友数量、待处理申请或黑名单已达到上限',
+  }),
+  GACHA_POOL_CLOSED: Object.freeze({
+    code: 'GACHA_POOL_CLOSED',
+    defaultStatus: 410,
+    retryable: false,
+    message: '当前扭蛋卡池未开放或已结束',
+  }),
+  GACHA_INSUFFICIENT_CURRENCY: Object.freeze({
+    code: 'GACHA_INSUFFICIENT_CURRENCY',
+    defaultStatus: 402,
+    retryable: false,
+    message: '抽卡货币、抽卡券或天井点数不足',
+  }),
+  PAYMENT_CANCELLED: Object.freeze({
+    code: 'PAYMENT_CANCELLED',
+    defaultStatus: 0,
+    retryable: false,
+    message: '支付流程已取消或回调超时',
+  }),
+  PAYMENT_VERIFY_FAILED: Object.freeze({
+    code: 'PAYMENT_VERIFY_FAILED',
+    defaultStatus: 422,
+    retryable: false,
+    message: '支付回调签名、防重放口令或票据核验失败',
+  }),
+  PAYMENT_PROVIDER_UNSUPPORTED: Object.freeze({
+    code: 'PAYMENT_PROVIDER_UNSUPPORTED',
+    defaultStatus: 0,
+    retryable: false,
+    message: '当前宿主环境或支付提供方不支持该支付动作',
   }),
 })
 

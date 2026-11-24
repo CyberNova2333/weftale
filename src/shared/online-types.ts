@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
-// Online 大插件（online@1）双端共享类型与脱敏边界（设计文稿 §18 Online、§32.2、TBD 12／13，doc-v1.131.0）。
+// Online 大插件（online@1）双端共享类型与脱敏边界（设计文稿 §18 Online、§32.2、TBD 12／13，doc-v1.132.0）。
 //
 // 严格约束：
-// - 会话令牌、刷新令牌、账号密码、引继密码与实名证件号一律不得出现在 AccountSessionSummary、RealnameStatus、
-//   AccountLoginEvent、LiveOps 或 Social 公开摘要及任何扩展单元可读的返回值中；
+// - 会话令牌、刷新令牌、账号密码、引继密码、实名证件号与支付密钥／回调秘钥／原始票据一律不得出现在
+//   AccountSessionSummary、RealnameStatus、AccountLoginEvent、LiveOps、Social、Gacha 或 Payment 公开摘要及任何扩展单元可读的返回值中；
 // - 本模块只放纯类型与脱敏工具，不依赖 Node／Tauri／DOM／src/core。
 
 import type { SerializedOnlineError } from './online-errors'
@@ -323,8 +323,14 @@ export interface OnlineHostVault {
   realnameStatus(req: HostVaultEndpointRequest): Promise<RealnameStatus>
   submitRealname(req: HostVaultRealnameSubmitRequest): Promise<RealnameStatus>
   publicRequest(req: OnlineWireRequest): Promise<OnlineWireResponse>
-  /** Phase 5 第 3 批：受限鉴权代理请求（仅放行 /v1/liveops/ 与 /v1/social/ 前缀，绑定已登录 apiOrigin）。 */
+  /** Phase 5 第 3 批：受限鉴权代理请求（放行 /v1/liveops/、/v1/social/、/v1/gacha/，绑定已登录 apiOrigin）。 */
   authedRequest?(req: OnlineWireRequest): Promise<OnlineWireResponse>
+  /** Phase 5 第 4 批：支付专属宿主请求（仅放行 /v1/payment/，截留密钥并剥离全部高敏字段）。 */
+  paymentRequest?(req: OnlineWireRequest): Promise<OnlineWireResponse>
+  /** Phase 5 第 4 批：启动宿主持有的支付回调监听（Tauri 起本地回环接收器；网页独立信任源返回重定向回调信息）。 */
+  paymentCallbackStart?(req: PaymentCallbackStartRequest): Promise<PaymentCallbackStartResult>
+  /** Phase 5 第 4 批：轮询或取消支付回调监听，仅返回脱敏订单与余额摘要。 */
+  paymentCallbackPoll?(req: PaymentCallbackPollRequest): Promise<PaymentCallbackPollResult>
   /** Phase 5 第 2 批：流式下载热更新二进制归档（不附会话令牌；Tauri 落盘 packs/ 返回不透明句柄，网页返回字节）。 */
   downloadArtifact?(
     req: OnlineDownloadRequest,
@@ -340,10 +346,12 @@ export interface OnlineHostVault {
 export interface NetTransport {
   readonly name: string
   readonly label?: string
-  /** 公开非鉴权请求（如线路探测 GET /v1/routes、签名清单与热更新清单）。 */
+  /** 公开非鉴权请求（如线路探测 GET /v1/routes、签名清单、热更新清单、公开卡池与商品目录）。 */
   send(req: OnlineWireRequest): Promise<OnlineWireResponse>
-  /** 可选：受限鉴权请求适配器（供 LiveOps 邮箱与 Social 社交使用；第三方适配器绝不可访问内置保险库令牌）。 */
+  /** 可选：受限鉴权请求适配器（供 LiveOps 邮箱、Social 与 Gacha 服务端抽卡使用；第三方适配器绝不可访问内置保险库令牌）。 */
   sendAuthed?(req: OnlineWireRequest): Promise<OnlineWireResponse>
+  /** 可选：第三方适配器自定义的支付请求接口（严禁访问内置保险库或宿主支付秘钥）。 */
+  sendPayment?(req: OnlineWireRequest): Promise<OnlineWireResponse>
   /** 可选：自定义二进制制品流式下载适配器（用于热更新包下载或测试替身）。 */
   downloadArtifact?(
     req: OnlineDownloadRequest,
@@ -830,5 +838,576 @@ export function sanitizeSocialBlocked(raw: unknown): SocialBlockedEntry | undefi
     accountId,
     ...(displayName ? { displayName } : {}),
     blockedAt,
+  })
+}
+
+// ============================================================================
+// Phase 5 第 4 批：Gacha（扭蛋）与 Payment（宿主持有凭据支付）
+// ============================================================================
+
+export type GachaPoolKind = 'limited' | 'standard' | 'stepup' | 'starter' | 'support'
+
+export interface GachaRateEntry {
+  readonly rarity: string
+  readonly rate: number
+  readonly label?: string
+  readonly featuredIds?: readonly string[]
+}
+
+export interface GachaStepInfo {
+  readonly step: number
+  readonly maxStep: number
+  readonly costAmount: number
+  readonly guaranteedRarity?: string
+}
+
+export interface GachaExchangeItem {
+  readonly itemId: string
+  readonly unitId?: string
+  readonly label: string
+  readonly costPt: number
+  readonly limit?: number
+  readonly redeemed?: number
+}
+
+export interface GachaPitySummary {
+  readonly count: number
+  readonly maxPity: number
+  readonly sparkPt: number
+  readonly currencyId?: string
+  readonly singleCost?: number
+  readonly tenCost?: number
+}
+
+export interface GachaPoolEntry {
+  readonly poolId: string
+  readonly title: string
+  readonly kind: GachaPoolKind
+  readonly summary?: string
+  readonly bannerUrl?: string
+  readonly startAt: number
+  readonly endAt: number
+  readonly active: boolean
+  readonly currencyId: string
+  readonly singleCost: number
+  readonly tenCost: number
+  readonly pityCount: number
+  readonly maxPity: number
+  readonly sparkPt: number
+  readonly rates: readonly GachaRateEntry[]
+  readonly stepInfo?: GachaStepInfo
+  readonly exchangeItems: readonly GachaExchangeItem[]
+  readonly tags?: readonly string[]
+}
+
+export interface GachaPullItem {
+  readonly itemId: string
+  readonly unitId?: string
+  readonly rarity: string
+  readonly label: string
+  readonly isNew?: boolean
+  readonly featured?: boolean
+  readonly convertedPt?: number
+}
+
+export interface GachaDrawInput {
+  readonly poolId: string
+  readonly count: 1 | 10
+  readonly currency?: string
+}
+
+export interface GachaDrawResult {
+  readonly poolId: string
+  readonly simulated: boolean
+  readonly rngName?: string
+  readonly draws: readonly GachaPullItem[]
+  readonly pity: GachaPitySummary
+  readonly serverReceiptId?: string
+  readonly idempotencyKey: string
+  readonly drawnAt: number
+}
+
+export interface GachaExchangeInput {
+  readonly poolId: string
+  readonly itemId: string
+  readonly quantity?: number
+}
+
+export interface GachaExchangeResult {
+  readonly poolId: string
+  readonly itemId: string
+  readonly quantity: number
+  readonly remainingSparkPt: number
+  readonly serverReceiptId?: string
+  readonly idempotencyKey: string
+  readonly redeemedAt: number
+}
+
+export interface GachaHistoryEntry {
+  readonly entryId: string
+  readonly poolId: string
+  readonly kind: 'draw' | 'exchange'
+  readonly draws: readonly GachaPullItem[]
+  readonly exchangedItemId?: string
+  readonly drawnAt: number
+}
+
+export interface GachaHistorySnapshot {
+  readonly items: readonly GachaHistoryEntry[]
+  readonly nextCursor?: string
+  readonly syncedAt?: number
+}
+
+export interface GachaPoolsSnapshot {
+  readonly syncedAt?: number
+  readonly pools: readonly GachaPoolEntry[]
+}
+
+export interface GachaResolvePoolInput {
+  readonly pool: GachaPoolEntry
+  readonly simulate: boolean
+}
+
+export interface GachaResolvePoolPatch {
+  readonly title?: string
+  readonly summary?: string
+  readonly bannerUrl?: string
+  readonly singleCost?: number
+  readonly tenCost?: number
+  readonly rates?: readonly GachaRateEntry[]
+  readonly tags?: readonly string[]
+}
+
+export interface GachaResultPayload {
+  readonly kind: 'pools' | 'draw' | 'simulate' | 'exchange' | 'history'
+  readonly at: number
+  readonly poolCount: number
+  readonly draw?: GachaDrawResult
+  readonly exchange?: GachaExchangeResult
+}
+
+/** gacha:rng@1 实现位条目形状（trusted，single，onUnload: fallback，default: builtin，selectPolicy: never）。 */
+export interface GachaRng {
+  readonly name: string
+  readonly label?: string
+  simulateDraw(input: {
+    readonly pool: GachaPoolEntry
+    readonly count: 1 | 10
+    readonly seed?: number
+  }): Promise<readonly GachaPullItem[]> | readonly GachaPullItem[]
+}
+
+export type PaymentOrderStatus =
+  | 'created'
+  | 'pending'
+  | 'verifying'
+  | 'paid'
+  | 'failed'
+  | 'cancelled'
+  | 'expired'
+
+export type PaymentChannelKind =
+  | 'host-loopback'
+  | 'trust-origin-redirect'
+  | 'external-adapter'
+  | 'unsupported'
+
+export interface PaymentProduct {
+  readonly productId: string
+  readonly title: string
+  readonly description?: string
+  readonly priceMinor: number
+  readonly currency: string
+  readonly displayPrice: string
+  readonly grantItemId: string
+  readonly grantAmount: number
+  readonly bonusAmount?: number
+  readonly iconUrl?: string
+  readonly limitPerAccount?: number
+  readonly purchasedCount?: number
+}
+
+export interface PaymentBalanceEntry {
+  readonly currencyId: string
+  readonly amount: number
+  readonly label?: string
+}
+
+export interface PaymentBalanceSnapshot {
+  readonly balances: readonly PaymentBalanceEntry[]
+  readonly syncedAt?: number
+}
+
+export interface PaymentOrderSummary {
+  readonly orderId: string
+  readonly productId: string
+  readonly status: PaymentOrderStatus
+  readonly priceMinor: number
+  readonly currency: string
+  readonly providerName?: string
+  readonly checkoutUrl?: string
+  readonly serverReceiptId?: string
+  readonly channelKind?: PaymentChannelKind
+  readonly failureReason?: string
+  readonly createdAt: number
+  readonly updatedAt: number
+}
+
+export interface PaymentOrdersSnapshot {
+  readonly items: readonly PaymentOrderSummary[]
+  readonly nextCursor?: string
+  readonly syncedAt?: number
+}
+
+export interface PaymentCatalogSnapshot {
+  readonly syncedAt?: number
+  readonly products: readonly PaymentProduct[]
+}
+
+export interface PaymentCreateOrderInput {
+  readonly productId: string
+  readonly quantity?: number
+}
+
+export interface PaymentCheckoutInput {
+  readonly productId: string
+  readonly quantity?: number
+  readonly openExternal?: (checkoutUrl: string) => Promise<void> | void
+  readonly timeoutMs?: number
+}
+
+export interface PaymentVerifyInput {
+  readonly orderId: string
+  readonly callbackId?: string
+}
+
+export interface PaymentCallbackStartRequest {
+  readonly orderId: string
+  readonly verifyUrl: string
+  readonly headers?: Readonly<Record<string, string>>
+  readonly timeoutMs?: number
+}
+
+export interface PaymentCallbackStartResult {
+  readonly callbackId: string
+  readonly callbackUrl: string
+  readonly callbackNonce: string
+  readonly channelKind: PaymentChannelKind
+  readonly expiresAt: number
+}
+
+export interface PaymentCallbackPollRequest {
+  readonly callbackId: string
+  readonly action?: 'poll' | 'cancel'
+}
+
+export interface PaymentCallbackPollResult {
+  readonly callbackId: string
+  readonly orderId: string
+  readonly status: 'pending' | 'verifying' | 'paid' | 'failed' | 'cancelled' | 'expired'
+  readonly order?: PaymentOrderSummary
+  readonly balances?: readonly PaymentBalanceEntry[]
+  readonly error?: SerializedOnlineError
+}
+
+export interface PaymentOrderEventPayload {
+  readonly kind: 'catalog' | 'balance' | 'order' | 'checkout' | 'verify' | 'cancel'
+  readonly at: number
+  readonly order?: PaymentOrderSummary
+  readonly balances?: readonly PaymentBalanceEntry[]
+}
+
+/**
+ * payment:provider@1 实现位条目形状（trusted，single，onUnload: fallback，default: builtin，selectPolicy: never）。
+ * 外部适配器切换后严禁读取内置保险库令牌或宿主支付回调秘钥。
+ */
+export interface PaymentProvider {
+  readonly name: string
+  readonly label?: string
+  readonly channelKind?: PaymentChannelKind
+  createOrder?(req: OnlineWireRequest): Promise<OnlineWireResponse>
+  startCheckout?(req: PaymentCallbackStartRequest): Promise<PaymentCallbackStartResult>
+  pollCheckout?(req: PaymentCallbackPollRequest): Promise<PaymentCallbackPollResult>
+  queryStatus?(req: OnlineWireRequest): Promise<OnlineWireResponse>
+  verifyOrder?(req: OnlineWireRequest): Promise<OnlineWireResponse>
+  cancelOrder?(req: OnlineWireRequest): Promise<OnlineWireResponse>
+}
+
+const VALID_POOL_KINDS: ReadonlySet<string> = new Set(['limited', 'standard', 'stepup', 'starter', 'support'])
+const VALID_ORDER_STATUS: ReadonlySet<string> = new Set([
+  'created',
+  'pending',
+  'verifying',
+  'paid',
+  'failed',
+  'cancelled',
+  'expired',
+])
+const VALID_CHANNEL_KINDS: ReadonlySet<string> = new Set([
+  'host-loopback',
+  'trust-origin-redirect',
+  'external-adapter',
+  'unsupported',
+])
+
+export function sanitizeGachaPity(raw: unknown, fallback?: Partial<GachaPitySummary>): GachaPitySummary {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const count = Math.max(0, cleanInt(obj.count ?? obj.pityCount) ?? fallback?.count ?? 0)
+  const maxPity = Math.max(1, cleanInt(obj.maxPity) ?? fallback?.maxPity ?? 100)
+  const sparkPt = Math.max(0, cleanInt(obj.sparkPt ?? obj.pt) ?? fallback?.sparkPt ?? 0)
+  const currencyId = cleanText(obj.currencyId, 64) ?? fallback?.currencyId
+  const singleCost = cleanInt(obj.singleCost) ?? fallback?.singleCost
+  const tenCost = cleanInt(obj.tenCost) ?? fallback?.tenCost
+  return Object.freeze({
+    count,
+    maxPity,
+    sparkPt,
+    ...(currencyId ? { currencyId } : {}),
+    ...(singleCost !== undefined && singleCost >= 0 ? { singleCost } : {}),
+    ...(tenCost !== undefined && tenCost >= 0 ? { tenCost } : {}),
+  })
+}
+
+export function sanitizeGachaPool(
+  raw: unknown,
+  options: { readonly allowLoopbackHttp?: boolean; readonly nowMs?: number } = {},
+): GachaPoolEntry | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const obj = raw as Record<string, unknown>
+  const poolId = cleanText(obj.poolId ?? obj.id, 128)
+  const title = cleanText(obj.title ?? obj.name, 200)
+  if (!poolId || !title) return undefined
+  const kindRaw = typeof obj.kind === 'string' && VALID_POOL_KINDS.has(obj.kind) ? obj.kind : 'standard'
+  const kind = kindRaw as GachaPoolKind
+  const startAt = Math.max(0, cleanInt(obj.startAt) ?? 0)
+  const endAt = Math.max(startAt, cleanInt(obj.endAt) ?? Number.MAX_SAFE_INTEGER)
+  const nowMs = options.nowMs ?? Date.now()
+  const active = obj.active === false ? false : (nowMs >= startAt && nowMs < endAt)
+  const currencyId = cleanText(obj.currencyId, 64) ?? 'gem'
+  const singleCost = Math.max(0, cleanInt(obj.singleCost) ?? 1)
+  const tenCost = Math.max(0, cleanInt(obj.tenCost) ?? singleCost * 10)
+  const pityCount = Math.max(0, cleanInt(obj.pityCount) ?? 0)
+  const maxPity = Math.max(1, cleanInt(obj.maxPity) ?? 100)
+  const sparkPt = Math.max(0, cleanInt(obj.sparkPt) ?? 0)
+  const summary = cleanText(obj.summary, 1000)
+  const bannerUrl = sanitizeSafePublicUrl(obj.bannerUrl, options.allowLoopbackHttp === true)
+
+  const rates: GachaRateEntry[] = []
+  if (Array.isArray(obj.rates)) {
+    for (const r of obj.rates.slice(0, 16)) {
+      if (!r || typeof r !== 'object') continue
+      const rec = r as Record<string, unknown>
+      const rarity = cleanText(rec.rarity, 32)
+      const rate = typeof rec.rate === 'number' && Number.isFinite(rec.rate) && rec.rate >= 0 && rec.rate <= 1
+        ? Number(rec.rate)
+        : undefined
+      if (!rarity || rate === undefined) continue
+      const label = cleanText(rec.label, 128)
+      const featuredIds = Array.isArray(rec.featuredIds)
+        ? rec.featuredIds.map((x) => cleanText(x, 128)).filter((x): x is string => Boolean(x)).slice(0, 24)
+        : undefined
+      rates.push(Object.freeze({
+        rarity,
+        rate,
+        ...(label ? { label } : {}),
+        ...(featuredIds && featuredIds.length > 0 ? { featuredIds: Object.freeze(featuredIds) } : {}),
+      }))
+    }
+  }
+
+  let stepInfo: GachaStepInfo | undefined
+  if (obj.stepInfo && typeof obj.stepInfo === 'object') {
+    const st = obj.stepInfo as Record<string, unknown>
+    const step = cleanInt(st.step)
+    const maxStep = cleanInt(st.maxStep)
+    const costAmount = cleanInt(st.costAmount)
+    if (step !== undefined && maxStep !== undefined && step >= 1 && maxStep >= step) {
+      const guaranteedRarity = cleanText(st.guaranteedRarity, 32)
+      stepInfo = Object.freeze({
+        step,
+        maxStep,
+        costAmount: Math.max(0, costAmount ?? singleCost),
+        ...(guaranteedRarity ? { guaranteedRarity } : {}),
+      })
+    }
+  }
+
+  const exchangeItems: GachaExchangeItem[] = []
+  if (Array.isArray(obj.exchangeItems)) {
+    for (const e of obj.exchangeItems.slice(0, 32)) {
+      if (!e || typeof e !== 'object') continue
+      const rec = e as Record<string, unknown>
+      const itemId = cleanText(rec.itemId ?? rec.id, 128)
+      const label = cleanText(rec.label, 160)
+      const costPt = cleanInt(rec.costPt)
+      if (!itemId || !label || costPt === undefined || costPt < 0) continue
+      const unitId = cleanText(rec.unitId, 128)
+      const limit = cleanInt(rec.limit)
+      const redeemed = cleanInt(rec.redeemed)
+      exchangeItems.push(Object.freeze({
+        itemId,
+        ...(unitId ? { unitId } : {}),
+        label,
+        costPt,
+        ...(limit !== undefined && limit >= 0 ? { limit } : {}),
+        ...(redeemed !== undefined && redeemed >= 0 ? { redeemed } : {}),
+      }))
+    }
+  }
+
+  const tags = Array.isArray(obj.tags)
+    ? obj.tags.map((t) => cleanText(t, 48)).filter((t): t is string => Boolean(t)).slice(0, 12)
+    : undefined
+
+  return Object.freeze({
+    poolId,
+    title,
+    kind,
+    ...(summary ? { summary } : {}),
+    ...(bannerUrl ? { bannerUrl } : {}),
+    startAt,
+    endAt,
+    active,
+    currencyId,
+    singleCost,
+    tenCost,
+    pityCount,
+    maxPity,
+    sparkPt,
+    rates: Object.freeze(rates),
+    ...(stepInfo ? { stepInfo } : {}),
+    exchangeItems: Object.freeze(exchangeItems),
+    ...(tags && tags.length > 0 ? { tags: Object.freeze(tags) } : {}),
+  })
+}
+
+export function sanitizeGachaPullItem(raw: unknown): GachaPullItem | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const obj = raw as Record<string, unknown>
+  const itemId = cleanText(obj.itemId ?? obj.id, 128)
+  const rarity = cleanText(obj.rarity, 32)
+  const label = cleanText(obj.label ?? obj.name, 160)
+  if (!itemId || !rarity || !label) return undefined
+  const unitId = cleanText(obj.unitId, 128)
+  const convertedPt = cleanInt(obj.convertedPt)
+  return Object.freeze({
+    itemId,
+    ...(unitId ? { unitId } : {}),
+    rarity,
+    label,
+    ...(obj.isNew === true ? { isNew: true } : {}),
+    ...(obj.featured === true ? { featured: true } : {}),
+    ...(convertedPt !== undefined && convertedPt >= 0 ? { convertedPt } : {}),
+  })
+}
+
+export function sanitizeGachaHistoryEntry(raw: unknown): GachaHistoryEntry | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const obj = raw as Record<string, unknown>
+  const entryId = cleanText(obj.entryId ?? obj.id, 128)
+  const poolId = cleanText(obj.poolId, 128)
+  if (!entryId || !poolId) return undefined
+  const kind: 'draw' | 'exchange' = obj.kind === 'exchange' ? 'exchange' : 'draw'
+  const draws = Array.isArray(obj.draws)
+    ? obj.draws.map(sanitizeGachaPullItem).filter((d): d is GachaPullItem => Boolean(d)).slice(0, 20)
+    : []
+  const exchangedItemId = cleanText(obj.exchangedItemId, 128)
+  const drawnAt = Math.max(0, cleanInt(obj.drawnAt ?? obj.at) ?? 0)
+  return Object.freeze({
+    entryId,
+    poolId,
+    kind,
+    draws: Object.freeze(draws),
+    ...(exchangedItemId ? { exchangedItemId } : {}),
+    drawnAt,
+  })
+}
+
+export function sanitizePaymentProduct(
+  raw: unknown,
+  options: { readonly allowLoopbackHttp?: boolean } = {},
+): PaymentProduct | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const obj = raw as Record<string, unknown>
+  const productId = cleanText(obj.productId ?? obj.id, 128)
+  const title = cleanText(obj.title ?? obj.name, 200)
+  const priceMinor = cleanInt(obj.priceMinor)
+  const grantItemId = cleanText(obj.grantItemId, 128)
+  const grantAmount = cleanInt(obj.grantAmount)
+  if (!productId || !title || priceMinor === undefined || priceMinor < 0 || !grantItemId || grantAmount === undefined || grantAmount <= 0) {
+    return undefined
+  }
+  const description = cleanText(obj.description, 500)
+  const currency = (cleanText(obj.currency, 16) ?? 'CNY').toUpperCase()
+  const displayPrice = cleanText(obj.displayPrice, 64) ?? `${(priceMinor / 100).toFixed(2)} ${currency}`
+  const bonusAmount = cleanInt(obj.bonusAmount)
+  const iconUrl = sanitizeSafePublicUrl(obj.iconUrl, options.allowLoopbackHttp === true)
+  const limitPerAccount = cleanInt(obj.limitPerAccount)
+  const purchasedCount = cleanInt(obj.purchasedCount)
+  return Object.freeze({
+    productId,
+    title,
+    ...(description ? { description } : {}),
+    priceMinor,
+    currency,
+    displayPrice,
+    grantItemId,
+    grantAmount,
+    ...(bonusAmount !== undefined && bonusAmount >= 0 ? { bonusAmount } : {}),
+    ...(iconUrl ? { iconUrl } : {}),
+    ...(limitPerAccount !== undefined && limitPerAccount >= 0 ? { limitPerAccount } : {}),
+    ...(purchasedCount !== undefined && purchasedCount >= 0 ? { purchasedCount } : {}),
+  })
+}
+
+export function sanitizePaymentBalanceEntry(raw: unknown): PaymentBalanceEntry | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const obj = raw as Record<string, unknown>
+  const currencyId = cleanText(obj.currencyId ?? obj.id, 64)
+  const amount = cleanInt(obj.amount)
+  if (!currencyId || amount === undefined || amount < 0) return undefined
+  const label = cleanText(obj.label, 128)
+  return Object.freeze({
+    currencyId,
+    amount,
+    ...(label ? { label } : {}),
+  })
+}
+
+export function sanitizePaymentOrderSummary(
+  raw: unknown,
+  options: { readonly allowLoopbackHttp?: boolean; readonly nowMs?: number } = {},
+): PaymentOrderSummary | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const obj = raw as Record<string, unknown>
+  const orderId = cleanText(obj.orderId ?? obj.id, 128)
+  const productId = cleanText(obj.productId, 128)
+  if (!orderId || !productId) return undefined
+  const statusRaw = typeof obj.status === 'string' && VALID_ORDER_STATUS.has(obj.status) ? obj.status : 'created'
+  const priceMinor = Math.max(0, cleanInt(obj.priceMinor) ?? 0)
+  const currency = (cleanText(obj.currency, 16) ?? 'CNY').toUpperCase()
+  const providerName = cleanText(obj.providerName ?? obj.provider, 64)
+  const checkoutUrl = sanitizeSafePublicUrl(obj.checkoutUrl, options.allowLoopbackHttp === true)
+  const serverReceiptId = cleanText(obj.serverReceiptId, 128)
+  const channelKind = typeof obj.channelKind === 'string' && VALID_CHANNEL_KINDS.has(obj.channelKind)
+    ? (obj.channelKind as PaymentChannelKind)
+    : undefined
+  const failureReason = cleanText(obj.failureReason, 300)
+  const fallbackNow = options.nowMs ?? Date.now()
+  const createdAt = Math.max(0, cleanInt(obj.createdAt) ?? fallbackNow)
+  const updatedAt = Math.max(createdAt, cleanInt(obj.updatedAt) ?? createdAt)
+  return Object.freeze({
+    orderId,
+    productId,
+    status: statusRaw as PaymentOrderStatus,
+    priceMinor,
+    currency,
+    ...(providerName ? { providerName } : {}),
+    ...(checkoutUrl ? { checkoutUrl } : {}),
+    ...(serverReceiptId ? { serverReceiptId } : {}),
+    ...(channelKind ? { channelKind } : {}),
+    ...(failureReason ? { failureReason } : {}),
+    createdAt,
+    updatedAt,
   })
 }

@@ -1,6 +1,6 @@
 # Online 大插件（`online@1`）接口与通用开放 REST/JSON v1 协议规范
 
-`Online` 是 Weftale · 织叙的在线与运营根插件（契约 `online@1`）。第 1 批实现通用开放 REST/JSON v1 协议底座、宿主持有凭据保险库与账号认证子域；第 2 批实现分发与热更新（`update:hotfix`、`update:on-progress`、远程签名清单同步、流式下载与下载浮层、以及严禁触及大插件／RPM 的硬边界）；第 3 批实现活动日程、公告、邮箱（`liveops:schedule`、`liveops:mail`、`liveops:on-event`）与好友／公开名片／助战（`social:friends`、`social:profile`、`social:on-update`）及受限鉴权代理路由 `host.online.authed`，并在离线或未配置线路时保证单机功能平稳可用。
+`Online` 是 Weftale · 织叙的在线与运营根插件（契约 `online@1`）。第 1 批实现通用开放 REST/JSON v1 协议底座、宿主持有凭据保险库与账号认证子域；第 2 批实现分发与热更新（`update:hotfix`、`update:on-progress`、远程签名清单同步、流式下载与下载浮层、以及严禁触及大插件／RPM 的硬边界）；第 3 批实现活动日程、公告、邮箱（`liveops:schedule`、`liveops:mail`、`liveops:on-event`）与好友／公开名片／助战（`social:friends`、`social:profile`、`social:on-update`）及受限鉴权代理路由 `host.online.authed`；第 4 批实现扭蛋（`gacha:pools`、`gacha:draw`、`gacha:resolve-pool`、`gacha:on-result`、`gacha:rng@1`）与宿主持有凭据支付通道（`payment:catalog`、`payment:orders`、`payment:on-order`、`payment:provider@1`、支付专属路由 `host.online.payment.*` 与本地回环 HMAC-SHA256 / 独立信任源回调核验），并在离线或未配置线路时保证单机功能平稳可用。
 
 ## 机制插槽 vs 实现位对照表
 
@@ -12,17 +12,26 @@
 | 对外服务 | `liveops:mail` | 写边 `closed`；调用策略 `public`（读方法 `public`，管理方法 `closed`） | 只读：`list`、`unreadCount`；管理：`refresh`、`markRead`、`claim`、`claimAll`、`deleteRead` | 经受限鉴权代理 `host.online.authed` 管理邮箱，写操作带 `Idempotency-Key`；`claim`／`claimAll` 仅返回服务端确认回执并广播 `liveops:on-event`，绝不直接改写单机 `Save` 存档。 |
 | 对外服务 | `social:friends` | 写边 `closed`；调用策略 `public`（读方法 `public`，管理方法 `closed`） | 只读：`list`、`requests`、`blocked`；管理：`refresh`、`search`、`sendRequest`、`respondRequest`、`removeFriend`、`block`、`unblock` | 经受限鉴权代理与白名单清洗管理好友、申请、搜索与黑名单，绝不泄露任何凭据或私人标识。 |
 | 对外服务 | `social:profile` | 写边 `closed`；调用策略 `public`（读方法 `public`，管理方法 `closed`） | 只读：`mine`、`get`、`supports`；管理：`refresh`、`updateProfile`、`setSupports` | 管理个人及他人公开名片与助战槽位配置，只读返回白名单裁剪后的 `SocialProfile` 与 `SocialSupportSlot[]`。 |
+| 对外服务 | `gacha:pools` | 写边 `closed`；调用策略 `public`（读方法 `public`，管理方法 `closed`） | 只读：`list`、`get`；管理：`refresh` | 公开拉取扭蛋卡池目录与概率公示（不附令牌），结合本地已缓存抽卡账号保底/天井计数供弹窗与模拟器只读读取。 |
+| 对外服务 | `gacha:draw` | 写边 `closed`；调用策略 `public`（读方法 `public`，管理方法 `closed`） | 只读：`history`；管理：`draw`、`simulate`、`exchange`、`refreshHistory` | 真实抽卡、天井兑换与历史刷新经受限代理 `host.online.authed`（`/v1/gacha/`）+ `Idempotency-Key` 执行，仅记录服务端回执绝不篡改单机 `Save` 存档；`simulate` 离线调用 `gacha:rng@1` 不触网、不扣费。 |
+| 对外服务 | `payment:catalog` | 写边 `closed`；调用策略 `public`（读方法 `public`，管理方法 `closed`） | 只读：`products`、`balances`；管理：`refresh`、`refreshBalances` | 公开读取商城商品目录，经支付专属通道同步账号在线货币余额摘要，绝不泄露支付凭据或自动修改单机存档。 |
+| 对外服务 | `payment:orders` | 写边 `closed`；调用策略 `public`（读方法 `public`，管理方法 `closed`） | 只读：`list`、`get`；管理：`status`、`create`、`checkout`、`pollCheckout`、`verify`、`cancel` | 仅经支付专属代理 `host.online.payment.*`（`host-loopback` / `trust-origin-redirect`）或手动选用的第三方 `payment:provider@1` 下单、启动回调核验与取消订单；所有写操作携带 `Idempotency-Key`，高敏字段不跨隔离边界。 |
 | 机制插槽 | `online:resolve-endpoint` | `trusted` | `before` / `after` / `replace` | 允许受信插件改写端点的 `baseUrl`、`path`、非敏感自定义头或超时；`Authorization`、`Cookie`、`Host`、`X-Api-Version`、`Idempotency-Key`、`Adv-Caller-Token` 等保留或敏感头会被强制剥离。 |
+| 机制插槽 | `gacha:resolve-pool` | `trusted` | `before` / `after` / `replace` | 允许受信插件覆盖卡池展示标题、简介、`bannerUrl`、单抽/十连消耗、概率公示或标签，改写结果重新经 `sanitizeGachaPool` 白名单清洗，禁止伪造 `poolId`、`pityCount` 或 `sparkPt`。 |
 | 通知型插槽 | `account:on-login` | 只读订阅 | 事件类型：`login` / `refresh` / `logout` / `transfer-redeem` / `realname-updated` | 仅广播脱敏后的 `AccountSessionSummary` 与时间戳，绝不携带任何凭据或令牌原文。 |
 | 通知型插槽 | `update:on-progress` | 只读订阅 | 载荷：`{ status: HotfixStatusSnapshot, at: number }` | 实时广播热更新检查、并发槽位下载速率／字节进度、哈希校验、安全边界拒绝与准入安装状态，驱动下载浮层与吸底总进度栏。 |
 | 通知型插槽 | `liveops:on-event` | 只读订阅 | 事件类型：`schedule` / `announcement-read` / `mail` / `mail-claim` | 广播活动与公告刷新、公告已读、邮箱未读变化与领附件服务端确认回执摘要。 |
 | 通知型插槽 | `social:on-update` | 只读订阅 | 事件类型：`profile` / `supports` / `friends` / `requests` / `blocked` | 广播个人名片、助战槽位、好友列表、收发申请与黑名单变更摘要。 |
+| 通知型插槽 | `gacha:on-result` | 只读订阅 | 事件类型：`pools` / `draw` / `simulate` / `exchange` / `history` | 广播卡池目录刷新、服务端抽卡／离线模拟结果与天井兑换回执摘要。 |
+| 通知型插槽 | `payment:on-order` | 只读订阅 | 事件类型：`catalog` / `balance` / `order` / `checkout` / `verify` / `cancel` | 广播商城目录、在线余额与脱敏订单状态变更（严禁携带任何支付秘钥、签名或原始票据）。 |
 | 实现位 | `net:transport@1` | `trusted` | `single`、`onUnload: fallback`、`default: builtin`、`selectPolicy: never` | 默认 `builtin` 经宿主持有凭据保险库执行（Tauri 走 Rust `ureq` + 原子文件保险库 + `packs-staging/` 流式下载落盘 + 受限代理 `host.online.authed`，网页走独立信任页源隔离 IndexedDB + 流式 `fetch` + 独立源 `authedRequest`，缺失时如实报 `ONLINE_VAULT_UNSUPPORTED`）；第三方适配器由用户在独立设置中手动选用，卸载自动回落内置且绝不触及内置保险库令牌。 |
+| 实现位 | `gacha:rng@1` | `trusted` | `single`、`onUnload: fallback`、`default: builtin`、`selectPolicy: never` | 默认 `builtin` 基于卡池公示权重执行本地模拟随机抽卡；第三方模拟器由用户在设置中手动选用，卸载自动回落内置且保留用户偏好选择；绝不替代服务端真实抽卡权威判定。 |
+| 实现位 | `payment:provider@1` | `trusted` | `single`、`onUnload: fallback`、`default: builtin`、`selectPolicy: never` | 默认 `builtin` 经宿主持有支付通道与受隔离回调监听执行；第三方提供方需用户在独立设置中手动选用，切换后绝不访问内置凭据保险库或宿主回调秘钥，缺方法时如实报 `PAYMENT_PROVIDER_UNSUPPORTED` 不静默回落内置，卸载自动回落内置。 |
 
 ## 凭据隔离与安全边界
 
-- **Tauri 端（`host-native`）**：令牌原子写入应用本地数据目录 `online-vault.json`（Unix 0600 权限、防符号链接、跨进程文件锁），全部 14 条路由固定 `Callers::TrustFrame` 仅信任页独立源可达（第 3 批新增 `host.online.authed` 限定路径前缀 `/v1/liveops/` 与 `/v1/social/`、拒绝 `..` 与编码穿越、强绑定已登录 `apiOrigin`、遇 401 `AUTH_TOKEN_REVOKED` 自动清库、剥离意外凭据字段），出站 HTTPS 由 Rust `ureq` 完成并禁用自动重定向、release 构建禁止明文 `http://`；令牌原文永不进入任何 WebView JS。
-- **网页端（`isolated-origin` / `unsupported`）**：令牌仅存于独立信任页源的专属 IndexedDB（`adv-online-vault`），请求自独立源发起且 `redirect: 'manual'`、`credentials: 'omit'`（第 3 批在独立信任源实施与 Rust 等价的 `authedRequest` 路径前缀与同源守卫）；若当前环境无受隔离宿主保险库，按 R2 如实报 `ONLINE_VAULT_UNSUPPORTED`，绝不落盘主壳同源 `localStorage`。
+- **Tauri 端（`host-native`）**：令牌原子写入应用本地数据目录 `online-vault.json`（Unix 0600 权限、防符号链接、跨进程文件锁），全部 **17** 条在线路由固定 `Callers::TrustFrame` 仅信任页独立源可达：`host.online.authed` 放行 `/v1/liveops/`、`/v1/social/` 与 `/v1/gacha/`，显式拒绝 `/v1/payment/`；支付专属 **3** 条路由 `host.online.payment.{request,callback.start,callback.poll}` 仅放行 `/v1/payment/`，通过 `std::net::TcpListener::bind("127.0.0.1:0")` + 随机防重放口令 + RFC 2104 HMAC-SHA256 在 Rust 侧验证回环回调后直连绑定源 `/v1/payment/orders/verify`，并截留且剥离 `callbackSecret`、`providerToken`、`clientSecret`、`webhookSecret`、`receiptRaw`、`providerSignature`、`callbackPayload` 等高敏字段，所有秘钥与会话令牌原文永不进入任何 WebView JS。
+- **网页端（`isolated-origin` / `unsupported`）**：令牌仅存于独立信任页源的专属 IndexedDB（`adv-online-vault`），请求自独立源发起且 `redirect: 'manual'`、`credentials: 'omit'`；独立信任源实施与 Rust 等价的 `authedRequest`（放行 `/v1/liveops/`、`/v1/social/`、`/v1/gacha/`，拒绝 `/v1/payment/`）及 `paymentRequest` / `paymentCallbackStart`（`trust-origin-redirect` 通道 + WebCrypto HMAC-SHA256 验签与秘钥剥离）；单源无隔离环境按 R2 如实报 `ONLINE_VAULT_UNSUPPORTED`，绝不落盘主壳同源 `localStorage`。
 
 ## 协议版本协商与集中错误码表
 
@@ -57,6 +66,11 @@
 | `LIVEOPS_MAIL_EXPIRED` | 410 | 否 | 该邮件已过期，无法领取或操作 |
 | `SOCIAL_USER_BLOCKED` | 403 | 否 | 对方或当前账号已设置拉黑，无法执行该社交操作 |
 | `SOCIAL_LIMIT_REACHED` | 422 | 否 | 好友数量、待处理申请或黑名单已达到上限 |
+| `GACHA_POOL_CLOSED` | 410 | 否 | 当前扭蛋卡池未开放或已结束 |
+| `GACHA_INSUFFICIENT_CURRENCY` | 402 | 否 | 抽卡货币、抽卡券或天井点数不足 |
+| `PAYMENT_CANCELLED` | 0 | 否 | 支付流程已取消或回调超时 |
+| `PAYMENT_VERIFY_FAILED` | 422 | 否 | 支付回调签名、防重放口令或票据核验失败 |
+| `PAYMENT_PROVIDER_UNSUPPORTED` | 0 | 否 | 当前宿主环境或支付提供方不支持该支付动作 |
 
 ---
 
@@ -829,6 +843,8 @@
 - 版本与兼容：v1 引入；兼容范围 `^1`
 - 幂等与重试：携带 `Idempotency-Key`，禁止自动重试
 
+---
+
 ### `social.friends.list`
 
 - 端点 ID：`social.friends.list`
@@ -953,6 +969,8 @@
 - 版本与兼容：v1 引入；兼容范围 `^1`
 - 幂等与重试：携带 `Idempotency-Key`，禁止自动重试
 
+---
+
 ### `social.friends.respond`
 
 - 端点 ID：`social.friends.respond`
@@ -996,6 +1014,8 @@
 - 版本与兼容：v1 引入；兼容范围 `^1`
 - 幂等与重试：携带 `Idempotency-Key`，禁止自动重试
 
+---
+
 ### `social.friends.remove`
 
 - 端点 ID：`social.friends.remove`
@@ -1032,6 +1052,8 @@
 
 - 版本与兼容：v1 引入；兼容范围 `^1`
 - 幂等与重试：携带 `Idempotency-Key`，禁止自动重试
+
+---
 
 ### `social.friends.block`
 
@@ -1075,4 +1097,144 @@
   ```
 
 - 版本与兼容：v1 引入；兼容范围 `^1`
+- 幂等与重试：携带 `Idempotency-Key`，禁止自动重试
+
+---
+
+## 第 4 批端点详解与调用示例
+
+### `gacha.pools`
+
+- 端点 ID：`gacha.pools`
+- 路径与方法：`GET /v1/gacha/pools`
+- 所属大插件：Online / `gacha:pools`
+- 用途：公开拉取可用扭蛋卡池清单、概率公示与天井兑换目录（不附带令牌）
+- 响应结构：`{ pools: GachaPoolEntry[] }`
+- 错误码：`PROTOCOL_VERSION_UNSUPPORTED`、`RATE_LIMITED`、`ONLINE_OFFLINE`、`ONLINE_SERVER_ERROR`
+- HTTP / TypeScript 调用示例：
+
+  ```http
+  GET /v1/gacha/pools HTTP/1.1
+  Host: api.example.invalid
+  Accept: application/json
+  X-Api-Version: 1
+  ```
+
+  ```ts
+  const snap = await gachaPools.refresh()
+  ```
+
+- 幂等与重试：幂等，网络或限流异常最多自动重试 2 次；指数退避 300ms
+
+### `gacha.draw`
+
+- 端点 ID：`gacha.draw`
+- 路径与方法：`POST /v1/gacha/draw`
+- 所属大插件：Online / `gacha:draw`
+- 用途：经受限鉴权代理执行 1 连或 10 连服务端抽卡（绝不自动改写本地存档）
+- 请求参数：`{ poolId: string, count: 1 | 10, currency?: string }` + `Idempotency-Key`
+- 响应结构：`{ draws: GachaPullItem[], pity: GachaPitySummary, serverReceiptId?: string, drawnAt?: number }`
+- 错误码：`GACHA_POOL_CLOSED`、`GACHA_INSUFFICIENT_CURRENCY`、`AUTH_TOKEN_EXPIRED`、`RATE_LIMITED`
+- HTTP / TypeScript 调用示例：
+
+  ```http
+  POST /v1/gacha/draw HTTP/1.1
+  Host: api.example.invalid
+  Content-Type: application/json
+  Accept: application/json
+  X-Api-Version: 1
+  Idempotency-Key: gacha-draw-p1-001
+  Authorization: Bearer ***
+
+  {"poolId":"pool-anniv","count":10}
+  ```
+
+  ```ts
+  const result = await gachaDraw.draw({ poolId: 'pool-anniv', count: 10 })
+  ```
+
+- 幂等与重试：携带 `Idempotency-Key`，禁止自动重试
+
+### `gacha.exchange`
+
+- 端点 ID：`gacha.exchange`
+- 路径与方法：`POST /v1/gacha/exchange`
+- 所属大插件：Online / `gacha:draw`
+- 用途：消耗卡池天井点数兑换指定保底奖励
+- 请求参数：`{ poolId: string, itemId: string, quantity?: number }` + `Idempotency-Key`
+- 响应结构：`{ remainingSparkPt: number, serverReceiptId?: string, redeemedAt?: number }`
+- 错误码：`GACHA_POOL_CLOSED`、`GACHA_INSUFFICIENT_CURRENCY`、`ONLINE_CONFLICT`、`AUTH_TOKEN_EXPIRED`
+- 幂等与重试：携带 `Idempotency-Key`，禁止自动重试
+
+### `gacha.history`
+
+- 端点 ID：`gacha.history`
+- 路径与方法：`GET /v1/gacha/history`
+- 所属大插件：Online / `gacha:draw`
+- 用途：分页读取服务端抽卡与天井兑换记录（支持 `poolId`、`cursor`、`limit`）
+- 响应结构：`{ items: GachaHistoryEntry[], nextCursor?: string }`
+- 错误码：`AUTH_TOKEN_EXPIRED`、`RATE_LIMITED`、`ONLINE_OFFLINE`
+- 幂等与重试：幂等，最多自动重试 2 次
+
+### `payment.products`
+
+- 端点 ID：`payment.products`
+- 路径与方法：`GET /v1/payment/products`
+- 所属大插件：Online / `payment:catalog`
+- 用途：公开拉取商城在售商品清单与限购说明（不附带令牌）
+- 响应结构：`{ products: PaymentProduct[] }`
+- 错误码：`PROTOCOL_VERSION_UNSUPPORTED`、`RATE_LIMITED`、`ONLINE_OFFLINE`
+- 幂等与重试：幂等，最多自动重试 2 次
+
+### `payment.balance`
+
+- 端点 ID：`payment.balance`
+- 路径与方法：`GET /v1/payment/balance`
+- 所属大插件：Online / `payment:catalog`
+- 用途：经 `host.online.payment.request` 读取服务端记账的在线货币余额清单
+- 响应结构：`{ balances: PaymentBalanceEntry[] }`
+- 错误码：`AUTH_TOKEN_EXPIRED`、`ONLINE_VAULT_UNSUPPORTED`、`RATE_LIMITED`
+- 幂等与重试：幂等，最多自动重试 2 次
+
+### `payment.order.create`
+
+- 端点 ID：`payment.order.create`
+- 路径与方法：`POST /v1/payment/orders`
+- 所属大插件：Online / `payment:orders`
+- 用途：创建支付订单；服务端可选返回一次性 `callbackSecret`／`providerToken`，由宿主保险库当场截留，绝不透传至前端 JS
+- 请求参数：`{ productId: string, quantity?: number }` + `Idempotency-Key`
+- 响应结构：`{ order: PaymentOrderSummary }`（高敏密钥字段在隔离边界内剥离）
+- 错误码：`AUTH_REALNAME_REQUIRED`、`ONLINE_CONFLICT`、`ONLINE_VAULT_UNSUPPORTED`、`PAYMENT_PROVIDER_UNSUPPORTED`
+- 幂等与重试：携带 `Idempotency-Key`，禁止自动重试
+
+### `payment.order.status`
+
+- 端点 ID：`payment.order.status`
+- 路径与方法：`GET /v1/payment/orders/status`
+- 所属大插件：Online / `payment:orders`
+- 用途：按 `orderId` 同步指定订单的最新支付状态与最新货币余额
+- 响应结构：`{ order: PaymentOrderSummary, balances?: PaymentBalanceEntry[] }`
+- 错误码：`ONLINE_NOT_FOUND`、`AUTH_TOKEN_EXPIRED`、`RATE_LIMITED`
+- 幂等与重试：幂等，最多自动重试 2 次
+
+### `payment.order.verify`
+
+- 端点 ID：`payment.order.verify`
+- 路径与方法：`POST /v1/payment/orders/verify`
+- 所属大插件：Online / `payment:orders`
+- 用途：提交支付回调核验并完成发奖入账（通常由 Rust 回环监听或独立信任源验签后直连触发）
+- 请求参数：`{ orderId: string, callbackId?, callbackNonce?, callbackPayload? }` + `Idempotency-Key`
+- 响应结构：`{ order: PaymentOrderSummary, balances?: PaymentBalanceEntry[] }`（剥离 `receiptRaw`／`providerSignature` 等字段）
+- 错误码：`PAYMENT_VERIFY_FAILED`、`PAYMENT_CANCELLED`、`AUTH_TOKEN_EXPIRED`、`ONLINE_CONFLICT`
+- 幂等与重试：携带 `Idempotency-Key`，禁止自动重试
+
+### `payment.order.cancel`
+
+- 端点 ID：`payment.order.cancel`
+- 路径与方法：`POST /v1/payment/orders/cancel`
+- 所属大插件：Online / `payment:orders`
+- 用途：撤销待支付订单并中止本地宿主回调监听
+- 请求参数：`{ orderId: string }` + `Idempotency-Key`
+- 响应结构：`{ order: PaymentOrderSummary }`
+- 错误码：`ONLINE_CONFLICT`、`ONLINE_NOT_FOUND`、`PAYMENT_CANCELLED`、`AUTH_TOKEN_EXPIRED`
 - 幂等与重试：携带 `Idempotency-Key`，禁止自动重试

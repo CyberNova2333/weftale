@@ -2,7 +2,7 @@
 layout: page
 sidebar: false
 title: API 与组件参考
-description: Weftale 15+1 根插件名单（RPM）、插槽与 Mod 写边、pack.json 与 guard 七段裁决、隔离翻译 Codec 及剧本 IR v1 交互式契约参考（APIFox 风格视图）。
+description: Weftale 16 个根插件名单（RPM）、插槽与 Mod 写边、pack.json 与 guard 七段裁决、隔离翻译 Codec 及剧本 IR v1 交互式契约参考（APIFox 风格视图）。
 ---
 
 <script setup lang="ts">
@@ -13,7 +13,7 @@ import { apiSpecZh } from '../.vitepress/data/api-spec'
 
 ### 构建期冻结根插件名单 (`rpm.json` / `defineContract`) {#rpm-root-plugins}
 
-`runtime` 锁定 14 个根插件，`editor` 加入 `author@1` 共 15 个，`online` 规划于 Phase 5；60 秒启动期内完成 `manifestHash` 与 `entryHash` 校验。
+`runtime` 锁定 15 个根插件，`editor` 加入 `author@1` 共 16 个（全部 16 个大插件已落地）；60 秒启动期内完成 `manifestHash` 与 `entryHash` 校验。
 
 ### 宿主 Capability 权限与不移交契约 (`caps:*`) {#rpm-caps-model}
 

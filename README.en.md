@@ -21,7 +21,7 @@ Weftale is an isomorphic ADV (visual novel) framework built on the **Cordis 4** 
 
 ## Core Capabilities & Runtime Flow
 
-- **Build-Sealed Root Plugin Manifest (RPM)**: 15 root plugins currently implement `contract.ts` (`14` in `runtime`, `15` including `Author` in `editor`; `Online` stays planned), verified via JCS + SHA-256 within a 60-second boot deadline.
+- **Build-Sealed Root Plugin Manifest (RPM)**: All 16 architectural root plugins implement `contract.ts` (`15` in `runtime`, `16` including `Author` in `editor`), verified via JCS + SHA-256 within a 60-second boot deadline.
 - **Four-Tier Units & Fail-Closed Guard**: Data packs, asset packs, plugins, and mods pass manifest shape validation, per-file SHA-256 and Ed25519 inspection, and stateless `judge` checks before mounting into trimmed Cordis scopes.
 - **Sandboxed Translation to Neutral IR v1**: External story formats and archives decode inside isolated Web Workers and offline-compiled Rust/WASM (`acgcore`) so core subsystems remain format-agnostic.
 - **Offline play**: On the web, open the game online and check offline startup in the runtime information panel. Once ready, close all windows and reopen offline to play the built-in story or load a saved local pack. Select session-only directories or ZIPs again after restarting. The installed native app can start offline on its first launch.
@@ -31,7 +31,7 @@ Weftale is an isomorphic ADV (visual novel) framework built on the **Cordis 4** 
 
 | Area | What Weftale Delivers | Explicit Non-Goals & Hard Bounds |
 | :--- | :--- | :--- |
-| Large Plugins & Phases | `15` implemented root plugins (`14` runtime, `15` editor incl. `Author`), full Save orphan GC, and cloud save host contracts / offline sync queue / cross-host `SaveBundle` interchange, and author-defined New Game+ in a separate slot, sealed in `rpm.json` and SHA-256 verified within 60s | **Omits** built-in remote cloud account backends, auto/quick save slots, `Online` (Phase 5), and full `Author` studio (Phase 6); third parties **cannot add root plugins** |
+| Large Plugins & Phases | All `16` `contract.ts` root plugins implemented (`15` runtime incl. `Online`, `16` editor incl. `Author`), covering full Save orphan GC, cloud save contracts / offline sync queue / `SaveBundle` interchange, New Game+, and all 4 Phase 5 `Online` batches (account auth, hotfix distribution with RPM immutability guards, live-ops/mail/social, gacha, and host-isolated payments), sealed in `rpm.json` and SHA-256 verified within 60s | **Omits** auto/quick save slots and full `Author` studio (Phase 6); `Online` provides open client protocols and isolated vaults only without backend keys or live ops servers; third parties **cannot add root plugins** |
 | Host Capabilities | Exposes `caps:raw-bytes` (T3) and `caps:fs-read` (T2) via host-proxied reads with SHA-256 snapshot checks | `caps:net-fetch` is **currently unavailable**; hosts **never hand raw capability handles** to extensions (`createCap` throws) |
 | Admission & Trust Split | 7-step loader + Ed25519 + stateless `judge` with isolated trust origin (`5174` / Tauri origin) & TOFU consent | `release` builds reject unsigned code unconditionally; `assets/sui/` security-critical UI refuses custom overrides |
 | Content & Migration | Isolated Worker + offline `acgcore` decode external inputs to neutral Script IR v1 alongside original sample story | Repositories bundle **zero** third-party assets/scripts and zero automatic legacy data migration scripts |
@@ -59,7 +59,7 @@ This starts the dual-origin web dev environment (`http://localhost:5173` shell +
 
 | Mode / Target | Command | Reference |
 | :--- | :--- | :--- |
-| Editor target (15 root plugins incl. `Author`) | `pnpm run dev:editor` | [Installation & Build](docs-site/en/guide/install.md) |
+| Editor target (16 root plugins incl. `Author`) | `pnpm run dev:editor` | [Installation & Build](docs-site/en/guide/install.md) |
 | Tauri 2 native host dev (incl. 9437 debug port) | `pnpm tauri dev` | [Web & Tauri Platforms](docs-site/en/architecture/platform.md) |
 | Production web bundle with split HTTPS origins | `pnpm run build:web` | [Web Build Origins](docs-site/en/guide/install.md) |
 | Release build & marker scan | `pnpm run build:release` | Pair with `pnpm run scan:release -- dist/`, see [Troubleshooting](docs-site/en/guide/troubleshooting.md) |
@@ -78,7 +78,7 @@ No. Root plugins are sealed into `rpm.json` at build time, and external units pa
 
 ### Why do different pages mention 14, 15, and 16 plugins?
 
-16 large plugins appear on the architectural roadmap: `15` currently have `contract.ts` implementations (`runtime` ships 14, `editor` adds `Author` to reach 15), while `Online` remains planned for Phase 5.
+All 16 large plugins in the architecture now have `contract.ts` definitions and concrete implementations: `runtime` ships `15` root plugins (including completed `Online`), while `editor` includes `Author` to reach `16`.
 
 ### Does this repository bundle third-party scripts, assets, or automatic legacy migration?
 

@@ -10,6 +10,8 @@ export interface OnlinePreferenceData {
   readonly customLabel?: string
   readonly routeId?: string
   readonly transport?: string
+  readonly gachaRng?: string
+  readonly paymentProvider?: string
 }
 
 export interface OnlinePreferenceStorage {
@@ -31,6 +33,8 @@ function normalizePref(raw: unknown): OnlinePreferenceData {
     customLabel?: string
     routeId?: string
     transport?: string
+    gachaRng?: string
+    paymentProvider?: string
   } = {}
   if (typeof obj.customBaseUrl === 'string' && obj.customBaseUrl.trim()) {
     out.customBaseUrl = obj.customBaseUrl.trim().slice(0, 512)
@@ -43,6 +47,12 @@ function normalizePref(raw: unknown): OnlinePreferenceData {
   }
   if (isNetTransportName(obj.transport) && obj.transport !== 'builtin') {
     out.transport = obj.transport
+  }
+  if (isNetTransportName(obj.gachaRng) && obj.gachaRng !== 'builtin') {
+    out.gachaRng = obj.gachaRng
+  }
+  if (isNetTransportName(obj.paymentProvider) && obj.paymentProvider !== 'builtin') {
+    out.paymentProvider = obj.paymentProvider
   }
   return Object.freeze(out)
 }

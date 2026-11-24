@@ -260,6 +260,9 @@ async function runSmoke(wd) {
   check(refused(await invokeInCurrentFrame(wd, 'host.trust.load'), 'host.trust.load'), '外壳口令不能读取信任库')
   check(refused(await invokeInCurrentFrame(wd, 'host.online.status'), 'host.online.status'), '外壳口令不能直接调用 Online 凭据保险库路由')
   check(refused(await invokeInCurrentFrame(wd, 'host.online.authed'), 'host.online.authed'), '外壳口令不能直接调用 Online 受限鉴权代理路由')
+  check(refused(await invokeInCurrentFrame(wd, 'host.online.payment.request'), 'host.online.payment.request'), '外壳口令不能直接调用 Online 支付专属请求路由')
+  check(refused(await invokeInCurrentFrame(wd, 'host.online.payment.callback.start'), 'host.online.payment.callback.start'), '外壳口令不能直接调用 Online 支付回调启动路由')
+  check(refused(await invokeInCurrentFrame(wd, 'host.online.payment.callback.poll'), 'host.online.payment.callback.poll'), '外壳口令不能直接调用 Online 支付回调轮询路由')
   check(refused(await invokeInCurrentFrame(wd, 'host.online.download.start'), 'host.online.download.start'), '外壳口令不能直接调用 Online 热更新下载路由')
   const unknown = `host.absent.${Date.now()}`
   check(refused(await invokeInCurrentFrame(wd, unknown), unknown), '随机未知命令保留原生错误格式')

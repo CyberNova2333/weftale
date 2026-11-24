@@ -16,6 +16,8 @@ import type {
   OnlineHostVault,
   OnlineVaultIsolation,
   OnlineWireResponse,
+  PaymentCallbackPollResult,
+  PaymentCallbackStartResult,
   RealnameStatus,
   TransferIssueResult,
 } from '../../shared/online-types'
@@ -182,6 +184,9 @@ export async function connectTrustFrame(
     submitRealname: (req) => unwrapVault<RealnameStatus>('online.realname.submit', req, req.endpointId),
     publicRequest: (req) => unwrapVault<OnlineWireResponse>('online.public', req, req.endpointId),
     authedRequest: (req) => unwrapVault<OnlineWireResponse>('online.authed', req, req.endpointId),
+    paymentRequest: (req) => unwrapVault<OnlineWireResponse>('online.payment.request', req, req.endpointId),
+    paymentCallbackStart: (req) => unwrapVault<PaymentCallbackStartResult>('online.payment.callback.start', req),
+    paymentCallbackPoll: (req) => unwrapVault<PaymentCallbackPollResult>('online.payment.callback.poll', req),
     async downloadArtifact(
       req: OnlineDownloadRequest,
       onProgress?: (progress: OnlineDownloadProgress) => void,

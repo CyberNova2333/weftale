@@ -9,6 +9,8 @@ import type {
   HostVaultEnvelope,
   OnlineDownloadPollReply,
   OnlineWireResponse,
+  PaymentCallbackPollResult,
+  PaymentCallbackStartResult,
   RealnameStatus,
   TransferIssueResult,
 } from '../../shared/online-types'
@@ -27,6 +29,9 @@ export function tauriTrustOnlineVault(): TrustOnlineVaultHandler {
     submitRealname: (req) => invoke<HostVaultEnvelope<RealnameStatus>>('host.online.realname.submit', req),
     publicRequest: (req) => invoke<HostVaultEnvelope<OnlineWireResponse>>('host.online.public', req),
     authedRequest: (req) => invoke<HostVaultEnvelope<OnlineWireResponse>>('host.online.authed', req),
+    paymentRequest: (req) => invoke<HostVaultEnvelope<OnlineWireResponse>>('host.online.payment.request', req),
+    paymentCallbackStart: (req) => invoke<HostVaultEnvelope<PaymentCallbackStartResult>>('host.online.payment.callback.start', req),
+    paymentCallbackPoll: (req) => invoke<HostVaultEnvelope<PaymentCallbackPollResult>>('host.online.payment.callback.poll', req),
     downloadStart: (req) => invoke<HostVaultEnvelope<{ readonly downloadId: string }>>('host.online.download.start', req),
     downloadPoll: (req) => invoke<HostVaultEnvelope<OnlineDownloadPollReply>>('host.online.download.poll', req),
     downloadCancel: (req) => invoke<HostVaultEnvelope<{ readonly cancelled: boolean }>>('host.online.download.cancel', req),

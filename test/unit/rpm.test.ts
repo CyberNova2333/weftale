@@ -68,7 +68,10 @@ describe('RPM 生成', () => {
     expect(rpm.slots.find((s) => s.id === 'host:backend@1')).toEqual({ owner: 'platform', id: 'host:backend@1', policy: 'public', kind: 'registry', selectPolicy: 'never' })
     expect(rpm.slots.find((s) => s.id === 'input:scheme@1')).toEqual({ owner: 'platform', id: 'input:scheme@1', policy: 'public', kind: 'registry', selectPolicy: 'never' })
     expect(rpm.slots.find((s) => s.id === 'net:transport@1')).toEqual({ owner: 'online', id: 'net:transport@1', policy: 'trusted', kind: 'registry', selectPolicy: 'never' })
+    expect(rpm.slots.find((s) => s.id === 'gacha:rng@1')).toEqual({ owner: 'online', id: 'gacha:rng@1', policy: 'trusted', kind: 'registry', selectPolicy: 'never' })
+    expect(rpm.slots.find((s) => s.id === 'payment:provider@1')).toEqual({ owner: 'online', id: 'payment:provider@1', policy: 'trusted', kind: 'registry', selectPolicy: 'never' })
     expect(rpm.slots.find((s) => s.id === 'online:resolve-endpoint')).toEqual({ owner: 'online', id: 'online:resolve-endpoint', policy: 'trusted', kind: 'mechanism' })
+    expect(rpm.slots.find((s) => s.id === 'gacha:resolve-pool')).toEqual({ owner: 'online', id: 'gacha:resolve-pool', policy: 'trusted', kind: 'mechanism' })
     expect(rpm.services.find((s) => s.id === 'account:auth')?.policy).toBe('closed')
     expect(rpm.services.find((s) => s.id === 'account:auth')?.methods?.find((m) => m.name === 'session')).toEqual({ name: 'session', mode: 'read', policy: 'public', async: true })
     expect(rpm.services.find((s) => s.id === 'account:auth')?.methods?.find((m) => m.name === 'login')).toEqual({ name: 'login', mode: 'admin', policy: 'closed', async: true })
@@ -87,11 +90,26 @@ describe('RPM 生成', () => {
     expect(rpm.services.find((s) => s.id === 'social:profile')?.policy).toBe('closed')
     expect(rpm.services.find((s) => s.id === 'social:profile')?.methods?.find((m) => m.name === 'mine')).toEqual({ name: 'mine', mode: 'read', policy: 'public', async: true })
     expect(rpm.services.find((s) => s.id === 'social:profile')?.methods?.find((m) => m.name === 'updateProfile')).toEqual({ name: 'updateProfile', mode: 'admin', policy: 'closed', async: true })
+    expect(rpm.services.find((s) => s.id === 'gacha:pools')?.policy).toBe('closed')
+    expect(rpm.services.find((s) => s.id === 'gacha:pools')?.methods?.find((m) => m.name === 'list')).toEqual({ name: 'list', mode: 'read', policy: 'public', async: true })
+    expect(rpm.services.find((s) => s.id === 'gacha:pools')?.methods?.find((m) => m.name === 'refresh')).toEqual({ name: 'refresh', mode: 'admin', policy: 'closed', async: true })
+    expect(rpm.services.find((s) => s.id === 'gacha:draw')?.policy).toBe('closed')
+    expect(rpm.services.find((s) => s.id === 'gacha:draw')?.methods?.find((m) => m.name === 'history')).toEqual({ name: 'history', mode: 'read', policy: 'public', async: true })
+    expect(rpm.services.find((s) => s.id === 'gacha:draw')?.methods?.find((m) => m.name === 'draw')).toEqual({ name: 'draw', mode: 'admin', policy: 'closed', async: true })
+    expect(rpm.services.find((s) => s.id === 'gacha:draw')?.methods?.find((m) => m.name === 'simulate')).toEqual({ name: 'simulate', mode: 'admin', policy: 'closed', async: true })
+    expect(rpm.services.find((s) => s.id === 'payment:catalog')?.policy).toBe('closed')
+    expect(rpm.services.find((s) => s.id === 'payment:catalog')?.methods?.find((m) => m.name === 'products')).toEqual({ name: 'products', mode: 'read', policy: 'public', async: true })
+    expect(rpm.services.find((s) => s.id === 'payment:catalog')?.methods?.find((m) => m.name === 'refreshBalances')).toEqual({ name: 'refreshBalances', mode: 'admin', policy: 'closed', async: true })
+    expect(rpm.services.find((s) => s.id === 'payment:orders')?.policy).toBe('closed')
+    expect(rpm.services.find((s) => s.id === 'payment:orders')?.methods?.find((m) => m.name === 'list')).toEqual({ name: 'list', mode: 'read', policy: 'public', async: true })
+    expect(rpm.services.find((s) => s.id === 'payment:orders')?.methods?.find((m) => m.name === 'checkout')).toEqual({ name: 'checkout', mode: 'admin', policy: 'closed', async: true })
     expect(contracts.find((c) => c.id === 'online')?.notifySlots).toEqual([
       { name: 'account:on-login' },
       { name: 'update:on-progress' },
       { name: 'liveops:on-event' },
       { name: 'social:on-update' },
+      { name: 'gacha:on-result' },
+      { name: 'payment:on-order' },
     ])
     expect(rpm.slots.find((s) => s.id === 'asset:decoder@1')?.decodePath).toBe(true)
     expect(rpm.slots.find((s) => s.id === 'asset:resolve-decoding')?.decodePath).toBe(true)

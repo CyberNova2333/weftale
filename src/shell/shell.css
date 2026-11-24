@@ -848,7 +848,9 @@ html.theme-dark .btn.primary:hover:not(:disabled) {
 
 /* Phase 5 第 3 批：顶栏「在线中心」三页签弹窗 */
 .online-hub-dialog { width: min(760px, 100%); }
+.gacha-dialog, .payment-dialog { width: min(780px, 100%); }
 .online-hub-modal { display: flex; flex-direction: column; gap: 12px; }
+.online-hub-card.active { border-color: var(--accent, var(--primary)); }
 .online-hub-tabs { display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
 .online-hub-tab {
   height: 32px;

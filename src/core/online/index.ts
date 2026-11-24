@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
-// Online 根插件入口（设计文稿 §18 Online、§29 Phase 5 第 1–3 批、§32.2／§32.3、TBD 12／13，doc-v1.131.0）。
+// Online 根插件入口（设计文稿 §18 Online、§29 Phase 5 第 1–4 批、§32.2／§32.3、TBD 12／13，doc-v1.132.0）。
 //
 // - 不 import cordis（D5），不判断运行环境（R1、R4），不引入 src/host 或 src/boot；
 // - 宿主持有凭据保险库由 boot 经配置注入（Tauri 为 Rust 侧保险库，网页为独立信任页源隔离保险库）；
 //   缺失时如实退化为 ONLINE_VAULT_UNSUPPORTED（R2），绝不将敏感凭据写入主壳同源存储；
-// - 对外暴露 account:auth、update:hotfix、liveops:schedule、liveops:mail、social:friends、social:profile 服务，
-//   online:resolve-endpoint 机制插槽，account:on-login、update:on-progress、liveops:on-event、social:on-update 通知型插槽，
-//   与 net:transport@1 实现位（trusted、single、fallback、default: builtin、selectPolicy: never）。
+// - 对外暴露 account:auth、update:hotfix、liveops:schedule、liveops:mail、social:friends、social:profile、
+//   gacha:pools、gacha:draw、payment:catalog、payment:orders 服务，
+//   online:resolve-endpoint 与 gacha:resolve-pool 机制插槽，
+//   account:on-login、update:on-progress、liveops:on-event、social:on-update、gacha:on-result、payment:on-order 通知型插槽，
+//   与 net:transport@1、gacha:rng@1、payment:provider@1 实现位（trusted、single、fallback、default: builtin、selectPolicy: never）。
 
 import type { Context } from 'cordis'
 import { notify } from '../../shared/notify'
@@ -27,11 +29,16 @@ import {
 import {
   ONLINE_PROTOCOL_VERSION,
   sanitizeAccountSessionSummary,
+  sanitizeGachaPool,
   sanitizeRealnameStatus,
   type AccountLoginEvent,
   type AccountSessionSummary,
   type EndpointResolveInput,
   type EndpointResolvePatch,
+  type GachaPoolEntry,
+  type GachaResolvePoolInput,
+  type GachaResolvePoolPatch,
+  type GachaResultPayload,
   type HotfixPackageEntry,
   type HotfixProgressEvent,
   type LiveopsEventPayload,
@@ -44,6 +51,9 @@ import {
   type OnlineRouteSnapshot,
   type OnlineWireRequest,
   type OnlineWireResponse,
+  type PaymentChannelKind,
+  type PaymentOrderEventPayload,
+  type PaymentProvider,
   type RealnameStatus,
   type RealnameSubmitInput,
   type SocialUpdatePayload,
@@ -55,6 +65,16 @@ import type { ZipSource } from '../../shared/pack-source'
 import type { Rpm } from '../../shared/rpm'
 import { MechanismSlot, type WriteAuthorizer } from '../../shared/slots'
 import contract from './contract'
+import {
+  createGachaManager,
+  type GachaDrawService,
+  type GachaPoolsService,
+} from './gacha'
+import {
+  builtinGachaRng,
+  GachaRngSlot,
+  type GachaRngCandidate,
+} from './gacha-rng-slot'
 import {
   createHotfixManager,
   type HotfixApplyOptions,
@@ -68,15 +88,28 @@ import {
   type LiveopsScheduleService,
 } from './liveops'
 import {
+  createPaymentManager,
+  type PaymentCatalogService,
+  type PaymentOrderCheckoutResult,
+  type PaymentOrderVerifyResult,
+  type PaymentOrdersService,
+} from './payment'
+import {
+  PaymentProviderSlot,
+  type PaymentProviderCandidate,
+} from './payment-provider-slot'
+import {
   createSocialManager,
   type SocialFriendsService,
   type SocialProfileService,
 } from './social'
 import { NetTransportSlot, type NetTransportCandidate } from './transport-slot'
 
-export { contract, NetTransportSlot }
+export { contract, NetTransportSlot, GachaRngSlot, PaymentProviderSlot }
 export type {
   NetTransportCandidate,
+  GachaRngCandidate,
+  PaymentProviderCandidate,
   HotfixApplyOptions,
   HotfixCheckOptions,
   HotfixInstallOutcome,
@@ -85,10 +118,23 @@ export type {
   LiveopsMailService,
   SocialFriendsService,
   SocialProfileService,
+  GachaPoolsService,
+  GachaDrawService,
+  PaymentCatalogService,
+  PaymentOrderCheckoutResult,
+  PaymentOrderVerifyResult,
+  PaymentOrdersService,
 }
 export { OnlineError, ONLINE_ERROR_CODES, ONLINE_ERROR_REGISTRY } from '../../shared/online-errors'
 export type { OnlineErrorCode } from '../../shared/online-errors'
-export { ONLINE_ENDPOINTS, isAllowedAuthedVaultPath, buildQueryPath, stripCredentialKeys } from '../../shared/online-protocol'
+export {
+  ONLINE_ENDPOINTS,
+  isAllowedAuthedVaultPath,
+  isAllowedPaymentVaultPath,
+  buildQueryPath,
+  stripCredentialKeys,
+  stripPaymentCredentialKeys,
+} from '../../shared/online-protocol'
 export type { OnlineEndpointId, OnlineEndpointSpec } from '../../shared/online-protocol'
 export {
   HOTFIX_ALLOWED_KINDS,
@@ -134,6 +180,41 @@ export type {
   OnlineVaultIsolation,
   OnlineWireRequest,
   OnlineWireResponse,
+  GachaDrawInput,
+  GachaDrawResult,
+  GachaExchangeInput,
+  GachaExchangeItem,
+  GachaExchangeResult,
+  GachaHistoryEntry,
+  GachaHistorySnapshot,
+  GachaPitySummary,
+  GachaPoolEntry,
+  GachaPoolKind,
+  GachaPoolsSnapshot,
+  GachaPullItem,
+  GachaRateEntry,
+  GachaResolvePoolInput,
+  GachaResolvePoolPatch,
+  GachaResultPayload,
+  GachaRng,
+  GachaStepInfo,
+  PaymentBalanceEntry,
+  PaymentBalanceSnapshot,
+  PaymentCallbackPollRequest,
+  PaymentCallbackPollResult,
+  PaymentCallbackStartRequest,
+  PaymentCallbackStartResult,
+  PaymentCatalogSnapshot,
+  PaymentChannelKind,
+  PaymentCheckoutInput,
+  PaymentCreateOrderInput,
+  PaymentOrderEventPayload,
+  PaymentOrderStatus,
+  PaymentOrderSummary,
+  PaymentOrdersSnapshot,
+  PaymentProduct,
+  PaymentProvider,
+  PaymentVerifyInput,
   RealnameState,
   RealnameStatus,
   RealnameSubmitInput,
@@ -160,6 +241,10 @@ declare module 'cordis' {
     'liveops:on-event'(payload: LiveopsEventPayload): void
     /** Social 名片、助战槽位、好友与黑名单变更事实广播。 */
     'social:on-update'(payload: SocialUpdatePayload): void
+    /** 扭蛋卡池同步、抽卡／模拟抽卡结果与天井兑换事实广播。 */
+    'gacha:on-result'(payload: GachaResultPayload): void
+    /** 商城目录、货币余额与订单支付核验事实广播（绝不附带支付秘钥）。 */
+    'payment:on-order'(payload: PaymentOrderEventPayload): void
   }
 }
 
@@ -218,6 +303,36 @@ export interface OnlineControl extends AccountAuthService {
     readonly friends: SocialFriendsService
     readonly profile: SocialProfileService
   }
+  /** Phase 5 第 4 批：扭蛋卡池、抽卡／模拟与天井兑换控制面（仅内置外壳与根插件可调）。 */
+  readonly gacha: {
+    readonly pools: GachaPoolsService
+    readonly draw: GachaDrawService
+  }
+  /** Phase 5 第 4 批：商城目录、余额与订单支付控制面（仅内置外壳与根插件可调）。 */
+  readonly payment: {
+    readonly catalog: PaymentCatalogService
+    readonly orders: PaymentOrdersService
+  }
+  /** 列出 gacha:rng@1 候选实现。 */
+  gachaRngs(): GachaRngCandidate[]
+  /** 用户记下的扭蛋随机实现选择（undefined 为内置）。 */
+  pickedGachaRng(): string | undefined
+  /** 当前实际生效的扭蛋随机实现名。 */
+  activeGachaRng(): string
+  /** 手动切换 gacha:rng@1 实现（undefined 切回内置）。 */
+  selectGachaRng(name: string | undefined): void
+  /** 启动恢复持久化的 gacha:rng@1 选择。 */
+  restoreGachaRng(name: string | undefined): void
+  /** 列出 payment:provider@1 候选实现。 */
+  paymentProviders(): PaymentProviderCandidate[]
+  /** 用户记下的支付提供方选择（undefined 为内置）。 */
+  pickedPaymentProvider(): string | undefined
+  /** 当前实际生效的支付提供方名。 */
+  activePaymentProvider(): string
+  /** 手动切换 payment:provider@1 提供方（undefined 切回内置；第三方不碰宿主保险库）。 */
+  selectPaymentProvider(name: string | undefined): void
+  /** 启动恢复持久化的 payment:provider@1 选择。 */
+  restorePaymentProvider(name: string | undefined): void
 }
 
 export interface OnlinePluginConfig {
@@ -275,6 +390,9 @@ export function unsupportedOnlineVault(now: () => number = Date.now): OnlineHost
     submitRealname: (req) => unsupported(req.endpointId),
     publicRequest: (req) => unsupported(req.endpointId),
     authedRequest: (req) => unsupported(req.endpointId),
+    paymentRequest: (req) => unsupported(req.endpointId),
+    paymentCallbackStart: () => unsupported('payment.order.verify'),
+    paymentCallbackPoll: () => unsupported('payment.order.verify'),
     downloadArtifact: (req) => unsupported(req.endpointId),
   }
 }
@@ -625,6 +743,8 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
       const clean = recordSession(summary, isolation)
       liveopsMgr.clearAccountState()
       socialMgr.clearAccountState()
+      gachaMgr.clearAccountState()
+      paymentMgr.clearAccountState()
       broadcastLogin('login', clean)
       return clean
     },
@@ -652,6 +772,8 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
       const clean = recordSession({ ...summary, authenticated: false }, isolation)
       liveopsMgr.clearAccountState()
       socialMgr.clearAccountState()
+      gachaMgr.clearAccountState()
+      paymentMgr.clearAccountState()
       broadcastLogin('logout', clean)
       return clean
     },
@@ -728,6 +850,8 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
       const clean = recordSession(summary, isolation)
       liveopsMgr.clearAccountState()
       socialMgr.clearAccountState()
+      gachaMgr.clearAccountState()
+      paymentMgr.clearAccountState()
       broadcastLogin('transfer-redeem', clean)
       return clean
     },
@@ -838,6 +962,8 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
       if (code === 'AUTH_TOKEN_REVOKED') {
         liveopsMgr.clearAccountState()
         socialMgr.clearAccountState()
+        gachaMgr.clearAccountState()
+        paymentMgr.clearAccountState()
         const revokedSession = recordSession({ authenticated: false, updatedAt: now() }, effectiveIsolation())
         broadcastLogin('logout', revokedSession)
       }
@@ -866,11 +992,152 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
     emitUpdate: (ev) => notify(ctx, 'social:on-update', ev),
     emitUiChange,
   })
+  // —— 机制插槽：gacha:resolve-pool（trusted） ——
+  const resolvePoolSlot = new MechanismSlot<GachaResolvePoolInput, GachaResolvePoolPatch>(
+    contract.mechanismSlots[1]!,
+    authorizer,
+  )
+  ctx.provide('gacha:resolve-pool', resolvePoolSlot)
+
+  // —— 实现位：gacha:rng@1（trusted、single、fallback、default: builtin、selectPolicy: never） ——
+  const gachaRngs = new GachaRngSlot(contract.implSlots[1]!, authorizer, emitUiChange)
+  gachaRngs.registerBuiltin('builtin', builtinGachaRng)
+  ctx.provide('gacha:rng@1', gachaRngs)
+
+  // —— 实现位：payment:provider@1（trusted、single、fallback、default: builtin、selectPolicy: never） ——
+  const hostChannelKind = (): PaymentChannelKind =>
+    vault.isolation === 'host-native'
+      ? 'host-loopback'
+      : vault.isolation === 'isolated-origin'
+        ? 'trust-origin-redirect'
+        : 'unsupported'
+  const builtinPaymentProvider: PaymentProvider = Object.freeze({
+    name: 'builtin',
+    label: '框架内置支付通道（宿主持有凭据与回环/信任源回调）',
+    channelKind: hostChannelKind(),
+  })
+  const paymentProviders = new PaymentProviderSlot(
+    contract.implSlots[2]!,
+    authorizer,
+    hostChannelKind,
+    emitUiChange,
+  )
+  paymentProviders.registerBuiltin('builtin', builtinPaymentProvider)
+  ctx.provide('payment:provider@1', paymentProviders)
+
+  const currentRngEntry = () => gachaRngs.current() ?? { name: 'builtin', impl: builtinGachaRng }
+  const currentPaymentProviderEntry = () =>
+    paymentProviders.current() ?? { name: 'builtin', impl: builtinPaymentProvider }
+
+  const gachaMgr = createGachaManager({
+    allowLoopbackHttp,
+    now,
+    sleep: config.sleep,
+    hasActiveRoute: () => Boolean(activeRouteEntry()?.baseUrl),
+    resolveEndpoint,
+    sendPublic: (req) => currentTransportEntry().impl.send(req),
+    sendAuthed,
+    resolvePool(pool, simulate) {
+      const patch = resolvePoolSlot.run(
+        Object.freeze({ pool, simulate }),
+        () => Object.freeze({}),
+      ) as GachaResolvePoolPatch | undefined
+      if (!patch || typeof patch !== 'object') return pool
+      const merged: Record<string, unknown> = {
+        ...pool,
+        ...(typeof patch.title === 'string' && patch.title.trim() ? { title: patch.title } : {}),
+        ...(typeof patch.summary === 'string' ? { summary: patch.summary } : {}),
+        ...(typeof patch.bannerUrl === 'string' ? { bannerUrl: patch.bannerUrl } : {}),
+        ...(patch.singleCost !== undefined ? { singleCost: patch.singleCost } : {}),
+        ...(patch.tenCost !== undefined ? { tenCost: patch.tenCost } : {}),
+        ...(Array.isArray(patch.rates) ? { rates: patch.rates } : {}),
+        ...(Array.isArray(patch.tags) ? { tags: patch.tags } : {}),
+      }
+      return sanitizeGachaPool(merged, { allowLoopbackHttp, nowMs: now() }) ?? pool
+    },
+    currentRng: currentRngEntry,
+    emitResult: (ev) => notify(ctx, 'gacha:on-result', ev),
+    emitUiChange,
+  })
+
+  const clearAllOnlineAccountState = () => {
+    liveopsMgr.clearAccountState()
+    socialMgr.clearAccountState()
+    gachaMgr.clearAccountState()
+    paymentMgr.clearAccountState()
+  }
+
+  const paymentMgr = createPaymentManager({
+    allowLoopbackHttp,
+    now,
+    sleep: config.sleep,
+    hasActiveRoute: () => Boolean(activeRouteEntry()?.baseUrl),
+    hostChannelKind,
+    isUsingExternalTransport: usingExternalAdapter,
+    resolveEndpoint,
+    sendPublic: (req) => currentTransportEntry().impl.send(req),
+    sendTransportPayment(req) {
+      const entry = currentTransportEntry()
+      if (!entry.impl.sendPayment) {
+        return Promise.reject(
+          new OnlineError(
+            'ONLINE_VAULT_UNSUPPORTED',
+            `所选第三方网络传输适配器「${entry.name}」未实现支付请求（且绝不回落访问内置凭据保险库）`,
+            { endpointId: req.endpointId },
+          ),
+        )
+      }
+      return entry.impl.sendPayment(req)
+    },
+    vaultPaymentRequest(req) {
+      if (!vault.paymentRequest) {
+        return Promise.reject(
+          new OnlineError('ONLINE_VAULT_UNSUPPORTED', '当前运行环境缺少受隔离的支付请求路由', {
+            endpointId: req.endpointId,
+          }),
+        )
+      }
+      return vault.paymentRequest(req)
+    },
+    vaultPaymentCallbackStart(req) {
+      if (!vault.paymentCallbackStart) {
+        return Promise.reject(
+          new OnlineError('PAYMENT_PROVIDER_UNSUPPORTED', '当前宿主环境不支持启动受隔离的支付回调监听', {
+            endpointId: 'payment.order.verify',
+          }),
+        )
+      }
+      return vault.paymentCallbackStart(req)
+    },
+    vaultPaymentCallbackPoll(req) {
+      if (!vault.paymentCallbackPoll) {
+        return Promise.reject(
+          new OnlineError('PAYMENT_PROVIDER_UNSUPPORTED', '当前宿主环境不支持轮询支付回调状态', {
+            endpointId: 'payment.order.verify',
+          }),
+        )
+      }
+      return vault.paymentCallbackPoll(req)
+    },
+    currentProvider: currentPaymentProviderEntry,
+    onTokenRevoked() {
+      clearAllOnlineAccountState()
+      const revokedSession = recordSession({ authenticated: false, updatedAt: now() }, effectiveIsolation())
+      broadcastLogin('logout', revokedSession)
+    },
+    emitOrderEvent: (ev) => notify(ctx, 'payment:on-order', ev),
+    emitUiChange,
+  })
+
   // 注意：不可对暴露给 Guard 代理的服务对象 Object.freeze（ES Proxy get 陷阱不变量）
   ctx.provide('liveops:schedule', liveopsMgr.scheduleService)
   ctx.provide('liveops:mail', liveopsMgr.mailService)
   ctx.provide('social:friends', socialMgr.friendsService)
   ctx.provide('social:profile', socialMgr.profileService)
+  ctx.provide('gacha:pools', gachaMgr.poolsService)
+  ctx.provide('gacha:draw', gachaMgr.drawService)
+  ctx.provide('payment:catalog', paymentMgr.catalogService)
+  ctx.provide('payment:orders', paymentMgr.ordersService)
 
   const control: OnlineControl = {
     ...authImpl,
@@ -882,6 +1149,14 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
     social: Object.freeze({
       friends: socialMgr.friendsService,
       profile: socialMgr.profileService,
+    }),
+    gacha: Object.freeze({
+      pools: gachaMgr.poolsService,
+      draw: gachaMgr.drawService,
+    }),
+    payment: Object.freeze({
+      catalog: paymentMgr.catalogService,
+      orders: paymentMgr.ordersService,
     }),
     async setCustomRoute(baseUrl, label) {
       if (baseUrl === undefined || baseUrl.trim() === '') {
@@ -916,6 +1191,16 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
     activeTransport: () => currentTransportEntry().name,
     selectTransport: (target) => transports.select(target),
     restoreTransport: (target) => transports.restore(target),
+    gachaRngs: () => gachaRngs.candidates(),
+    pickedGachaRng: () => gachaRngs.picked(),
+    activeGachaRng: () => currentRngEntry().name,
+    selectGachaRng: (target) => gachaRngs.select(target),
+    restoreGachaRng: (target) => gachaRngs.restore(target),
+    paymentProviders: () => paymentProviders.candidates(),
+    pickedPaymentProvider: () => paymentProviders.picked(),
+    activePaymentProvider: () => currentPaymentProviderEntry().name,
+    selectPaymentProvider: (target) => paymentProviders.select(target),
+    restorePaymentProvider: (target) => paymentProviders.restore(target),
     subscribe(listener) {
       listeners.add(listener)
       return () => void listeners.delete(listener)
@@ -928,6 +1213,8 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
     hotfixMgr.dispose()
     liveopsMgr.dispose()
     socialMgr.dispose()
+    gachaMgr.dispose()
+    paymentMgr.dispose()
     listeners.clear()
   })
 }

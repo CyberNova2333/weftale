@@ -18,7 +18,7 @@ description: Weftale 的 Phase 0–6 路线图：目标、覆盖大插件、实�
 | **Phase 2** | 演出与音频：完整表现层与资源管线 | Asset、Stage、Audio、ScriptPlay、Text | 已完成 | 含语音、立绘、转场、多语言的完整章节；image 与 l2d 可切换且皆为插件；资产可被资源包整体替换；Mod 可改写演出机制并通过审计回滚 | [Phase 2](/phases/phase-2) |
 | **Phase 3** | 玩法与内容：从可读到可玩，提供导航与皮肤容器 | Battle、Explore、Growth、Collection、Extra、Platform | 已完成 | 战斗可完整打完并按结算结果幂等领取奖励；第三方小插件落在 `gameplay:module@1`；Mod 可替换伤害公式并通过审计；地图、养成、图鉴商店与导航皮肤双端契约通过 | [Phase 3](/phases/phase-3) |
 | **Phase 4** | 进度进阶与平台适配 | Save、Platform | 实现中 | 已落地完整孤儿 GC（`boot:settled` 触发、用户配置与可关闭防打扰）、云存档宿主契约／离线同步队列／三路冲突裁决／跨端 `SaveBundle` 互导／云端孤儿删除传播、剧情输入 `input:route`、Linux WebDriver 自动化与 Android 14 原生回归；内置舞台按画质档位和系统「减少动态效果」偏好播放震动；应用级离线模式已通过网页及 Linux／Windows 11／Android 14／macOS 15.8.3 专项验收。手柄输入、macOS 历史 Pixi WebGL 复验与 iOS 设备验收待完成 | [Phase 4–6](/phases/phase-4-6) |
-| **Phase 5** | 在线与运营 | Online | 实现中 | 第 1–3 批底座、开放 REST/JSON v1 协议（26 端点／27 错误码）、宿主持有凭据保险库与受限鉴权代理 `host.online.authed`、`account:auth`、`update:hotfix`、`liveops:schedule`／`liveops:mail`／`social:*`、远程签名清单同步、顶栏在线中心三页签及禁改大插件／RPM 硬约束已通过网页与四端原生共享契约；第 4 批扭蛋支付待实现 | [Phase 4–6](/phases/phase-4-6) |
+| **Phase 5** | 在线与运营 | Online | 已完成 | 全部四批 `online@1` 底座、开放 REST/JSON v1 协议（36 端点／32 错误码）、17 条 `Callers::TrustFrame` 限定 `host.online.*` 路由、`account:auth`、`update:hotfix`（禁改大插件／RPM 硬约束与远程签名清单同步）、`liveops:*`、`social:*`、`gacha:*`（含 `gacha:resolve-pool`、`gacha:rng@1`）、`payment:*`（`payment:provider@1` 与 Rust 回环／独立源 HMAC-SHA256 回调核验、绝不改动单机 Save）及顶栏／设置界面已通过网页与四端原生 24/24 共享契约 | [Phase 4–6](/phases/phase-4-6) |
 | **Phase 6** | 创作与后台 | Author | 未实现 | 编辑器直接产出数据包与资源包，且不改运行时代码即可被加载 | [Phase 4–6](/phases/phase-4-6) |
 
 ## 依赖顺序
@@ -48,9 +48,9 @@ description: Weftale 的 Phase 0–6 路线图：目标、覆盖大插件、实�
 | 判断 | 说明 |
 | :--- | :--- |
 | 已稳定的底座 | 内核、装载与准入（含细粒度策略树与运行期 AOP 代理）、信任裁决、剧本 IR、翻译隔离、Asset 管线、剧本 VM、槽位存档 |
-| 已完成的演出与玩法层 | Phase 2 表现层与音频、Phase 3 五大玩法（Battle S5／策略替换／奖励／伤害实现、Explore 地图／道具／剧情导航、Growth 等级／觉醒／装备／技能强化／跨重启保护、Collection 图鉴／任务／商店、Extra 受控生命周期）及 Platform 导航栈与默认皮肤均已在网页端与真实原生宿主完成验收 |
-| 实现中（Phase 4 与 Phase 5 第 1–3 批） | Phase 4 的 Save 完整孤儿 GC、云存档宿主契约与同步、宿主后端 `host:backend@1` 本机持久化、剧情输入 `input:route`（含六项多指手势）与 `input:scheme@1`、画质分级、减少动态效果及应用级离线模式已在网页与四个原生宿主通过契约；Phase 5 第 1–3 批 `online@1` 底座、开放 REST/JSON v1 协议、宿主持有凭据保险库与受限鉴权代理、`account:auth`、分发热更新 `update:hotfix`、远程签名清单同步、活动日程／邮箱／好友名片（`liveops:*`／`social:*`）及禁改大插件／RPM 硬约束已在网页与四个原生宿主通过共享契约 |
-| 尚未开始 | Phase 4 实体手柄、Android 物理真机人手触控与 iOS 设备验收，Phase 5 第 4 批（扭蛋支付），Phase 6 完整创作工具 |
+| 已完成的演出、玩法与在线层 | Phase 2 表现层与音频、Phase 3 五大玩法（Battle S5／策略替换／奖励／伤害实现、Explore 地图／道具／剧情导航、Growth 等级／觉醒／装备／技能强化／跨重启保护、Collection 图鉴／任务／商店、Extra 受控生命周期）、Platform 导航栈与默认皮肤，以及 Phase 5 `Online` 全部四批（开放协议 v1／凭据保险库／`account:auth`／分发热更新 `update:hotfix`／`liveops:*`／`social:*`／扭蛋 `gacha:*`／宿主持有凭据支付通道 `payment:*`）均已在网页端与四个真实原生宿主完成验收 |
+| 实现中（Phase 4） | Phase 4 的 Save 完整孤儿 GC、云存档宿主契约与同步、宿主后端 `host:backend@1` 本机持久化、剧情输入 `input:route`（含六项多指手势）与 `input:scheme@1`、画质分级、减少动态效果及应用级离线模式已在网页与四个原生宿主通过契约 |
+| 尚未开始 | Phase 4 实体手柄、Android 物理真机人手触控、macOS 稳定 WebGL Pixi 复验与 iOS 设备验收，Phase 6 完整创作工具 |
 
 完整证据、测试记录与未覆盖平台见[当前状态与测试](/phases/status)。
 

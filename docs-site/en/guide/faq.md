@@ -125,12 +125,11 @@ The home view is the root of the navigation stack; Esc and Android physical back
 
 ### Why are some UI entries grayed out?
 
-Grayed-out items represent capabilities planned for future phases, not loading failures. Items explicitly grayed out or unreleased include:
+Grayed-out or placeholder entries indicate explicit phase boundaries, not loading failures. Remaining unreleased capabilities include:
 
-- Top bar "Routes (Not yet available)", download routes, and account grouping in settings;
-- "Auto (Not yet available)" and "Quick (Not yet available)" save slots;
-- Online accounts, live hot updates, social, events, billing (Phase 5);
-- Full authoring editor, localization studio, operations backend (Phase 6).
+- "Auto (Not yet available)" and "Quick (Not yet available)" save slots (pending implementation);
+- Full authoring editor, localization studio, and operations backend (Phase 6);
+- For `Online` (Phase 5 completed), Route, Download Routes, Account, Online Hub, Gacha, and Store entries are unlocked, gracefully staying zero-request offline or reporting `ONLINE_VAULT_UNSUPPORTED` on single-origin web setups.
 
 Do not attempt to force-enable them by modifying the DOM; corresponding backend services do not exist. For phase boundaries, see [Phases Overview](/en/phases/).
 
@@ -187,9 +186,9 @@ Therefore:
 
 ### Can Large Plugins be hot-reloaded?
 
-No. The Large Plugin inventory is fixed at build time by the Root Plugin Manifest (RPM), verified on launch against manifest and entry hashes. Third parties cannot inject Large Plugins, nor replace root plugins at runtime. Phase 5 online capabilities are also strictly forbidden from modifying Large Plugins or the RPM.
+No. The Large Plugin inventory is fixed at build time by the Root Plugin Manifest (RPM), verified on launch against manifest and entry hashes. Third parties cannot inject Large Plugins, nor replace root plugins at runtime. Phase 5's `update:hotfix` enforces dual manifest and archive hard guards (`HOTFIX_FORBIDDEN_TARGET`) blocking mutations to Large Plugins, RPM, built-in packs, or security-critical UI.
 
-You can uninstall and re-load runtime Data Packs, Asset Packs, Plugins, and Mods; this is a clean re-admission, not in-place hot patching. Online hot updates are currently not implemented. See [Root Plugin Manifest (RPM)](/en/architecture/rpm).
+You can uninstall and re-load runtime Data Packs, Asset Packs, Plugins, and Mods, or update permitted mutable packs via `update:hotfix` (reloading atomically by ID without modifying the build-time RPM). See [Root Plugin Manifest (RPM)](/en/architecture/rpm) and [Online](/en/plugins/online).
 
 ### How do I create a Data Pack or Asset Pack?
 

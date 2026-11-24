@@ -19,8 +19,8 @@ Status values are strictly "Completed / In Testing / In Progress / Unimplemented
 
 | Status | Count | Large Plugins |
 | :--- | :---: | :--- |
-| Completed | 11 | Kernel, Asset, ScriptPlay, Stage, Audio, Text, Save, Translate, Explore, Collection, Extra |
-| In Progress | 5 | Platform, Battle, Author, Growth, Online |
+| Completed | 12 | Kernel, Asset, ScriptPlay, Stage, Audio, Text, Save, Translate, Explore, Collection, Extra, Online |
+| In Progress | 4 | Platform, Battle, Author, Growth |
 | Unimplemented | 0 | — |
 
 ## Master Table
@@ -42,7 +42,7 @@ Status values are strictly "Completed / In Testing / In Progress / Unimplemented
 | **Growth** | `growth@1` | In Progress (Level, awakening, equipment and skill enhancement implemented; restart protection implemented) | `growth:stats`, `growth:items`, `growth:equipments`, `growth:skill-ups`, `growth:resolve-cost`, `growth:resolve-cap`, `growth:formula@1` | [/en/plugins/growth](/en/plugins/growth) |
 | **Collection** | `collection@1` | Completed (Gallery, quests, shop, and purchase transaction scope) | `archive:gallery`, `quest:registry`, `vendor:shop`, `quest:resolve-completion`, `vendor:resolve-price`, `gallery:layout@1`, `quest:tracker@1` | [/en/plugins/collection](/en/plugins/collection) |
 | **Extra** | `extra@1` | Completed (Controlled lifecycle scope) | `extra:modules`, `extra:resolve-module`, `gameplay:module@1` | [/en/plugins/extra](/en/plugins/extra) |
-| **Online** | `online@1` | In Progress (Batches 1–3 foundation, open REST/JSON v1 protocol, host-owned credential vault & restricted auth proxy, account authentication, hotfix distribution & remote signing-list sync, live-ops/mail, and friends/profile verified; Batch 4 gacha/payment remains planned) | `account:auth`, `update:hotfix`, `liveops:schedule`, `liveops:mail`, `social:friends`, `social:profile`, `online:resolve-endpoint`, `account:on-login`, `update:on-progress`, `liveops:on-event`, `social:on-update`, `net:transport@1` | [/en/plugins/online](/en/plugins/online) |
+| **Online** | `online@1` | Completed (All 4 Phase 5 batches: foundation & open protocol, account auth, hotfix distribution & remote signing-list sync, live-ops/mail/social, gacha & host-isolated payment channels) | `account:auth`, `update:hotfix`, `liveops:schedule`, `liveops:mail`, `social:friends`, `social:profile`, `gacha:pools`, `gacha:draw`, `payment:catalog`, `payment:orders`, `online:resolve-endpoint`, `gacha:resolve-pool`, `account:on-login`, `update:on-progress`, `liveops:on-event`, `social:on-update`, `gacha:on-result`, `payment:on-order`, `net:transport@1`, `gacha:rng@1`, `payment:provider@1` | [/en/plugins/online](/en/plugins/online) |
 
 ## How to Read Contract Fields
 

@@ -40,6 +40,8 @@ import type { LoadOutcome, PackSourceRef } from '../core/kernel/loader'
 import { openGcModal } from './gc-modal'
 import { downloadSaveBundle, openConflictModal, openImportBundleModal, triggerCloudSync, type CloudUiDeps } from './cloud-modal'
 import { openOnlineHubModal } from './online-hub-modal'
+import { openGachaModal } from './gacha-modal'
+import { openPaymentModal } from './payment-modal'
 import type { TrustFrame } from '../host/shared/trust-frame'
 import { renderDock, renderSlot, type SlotModel } from './overlay'
 import type { HostBackendCandidate, NavigatorService, ScreenEntry } from '../core/platform/index'
@@ -699,10 +701,16 @@ export function mountShell(
       return {
         control,
         transportSource: (name: string) => attached?.control.implSource('net:transport@1', name)?.name,
+        gachaRngSource: (name: string) => attached?.control.implSource('gacha:rng@1', name)?.name,
+        paymentProviderSource: (name: string) => attached?.control.implSource('payment:provider@1', name)?.name,
         saveRoutePref: (baseUrl: string | undefined, routeId: string | undefined) =>
           onlinePref.save({ customBaseUrl: baseUrl, routeId }),
         saveTransportPref: (name: string | undefined) =>
           onlinePref.save({ transport: name }),
+        saveGachaRngPref: (name: string | undefined) =>
+          onlinePref.save({ gachaRng: name }),
+        savePaymentProviderPref: (name: string | undefined) =>
+          onlinePref.save({ paymentProvider: name }),
       }
     },
   }, storyKeyboard)
@@ -820,6 +828,36 @@ export function mountShell(
         ...(a?.online && onlineMailUnread > 0
           ? [h('span', { class: 'count', 'data-skin': 'shell.capsule.online-hub.badge' }, String(onlineMailUnread))]
           : []),
+      ),
+      capsule(
+        'gacha',
+        a?.online ? '扭蛋' : '扭蛋（暂未提供）',
+        a?.online ? () => {
+          void openGachaModal({
+            online: a.online!,
+            openModal,
+            addLog,
+            onChanged: screensChanged,
+          })
+        } : undefined,
+        { title: a?.online ? '查看扭蛋卡池概率公示、保底／天井兑换与本地模拟抽卡' : '扭蛋随 Online 提供' },
+      ),
+      capsule(
+        'payment',
+        a?.online ? '商城' : '商城（暂未提供）',
+        a?.online ? () => {
+          void openPaymentModal({
+            online: a.online!,
+            openModal,
+            addLog,
+            onChanged: screensChanged,
+            onOpenAccountSettings: () => {
+              const nav = navigator()
+              if (nav) nav.open('core:settings', { group: 'account' })
+            },
+          })
+        } : undefined,
+        { title: a?.online ? '查看在售商品、在线余额与宿主持有凭据支付订单' : '商城随 Online 提供' },
       ),
       expired && capsule('trust-warning', '⚠ 签名清单已过期 · 沿用本地清单', showExpired, { class: 'warning' }),
       h('span', { class: 'spacer' }),
@@ -1150,6 +1188,20 @@ export function mountShell(
           if (saved.transport) {
             try {
               online.restoreTransport(saved.transport)
+            } catch {
+              // 忽略非法记录
+            }
+          }
+          if (saved.gachaRng) {
+            try {
+              online.restoreGachaRng(saved.gachaRng)
+            } catch {
+              // 忽略非法记录
+            }
+          }
+          if (saved.paymentProvider) {
+            try {
+              online.restorePaymentProvider(saved.paymentProvider)
             } catch {
               // 忽略非法记录
             }

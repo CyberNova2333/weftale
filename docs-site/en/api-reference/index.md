@@ -2,7 +2,7 @@
 layout: page
 sidebar: false
 title: API & Component Reference
-description: Apifox-style interactive contract reference for Weftale RPM (15+1 root plugins), slots and Mod write edges, pack.json and stateless guard adjudicator, sandboxed translation codecs, and Script IR v1.
+description: Apifox-style interactive contract reference for Weftale RPM (16 root plugins), slots and Mod write edges, pack.json and stateless guard adjudicator, sandboxed translation codecs, and Script IR v1.
 ---
 
 <script setup lang="ts">
@@ -13,7 +13,7 @@ import { apiSpecEn } from '../../.vitepress/data/api-spec'
 
 ### Build-Sealed Root Plugin Manifest (`rpm.json`) {#rpm-root-plugins}
 
-Locks 14 root plugins in `runtime` and 15 in `editor` (`author@1`), verified within 60 seconds via JCS SHA-256 while `online` stays planned in Phase 5.
+Locks 15 root plugins in `runtime` and 16 in `editor` (`author@1`), all 16 large plugins implemented and verified within 60 seconds via JCS SHA-256.
 
 ### Host Capability Model (`caps:*`) {#rpm-caps-model}
 

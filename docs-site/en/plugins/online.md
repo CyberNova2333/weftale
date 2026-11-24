@@ -1,6 +1,6 @@
 ---
 title: Online (Live Services & Operations)
-description: Responsibilities, host-isolated credential vault, restricted authenticated proxy, open REST/JSON v1 protocol, 27 centralized error codes, Batches 1–3 interfaces, and Online Hub UI reference for the Online large plugin (online@1).
+description: Responsibilities, host-isolated credential vault, restricted authenticated proxy & isolated payment channel, open REST/JSON v1 protocol (36 endpoints / 32 error codes), all four batches, and Online/Gacha/Payment UI reference for the Online large plugin (online@1).
 ---
 
 ::: warning AI Translation Notice
@@ -15,25 +15,25 @@ This document was translated by an AI language model. In case of any discrepanci
 | :--- | :--- |
 | **Large Plugin** | `Online` |
 | **Contract Version** | `online@1` |
-| **Milestone Phase** | Phase 5 (delivered in 4 sequential batches; Batch 1 foundation / open protocol v1 / host-owned credential vault / account auth, Batch 2 hotfix distribution / remote signing-list sync, and Batch 3 live-ops schedule / announcements / mail / friends / profile & restricted auth proxy have landed) |
-| **Current Status** | In Progress (`account:auth`, `update:hotfix`, `liveops:schedule`, `liveops:mail`, `social:friends`, `social:profile`, `online:resolve-endpoint`, `account:on-login`, `update:on-progress`, `liveops:on-event`, `social:on-update`, and `net:transport@1` passed shared contracts across Web and all four native hosts; Batch 4 gacha/payment remains planned) |
-| **Source Directories** | `src/core/online/`, `src/shared/online-*.ts`, `src/shared/hotfix-guard.ts`, `src-tauri/src/online_vault.rs`, `src/trust/online-vault.ts`, `src/shell/online-hub-modal.ts` |
+| **Milestone Phase** | Phase 5 (All 4 batches landed: Batch 1 foundation / open protocol v1 / credential vault / account auth, Batch 2 hotfix distribution / remote signing-list sync, Batch 3 live-ops / mail / friends / profile & restricted auth proxy, and Batch 4 gacha & host-isolated payment channels) |
+| **Current Status** | Completed (All services, mechanism slots, notifications, and implementation slots across Batches 1–4 passed shared contracts across Web and native Linux / Windows 11 / Android 14 / macOS 15.8.3 hosts) |
+| **Source Directories** | `src/core/online/`, `src/shared/online-*.ts`, `src/shared/hotfix-guard.ts`, `src-tauri/src/online_vault.rs`, `src/trust/online-vault.ts`, `src/shell/{online-hub-modal,gacha-modal,payment-modal}.ts` |
 
 ## Responsibilities and Boundaries
 
 - **Responsibilities**:
-  - Provides the open REST/JSON v1 protocol client (26 endpoints), 27 centralized error codes, download route and custom network transport switching (`net:transport@1`), and the endpoint resolution mechanism slot (`online:resolve-endpoint`).
+  - Provides the open REST/JSON v1 protocol client (36 endpoints), 32 centralized error codes, download route and custom network transport switching (`net:transport@1`), and the endpoint resolution mechanism slot (`online:resolve-endpoint`).
   - Provides host-isolated account login, session restoration, token refresh, logout, one-time transfer-code issuance/redemption, real-name status query/submission (`account:auth`), and login state notifications (`account:on-login`).
   - Provides hotfix manifest checks, concurrent streaming downloads, SHA-256 verification, remote signed publisher list synchronization (`update:hotfix`), and live progress broadcasts (`update:on-progress`).
   - Provides public live-ops schedules/announcements, restricted authenticated mail claiming/cleanup, and friends/profile/support management (`liveops:schedule`, `liveops:mail`, `social:friends`, `social:profile`) plus `liveops:on-event` / `social:on-update`.
-  - Batch 4 extends gacha and payments next.
+  - Provides gacha pool disclosures, pool metadata hook slot, server draws / spark exchange / offline simulated rolls (`gacha:pools`, `gacha:draw`, `gacha:resolve-pool`, `gacha:on-result`, `gacha:rng@1`) plus host-isolated payment channels with Rust loopback / isolated-origin HMAC-SHA256 callback verification (`payment:catalog`, `payment:orders`, `payment:on-order`, `payment:provider@1`).
 - **Non-Goals**:
-  - Does not manage local save slots or orphan garbage collection (owned by [Save](/en/plugins/save)); mail `claim` / `claimAll` return server receipts only and **never modify** any local `Save` slot.
-  - Never persists access tokens, refresh tokens, transfer passwords, or real-name ID numbers in the shell origin's `localStorage`, `sessionStorage`, or IndexedDB, and never exposes raw token strings to the shell or extensions.
+  - Does not manage local save slots or orphan garbage collection (owned by [Save](/en/plugins/save)); mail claiming, gacha draws/exchanges, and payment verification return server receipts or update online currency balances only and **never modify** any local `Save` slot.
+  - Never persists access tokens, refresh tokens, transfer passwords, real-name ID numbers, or payment callback secrets/provider tokens in the shell origin's `localStorage`, `sessionStorage`, or IndexedDB, and never exposes raw credentials to the shell or extensions.
   - Hotfixes can **never** modify, replace, or overwrite any large plugin, the Root Plugin Manifest (RPM), bundled built-in packs, or security-critical trust UI; dual manifest and archive hard guards reject forbidden targets before loading.
-  - When online services are unavailable, unconfigured, or lack an isolated credential vault, single-player flows, built-in chapters, and local packs continue operating normally with zero post-boot network requests.
+  - When online services are unavailable, unconfigured, or lack an isolated credential vault, single-player flows, built-in chapters, and local packs continue operating normally with zero post-boot network requests (gacha simulation uses offline local RNG).
 
-## Public Interfaces (`online@1` Batches 1–3)
+## Public Interfaces (`online@1` Batches 1–4)
 
 | Name | Category | Policy | Description |
 | :--- | :--- | :--- | :--- |
@@ -43,12 +43,21 @@ This document was translated by an AI language model. In case of any discrepanci
 | `liveops:mail` | Service | Write edge `closed`; invokePolicy `public` (reads `public`, admin `closed`) | Cursor-paginated mailbox list, unread count, mark-read, single-flight idempotent attachment claims, and read cleanup |
 | `social:friends` | Service | Write edge `closed`; invokePolicy `public` (reads `public`, admin `closed`) | Friends list, player search, incoming/outgoing friend requests, friend removal, and block/unblock |
 | `social:profile` | Service | Write edge `closed`; invokePolicy `public` (reads `public`, admin `closed`) | Own and peer public profile summaries and support squad queries/updates |
+| `gacha:pools` | Service | Write edge `closed`; invokePolicy `public` (reads `public`, admin `closed`) | Public gacha pool catalog, probability disclosures, pity/spark state queries, and catalog refresh |
+| `gacha:draw` | Service | Write edge `closed`; invokePolicy `public` (reads `public`, admin `closed`) | Server draws, spark exchanges, offline local RNG simulation (`gacha:rng@1`, zero network), and draw history |
+| `payment:catalog` | Service | Write edge `closed`; invokePolicy `public` (reads `public`, admin `closed`) | Public storefront product catalog and isolated online currency balance queries |
+| `payment:orders` | Service | Write edge `closed`; invokePolicy `public` (reads `public`, admin `closed`) | Order creation, isolated callback listener/verification (Rust loopback or trust-origin HMAC-SHA256), status polling, and cancellation |
 | `online:resolve-endpoint` | Mechanism slot | `trusted` (`before` / `after` / `replace` all `trusted`) | Resolves logical endpoint identifiers into validated URLs, paths, and safe custom headers |
+| `gacha:resolve-pool` | Mechanism slot | `trusted` (`before` / `after` / `replace` all `trusted`) | Customizes pool display title/summary/`bannerUrl`/costs/rates, re-sanitized via `sanitizeGachaPool` with `poolId`/`pityCount`/`sparkPt` locked |
 | `account:on-login` | Notification | — | Broadcasts `{ event, session, at }` whenever login, refresh, logout, transfer redemption, or real-name update changes the session summary |
 | `update:on-progress` | Notification | — | Broadcasts `{ status, at }` for hotfix checks, slot transfer progress/speed, hash checks, security rejections, and installation status |
 | `liveops:on-event` | Notification | — | Broadcasts `{ kind, at, ... }` on schedule updates, announcement read changes, mailbox updates, or attachment claim receipts |
 | `social:on-update` | Notification | — | Broadcasts `{ kind, at, ... }` when friends, friend requests, blocklist, or profile/support slots update |
+| `gacha:on-result` | Notification | — | Broadcasts `{ kind, at, ... }` on pool refresh, server draw, offline simulation, spark exchange, or history refresh |
+| `payment:on-order` | Notification | — | Broadcasts `{ kind, at, ... }` on catalog, balance, order creation, checkout callback, verification, or cancellation updates |
 | `net:transport@1` | Implementation slot | `trusted` (`single`, `onUnload: 'fallback'`, `default: 'builtin'`, `selectPolicy: 'never'`) | Network transport adapter slot; registration never preempts `builtin`, and switching is restricted to Settings → "Download Routes" |
+| `gacha:rng@1` | Implementation slot | `trusted` (`single`, `onUnload: 'fallback'`, `default: 'builtin'`, `selectPolicy: 'never'`) | Local gacha simulation RNG slot; never auto-preempts `builtin` and falls back cleanly on unload while retaining user selection |
+| `payment:provider@1` | Implementation slot | `trusted` (`single`, `onUnload: 'fallback'`, `default: 'builtin'`, `selectPolicy: 'never'`) | Payment provider slot; external adapters never access host vault secrets and never silently fall back to `builtin` on missing methods |
 
 ### `account:auth` Method Policies
 
@@ -89,23 +98,27 @@ This document was translated by an AI language model. In case of any discrepanci
 | `liveops:mail` | `list(options?)`, `unreadCount()` | `refresh(options?)`, `markRead(mailIds)`, `claim(mailId)`, `claimAll()`, `deleteRead(mailIds?)` |
 | `social:friends` | `list()`, `requests()`, `blocked()` | `refresh(options?)`, `search(query, limit?)`, `sendRequest(input)`, `respondRequest(input)`, `removeFriend(accountId)`, `block(input)`, `unblock(targetAccountId)` |
 | `social:profile` | `mine()`, `get(accountId, options?)`, `supports(accountId?)` | `refresh(options?)`, `updateProfile(input)`, `setSupports(supports)` |
+| `gacha:pools` | `list(options?)`, `get(poolId)` | `refresh(options?)` |
+| `gacha:draw` | `history(options?)` | `draw(input)`, `simulate(input)`, `exchange(input)`, `refreshHistory(options?)` |
+| `payment:catalog` | `products(options?)`, `balances()` | `refresh(options?)`, `refreshBalances()` |
+| `payment:orders` | `list()`, `get(orderId)` | `status(orderId)`, `create(input)`, `checkout(input)`, `pollCheckout(callbackId)`, `verify(input)`, `cancel(orderId)` |
 
 ## Mechanism Slot vs. Implementation Slot Boundaries
 
-| Dimension | `online:resolve-endpoint` (Mechanism Slot) | `net:transport@1` (Implementation Slot) |
+| Dimension | Mechanism Slots (`online:resolve-endpoint`, `gacha:resolve-pool`) | Implementation Slots (`net:transport@1`, `gacha:rng@1`, `payment:provider@1`) |
 | :--- | :--- | :--- |
-| **Role** | Rewrites logical endpoint resolution (such as `'account.login'` or `'hotfix.manifest'`) via `before` / `after` / `replace` hooks | Supplies an HTTP/JSON and optional streaming artifact download transport adapter |
-| **Four-Tier Classification** | Units hooking this slot are classified as **Mods** (`policy: 'trusted'`, recorded in audit reports) | Units registering an implementation are classified as **Plugins** (`policy: 'trusted'`, requiring trust approval and never auto-preempting built-in) |
-| **Safety Guardrails** | Results must pass `validateEndpointUrl` (`https:` or explicit test-only loopback `http://127.0.0.1` / `localhost` / `[::1]`; rejects unsafe schemes and embedded credentials) and `sanitizeCustomHeaders` (strips `Authorization`, `Cookie`, `Host`, `X-Api-Version`, `Idempotency-Key`, `Adv-Caller-Token`, etc.) | Registration **never auto-preempts** `builtin` (`selectPolicy: 'never'`); players explicitly select it under Settings → "Download Routes". Unloading falls back to `builtin` while preserving preference for reload |
-| **Credential Boundary** | Observes only logical endpoint keys, public URLs, and safe headers; never sees tokens | Selecting a third-party adapter switches isolation mode to `external-adapter`; third-party adapters **never access** built-in host vault tokens |
+| **Role** | `online:resolve-endpoint` rewrites logical endpoint resolution via `before` / `after` / `replace`; `gacha:resolve-pool` mutates pool display title, summary, `bannerUrl`, costs, or rate notes | `net:transport@1` supplies HTTP/JSON & streaming artifact transport; `gacha:rng@1` provides local simulation RNG; `payment:provider@1` supplies third-party payment adapters |
+| **Four-Tier Classification** | Units hooking either mechanism slot are classified as **Mods** (`policy: 'trusted'`, recorded in audit reports) | Units registering any implementation are classified as **Plugins** (`policy: 'trusted'`, requiring trust approval and never auto-preempting built-in) |
+| **Safety Guardrails** | `online:resolve-endpoint` passes `validateEndpointUrl` & `sanitizeCustomHeaders` (stripping `Authorization`, `Cookie`, `Host`, `X-Api-Version`, `Idempotency-Key`, `Adv-Caller-Token`); `gacha:resolve-pool` re-runs `sanitizeGachaPool` while locking `poolId`, `pityCount`, and `sparkPt` | All three use `single`, `onUnload: 'fallback'`, `default: 'builtin'`, `selectPolicy: 'never'`: registration **never auto-preempts** `builtin`, switching happens manually in Settings → "Download Routes", and unload reverts cleanly while preserving preference |
+| **Credential Boundary** | Observes only logical keys or public presentation metadata; never sees tokens or payment secrets | Selecting an external `net:transport@1` or `payment:provider@1` **never accesses** built-in host vault tokens or callback secrets; missing external payment methods throw `PAYMENT_PROVIDER_UNSUPPORTED` without falling back to `builtin` |
 
 ## Host-Owned Credentials and Origin Isolation
 
 1. **Tauri Native Host (`host-native`)**:
    - Access tokens and refresh tokens are stored exclusively on the Rust host side in `online-vault.json` (under the application local data directory, Unix permissions `0600`, protected by `fsguard::no_follow` and cross-process file locks).
-   - All **14** `host.online.*` static routes (10 account/public routes, the restricted authenticated proxy `host.online.authed`, plus 3 streaming download routes: `host.online.download.start`, `host.online.download.poll`, `host.online.download.cancel`) enforce `Callers::TrustFrame`. Code in the shell realm cannot invoke them directly and must go through the single-use `MessageChannel` established by `boot` to the isolated trust frame. Rust executes HTTPS requests via `ureq` + `rustls` with redirects disabled and `apiOrigin` binding, injecting `Authorization: Bearer <token>` only on authenticated routes and never on public or hotfix download routes. `host.online.authed` additionally enforces `GET`/`POST`, strict `/v1/liveops/` and `/v1/social/` path prefixes (rejecting traversal/encoding/control chars), clears the vault automatically on `401 AUTH_TOKEN_REVOKED`, and strips any accidental credential keys from JSON responses so raw tokens never enter any WebView JavaScript realm.
+   - All **17** `host.online.*` static routes (10 account/public routes, the restricted authenticated proxy `host.online.authed`, 3 isolated payment routes `host.online.payment.{request,callback.start,callback.poll}`, plus 3 streaming download routes `host.online.download.{start,poll,cancel}`) enforce `Callers::TrustFrame`. Code in the shell realm cannot invoke them directly and must go through the single-use `MessageChannel` established by `boot` to the isolated trust frame. Rust executes HTTPS requests via `ureq` + `rustls` with redirects disabled and `apiOrigin` binding, injecting `Authorization: Bearer <token>` only on authenticated routes and never on public or hotfix download routes. `host.online.authed` allows `GET`/`POST` under `/v1/liveops/`, `/v1/social/`, and `/v1/gacha/` while **explicitly rejecting `/v1/payment/`**; dedicated payment routes handle `/v1/payment/`, bind a Rust loopback listener (`std::net::TcpListener::bind("127.0.0.1:0")`) with random anti-replay nonce (`getrandom`) and RFC 2104 HMAC-SHA256 verification before posting directly to `/v1/payment/orders/verify`, and strip `callbackSecret`, `providerToken`, `clientSecret`, `webhookSecret`, `receiptRaw`, `providerSignature`, and `callbackPayload`, clearing both vault and payment sessions on `401 AUTH_TOKEN_REVOKED`.
 2. **Web Dual-Origin Host (`isolated-origin` / `unsupported`)**:
-   - When an isolated trust origin distinct from the shell origin is configured (such as `5173` / `5174` in dev or separate production origins), tokens reside solely in the trust origin's IndexedDB (`adv-online-vault`), while authenticated requests, restricted `/v1/liveops/` & `/v1/social/` requests, and hotfix artifact downloads execute inside the trust frame. Selecting a third-party `net:transport@1` adapter without `sendAuthed` **never falls back** to the built-in vault.
+   - When an isolated trust origin distinct from the shell origin is configured (such as `5173` / `5174` in dev or separate production origins), tokens reside solely in the trust origin's IndexedDB (`adv-online-vault`) and pending payment callback secrets stay scoped inside trust memory (cleared on login, session swap, refresh, logout, or transfer redemption), while restricted `/v1/liveops/`, `/v1/social/`, and `/v1/gacha/` requests, hotfix downloads, and `trust-origin-redirect` + WebCrypto HMAC-SHA256 payment verifications run inside the trust frame. Selecting a third-party `net:transport@1` or `payment:provider@1` adapter without required methods **never falls back** to the built-in vault.
    - When no isolated trust origin is available, the vault honestly reports `ONLINE_VAULT_UNSUPPORTED` and never falls back to shell-origin `localStorage`.
 
 ## Hotfix Hard Boundaries & Remote Signing-List Sync
@@ -152,10 +165,15 @@ All requests send `X-Api-Version: 1`; any response reporting a major version oth
 | `LIVEOPS_MAIL_EXPIRED` | 410 | No | Mail has expired and cannot be claimed |
 | `SOCIAL_USER_BLOCKED` | 403 | No | Action denied because one of the users blocked the other |
 | `SOCIAL_LIMIT_REACHED` | 422 | No | Friend, pending request, or blocklist limit reached |
+| `GACHA_POOL_CLOSED` | 410 | No | Gacha pool is closed or outside its active window |
+| `GACHA_INSUFFICIENT_CURRENCY` | 402 | No | Insufficient gacha currency, tickets, or spark points |
+| `PAYMENT_CANCELLED` | 0 | No | Payment flow was cancelled or the callback timed out |
+| `PAYMENT_VERIFY_FAILED` | 422 | No | Payment callback signature, anti-replay nonce, or receipt verification failed |
+| `PAYMENT_PROVIDER_UNSUPPORTED` | 0 | No | Host environment or selected payment provider does not support this operation |
 
-## Open REST/JSON v1 Protocol & Batches 1–3 Endpoint Reference
+## Open REST/JSON v1 Protocol & Complete Endpoint Reference
 
-All 26 endpoints use the RFC 2606 reserved domain `https://api.example.invalid`, free of proprietary endpoints or live operational configs. Idempotent write endpoints include an `Idempotency-Key` header.
+All 36 endpoints use the RFC 2606 reserved domain `https://api.example.invalid`, free of proprietary endpoints or live operational configs. Idempotent write endpoints include an `Idempotency-Key` header.
 
 1. **`online.routes`** (`GET /v1/routes`, public, idempotent, up to 2 retries): Returns `{ "routes": [{ "id", "label", "baseUrl", "region"?, "priority"?, "healthy"?, "latencyMs"? }] }`.
 2. **`account.login`** (`POST /v1/account/login`, host vault proxy, non-idempotent): Sends `{ "username", "password", "deviceId" }`; host vault retains `token` and `refreshToken` and returns sanitized `AccountSessionSummary`.
@@ -183,15 +201,28 @@ All 26 endpoints use the RFC 2606 reserved domain `https://api.example.invalid`,
 24. **`social.friends.respond`** (`POST /v1/social/friends/respond`, restricted auth `Bearer` + `Idempotency-Key`, no auto-retry): Accepts, rejects, or cancels `{ "requestId", "action" }`.
 25. **`social.friends.remove`** (`POST /v1/social/friends/remove`, restricted auth `Bearer` + `Idempotency-Key`, no auto-retry): Removes friend `{ "accountId" }`.
 26. **`social.friends.block`** (`POST /v1/social/friends/block`, restricted auth `Bearer` + `Idempotency-Key`, no auto-retry): Blocks or unblocks `{ "targetAccountId", "blocked" }`.
+27. **`gacha.pools`** (`GET /v1/gacha/pools`, public, unauthenticated, idempotent, up to 2 retries): Returns `{ "pools": GachaPoolEntry[] }` with probability tables and spark exchange options.
+28. **`gacha.draw`** (`POST /v1/gacha/draw`, restricted `/v1/gacha/` auth `Bearer` + `Idempotency-Key`, no auto-retry): Executes a 1-pull or 10-pull draw and returns server receipts without mutating local `Save` slots.
+29. **`gacha.exchange`** (`POST /v1/gacha/exchange`, restricted `/v1/gacha/` auth `Bearer` + `Idempotency-Key`, no auto-retry): Redeems spark points for a guaranteed pool reward.
+30. **`gacha.history`** (`GET /v1/gacha/history`, restricted `/v1/gacha/` auth `Bearer`, idempotent, up to 2 retries): Cursor-paginated draw and spark exchange history (`poolId`, `cursor`, `limit`).
+31. **`payment.products`** (`GET /v1/payment/products`, public, unauthenticated, idempotent, up to 2 retries): Returns storefront catalog items and purchase limits.
+32. **`payment.balance`** (`GET /v1/payment/balance`, isolated payment proxy `Bearer`, idempotent, up to 2 retries): Fetches server-tracked online currency balances.
+33. **`payment.order.create`** (`POST /v1/payment/orders`, isolated payment proxy `Bearer` + `Idempotency-Key`, no auto-retry): Creates an order; any `callbackSecret` or `providerToken` is intercepted at the host boundary and stripped from frontend payloads.
+34. **`payment.order.status`** (`GET /v1/payment/orders/status`, isolated payment proxy `Bearer`, idempotent, up to 2 retries): Queries current order status and updated balances by `orderId`.
+35. **`payment.order.verify`** (`POST /v1/payment/orders/verify`, isolated payment proxy `Bearer` + `Idempotency-Key`, no auto-retry): Verifies payment callbacks and settles rewards after Rust loopback / trust-origin HMAC-SHA256 validation, never mutating local `Save` slots.
+36. **`payment.order.cancel`** (`POST /v1/payment/orders/cancel`, isolated payment proxy `Bearer` + `Idempotency-Key`, no auto-retry): Cancels a pending order and tears down the host callback session.
 
 ## Shell UI Integration
 
 - **Topbar Route Capsule** (`[data-skin="shell.capsule.route"]`): Displays the active download route and opens Settings directly on the "Download Routes" group when clicked.
 - **Topbar Online Hub & Three-Tab Modal** (`[data-skin="shell.capsule.online-hub"]`, `[data-skin="shell.capsule.online-hub.badge"]`, `[data-skin="online-hub.frame"]`): Opens the "Online Hub" three-tab modal covering Live-Ops & Announcements (`online-hub.tab.liveops`), Mailbox (`online-hub.tab.mail`), and Friends & Profile (`online-hub.tab.social`); the badge tracks unread announcements and mail, while post-boot startup quietly refreshes schedule only when a route is configured (plus unread mail if signed in), remaining zero-request offline.
+- **Topbar Gacha & Store Modals** (`[data-skin="shell.capsule.gacha"]`, `[data-skin="gacha.frame"]`, `[data-skin="shell.capsule.payment"]`, `[data-skin="payment.frame"]`):
+  - **Gacha modal**: Displays pool disclosures, rate tables, spark/pity progress, server 1/10 draws, spark redemption, offline simulation (`gacha:rng@1`, zero network), and history while staying zero-network/offline-safe and never modifying local `Save`.
+  - **Store & Payment modal**: Displays the active payment isolation boundary (`[data-skin="payment.isolation"]`), quick navigation to Account real-name settings, the strict local-save boundary banner (`[data-skin="payment.save-boundary"]`), storefront catalog, order creation, isolated callback polling, and order cancellation.
 - **Hotfix Control Bar & Download Overlay** (`[data-skin="hotfix.bar"]`, `[data-skin="hotfix.summary"]`, `[data-skin="hotfix.button.check"]`, `[data-skin="hotfix.button.apply"]`, `[data-skin="hotfix.button.cancel"]`):
   - Displays pending hotfix summaries and check/apply/cancel actions on non-fullscreen views, automatically hiding on fullscreen modes (Settings, Battle, Explore, Growth, Collection).
   - Drives live concurrent transfer slots and a monotonic bottom aggregate progress bar (smoothed throughput and ETA), with per-slot cancel, retry, two-click redownload, and `unchecked` verification controls.
-- **Standalone Settings → "Download Routes"** (`[data-skin="settings.nav.route"]`, `[data-skin="settings.route.check-hotfix"]`): Configures the HTTPS base endpoint URL, refreshes server route lists, switches between `builtin` and loaded `net:transport@1` adapters, and triggers manual hotfix & signing-list checks.
+- **Standalone Settings → "Download Routes"** (`[data-skin="settings.nav.route"]`, `[data-skin="settings.route.check-hotfix"]`, `[data-skin="settings.gacha.rng.list"]`, `[data-skin="settings.payment.provider.list"]`): Configures the HTTPS base endpoint URL, refreshes server route lists, triggers manual hotfix & signing-list checks, and switches `net:transport@1`, `gacha:rng@1`, and `payment:provider@1` via radio controls without auto-preempting `builtin`.
 - **Standalone Settings → "Account"** (`[data-skin="settings.nav.account"]`): Displays the active host credential isolation mode, sanitized session summary, login/refresh/logout forms, one-time transfer-code issuance/redemption, and real-name verification controls; password fields are cleared immediately on submit.
 
 ## Related Pages

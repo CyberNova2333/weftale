@@ -7,20 +7,24 @@
 //   强制 X-Api-Version: 1、按 apiOrigin 绑定令牌、禁止生产明文 HTTP、绝不向调用方返回任何凭据原文。
 
 import { sha256 } from '../shared/hash'
-import { OnlineError, statusToOnlineErrorCode } from '../shared/online-errors'
+import { OnlineError, statusToOnlineErrorCode, type OnlineErrorCode } from '../shared/online-errors'
 import {
   checkResponseProtocolVersion,
   createOnlineNonce,
   isAllowedAuthedVaultPath,
+  isAllowedPaymentVaultPath,
   parseRetryAfterSec,
   readHeaderCaseInsensitive,
   sanitizeCustomHeaders,
   stripCredentialKeys,
+  stripPaymentCredentialKeys,
   validateEndpointUrl,
 } from '../shared/online-protocol'
 import {
   ONLINE_PROTOCOL_VERSION,
   sanitizeAccountSessionSummary,
+  sanitizePaymentBalanceEntry,
+  sanitizePaymentOrderSummary,
   sanitizeRealnameStatus,
   type AccountSessionSummary,
   type HostVaultEndpointRequest,
@@ -34,6 +38,12 @@ import {
   type OnlineDownloadResult,
   type OnlineWireRequest,
   type OnlineWireResponse,
+  type PaymentBalanceEntry,
+  type PaymentCallbackPollRequest,
+  type PaymentCallbackPollResult,
+  type PaymentCallbackStartRequest,
+  type PaymentCallbackStartResult,
+  type PaymentOrderSummary,
   type RealnameStatus,
   type TransferIssueResult,
 } from '../shared/online-types'
@@ -71,6 +81,15 @@ export interface TrustOnlineVaultHandler {
   submitRealname(req: HostVaultRealnameSubmitRequest): Promise<HostVaultEnvelope<RealnameStatus>>
   publicRequest(req: OnlineWireRequest): Promise<HostVaultEnvelope<OnlineWireResponse>>
   authedRequest(req: OnlineWireRequest): Promise<HostVaultEnvelope<OnlineWireResponse>>
+  paymentRequest(req: OnlineWireRequest): Promise<HostVaultEnvelope<OnlineWireResponse>>
+  paymentCallbackStart(req: PaymentCallbackStartRequest): Promise<HostVaultEnvelope<PaymentCallbackStartResult>>
+  paymentCallbackPoll(req: PaymentCallbackPollRequest): Promise<HostVaultEnvelope<PaymentCallbackPollResult>>
+  /** 仅独立信任源内部或双源测试回调模拟使用，不向主壳暴露。 */
+  deliverIsolatedPaymentCallback?(
+    callbackId: string,
+    rawBody: string,
+    headers?: Readonly<Record<string, string>>,
+  ): Promise<{ readonly status: number }>
   downloadStart(req: OnlineDownloadRequest): Promise<HostVaultEnvelope<{ readonly downloadId: string }>>
   downloadPoll(req: { readonly downloadId: string }): Promise<HostVaultEnvelope<OnlineDownloadPollReply>>
   downloadCancel(req: { readonly downloadId: string }): Promise<HostVaultEnvelope<{ readonly cancelled: boolean }>>
@@ -81,6 +100,37 @@ export interface IsolatedVaultOptions {
   readonly fetchImpl?: typeof fetch
   readonly allowLoopbackHttp?: boolean
   readonly now?: () => number
+}
+
+async function hmacSha256Hex(secret: string, message: string): Promise<string> {
+  const subtle = globalThis.crypto?.subtle
+  if (!subtle) {
+    throw new OnlineError('ONLINE_OFFLINE', '当前环境不支持 WebCrypto HMAC-SHA256 验签', { status: 500 })
+  }
+  const enc = new TextEncoder()
+  const key = await subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  )
+  const sig = await subtle.sign('HMAC', key, enc.encode(message))
+  const bytes = new Uint8Array(sig)
+  let hex = ''
+  for (let i = 0; i < bytes.length; i++) {
+    hex += bytes[i]!.toString(16).padStart(2, '0')
+  }
+  return hex
+}
+
+function constantTimeEqualAscii(a: string, b: string): boolean {
+  if (a.length !== b.length || a.length === 0) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  }
+  return diff === 0
 }
 
 function toErrorEnvelope<T>(error: unknown): HostVaultEnvelope<T> {
@@ -275,6 +325,30 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
   const downloads = new Map<string, LocalDownloadJob>()
   const downloadOrder: string[] = []
 
+  interface PendingIsolatedPaymentSecret {
+    readonly origin: string
+    readonly callbackSecret?: string
+    readonly providerToken?: string
+    readonly createdAt: number
+  }
+  interface IsolatedPaymentJob {
+    readonly callbackId: string
+    readonly orderId: string
+    readonly origin: string
+    readonly verifyUrl: string
+    readonly headers: Readonly<Record<string, string>>
+    readonly nonce: string
+    callbackSecret?: string
+    providerToken?: string
+    readonly expiresAt: number
+    status: 'pending' | 'verifying' | 'paid' | 'failed' | 'cancelled' | 'expired'
+    order?: PaymentOrderSummary
+    balances?: readonly PaymentBalanceEntry[]
+    error?: { readonly code: OnlineErrorCode; readonly message: string; readonly status: number }
+  }
+  const pendingPaymentSecrets = new Map<string, PendingIsolatedPaymentSecret>()
+  const paymentCallbacks = new Map<string, IsolatedPaymentJob>()
+
   const sweepDownloads = () => {
     while (downloads.size >= MAX_TRACKED_DOWNLOADS && downloadOrder.length > 0) {
       const oldest = downloadOrder[0]!
@@ -464,6 +538,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
       const body = ensureOk(reply, req.endpointId)
       const record = parseVaultRecord(body, valid.origin, username)
       await options.store.save(record)
+      pendingPaymentSecrets.clear()
       return summaryOf(record)
     })),
 
@@ -484,6 +559,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
       } catch (err) {
         if (err instanceof OnlineError && err.code === 'AUTH_TOKEN_REVOKED') {
           await options.store.clear()
+          pendingPaymentSecrets.clear()
         }
         throw err
       }
@@ -528,6 +604,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
       } catch (err) {
         if (err instanceof OnlineError && err.code === 'AUTH_TOKEN_REVOKED') {
           await options.store.clear()
+          pendingPaymentSecrets.clear()
         }
         throw err
       }
@@ -548,6 +625,8 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
     logout: (req) => wrap(() => serial(async () => {
       const current = await options.store.load()
       await options.store.clear()
+      pendingPaymentSecrets.clear()
+      paymentCallbacks.clear()
       if (current && req.url) {
         try {
           const valid = validateEndpointUrl(req.url, { allowLoopbackHttp, endpointId: req.endpointId })
@@ -610,6 +689,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
       const body = ensureOk(reply, req.endpointId)
       const record = parseVaultRecord(body, valid.origin)
       await options.store.save(record)
+      pendingPaymentSecrets.clear()
       return summaryOf(record)
     })),
 
@@ -706,6 +786,193 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
         body: stripCredentialKeys(reply.body),
       }
     })),
+
+    paymentRequest: (req) => wrap(() => serial(async () => {
+      if (req.method !== 'GET' && req.method !== 'POST') {
+        throw new OnlineError('ONLINE_INVALID_REQUEST', '支付宿主路由仅支持 GET 或 POST 方法', { endpointId: req.endpointId })
+      }
+      const valid = validateEndpointUrl(req.url, { allowLoopbackHttp, endpointId: req.endpointId })
+      const parsedPath = new URL(valid.href).pathname
+      if (!isAllowedPaymentVaultPath(parsedPath)) {
+        throw new OnlineError('ONLINE_ENDPOINT_INVALID', `支付宿主路由拒绝未列入白名单的路径：${parsedPath}`, { endpointId: req.endpointId })
+      }
+      const current = await requireBoundSession(valid.origin, req.endpointId)
+      const reply = await sendHttp({
+        endpointId: req.endpointId,
+        method: req.method,
+        url: valid.href,
+        headers: req.headers,
+        bearer: current.accessToken,
+        idempotencyKey: req.idempotencyKey,
+        body: req.method === 'POST' ? (req.body ?? {}) : undefined,
+        timeoutMs: req.timeoutMs,
+      })
+      if (reply.status === 401) {
+        const bodyObj = reply.body && typeof reply.body === 'object' ? (reply.body as Record<string, unknown>) : {}
+        const errObj = bodyObj.error && typeof bodyObj.error === 'object' ? (bodyObj.error as Record<string, unknown>) : bodyObj
+        if (errObj.code === 'AUTH_TOKEN_REVOKED') {
+          await options.store.clear()
+          pendingPaymentSecrets.clear()
+        }
+      }
+      if (reply.status >= 200 && reply.status < 300) {
+        const bodyObj = reply.body && typeof reply.body === 'object' ? (reply.body as Record<string, unknown>) : {}
+        const orderObj = bodyObj.order && typeof bodyObj.order === 'object' ? (bodyObj.order as Record<string, unknown>) : bodyObj
+        const orderId = typeof (orderObj.orderId ?? orderObj.id) === 'string' ? String(orderObj.orderId ?? orderObj.id).trim() : ''
+        const callbackSecret = typeof (orderObj.callbackSecret ?? bodyObj.callbackSecret ?? orderObj.webhookSecret ?? bodyObj.webhookSecret) === 'string'
+          ? String(orderObj.callbackSecret ?? bodyObj.callbackSecret ?? orderObj.webhookSecret ?? bodyObj.webhookSecret).trim()
+          : undefined
+        const providerToken = typeof (orderObj.providerToken ?? bodyObj.providerToken ?? orderObj.clientSecret ?? bodyObj.clientSecret) === 'string'
+          ? String(orderObj.providerToken ?? bodyObj.providerToken ?? orderObj.clientSecret ?? bodyObj.clientSecret).trim()
+          : undefined
+        if (orderId && (callbackSecret || providerToken)) {
+          pendingPaymentSecrets.set(orderId, { origin: valid.origin, callbackSecret, providerToken, createdAt: now() })
+        }
+      }
+      return {
+        status: reply.status,
+        headers: reply.headers,
+        body: stripPaymentCredentialKeys(reply.body),
+      }
+    })),
+
+    paymentCallbackStart: (req) => wrap(() => serial(async () => {
+      const orderId = typeof req.orderId === 'string' ? req.orderId.trim() : ''
+      if (!orderId) throw new OnlineError('ONLINE_INVALID_REQUEST', '缺少合法的订单标识 orderId')
+      const valid = validateEndpointUrl(req.verifyUrl, { allowLoopbackHttp, endpointId: 'payment.order.verify' })
+      if (new URL(valid.href).pathname !== '/v1/payment/orders/verify') {
+        throw new OnlineError('ONLINE_ENDPOINT_INVALID', '支付回调仅允许直连 /v1/payment/orders/verify', { endpointId: 'payment.order.verify' })
+      }
+      await requireBoundSession(valid.origin, 'payment.order.verify')
+      const callbackId = createOnlineNonce()
+      const callbackNonce = createOnlineNonce()
+      const ttl = Math.min(300_000, Math.max(5_000, Math.floor(req.timeoutMs ?? 120_000)))
+      const expiresAt = now() + ttl
+      const secretEntry = pendingPaymentSecrets.get(orderId)
+      if (secretEntry) pendingPaymentSecrets.delete(orderId)
+      const job: IsolatedPaymentJob = {
+        callbackId,
+        orderId,
+        origin: valid.origin,
+        verifyUrl: valid.href,
+        headers: req.headers ?? {},
+        nonce: callbackNonce,
+        callbackSecret: secretEntry?.origin === valid.origin ? secretEntry.callbackSecret : undefined,
+        providerToken: secretEntry?.origin === valid.origin ? secretEntry.providerToken : undefined,
+        expiresAt,
+        status: 'pending',
+      }
+      paymentCallbacks.set(callbackId, job)
+      return {
+        callbackId,
+        callbackUrl: `${valid.origin}/trust-payment-callback/${callbackId}`,
+        callbackNonce,
+        channelKind: 'trust-origin-redirect' as const,
+        expiresAt,
+      }
+    })),
+
+    paymentCallbackPoll: (req) => wrap(async () => {
+      const callbackId = typeof req.callbackId === 'string' ? req.callbackId.trim() : ''
+      const job = callbackId ? paymentCallbacks.get(callbackId) : undefined
+      if (!job) throw new OnlineError('ONLINE_NOT_FOUND', '未找到对应的支付回调会话', { status: 404 })
+      if (req.action === 'cancel') {
+        if (job.status === 'pending') job.status = 'cancelled'
+        job.callbackSecret = undefined
+        job.providerToken = undefined
+        pendingPaymentSecrets.delete(job.orderId)
+      } else if (job.status === 'pending' && now() >= job.expiresAt) {
+        job.status = 'expired'
+        job.callbackSecret = undefined
+        job.providerToken = undefined
+      }
+      return {
+        callbackId: job.callbackId,
+        orderId: job.orderId,
+        status: job.status,
+        ...(job.order ? { order: job.order } : {}),
+        ...(job.balances ? { balances: job.balances } : {}),
+        ...(job.error ? { error: job.error } : {}),
+      }
+    }),
+
+    async deliverIsolatedPaymentCallback(callbackId, rawBody, headers = {}) {
+      const job = paymentCallbacks.get(callbackId)
+      if (!job) return { status: 404 }
+      if (job.status !== 'pending') return { status: 409 }
+      let parsed: Record<string, unknown> = {}
+      try {
+        parsed = JSON.parse(rawBody) as Record<string, unknown>
+      } catch {}
+      const gotNonce = String(parsed.nonce ?? parsed.callbackNonce ?? readHeaderCaseInsensitive(headers, 'x-payment-nonce') ?? '').trim()
+      const gotOrder = typeof parsed.orderId === 'string' ? parsed.orderId.trim() : undefined
+      if (!constantTimeEqualAscii(gotNonce, job.nonce) || (gotOrder !== undefined && gotOrder !== job.orderId)) {
+        job.status = 'failed'
+        job.error = { code: 'PAYMENT_VERIFY_FAILED', message: '支付回调防重放口令或订单标识校验失败', status: 422 }
+        job.callbackSecret = undefined
+        job.providerToken = undefined
+        return { status: 403 }
+      }
+      if (job.callbackSecret) {
+        const providedSig = String(readHeaderCaseInsensitive(headers, 'x-payment-signature') ?? '')
+          .trim()
+          .replace(/^sha256=/i, '')
+          .toLowerCase()
+        const expectedSig = await hmacSha256Hex(job.callbackSecret, `${job.callbackId}:${job.orderId}:${job.nonce}:${rawBody}`)
+        if (!constantTimeEqualAscii(providedSig, expectedSig)) {
+          job.status = 'failed'
+          job.error = { code: 'PAYMENT_VERIFY_FAILED', message: '支付回调 HMAC-SHA256 签名校验未通过', status: 422 }
+          job.callbackSecret = undefined
+          job.providerToken = undefined
+          return { status: 403 }
+        }
+      }
+      job.status = 'verifying'
+      try {
+        const current = await requireBoundSession(job.origin, 'payment.order.verify')
+        const reply = await sendHttp({
+          endpointId: 'payment.order.verify',
+          method: 'POST',
+          url: job.verifyUrl,
+          headers: job.headers,
+          bearer: current.accessToken,
+          idempotencyKey: `pay-verify-${job.callbackId.slice(0, 16)}`,
+          body: {
+            orderId: job.orderId,
+            callbackId: job.callbackId,
+            callbackNonce: job.nonce,
+            ...(parsed.receiptRaw !== undefined ? { receiptRaw: parsed.receiptRaw } : {}),
+            ...(parsed.providerSignature !== undefined ? { providerSignature: parsed.providerSignature } : {}),
+            ...(job.providerToken ? { providerToken: job.providerToken } : {}),
+          },
+          timeoutMs: 15_000,
+        })
+        if (reply.status === 401) {
+          const bObj = reply.body && typeof reply.body === 'object' ? (reply.body as Record<string, unknown>) : {}
+          const eObj = bObj.error && typeof bObj.error === 'object' ? (bObj.error as Record<string, unknown>) : bObj
+          if (eObj.code === 'AUTH_TOKEN_REVOKED') {
+            await options.store.clear()
+            pendingPaymentSecrets.clear()
+          }
+        }
+        const okBody = ensureOk(reply, 'payment.order.verify') as Record<string, unknown>
+        const cleanBody = stripPaymentCredentialKeys(okBody) as Record<string, unknown>
+        job.order = sanitizePaymentOrderSummary(cleanBody.order, { allowLoopbackHttp, nowMs: now() })
+        job.balances = Array.isArray(cleanBody.balances)
+          ? cleanBody.balances.map(sanitizePaymentBalanceEntry).filter((b): b is PaymentBalanceEntry => Boolean(b))
+          : undefined
+        job.status = 'paid'
+        return { status: 200 }
+      } catch (err) {
+        job.status = 'failed'
+        const oe = err instanceof OnlineError ? err : new OnlineError('PAYMENT_VERIFY_FAILED', err instanceof Error ? err.message : undefined)
+        job.error = { code: oe.code, message: oe.message, status: oe.status }
+        return { status: oe.status >= 400 ? oe.status : 422 }
+      } finally {
+        job.callbackSecret = undefined
+        job.providerToken = undefined
+      }
+    },
 
     downloadStart: (req) => wrap(async () => {
       const valid = validateEndpointUrl(req.url, { allowLoopbackHttp, endpointId: req.endpointId })

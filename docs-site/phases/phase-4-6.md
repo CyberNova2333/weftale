@@ -7,7 +7,7 @@ description: 进度进阶、平台适配、在线运营与创作后台的交付�
 
 Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创作」的后续能力。三个阶段的共同点是：它们都建立在前面阶段的稳定契约之上，且都涉及框架之外的环境或服务，因此不能靠单机测试替代真实环境验收。
 
-**状态：Phase 4 与 Phase 5 为实现中（Phase 4 已落地 Save 完整孤儿 GC、云存档宿主契约／离线同步队列／三路冲突裁决／跨端 `SaveBundle` 互导／云端孤儿删除传播、宿主后端持久化、统一剧情输入与六项多指手势、`input:scheme@1`、性能分级、减少动态效果及应用级离线模式；Phase 5 已落地第 1–3 批 `online@1` 底座、开放 REST/JSON v1 协议、宿主持有凭据保险库与受限鉴权代理、`account:auth` 账号登录／引继／实名认证、`update:hotfix` 分发热更新与远程签名清单同步／禁改大插件与 RPM 硬约束、以及 `liveops:schedule`／`liveops:mail`／`social:friends`／`social:profile` 活动邮箱与社交）；Phase 6 为未实现。**
+**状态：Phase 4 为实现中（Phase 4 已落地 Save 完整孤儿 GC、云存档宿主契约／离线同步队列／三路冲突裁决／跨端 `SaveBundle` 互导／云端孤儿删除传播、宿主后端持久化、统一剧情输入与六项多指手势、`input:scheme@1`、性能分级、减少动态效果及应用级离线模式）；Phase 5 为已完成（全部四批 `online@1` 底座、开放 REST/JSON v1 协议、宿主持有凭据保险库与受限鉴权代理、`account:auth`、`update:hotfix`、`liveops:*`、`social:*`、扭蛋 `gacha:*` 及支付 `payment:*` 均已通过双端及四端原生验收）；Phase 6 为未实现。**
 
 已有可用的基础接口包括：Save 的槽位、旗标归属与 `progress:stats` 已读集合（Phase 1），Platform 的 `host:backend@1` 宿主后端实现位（Phase 0），以及 Author 的 `editor:doc` 文档模型（Phase 1）。本阶段新增的是云存档实现、周目继承、孤儿 GC 完整版、输入路由、性能分级与无障碍等扩展能力；首批剧情输入已接入 `input:route`。舞台从 `perf:tier.current()` 读取本次运行的画质档位。首批无障碍服务提供系统「减少动态效果」偏好。这些基础接口不构成后续阶段的完成证据。
 
@@ -105,16 +105,16 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 | 活动与日程（第 3 批） | `liveops:schedule`（公开活动时间窗与公告排序） | 已完成 |
 | 邮件与公告（第 3 批） | `liveops:mail`、`liveops:on-event`、受限鉴权代理 `host.online.authed`（绝不改动单机 Save） | 已完成 |
 | 社交（第 3 批） | `social:friends`、`social:profile`、`social:on-update` 与顶栏在线中心三页签界面 | 已完成 |
-| 扭蛋与支付（第 4 批） | `gacha:*`、`payment:*` | 未实现 |
+| 扭蛋与支付（第 4 批） | `gacha:pools`、`gacha:draw`、`gacha:resolve-pool`、`gacha:on-result`、`gacha:rng@1`、`payment:catalog`、`payment:orders`、`payment:on-order`、`payment:provider@1`、支付专属路由 `host.online.payment.*`、Rust 本地回环／独立信任源 HMAC-SHA256 回调核验、顶栏「扭蛋」「商城」弹窗及设置单选切换 | 已完成 |
 
 ### 出口条件
 
 - [x] 账号可以登录，并能完成一次引继流程（`account:auth` 登录、会话恢复、刷新、退出、一次性引继码签发／核销与实名状态查询／提交已在网页与四个原生宿主通过共享契约，令牌原文由宿主凭据保险库隔离持有，不进入外壳或扩展 realm）。
 - [x] 资源可以热更新，且更新内容不触及大插件与 RPM（`update:hotfix`、`update:on-progress`、并发流式下载与 SHA-256 校验、同 ID 无缝升级、远程签名清单同步、下载浮层及 `boot:settled` 静默检查已在网页与四个原生宿主通过共享契约）。
-- [ ] 支付回调在宿主侧完成，凭据不进入 WebView。
+- [x] 支付回调在宿主侧完成，凭据不进入 WebView（Tauri 端通过 `Callers::TrustFrame` 限定 `host.online.payment.*` + Rust `127.0.0.1:0` 回环监听 + 随机口令与 RFC 2104 HMAC-SHA256 验签直连核销；网页端走独立信任源重定向 + WebCrypto HMAC-SHA256，并在隔离边界截留剥离 `callbackSecret`/`providerToken`/`receiptRaw`/`providerSignature` 等高敏字段，单源环境诚实报 `ONLINE_VAULT_UNSUPPORTED`）。
 - [x] 热更新无法修改大插件与 RPM，并有测试证明（`online-hotfix.test.ts` 与 `hotfix-guard.ts` 覆盖清单与归档双重硬守卫，拒绝触及大插件、RPM、内置包、安全关键 UI 与 SHA-256 篡改包，全程核验 RPM 零变化）。
-- [ ] 所有对外接口均有文档与调用示例，且不包含内部端点（第 1–3 批 26 个端点已以 `https://api.example.invalid` 完整建档，见 [Online 大插件](/plugins/online)；第 4 批随实现推进）。
-- [ ] 网页与宿主两端的在线契约测试通过（第 1–3 批 `online-protocol.test.ts` 4 项、`online-account.test.ts` 6 项、`online-hotfix.test.ts` 4 项与 `online-liveops-social.test.ts` 5 项共 19 项已在网页与四个原生宿主通过；第 4 批待实现）。
+- [x] 所有对外接口均有文档与调用示例，且不包含内部端点（全四批 36 个 REST/JSON v1 端点已以 `https://api.example.invalid` 完整建档，见 [Online 大插件](/plugins/online) 与 `src/core/online/README.md`）。
+- [x] 网页与宿主两端的在线契约测试通过（`online-protocol.test.ts` 4 项、`online-account.test.ts` 6 项、`online-hotfix.test.ts` 4 项、`online-liveops-social.test.ts` 5 项与 `online-gacha-payment.test.ts` 5 项共 **24/24** 项已在网页与 Linux／Android 14／Windows 11／macOS 15.8.3 四个原生宿主全过）。
 
 ### 尚未完成与风险
 
@@ -178,10 +178,10 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 | 阶段 | 状态 | 已有前置能力 | 本阶段证据 |
 | :--- | :---: | :--- | :--- |
 | Phase 4 | 实现中 | Save 槽位、旗标归属、`progress:stats` 与 Platform `host:backend@1`（Phase 0–1） | 云存档与孤儿 GC（`save-cloud.test.ts`、`save-gc.test.ts`、`save-indexeddb.test.ts`、`gc-modal.test.ts`）、`test/host/linux-webdriver.mjs`（WebKitGTK `503/515`）及 Android 14（API 34）模拟器原生回归（`511/515`） |
-| Phase 5 | 实现中 | Platform 独立设置框架与独立源信任通道（Phase 0–3） | 第 1–3 批 `online@1` 底座、宿主持有凭据保险库与受限鉴权代理、分发热更新及活动／邮件／社交（`online-protocol.test.ts` 4 项、`online-account.test.ts` 6 项、`online-hotfix.test.ts` 4 项、`online-liveops-social.test.ts` 5 项、`src-tauri` `online_vault` Rust 回环／流式下载与受限代理单测及 Linux／Windows 11／Android 14／macOS 15.8.3 原生共享契约与宿主冒烟） |
+| Phase 5 | 已完成 | Platform 独立设置框架与独立源信任通道（Phase 0–3） | 全部四批 `online@1` 底座、宿主持有凭据保险库与受限鉴权代理、分发热更新、活动／邮件／社交、扭蛋与支付（`online-protocol.test.ts` 4 项、`online-account.test.ts` 6 项、`online-hotfix.test.ts` 4 项、`online-liveops-social.test.ts` 5 项、`online-gacha-payment.test.ts` 5 项、`src-tauri` 55 项 Rust 单元测试及 Linux／Windows 11／Android 14／macOS 15.8.3 原生 24/24 共享契约与宿主冒烟） |
 | Phase 6 | 未实现 | `editor:doc` 文档模型（Phase 1） | 无 |
 
-前置能力只说明接口基础存在，不能当作本阶段的实现或测试证据。Phase 5 已完成第 1–3 批底座、开放协议 v1、宿主凭据保险库与受限鉴权代理、`account:auth`、`update:hotfix` 分发热更新与远程签名清单同步／禁改大插件与 RPM 硬约束、以及 `liveops:*`／`social:*` 活动邮箱与社交的双端及四端原生共享契约，第 4 批（扭蛋支付）仍待实现；Phase 6 尚无专属契约测试。Phase 4 的玩家自定义剧情键盘、标准手柄首批、六项剧情多指手势、第三方输入方案 `input:scheme@1` 与宿主后端 `host:backend@1` 本机持久化均已通过网页和四个原生宿主共享契约；仍需完成实体手柄、Android 物理真机人手触控、macOS 历史 Pixi WebGL 复验与 iOS 原生宿主验收。
+前置能力只说明接口基础存在，不能当作本阶段的实现或测试证据。Phase 5 已完成全部四批交付（开放协议 v1 36 端点／32 错误码、宿主凭据保险库与 17 条 `Callers::TrustFrame` 限定 `host.online.*` 路由、`account:auth`、`update:hotfix` 分发热更新与远程签名清单同步／禁改大插件与 RPM 硬约束、`liveops:*`／`social:*`、`gacha:*` 扭蛋与 `payment:*` 隔离支付通道）的双端及四端原生共享契约并标记为「已完成」；Phase 6 尚无专属契约测试。Phase 4 的玩家自定义剧情键盘、标准手柄首批、六项剧情多指手势、第三方输入方案 `input:scheme@1` 与宿主后端 `host:backend@1` 本机持久化均已通过网页和四个原生宿主共享契约；仍需完成实体手柄、Android 物理真机人手触控、macOS 历史 Pixi WebGL 复验与 iOS 原生宿主验收。
 
 ## 三阶段的共同前提
 

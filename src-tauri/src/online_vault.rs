@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
-//! Online 宿主持有凭据保险库与受控鉴权代理（设计文稿 §18 Online、§32.2 #6，doc-v1.131.0）。
+//! Online 宿主持有凭据保险库与受控鉴权／支付代理（设计文稿 §18 Online、§32.2 #6，doc-v1.132.0）。
 //!
 //! - 仅接受来自 `Callers::TrustFrame` 的静态路由调用（见 routes.rs），外壳与扩展脚本无权直接触达；
 //! - 会话令牌、刷新令牌原子保存于应用本地数据目录 `online-vault.json`（Unix 0600 权限、no_follow、跨进程文件锁），
-//!   任何成功或失败响应绝不回传令牌、密码、引继密码或实名证件号原文；
+//!   支付回调秘钥与票据原文仅暂存于进程内受锁内存表，完成后立即销毁，任何响应绝不透传凭据或回执密文；
 //! - 所有出站请求禁用自动重定向（`max_redirects(0)`）、强制 `X-Api-Version: 1`、校验响应版本兼容，
-//!   release 构建禁止任何明文 `http://`，且带鉴权请求严格校验目标源与已绑定 `apiOrigin` 一致。
+//!   release 构建禁止任何明文 `http://`，且带鉴权／支付请求严格校验目标源与已绑定 `apiOrigin` 一致。
 
 use crate::{fsguard, limits, packs, HostState};
 use serde::{Deserialize, Serialize};
@@ -15,7 +15,8 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{ErrorKind, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -34,6 +35,11 @@ const MAX_TRACKED_DOWNLOADS: usize = 32;
 const DOWNLOAD_CHUNK_BYTES: usize = 64 * 1024;
 const DEFAULT_DOWNLOAD_TIMEOUT_MS: u64 = 120_000;
 const MAX_DOWNLOAD_TIMEOUT_MS: u64 = 600_000;
+const MAX_TRACKED_PAYMENTS: usize = 32;
+const MAX_PAYMENT_CALLBACK_BYTES: usize = 64 * 1024;
+const DEFAULT_PAYMENT_CALLBACK_TIMEOUT_MS: u64 = 120_000;
+const MAX_PAYMENT_CALLBACK_TIMEOUT_MS: u64 = 300_000;
+const PAYMENT_SECRET_TTL_MS: u64 = 900_000;
 
 const FORBIDDEN_HEADERS: &[&str] = &[
     "authorization",
@@ -472,6 +478,11 @@ fn status_to_code(status: u16, body_code: Option<&str>) -> String {
                 | "LIVEOPS_MAIL_EXPIRED"
                 | "SOCIAL_USER_BLOCKED"
                 | "SOCIAL_LIMIT_REACHED"
+                | "GACHA_POOL_CLOSED"
+                | "GACHA_INSUFFICIENT_CURRENCY"
+                | "PAYMENT_CANCELLED"
+                | "PAYMENT_VERIFY_FAILED"
+                | "PAYMENT_PROVIDER_UNSUPPORTED"
         ) {
             return code.to_string();
         }
@@ -745,6 +756,8 @@ pub fn login(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
         with_vault_lock(state, |file| {
             write_vault_unlocked(file, &record)?;
             Ok(sanitize_summary(Some(&record)))
+        }).inspect(|_| {
+            state.payment_sessions.lock().unwrap().clear_all();
         })
     })())
 }
@@ -772,6 +785,7 @@ pub fn session(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
                     clear_vault_unlocked(file);
                     Ok(())
                 });
+                state.payment_sessions.lock().unwrap().clear_all();
             }
             return Err(err);
         }
@@ -845,6 +859,7 @@ pub fn refresh(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
                     clear_vault_unlocked(file);
                     Ok(())
                 });
+                state.payment_sessions.lock().unwrap().clear_all();
             }
             return Err(err);
         }
@@ -891,6 +906,7 @@ pub fn logout(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
             clear_vault_unlocked(file);
             Ok(cur)
         })?;
+        state.payment_sessions.lock().unwrap().clear_all();
         if let (Some(vault), Some((url, origin))) = (existing, maybe_url) {
             if vault.api_origin == origin {
                 let _ = send_http(
@@ -971,6 +987,8 @@ pub fn redeem_transfer(state: &HostState, body: &InvokeBody) -> Result<Value, St
         with_vault_lock(state, |file| {
             write_vault_unlocked(file, &record)?;
             Ok(sanitize_summary(Some(&record)))
+        }).inspect(|_| {
+            state.payment_sessions.lock().unwrap().clear_all();
         })
     })())
 }
@@ -1055,7 +1073,7 @@ pub fn public_request(_state: &HostState, body: &InvokeBody) -> Result<Value, St
     })())
 }
 
-fn is_allowed_authed_path(path: &str) -> bool {
+fn is_safe_path_shape(path: &str) -> bool {
     if !path.starts_with('/') {
         return false;
     }
@@ -1066,10 +1084,18 @@ fn is_allowed_authed_path(path: &str) -> bool {
         return false;
     }
     let lower = path.to_ascii_lowercase();
-    if lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c") {
-        return false;
-    }
-    path.starts_with("/v1/liveops/") || path.starts_with("/v1/social/")
+    !lower.contains("%2e") && !lower.contains("%2f") && !lower.contains("%5c")
+}
+
+fn is_allowed_authed_path(path: &str) -> bool {
+    is_safe_path_shape(path)
+        && (path.starts_with("/v1/liveops/")
+            || path.starts_with("/v1/social/")
+            || path.starts_with("/v1/gacha/"))
+}
+
+fn is_allowed_payment_path(path: &str) -> bool {
+    is_safe_path_shape(path) && path.starts_with("/v1/payment/")
 }
 
 fn strip_credential_keys(body: Value) -> Value {
@@ -1085,9 +1111,39 @@ fn strip_credential_keys(body: Value) -> Value {
     }
 }
 
-/// 第 3 批受限鉴权代理（doc-v1.131.0）：
-/// 仅放行 GET/POST 与 `/v1/liveops/`、`/v1/social/` 前缀，强绑定已登录 `apiOrigin`，
-/// 自动注入宿主持有 Bearer 与可选 `Idempotency-Key`，遇 401 `AUTH_TOKEN_REVOKED` 自动清库。
+fn strip_payment_secrets(body: Value) -> Value {
+    match body {
+        Value::Array(arr) => Value::Array(arr.into_iter().map(strip_payment_secrets).collect()),
+        Value::Object(map) => {
+            let mut out = Map::new();
+            for (k, v) in map {
+                if matches!(
+                    k.as_str(),
+                    "token"
+                        | "accessToken"
+                        | "refreshToken"
+                        | "password"
+                        | "clientSecret"
+                        | "callbackSecret"
+                        | "webhookSecret"
+                        | "providerToken"
+                        | "receiptRaw"
+                        | "providerSignature"
+                        | "callbackPayload"
+                ) {
+                    continue;
+                }
+                out.insert(k, strip_payment_secrets(v));
+            }
+            Value::Object(out)
+        }
+        other => other,
+    }
+}
+
+/// 第 3 批受限鉴权代理（doc-v1.132.0）：
+/// 仅放行 GET/POST 与 `/v1/liveops/`、`/v1/social/`、`/v1/gacha/` 前缀（绝不放行 `/v1/payment/`），
+/// 强绑定已登录 `apiOrigin`，自动注入 Bearer 与可选 `Idempotency-Key`，遇 401 `AUTH_TOKEN_REVOKED` 自动清库。
 pub fn authed_request(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     finish((|| {
         let map = json_body(body)?;
@@ -1143,6 +1199,7 @@ pub fn authed_request(state: &HostState, body: &InvokeBody) -> Result<Value, Str
                     clear_vault_unlocked(file);
                     Ok(())
                 });
+                state.payment_sessions.lock().unwrap().clear_all();
             }
         }
         Ok(json!({
@@ -1150,6 +1207,658 @@ pub fn authed_request(state: &HostState, body: &InvokeBody) -> Result<Value, Str
             "headers": reply.headers,
             "body": strip_credential_keys(reply.body),
         }))
+    })())
+}
+
+// ============================================================================
+// Phase 5 第 4 批：支付专属宿主路由与一次性本地回环 HMAC-SHA256 回调验签（doc-v1.132.0）
+// ============================================================================
+
+#[derive(Clone, Debug)]
+struct PendingOrderSecrets {
+    origin: String,
+    callback_secret: Option<String>,
+    provider_token: Option<String>,
+    created_ms: u64,
+}
+
+#[derive(Clone, Debug)]
+enum CallbackPhase {
+    Pending,
+    Verifying,
+    Paid {
+        order: Option<Value>,
+        balances: Option<Value>,
+    },
+    Failed(VaultError),
+    Cancelled,
+    Expired,
+}
+
+struct PaymentCallbackJob {
+    callback_id: String,
+    order_id: String,
+    cancel: AtomicBool,
+    phase: Mutex<CallbackPhase>,
+}
+
+#[derive(Default)]
+pub struct PaymentSessions {
+    pending_secrets: HashMap<String, PendingOrderSecrets>,
+    secret_order: VecDeque<String>,
+    callbacks: HashMap<String, Arc<PaymentCallbackJob>>,
+    callback_order: VecDeque<String>,
+}
+
+impl PaymentSessions {
+    fn sweep(&mut self, now: u64) {
+        self.pending_secrets
+            .retain(|_, v| now.saturating_sub(v.created_ms) <= PAYMENT_SECRET_TTL_MS);
+        self.secret_order
+            .retain(|k| self.pending_secrets.contains_key(k));
+        while self.pending_secrets.len() >= MAX_TRACKED_PAYMENTS {
+            let Some(oldest) = self.secret_order.pop_front() else {
+                break;
+            };
+            self.pending_secrets.remove(&oldest);
+        }
+        while self.callbacks.len() >= MAX_TRACKED_PAYMENTS {
+            let Some(oldest) = self.callback_order.front().cloned() else {
+                break;
+            };
+            let active = self.callbacks.get(&oldest).is_some_and(|j| {
+                matches!(
+                    *j.phase.lock().unwrap(),
+                    CallbackPhase::Pending | CallbackPhase::Verifying
+                )
+            });
+            if active {
+                break;
+            }
+            self.callback_order.pop_front();
+            self.callbacks.remove(&oldest);
+        }
+    }
+
+    pub fn clear_all(&mut self) {
+        self.pending_secrets.clear();
+        self.secret_order.clear();
+        for job in self.callbacks.values() {
+            job.cancel.store(true, Ordering::Relaxed);
+            let mut g = job.phase.lock().unwrap();
+            if matches!(*g, CallbackPhase::Pending) {
+                *g = CallbackPhase::Cancelled;
+            }
+        }
+    }
+}
+
+fn hmac_sha256_hex(secret: &[u8], message: &[u8]) -> String {
+    let mut key_block = [0u8; 64];
+    if secret.len() > 64 {
+        let hashed = Sha256::digest(secret);
+        key_block[..32].copy_from_slice(&hashed);
+    } else {
+        key_block[..secret.len()].copy_from_slice(secret);
+    }
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for i in 0..64 {
+        ipad[i] ^= key_block[i];
+        opad[i] ^= key_block[i];
+    }
+    let mut inner = Sha256::new();
+    inner.update(ipad);
+    inner.update(message);
+    let inner_digest = inner.finalize();
+
+    let mut outer = Sha256::new();
+    outer.update(opad);
+    outer.update(inner_digest);
+    let final_digest = outer.finalize();
+    final_digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn normalize_sig_hex(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let without_prefix = trimmed
+        .strip_prefix("sha256=")
+        .or_else(|| trimmed.strip_prefix("SHA256="))
+        .unwrap_or(trimmed);
+    without_prefix.trim().to_ascii_lowercase()
+}
+
+fn extract_order_secrets(body: &Value) -> Option<(String, Option<String>, Option<String>)> {
+    let order = body.get("order").filter(|v| v.is_object()).unwrap_or(body);
+    let obj = order.as_object()?;
+    let order_id = obj
+        .get("orderId")
+        .or_else(|| obj.get("id"))
+        .and_then(Value::as_str)?
+        .trim()
+        .to_string();
+    if order_id.is_empty() {
+        return None;
+    }
+    let callback_secret = obj
+        .get("callbackSecret")
+        .or_else(|| body.get("callbackSecret"))
+        .or_else(|| obj.get("webhookSecret"))
+        .or_else(|| body.get("webhookSecret"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let provider_token = obj
+        .get("providerToken")
+        .or_else(|| body.get("providerToken"))
+        .or_else(|| obj.get("clientSecret"))
+        .or_else(|| body.get("clientSecret"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    if callback_secret.is_some() || provider_token.is_some() {
+        Some((order_id, callback_secret, provider_token))
+    } else {
+        None
+    }
+}
+
+/// 第 4 批支付专属宿主请求路由（`host.online.payment.request`）：
+/// 严格仅放行 `/v1/payment/` 前缀，截留回调密钥并剥离全部高敏字段后回传脱敏摘要。
+pub fn payment_request(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
+    finish((|| {
+        let map = json_body(body)?;
+        let method = required_str(map, "method")?;
+        if method != "GET" && method != "POST" {
+            return Err(VaultError::new(
+                "ONLINE_INVALID_REQUEST",
+                "支付宿主路由仅支持 GET 或 POST 方法",
+                400,
+            ));
+        }
+        let (url, origin) = validate_url(required_str(map, "url")?)?;
+        let parsed = Url::parse(&url)
+            .map_err(|_| VaultError::new("ONLINE_ENDPOINT_INVALID", "端点地址格式无效", 0))?;
+        if !is_allowed_payment_path(parsed.path()) {
+            return Err(VaultError::new(
+                "ONLINE_ENDPOINT_INVALID",
+                format!("支付宿主路由拒绝未列入白名单的路径：{}", parsed.path()),
+                0,
+            ));
+        }
+        let headers = sanitize_headers(map);
+        let idempotency_key = optional_str(map, "idempotencyKey");
+        let timeout = timeout_from(map);
+        let empty_obj = json!({});
+        let payload = if method == "POST" {
+            Some(map.get("body").filter(|v| !v.is_null()).unwrap_or(&empty_obj))
+        } else {
+            None
+        };
+        let vault = with_vault_lock(state, |file| require_bound_session(file, &origin))?;
+        let reply = send_http(
+            method,
+            &url,
+            &headers,
+            Some(&vault.access_token),
+            idempotency_key,
+            payload,
+            timeout,
+        )?;
+        if reply.status == 401 {
+            let err_obj = reply
+                .body
+                .get("error")
+                .and_then(Value::as_object)
+                .or_else(|| reply.body.as_object());
+            if err_obj
+                .and_then(|m| m.get("code"))
+                .and_then(Value::as_str)
+                == Some("AUTH_TOKEN_REVOKED")
+            {
+                let _ = with_vault_lock(state, |file| {
+                    clear_vault_unlocked(file);
+                    Ok(())
+                });
+                state.payment_sessions.lock().unwrap().clear_all();
+            }
+        }
+        if (200..300).contains(&reply.status) {
+            if let Some((order_id, callback_secret, provider_token)) =
+                extract_order_secrets(&reply.body)
+            {
+                let now = now_ms();
+                let mut sessions = state.payment_sessions.lock().unwrap();
+                sessions.sweep(now);
+                sessions.secret_order.retain(|k| k != &order_id);
+                sessions.secret_order.push_back(order_id.clone());
+                sessions.pending_secrets.insert(
+                    order_id,
+                    PendingOrderSecrets {
+                        origin,
+                        callback_secret,
+                        provider_token,
+                        created_ms: now,
+                    },
+                );
+            }
+        }
+        Ok(json!({
+            "status": reply.status,
+            "headers": reply.headers,
+            "body": strip_payment_secrets(reply.body),
+        }))
+    })())
+}
+
+fn read_loopback_http_request(
+    stream: &mut TcpStream,
+) -> Result<(String, String, HashMap<String, String>, Vec<u8>), (u16, &'static str)> {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+    let mut reader = BufReader::new(stream.try_clone().map_err(|_| (500u16, "internal"))?);
+    let mut request_line = String::new();
+    if reader.read_line(&mut request_line).is_err() || request_line.is_empty() {
+        return Err((400, "empty request"));
+    }
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("").to_string();
+    let raw_target = parts.next().unwrap_or("");
+    let path = raw_target.split('?').next().unwrap_or("").to_string();
+
+    let mut headers = HashMap::new();
+    let mut content_len: usize = 0;
+    for _ in 0..64 {
+        let mut line = String::new();
+        if reader.read_line(&mut line).is_err() {
+            return Err((400, "malformed header"));
+        }
+        let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
+        if trimmed.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = trimmed.split_once(':') {
+            let key = k.trim().to_ascii_lowercase();
+            let val = v.trim().to_string();
+            if key == "content-length" {
+                content_len = val.parse::<usize>().map_err(|_| (400u16, "bad length"))?;
+                if content_len > MAX_PAYMENT_CALLBACK_BYTES {
+                    return Err((413, "payload too large"));
+                }
+            }
+            headers.insert(key, val);
+        }
+    }
+    let mut body = vec![0u8; content_len];
+    if content_len > 0 && reader.read_exact(&mut body).is_err() {
+        return Err((400, "incomplete body"));
+    }
+    Ok((method, path, headers, body))
+}
+
+fn write_loopback_http_response(stream: &mut TcpStream, status: u16, json_body: &str) {
+    let reason = match status {
+        200 => "OK",
+        403 => "Forbidden",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        413 => "Payload Too Large",
+        _ => "Bad Request",
+    };
+    let raw = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{json_body}",
+        json_body.len()
+    );
+    let _ = stream.write_all(raw.as_bytes());
+    let _ = stream.flush();
+}
+
+/// 启动一次性 Rust 本地回环支付回调接收器（`host.online.payment.callback.start`）：
+/// 绝不向 WebView 透传秘钥或票据原文，收到回调后用 HMAC-SHA256 验签并直连服务端 `/v1/payment/orders/verify`。
+pub fn payment_callback_start(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
+    finish((|| {
+        let map = json_body(body)?;
+        let order_id = required_str(map, "orderId")?.trim().to_string();
+        if order_id.is_empty() || order_id.len() > 128 {
+            return Err(VaultError::new(
+                "ONLINE_INVALID_REQUEST",
+                "缺少合法的订单标识 orderId",
+                400,
+            ));
+        }
+        let (verify_url, origin) = validate_url(required_str(map, "verifyUrl")?)?;
+        let parsed_verify = Url::parse(&verify_url)
+            .map_err(|_| VaultError::new("ONLINE_ENDPOINT_INVALID", "核验地址格式无效", 0))?;
+        if parsed_verify.path() != "/v1/payment/orders/verify" {
+            return Err(VaultError::new(
+                "ONLINE_ENDPOINT_INVALID",
+                "支付回调仅允许直连 /v1/payment/orders/verify",
+                0,
+            ));
+        }
+        let headers = sanitize_headers(map);
+        let timeout_ms = map
+            .get("timeoutMs")
+            .and_then(Value::as_u64)
+            .unwrap_or(DEFAULT_PAYMENT_CALLBACK_TIMEOUT_MS)
+            .clamp(5_000, MAX_PAYMENT_CALLBACK_TIMEOUT_MS);
+
+        let vault_path = vault_file(state)?.to_path_buf();
+        let _vault = with_vault_lock(state, |file| require_bound_session(file, &origin))?;
+
+        let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| {
+            VaultError::new(
+                "PAYMENT_PROVIDER_UNSUPPORTED",
+                format!("无法绑定本地支付回调监听端口：{e}"),
+                0,
+            )
+        })?;
+        let port = listener
+            .local_addr()
+            .map_err(|e| VaultError::new("PAYMENT_PROVIDER_UNSUPPORTED", e.to_string(), 0))?
+            .port();
+        listener.set_nonblocking(true).map_err(|e| {
+            VaultError::new("PAYMENT_PROVIDER_UNSUPPORTED", e.to_string(), 0)
+        })?;
+
+        let callback_id = crate::random_token()[..32].to_string();
+        let callback_nonce = crate::random_token()[..32].to_string();
+        let callback_url = format!("http://127.0.0.1:{port}/payment-callback/{callback_id}");
+        let started_ms = now_ms();
+        let expires_at = started_ms.saturating_add(timeout_ms);
+
+        let pending_secret = {
+            let mut sessions = state.payment_sessions.lock().unwrap();
+            sessions.sweep(started_ms);
+            sessions
+                .pending_secrets
+                .remove(&order_id)
+                .filter(|s| s.origin == origin)
+        };
+        let callback_secret = pending_secret
+            .as_ref()
+            .and_then(|s| s.callback_secret.clone());
+        let provider_token = pending_secret
+            .as_ref()
+            .and_then(|s| s.provider_token.clone());
+
+        let job = Arc::new(PaymentCallbackJob {
+            callback_id: callback_id.clone(),
+            order_id: order_id.clone(),
+            cancel: AtomicBool::new(false),
+            phase: Mutex::new(CallbackPhase::Pending),
+        });
+        {
+            let mut sessions = state.payment_sessions.lock().unwrap();
+            sessions.callback_order.push_back(callback_id.clone());
+            sessions.callbacks.insert(callback_id.clone(), job.clone());
+        }
+
+        let job_bg = job.clone();
+        let cb_id_bg = callback_id.clone();
+        let cb_nonce_bg = callback_nonce.clone();
+        let order_id_bg = order_id.clone();
+        let origin_bg = origin.clone();
+        std::thread::spawn(move || {
+            let expected_path = format!("/payment-callback/{cb_id_bg}");
+            loop {
+                if job_bg.cancel.load(Ordering::Relaxed) {
+                    let mut g = job_bg.phase.lock().unwrap();
+                    if matches!(*g, CallbackPhase::Pending) {
+                        *g = CallbackPhase::Cancelled;
+                    }
+                    break;
+                }
+                if now_ms() >= expires_at {
+                    let mut g = job_bg.phase.lock().unwrap();
+                    if matches!(*g, CallbackPhase::Pending) {
+                        *g = CallbackPhase::Expired;
+                    }
+                    break;
+                }
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let parsed = match read_loopback_http_request(&mut stream) {
+                            Ok(v) => v,
+                            Err((st, msg)) => {
+                                write_loopback_http_response(
+                                    &mut stream,
+                                    st,
+                                    &json!({ "error": msg }).to_string(),
+                                );
+                                continue;
+                            }
+                        };
+                        let (method, req_path, cb_headers, raw_body) = parsed;
+                        if method != "POST" || req_path != expected_path {
+                            write_loopback_http_response(
+                                &mut stream,
+                                if method != "POST" { 405 } else { 404 },
+                                &json!({ "error": "invalid callback target" }).to_string(),
+                            );
+                            continue;
+                        }
+                        let raw_str = String::from_utf8_lossy(&raw_body).to_string();
+                        let cb_json: Value = serde_json::from_slice(&raw_body).unwrap_or(Value::Null);
+                        let got_nonce = cb_json
+                            .get("nonce")
+                            .or_else(|| cb_json.get("callbackNonce"))
+                            .and_then(Value::as_str)
+                            .or_else(|| {
+                                cb_headers.get("x-payment-nonce").map(String::as_str)
+                            })
+                            .unwrap_or("")
+                            .trim();
+                        let got_order = cb_json
+                            .get("orderId")
+                            .and_then(Value::as_str)
+                            .map(str::trim);
+                        if !constant_time_eq(got_nonce.as_bytes(), cb_nonce_bg.as_bytes())
+                            || got_order.is_some_and(|o| o != order_id_bg)
+                        {
+                            write_loopback_http_response(
+                                &mut stream,
+                                403,
+                                &json!({ "error": { "code": "PAYMENT_VERIFY_FAILED" } }).to_string(),
+                            );
+                            *job_bg.phase.lock().unwrap() = CallbackPhase::Failed(VaultError::new(
+                                "PAYMENT_VERIFY_FAILED",
+                                "支付回调防重放口令或订单标识校验失败",
+                                422,
+                            ));
+                            break;
+                        }
+                        if let Some(ref secret) = callback_secret {
+                            let provided_sig = cb_headers
+                                .get("x-payment-signature")
+                                .map(|s| normalize_sig_hex(s))
+                                .unwrap_or_default();
+                            let signing_msg =
+                                format!("{cb_id_bg}:{order_id_bg}:{cb_nonce_bg}:{raw_str}");
+                            let expected_sig =
+                                hmac_sha256_hex(secret.as_bytes(), signing_msg.as_bytes());
+                            if !constant_time_eq(provided_sig.as_bytes(), expected_sig.as_bytes()) {
+                                write_loopback_http_response(
+                                    &mut stream,
+                                    403,
+                                    &json!({ "error": { "code": "PAYMENT_VERIFY_FAILED" } })
+                                        .to_string(),
+                                );
+                                *job_bg.phase.lock().unwrap() = CallbackPhase::Failed(
+                                    VaultError::new(
+                                        "PAYMENT_VERIFY_FAILED",
+                                        "支付回调 HMAC-SHA256 签名校验未通过",
+                                        422,
+                                    ),
+                                );
+                                break;
+                            }
+                        }
+
+                        *job_bg.phase.lock().unwrap() = CallbackPhase::Verifying;
+                        let mut verify_body = Map::new();
+                        verify_body.insert("orderId".into(), Value::String(order_id_bg.clone()));
+                        verify_body
+                            .insert("callbackId".into(), Value::String(cb_id_bg.clone()));
+                        verify_body
+                            .insert("callbackNonce".into(), Value::String(cb_nonce_bg.clone()));
+                        if let Some(r) = cb_json.get("receiptRaw").filter(|v| !v.is_null()) {
+                            verify_body.insert("receiptRaw".into(), r.clone());
+                        }
+                        if let Some(s) = cb_json.get("providerSignature").filter(|v| !v.is_null()) {
+                            verify_body.insert("providerSignature".into(), s.clone());
+                        }
+                        if let Some(ref ptok) = provider_token {
+                            verify_body.insert("providerToken".into(), Value::String(ptok.clone()));
+                        }
+
+                        let vault_res = require_bound_session(&vault_path, &origin_bg);
+                        let verify_outcome = (|| -> Result<(Option<Value>, Option<Value>), VaultError> {
+                            let vault = vault_res?;
+                            let idem = format!("pay-verify-{}", &cb_id_bg[..16]);
+                            let reply = send_http(
+                                "POST",
+                                &verify_url,
+                                &headers,
+                                Some(&vault.access_token),
+                                Some(&idem),
+                                Some(&Value::Object(verify_body)),
+                                Duration::from_millis(15_000),
+                            )?;
+                            if let Err(err) = check_reply_ok(&reply) {
+                                if err.code == "AUTH_TOKEN_REVOKED" {
+                                    clear_vault_unlocked(&vault_path);
+                                }
+                                return Err(err);
+                            }
+                            let clean = strip_payment_secrets(reply.body);
+                            let order_val = clean.get("order").cloned();
+                            let balances_val = clean.get("balances").cloned();
+                            Ok((order_val, balances_val))
+                        })();
+
+                        match verify_outcome {
+                            Ok((order, balances)) => {
+                                write_loopback_http_response(
+                                    &mut stream,
+                                    200,
+                                    &json!({ "ok": true }).to_string(),
+                                );
+                                *job_bg.phase.lock().unwrap() =
+                                    CallbackPhase::Paid { order, balances };
+                            }
+                            Err(err) => {
+                                write_loopback_http_response(
+                                    &mut stream,
+                                    if err.status >= 400 { err.status } else { 422 },
+                                    &json!({ "error": err.to_error_value() }).to_string(),
+                                );
+                                *job_bg.phase.lock().unwrap() = CallbackPhase::Failed(err);
+                            }
+                        }
+                        break;
+                    }
+                    Err(err) if err.kind() == ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(25));
+                    }
+                    Err(err) => {
+                        *job_bg.phase.lock().unwrap() = CallbackPhase::Failed(VaultError::new(
+                            "PAYMENT_PROVIDER_UNSUPPORTED",
+                            format!("支付回调监听异常：{err}"),
+                            0,
+                        ));
+                        break;
+                    }
+                }
+            }
+        });
+
+        Ok(json!({
+            "callbackId": callback_id,
+            "callbackUrl": callback_url,
+            "callbackNonce": callback_nonce,
+            "channelKind": "host-loopback",
+            "expiresAt": expires_at,
+        }))
+    })())
+}
+
+/// 轮询或取消支付回调监听（`host.online.payment.callback.poll`）：绝不回传任何秘钥或票据原文。
+pub fn payment_callback_poll(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
+    finish((|| {
+        let map = json_body(body)?;
+        let callback_id = required_str(map, "callbackId")?.trim().to_string();
+        let action = optional_str(map, "action").unwrap_or("poll");
+        let job = state
+            .payment_sessions
+            .lock()
+            .unwrap()
+            .callbacks
+            .get(&callback_id)
+            .cloned()
+            .ok_or_else(|| {
+                VaultError::new("ONLINE_NOT_FOUND", "未找到对应的支付回调会话", 404)
+            })?;
+
+        if action == "cancel" {
+            job.cancel.store(true, Ordering::Relaxed);
+            let mut g = job.phase.lock().unwrap();
+            if matches!(*g, CallbackPhase::Pending) {
+                *g = CallbackPhase::Cancelled;
+            }
+            state
+                .payment_sessions
+                .lock()
+                .unwrap()
+                .pending_secrets
+                .remove(&job.order_id);
+        }
+
+        let phase = job.phase.lock().unwrap().clone();
+        let mut out = Map::new();
+        out.insert("callbackId".into(), Value::String(job.callback_id.clone()));
+        out.insert("orderId".into(), Value::String(job.order_id.clone()));
+        match phase {
+            CallbackPhase::Pending => {
+                out.insert("status".into(), Value::String("pending".into()));
+            }
+            CallbackPhase::Verifying => {
+                out.insert("status".into(), Value::String("verifying".into()));
+            }
+            CallbackPhase::Paid { order, balances } => {
+                out.insert("status".into(), Value::String("paid".into()));
+                if let Some(o) = order {
+                    out.insert("order".into(), o);
+                }
+                if let Some(b) = balances {
+                    out.insert("balances".into(), b);
+                }
+            }
+            CallbackPhase::Failed(err) => {
+                out.insert("status".into(), Value::String("failed".into()));
+                out.insert("error".into(), err.to_error_value());
+            }
+            CallbackPhase::Cancelled => {
+                out.insert("status".into(), Value::String("cancelled".into()));
+            }
+            CallbackPhase::Expired => {
+                out.insert("status".into(), Value::String("expired".into()));
+            }
+        }
+        Ok(Value::Object(out))
     })())
 }
 
@@ -2388,6 +3097,284 @@ mod tests {
             captured[1].headers.get("idempotency-key").map(String::as_str),
             Some("idem-mail-1")
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn authed_request_allows_gacha_and_rejects_payment_prefix() {
+        let (base, seen) = spawn_mock_server(|req| {
+            if req.request_line.starts_with("POST /v1/account/login ") {
+                (
+                    200,
+                    vec![("X-Api-Version".into(), "1".into())],
+                    json!({ "token": "tok-gacha-scope", "account": { "id": "u-g1" } }).to_string(),
+                )
+            } else if req.request_line.starts_with("POST /v1/gacha/draw ") {
+                (
+                    200,
+                    vec![("X-Api-Version".into(), "1".into())],
+                    json!({ "draws": [{ "itemId": "card-1", "rarity": "SSR", "label": "星夜少女" }], "pity": { "count": 1, "maxPity": 90, "sparkPt": 10 }, "token": "leak" }).to_string(),
+                )
+            } else {
+                (404, vec![], "{}".into())
+            }
+        });
+        let (state, dir) = temp_vault_state();
+        login(
+            &state,
+            &InvokeBody::Json(json!({
+                "url": format!("{base}/v1/account/login"),
+                "username": "u-g1",
+                "password": "pw",
+                "deviceId": "dev-g1"
+            })),
+        )
+        .unwrap();
+
+        let gacha_res = authed_request(
+            &state,
+            &InvokeBody::Json(json!({
+                "method": "POST",
+                "url": format!("{base}/v1/gacha/draw"),
+                "idempotencyKey": "gacha-1",
+                "body": { "poolId": "p-main", "count": 1 }
+            })),
+        )
+        .unwrap();
+        assert_eq!(gacha_res["ok"], Value::Bool(true));
+        assert_eq!(gacha_res["data"]["body"]["draws"][0]["itemId"], "card-1");
+        assert!(gacha_res["data"]["body"].get("token").is_none());
+
+        let pay_denied = authed_request(
+            &state,
+            &InvokeBody::Json(json!({
+                "method": "POST",
+                "url": format!("{base}/v1/payment/orders")
+            })),
+        )
+        .unwrap();
+        assert_eq!(pay_denied["ok"], Value::Bool(false));
+        assert_eq!(pay_denied["error"]["code"], "ONLINE_ENDPOINT_INVALID");
+        assert_eq!(seen.lock().unwrap().len(), 2);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn payment_loopback_callback_verifies_hmac_and_never_leaks_secrets() {
+        let (base, seen) = spawn_mock_server(|req| {
+            let line = req.request_line.as_str();
+            if line.starts_with("POST /v1/account/login ") {
+                (
+                    200,
+                    vec![("X-Api-Version".into(), "1".into())],
+                    json!({ "token": "pay-vault-bearer", "account": { "id": "u-pay" } }).to_string(),
+                )
+            } else if line.starts_with("POST /v1/payment/orders ") {
+                (
+                    200,
+                    vec![("X-Api-Version".into(), "1".into())],
+                    json!({
+                        "order": {
+                            "orderId": "ord-1001",
+                            "productId": "prod-gem-60",
+                            "status": "pending",
+                            "priceMinor": 600,
+                            "currency": "CNY",
+                            "checkoutUrl": "https://pay.example.invalid/checkout/ord-1001",
+                            "callbackSecret": "super-hmac-secret",
+                            "providerToken": "provider-tok-xyz",
+                            "clientSecret": "client-sec-123"
+                        }
+                    })
+                    .to_string(),
+                )
+            } else if line.starts_with("POST /v1/payment/orders/verify ") {
+                let parsed: Value = serde_json::from_str(&req.body).unwrap();
+                assert_eq!(parsed["orderId"], "ord-1001");
+                assert_eq!(parsed["receiptRaw"], "raw-bank-receipt-999");
+                assert_eq!(parsed["providerToken"], "provider-tok-xyz");
+                (
+                    200,
+                    vec![("X-Api-Version".into(), "1".into())],
+                    json!({
+                        "order": {
+                            "orderId": "ord-1001",
+                            "productId": "prod-gem-60",
+                            "status": "paid",
+                            "priceMinor": 600,
+                            "currency": "CNY",
+                            "serverReceiptId": "srv-pay-rcpt-1",
+                            "receiptRaw": "should-never-reach-js"
+                        },
+                        "balances": [{ "currencyId": "gem", "amount": 60 }]
+                    })
+                    .to_string(),
+                )
+            } else {
+                (404, vec![], "{}".into())
+            }
+        });
+
+        let (state, dir) = temp_vault_state();
+        login(
+            &state,
+            &InvokeBody::Json(json!({
+                "url": format!("{base}/v1/account/login"),
+                "username": "u-pay",
+                "password": "pw",
+                "deviceId": "dev-pay"
+            })),
+        )
+        .unwrap();
+
+        // 1. 创建订单：秘钥截留在 Rust 内存，响应严格剥离一切高敏键
+        let created = payment_request(
+            &state,
+            &InvokeBody::Json(json!({
+                "method": "POST",
+                "url": format!("{base}/v1/payment/orders"),
+                "idempotencyKey": "ord-idem-1",
+                "body": { "productId": "prod-gem-60", "quantity": 1 }
+            })),
+        )
+        .unwrap();
+        assert_eq!(created["ok"], Value::Bool(true));
+        let order_out = &created["data"]["body"]["order"];
+        assert_eq!(order_out["orderId"], "ord-1001");
+        assert!(order_out.get("callbackSecret").is_none());
+        assert!(order_out.get("providerToken").is_none());
+        assert!(order_out.get("clientSecret").is_none());
+
+        // 2. 启动回调监听并发送错误签名：必须 403 且 poll 返回 failed / PAYMENT_VERIFY_FAILED
+        let started_bad = payment_callback_start(
+            &state,
+            &InvokeBody::Json(json!({
+                "orderId": "ord-1001",
+                "verifyUrl": format!("{base}/v1/payment/orders/verify"),
+                "timeoutMs": 10_000
+            })),
+        )
+        .unwrap();
+        let bad_cb_id = started_bad["data"]["callbackId"].as_str().unwrap().to_string();
+        let bad_cb_url = started_bad["data"]["callbackUrl"].as_str().unwrap().to_string();
+        let bad_nonce = started_bad["data"]["callbackNonce"].as_str().unwrap().to_string();
+        let bad_payload = json!({
+            "orderId": "ord-1001",
+            "nonce": bad_nonce,
+            "receiptRaw": "forged-receipt"
+        })
+        .to_string();
+        let bad_http = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .build()
+            .new_agent()
+            .post(&bad_cb_url)
+            .header("X-Payment-Signature", "0000000000000000")
+            .header("Content-Type", "application/json")
+            .send(bad_payload.as_bytes())
+            .unwrap();
+        assert_eq!(bad_http.status().as_u16(), 403);
+        let mut bad_poll = Value::Null;
+        for _ in 0..40 {
+            let p = payment_callback_poll(
+                &state,
+                &InvokeBody::Json(json!({ "callbackId": bad_cb_id })),
+            )
+            .unwrap();
+            if p["data"]["status"] != "pending" {
+                bad_poll = p;
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(bad_poll["data"]["status"], "failed");
+        assert_eq!(bad_poll["data"]["error"]["code"], "PAYMENT_VERIFY_FAILED");
+
+        // 3. 重新下单并走正确 HMAC-SHA256 回调：Rust 直连服务端 verify 并向轮询方只返脱敏已支付订单
+        let created2 = payment_request(
+            &state,
+            &InvokeBody::Json(json!({
+                "method": "POST",
+                "url": format!("{base}/v1/payment/orders"),
+                "idempotencyKey": "ord-idem-2",
+                "body": { "productId": "prod-gem-60", "quantity": 1 }
+            })),
+        )
+        .unwrap();
+        assert_eq!(created2["ok"], Value::Bool(true));
+
+        let started_ok = payment_callback_start(
+            &state,
+            &InvokeBody::Json(json!({
+                "orderId": "ord-1001",
+                "verifyUrl": format!("{base}/v1/payment/orders/verify"),
+                "timeoutMs": 10_000
+            })),
+        )
+        .unwrap();
+        let ok_cb_id = started_ok["data"]["callbackId"].as_str().unwrap().to_string();
+        let ok_cb_url = started_ok["data"]["callbackUrl"].as_str().unwrap().to_string();
+        let ok_nonce = started_ok["data"]["callbackNonce"].as_str().unwrap().to_string();
+        let ok_payload = json!({
+            "orderId": "ord-1001",
+            "nonce": ok_nonce,
+            "receiptRaw": "raw-bank-receipt-999",
+            "providerSignature": "sig-ext-999"
+        })
+        .to_string();
+        let ok_sig = hmac_sha256_hex(
+            b"super-hmac-secret",
+            format!("{ok_cb_id}:ord-1001:{ok_nonce}:{ok_payload}").as_bytes(),
+        );
+        let ok_http = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .build()
+            .new_agent()
+            .post(&ok_cb_url)
+            .header("X-Payment-Signature", &ok_sig)
+            .header("Content-Type", "application/json")
+            .send(ok_payload.as_bytes())
+            .unwrap();
+        assert_eq!(ok_http.status().as_u16(), 200);
+
+        let mut ok_poll = Value::Null;
+        for _ in 0..40 {
+            let p = payment_callback_poll(
+                &state,
+                &InvokeBody::Json(json!({ "callbackId": ok_cb_id })),
+            )
+            .unwrap();
+            if p["data"]["status"] == "paid" {
+                ok_poll = p;
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(ok_poll["data"]["status"], "paid");
+        assert_eq!(ok_poll["data"]["order"]["serverReceiptId"], "srv-pay-rcpt-1");
+        assert!(ok_poll["data"]["order"].get("receiptRaw").is_none());
+        assert_eq!(ok_poll["data"]["balances"][0]["amount"], 60);
+
+        // 4. 取消测试：启动后立即 cancel
+        let started_cancel = payment_callback_start(
+            &state,
+            &InvokeBody::Json(json!({
+                "orderId": "ord-cancel",
+                "verifyUrl": format!("{base}/v1/payment/orders/verify"),
+                "timeoutMs": 10_000
+            })),
+        )
+        .unwrap();
+        let cancel_id = started_cancel["data"]["callbackId"].as_str().unwrap();
+        let cancelled = payment_callback_poll(
+            &state,
+            &InvokeBody::Json(json!({ "callbackId": cancel_id, "action": "cancel" })),
+        )
+        .unwrap();
+        assert_eq!(cancelled["data"]["status"], "cancelled");
+
+        let captured = seen.lock().unwrap();
+        assert!(captured.iter().any(|c| c.request_line.starts_with("POST /v1/payment/orders/verify ")));
         let _ = fs::remove_dir_all(&dir);
     }
 }
