@@ -179,6 +179,46 @@ describe('网页宿主的写出入口', () => {
       await kernel.dispose()
     }
   })
+
+  it('created.write 失败或锁请求异常时会中止可写流、移除临时目录且不阻塞后续写出', async () => {
+    const abortCreated = vi.fn(async () => {})
+    const removeEntry = vi.fn(async () => {})
+    const subDir = {
+      getFileHandle: vi.fn(async () => ({
+        createWritable: async () => ({
+          write: async () => { throw new Error('磁盘已满') },
+          close: async () => {},
+          abort: abortCreated,
+        }),
+      })),
+    }
+    const home = {
+      getDirectoryHandle: vi.fn(async (_name: string, opts?: { create?: boolean }) => {
+        if (!opts?.create) throw new DOMException('missing', 'NotFoundError')
+        return subDir
+      }),
+      removeEntry,
+    }
+    const rootDir = { getDirectoryHandle: vi.fn(async () => home) }
+    vi.stubGlobal('FileSystemFileHandle', class { createWritable() {} })
+
+    let lockReject = false
+    const lockMock = vi.fn((_name: string, cb: () => Promise<unknown>) => {
+      if (_name.startsWith('adv:opfs-pack:') && lockReject) {
+        return Promise.reject(new Error('锁服务异常'))
+      }
+      return cb()
+    })
+    vi.stubGlobal('navigator', { storage: { getDirectory: async () => rootDir }, locks: { request: lockMock } })
+
+    lockReject = true
+    await expect(createOpfsPack(rootDir as unknown as FileSystemDirectoryHandle)).rejects.toThrow('锁服务异常')
+
+    lockReject = false
+    await expect(createOpfsPack(rootDir as unknown as FileSystemDirectoryHandle)).rejects.toThrow('磁盘已满')
+    expect(abortCreated).toHaveBeenCalledOnce()
+    expect(removeEntry).toHaveBeenCalledOnce()
+  })
 })
 
 describe.skipIf(!opfs)('网页真实 OPFS 写出', () => {

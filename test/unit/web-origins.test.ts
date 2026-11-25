@@ -18,7 +18,9 @@ describe('网页发布构建的源', () => {
       expect(csp).not.toContain('unsafe-eval')
       expect(csp).not.toContain('localhost')
     }
+    expect(shellCsp(origins)).toContain("connect-src 'self';")
     expect(shellCsp(origins)).toContain("frame-src 'self' https://trust.example.test")
+    expect(trustCsp(origins)).toContain("connect-src 'self' https:")
     expect(trustCsp(origins)).toContain('frame-ancestors https://play.example.test')
   })
 })

@@ -96,8 +96,16 @@ export async function createOpfsPack(root?: FileSystemDirectoryHandle): Promise<
       }
     }
     // 先拿到本产物的锁、再建目录：列举时的回收只要看得见这个目录，就一定拿不到它的锁，
-    // 不会把刚建、还没写下创建时刻的目录当成残留删掉
-    await new Promise<void>((held) => { void navigator.locks.request(packLock(name), () => { held(); return writing }) })
+    // 不会把刚建、还没写下创建时刻的目录当成残留删掉；若持锁请求本身异常则释放 writing 并拒绝，避免死锁
+    await new Promise<void>((held, fail) => {
+      void navigator.locks.request(packLock(name), () => {
+        held()
+        return writing
+      }).catch((error) => {
+        finish()
+        fail(error)
+      })
+    })
     try {
       return { name, directory: await home.getDirectoryHandle(name, { create: true }) }
     } catch (error) {
@@ -108,8 +116,13 @@ export async function createOpfsPack(root?: FileSystemDirectoryHandle): Promise<
   let files: FileSystemDirectoryHandle
   try {
     const created = await (await pending.directory.getFileHandle(CREATED, { create: true })).createWritable()
-    await created.write(String(Date.now()))
-    await created.close()
+    try {
+      await created.write(String(Date.now()))
+      await created.close()
+    } catch (error) {
+      await created.abort().catch(() => {})
+      throw error
+    }
     files = await pending.directory.getDirectoryHandle('files', { create: true })
   } catch (error) {
     // 先删目录、再放锁：放锁之后的列举不会再看到这个半成品

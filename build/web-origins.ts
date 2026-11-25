@@ -40,12 +40,12 @@ export function shellCsp(origins: WebOrigins): string {
   ].join('; ')
 }
 
-/** 信任页的 CSP：只用随产物内置的资源（SUI1–SUI3），只许被外壳源嵌入。 */
+/** 信任页的 CSP：仅用随产物内置的资源（SUI1–SUI3），允许向 https 接口发起独立源请求，只许被外壳源嵌入。 */
 export function trustCsp(origins: WebOrigins): string {
   return [
     "default-src 'self'",
     "script-src 'self'",
-    "connect-src 'self'",
+    "connect-src 'self' https:",
     "img-src 'self' data:",
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",
