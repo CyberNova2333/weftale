@@ -212,6 +212,15 @@ pub fn list(state: &HostState, _body: &InvokeBody) -> Result<Value, String> {
         let Some(child) = fsguard::open_child(&root, &item.file_name())? else {
             continue;
         };
+        if child.meta.is_file()
+            && child
+                .path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("hotfix-") && n.to_ascii_lowercase().ends_with(".zip"))
+        {
+            continue;
+        }
         if let Some(form) = form_of(&child) {
             // 至多 10,000 个包（Q81）：超出即明确报错，不悄悄截断
             if out.len() >= limits::PACK_LIST {

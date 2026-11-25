@@ -12,7 +12,8 @@
 //! - **包内代码**：经自定义协议 `advmod` 执行（§8.9 代价 2）。
 //! - 能力配置不授予任何 Tauri 核心插件权限。
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 mod android;
 // Android 桥的消息解析与限长：与平台无关，桌面上也编译以便测试
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
@@ -34,6 +35,8 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::PathBuf;
 #[cfg(not(target_os = "android"))]
+use std::sync::Arc;
+#[cfg(target_os = "android")]
 use std::sync::Arc;
 use std::sync::{Mutex, OnceLock};
 use tauri::{http, Manager};
@@ -61,11 +64,11 @@ pub struct HostState {
     pub trust_write: Mutex<()>,
     /// Online 宿主持有凭据保险库文件（仅 TrustFrame 路由可达，doc-v1.129.0）。
     pub online_vault_file: Option<PathBuf>,
-    pub online_vault_lock: Mutex<()>,
+    pub online_vault_lock: Arc<Mutex<()>>,
     /// Phase 5 第 2 批：热更新流式下载任务表（仅 TrustFrame 路由可达，doc-v1.130.0）。
     pub hotfix_downloads: Mutex<online_vault::HotfixDownloads>,
     /// Phase 5 第 4 批：支付秘密暂存与回环回调会话表（仅 TrustFrame 路由可达，doc-v1.132.0）。
-    pub payment_sessions: Mutex<online_vault::PaymentSessions>,
+    pub payment_sessions: Arc<Mutex<online_vault::PaymentSessions>>,
     /// 已暂存、尚未被 import 取走的包内模块（地址一次性，见 routes::StagedModules）。
     pub modules: Mutex<routes::StagedModules>,
     /// 应用数据目录下的 packs/（附录 D Q27）。
@@ -312,9 +315,9 @@ pub fn run() {
                     .app_local_data_dir()
                     .ok()
                     .map(|d| d.join("online-vault.json")),
-                online_vault_lock: Mutex::new(()),
+                online_vault_lock: Arc::new(Mutex::new(())),
                 hotfix_downloads: Mutex::default(),
-                payment_sessions: Mutex::default(),
+                payment_sessions: Arc::new(Mutex::default()),
                 modules: Mutex::default(),
                 packs_dir: app.path().app_local_data_dir().ok().map(|d| d.join("packs")),
                 pack_handles: Mutex::default(),
@@ -334,11 +337,15 @@ pub fn run() {
                     picked.and_then(|p| p.into_path().ok())
                 }));
             }
-            // 崩溃留下的暂存残留（附录 D Q48 修订、Q76）：此刻暂存表为空，同步列出后另起线程删除
+            // 崩溃留下的暂存残留（附录 D Q48 修订、Q76）与上轮遗留热更新缓存文件：启动时同步收集名单，再另起线程安全清除
             if let Some(dir) = &state.packs_dir {
                 let orphans = pack_writer::orphans(dir);
+                let stale_hotfix = online_vault::stale_hotfix_files(dir);
                 if !orphans.is_empty() {
                     std::thread::spawn(move || pack_writer::remove_orphans(orphans));
+                }
+                if !stale_hotfix.is_empty() {
+                    std::thread::spawn(move || online_vault::remove_stale_hotfix_files(stale_hotfix));
                 }
             }
             app.manage(state);
@@ -364,9 +371,9 @@ mod tests {
             trust_file: None,
             trust_write: Mutex::new(()),
             online_vault_file: None,
-            online_vault_lock: Mutex::new(()),
+            online_vault_lock: Arc::new(Mutex::new(())),
             hotfix_downloads: Mutex::default(),
-            payment_sessions: Mutex::default(),
+            payment_sessions: Arc::new(Mutex::default()),
             modules: Mutex::default(),
             packs_dir: None,
             pack_handles: Mutex::default(),

@@ -11,7 +11,7 @@ use tauri::ipc::InvokeBody;
 
 /// 信任记录由宿主路由返回给信任页；限制持久化文件大小，避免本地可写文件把 JSON
 /// 解析和 IPC 响应变成无界内存分配。
-const MAX_STORE_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_STORE_BYTES: u64 = crate::limits::TRUST_STORE_BYTES;
 
 pub fn load(state: &HostState, _body: &InvokeBody) -> Result<Value, String> {
     let Some(file) = &state.trust_file else {
@@ -92,6 +92,9 @@ pub fn save(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
         return Ok(Value::Bool(false));
     }
     let bytes = serde_json::to_vec(data).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_STORE_BYTES {
+        return Err("信任存储超过大小上限".into());
+    }
     // 每次使用随机的独占临时文件；即使应用数据目录中已有恶意链接，也不会被跟随或覆盖。
     let tmp = file.with_extension(format!("json.tmp.{}", crate::random_token()));
     let result = (|| -> std::io::Result<()> {
@@ -122,8 +125,21 @@ mod tests {
         // 超过 8 MiB 即拒绝，不整个读入
         fs::write(&file, vec![b' '; MAX_STORE_BYTES as usize + 1]).unwrap();
         assert_eq!(read(&file).unwrap_err(), "信任存储超过大小上限");
-        fs::write(&file, b"{}").unwrap();
+        fs::write(&file, "{}").unwrap();
         assert_eq!(read(&file).unwrap(), json!({}));
+
+        // 超过 MAX_STORE_BYTES 的写入直接拒绝，且不覆盖已有有效文件
+        let mut state = crate::tests::state();
+        state.trust_file = Some(file.clone());
+        let oversized = "x".repeat(MAX_STORE_BYTES as usize + 1);
+        let err = save(
+            &state,
+            &InvokeBody::Json(json!({"expected": {}, "data": {"format": 1, "pad": oversized}})),
+        )
+        .unwrap_err();
+        assert_eq!(err, "信任存储超过大小上限");
+        assert_eq!(read(&file).unwrap(), json!({}));
+
         fs::remove_dir_all(&dir).unwrap();
     }
 

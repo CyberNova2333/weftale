@@ -36,6 +36,9 @@ const DOWNLOAD_CHUNK_BYTES: usize = 64 * 1024;
 const DEFAULT_DOWNLOAD_TIMEOUT_MS: u64 = 120_000;
 const MAX_DOWNLOAD_TIMEOUT_MS: u64 = 600_000;
 const MAX_TRACKED_PAYMENTS: usize = 32;
+const MAX_CONCURRENT_PAYMENT_CALLBACKS: usize = 4;
+const MAX_PAYMENT_HEADER_LINE_BYTES: usize = 8 * 1024;
+const MAX_PAYMENT_HEADER_BYTES: usize = 32 * 1024;
 const MAX_PAYMENT_CALLBACK_BYTES: usize = 64 * 1024;
 const DEFAULT_PAYMENT_CALLBACK_TIMEOUT_MS: u64 = 120_000;
 const MAX_PAYMENT_CALLBACK_TIMEOUT_MS: u64 = 300_000;
@@ -49,10 +52,13 @@ const FORBIDDEN_HEADERS: &[&str] = &[
     "host",
     "origin",
     "referer",
+    "content-type",
+    "accept",
     "content-length",
     "transfer-encoding",
     "connection",
     "x-api-version",
+    "x-http-method-override",
     "idempotency-key",
     "adv-caller-token",
     "adv-command",
@@ -315,13 +321,12 @@ fn read_vault_unlocked(file: &Path) -> Result<Option<VaultRecord>, VaultError> {
     Ok(Some(record))
 }
 
-fn with_vault_lock<T>(
-    state: &HostState,
+fn with_vault_lock_path<T>(
+    file: &Path,
+    lock: &Mutex<()>,
     f: impl FnOnce(&Path) -> Result<T, VaultError>,
 ) -> Result<T, VaultError> {
-    let file = vault_file(state)?;
-    let _guard = state
-        .online_vault_lock
+    let _guard = lock
         .lock()
         .map_err(|_| VaultError::new("ONLINE_VAULT_LOCKED", "凭据保险库锁不可用", 0))?;
     if let Some(dir) = file.parent() {
@@ -339,6 +344,41 @@ fn with_vault_lock<T>(
         .lock()
         .map_err(|e| VaultError::new("ONLINE_VAULT_LOCKED", e.to_string(), 0))?;
     f(file)
+}
+
+fn with_vault_lock<T>(
+    state: &HostState,
+    f: impl FnOnce(&Path) -> Result<T, VaultError>,
+) -> Result<T, VaultError> {
+    let file = vault_file(state)?;
+    with_vault_lock_path(file, &state.online_vault_lock, f)
+}
+
+fn clear_vault_if_token_matches(
+    file: &Path,
+    lock: &Mutex<()>,
+    sessions: &Mutex<PaymentSessions>,
+    expected_token: &str,
+) {
+    let cleared = with_vault_lock_path(file, lock, |p| {
+        if let Ok(Some(cur)) = read_vault_unlocked(p) {
+            if cur.access_token == expected_token {
+                clear_vault_unlocked(p);
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    })
+    .unwrap_or(false);
+    if cleared {
+        sessions.lock().unwrap().clear_all();
+    }
+}
+
+fn clear_if_revoked(state: &HostState, expected_token: &str) {
+    if let Ok(file) = vault_file(state) {
+        clear_vault_if_token_matches(file, &state.online_vault_lock, &state.payment_sessions, expected_token);
+    }
 }
 
 fn write_vault_unlocked(file: &Path, record: &VaultRecord) -> Result<(), VaultError> {
@@ -769,60 +809,62 @@ pub fn session(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
         let (url, origin) = validate_url(required_str(map, "url")?)?;
         let headers = sanitize_headers(map);
         let timeout = timeout_from(map);
-        let mut vault = with_vault_lock(state, |file| require_bound_session(file, &origin))?;
+        let vault = with_vault_lock(state, |file| require_bound_session(file, &origin))?;
+        let snap_token = vault.access_token.clone();
+        let snap_account = vault.account_id.clone();
         let reply = send_http(
             "GET",
             &url,
             &headers,
-            Some(&vault.access_token),
+            Some(&snap_token),
             None,
             None,
             timeout,
         )?;
         if let Err(err) = check_reply_ok(&reply) {
             if err.code == "AUTH_TOKEN_REVOKED" {
-                let _ = with_vault_lock(state, |file| {
-                    clear_vault_unlocked(file);
-                    Ok(())
-                });
-                state.payment_sessions.lock().unwrap().clear_all();
+                clear_if_revoked(state, &snap_token);
             }
             return Err(err);
         }
         let account_obj = reply.body.get("account").and_then(Value::as_object);
-        if let Some(id) = account_obj
-            .and_then(|m| m.get("id").or_else(|| m.get("accountId")))
-            .and_then(Value::as_str)
-            .or_else(|| reply.body.get("accountId").and_then(Value::as_str))
-        {
-            if !id.trim().is_empty() {
-                vault.account_id = id.trim().chars().take(128).collect();
-            }
-        }
-        if let Some(name) = account_obj
-            .and_then(|m| m.get("displayName"))
-            .and_then(Value::as_str)
-            .or_else(|| reply.body.get("displayName").and_then(Value::as_str))
-        {
-            let t = name.trim();
-            if !t.is_empty() {
-                vault.display_name = Some(t.chars().take(128).collect());
-            }
-        }
-        if let Some(exp) = reply.body.get("expiresAt").and_then(Value::as_u64) {
-            vault.expires_at = Some(exp);
-        }
-        if let Some(rn) = account_obj
-            .and_then(|m| m.get("realname"))
-            .or_else(|| reply.body.get("realname"))
-            .filter(|v| v.is_object())
-        {
-            vault.realname = Some(parse_realname(rn));
-        }
-        vault.updated_at = now_ms();
         with_vault_lock(state, |file| {
-            write_vault_unlocked(file, &vault)?;
-            Ok(sanitize_summary(Some(&vault)))
+            let mut cur = require_bound_session(file, &origin)?;
+            if cur.access_token != snap_token || cur.account_id != snap_account {
+                return Err(VaultError::new("AUTH_TOKEN_EXPIRED", "会话已在请求期间变更", 401));
+            }
+            if let Some(id) = account_obj
+                .and_then(|m| m.get("id").or_else(|| m.get("accountId")))
+                .and_then(Value::as_str)
+                .or_else(|| reply.body.get("accountId").and_then(Value::as_str))
+            {
+                if !id.trim().is_empty() {
+                    cur.account_id = id.trim().chars().take(128).collect();
+                }
+            }
+            if let Some(name) = account_obj
+                .and_then(|m| m.get("displayName"))
+                .and_then(Value::as_str)
+                .or_else(|| reply.body.get("displayName").and_then(Value::as_str))
+            {
+                let t = name.trim();
+                if !t.is_empty() {
+                    cur.display_name = Some(t.chars().take(128).collect());
+                }
+            }
+            if let Some(exp) = reply.body.get("expiresAt").and_then(Value::as_u64) {
+                cur.expires_at = Some(exp);
+            }
+            if let Some(rn) = account_obj
+                .and_then(|m| m.get("realname"))
+                .or_else(|| reply.body.get("realname"))
+                .filter(|v| v.is_object())
+            {
+                cur.realname = Some(parse_realname(rn));
+            }
+            cur.updated_at = now_ms();
+            write_vault_unlocked(file, &cur)?;
+            Ok(sanitize_summary(Some(&cur)))
         })
     })())
 }
@@ -835,7 +877,9 @@ pub fn refresh(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
         let headers = sanitize_headers(map);
         let idempotency_key = optional_str(map, "idempotencyKey");
         let timeout = timeout_from(map);
-        let mut vault = with_vault_lock(state, |file| require_bound_session(file, &origin))?;
+        let vault = with_vault_lock(state, |file| require_bound_session(file, &origin))?;
+        let snap_token = vault.access_token.clone();
+        let snap_account = vault.account_id.clone();
         let Some(refresh_token) = vault.refresh_token.clone() else {
             return Err(VaultError::new(
                 "AUTH_TOKEN_EXPIRED",
@@ -848,18 +892,14 @@ pub fn refresh(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
             "POST",
             &url,
             &headers,
-            Some(&vault.access_token),
+            Some(&snap_token),
             idempotency_key,
             Some(&payload),
             timeout,
         )?;
         if let Err(err) = check_reply_ok(&reply) {
             if err.code == "AUTH_TOKEN_REVOKED" {
-                let _ = with_vault_lock(state, |file| {
-                    clear_vault_unlocked(file);
-                    Ok(())
-                });
-                state.payment_sessions.lock().unwrap().clear_all();
+                clear_if_revoked(state, &snap_token);
             }
             return Err(err);
         }
@@ -873,23 +913,29 @@ pub fn refresh(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
                 VaultError::new("ONLINE_SERVER_ERROR", "刷新接口未返回新的会话令牌", 502)
             })?
             .to_string();
-        vault.access_token = next_token;
-        if let Some(next_refresh) = reply
+        let next_refresh = reply
             .body
             .get("refreshToken")
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty())
-        {
-            vault.refresh_token = Some(next_refresh.to_string());
-        }
-        if let Some(exp) = reply.body.get("expiresAt").and_then(Value::as_u64) {
-            vault.expires_at = Some(exp);
-        }
-        vault.updated_at = now_ms();
+            .map(str::to_string);
+        let next_exp = reply.body.get("expiresAt").and_then(Value::as_u64);
         with_vault_lock(state, |file| {
-            write_vault_unlocked(file, &vault)?;
-            Ok(sanitize_summary(Some(&vault)))
+            let mut cur = require_bound_session(file, &origin)?;
+            if cur.access_token != snap_token || cur.account_id != snap_account {
+                return Err(VaultError::new("AUTH_TOKEN_EXPIRED", "会话已在刷新期间变更，请重试", 401));
+            }
+            cur.access_token = next_token;
+            if let Some(nr) = next_refresh {
+                cur.refresh_token = Some(nr);
+            }
+            if let Some(exp) = next_exp {
+                cur.expires_at = Some(exp);
+            }
+            cur.updated_at = now_ms();
+            write_vault_unlocked(file, &cur)?;
+            Ok(sanitize_summary(Some(&cur)))
         })
     })())
 }
@@ -934,17 +980,23 @@ pub fn issue_transfer(state: &HostState, body: &InvokeBody) -> Result<Value, Str
         let headers = sanitize_headers(map);
         let timeout = timeout_from(map);
         let vault = with_vault_lock(state, |file| require_bound_session(file, &origin))?;
+        let snap_token = vault.access_token.clone();
         let payload = json!({ "transferPassword": transfer_password });
         let reply = send_http(
             "POST",
             &url,
             &headers,
-            Some(&vault.access_token),
+            Some(&snap_token),
             idempotency_key,
             Some(&payload),
             timeout,
         )?;
-        check_reply_ok(&reply)?;
+        if let Err(err) = check_reply_ok(&reply) {
+            if err.code == "AUTH_TOKEN_REVOKED" {
+                clear_if_revoked(state, &snap_token);
+            }
+            return Err(err);
+        }
         let code = reply
             .body
             .get("transferCode")
@@ -1000,21 +1052,35 @@ pub fn realname_status(state: &HostState, body: &InvokeBody) -> Result<Value, St
         let (url, origin) = validate_url(required_str(map, "url")?)?;
         let headers = sanitize_headers(map);
         let timeout = timeout_from(map);
-        let mut vault = with_vault_lock(state, |file| require_bound_session(file, &origin))?;
+        let vault = with_vault_lock(state, |file| require_bound_session(file, &origin))?;
+        let snap_token = vault.access_token.clone();
+        let snap_account = vault.account_id.clone();
         let reply = send_http(
             "GET",
             &url,
             &headers,
-            Some(&vault.access_token),
+            Some(&snap_token),
             None,
             None,
             timeout,
         )?;
-        check_reply_ok(&reply)?;
+        if let Err(err) = check_reply_ok(&reply) {
+            if err.code == "AUTH_TOKEN_REVOKED" {
+                clear_if_revoked(state, &snap_token);
+            }
+            return Err(err);
+        }
         let rn = parse_realname(&reply.body);
-        vault.realname = Some(rn.clone());
-        vault.updated_at = now_ms();
-        let _ = with_vault_lock(state, |file| write_vault_unlocked(file, &vault));
+        let _ = with_vault_lock(state, |file| {
+            if let Ok(Some(mut cur)) = read_vault_unlocked(file) {
+                if cur.access_token == snap_token && cur.account_id == snap_account && cur.api_origin == origin {
+                    cur.realname = Some(rn.clone());
+                    cur.updated_at = now_ms();
+                    write_vault_unlocked(file, &cur)?;
+                }
+            }
+            Ok(())
+        });
         Ok(sanitize_realname_value(&rn))
     })())
 }
@@ -1030,7 +1096,9 @@ pub fn realname_submit(state: &HostState, body: &InvokeBody) -> Result<Value, St
         let idempotency_key = optional_str(map, "idempotencyKey");
         let headers = sanitize_headers(map);
         let timeout = timeout_from(map);
-        let mut vault = with_vault_lock(state, |file| require_bound_session(file, &origin))?;
+        let vault = with_vault_lock(state, |file| require_bound_session(file, &origin))?;
+        let snap_token = vault.access_token.clone();
+        let snap_account = vault.account_id.clone();
         let payload = json!({
             "legalName": legal_name,
             "idNumber": id_number,
@@ -1040,16 +1108,28 @@ pub fn realname_submit(state: &HostState, body: &InvokeBody) -> Result<Value, St
             "POST",
             &url,
             &headers,
-            Some(&vault.access_token),
+            Some(&snap_token),
             idempotency_key,
             Some(&payload),
             timeout,
         )?;
-        check_reply_ok(&reply)?;
+        if let Err(err) = check_reply_ok(&reply) {
+            if err.code == "AUTH_TOKEN_REVOKED" {
+                clear_if_revoked(state, &snap_token);
+            }
+            return Err(err);
+        }
         let rn = parse_realname(&reply.body);
-        vault.realname = Some(rn.clone());
-        vault.updated_at = now_ms();
-        let _ = with_vault_lock(state, |file| write_vault_unlocked(file, &vault));
+        let _ = with_vault_lock(state, |file| {
+            if let Ok(Some(mut cur)) = read_vault_unlocked(file) {
+                if cur.access_token == snap_token && cur.account_id == snap_account && cur.api_origin == origin {
+                    cur.realname = Some(rn.clone());
+                    cur.updated_at = now_ms();
+                    write_vault_unlocked(file, &cur)?;
+                }
+            }
+            Ok(())
+        });
         Ok(sanitize_realname_value(&rn))
     })())
 }
@@ -1100,12 +1180,19 @@ fn is_allowed_payment_path(path: &str) -> bool {
 
 fn strip_credential_keys(body: Value) -> Value {
     match body {
-        Value::Object(mut map) => {
-            map.remove("token");
-            map.remove("accessToken");
-            map.remove("refreshToken");
-            map.remove("password");
-            Value::Object(map)
+        Value::Array(arr) => Value::Array(arr.into_iter().map(strip_credential_keys).collect()),
+        Value::Object(map) => {
+            let mut out = Map::new();
+            for (k, v) in map {
+                if matches!(
+                    k.as_str(),
+                    "token" | "accessToken" | "refreshToken" | "password"
+                ) {
+                    continue;
+                }
+                out.insert(k, strip_credential_keys(v));
+            }
+            Value::Object(out)
         }
         other => other,
     }
@@ -1195,11 +1282,7 @@ pub fn authed_request(state: &HostState, body: &InvokeBody) -> Result<Value, Str
                 .and_then(Value::as_str)
                 == Some("AUTH_TOKEN_REVOKED")
             {
-                let _ = with_vault_lock(state, |file| {
-                    clear_vault_unlocked(file);
-                    Ok(())
-                });
-                state.payment_sessions.lock().unwrap().clear_all();
+                clear_if_revoked(state, &vault.access_token);
             }
         }
         Ok(json!({
@@ -1217,6 +1300,7 @@ pub fn authed_request(state: &HostState, body: &InvokeBody) -> Result<Value, Str
 #[derive(Clone, Debug)]
 struct PendingOrderSecrets {
     origin: String,
+    account_id: String,
     callback_secret: Option<String>,
     provider_token: Option<String>,
     created_ms: u64,
@@ -1238,6 +1322,8 @@ enum CallbackPhase {
 struct PaymentCallbackJob {
     callback_id: String,
     order_id: String,
+    account_id: String,
+    expires_at: u64,
     cancel: AtomicBool,
     phase: Mutex<CallbackPhase>,
 }
@@ -1251,6 +1337,18 @@ pub struct PaymentSessions {
 }
 
 impl PaymentSessions {
+    fn active_count(&self) -> usize {
+        self.callbacks
+            .values()
+            .filter(|j| {
+                matches!(
+                    *j.phase.lock().unwrap(),
+                    CallbackPhase::Pending | CallbackPhase::Verifying
+                )
+            })
+            .count()
+    }
+
     fn sweep(&mut self, now: u64) {
         self.pending_secrets
             .retain(|_, v| now.saturating_sub(v.created_ms) <= PAYMENT_SECRET_TTL_MS);
@@ -1262,21 +1360,30 @@ impl PaymentSessions {
             };
             self.pending_secrets.remove(&oldest);
         }
-        while self.callbacks.len() >= MAX_TRACKED_PAYMENTS {
-            let Some(oldest) = self.callback_order.front().cloned() else {
-                break;
-            };
-            let active = self.callbacks.get(&oldest).is_some_and(|j| {
+        // 已过期的空闲 Pending 会话转为 Expired，避免长期占满队列和阻止淘汰
+        for job in self.callbacks.values() {
+            if now >= job.expires_at {
+                let mut g = job.phase.lock().unwrap();
+                if matches!(*g, CallbackPhase::Pending) {
+                    *g = CallbackPhase::Expired;
+                }
+            }
+        }
+        let mut idx = 0usize;
+        while self.callbacks.len() >= MAX_TRACKED_PAYMENTS && idx < self.callback_order.len() {
+            let id = self.callback_order[idx].clone();
+            let active = self.callbacks.get(&id).is_some_and(|j| {
                 matches!(
                     *j.phase.lock().unwrap(),
                     CallbackPhase::Pending | CallbackPhase::Verifying
                 )
             });
             if active {
-                break;
+                idx += 1;
+                continue;
             }
-            self.callback_order.pop_front();
-            self.callbacks.remove(&oldest);
+            self.callback_order.remove(idx);
+            self.callbacks.remove(&id);
         }
     }
 
@@ -1429,11 +1536,7 @@ pub fn payment_request(state: &HostState, body: &InvokeBody) -> Result<Value, St
                 .and_then(Value::as_str)
                 == Some("AUTH_TOKEN_REVOKED")
             {
-                let _ = with_vault_lock(state, |file| {
-                    clear_vault_unlocked(file);
-                    Ok(())
-                });
-                state.payment_sessions.lock().unwrap().clear_all();
+                clear_if_revoked(state, &vault.access_token);
             }
         }
         if (200..300).contains(&reply.status) {
@@ -1449,6 +1552,7 @@ pub fn payment_request(state: &HostState, body: &InvokeBody) -> Result<Value, St
                     order_id,
                     PendingOrderSecrets {
                         origin,
+                        account_id: vault.account_id.clone(),
                         callback_secret,
                         provider_token,
                         created_ms: now,
@@ -1464,16 +1568,28 @@ pub fn payment_request(state: &HostState, body: &InvokeBody) -> Result<Value, St
     })())
 }
 
-fn read_loopback_http_request(
-    stream: &mut TcpStream,
-) -> Result<(String, String, HashMap<String, String>, Vec<u8>), (u16, &'static str)> {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    let mut reader = BufReader::new(stream.try_clone().map_err(|_| (500u16, "internal"))?);
-    let mut request_line = String::new();
-    if reader.read_line(&mut request_line).is_err() || request_line.is_empty() {
+fn read_bounded_line<R: BufRead>(
+    reader: &mut R,
+    max_bytes: usize,
+) -> Result<String, (u16, &'static str)> {
+    let mut buf = Vec::new();
+    let read = reader
+        .take((max_bytes + 1) as u64)
+        .read_until(b'\n', &mut buf)
+        .map_err(|_| (400u16, "malformed header"))?;
+    if read == 0 {
         return Err((400, "empty request"));
     }
+    if buf.len() > max_bytes {
+        return Err((431, "header too large"));
+    }
+    String::from_utf8(buf).map_err(|_| (400, "invalid utf8"))
+}
+
+fn read_loopback_http_request_from<R: BufRead>(
+    reader: &mut R,
+) -> Result<(String, String, HashMap<String, String>, Vec<u8>), (u16, &'static str)> {
+    let request_line = read_bounded_line(reader, MAX_PAYMENT_HEADER_LINE_BYTES)?;
     let mut parts = request_line.split_whitespace();
     let method = parts.next().unwrap_or("").to_string();
     let raw_target = parts.next().unwrap_or("");
@@ -1481,13 +1597,21 @@ fn read_loopback_http_request(
 
     let mut headers = HashMap::new();
     let mut content_len: usize = 0;
+    let mut total_header_bytes: usize = 0;
+    let mut saw_blank = false;
     for _ in 0..64 {
-        let mut line = String::new();
-        if reader.read_line(&mut line).is_err() {
-            return Err((400, "malformed header"));
+        let line = match read_bounded_line(reader, MAX_PAYMENT_HEADER_LINE_BYTES) {
+            Ok(l) => l,
+            Err((400, "empty request")) => return Err((400, "malformed header")),
+            Err(e) => return Err(e),
+        };
+        total_header_bytes = total_header_bytes.saturating_add(line.len());
+        if total_header_bytes > MAX_PAYMENT_HEADER_BYTES {
+            return Err((431, "headers too large"));
         }
         let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
         if trimmed.is_empty() {
+            saw_blank = true;
             break;
         }
         if let Some((k, v)) = trimmed.split_once(':') {
@@ -1502,11 +1626,23 @@ fn read_loopback_http_request(
             headers.insert(key, val);
         }
     }
+    if !saw_blank {
+        return Err((431, "too many headers"));
+    }
     let mut body = vec![0u8; content_len];
     if content_len > 0 && reader.read_exact(&mut body).is_err() {
         return Err((400, "incomplete body"));
     }
     Ok((method, path, headers, body))
+}
+
+fn read_loopback_http_request(
+    stream: &mut TcpStream,
+) -> Result<(String, String, HashMap<String, String>, Vec<u8>), (u16, &'static str)> {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+    let mut reader = BufReader::new(stream.try_clone().map_err(|_| (500u16, "internal"))?);
+    read_loopback_http_request_from(&mut reader)
 }
 
 fn write_loopback_http_response(stream: &mut TcpStream, status: u16, json_body: &str) {
@@ -1516,6 +1652,7 @@ fn write_loopback_http_response(stream: &mut TcpStream, status: u16, json_body: 
         404 => "Not Found",
         405 => "Method Not Allowed",
         413 => "Payload Too Large",
+        431 => "Request Header Fields Too Large",
         _ => "Bad Request",
     };
     let raw = format!(
@@ -1557,7 +1694,21 @@ pub fn payment_callback_start(state: &HostState, body: &InvokeBody) -> Result<Va
             .clamp(5_000, MAX_PAYMENT_CALLBACK_TIMEOUT_MS);
 
         let vault_path = vault_file(state)?.to_path_buf();
-        let _vault = with_vault_lock(state, |file| require_bound_session(file, &origin))?;
+        let initial_vault = with_vault_lock(state, |file| require_bound_session(file, &origin))?;
+        let expected_account = initial_vault.account_id;
+
+        let started_ms = now_ms();
+        {
+            let mut sessions = state.payment_sessions.lock().unwrap();
+            sessions.sweep(started_ms);
+            if sessions.active_count() >= MAX_CONCURRENT_PAYMENT_CALLBACKS {
+                return Err(VaultError::new(
+                    "RATE_LIMITED",
+                    "并发支付回调监听已达上限，请稍后重试",
+                    429,
+                ));
+            }
+        }
 
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| {
             VaultError::new(
@@ -1577,16 +1728,38 @@ pub fn payment_callback_start(state: &HostState, body: &InvokeBody) -> Result<Va
         let callback_id = crate::random_token()[..32].to_string();
         let callback_nonce = crate::random_token()[..32].to_string();
         let callback_url = format!("http://127.0.0.1:{port}/payment-callback/{callback_id}");
-        let started_ms = now_ms();
         let expires_at = started_ms.saturating_add(timeout_ms);
 
+        let job = Arc::new(PaymentCallbackJob {
+            callback_id: callback_id.clone(),
+            order_id: order_id.clone(),
+            account_id: expected_account.clone(),
+            expires_at,
+            cancel: AtomicBool::new(false),
+            phase: Mutex::new(CallbackPhase::Pending),
+        });
         let pending_secret = {
             let mut sessions = state.payment_sessions.lock().unwrap();
             sessions.sweep(started_ms);
-            sessions
+            if sessions.active_count() >= MAX_CONCURRENT_PAYMENT_CALLBACKS {
+                return Err(VaultError::new(
+                    "RATE_LIMITED",
+                    "并发支付回调监听已达上限，请稍后重试",
+                    429,
+                ));
+            }
+            let matched = sessions
                 .pending_secrets
-                .remove(&order_id)
-                .filter(|s| s.origin == origin)
+                .get(&order_id)
+                .is_some_and(|s| s.origin == origin && s.account_id == expected_account);
+            let secret = if matched {
+                sessions.pending_secrets.remove(&order_id)
+            } else {
+                None
+            };
+            sessions.callback_order.push_back(callback_id.clone());
+            sessions.callbacks.insert(callback_id.clone(), job.clone());
+            secret
         };
         let callback_secret = pending_secret
             .as_ref()
@@ -1595,23 +1768,14 @@ pub fn payment_callback_start(state: &HostState, body: &InvokeBody) -> Result<Va
             .as_ref()
             .and_then(|s| s.provider_token.clone());
 
-        let job = Arc::new(PaymentCallbackJob {
-            callback_id: callback_id.clone(),
-            order_id: order_id.clone(),
-            cancel: AtomicBool::new(false),
-            phase: Mutex::new(CallbackPhase::Pending),
-        });
-        {
-            let mut sessions = state.payment_sessions.lock().unwrap();
-            sessions.callback_order.push_back(callback_id.clone());
-            sessions.callbacks.insert(callback_id.clone(), job.clone());
-        }
-
         let job_bg = job.clone();
         let cb_id_bg = callback_id.clone();
         let cb_nonce_bg = callback_nonce.clone();
         let order_id_bg = order_id.clone();
         let origin_bg = origin.clone();
+        let expected_account_bg = expected_account;
+        let vault_lock_bg = state.online_vault_lock.clone();
+        let payment_sessions_bg = state.payment_sessions.clone();
         std::thread::spawn(move || {
             let expected_path = format!("/payment-callback/{cb_id_bg}");
             loop {
@@ -1725,22 +1889,37 @@ pub fn payment_callback_start(state: &HostState, body: &InvokeBody) -> Result<Va
                             verify_body.insert("providerToken".into(), Value::String(ptok.clone()));
                         }
 
-                        let vault_res = require_bound_session(&vault_path, &origin_bg);
+                        let vault_res = with_vault_lock_path(&vault_path, &vault_lock_bg, |file| {
+                            if job_bg.cancel.load(Ordering::SeqCst) {
+                                return Err(VaultError::new("PAYMENT_CANCELLED", "支付回调会话已取消", 409));
+                            }
+                            let v = require_bound_session(file, &origin_bg)?;
+                            if v.account_id != expected_account_bg {
+                                return Err(VaultError::new("AUTH_TOKEN_EXPIRED", "当前登录账号已变更，拒绝跨账号核验支付回调", 401));
+                            }
+                            Ok(v)
+                        });
                         let verify_outcome = (|| -> Result<(Option<Value>, Option<Value>), VaultError> {
                             let vault = vault_res?;
+                            let snap_token = vault.access_token.clone();
                             let idem = format!("pay-verify-{}", &cb_id_bg[..16]);
                             let reply = send_http(
                                 "POST",
                                 &verify_url,
                                 &headers,
-                                Some(&vault.access_token),
+                                Some(&snap_token),
                                 Some(&idem),
                                 Some(&Value::Object(verify_body)),
                                 Duration::from_millis(15_000),
                             )?;
                             if let Err(err) = check_reply_ok(&reply) {
                                 if err.code == "AUTH_TOKEN_REVOKED" {
-                                    clear_vault_unlocked(&vault_path);
+                                    clear_vault_if_token_matches(
+                                        &vault_path,
+                                        &vault_lock_bg,
+                                        &payment_sessions_bg,
+                                        &snap_token,
+                                    );
                                 }
                                 return Err(err);
                             }
@@ -1812,6 +1991,10 @@ pub fn payment_callback_poll(state: &HostState, body: &InvokeBody) -> Result<Val
             .ok_or_else(|| {
                 VaultError::new("ONLINE_NOT_FOUND", "未找到对应的支付回调会话", 404)
             })?;
+        let cur_account = with_vault_lock(state, |f| Ok(read_vault_unlocked(f)?.map(|v| v.account_id)))?;
+        if cur_account.as_deref() != Some(job.account_id.as_str()) {
+            return Err(VaultError::new("ONLINE_NOT_FOUND", "未找到对应的支付回调会话", 404));
+        }
 
         if action == "cancel" {
             job.cancel.store(true, Ordering::Relaxed);
@@ -1915,21 +2098,106 @@ pub struct HotfixDownloads {
 
 impl HotfixDownloads {
     fn sweep(&mut self) {
-        while self.jobs.len() >= MAX_TRACKED_DOWNLOADS {
-            let Some(oldest) = self.order.front().cloned() else {
-                break;
-            };
-            if self.jobs.get(&oldest).is_some_and(|j| j.is_active()) {
-                break;
+        let mut idx = 0usize;
+        while self.jobs.len() >= MAX_TRACKED_DOWNLOADS && idx < self.order.len() {
+            let id = self.order[idx].clone();
+            if self.jobs.get(&id).is_some_and(|j| j.is_active()) {
+                idx += 1;
+                continue;
             }
-            self.order.pop_front();
-            self.jobs.remove(&oldest);
+            self.order.remove(idx);
+            self.jobs.remove(&id);
         }
     }
 
     fn active_count(&self) -> usize {
         self.jobs.values().filter(|j| j.is_active()).count()
     }
+}
+
+struct StaleHotfixGroup {
+    held: fs::File,
+    dir: PathBuf,
+    names: Vec<std::ffi::OsString>,
+}
+
+/// 启动时同步采集到的上轮遗留热更新文件快照，交由后台线程逐项清理。
+#[derive(Default)]
+pub struct StaleHotfixFiles {
+    groups: Vec<StaleHotfixGroup>,
+}
+
+impl StaleHotfixFiles {
+    pub fn is_empty(&self) -> bool {
+        self.groups.is_empty()
+    }
+}
+
+fn collect_stale_hotfix(raw_dir: &Path, suffix: &str) -> Option<StaleHotfixGroup> {
+    let meta = fs::symlink_metadata(raw_dir).ok()?;
+    if fsguard::is_link(&meta) || !meta.is_dir() {
+        return None;
+    }
+    let dir = fs::canonicalize(raw_dir).ok()?;
+    let held = fsguard::open_dir_exact(&dir).ok()?;
+    let entries = fs::read_dir(&dir).ok()?;
+    let mut names = Vec::new();
+    for item in entries.flatten() {
+        let file_name = item.file_name();
+        let Ok(Some(child)) = fsguard::open_child(&dir, &file_name) else {
+            continue;
+        };
+        if fsguard::is_link(&child.meta) || !child.meta.is_file() {
+            continue;
+        }
+        let Some(name_str) = child.path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let lower = name_str.to_ascii_lowercase();
+        if lower.starts_with("hotfix-") && lower.ends_with(suffix) {
+            names.push(file_name);
+        }
+    }
+    if names.is_empty() {
+        None
+    } else {
+        Some(StaleHotfixGroup { held, dir, names })
+    }
+}
+
+/// 启动时同步采集上轮遗留的 `packs/hotfix-*.zip` 与 `packs-staging/hotfix-*.zip.part`，不跟随符号链接。
+pub fn stale_hotfix_files(packs_dir: &Path) -> StaleHotfixFiles {
+    let mut groups = Vec::new();
+    if let Some(group) = collect_stale_hotfix(packs_dir, ".zip") {
+        groups.push(group);
+    }
+    if let Some(parent) = packs_dir.parent() {
+        if let Some(group) = collect_stale_hotfix(&parent.join("packs-staging"), ".zip.part") {
+            groups.push(group);
+        }
+    }
+    StaleHotfixFiles { groups }
+}
+
+/// 异步删除启动快照里的遗留热更新缓存文件；快照之后新建的下载或成品不受影响。
+pub fn remove_stale_hotfix_files(list: StaleHotfixFiles) {
+    for group in list.groups {
+        for name in group.names {
+            let Ok(Some(child)) = fsguard::open_child(&group.dir, &name) else {
+                continue;
+            };
+            if fsguard::is_link(&child.meta) || !child.meta.is_file() {
+                continue;
+            }
+            let _ = fsguard::remove_child(&group.held, &group.dir, &name);
+        }
+    }
+}
+
+/// 启动时清除上次会话遗留的 `packs/hotfix-*.zip` 与 `packs-staging/hotfix-*.zip.part`，不跟随符号链接。
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn cleanup_stale_hotfix_files(packs_dir: &Path) {
+    remove_stale_hotfix_files(stale_hotfix_files(packs_dir));
 }
 
 fn is_valid_sha256_tag(raw: &str) -> bool {
@@ -3375,6 +3643,262 @@ mod tests {
 
         let captured = seen.lock().unwrap();
         assert!(captured.iter().any(|c| c.request_line.starts_with("POST /v1/payment/orders/verify ")));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn strip_credential_keys_recurses_and_hotfix_cache_is_hidden_from_packs_list() {
+        let dirty = json!({
+            "items": [{ "accessToken": "secret-1", "name": "ok" }],
+            "nested": { "refreshToken": "secret-2", "password": "pw", "keep": true }
+        });
+        let clean = strip_credential_keys(dirty);
+        assert!(clean["items"][0].get("accessToken").is_none());
+        assert_eq!(clean["items"][0]["name"], "ok");
+        assert!(clean["nested"].get("refreshToken").is_none());
+        assert!(clean["nested"].get("password").is_none());
+        assert_eq!(clean["nested"]["keep"], true);
+
+        let (mut state, dir) = temp_vault_state();
+        let packs_dir = dir.join("packs");
+        let staging_dir = dir.join("packs-staging");
+        fs::create_dir_all(&packs_dir).unwrap();
+        fs::create_dir_all(&staging_dir).unwrap();
+        fs::write(packs_dir.join("hotfix-cached.zip"), b"PK\x03\x04cache").unwrap();
+        fs::write(packs_dir.join("user-pack.zip"), b"PK\x03\x04user").unwrap();
+        fs::write(staging_dir.join("hotfix-partial.zip.part"), b"part").unwrap();
+        state.packs_dir = Some(packs_dir.clone());
+
+        let listed = packs::list(&state, &InvokeBody::Json(Value::Null)).unwrap();
+        let names: Vec<_> = listed.as_array().unwrap().iter().map(|v| v["name"].as_str().unwrap()).collect();
+        assert_eq!(names, vec!["user-pack.zip"]);
+
+        cleanup_stale_hotfix_files(&packs_dir);
+        assert!(!packs_dir.join("hotfix-cached.zip").exists());
+        assert!(packs_dir.join("user-pack.zip").exists());
+        assert!(!staging_dir.join("hotfix-partial.zip.part").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn payment_callback_invalidated_on_account_switch() {
+        let (base, _seen) = spawn_mock_server(|req| {
+            if req.request_line.starts_with("POST /v1/account/login ") {
+                let b: Value = serde_json::from_str(&req.body).unwrap_or(Value::Null);
+                let user = b["username"].as_str().unwrap_or("u1");
+                (
+                    200,
+                    vec![("X-Api-Version".into(), "1".into())],
+                    json!({ "token": format!("tok-{user}"), "account": { "id": user } }).to_string(),
+                )
+            } else {
+                (404, vec![], "{}".into())
+            }
+        });
+        let (state, dir) = temp_vault_state();
+        login(&state, &InvokeBody::Json(json!({ "url": format!("{base}/v1/account/login"), "username": "alice", "password": "pw", "deviceId": "d1" }))).unwrap();
+        let cb = payment_callback_start(&state, &InvokeBody::Json(json!({ "orderId": "ord-1", "verifyUrl": format!("{base}/v1/payment/orders/verify"), "timeoutMs": 10_000 }))).unwrap();
+        let cb_id = cb["data"]["callbackId"].as_str().unwrap();
+
+        login(&state, &InvokeBody::Json(json!({ "url": format!("{base}/v1/account/login"), "username": "bob", "password": "pw", "deviceId": "d2" }))).unwrap();
+        let poll = payment_callback_poll(&state, &InvokeBody::Json(json!({ "callbackId": cb_id }))).unwrap();
+        assert_eq!(poll["ok"], Value::Bool(false));
+        assert_eq!(poll["error"]["code"], "ONLINE_NOT_FOUND");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn issue_transfer_revoked_token_clears_vault_and_payment_sessions() {
+        let (base, _seen) = spawn_mock_server(|req| {
+            let line = req.request_line.as_str();
+            if line.starts_with("POST /v1/account/login ") {
+                (
+                    200,
+                    vec![("X-Api-Version".into(), "1".into())],
+                    json!({ "token": "tok-revoked", "account": { "id": "u-revoke" } }).to_string(),
+                )
+            } else if line.starts_with("POST /v1/account/transfer/issue ") {
+                (
+                    401,
+                    vec![("X-Api-Version".into(), "1".into())],
+                    json!({ "error": { "code": "AUTH_TOKEN_REVOKED", "message": "revoked" } }).to_string(),
+                )
+            } else {
+                (404, vec![], "{}".into())
+            }
+        });
+        let (state, dir) = temp_vault_state();
+        login(
+            &state,
+            &InvokeBody::Json(json!({
+                "url": format!("{base}/v1/account/login"),
+                "username": "alice",
+                "password": "pw",
+                "deviceId": "dev-1"
+            })),
+        )
+        .unwrap();
+        let cb = payment_callback_start(
+            &state,
+            &InvokeBody::Json(json!({
+                "orderId": "ord-rev-1",
+                "verifyUrl": format!("{base}/v1/payment/orders/verify"),
+                "timeoutMs": 10_000
+            })),
+        )
+        .unwrap();
+        let cb_id = cb["data"]["callbackId"].as_str().unwrap().to_string();
+
+        let issued = issue_transfer(
+            &state,
+            &InvokeBody::Json(json!({
+                "url": format!("{base}/v1/account/transfer/issue"),
+                "transferPassword": "tpw"
+            })),
+        )
+        .unwrap();
+        assert_eq!(issued["ok"], Value::Bool(false));
+        assert_eq!(issued["error"]["code"], "AUTH_TOKEN_REVOKED");
+
+        let st = status(&state, &InvokeBody::Json(Value::Null)).unwrap();
+        assert_eq!(st["data"]["authenticated"], Value::Bool(false));
+        let poll = payment_callback_poll(&state, &InvokeBody::Json(json!({ "callbackId": cb_id }))).unwrap();
+        assert_eq!(poll["ok"], Value::Bool(false));
+        assert_eq!(poll["error"]["code"], "ONLINE_NOT_FOUND");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn payment_callback_enforces_concurrency_cap_and_sweep_expires_pending() {
+        let (base, _seen) = spawn_mock_server(|req| {
+            if req.request_line.starts_with("POST /v1/account/login ") {
+                (
+                    200,
+                    vec![("X-Api-Version".into(), "1".into())],
+                    json!({ "token": "tok-cap", "account": { "id": "u-cap" } }).to_string(),
+                )
+            } else {
+                (404, vec![], "{}".into())
+            }
+        });
+        let (state, dir) = temp_vault_state();
+        login(
+            &state,
+            &InvokeBody::Json(json!({
+                "url": format!("{base}/v1/account/login"),
+                "username": "alice",
+                "password": "pw",
+                "deviceId": "dev-cap"
+            })),
+        )
+        .unwrap();
+
+        let mut ids = Vec::new();
+        for i in 0..MAX_CONCURRENT_PAYMENT_CALLBACKS {
+            let started = payment_callback_start(
+                &state,
+                &InvokeBody::Json(json!({
+                    "orderId": format!("ord-{i}"),
+                    "verifyUrl": format!("{base}/v1/payment/orders/verify"),
+                    "timeoutMs": 10_000
+                })),
+            )
+            .unwrap();
+            assert_eq!(started["ok"], Value::Bool(true));
+            ids.push(started["data"]["callbackId"].as_str().unwrap().to_string());
+        }
+
+        let blocked = payment_callback_start(
+            &state,
+            &InvokeBody::Json(json!({
+                "orderId": "ord-over",
+                "verifyUrl": format!("{base}/v1/payment/orders/verify"),
+                "timeoutMs": 10_000
+            })),
+        )
+        .unwrap();
+        assert_eq!(blocked["ok"], Value::Bool(false));
+        assert_eq!(blocked["error"]["code"], "RATE_LIMITED");
+
+        for id in &ids {
+            let _ = payment_callback_poll(
+                &state,
+                &InvokeBody::Json(json!({ "callbackId": id, "action": "cancel" })),
+            );
+        }
+
+        // sweep 须把已过期的空闲 Pending 回调转为 Expired 并释放容量
+        let mut sessions = PaymentSessions::default();
+        for i in 0..MAX_TRACKED_PAYMENTS {
+            let id = format!("cb-exp-{i}");
+            sessions.callback_order.push_back(id.clone());
+            sessions.callbacks.insert(
+                id.clone(),
+                Arc::new(PaymentCallbackJob {
+                    callback_id: id,
+                    order_id: format!("ord-exp-{i}"),
+                    account_id: "u".into(),
+                    expires_at: 1_000,
+                    cancel: AtomicBool::new(false),
+                    phase: Mutex::new(CallbackPhase::Pending),
+                }),
+            );
+        }
+        sessions.sweep(1_000);
+        assert!(sessions.callbacks.len() < MAX_TRACKED_PAYMENTS);
+        assert_eq!(sessions.active_count(), 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn loopback_http_request_bounds_line_and_header_bytes() {
+        let mut long_req_line = "POST /".to_string();
+        long_req_line.push_str(&"a".repeat(MAX_PAYMENT_HEADER_LINE_BYTES + 16));
+        long_req_line.push_str(" HTTP/1.1\r\n\r\n");
+        let mut reader = BufReader::new(long_req_line.as_bytes());
+        assert_eq!(read_loopback_http_request_from(&mut reader).unwrap_err().0, 431);
+
+        let mut total_exceeded = String::from("POST /cb HTTP/1.1\r\n");
+        for i in 0..10 {
+            total_exceeded.push_str(&format!("X-Pad-{i}: {}\r\n", "b".repeat(4096)));
+        }
+        total_exceeded.push_str("\r\n");
+        let mut reader = BufReader::new(total_exceeded.as_bytes());
+        assert_eq!(read_loopback_http_request_from(&mut reader).unwrap_err().0, 431);
+    }
+
+    #[test]
+    fn stale_hotfix_snapshot_handles_canonical_paths_and_keeps_post_snapshot_files() {
+        let dir = std::env::temp_dir().join(format!("adv-hotfix-snap-{}", crate::random_token()));
+        let real = dir.join("real");
+        let packs_dir = real.join("packs");
+        let staging_dir = real.join("packs-staging");
+        fs::create_dir_all(&packs_dir).unwrap();
+        fs::create_dir_all(&staging_dir).unwrap();
+        fs::write(packs_dir.join("hotfix-old.zip"), b"old-zip").unwrap();
+        fs::write(packs_dir.join("user-pack.zip"), b"user").unwrap();
+        fs::write(staging_dir.join("hotfix-old.zip.part"), b"old-part").unwrap();
+
+        #[cfg(unix)]
+        let query_packs = {
+            let alias = dir.join("alias");
+            std::os::unix::fs::symlink(&real, &alias).unwrap();
+            alias.join("packs")
+        };
+        #[cfg(not(unix))]
+        let query_packs = packs_dir.clone();
+
+        // 启动前先采集快照；窗口启动后再落盘的新下载/热更新文件不应被删掉
+        let snapshot = stale_hotfix_files(&query_packs);
+        fs::write(packs_dir.join("hotfix-new.zip"), b"new-zip").unwrap();
+        fs::write(staging_dir.join("hotfix-new.zip.part"), b"new-part").unwrap();
+        remove_stale_hotfix_files(snapshot);
+
+        assert!(!packs_dir.join("hotfix-old.zip").exists());
+        assert!(!staging_dir.join("hotfix-old.zip.part").exists());
+        assert!(packs_dir.join("user-pack.zip").exists());
+        assert!(packs_dir.join("hotfix-new.zip").exists());
+        assert!(staging_dir.join("hotfix-new.zip.part").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 }
