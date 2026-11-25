@@ -34,6 +34,7 @@ function el<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, attrs:
 }
 const fallback = (text: IrText) => typeof text === 'string' ? text : Array.isArray(text) ? text.map((run) => run.text).join('') : text.key
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error)
+const escapeAttr = (value: string) => typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(value) : value.replace(/["\\]/g, '\\$&')
 
 function collectionScreen(kind: 'gallery' | 'quests' | 'shop', deps: CollectionScreenDeps, service: ArchiveGallery | QuestRegistry | VendorShop) {
   return {
@@ -83,7 +84,7 @@ function collectionScreen(kind: 'gallery' | 'quests' | 'shop', deps: CollectionS
           if (!live()) { icon?.dispose(); return }
           if (!icon) { icons.delete(vpath); return }
           icons.set(vpath, icon)
-          for (const target of root.querySelectorAll<HTMLImageElement>(`img[data-vpath="${vpath}"]`)) target.src = icon.url
+          for (const target of root.querySelectorAll<HTMLImageElement>(`img[data-vpath="${escapeAttr(vpath)}"]`)) target.src = icon.url
         }, (error: unknown) => {
           icons.delete(vpath)
           if (live()) deps.warn(`图鉴图标未能显示：${vpath}（${errorText(error)}）`)

@@ -112,7 +112,16 @@ export function createCollectionLogic(deps: CollectionLogicDeps) {
       return { id, unlocked: true, changed: true }
     },
   })
-  const view = (id: string): Omit<QuestView, 'tracked'> => {
+  const resolveTrackingFlag = (): string | undefined => {
+    let tracking: string | undefined
+    for (const other of deps.quests.ids()) {
+      const candidate = deps.quests.get(other)?.tracking
+      if (candidate !== undefined && tracking !== undefined && candidate !== tracking) throw new Error('任务追踪旗标必须一致')
+      tracking = candidate ?? tracking
+    }
+    return tracking
+  }
+  const view = (id: string, resolvedTracking?: () => string | undefined): Omit<QuestView, 'tracked'> => {
     const definition = deps.quests.get(id)
     if (!definition) throw new Error(`任务不存在：${id}`)
     const service = flags()
@@ -120,21 +129,21 @@ export function createCollectionLogic(deps: CollectionLogicDeps) {
     if (state !== 'pending' && state !== 'completed' && state !== 'claimed') throw new Error(`任务状态旗标 ${definition.state} 的值不合法：${String(state)}`)
     const result = deps.resolveCompletion({ quest: id, state, when: structuredClone(definition.when) })
     if (!object(result) || typeof result.eligible !== 'boolean') throw new Error('任务完成机制输出的 eligible 须为布尔值')
-    let tracking: string | undefined
-    for (const other of deps.quests.ids()) {
-      const candidate = deps.quests.get(other)?.tracking
-      if (candidate !== undefined && tracking !== undefined && candidate !== tracking) throw new Error('任务追踪旗标必须一致')
-      tracking = candidate ?? tracking
-    }
+    const tracking = resolvedTracking ? resolvedTracking() : resolveTrackingFlag()
     const current = tracking === undefined ? undefined : service.get(tracking)
     if (current !== undefined && typeof current !== 'string') throw new Error(`任务追踪旗标 ${tracking} 须为字符串`)
     return { id, title: structuredClone(definition.title), ...(definition.description === undefined ? {} : { description: structuredClone(definition.description) }), state, eligible: result.eligible }
   }
   const quests = Object.freeze({
     list: (): QuestView[] => {
-      const views = deps.quests.ids().map((id) => view(id))
-      const definition = deps.quests.ids().map((id) => deps.quests.get(id)!).find((entry) => entry.tracking !== undefined)
-      const current = definition?.tracking === undefined ? undefined : flags().get(definition.tracking)
+      let cachedTracking: { done: boolean; value: string | undefined } | undefined
+      const resolveOnce = () => {
+        if (!cachedTracking) cachedTracking = { done: true, value: resolveTrackingFlag() }
+        return cachedTracking.value
+      }
+      const views = deps.quests.ids().map((id) => view(id, resolveOnce))
+      const tracking = resolveOnce()
+      const current = tracking === undefined ? undefined : flags().get(tracking)
       if (current !== undefined && typeof current !== 'string') throw new Error('任务追踪旗标须为字符串')
       const tracker = deps.tracker()
       if (!tracker) throw new Error('没有可用的任务追踪实现')
