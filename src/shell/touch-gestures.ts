@@ -206,7 +206,10 @@ export function bindStoryTouchGestures(
 
     for (const touch of Array.from(event.changedTouches)) {
       if (!(touch.target instanceof Node) || layerAt(touch.target) !== layer) cancel()
-      if (down) contacts.set(touch.identifier, { start: touch, last: touch })
+      if (down) {
+        if (contacts.has(touch.identifier)) cancel()
+        contacts.set(touch.identifier, { start: touch, last: touch })
+      }
       const point = contacts.get(touch.identifier)
       if (!point) { cancel(); continue }
       point.last = touch

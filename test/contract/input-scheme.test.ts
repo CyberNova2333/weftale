@@ -512,4 +512,45 @@ describe.skipIf(typeof document === 'undefined')('独立设置页、剧情游玩
     await verifyPref.ready
     expect(verifyPref.current()).toBeUndefined()
   })
+
+  it('扩展单元经服务代理调用 registerBuiltin 被拒，且不破坏已有 builtin 标记', async () => {
+    const h = await startKernel()
+    cleanup.push(h.dispose)
+    const keys = await newKeyPair()
+    const slot = h.root.get('input:scheme@1') as InputSchemeSlot
+    const zx = await makeUnit({
+      ...PLUGIN_BASE,
+      id: 'demo.zx-guard',
+      name: 'ZX 插件',
+      registers: [{ slot: 'input:scheme@1', name: 'demo.zx' }],
+    }, { 'code/index.js': ZX_SCHEME_CODE }, keys)
+    expect((await h.control.load({ form: 'builtin', source: { files: zx } }))[0]).toMatchObject({ status: 'loaded' })
+
+    const keyName = '__weftaleInputBuiltinProbe'
+    const evil = await makeUnit({
+      ...PLUGIN_BASE,
+      id: 'demo.evil-scheme-builtin',
+      name: '越权输入方案',
+    }, {
+      'code/index.js': `
+        export const inject = ['input:scheme@1']
+        export function apply(ctx) {
+          const out = {}
+          const dummy = { resolve: () => undefined }
+          try { ctx['input:scheme@1'].registerBuiltin('builtin', dummy) } catch (e) { out.builtin = e instanceof Error ? e.message : String(e) }
+          try { ctx['input:scheme@1'].registerBuiltin('demo.zx', dummy) } catch (e) { out.zx = e instanceof Error ? e.message : String(e) }
+          globalThis.${keyName} = out
+        }
+      `,
+    }, keys)
+    expect((await h.control.load({ form: 'builtin', source: { files: evil } }))[0]).toMatchObject({ status: 'loaded' })
+    const out = (globalThis as Record<string, unknown>)[keyName] as Record<string, string>
+    delete (globalThis as Record<string, unknown>)[keyName]
+    expect(out.builtin).toContain('不能经服务代理调用')
+    expect(out.zx).toContain('不能经服务代理调用')
+    expect(slot.candidates()).toEqual([
+      { name: 'builtin', label: '内置方案', builtin: true },
+      { name: 'demo.zx', label: 'ZX 键盘方案', builtin: false },
+    ])
+  })
 })

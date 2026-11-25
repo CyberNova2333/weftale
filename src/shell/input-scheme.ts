@@ -49,22 +49,26 @@ export function createInputSchemePreference(storage: InputSchemeStorage = inputS
   const ready = storage.read().then((stored) => {
     if (isInputSchemeName(stored) && stored !== 'builtin') current = stored
   }).catch(() => { /* 本机存储不可读时安全回落内置方案。 */ })
+  let queue: Promise<unknown> = ready
   return {
     ready,
     current: () => current,
-    async save(name: string | undefined): Promise<string | undefined> {
+    save(name: string | undefined): Promise<string | undefined> {
       const normalized = name === undefined || name === 'builtin' ? undefined : name
       if (normalized !== undefined && !isInputSchemeName(normalized)) {
-        return `输入方案名不合法：${String(name)}`
+        return Promise.resolve(`输入方案名不合法：${String(name)}`)
       }
-      try {
-        await ready
-        await storage.write(normalized)
-      } catch {
-        return '保存输入方案失败，请检查本机存储后重试。当前输入方案仍然有效。'
-      }
-      current = normalized
-      return undefined
+      const task = queue.then(async (): Promise<string | undefined> => {
+        try {
+          await storage.write(normalized)
+        } catch {
+          return '保存输入方案失败，请检查本机存储后重试。当前输入方案仍然有效。'
+        }
+        current = normalized
+        return undefined
+      })
+      queue = task.then(() => undefined, () => undefined)
+      return task
     },
   }
 }

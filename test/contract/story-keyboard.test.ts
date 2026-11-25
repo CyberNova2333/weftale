@@ -36,6 +36,27 @@ it('整组校验也检查默认别名和保留键，允许交换，读到坏记�
   storage.write.mockImplementation(() => { throw new Error('不可写') })
   expect(await store.save(custom)).toContain('保存失败')
   expect(store.current()).toEqual(swapped)
+
+  // 并发 save 串行排队：先发后至的慢写不会覆盖后发先完成的键位
+  let finishFirst!: () => void
+  const firstGate = new Promise<void>((r) => { finishFirst = r })
+  let calls = 0
+  let lastSaved: unknown
+  const queued = createStoryKeyboard({
+    read: async () => DEFAULT_STORY_KEYS,
+    write: async (keys) => {
+      if (++calls === 1) await firstGate
+      lastSaved = keys
+    },
+  })
+  await queued.ready
+  const slowSave = queued.save({ advance: 'z', back: 'x', previous: 'q', next: 'e' })
+  const fastSave = queued.save(custom)
+  await vi.waitFor(() => expect(calls).toBe(1))
+  finishFirst()
+  expect(await Promise.all([slowSave, fastSave])).toEqual([undefined, undefined])
+  expect(lastSaved).toEqual(custom)
+  expect(queued.current()).toEqual(custom)
 })
 
 const key = (target: EventTarget, value: string, init: KeyboardEventInit = {}) =>

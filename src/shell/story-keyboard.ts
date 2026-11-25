@@ -35,20 +35,25 @@ export function createStoryKeyboard(storage = storyKeyStorage()) {
   const ready = storage.read().then(keys => {
     if (!storyKeysError(keys)) current = Object.freeze(keys as StoryKeys)
   }).catch(() => { /* 本机存储不可读时仍可用默认键游玩。 */ })
+  let queue: Promise<unknown> = ready
   return {
     ready,
     current: () => current,
-    async save(keys: StoryKeys): Promise<string | undefined> {
+    save(keys: StoryKeys): Promise<string | undefined> {
       const error = storyKeysError(keys)
-      if (error) return error
+      if (error) return Promise.resolve(error)
       const snapshot = Object.freeze({ ...keys })
-      try {
-        await ready
-        await storage.write(snapshot)
-      } catch {
-        return '保存失败，请检查本机存储后重试。当前键位仍然有效。'
-      }
-      current = snapshot
+      const task = queue.then(async (): Promise<string | undefined> => {
+        try {
+          await storage.write(snapshot)
+        } catch {
+          return '保存失败，请检查本机存储后重试。当前键位仍然有效。'
+        }
+        current = snapshot
+        return undefined
+      })
+      queue = task.then(() => undefined, () => undefined)
+      return task
     },
   }
 }

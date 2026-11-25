@@ -77,13 +77,18 @@ export class InputSchemeSlot extends ImplSlot<InputScheme> {
   }
 
   override registerBuiltin(name: string, impl: InputScheme, tiers?: readonly string[]): void {
+    if (this.ctx) throw new SlotError('内置条目只能由所属大插件直接登记，不能经服务代理调用')
     checkName(name)
     const normalized = normalizeScheme(impl)
-    original(this).#builtin.add(name)
+    const self = original(this)
+    if (this.has(name)) throw new SlotError(`实现位 ${this.name} 已有实现 ${name}`)
+    const hadBuiltin = self.#builtin.has(name)
+    self.#builtin.add(name)
     try {
       super.registerBuiltin(name, normalized, tiers)
     } catch (error) {
-      original(this).#builtin.delete(name)
+      if (hadBuiltin) self.#builtin.add(name)
+      else self.#builtin.delete(name)
       throw error
     }
   }

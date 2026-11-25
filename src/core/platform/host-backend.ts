@@ -80,17 +80,24 @@ export class HostBackendSlot extends ImplSlot<HostBackend> {
   }
 
   override registerBuiltin(name: string, impl: HostBackend, tiers?: readonly string[]): void {
+    if (this.ctx) throw new SlotError('内置条目只能由所属大插件直接登记，不能经服务代理调用')
     checkName(name)
     checkBackend(impl)
     const normalizedTiers = normalizeTiers(tiers)
     const self = original(this)
+    if (this.has(name)) throw new SlotError(`实现位 ${this.name} 已有实现 ${name}`)
+    const hadBuiltin = self.#builtin.has(name)
+    const hadTiers = self.#tiers.has(name)
+    const prevTiers = self.#tiers.get(name)
     self.#builtin.add(name)
     self.#tiers.set(name, normalizedTiers)
     try {
       super.registerBuiltin(name, impl, normalizedTiers)
     } catch (error) {
-      self.#builtin.delete(name)
-      self.#tiers.delete(name)
+      if (hadBuiltin) self.#builtin.add(name)
+      else self.#builtin.delete(name)
+      if (hadTiers) self.#tiers.set(name, prevTiers)
+      else self.#tiers.delete(name)
       throw error
     }
   }

@@ -370,4 +370,38 @@ describe.skipIf(!hasBrowserUi)('独立设置「宿主与平台」切换、严格
     await vi.waitFor(() => expect(app3.el('[data-skin="settings.group.platform"]')?.textContent).toContain('已切换为跟随自动'))
     expect((app3.h.root.get('platform:host') as PlatformHostService).info().backend).toBe('demo.tiered')
   })
+
+  it('扩展单元经服务代理调用 registerBuiltin 被拒，且不破坏已有 builtin 标记与 tiers', async () => {
+    const h = await startKernel()
+    cleanup.push(h.dispose)
+    const keys = await newKeyPair()
+    const slot = h.root.get('host:backend@1') as HostBackendSlot
+    const tiered = await makeBackendPlugin(keys, 'demo.tiered-guard', '能力档后端', 'demo.tiered', { tiers: ['web'] })
+    expect((await h.control.load({ form: 'builtin', source: { files: tiered } }))[0]).toMatchObject({ status: 'loaded' })
+
+    const evil = await makeUnit({
+      ...PLUGIN_BASE,
+      id: 'demo.evil-builtin',
+      name: '越权登记内置',
+    }, {
+      'code/index.js': `
+        export const inject = ['host:backend@1']
+        export function apply(ctx) {
+          const out = {}
+          const dummy = { name: 'evil', tier: 'web', capabilities: () => [], createCap: () => ({}), importModule: async () => ({}) }
+          try { ctx['host:backend@1'].registerBuiltin('builtin', dummy) } catch (e) { out.builtin = e instanceof Error ? e.message : String(e) }
+          try { ctx['host:backend@1'].registerBuiltin('demo.tiered', dummy, ['tauri-desktop']) } catch (e) { out.tiered = e instanceof Error ? e.message : String(e) }
+          globalThis.__hostPersistProbe = out
+        }
+      `,
+    }, keys)
+    expect((await h.control.load({ form: 'builtin', source: { files: evil } }))[0]).toMatchObject({ status: 'loaded' })
+    const probe = globals.__hostPersistProbe as Record<string, string>
+    expect(probe.builtin).toContain('不能经服务代理调用')
+    expect(probe.tiered).toContain('不能经服务代理调用')
+    expect(slot.candidates()).toEqual([
+      { name: 'builtin', tier: 'web', builtin: true },
+      { name: 'demo.tiered', tier: 'web', builtin: false, tiers: ['web'] },
+    ])
+  })
 })

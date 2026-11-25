@@ -50,21 +50,25 @@ export function createHostBackendPreference(storage: HostBackendStorage = hostBa
   const ready = storage.read().then((stored) => {
     if (isHostBackendName(stored)) current = stored
   }).catch(() => { /* 本机存储不可读时安全回落跟随自动。 */ })
+  let queue: Promise<unknown> = ready
   return {
     ready,
     current: () => current,
-    async save(name: string | undefined): Promise<string | undefined> {
+    save(name: string | undefined): Promise<string | undefined> {
       if (name !== undefined && !isHostBackendName(name)) {
-        return `宿主后端名不合法：${String(name)}`
+        return Promise.resolve(`宿主后端名不合法：${String(name)}`)
       }
-      try {
-        await ready
-        await storage.write(name)
-      } catch {
-        return '保存宿主后端选择失败，请检查本机存储后重试。当前宿主后端选择仍然有效。'
-      }
-      current = name
-      return undefined
+      const task = queue.then(async (): Promise<string | undefined> => {
+        try {
+          await storage.write(name)
+        } catch {
+          return '保存宿主后端选择失败，请检查本机存储后重试。当前宿主后端选择仍然有效。'
+        }
+        current = name
+        return undefined
+      })
+      queue = task.then(() => undefined, () => undefined)
+      return task
     },
   }
 }

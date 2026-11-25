@@ -89,19 +89,23 @@ export function createOnlinePreference(storage: OnlinePreferenceStorage = online
   const ready = storage.read().then((stored) => {
     current = normalizePref(stored)
   }).catch(() => { /* 本机存储不可读时安全回落离线默认。 */ })
+  let queue: Promise<unknown> = ready
   return {
     ready,
     current: () => current,
-    async save(patch) {
-      const merged = normalizePref({ ...current, ...patch })
-      try {
-        await ready
-        await storage.write(merged)
-      } catch {
-        return '保存在线线路偏好失败，请检查本机存储后重试。'
-      }
-      current = merged
-      return undefined
+    save(patch) {
+      const task = queue.then(async (): Promise<string | undefined> => {
+        const merged = normalizePref({ ...current, ...patch })
+        try {
+          await storage.write(merged)
+        } catch {
+          return '保存在线线路偏好失败，请检查本机存储后重试。'
+        }
+        current = merged
+        return undefined
+      })
+      queue = task.then(() => undefined, () => undefined)
+      return task
     },
   }
 }
