@@ -28,7 +28,7 @@ import {
   type UnitPolicyGrant,
   type Verdict,
 } from './guard/judge'
-import { createGuardedUnitState, KernelGuard, type GuardedUnitState } from './guard/proxy'
+import { createGuardedUnitState, KernelGuard, unwrapGuardedTarget, type GuardedUnitState } from './guard/proxy'
 import type { AuditCode, PendingCode, RejectCode } from '../../shared/codes'
 import type { ConsentActionDetail } from '../../shared/guard-types'
 import { inspect, type InspectedUnit, type InspectResult } from './inspect'
@@ -44,6 +44,7 @@ import { notify } from '../../shared/notify'
 
 const ACTIVE = 2
 const FAILED = 3
+const DISPOSED = 4
 
 export interface LoaderConfig {
   /** Kernel 自己的上下文：单元挂在 ctx.root 下，生命周期由 Kernel 的 effect 兜底。 */
@@ -107,9 +108,12 @@ interface UnitRecord {
   archiveHash: TaggedHash
   declared: Set<string>
   performed: Set<string>
+  capScope?: Fiber
   scope?: Fiber
   unit?: Fiber
   disposeGuard?: () => Promise<void>
+  /** 等待软依赖的单元状态监听释放器；装载后卸载或销毁时及时清理。 */
+  disposeWatcher?: () => void
   /** 数据包与资源包：已核验的读取器（每次读取复核 sha256），供 kernel:unit-files 只读访问（附录 D Q44）。 */
   dataReader?: PackReader
   dataFiles?: ReadonlySet<string>
@@ -205,7 +209,7 @@ export class Loader implements WriteAuthorizer {
     if (record === 'framework') return
     if (!record) throw new SlotError('写边调用方不属于框架本体或任何已装载单元')
     if (record.state) {
-      this.#guard.authorize(caller, request, (k) => record.performed.add(k))
+      this.#guard.authorize(caller, request, (k) => record.performed.add(k), record.state)
       if (request.kind === 'register') return record.info.id
       return
     }
@@ -219,7 +223,7 @@ export class Loader implements WriteAuthorizer {
     const record = this.#recordOf(caller as unknown as Context)
     if (!record || record === 'framework') return
     if (record.state) {
-      this.#guard.released(caller, request)
+      this.#guard.released(caller, request, record.state)
       return
     }
     this.#auditOff(record, key(request))
@@ -312,6 +316,8 @@ export class Loader implements WriteAuthorizer {
     const record = this.#units.get(id)
     if (!record) return
     this.#units.delete(id)
+    record.disposeWatcher?.()
+    record.disposeWatcher = undefined
     this.#guard.unregisterUnit(id)
     for (const [f, r] of this.#byFiber) if (r === record) this.#byFiber.delete(f)
     if (record.disposeGuard) await record.disposeGuard()
@@ -504,8 +510,16 @@ export class Loader implements WriteAuthorizer {
       const mounted: string[] = []
       for (const [name, entries] of groups) {
         const registry = this.#registry(name)
+        const regDecl = this.config.rpm.registries.find((r) => r.id === name)
         try {
           if (!registry) throw new RegistryError('LOADER_MANIFEST_INVALID', `registry 未提供：${name}`)
+          // 挂载前原子复核：judge 到 mount 之间若有并发数据包率先写入，遵守 closed 与 overridePolicy（TOCTOU 防护）
+          for (const entry of entries) {
+            const existingPolicy = registry.policyOf(entry.id)
+            if (existingPolicy === 'closed' || (existingPolicy !== undefined && regDecl?.overridePolicy === 'closed')) {
+              throw new RegistryError('GUARD_POLICY_CLOSED', `条目 ${entry.id} 不开放覆盖`)
+            }
+          }
           registry.mountLayer(m.id, entries)
           mounted.push(name)
         } catch (error) {
@@ -622,31 +636,49 @@ export class Loader implements WriteAuthorizer {
 
     const self = this
     let unitFiber: Fiber | undefined
+    const onPerformed = (_rec: unknown, k: string) => record.performed.add(k)
     this.#units.set(m.id, record)
-    const scope = scopeCtx.plugin({
+    // caps:* 挂在直属 scopeCtx 的并行隔离作用域，避免进入 unitScope 原型链或触发 sctx 清理闭包报错
+    const capScope = providedCaps.length > 0
+      ? scopeCtx.plugin({
+          name: `unit-caps:${m.id}`,
+          apply(capCtx: Context) {
+            for (const cap of providedCaps) capCtx.provide(cap, host.createCap(cap, { id: m.id }))
+          },
+        })
+      : undefined
+    if (capScope) record.capScope = unwrapGuardedTarget(capScope.ctx.fiber)
+    // unitScope 直接挂在 root 下并把本单元 caps:* isolate 符号绑定在已加壳 sctx 上，确保 3 跳原型链只到 root 且受 §15.8 观测
+    const scope = root.plugin({
       name: `unit-scope:${m.id}`,
       apply(sctx: Context) {
-        // 先登记作用域 fiber：单元的 apply 可能在 plugin() 返回前就执行，授权要能从调用方往上找到本单元
-        self.#byFiber.set(sctx.fiber, record)
-        for (const cap of providedCaps) sctx.provide(cap, host.createCap(cap, { id: m.id }))
-        // 单元拿到的是统一的 Cordis Guard 代理上下文（拦截 ctx.get / ctx[prop] / intercept / provide / 方法调用）
+        // 先登记受限作用域 fiber：单元的 apply 可能很快执行，授权需沿单元 Fiber 链命中本单元记录
+        self.#byFiber.set(unwrapGuardedTarget(sctx.fiber), record)
+        self.#guard.hardenUnitContext(sctx, scopeCtx, state, { onPerformed, inheritIsolates: providedCaps })
+        // 单元拿到的是统一的 Cordis Guard 代理上下文（拦截 ctx.get / ctx[prop] / intercept / provide / reflect / events / 方法调用）
         unitFiber = sctx.plugin({
           name: m.id,
           inject,
           apply: (uctx: Context, config: unknown) => unitApply(
-            self.#guard.createUnitContext(uctx, scopeCtx, state, { onPerformed: (_rec, k) => record.performed.add(k) }),
+            self.#guard.createUnitContext(uctx, scopeCtx, state, { onPerformed }),
             config,
           ),
         })
-        record.unit = unitFiber.ctx.fiber
+        record.unit = unwrapGuardedTarget(unitFiber.ctx.fiber)
       },
     })
-    record.scope = scope.ctx.fiber
+    record.scope = unwrapGuardedTarget(scope.ctx.fiber)
     this.#units.set(m.id, record)
-    // Kernel 卸载时连同全部单元一起卸载
-    record.disposeGuard = this.config.ctx.effect(() => () => scope.dispose(), `kernel:unit#${m.id}`) as () => Promise<void>
+    // Kernel 卸载时先撤 unitScope 再撤 capScope，释放全部依赖后再触发未加壳 caps 清理且同步回收延迟监听
+    record.disposeGuard = this.config.ctx.effect(() => async () => {
+      record.disposeWatcher?.()
+      record.disposeWatcher = undefined
+      await scope.dispose()
+      if (capScope) await capScope.dispose()
+    }, `kernel:unit#${m.id}`) as () => Promise<void>
 
     try {
+      if (capScope) await capScope
       await scope
       if (unitFiber) await unitFiber
     } catch {
@@ -666,12 +698,18 @@ export class Loader implements WriteAuthorizer {
       return this.#reject(m.id, 'LOADER_POST_CHECK_FAILED')
     }
     if (fiber.state !== ACTIVE) {
-      // 依赖尚未出现（软依赖）：在其激活时补做装载后核验
-      const off = scope.ctx.on('internal/status', (f: Fiber) => {
-        if (f !== fiber || f.state !== ACTIVE) return
+      // 依赖尚未出现（软依赖）：在根上下文上监听其激活、失败或释放，补做装载后核验并防监听泄漏
+      const off = this.config.ctx.root.on('internal/status', (f: Fiber) => {
+        if (f !== fiber) return
+        if (f.state !== ACTIVE && f.state !== FAILED && f.state !== DISPOSED) return
         off()
-        if (!this.#postCheck(record)) void this.unload(m.id).then(() => this.#reject(m.id, 'LOADER_POST_CHECK_FAILED'))
+        record.disposeWatcher = undefined
+        if (this.#units.get(m.id) !== record) return
+        if (f.state === FAILED || (f.state === ACTIVE && !this.#postCheck(record))) {
+          void this.unload(m.id).then(() => this.#reject(m.id, 'LOADER_POST_CHECK_FAILED'))
+        }
       })
+      record.disposeWatcher = off
     }
     return loaded()
   }
@@ -713,21 +751,22 @@ export class Loader implements WriteAuthorizer {
   /** 调用方属于哪个单元；属于框架本体返回 'framework'；来路不明返回 undefined。 */
   #recordOf(ctx: Context): UnitRecord | 'framework' | undefined {
     const roots = this.config.rootFibers()
-    let fiber: Fiber | undefined = ctx?.fiber
+    let fiber: Fiber | undefined = ctx?.fiber ? unwrapGuardedTarget(ctx.fiber) : undefined
     while (fiber) {
       const rec = this.#byFiber.get(fiber)
       if (rec) return rec
       if (roots.has(fiber)) return 'framework'
       const parent: Context | undefined = fiber.parent
-      if (!parent || parent.fiber === this.config.ctx.root.fiber) return undefined
-      fiber = parent.fiber
+      const parentFiber = parent?.fiber ? unwrapGuardedTarget(parent.fiber) : undefined
+      if (!parentFiber || parentFiber === this.config.ctx.root.fiber) return undefined
+      fiber = parentFiber
     }
     return undefined
   }
 
   #isKnownTop(fiber: Fiber): boolean {
     if (this.config.rootFibers().has(fiber)) return true
-    for (const r of this.#units.values()) if (r.scope === fiber) return true
+    for (const r of this.#units.values()) if (r.scope === fiber || r.capScope === fiber) return true
     return false
   }
 }

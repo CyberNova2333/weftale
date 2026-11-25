@@ -477,3 +477,39 @@ describe('启动期：装载根结构（§15.2、§15.8「某 rootPlugin 哈希�
     expect(await failsWith([])).toBe('GUARD_INDETERMINATE:sample')
   })
 })
+
+describe('延迟依赖激活失败后的清理', () => {
+  it('等待依赖的单元激活后同步或异步抛错 → 自动卸载、记录 LOADER_POST_CHECK_FAILED 并释放命名空间', async () => {
+    h = await startKernel()
+    const syncFail = await signed(
+      { id: 'demo.delayed-sync-fail', kind: 'plugin', flagNamespaces: ['delayed-sync'] },
+      `export const inject = ['demo:delayed-cap']; export function apply() { throw new Error('sync boom') }`,
+    )
+    const asyncFail = await signed(
+      { id: 'demo.delayed-async-fail', kind: 'plugin', flagNamespaces: ['delayed-async'] },
+      `export const inject = ['demo:delayed-cap']; export async function apply() { await Promise.resolve(); throw new Error('async boom') }`,
+    )
+    expect(status(await h.control.load(builtin(syncFail)))).toEqual(['loaded:plugin'])
+    expect(status(await h.control.load(builtin(asyncFail)))).toEqual(['loaded:plugin'])
+    expect(h.control.units().map((u) => u.id).sort()).toEqual(['demo.delayed-async-fail', 'demo.delayed-sync-fail'])
+
+    h.root.provide('demo:delayed-cap', {})
+    await tick()
+    await tick()
+
+    expect(h.control.units()).toEqual([])
+    const failedReports = h.control.report()
+      .filter((entry) => entry.code === 'LOADER_POST_CHECK_FAILED')
+      .map((entry) => entry.unitId)
+      .sort()
+    expect(failedReports).toEqual(['demo.delayed-async-fail', 'demo.delayed-sync-fail'])
+
+    // 已清理命名空间与身份，允许重新装载同名（不再抛错的）单元
+    const recovered = await signed(
+      { id: 'demo.delayed-sync-fail', kind: 'plugin', flagNamespaces: ['delayed-sync'] },
+      `export const inject = ['demo:delayed-cap']; export function apply() {}`,
+    )
+    expect(status(await h.control.load(builtin(recovered)))).toEqual(['loaded:plugin'])
+    expect(h.control.units().map((u) => u.id)).toEqual(['demo.delayed-sync-fail'])
+  })
+})

@@ -4,7 +4,9 @@ import { bytesAccess, CD_ENTRY_MAX, readZipDirectory, readZipEntry, ZipError, ty
 import { readRange } from '../../src/host/tauri/pack-source'
 import { builtinForm, directoryForm, zipForm, type PackReader } from '../../src/core/kernel/packs/reader'
 import { inspect } from '../../src/core/kernel/inspect'
-import { DEFAULT_BUDGET } from '../../src/core/kernel/guard/judge'
+import { DEFAULT_BUDGET, judge, type UnitInput } from '../../src/core/kernel/guard/judge'
+import { computeManifestHash, createRpmBody } from '../../src/shared/rpm'
+import { sha256 } from '../../src/shared/hash'
 import { toBytes } from '../../src/shared/bytes'
 import { buildZip } from '../helpers/zip-writer'
 import { baseManifest, makeUnit, newKeyPair, type FileMap } from '../helpers/packs'
@@ -141,6 +143,41 @@ describe('装载管线 ①–③', () => {
     const nested: FileMap = { 'pack.json': files['pack.json']!, 'units/a/pack.json': files['pack.json']!, 'units/b/pack.json': b['pack.json']!, 'units/b/assets/demo/image/x.png': b['assets/demo/image/x.png']! }
     const r2 = await inspect(await asBuiltin(nested))
     expect(r2.ok && r2.kind === 'bundle' && r2.units.map((u) => (u.ok ? 'ok' : u.code))).toEqual(['LOADER_MANIFEST_INVALID', 'ok'])
+  })
+  it('ZIP 分发包内的子单元保留 compressedSize，按单元收紧的 budget.ratio 拒绝超压缩比条目', async () => {
+    const sub = await makeUnit(
+      { ...baseManifest, id: 'demo.tight-zip', kind: 'resourcepack', ir: '^1', budget: { ratio: 2 } },
+      { 'assets/demo/text/big.txt': 'a'.repeat(500) },
+    )
+    const bundleFiles: FileMap = {
+      'pack.json': toBytes(JSON.stringify({ ...baseManifest, id: 'demo.tight-bundle', kind: 'bundle', units: ['u/a'] })),
+    }
+    for (const [p, d] of Object.entries(sub)) bundleFiles[`u/a/${p}`] = d
+    const reader = await asZip(bundleFiles)
+    const res = await inspect(reader)
+    expect(res.ok && res.kind).toBe('bundle')
+    if (!res.ok || res.kind !== 'bundle') return
+    const first = res.units[0]!
+    expect(first.ok && first.kind).toBe('unit')
+    if (!first.ok || first.kind !== 'unit') return
+    expect(first.unit.content.largestRatio).toBeGreaterThan(2)
+
+    const body = createRpmBody([], 'release', '2026.11.25-test', {})
+    const rpm = { ...body, manifestHash: await computeManifestHash(body) }
+    const input: UnitInput = {
+      target: 'unit',
+      rpm,
+      channel: 'release',
+      manifest: first.unit.manifest,
+      content: first.unit.content,
+      signature: first.unit.signature,
+      archiveHash: first.unit.archiveHash,
+      isolated: false,
+      runtime: { hostCaps: [], takenImplNames: new Map(), takenReplace: new Set() },
+      signingList: { publishers: [], revoked: [], expired: false },
+      trust: { publishers: [], approval: { archiveHash: await sha256(toBytes('ok')), approvedAt: 1 } },
+    }
+    expect(judge(input)).toEqual({ decision: 'reject', code: 'GUARD_BUDGET_EXCEEDED' })
   })
 })
 

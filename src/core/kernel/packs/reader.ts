@@ -129,7 +129,12 @@ export function subReader(parent: PackReader, prefix: string): PackReader {
     async files() {
       return (await parent.files())
         .filter((f) => f.path.startsWith(base))
-        .map((f) => ({ path: f.path.slice(base.length), size: f.size, ...copyFileSourceInfo(f) }))
+        .map((f) => ({
+          path: f.path.slice(base.length),
+          size: f.size,
+          ...(typeof f.compressedSize === 'number' ? { compressedSize: f.compressedSize } : {}),
+          ...copyFileSourceInfo(f),
+        }))
     },
     read: (path) => parent.read(base + path),
   }

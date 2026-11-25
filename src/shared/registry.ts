@@ -221,6 +221,7 @@ export class Registry<T = unknown> {
           try {
             if (prev) {
               if (prev.policy === 'closed') throw new RegistryError('GUARD_POLICY_CLOSED', `条目 ${e.id} 不开放覆盖`)
+              if (this.#decl.overridePolicy === 'closed') throw new RegistryError('GUARD_POLICY_CLOSED', `registry ${this.#decl.name} 不开放覆盖既有条目：${e.id}`)
               if (e.policy !== undefined && e.policy !== prev.policy) throw new RegistryError('LOADER_MANIFEST_INVALID', `覆盖既有条目时不得改 policy：${e.id}`)
             }
             const value = prev ? combine(prev.value, e.value, e.strategy) : structuredClone(e.value)

@@ -1,7 +1,7 @@
 // Registry 增量计算（设计文稿附录 D Q83；复核审计报告 P2-22）：只重算受影响的条目，结果与按剩余各层从头装一遍相同。
 import { Context } from 'cordis'
 import { describe, expect, it } from 'vitest'
-import { Registry, type LayerEntry } from '../../src/shared/registry'
+import { Registry, RegistryError, type LayerEntry } from '../../src/shared/registry'
 
 function registry(): Registry<unknown> {
   const root = new Context()
@@ -52,5 +52,23 @@ describe('Registry 增量计算', () => {
     expect(r.ids().at(-1)).toBe('demo:new')
     // 只重算两条：远小于把 5 万条整体深拷贝、合并、比较一遍的耗时
     expect(elapsed).toBeLessThan(500)
+  })
+  it('overridePolicy 为 closed 时，后续层不得覆盖已存在的 public 条目（返回 GUARD_POLICY_CLOSED）', () => {
+    const root = new Context()
+    root.provide('demo:locked-override', new Registry<unknown>(
+      { name: 'demo:locked-override', policy: 'public', overridePolicy: 'closed' },
+      () => ({ authorize() {} }),
+    ))
+    const locked = root.get('demo:locked-override') as Registry<unknown>
+    locked.mountLayer('demo.first', [{ id: 'demo:item', value: { v: 1 }, policy: 'public' }])
+    let err: unknown
+    try {
+      locked.mountLayer('demo.second', [{ id: 'demo:item', value: { v: 2 }, policy: 'public' }])
+    } catch (e) {
+      err = e
+    }
+    expect(err).toBeInstanceOf(RegistryError)
+    expect((err as RegistryError).code).toBe('GUARD_POLICY_CLOSED')
+    expect(locked.get('demo:item')).toEqual({ v: 1 })
   })
 })
