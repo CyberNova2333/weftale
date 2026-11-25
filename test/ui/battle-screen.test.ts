@@ -315,6 +315,108 @@ describe('战斗界面', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
     expect(t.backs()).toBe(0)
   })
+  it('异步结算完成前保持操作按钮禁用，迟到的状态图标就地补绘而不冲掉演出标记或重开按钮', async () => {
+    // 1. async settle() 等待期间，busy 必须维持，HUD／控制／手牌／队伍按钮不可用
+    const deps: PackDeps = { lookup: lookup(), slots: { turnOrder: (i, impl) => impl(i), targeting: (i, impl) => impl(i), formula: (i, impl) => impl(i) }, ai: (i, impl) => impl(i), defaultAi: searchAi }
+    const spec = setupBattle(ENCOUNTER, 11, deps)
+    let rt: BattleRuntime = readSpec(spec)
+    let settling = false
+    let finishSettle!: (result: ReturnType<typeof settle>['result']) => void
+    const host1 = document.createElement('div')
+    host1.style.width = '900px'
+    document.body.append(host1)
+    nodes.push(host1)
+    const dispose1 = battleScreen({
+      host: {
+        dispatch: async () => {
+          const data = structuredClone(rt.frame.data) as unknown as PackState
+          data.outcome = 'win'
+          rt = { ...rt, frame: { ...rt.frame, data: data as never, result: { outcome: 'win', turns: data.turn } } }
+        },
+        settle: () => new Promise((resolve) => {
+          settling = true
+          finishSettle = resolve
+        }),
+      },
+      state: { snapshot: () => snapshot(rt) },
+      scenes: () => undefined,
+      delay: async () => {},
+      warn: () => {},
+    }).render(host1, { params: { encounter: 'test:fight' }, navigate: () => {}, back: () => true })
+    for (let i = 0; i < 3; i++) host1.querySelector<HTMLButtonElement>('.adv-battle-card:not([disabled])')!.click()
+    host1.querySelector<HTMLButtonElement>('.adv-battle-go')!.click()
+    for (let i = 0; i < 20 && !settling; i++) await idle()
+    expect(settling).toBe(true)
+    expect(host1.querySelector('.adv-battle-result')).toBeNull()
+    for (const btn of host1.querySelectorAll<HTMLButtonElement>('.adv-battle-go, .adv-battle-picked button, .adv-battle-hand button, .adv-battle-team button, .adv-battle-hud .adv-battle-unit.enemy')) {
+      expect(btn.disabled).toBe(true)
+    }
+    finishSettle({ outcome: 'win', turns: 1 })
+    for (let i = 0; i < 20 && !host1.querySelector('.adv-battle-result'); i++) await idle()
+    expect(host1.querySelector<HTMLButtonElement>('.adv-battle-result button')?.disabled).toBe(false)
+    for (const btn of host1.querySelectorAll<HTMLButtonElement>('.adv-battle-hud button')) expect(btn.disabled).toBe(true)
+    dispose1()
+
+    // 2. 迟到图标就地修补 [data-vpath]；保留 .acting、弹窗与已禁用的 HUD 按钮；图标失败可恢复且撤下后不再告警
+    const pendingIcons = new Map<string, { resolve: (v: { url: string; dispose(): void } | undefined) => void; reject: (err: unknown) => void }>()
+    const iconAttempts = new Map<string, number>()
+    const warns: string[] = []
+    let disposedCount = 0
+    const spec2 = setupBattle(ENCOUNTER, 11, deps)
+    const state2 = spec2.data as unknown as PackState
+    state2.units.find((u) => u.id === 'e0')!.statuses.push(
+      { effect: 'debuff', key: 'def', value: 0.2, by: 'ally', expires: 3 },
+      { effect: 'ailment', key: 'poison', value: 0.04, by: 'ally', expires: 3 },
+    )
+    const rt2 = readSpec(spec2)
+    const host2 = document.createElement('div')
+    host2.style.width = '900px'
+    document.body.append(host2)
+    nodes.push(host2)
+    const dispose2 = battleScreen({
+      host: { dispatch: async () => {}, settle: async () => settle(rt2).result },
+      state: { snapshot: () => snapshot(rt2) },
+      scenes: () => undefined,
+      delay: async () => {},
+      warn: (m) => void warns.push(m),
+      icon: (vpath) => {
+        iconAttempts.set(vpath, (iconAttempts.get(vpath) ?? 0) + 1)
+        return new Promise((resolve, reject) => { pendingIcons.set(vpath, { resolve, reject }) })
+      },
+    }).render(host2, { params: { encounter: 'test:fight' }, navigate: () => {}, back: () => true })
+    const defVpath = 'assets/framework/image/battle/status/debuff-def.png'
+    const poisonVpath = 'assets/framework/image/battle/status/ailment-poison.png'
+    const plate = host2.querySelector<HTMLButtonElement>('.adv-battle-unit[data-unit="e0"]')!
+    expect(plate.querySelector(`.adv-battle-status[data-vpath="${defVpath}"] .adv-battle-status-icon`)).toBeNull()
+    plate.classList.add('acting')
+    plate.disabled = true
+    const popup = document.createElement('span')
+    popup.className = 'adv-battle-popup'
+    popup.textContent = '123'
+    plate.append(popup)
+
+    pendingIcons.get(defVpath)!.resolve({ url: PIXEL, dispose: () => { disposedCount++ } })
+    await idle()
+    expect(host2.querySelector<HTMLButtonElement>('.adv-battle-unit[data-unit="e0"]')).toBe(plate)
+    expect(plate.classList.contains('acting')).toBe(true)
+    expect(plate.disabled).toBe(true)
+    expect(plate.querySelector('.adv-battle-popup')?.textContent).toBe('123')
+    expect(plate.querySelector(`.adv-battle-status[data-vpath="${defVpath}"] .adv-battle-status-icon`)?.getAttribute('src')).toBe(PIXEL)
+    expect(host2.querySelector(`.adv-battle-detail-item[data-vpath="${defVpath}"] .adv-battle-status-icon`)?.getAttribute('src')).toBe(PIXEL)
+
+    pendingIcons.get(poisonVpath)!.reject(new Error('临时读取失败'))
+    await idle()
+    expect(warns).toHaveLength(1)
+    // 失败清出缓存后，刷新界面会再次尝试加载；但在界面撤下后的迟到拒绝不再告警
+    host2.querySelector<HTMLButtonElement>('.adv-battle-unit[data-unit="a0"]')!.click()
+    host2.querySelector<HTMLButtonElement>('.adv-battle-unit[data-unit="e0"]')!.click()
+    expect(iconAttempts.get(poisonVpath)).toBe(2)
+    dispose2()
+    pendingIcons.get(poisonVpath)!.reject(new Error('撤下后迟到失败'))
+    await idle()
+    expect(warns).toHaveLength(1)
+    expect(disposedCount).toBe(1)
+  })
   it('站位：我方在左、敌方在右；后排在上方且更小', () => {
     const a = placement({ side: 'ally', cell: 2 })
     const b = placement({ side: 'ally', cell: 8 })

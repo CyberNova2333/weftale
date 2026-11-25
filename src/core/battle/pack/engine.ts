@@ -12,7 +12,7 @@ import type { CardKind } from './data'
 import { isRedraw, NO_HEAL } from './effects'
 import { applyEffects } from './apply'
 import { defaultTurnOrder } from './defaults'
-import { addMp, adopt, chanceOf, hurt, judge, log, mpRate, roll, shuffleTake, snapshot } from './kit'
+import { addMp, adopt, chanceOf, frameOf, hurt, judge, log, mpRate, roll, shuffleTake, snapshot } from './kit'
 import { resolveAttack } from './strike'
 import { settleSkills, useSkill } from './skills'
 import { alive, sideOf, unitOf, type CurrentAttack, type HandCard, type PackState, type Side, type UnitState } from './state'
@@ -340,10 +340,33 @@ export function enemyAct(e: Engine, actor: UnitState, move: EnemyMove): void {
   }
 }
 
+/** 推演用轻量状态复制：保留只读 ruleset 与静态定义引用，仅复制可变战斗字段。 */
+export function clonePackState(state: PackState, emptyLog = false): PackState {
+  return {
+    ...state,
+    units: state.units.map((u) => ({
+      ...u,
+      skills: u.skills.map((s) => ({ ...s })),
+      statuses: u.statuses.map((s) => ({ ...s })),
+    })),
+    hand: [...state.hand],
+    previous: {
+      owners: [...state.previous.owners],
+      ...(state.previous.solo !== undefined ? { solo: state.previous.solo } : {}),
+    },
+    ...(state.current !== undefined ? { current: { ...state.current } } : {}),
+    log: emptyLog ? [] : [...state.log],
+    stats: { ...state.stats },
+  }
+}
+
+/** 推演时免去 ruleset 等静态数据的重复深拷贝；真实结算仍交完整快照。 */
+export const expectedFrame = (e: Engine): BattleFrame =>
+  (e.expected ? frameOf(clonePackState(e.state), e.random) : snapshot(e))
+
 /** 推演：在副本上按期望值走一遍，返回推演后的状态（不动真实状态与随机状态）。 */
 export function previewMove(e: Engine, actorId: string, move: EnemyMove): PackState {
-  const copy: Engine = { ...e, state: structuredClone(e.state), random: e.random, expected: true }
-  copy.state.log = []
+  const copy: Engine = { ...e, state: clonePackState(e.state, true), random: e.random, expected: true }
   enemyAct(copy, unitOf(copy.state, actorId)!, move)
   return copy.state
 }
@@ -351,7 +374,7 @@ export function previewMove(e: Engine, actorId: string, move: EnemyMove): PackSt
 export function enemyPhase(e: Engine): void {
   const enemies = sideOf(e.state, 'enemy').map((u) => u.id)
   if (enemies.length === 0) return
-  const orderInput: TurnOrderInput = { frame: snapshot(e), units: enemies }
+  const orderInput: TurnOrderInput = { frame: expectedFrame(e), units: enemies }
   const order = readTurnOrder(orderInput, e.slots.turnOrder(orderInput, defaultTurnOrder))
   adopt(e, order.random)
   for (const id of order.order) {
@@ -364,7 +387,7 @@ export function enemyPhase(e: Engine): void {
     }
     const options = enemyOptions(e.state, actor)
     if (options.length === 0) continue
-    const input: AiInput = { frame: snapshot(e), side: 'enemy', actor: id, options, preview: (move: EnemyMove) => previewMove(e, id, move) }
+    const input: AiInput = { frame: expectedFrame(e), side: 'enemy', actor: id, options, preview: (move: EnemyMove) => previewMove(e, id, move) }
     const decision = e.ai(input, e.defaultAi)
     const move = readMove(options, decision)
     adopt(e, (decision as AiDecision).random)

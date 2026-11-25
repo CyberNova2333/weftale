@@ -14,6 +14,7 @@ import type { RewardGrant } from '../rewards'
 import { finisherKind, gaugesAfter, mustPass, AUTO, PASS, type Pick as Choice } from './engine'
 import { alive, type LogEntry, type PackState, type UnitState } from './state'
 import type { CardKind, PierceDirection } from './data'
+import { readInput, standardInputRoute, STORY_INPUT_EVENT } from '../../../shared/input-route'
 import { WEAKNESSES, type Stat, type Status } from './effects'
 import { controlled, has, statusIcon, turnsLeft } from './status'
 import type { SkillAction } from './skills'
@@ -158,6 +159,7 @@ export function battleScreen(deps: BattleScreenDeps) {
       let autoFailed = false
       let menu: HTMLElement | undefined
       let skillPicker: HTMLElement | undefined
+      let finished = false
       /** 正在播放的这一回合里各单位的血量（逐条伤害扣减）与状态（逐条更新）。 */
       let shownHp = new Map<string, number>()
       let shownStatuses = new Map<string, readonly Status[]>()
@@ -169,6 +171,7 @@ export function battleScreen(deps: BattleScreenDeps) {
       let clock: PackState | undefined
 
       // —— 状态图标：按 VPath 取一次、界面撤下时一并释放 ——
+      const escapeAttr = (value: string) => typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(value) : value.replace(/["\\]/g, '\\$&')
       const icons = new Map<string, { readonly url: string; dispose(): void } | null>()
       const iconUrl = (vpath: string): string | undefined => {
         const hit = icons.get(vpath)
@@ -177,10 +180,23 @@ export function battleScreen(deps: BattleScreenDeps) {
         icons.set(vpath, null)
         deps.icon(vpath).then((got) => {
           if (ac.signal.aborted) return got?.dispose()
-          if (!got) return
+          if (!got) {
+            icons.delete(vpath)
+            return
+          }
           icons.set(vpath, got)
-          if (lastHud) drawHud(lastHud)
-        }, (error: unknown) => deps.warn(`状态图标未能显示：${vpath}（${String((error as Error)?.message ?? error)}）`))
+          const escaped = escapeAttr(vpath)
+          for (const box of hud.querySelectorAll<HTMLElement>(`.adv-battle-status[data-vpath="${escaped}"]`)) {
+            if (!box.querySelector('.adv-battle-status-icon')) box.prepend(el(doc, 'img', { class: 'adv-battle-status-icon', src: got.url, alt: '' }))
+          }
+          for (const row of detail.querySelectorAll<HTMLElement>(`.adv-battle-detail-item[data-vpath="${escaped}"]`)) {
+            const placeholder = row.querySelector('.adv-battle-status')
+            if (placeholder) placeholder.replaceWith(el(doc, 'img', { class: 'adv-battle-status-icon', src: got.url, alt: '' }))
+          }
+        }, (error: unknown) => {
+          icons.delete(vpath)
+          if (!ac.signal.aborted) deps.warn(`状态图标未能显示：${vpath}（${String((error as Error)?.message ?? error)}）`)
+        })
         return undefined
       }
 
@@ -188,7 +204,8 @@ export function battleScreen(deps: BattleScreenDeps) {
       const castUnit = (u: UnitState) => {
         if (!scene || !u.portrait) return
         const p = placement(u)
-        scene.cast({ id: u.id, action: 'show', asset: u.portrait, position: p.x, y: p.y, scale: p.scale, layer: Math.floor(u.cell / 3) }).catch((error: unknown) => deps.warn(`立绘未能上台：${u.portrait}（${String((error as Error)?.message ?? error)}）`))
+        scene.cast({ id: u.id, action: 'show', asset: u.portrait, position: p.x, y: p.y, scale: p.scale, layer: Math.floor(u.cell / 3) })
+          .catch((error: unknown) => { if (!ac.signal.aborted) deps.warn(`立绘未能上台：${u.portrait}（${String((error as Error)?.message ?? error)}）`) })
       }
       const initial = read()
       try {
@@ -197,7 +214,7 @@ export function battleScreen(deps: BattleScreenDeps) {
         deps.warn(`战场舞台未能开启：${String((error as Error)?.message ?? error)}`)
       }
       if (scene && initial) {
-        if (initial.background) scene.bg(initial.background).catch((error: unknown) => deps.warn(`战斗背景未能显示：${String((error as Error)?.message ?? error)}`))
+        if (initial.background) scene.bg(initial.background).catch((error: unknown) => { if (!ac.signal.aborted) deps.warn(`战斗背景未能显示：${String((error as Error)?.message ?? error)}`) })
         for (const u of initial.units) if (alive(u)) castUnit(u)
       }
 
@@ -217,8 +234,9 @@ export function battleScreen(deps: BattleScreenDeps) {
         const items: HTMLElement[] = [...groups.values()].slice(0, PLATE_ICONS).map((all) => {
           const turns = Math.max(...all.map((x) => turnsLeft(clock ?? s, x)))
           const label = `${all.map(statusLabel).join('；')}（剩 ${turns} 回合）`
-          const url = iconUrl(statusIcon(all[0]!))
-          return el(doc, 'span', { class: `adv-battle-status ${all[0]!.effect}`, 'data-skin': 'battle.unit.status', role: 'img', 'aria-label': label, title: label },
+          const vpath = statusIcon(all[0]!)
+          const url = iconUrl(vpath)
+          return el(doc, 'span', { class: `adv-battle-status ${all[0]!.effect}`, 'data-skin': 'battle.unit.status', 'data-vpath': vpath, role: 'img', 'aria-label': label, title: label },
             url && el(doc, 'img', { class: 'adv-battle-status-icon', src: url, alt: '' }),
             el(doc, 'span', { class: 'adv-battle-status-turns', 'data-skin': 'battle.unit.status.turns', 'aria-hidden': 'true' }, String(turns)))
         })
@@ -234,8 +252,9 @@ export function battleScreen(deps: BattleScreenDeps) {
         detail.replaceChildren(
           el(doc, 'span', { class: 'adv-battle-detail-title' }, `${u.name}的状态`),
           ...list.map((st) => {
-            const url = iconUrl(statusIcon(st))
-            return el(doc, 'span', { class: `adv-battle-detail-item ${st.effect}`, 'data-skin': 'battle.detail.item' },
+            const vpath = statusIcon(st)
+            const url = iconUrl(vpath)
+            return el(doc, 'span', { class: `adv-battle-detail-item ${st.effect}`, 'data-skin': 'battle.detail.item', 'data-vpath': vpath },
               url ? el(doc, 'img', { class: 'adv-battle-status-icon', src: url, alt: '' }) : el(doc, 'span', { class: `adv-battle-status ${st.effect}`, 'data-skin': 'battle.unit.status', 'aria-hidden': 'true' }),
               `${statusLabel(st)}　剩 ${turnsLeft(clock ?? s, st)} 回合`)
           }))
@@ -272,7 +291,7 @@ export function battleScreen(deps: BattleScreenDeps) {
           }
           // 多格敌方的名牌重复点击逐格切换；其他单位只改目标或状态明细
           return enemy
-            ? el(doc, 'button', { ...attrs, type: 'button', 'aria-pressed': String(u.id === target), disabled: busy || s.allyControl === 'auto' || !alive(u), onclick: () => {
+            ? el(doc, 'button', { ...attrs, type: 'button', 'aria-pressed': String(u.id === target), disabled: busy || finished || s.allyControl === 'auto' || !alive(u), onclick: () => {
               if (target === u.id) {
                 const at = u.cells.indexOf(targetCell ?? u.cell)
                 targetCell = u.cells[(at + 1) % u.cells.length]
@@ -283,7 +302,7 @@ export function battleScreen(deps: BattleScreenDeps) {
               inspect = u.id
               draw()
             } }, ...body)
-            : el(doc, 'button', { ...attrs, type: 'button', disabled: !alive(u), onclick: () => { inspect = u.id; draw() } }, ...body)
+            : el(doc, 'button', { ...attrs, type: 'button', disabled: finished || !alive(u), onclick: () => { inspect = u.id; draw() } }, ...body)
         })
         hud.replaceChildren(...plates)
         drawDetail(s)
@@ -296,12 +315,12 @@ export function battleScreen(deps: BattleScreenDeps) {
           const mp = Math.floor(u.mp10 / 10)
           const finisher = kind && el(doc, 'button', {
             class: 'adv-battle-finisher', type: 'button', 'data-skin': 'battle.member.finisher',
-            disabled: busy || s.allyControl === 'auto' || picks.length >= 3 || usedFinisher.has(u.id) || !target,
+            disabled: busy || finished || s.allyControl === 'auto' || picks.length >= 3 || usedFinisher.has(u.id) || !target,
             onclick: () => { addPick(kind === 'avatar' ? { avatar: u.id, target: target! } : { finisher: u.id, target: target! }) },
           }, kind === 'avatar' ? '化身技' : '秘技')
           const skills = u.skills.map((skill) => el(doc, 'button', {
             class: 'adv-battle-skill', type: 'button', 'data-skin': 'battle.member.skill',
-            disabled: busy || s.allyControl === 'auto' || !alive(u) || skill.remaining !== 0 || controlled(u) || has(u, ['skill-seal']),
+            disabled: busy || finished || s.allyControl === 'auto' || !alive(u) || skill.remaining !== 0 || controlled(u) || has(u, ['skill-seal']),
             title: skill.remaining === 'pending' ? '等待首次回合结算初始化' : skill.remaining > 0 ? `冷却 ${skill.remaining} 回合` : has(u, ['skill-seal']) ? '技能封印中' : controlled(u) ? '被控制，不能使用' : `使用技能「${skill.name ?? skill.id}」`,
             onclick: () => openSkill(u.id, skill.id),
           }, skill.remaining === 'pending' ? `${skill.name ?? skill.id}（待初始化）` : skill.remaining > 0 ? `${skill.name ?? skill.id}（冷却 ${skill.remaining}）` : skill.name ?? skill.id))
@@ -322,7 +341,7 @@ export function battleScreen(deps: BattleScreenDeps) {
           const card = owner.cards[h.card]!
           return el(doc, 'button', {
             class: `adv-battle-card ${card.kind}${used.has(i) ? ' active' : ''}`, type: 'button', 'data-skin': 'battle.card',
-            'aria-pressed': String(used.has(i)), disabled: busy || s.allyControl === 'auto' || used.has(i) || picks.length >= 3 || !target,
+            'aria-pressed': String(used.has(i)), disabled: busy || finished || s.allyControl === 'auto' || used.has(i) || picks.length >= 3 || !target,
             onclick: () => addPick({ hand: i, target: target! }),
           }, el(doc, 'span', { class: 'adv-battle-card-kind' }, cardLabel(card.kind, card.direction)), el(doc, 'span', { class: 'adv-battle-card-owner' }, owner.name))
         }))
@@ -354,7 +373,7 @@ export function battleScreen(deps: BattleScreenDeps) {
                 }
                 draw()
               }
-              relay = el(doc, 'button', { class: `adv-battle-relay${p.relayTo ? ' active' : ''}`, type: 'button', 'data-skin': 'battle.relay', disabled: busy, 'aria-pressed': String(!!p.relayTo), onclick: next },
+              relay = el(doc, 'button', { class: `adv-battle-relay${p.relayTo ? ' active' : ''}`, type: 'button', 'data-skin': 'battle.relay', disabled: busy || finished, 'aria-pressed': String(!!p.relayTo), onclick: next },
                 p.relayTo ? `接力 → ${unitName(s, p.relayTo)}` : '接力')
             }
           } else {
@@ -362,14 +381,14 @@ export function battleScreen(deps: BattleScreenDeps) {
             label = `${'finisher' in p ? '秘技' : '化身技'}·${unitName(s, id)}`
           }
           return el(doc, 'span', { class: 'adv-battle-slot', 'data-skin': 'battle.picked.slot' },
-            el(doc, 'button', { class: 'adv-battle-slot-card', type: 'button', 'data-skin': 'battle.picked.card', disabled: busy, title: '撤回这一张', onclick: () => { picks.splice(i, 1); draw() } }, `${label} → ${unitName(s, p.target)}${p.targetCell !== undefined ? `（格 ${p.targetCell + 1}）` : ''}`),
+            el(doc, 'button', { class: 'adv-battle-slot-card', type: 'button', 'data-skin': 'battle.picked.card', disabled: busy || finished, title: '撤回这一张', onclick: () => { picks.splice(i, 1); draw() } }, `${label} → ${unitName(s, p.target)}${p.targetCell !== undefined ? `（格 ${p.targetCell + 1}）` : ''}`),
             relay)
         })
         picked.replaceChildren(...slots)
         // 我方全员被控制、没有手牌时只能空过这一回合（Q99）
         const pass = mustPass(s)
         go.textContent = pass ? '跳过' : '出击'
-        go.disabled = busy || s.allyControl === 'auto' || (pass ? picks.length !== 0 : picks.length !== 3)
+        go.disabled = busy || finished || s.allyControl === 'auto' || (pass ? picks.length !== 0 : picks.length !== 3)
       }
       function closeSkillPicker() {
         skillPick = undefined
@@ -377,7 +396,7 @@ export function battleScreen(deps: BattleScreenDeps) {
         skillPicker = undefined
       }
       function drawSkillPicker(s: PackState) {
-        if (!skillPick || busy) {
+        if (!skillPick || busy || finished) {
           closeSkillPicker()
           return
         }
@@ -418,13 +437,13 @@ export function battleScreen(deps: BattleScreenDeps) {
         drawHand(s)
         drawPicked(s)
         drawSkillPicker(s)
-        if (s.allyControl === 'auto' && status() === 'active' && !busy && !autoFailed) void submit(true)
+        if (s.allyControl === 'auto' && status() === 'active' && !busy && !finished && !autoFailed) void submit(true)
       }
       function openSkill(unit: string, skill: string) {
         const s = read()
         const actor = s?.units.find((u) => u.id === unit)
         const active = actor?.skills.find((x) => x.id === skill)
-        if (!s || !actor || !active || busy || !alive(actor) || active.remaining !== 0 || controlled(actor) || has(actor, ['skill-seal'])) return
+        if (!s || !actor || !active || busy || finished || !alive(actor) || active.remaining !== 0 || controlled(actor) || has(actor, ['skill-seal'])) return
         if (active.target === 'target') {
           skillPick = { unit, skill }
           draw()
@@ -433,7 +452,7 @@ export function battleScreen(deps: BattleScreenDeps) {
         }
       }
       function addPick(p: Choice) {
-        if (busy || picks.length >= 3) return
+        if (busy || finished || picks.length >= 3) return
         const unit = read()?.units.find((u) => u.id === p.target)
         picks.push(unit && unit.cells.length > 1 && targetCell !== undefined ? { ...p, targetCell } : p)
         draw()
@@ -447,7 +466,7 @@ export function battleScreen(deps: BattleScreenDeps) {
         banner.hidden = true
       }
       const popup = (unit: string, text: string, kind?: string) => {
-        hud.querySelector(`[data-unit="${unit}"]`)?.append(el(doc, 'span', { class: `adv-battle-popup${kind ? ` ${kind}` : ''}`, 'data-skin': 'battle.popup' }, text))
+        hud.querySelector(`[data-unit="${escapeAttr(unit)}"]`)?.append(el(doc, 'span', { class: `adv-battle-popup${kind ? ` ${kind}` : ''}`, 'data-skin': 'battle.popup' }, text))
       }
       async function play(before: PackState, after: PackState) {
         shownHp = new Map(before.units.map((u) => [u.id, u.hp]))
@@ -479,11 +498,11 @@ export function battleScreen(deps: BattleScreenDeps) {
               const actor = after.units.find((u) => u.id === entry.actor)!
               const p = placement(actor)
               const step = actor.side === 'ally' ? 0.03 : -0.03
-              hud.querySelector(`[data-unit="${entry.actor}"]`)?.classList.add('acting')
+              hud.querySelector(`[data-unit="${escapeAttr(entry.actor)}"]`)?.classList.add('acting')
               if (scene && actor.portrait) await scene.cast({ id: actor.id, action: 'move', position: p.x + step, ms: 120 }).catch(() => {})
               await deps.delay(160, ac.signal)
               if (scene && actor.portrait) await scene.cast({ id: actor.id, action: 'move', position: p.x, ms: 120 }).catch(() => {})
-              hud.querySelector(`[data-unit="${entry.actor}"]`)?.classList.remove('acting')
+              hud.querySelector(`[data-unit="${escapeAttr(entry.actor)}"]`)?.classList.remove('acting')
               break
             }
             case 'damage': {
@@ -543,7 +562,7 @@ export function battleScreen(deps: BattleScreenDeps) {
       }
       async function submit(auto = false) {
         const before = read()
-        if (busy || !before || ac.signal.aborted) return
+        if (busy || finished || !before || ac.signal.aborted) return
         const pass = mustPass(before)
         if (!auto && picks.length !== (pass ? 0 : 3)) return
         busy = true
@@ -562,13 +581,20 @@ export function battleScreen(deps: BattleScreenDeps) {
           return
         }
         if (ac.signal.aborted) return
+        if (status() === 'ended') {
+          finished = true
+          draw()
+          await finish()
+          if (ac.signal.aborted) return
+          busy = false
+          return
+        }
         busy = false
         draw()
-        if (status() === 'ended') await finish()
       }
       async function submitSkill(action: SkillAction) {
         const before = read()
-        if (busy || !before) return
+        if (busy || finished || !before || ac.signal.aborted) return
         busy = true
         draw()
         try {
@@ -585,25 +611,37 @@ export function battleScreen(deps: BattleScreenDeps) {
           return
         }
         if (ac.signal.aborted) return
+        if (status() === 'ended') {
+          finished = true
+          draw()
+          await finish()
+          if (ac.signal.aborted) return
+          busy = false
+          return
+        }
         busy = false
         draw()
-        if (status() === 'ended') await finish()
       }
       async function finish() {
+        finished = true
         let result: BattleResult | undefined
         let reward: RewardGrant | undefined
         let rewardError: string | undefined
         try {
           result = await deps.host.settle()
+          if (ac.signal.aborted) return
+          const rewardSource = typeof options.params.encounter === 'string' ? options.params.encounter : typeof options.params.sequence === 'string' ? options.params.sequence : undefined
           if (result.reward !== undefined) reward = result.reward
-          else if (typeof options.params.encounter === 'string' && deps.reward) {
-            try { reward = deps.reward(options.params.encounter, result) }
+          else if (rewardSource !== undefined && deps.reward) {
+            try { reward = deps.reward(rewardSource, result) }
             catch (error) { rewardError = `奖励处理失败：${String((error as Error)?.message ?? error)}` }
           }
         } catch (error) {
+          if (ac.signal.aborted) return
           info.textContent = `结算失败：${String((error as Error)?.message ?? error)}`
           return
         }
+        if (ac.signal.aborted) return
         const outcome = result.outcome
         const win = outcome === 'win'
         const complete = outcome === 'complete'
@@ -634,8 +672,9 @@ export function battleScreen(deps: BattleScreenDeps) {
         root.append(menu)
         resume.focus()
       }
-      const onKey = (event: KeyboardEvent) => {
-        if (event.key !== 'Escape' || event.defaultPrevented || !root.isConnected || root.closest('[hidden]')) return
+      const onKey = (event: Event) => {
+        if (event.defaultPrevented || !root.isConnected || root.closest('[hidden]')) return
+        if (readInput(standardInputRoute, 'control', event)?.type !== 'back') return
         event.preventDefault()
         if (skillPicker) {
           closeSkillPicker()
@@ -646,6 +685,7 @@ export function battleScreen(deps: BattleScreenDeps) {
         else toggleMenu()
       }
       doc.addEventListener('keydown', onKey)
+      doc.addEventListener(STORY_INPUT_EVENT, onKey)
 
       draw()
       // 打开时就已分出胜负（不该发生，保险起见）：直接结算
@@ -655,6 +695,7 @@ export function battleScreen(deps: BattleScreenDeps) {
         for (const got of icons.values()) got?.dispose()
         icons.clear()
         doc.removeEventListener('keydown', onKey)
+        doc.removeEventListener(STORY_INPUT_EVENT, onKey)
         scene?.dispose()
         root.remove()
       }

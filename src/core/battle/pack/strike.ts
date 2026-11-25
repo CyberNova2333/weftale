@@ -12,8 +12,8 @@ import { applyEffects, inflictOnHit } from './apply'
 import type { PierceDirection, Range } from './data'
 import type { Status } from './effects'
 import { coveredCells, defaultFormula, defaultTargeting, matchup } from './defaults'
-import type { Engine } from './engine'
-import { addMp, adopt, anyPass, byOrigin, chanceOf, consume, judge, log, mpRate, opposite, roll, snapshot, wound } from './kit'
+import { clonePackState, expectedFrame, type Engine } from './engine'
+import { addMp, adopt, anyPass, byOrigin, chanceOf, consume, judge, log, mpRate, opposite, roll, wound } from './kit'
 import { alive, sideOf, unitOf, type AttackRolls, type CurrentAttack, type PackState, type UnitState } from './state'
 import { triggerPassives } from './skills'
 import { anyAilment, atkRate, controlled, dying, enhances, maxChance, missChance, missRolls, stat, sumChance } from './status'
@@ -132,8 +132,10 @@ function runSteps(e: Engine, s: Strike, steps: readonly Step[], from = 0): void 
     }
     const total = fork.reduce((sum, o) => sum + o.p, 0)
     const branches = fork.map((o) => {
-      const c: Engine = { ...e, state: structuredClone(e.state) }
-      const cs = structuredClone(s)
+      const c: Engine = { ...e, state: e.expected ? clonePackState(e.state) : structuredClone(e.state) }
+      const cs: Strike = e.expected
+        ? { ...s, targets: [...s.targets], damaged: [...s.damaged], hit: { ...s.hit }, hitCells: { ...s.hitCells } }
+        : structuredClone(s)
       o.apply(cs, c)
       runSteps(c, cs, steps, i + 1)
       // 分支也必须完成一击后的状态清理；否则分支中倒下的单位会把状态带回合成结果。
@@ -220,7 +222,7 @@ const targetStep: Step = (e, s) => {
   const attacker = unit(e, s.actor)
   e.state.current = currentOf(e, s)
   const opponents = sideOf(e.state, opposite(attacker.side)).map((u) => u.id)
-  const input: TargetingInput = { frame: snapshot(e), action: { kind: 'immediate', action: { actor: s.actor } }, actor: s.actor, candidates: opponents }
+  const input: TargetingInput = { frame: expectedFrame(e), action: { kind: 'immediate', action: { actor: s.actor } }, actor: s.actor, candidates: opponents }
   const chosen = readTargets(input, e.slots.targeting(input, defaultTargeting))
   adopt(e, chosen.random)
   s.targets = [...chosen.targets]
@@ -398,7 +400,7 @@ const damageStep: Step = (e, s) => {
   const before = new Map(ids.map((id) => [id, unit(e, id).hp]))
   const rolls = rollsFor(e, attacker, ids, s.kind, s.hitCells)
   e.state.current = currentOf(e, s, rolls)
-  const input: FormulaInput = { frame: snapshot(e), action: { kind: 'immediate', action: { actor: s.actor } }, actor: s.actor, targets: ids }
+  const input: FormulaInput = { frame: expectedFrame(e), action: { kind: 'immediate', action: { actor: s.actor } }, actor: s.actor, targets: ids }
   let source: FormulaSource = { kind: 'replace' }
   const resolved = e.slots.damage?.(input, e.expected)
   const out = resolved?.output ?? readDamageOutput(input, e.slots.formula(structuredClone(input), (value) => {

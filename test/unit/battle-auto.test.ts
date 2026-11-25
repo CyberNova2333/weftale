@@ -62,4 +62,59 @@ describe('AUTO 候选与选择', () => {
     const { allyControl: _enabled, ...manual } = structuredClone(t.state)
     expect(() => checkPicks(manual, [AUTO])).toThrow('未启用')
   })
+
+  it('多卡牌与多目标（含接力与重复牌）完整枚举不截断，去重剪枝与逐项基准保持一致且满足严格先后平局决胜', () => {
+    // 1. 大候选空间（15 张手牌 + 单敌方 + 一名满接力槽单位）：不设隐藏上限且性能可控
+    const bigDeps: PackDeps = { lookup: lookup(), slots, ai: (i, impl) => impl(i), defaultAi: searchAi }
+    const bigSpec = setupBattle({ ...ENCOUNTER, enemies: [{ unit: 'test:slime', cell: 4 }], allyControl: 'auto' }, 43, bigDeps)
+    const bigState = bigSpec.data as unknown as PackState
+    bigState.units.find((u) => u.id === 'a0')!.gauge = bigState.ruleset.relayGauge
+    bigState.hand = [
+      { owner: 'a0', card: 0 }, { owner: 'a0', card: 1 }, { owner: 'a0', card: 2 }, { owner: 'a0', card: 3 }, { owner: 'a0', card: 4 },
+      { owner: 'a1', card: 0 }, { owner: 'a1', card: 1 }, { owner: 'a1', card: 2 }, { owner: 'a1', card: 3 }, { owner: 'a1', card: 4 },
+      { owner: 'a2', card: 0 }, { owner: 'a2', card: 1 }, { owner: 'a2', card: 2 }, { owner: 'a2', card: 3 }, { owner: 'a2', card: 4 },
+    ]
+    const startedAt = performance.now()
+    const bigOptions = autoOptions(bigState)
+    const bigChosen = decideAuto({ state: bigState, random: bigSpec.seed, expected: false, slots, ai: (i, impl) => impl(i), defaultAi: searchAi })
+    const elapsedMs = performance.now() - startedAt
+    expect(bigOptions.length).toBe(8190)
+    expect(bigChosen).toHaveLength(3)
+    expect(() => checkPicks(bigState, bigChosen)).not.toThrow()
+    expect(elapsedMs).toBeLessThan(5000)
+
+    // 2. 含完全重复卡牌与接力的候选空间：searchAi（canonical 去重 + postPlayerCache）与两两无去重全比对选出完全相同的最早选项
+    const dupDeps: PackDeps = { lookup: lookup(), slots, ai: (i, impl) => impl(i), defaultAi: searchAi }
+    const dupSpec = setupBattle({ ...ENCOUNTER, enemies: [{ unit: 'test:slime', cell: 4 }], allyControl: 'auto' }, 43, dupDeps)
+    const dupState = dupSpec.data as unknown as PackState
+    dupState.units.find((u) => u.id === 'a0')!.gauge = dupState.ruleset.relayGauge
+    // 故意让后排出现与前排相同卡面，并验证最先出现的等价候选在平局时胜出
+    dupState.hand = [
+      { owner: 'a0', card: 0 },
+      { owner: 'a1', card: 0 },
+      { owner: 'a0', card: 0 },
+      { owner: 'a2', card: 0 },
+    ]
+    const allOptions = autoOptions(dupState)
+    let searchInput: AiInput | undefined
+    const fullChosen = decideAuto({
+      state: dupState,
+      random: dupSpec.seed,
+      expected: false,
+      slots,
+      ai: (input, impl) => {
+        if (!searchInput && input.side === 'ally') searchInput = input
+        return impl(input)
+      },
+      defaultAi: searchAi,
+    })
+    if (!searchInput || searchInput.side !== 'ally') throw new Error('expected ally')
+    // 不去重逐对比较（Strict >：只有严格更高分才替换，保证同分保留最前选项）
+    let naiveBest = allOptions[0]!
+    for (let i = 1; i < allOptions.length; i++) {
+      const winner = searchAi({ ...searchInput, options: [naiveBest, allOptions[i]!] }) as { action: { picks: typeof fullChosen } }
+      naiveBest = winner.action as typeof naiveBest
+    }
+    expect(fullChosen).toEqual(naiveBest.picks)
+  })
 })

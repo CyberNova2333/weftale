@@ -3,7 +3,7 @@
 // battle:ai@1 的内置默认条目（Q96、Q99、Q111）：敌方单次搜索与我方 AUTO 整组搜索共用期望推演。
 // 按行动方的对方阵营评估收益；同分取 options 里靠前的一个，不用随机数，同一状态必得同一行动。
 import { aiGroup, type Status } from './effects'
-import type { AiDecision, AiInput } from './engine'
+import type { AiDecision, AiInput, PlayerPlan } from './engine'
 import { alive, type PackState, type UnitState } from './state'
 import { turnsLeft } from './status'
 
@@ -20,12 +20,14 @@ function threat(u: UnitState): number {
 function statusValue(before: PackState, after: PackState, side: 'ally' | 'enemy'): number {
   const w = before.ruleset.ai.status
   let value = 0
-  for (const u of after.units) {
+  for (let i = 0; i < after.units.length; i++) {
+    const u = after.units[i]!
     if (!alive(u)) continue
     // 按身份（种类、施加方、到期、来源）比对出这一手新挂上的；数值变化（屏障被打薄、次数用掉）不算新挂上
     const id = (s: Status) => `${s.effect}|${s.key}|${s.by}|${s.expires}|${s.origin ?? ''}|${s.ailment ?? ''}`
+    const prev = before.units[i]?.id === u.id ? before.units[i]! : before.units.find((x) => x.id === u.id)!
     const old = new Map<string, number>()
-    for (const s of before.units.find((x) => x.id === u.id)!.statuses) old.set(id(s), (old.get(id(s)) ?? 0) + 1)
+    for (const s of prev.statuses) old.set(id(s), (old.get(id(s)) ?? 0) + 1)
     const fresh = u.statuses.filter((s) => {
       const n = old.get(id(s)) ?? 0
       if (n > 0 && s.weight === undefined) {
@@ -50,17 +52,19 @@ function scoreSide(before: PackState, after: PackState, side: 'ally' | 'enemy', 
   let kills = 0
   let damage = 0
   let weighted = 0
-  for (const u of before.units) {
-    if (u.side !== opponent) continue
-    const next = after.units.find((x) => x.id === u.id)!
-    const lost = u.hp - next.hp
-    if (alive(u) && !alive(next)) kills++
-    damage += lost / Math.max(1, u.maxHp)
-    weighted += (lost / Math.max(1, u.maxHp)) * threat(u)
+  let gained = 0
+  for (let i = 0; i < before.units.length; i++) {
+    const u = before.units[i]!
+    const next = after.units[i]?.id === u.id ? after.units[i]! : after.units.find((x) => x.id === u.id)!
+    if (u.side === opponent) {
+      const lost = u.hp - next.hp
+      if (alive(u) && !alive(next)) kills++
+      damage += lost / Math.max(1, u.maxHp)
+      weighted += (lost / Math.max(1, u.maxHp)) * threat(u)
+    } else if (actor === undefined || u.id === actor) {
+      gained += (next.mp10 - u.mp10) / 10
+    }
   }
-  const gained = actor === undefined
-    ? before.units.filter((u) => u.side === side).reduce((sum, u) => sum + (after.units.find((x) => x.id === u.id)!.mp10 - u.mp10) / 10, 0)
-    : (after.units.find((u) => u.id === actor)!.mp10 - before.units.find((u) => u.id === actor)!.mp10) / 10
   return w.kill * kills + w.damage * damage + w.threat * weighted + statusValue(before, after, side) + w.mp * gained
 }
 
@@ -69,12 +73,54 @@ export function score(before: PackState, after: PackState, actor: string): numbe
   return scoreSide(before, after, 'enemy', actor)
 }
 
+function canonicalOptionKey(before: PackState, input: AiInput, option: AiDecision['action'], unitById: ReadonlyMap<string, UnitState>): string | undefined {
+  if (input.side === 'ally') {
+    const plan = option as PlayerPlan
+    const parts: string[] = []
+    for (const pick of plan.picks) {
+      if ('hand' in pick) {
+        const h = before.hand[pick.hand]
+        const card = h ? unitById.get(h.owner)?.cards[h.card] : undefined
+        const cardKey = h && card ? `${h.owner}:${card.kind}:${card.direction ?? ''}` : `#${String(pick.hand)}`
+        parts.push(`h:${cardKey}:${pick.target}:${String(pick.targetCell ?? '')}:${String(pick.relayTo ?? '')}`)
+      } else if ('finisher' in pick) {
+        parts.push(`f:${pick.finisher}:${pick.target}:${String(pick.targetCell ?? '')}`)
+      } else if ('avatar' in pick) {
+        parts.push(`a:${pick.avatar}:${pick.target}:${String(pick.targetCell ?? '')}`)
+      } else if ('pass' in pick) {
+        parts.push('pass')
+      } else {
+        return undefined
+      }
+    }
+    return parts.join(';')
+  }
+  const move = option as unknown as Record<string, unknown>
+  if ('card' in move) {
+    const card = unitById.get(input.actor)?.cards[move.card as number]
+    if (!card) return undefined
+    return `c:${card.kind}:${card.direction ?? ''}:${String(move.target ?? '')}:${String(move.targetCell ?? '')}`
+  }
+  if ('finisher' in move) return `f:${String(move.target ?? '')}:${String(move.targetCell ?? '')}`
+  if ('avatar' in move) return `a:${String(move.target ?? '')}:${String(move.targetCell ?? '')}`
+  if ('skill' in move) return `s:${String(move.skill)}:${String(move.target ?? '')}`
+  return undefined
+}
+
 export function searchAi(input: AiInput): AiDecision {
   const before = input.frame.data as unknown as PackState
+  const unitById = new Map(before.units.map((u) => [u.id, u]))
+  const seen = new Set<string>()
   let best: AiDecision['action'] | undefined
   let bestScore = -Infinity
+  const preview = input.preview as (action: AiDecision['action']) => PackState
   for (const option of input.options) {
-    const preview = input.preview as (action: AiDecision['action']) => PackState
+    // 严格等价的同卡同序候选去重：由于先取先得（严格 >），相同规范键的后续候选分数必相同，可安全跳过
+    const key = canonicalOptionKey(before, input, option, unitById)
+    if (key !== undefined) {
+      if (seen.has(key)) continue
+      seen.add(key)
+    }
     const after = preview(option)
     const value = input.side === 'enemy' ? score(before, after, input.actor) : scoreSide(before, after, 'ally')
     if (value > bestScore) {

@@ -180,6 +180,7 @@ export function apply(ctx: Context): void {
 
   let runtime: BattleRuntime | undefined
   let pipeline: RulePipeline<BattleFrame, BattleAction, BattleData> | undefined
+  let lastRewardError: string | undefined
 
   const snapshot = (): BattleSnapshot => snapshotRuntime(runtime)
 
@@ -190,6 +191,7 @@ export function apply(ctx: Context): void {
       if (!policy) throw new Error('Battle 没有可用的盘策略实现')
       runtime = readSpec(spec)
       pipeline = policy.create()
+      lastRewardError = undefined
     },
     async dispatch(action: BattleAction) {
       if (!runtime) throw new Error('Battle 尚未开始')
@@ -204,11 +206,13 @@ export function apply(ctx: Context): void {
       const next = settleRuntime(runtime)
       runtime = next.runtime
       let result = next.result
+      lastRewardError = undefined
       if (runtime.reward !== undefined) {
         try {
           result = { ...result, reward: rewards.claim(runtime.reward, result) }
         } catch (error) {
-          console.warn(`[battle] 奖励处理失败：${String((error as Error)?.message ?? error)}`)
+          lastRewardError = String((error as Error)?.message ?? error)
+          console.warn(`[battle] 奖励处理失败：${lastRewardError}`)
         }
       }
       if (next.first) notify(ctx, 'battle:on-settle', result)
@@ -217,6 +221,7 @@ export function apply(ctx: Context): void {
     async stop() {
       runtime = undefined
       pipeline = undefined
+      lastRewardError = undefined
     },
   })
   const state: BattleState = Object.freeze({ snapshot })
@@ -249,6 +254,7 @@ export function apply(ctx: Context): void {
       warn: (message) => console.warn(`[battle] ${message}`),
       reward: (encounter, result) => {
         if (result.reward !== undefined) return result.reward
+        if (lastRewardError !== undefined) throw new Error(lastRewardError)
         const id = encounters.get(encounter)?.data.reward
         return typeof id === 'string' ? rewards.claim(id, result) : undefined
       },
