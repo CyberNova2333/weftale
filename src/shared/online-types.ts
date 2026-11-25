@@ -591,6 +591,17 @@ export interface SocialUpdatePayload {
   readonly profile?: SocialProfile
 }
 
+/** 判定主机名是否为本机回环地址（localhost / ::1 / 127.0.0.0/8）。 */
+export function isLoopbackHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase()
+  if (lower === 'localhost' || lower === '::1' || lower === '[::1]') return true
+  if (lower.startsWith('127.')) {
+    const parts = lower.split('.')
+    return parts.length === 4 && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) >= 0 && Number(p) <= 255)
+  }
+  return false
+}
+
 function sanitizeSafePublicUrl(raw: unknown, allowLoopbackHttp: boolean): string | undefined {
   if (typeof raw !== 'string') return undefined
   const trimmed = raw.trim()
@@ -600,11 +611,8 @@ function sanitizeSafePublicUrl(raw: unknown, allowLoopbackHttp: boolean): string
     if (parsed.username || parsed.password) return undefined
     const proto = parsed.protocol.toLowerCase()
     if (proto === 'https:') return parsed.href
-    if (proto === 'http:' && allowLoopbackHttp) {
-      const host = parsed.hostname.toLowerCase()
-      if (host === 'localhost' || host === '::1' || host === '[::1]' || host.startsWith('127.')) {
-        return parsed.href
-      }
+    if (proto === 'http:' && allowLoopbackHttp && isLoopbackHostname(parsed.hostname)) {
+      return parsed.href
     }
     return undefined
   } catch {

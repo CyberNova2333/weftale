@@ -3,7 +3,8 @@
 // Online 通用开放 REST/JSON v1 协议规则：端点元数据、URL 安全校验、敏感头剥离、版本协商与幂等重试（§32.2／§32.3，doc-v1.132.0）。
 
 import { OnlineError, deserializeOnlineError, statusToOnlineErrorCode } from './online-errors'
-import { ONLINE_PROTOCOL_VERSION, type OnlineRouteInfo, type OnlineWireResponse } from './online-types'
+import { isLoopbackHostname, ONLINE_PROTOCOL_VERSION, type OnlineRouteInfo, type OnlineWireResponse } from './online-types'
+export { isLoopbackHostname }
 
 export type OnlineEndpointId =
   | 'online.routes'
@@ -538,10 +539,13 @@ const FORBIDDEN_HEADER_NAMES: ReadonlySet<string> = new Set([
   'host',
   'origin',
   'referer',
+  'content-type',
+  'accept',
   'content-length',
   'transfer-encoding',
   'connection',
   'x-api-version',
+  'x-http-method-override',
   'idempotency-key',
   'adv-caller-token',
   'adv-command',
@@ -549,16 +553,6 @@ const FORBIDDEN_HEADER_NAMES: ReadonlySet<string> = new Set([
 
 const HEADER_NAME_RE = /^[A-Za-z0-9-]+$/
 const HEADER_VALUE_FORBIDDEN = /[\r\n\0]/
-
-export function isLoopbackHostname(hostname: string): boolean {
-  const lower = hostname.toLowerCase()
-  if (lower === 'localhost' || lower === '::1' || lower === '[::1]') return true
-  if (lower.startsWith('127.')) {
-    const parts = lower.split('.')
-    return parts.length === 4 && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) >= 0 && Number(p) <= 255)
-  }
-  return false
-}
 
 export interface ValidatedUrl {
   readonly href: string
@@ -570,6 +564,9 @@ export function validateEndpointUrl(
   rawUrl: string,
   options: { allowLoopbackHttp?: boolean; endpointId?: string } = {},
 ): ValidatedUrl {
+  if (typeof rawUrl !== 'string' || /[\x00-\x1f\x7f]/.test(rawUrl)) {
+    throw new OnlineError('ONLINE_ENDPOINT_INVALID', `端点地址格式无效：${String(rawUrl)}`, { endpointId: options.endpointId })
+  }
   let parsed: URL
   try {
     parsed = new URL(rawUrl)
@@ -600,13 +597,34 @@ export function buildEndpointUrl(
   options: { allowLoopbackHttp?: boolean; endpointId?: string } = {},
 ): ValidatedUrl {
   const base = validateEndpointUrl(baseUrl, options)
-  if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//') || /[\r\n\0]/.test(path)) {
+  const baseParsed = new URL(base.href)
+  if (
+    baseParsed.search
+    || baseParsed.hash
+    || baseParsed.pathname.startsWith('//')
+    || baseUrl.includes('?')
+    || baseUrl.includes('#')
+  ) {
+    throw new OnlineError('ONLINE_ENDPOINT_INVALID', '基础服务地址不得包含查询参数、锚点片段或双斜杠前缀路径', {
+      endpointId: options.endpointId,
+    })
+  }
+  if (
+    typeof path !== 'string'
+    || !path.startsWith('/')
+    || path.startsWith('//')
+    || path.includes('\\')
+    || /[\x00-\x1f\x7f\r\n]/.test(path)
+  ) {
     throw new OnlineError('ONLINE_ENDPOINT_INVALID', `端点路径不合法：${String(path)}`, { endpointId: options.endpointId })
   }
   const basePath = base.href.endsWith('/') ? base.href.slice(0, -1) : base.href
   const full = validateEndpointUrl(`${basePath}${path}`, options)
-  if (full.origin !== base.origin) {
-    throw new OnlineError('ONLINE_ENDPOINT_INVALID', '端点路径不得跳转到不同源', { endpointId: options.endpointId })
+  const fullParsed = new URL(full.href)
+  if (full.origin !== base.origin || fullParsed.pathname.startsWith('//')) {
+    throw new OnlineError('ONLINE_ENDPOINT_INVALID', '端点路径不得跳转到不同源或形成双斜杠前缀路径', {
+      endpointId: options.endpointId,
+    })
   }
   return full
 }
@@ -651,17 +669,28 @@ export function isAllowedPaymentVaultPath(pathname: string): boolean {
   return pathname.startsWith(PAYMENT_PATH_PREFIX)
 }
 
-/** 递归剔除支付响应体中绝不可进入 WebView JS 的高敏凭据与票据原文键名。 */
-export function stripPaymentCredentialKeys(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map((item) => stripPaymentCredentialKeys(item))
+const PROTO_POLLUTION_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype'])
+
+function stripSensitiveKeysRecursive(value: unknown, blockedKeys: ReadonlySet<string>): unknown {
+  if (Array.isArray(value)) return value.map((item) => stripSensitiveKeysRecursive(item, blockedKeys))
   if (!value || typeof value !== 'object') return value
   const src = value as Record<string, unknown>
   const out: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(src)) {
-    if (PAYMENT_CREDENTIAL_RESPONSE_KEYS.has(k)) continue
-    out[k] = stripPaymentCredentialKeys(v)
+    if (blockedKeys.has(k) || PROTO_POLLUTION_KEYS.has(k)) continue
+    Object.defineProperty(out, k, {
+      value: stripSensitiveKeysRecursive(v, blockedKeys),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    })
   }
   return out
+}
+
+/** 递归剔除支付响应体中绝不可进入 WebView JS 的高敏凭据与票据原文键名。 */
+export function stripPaymentCredentialKeys(value: unknown): unknown {
+  return stripSensitiveKeysRecursive(value, PAYMENT_CREDENTIAL_RESPONSE_KEYS)
 }
 
 /** 构造带 URL 编码查询参数的相对路径（供 `buildEndpointUrl` 复用）。 */
@@ -681,23 +710,9 @@ export function buildQueryPath(
   return `${basePath}${basePath.includes('?') ? '&' : '?'}${encoded}`
 }
 
-/** 防御性剥离服务端在普通业务响应体中意外附带的凭据字段。 */
+/** 递归防御性剥离服务端在普通业务响应体中意外附带的凭据字段。 */
 export function stripCredentialKeys(body: unknown): unknown {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return body
-  const src = body as Record<string, unknown>
-  let changed = false
-  for (const k of Object.keys(src)) {
-    if (CREDENTIAL_RESPONSE_KEYS.has(k)) {
-      changed = true
-      break
-    }
-  }
-  if (!changed) return body
-  const cleaned: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(src)) {
-    if (!CREDENTIAL_RESPONSE_KEYS.has(k)) cleaned[k] = v
-  }
-  return cleaned
+  return stripSensitiveKeysRecursive(body, CREDENTIAL_RESPONSE_KEYS)
 }
 
 /** 过滤并标准化外部自定义头，严格剔除敏感头、协议保留头与非法字符。 */
@@ -710,9 +725,15 @@ export function sanitizeCustomHeaders(headers: Readonly<Record<string, string>> 
     if (typeof k !== 'string' || typeof v !== 'string') continue
     const key = k.trim()
     if (!key || key.length > 64 || !HEADER_NAME_RE.test(key)) continue
-    if (FORBIDDEN_HEADER_NAMES.has(key.toLowerCase())) continue
+    const lower = key.toLowerCase()
+    if (FORBIDDEN_HEADER_NAMES.has(lower) || PROTO_POLLUTION_KEYS.has(lower)) continue
     if (v.length > 1024 || HEADER_VALUE_FORBIDDEN.test(v)) continue
-    out[key] = v.trim()
+    Object.defineProperty(out, key, {
+      value: v.trim(),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    })
     count++
   }
   return out
@@ -773,12 +794,15 @@ export function assertWireSuccess(res: OnlineWireResponse, endpointId: string): 
   throw new OnlineError(code, message, { status: res.status, retryAfterSec, endpointId })
 }
 
+const MAX_PARSED_ROUTES = 64
+
 export function parseRoutesResponse(raw: unknown, allowLoopbackHttp: boolean): OnlineRouteInfo[] {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const list = Array.isArray(obj.routes) ? obj.routes : Array.isArray(raw) ? raw : []
   const out: OnlineRouteInfo[] = []
   const seen = new Set<string>()
   for (const item of list) {
+    if (out.length >= MAX_PARSED_ROUTES) break
     if (!item || typeof item !== 'object') continue
     const rec = item as Record<string, unknown>
     const id = typeof rec.id === 'string' ? rec.id.trim() : ''
@@ -787,6 +811,16 @@ export function parseRoutesResponse(raw: unknown, allowLoopbackHttp: boolean): O
     if (!id || !baseUrl || seen.has(id)) continue
     try {
       const valid = validateEndpointUrl(baseUrl, { allowLoopbackHttp })
+      const parsed = new URL(valid.href)
+      if (
+        parsed.search
+        || parsed.hash
+        || parsed.pathname.startsWith('//')
+        || baseUrl.includes('?')
+        || baseUrl.includes('#')
+      ) {
+        continue
+      }
       seen.add(id)
       out.push(Object.freeze({
         id: id.slice(0, 64),
@@ -798,7 +832,7 @@ export function parseRoutesResponse(raw: unknown, allowLoopbackHttp: boolean): O
         ...(typeof rec.latencyMs === 'number' && Number.isFinite(rec.latencyMs) && rec.latencyMs >= 0 ? { latencyMs: Math.round(rec.latencyMs) } : {}),
       }))
     } catch {
-      // 非法或明文非回环线路直接忽略，不污染线路表
+      // 非法、含查询/锚点或明文非回环线路直接忽略，不污染线路表
     }
   }
   return out

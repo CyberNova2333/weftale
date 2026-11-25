@@ -9,6 +9,7 @@ import type { TaggedHash } from '../../src/shared/hash'
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.restoreAllMocks()
   document.body.replaceChildren()
 })
 
@@ -266,5 +267,84 @@ describe('运行期按需提权展示（Hybrid Option 2）', () => {
     expect(d.handle.element.textContent).toContain('write')
     expect(d.approve().textContent).toContain('允许并记住该操作')
     expect(d.reject().textContent).toContain('拒绝本次调用')
+  })
+})
+
+describe('写入失败时释放对话框与调度队列', () => {
+  function loadedUi() {
+    vi.spyOn(document, 'readyState', 'get').mockReturnValue('complete')
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(document.fonts, 'load').mockResolvedValue([])
+    vi.spyOn(document.fonts, 'check').mockReturnValue(true)
+    return startTrustUi(document.body)
+  }
+
+  it('approve 写入拒绝后立即关闭当前对话框，不卡死后续裁决与撤销入口', async () => {
+    vi.useFakeTimers()
+    const ui = loadedUi()
+    const first = pending()
+    first.approve.mockRejectedValueOnce(new Error('模拟写盘失败'))
+    const second = pending()
+
+    ui.decision(first)
+    await vi.advanceTimersByTimeAsync(1600)
+    document.querySelector<HTMLButtonElement>('.sui-foot button.primary')!.click()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(first.approve).toHaveBeenCalledTimes(1)
+    expect(ui.back()).toBe(false)
+    expect(document.querySelector('.sui-mask')).toBeNull()
+
+    ui.decision(second)
+    await vi.advanceTimersByTimeAsync(1600)
+    document.querySelector<HTMLButtonElement>('.sui-foot button.primary')!.click()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(second.approve).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('.sui-mask')).toBeNull()
+  })
+
+  it('队列中已有后续请求时，前一条写入失败会自动推进到下一条', async () => {
+    vi.useFakeTimers()
+    const ui = loadedUi()
+    const first = pending()
+    first.approve.mockRejectedValueOnce(new Error('模拟超时'))
+    const second = pending()
+
+    ui.decision(first)
+    ui.decision(second)
+    expect(document.documentElement.dataset.advTrustPending).toBe('2')
+
+    await vi.advanceTimersByTimeAsync(1600)
+    document.querySelector<HTMLButtonElement>('.sui-foot button.primary')!.click()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(document.documentElement.dataset.advTrustPending).toBe('1')
+    await vi.advanceTimersByTimeAsync(1600)
+    document.querySelector<HTMLButtonElement>('.sui-foot button.primary')!.click()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(second.approve).toHaveBeenCalledTimes(1)
+    expect(document.documentElement.dataset.advTrustPending).toBe('0')
+  })
+
+  it('单挂 decisionDialog 在写入失败后调用 done，且 decline 后 back 仍为 no-op', async () => {
+    vi.useFakeTimers()
+    const p1 = pending()
+    p1.approve.mockRejectedValueOnce(new Error('写入冲突'))
+    const d1 = mount(p1)
+    await vi.advanceTimersByTimeAsync(1600)
+    d1.approve().click()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(d1.done).toHaveBeenCalledTimes(1)
+    d1.handle.back()
+    expect(d1.done).toHaveBeenCalledTimes(1)
+    expect(p1.decline).not.toHaveBeenCalled()
+
+    const p2 = pending()
+    const d2 = mount(p2)
+    await vi.advanceTimersByTimeAsync(1600)
+    d2.handle.back()
+    d2.handle.back()
+    expect(p2.decline).toHaveBeenCalledTimes(1)
+    expect(d2.done).toHaveBeenCalledTimes(1)
   })
 })

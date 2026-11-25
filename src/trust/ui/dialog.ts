@@ -87,8 +87,15 @@ export function decisionDialog(p: PendingDecision, guard: VisibilityGuard, done:
   const foot = h('div', { class: 'sui-foot' }, note, reject, approve)
 
   let finished = false
+  let failed = false
+  let closed = false
   let unlockAt = Date.now() + v.lockMs
   let confirming = false
+  const closeOnce = () => {
+    if (closed) return
+    closed = true
+    done()
+  }
   const setDisabled = (next: boolean) => { if (approve.disabled !== next) approve.disabled = next }
   const setLabel = (next: string) => { if (approve.textContent !== next) approve.textContent = next }
   const setNote = (next: string) => { if (note.textContent !== next) note.textContent = next }
@@ -133,7 +140,7 @@ export function decisionDialog(p: PendingDecision, guard: VisibilityGuard, done:
     }
     finish()
     p.decline()
-    done()
+    closeOnce()
   })
   approve.addEventListener('click', () => {
     if (approve.disabled || finished || !guard.ok()) return
@@ -147,10 +154,13 @@ export function decisionDialog(p: PendingDecision, guard: VisibilityGuard, done:
     }
     finish()
     note.textContent = '正在写入信任存储…'
-    p.approve().then(done, (e: unknown) => {
+    p.approve().then(closeOnce, (e: unknown) => {
+      // 写盘失败时外层 RPC 已拒绝并收起信任页 iframe，此处须立即关闭当前对话框以释放队列，避免阻塞后续请求。
+      failed = true
       note.textContent = ''
       error.textContent = `保存失败：${e instanceof Error ? e.message : '信任页处理失败'}。本次装载已被拒绝，可重新导入后再裁决。`
-      replace(foot, h('button', { class: 'sui-btn secondary', type: 'button', onclick: done }, '关闭'))
+      replace(foot, h('button', { class: 'sui-btn secondary', type: 'button', onclick: closeOnce }, '关闭'))
+      closeOnce()
     })
   })
 
@@ -174,6 +184,7 @@ export function decisionDialog(p: PendingDecision, guard: VisibilityGuard, done:
       if (e.key === 'Escape') {
         e.preventDefault()
         if (!finished) reject.click()
+        else if (failed) closeOnce()
       } else if (e.key === 'Tab') {
         trapFocus(frame, e)
       }
@@ -187,7 +198,10 @@ export function decisionDialog(p: PendingDecision, guard: VisibilityGuard, done:
   return {
     element: h('div', { class: 'sui-mask' }, frame),
     focus: () => reject.focus(),
-    back: () => { if (!finished) reject.click() },
+    back: () => {
+      if (!finished) reject.click()
+      else if (failed) closeOnce()
+    },
     dispose: finish,
   }
 }

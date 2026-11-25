@@ -50,6 +50,9 @@ import {
 
 /** 与 TBD 15 单包上限（1 GiB）一致，避免信任页引入 pack-source / paths 闭包（SUI1–SUI3）。 */
 const MAX_DOWNLOAD_BYTES = 1024 * 1024 * 1024
+/** 普通 JSON API 响应上限（1 MiB），与 Rust 侧 MAX_RESPONSE_BYTES 一致。 */
+const MAX_RESPONSE_BYTES = 1024 * 1024
+const MAX_TRACKED_PAYMENTS = 32
 
 export interface VaultStoredSession {
   readonly format: 1
@@ -133,6 +136,11 @@ function constantTimeEqualAscii(a: string, b: string): boolean {
   return diff === 0
 }
 
+function finiteClamped(value: number | undefined, fallback: number, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+  return Math.min(max, Math.max(min, Math.floor(value)))
+}
+
 function toErrorEnvelope<T>(error: unknown): HostVaultEnvelope<T> {
   if (error instanceof OnlineError) {
     return {
@@ -204,51 +212,123 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
     if (params.bearer) headers.Authorization = `Bearer ${params.bearer}`
     if (params.idempotencyKey) headers['Idempotency-Key'] = params.idempotencyKey
 
-    const timeoutMs = Math.min(30_000, Math.max(1_000, params.timeoutMs ?? 15_000))
+    const timeoutMs = finiteClamped(params.timeoutMs, 15_000, 1_000, 30_000)
     const controller = typeof AbortController === 'function' ? new AbortController() : undefined
-    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined
-    let response: Response
-    try {
-      response = await fetchFn(params.url, {
-        method: params.method,
-        headers,
-        body: params.method === 'POST' ? JSON.stringify(params.body ?? {}) : undefined,
-        credentials: 'omit',
-        redirect: 'manual',
-        ...(controller ? { signal: controller.signal } : {}),
-      })
-    } catch (err) {
-      if (controller?.signal.aborted) {
-        throw new OnlineError('ONLINE_TIMEOUT', '在线请求超时', { status: 504, endpointId: params.endpointId })
+    let activeReader: { cancel(): Promise<void> } | undefined
+    let timedOut = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        timedOut = true
+        controller?.abort()
+        void activeReader?.cancel().catch(() => {})
+        reject(new OnlineError('ONLINE_TIMEOUT', '在线请求超时', { status: 504, endpointId: params.endpointId }))
+      }, timeoutMs)
+    })
+
+    const run = async (): Promise<{ status: number; headers: Record<string, string>; body: unknown }> => {
+      let response: Response
+      try {
+        response = await fetchFn(params.url, {
+          method: params.method,
+          headers,
+          body: params.method === 'POST' ? JSON.stringify(params.body ?? {}) : undefined,
+          credentials: 'omit',
+          redirect: 'manual',
+          ...(controller ? { signal: controller.signal } : {}),
+        })
+      } catch (err) {
+        if (timedOut || controller?.signal.aborted) {
+          throw new OnlineError('ONLINE_TIMEOUT', '在线请求超时', { status: 504, endpointId: params.endpointId })
+        }
+        throw new OnlineError('ONLINE_OFFLINE', err instanceof Error ? err.message : '网络不可达', { endpointId: params.endpointId })
       }
-      throw new OnlineError('ONLINE_OFFLINE', err instanceof Error ? err.message : '网络不可达', { endpointId: params.endpointId })
+
+      if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
+        throw new OnlineError('ONLINE_ENDPOINT_INVALID', '安全策略禁止鉴权或协议端点自动重定向', {
+          status: response.status,
+          endpointId: params.endpointId,
+        })
+      }
+
+      const respHeaders: Record<string, string> = {}
+      response.headers.forEach((v, k) => {
+        respHeaders[k.toLowerCase()] = v
+      })
+      checkResponseProtocolVersion(respHeaders, params.endpointId)
+
+      const rawLen = readHeaderCaseInsensitive(respHeaders, 'content-length')
+      const contentLen = rawLen && /^\d+$/.test(rawLen.trim()) ? Number(rawLen.trim()) : undefined
+      if (contentLen !== undefined && contentLen > MAX_RESPONSE_BYTES) {
+        void response.body?.cancel?.().catch(() => {})
+        throw new OnlineError('ONLINE_SERVER_ERROR', '读取响应体失败或超出大小上限', { status: 502, endpointId: params.endpointId })
+      }
+
+      let text = ''
+      const reader = response.body?.getReader?.()
+      if (reader) {
+        activeReader = reader
+        try {
+          const chunks: Uint8Array[] = []
+          let total = 0
+          for (;;) {
+            if (timedOut) {
+              void reader.cancel().catch(() => {})
+              throw new OnlineError('ONLINE_TIMEOUT', '在线请求超时', { status: 504, endpointId: params.endpointId })
+            }
+            const { done, value } = await reader.read()
+            if (done) break
+            if (value && value.byteLength > 0) {
+              total += value.byteLength
+              if (total > MAX_RESPONSE_BYTES) {
+                void reader.cancel().catch(() => {})
+                throw new OnlineError('ONLINE_SERVER_ERROR', '读取响应体失败或超出大小上限', { status: 502, endpointId: params.endpointId })
+              }
+              chunks.push(value)
+            }
+          }
+          const combined = new Uint8Array(total)
+          let offset = 0
+          for (const c of chunks) {
+            combined.set(c, offset)
+            offset += c.byteLength
+          }
+          text = new TextDecoder().decode(combined)
+        } finally {
+          activeReader = undefined
+        }
+      } else if (typeof response.arrayBuffer === 'function') {
+        const buf = new Uint8Array(await response.arrayBuffer())
+        if (buf.byteLength > MAX_RESPONSE_BYTES) {
+          throw new OnlineError('ONLINE_SERVER_ERROR', '读取响应体失败或超出大小上限', { status: 502, endpointId: params.endpointId })
+        }
+        text = new TextDecoder().decode(buf)
+      } else {
+        text = await response.text().catch(() => '')
+        if (new TextEncoder().encode(text).byteLength > MAX_RESPONSE_BYTES) {
+          throw new OnlineError('ONLINE_SERVER_ERROR', '读取响应体失败或超出大小上限', { status: 502, endpointId: params.endpointId })
+        }
+      }
+
+      let body: unknown = null
+      if (text.trim()) {
+        try {
+          body = JSON.parse(text)
+        } catch {
+          body = null
+        }
+      }
+      return { status: response.status, headers: respHeaders, body }
+    }
+
+    const runPromise = run()
+    // 超时先触发后，丢弃底层流或 fetch 随后抛出的拒绝，避免产生未捕获拒绝
+    void runPromise.catch(() => {})
+    try {
+      return await Promise.race([runPromise, timeoutPromise])
     } finally {
       if (timer !== undefined) clearTimeout(timer)
     }
-
-    if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
-      throw new OnlineError('ONLINE_ENDPOINT_INVALID', '安全策略禁止鉴权或协议端点自动重定向', {
-        status: response.status,
-        endpointId: params.endpointId,
-      })
-    }
-
-    const respHeaders: Record<string, string> = {}
-    response.headers.forEach((v, k) => {
-      respHeaders[k.toLowerCase()] = v
-    })
-    checkResponseProtocolVersion(respHeaders, params.endpointId)
-
-    let body: unknown = null
-    const text = await response.text().catch(() => '')
-    if (text.trim()) {
-      try {
-        body = JSON.parse(text)
-      } catch {
-        body = null
-      }
-    }
-    return { status: response.status, headers: respHeaders, body }
   }
 
   function ensureOk(reply: { status: number; headers: Record<string, string>; body: unknown }, endpointId: string): Record<string, unknown> {
@@ -327,6 +407,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
 
   interface PendingIsolatedPaymentSecret {
     readonly origin: string
+    readonly accountId: string
     readonly callbackSecret?: string
     readonly providerToken?: string
     readonly createdAt: number
@@ -335,6 +416,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
     readonly callbackId: string
     readonly orderId: string
     readonly origin: string
+    readonly accountId: string
     readonly verifyUrl: string
     readonly headers: Readonly<Record<string, string>>
     readonly nonce: string
@@ -348,14 +430,48 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
   }
   const pendingPaymentSecrets = new Map<string, PendingIsolatedPaymentSecret>()
   const paymentCallbacks = new Map<string, IsolatedPaymentJob>()
+  const paymentCallbackOrder: string[] = []
+
+  const clearPaymentState = () => {
+    pendingPaymentSecrets.clear()
+    paymentCallbacks.clear()
+    paymentCallbackOrder.length = 0
+  }
+
+  const sweepCallbacks = (ts: number) => {
+    for (const [k, s] of pendingPaymentSecrets) {
+      if (ts - s.createdAt > 900_000) pendingPaymentSecrets.delete(k)
+    }
+    // 已过期的空闲 pending 回调转入 expired 并清密文，确保达到跟踪上限时可被正常回收
+    for (const j of paymentCallbacks.values()) {
+      if (j.status === 'pending' && ts >= j.expiresAt) {
+        j.status = 'expired'
+        j.callbackSecret = undefined
+        j.providerToken = undefined
+      }
+    }
+    for (let i = 0; i < paymentCallbackOrder.length && paymentCallbacks.size >= MAX_TRACKED_PAYMENTS;) {
+      const id = paymentCallbackOrder[i]!
+      const j = paymentCallbacks.get(id)
+      if (!j || (j.status !== 'pending' && j.status !== 'verifying')) {
+        paymentCallbackOrder.splice(i, 1)
+        paymentCallbacks.delete(id)
+      } else {
+        i++
+      }
+    }
+  }
 
   const sweepDownloads = () => {
-    while (downloads.size >= MAX_TRACKED_DOWNLOADS && downloadOrder.length > 0) {
-      const oldest = downloadOrder[0]!
-      const job = downloads.get(oldest)
-      if (job && (job.status === 'running' || job.status === 'verifying')) break
-      downloadOrder.shift()
-      downloads.delete(oldest)
+    for (let i = 0; i < downloadOrder.length && downloads.size >= MAX_TRACKED_DOWNLOADS;) {
+      const id = downloadOrder[i]!
+      const job = downloads.get(id)
+      if (!job || (job.status !== 'running' && job.status !== 'verifying')) {
+        downloadOrder.splice(i, 1)
+        downloads.delete(id)
+      } else {
+        i++
+      }
     }
   }
 
@@ -371,7 +487,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
       job.error = new OnlineError('ONLINE_OFFLINE', '当前环境不支持网络请求', { endpointId: req.endpointId })
       return
     }
-    const timeoutMs = Math.min(600_000, Math.max(5_000, req.timeoutMs ?? 120_000))
+    const timeoutMs = finiteClamped(req.timeoutMs, 120_000, 5_000, 600_000)
     const controller = typeof AbortController === 'function' ? new AbortController() : undefined
     job.controller = controller
     const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined
@@ -517,7 +633,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
   }
 
   return {
-    status: () => wrap(async () => summaryOf(await options.store.load())),
+    status: () => wrap(() => serial(async () => summaryOf(await options.store.load()))),
 
     login: (req) => wrap(() => serial(async () => {
       const valid = validateEndpointUrl(req.url, { allowLoopbackHttp, endpointId: req.endpointId })
@@ -538,7 +654,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
       const body = ensureOk(reply, req.endpointId)
       const record = parseVaultRecord(body, valid.origin, username)
       await options.store.save(record)
-      pendingPaymentSecrets.clear()
+      clearPaymentState()
       return summaryOf(record)
     })),
 
@@ -559,7 +675,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
       } catch (err) {
         if (err instanceof OnlineError && err.code === 'AUTH_TOKEN_REVOKED') {
           await options.store.clear()
-          pendingPaymentSecrets.clear()
+          clearPaymentState()
         }
         throw err
       }
@@ -604,7 +720,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
       } catch (err) {
         if (err instanceof OnlineError && err.code === 'AUTH_TOKEN_REVOKED') {
           await options.store.clear()
-          pendingPaymentSecrets.clear()
+          clearPaymentState()
         }
         throw err
       }
@@ -625,8 +741,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
     logout: (req) => wrap(() => serial(async () => {
       const current = await options.store.load()
       await options.store.clear()
-      pendingPaymentSecrets.clear()
-      paymentCallbacks.clear()
+      clearPaymentState()
       if (current && req.url) {
         try {
           const valid = validateEndpointUrl(req.url, { allowLoopbackHttp, endpointId: req.endpointId })
@@ -648,7 +763,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
       return summaryOf(undefined)
     })),
 
-    issueTransfer: (req) => wrap(async () => {
+    issueTransfer: (req) => wrap(() => serial(async () => {
       const valid = validateEndpointUrl(req.url, { allowLoopbackHttp, endpointId: req.endpointId })
       const transferPassword = req.transferPassword?.trim()
       if (!transferPassword) throw new OnlineError('ONLINE_INVALID_REQUEST', '签发引继码须提供引继密码', { endpointId: req.endpointId })
@@ -663,12 +778,21 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
         body: { transferPassword },
         timeoutMs: req.timeoutMs,
       })
-      const body = ensureOk(reply, req.endpointId)
+      let body: Record<string, unknown>
+      try {
+        body = ensureOk(reply, req.endpointId)
+      } catch (err) {
+        if (err instanceof OnlineError && err.code === 'AUTH_TOKEN_REVOKED') {
+          await options.store.clear()
+          clearPaymentState()
+        }
+        throw err
+      }
       const transferCode = typeof body.transferCode === 'string' ? body.transferCode.trim() : ''
       if (!transferCode) throw new OnlineError('ONLINE_SERVER_ERROR', '服务端未返回有效引继码', { status: 502, endpointId: req.endpointId })
       const expiresAt = typeof body.expiresAt === 'number' && Number.isFinite(body.expiresAt) ? Math.floor(body.expiresAt) : 0
       return Object.freeze({ transferCode, expiresAt })
-    }),
+    })),
 
     redeemTransfer: (req) => wrap(() => serial(async () => {
       const valid = validateEndpointUrl(req.url, { allowLoopbackHttp, endpointId: req.endpointId })
@@ -689,7 +813,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
       const body = ensureOk(reply, req.endpointId)
       const record = parseVaultRecord(body, valid.origin)
       await options.store.save(record)
-      pendingPaymentSecrets.clear()
+      clearPaymentState()
       return summaryOf(record)
     })),
 
@@ -704,7 +828,16 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
         bearer: current.accessToken,
         timeoutMs: req.timeoutMs,
       })
-      const body = ensureOk(reply, req.endpointId)
+      let body: Record<string, unknown>
+      try {
+        body = ensureOk(reply, req.endpointId)
+      } catch (err) {
+        if (err instanceof OnlineError && err.code === 'AUTH_TOKEN_REVOKED') {
+          await options.store.clear()
+          clearPaymentState()
+        }
+        throw err
+      }
       const rn = sanitizeRealnameStatus(body)
       await options.store.save({ ...current, realname: rn, updatedAt: now() })
       return rn
@@ -728,7 +861,16 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
         body: { legalName, idNumber, idType: req.idType ?? 'national_id' },
         timeoutMs: req.timeoutMs,
       })
-      const body = ensureOk(reply, req.endpointId)
+      let body: Record<string, unknown>
+      try {
+        body = ensureOk(reply, req.endpointId)
+      } catch (err) {
+        if (err instanceof OnlineError && err.code === 'AUTH_TOKEN_REVOKED') {
+          await options.store.clear()
+          clearPaymentState()
+        }
+        throw err
+      }
       const rn = sanitizeRealnameStatus(body)
       // 证件号与姓名原文绝不写入本地保险库
       await options.store.save({ ...current, realname: rn, updatedAt: now() })
@@ -778,6 +920,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
         const errObj = bodyObj.error && typeof bodyObj.error === 'object' ? (bodyObj.error as Record<string, unknown>) : bodyObj
         if (errObj.code === 'AUTH_TOKEN_REVOKED') {
           await options.store.clear()
+          clearPaymentState()
         }
       }
       return {
@@ -812,7 +955,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
         const errObj = bodyObj.error && typeof bodyObj.error === 'object' ? (bodyObj.error as Record<string, unknown>) : bodyObj
         if (errObj.code === 'AUTH_TOKEN_REVOKED') {
           await options.store.clear()
-          pendingPaymentSecrets.clear()
+          clearPaymentState()
         }
       }
       if (reply.status >= 200 && reply.status < 300) {
@@ -826,7 +969,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
           ? String(orderObj.providerToken ?? bodyObj.providerToken ?? orderObj.clientSecret ?? bodyObj.clientSecret).trim()
           : undefined
         if (orderId && (callbackSecret || providerToken)) {
-          pendingPaymentSecrets.set(orderId, { origin: valid.origin, callbackSecret, providerToken, createdAt: now() })
+          pendingPaymentSecrets.set(orderId, { origin: valid.origin, accountId: current.accountId, callbackSecret, providerToken, createdAt: now() })
         }
       }
       return {
@@ -843,26 +986,42 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
       if (new URL(valid.href).pathname !== '/v1/payment/orders/verify') {
         throw new OnlineError('ONLINE_ENDPOINT_INVALID', '支付回调仅允许直连 /v1/payment/orders/verify', { endpointId: 'payment.order.verify' })
       }
-      await requireBoundSession(valid.origin, 'payment.order.verify')
+      const session = await requireBoundSession(valid.origin, 'payment.order.verify')
+      const ts = now()
+      sweepCallbacks(ts)
       const callbackId = createOnlineNonce()
       const callbackNonce = createOnlineNonce()
-      const ttl = Math.min(300_000, Math.max(5_000, Math.floor(req.timeoutMs ?? 120_000)))
-      const expiresAt = now() + ttl
+      let ttl = 120_000
+      if (req.timeoutMs !== undefined) {
+        if (typeof req.timeoutMs !== 'number' || !Number.isFinite(req.timeoutMs) || req.timeoutMs <= 0) {
+          throw new OnlineError('ONLINE_INVALID_REQUEST', 'timeoutMs 须为有限正数')
+        }
+        ttl = Math.min(300_000, Math.max(5_000, Math.floor(req.timeoutMs)))
+      }
+      const expiresAt = ts + ttl
+      if (!Number.isFinite(expiresAt) || expiresAt <= ts) {
+        throw new OnlineError('ONLINE_INVALID_REQUEST', '支付回调过期时间无效')
+      }
       const secretEntry = pendingPaymentSecrets.get(orderId)
       if (secretEntry) pendingPaymentSecrets.delete(orderId)
+      const matchedSecret = secretEntry?.origin === valid.origin && secretEntry.accountId === session.accountId
+        ? secretEntry
+        : undefined
       const job: IsolatedPaymentJob = {
         callbackId,
         orderId,
         origin: valid.origin,
+        accountId: session.accountId,
         verifyUrl: valid.href,
         headers: req.headers ?? {},
         nonce: callbackNonce,
-        callbackSecret: secretEntry?.origin === valid.origin ? secretEntry.callbackSecret : undefined,
-        providerToken: secretEntry?.origin === valid.origin ? secretEntry.providerToken : undefined,
+        callbackSecret: matchedSecret?.callbackSecret,
+        providerToken: matchedSecret?.providerToken,
         expiresAt,
         status: 'pending',
       }
       paymentCallbacks.set(callbackId, job)
+      paymentCallbackOrder.push(callbackId)
       return {
         callbackId,
         callbackUrl: `${valid.origin}/trust-payment-callback/${callbackId}`,
@@ -900,6 +1059,12 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
       const job = paymentCallbacks.get(callbackId)
       if (!job) return { status: 404 }
       if (job.status !== 'pending') return { status: 409 }
+      if (now() >= job.expiresAt) {
+        job.status = 'expired'
+        job.callbackSecret = undefined
+        job.providerToken = undefined
+        return { status: 410 }
+      }
       let parsed: Record<string, unknown> = {}
       try {
         parsed = JSON.parse(rawBody) as Record<string, unknown>
@@ -913,23 +1078,28 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
         job.providerToken = undefined
         return { status: 403 }
       }
-      if (job.callbackSecret) {
+      // 在进入异步 HMAC 验签前同步锁定为 verifying，防止并发回调重复核验下单
+      const callbackSecret = job.callbackSecret
+      job.status = 'verifying'
+      job.callbackSecret = undefined
+      if (callbackSecret) {
         const providedSig = String(readHeaderCaseInsensitive(headers, 'x-payment-signature') ?? '')
           .trim()
           .replace(/^sha256=/i, '')
           .toLowerCase()
-        const expectedSig = await hmacSha256Hex(job.callbackSecret, `${job.callbackId}:${job.orderId}:${job.nonce}:${rawBody}`)
+        const expectedSig = await hmacSha256Hex(callbackSecret, `${job.callbackId}:${job.orderId}:${job.nonce}:${rawBody}`)
         if (!constantTimeEqualAscii(providedSig, expectedSig)) {
           job.status = 'failed'
           job.error = { code: 'PAYMENT_VERIFY_FAILED', message: '支付回调 HMAC-SHA256 签名校验未通过', status: 422 }
-          job.callbackSecret = undefined
           job.providerToken = undefined
           return { status: 403 }
         }
       }
-      job.status = 'verifying'
       try {
         const current = await requireBoundSession(job.origin, 'payment.order.verify')
+        if (current.accountId !== job.accountId) {
+          throw new OnlineError('AUTH_TOKEN_EXPIRED', '当前登录账号已变更，拒绝跨账号核验支付回调', { status: 401 })
+        }
         const reply = await sendHttp({
           endpointId: 'payment.order.verify',
           method: 'POST',
@@ -951,8 +1121,13 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
           const bObj = reply.body && typeof reply.body === 'object' ? (reply.body as Record<string, unknown>) : {}
           const eObj = bObj.error && typeof bObj.error === 'object' ? (bObj.error as Record<string, unknown>) : bObj
           if (eObj.code === 'AUTH_TOKEN_REVOKED') {
-            await options.store.clear()
-            pendingPaymentSecrets.clear()
+            await serial(async () => {
+              const latest = await options.store.load()
+              if (latest?.accessToken === current.accessToken && latest.accountId === current.accountId) {
+                await options.store.clear()
+                clearPaymentState()
+              }
+            })
           }
         }
         const okBody = ensureOk(reply, 'payment.order.verify') as Record<string, unknown>
@@ -980,7 +1155,13 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
       if (!SHA256_TAG_RE.test(expectedSha256)) {
         throw new OnlineError('HOTFIX_MANIFEST_INVALID', '缺少合法的 expectedSha256 校验值', { endpointId: req.endpointId })
       }
-      const maxBytes = Math.min(MAX_DOWNLOAD_BYTES, Math.max(1, Math.floor(req.maxBytes ?? MAX_DOWNLOAD_BYTES)))
+      let maxBytes = MAX_DOWNLOAD_BYTES
+      if (req.maxBytes !== undefined) {
+        if (typeof req.maxBytes !== 'number' || !Number.isFinite(req.maxBytes) || req.maxBytes < 1) {
+          throw new OnlineError('HOTFIX_MANIFEST_INVALID', 'maxBytes 须为有限正数', { endpointId: req.endpointId })
+        }
+        maxBytes = Math.min(MAX_DOWNLOAD_BYTES, Math.floor(req.maxBytes))
+      }
       if (req.expectedSize !== undefined && (!Number.isInteger(req.expectedSize) || req.expectedSize <= 0 || req.expectedSize > maxBytes)) {
         throw new OnlineError('HOTFIX_MANIFEST_INVALID', 'expectedSize 超出单包上限', { endpointId: req.endpointId })
       }
