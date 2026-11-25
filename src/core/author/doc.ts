@@ -57,7 +57,7 @@ export class EditorDoc {
     const value = jsonObject(node, '节点')
     const doc = this.#doc()
     if (!record(doc.nodes)) doc.nodes = {}
-    ;(doc.nodes as Record<string, unknown>)[id] = value
+    Object.defineProperty(doc.nodes, id, { value, writable: true, enumerable: true, configurable: true })
     this.#notify()
   }
 

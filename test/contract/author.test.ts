@@ -62,4 +62,18 @@ describe('editor:doc', () => {
     expect(() => doc.setEntry('')).toThrow('非空')
     expect(doc.removeNode('none')).toBe(false)
   })
+
+  it('putNode 与 removeNode 支持 __proto__ 节点名且不污染或改变原型链', async () => {
+    const { doc } = await setup()
+    doc.load(graph())
+    doc.putNode('__proto__', { body: [say('特殊节点名')] })
+    const snap = doc.snapshot()!
+    const nodes = snap.nodes as Record<string, unknown>
+    expect(Object.getPrototypeOf(nodes)).toBe(Object.prototype)
+    expect(Object.hasOwn(nodes, '__proto__')).toBe(true)
+    expect(Object.getOwnPropertyDescriptor(nodes, '__proto__')!.value).toEqual({ body: [say('特殊节点名')] })
+    expect(doc.removeNode('__proto__')).toBe(true)
+    expect(Object.hasOwn(doc.snapshot()!.nodes as object, '__proto__')).toBe(false)
+    expect(doc.removeNode('__proto__')).toBe(false)
+  })
 })
