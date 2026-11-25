@@ -37,6 +37,7 @@ function el<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, attrs:
 
 const fallbackRuns = (text: IrText): TextRun[] => typeof text === 'string' ? [{ text }] : Array.isArray(text) ? text : [{ text: text.key }]
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error)
+const escapeAttr = (value: string) => typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(value) : value.replace(/["\\]/g, '\\$&')
 
 export function exploreScreen(deps: ExploreScreenDeps) {
   return {
@@ -46,11 +47,22 @@ export function exploreScreen(deps: ExploreScreenDeps) {
       const doc = host.ownerDocument
       const ac = new AbortController()
       let opened = false
+      let previous: { map: string; node: string } | undefined
+      const restoreOpened = () => {
+        if (!opened) return
+        opened = false
+        if (!previous) deps.logic.close()
+        else {
+          try { deps.logic.open(previous.map, previous.node) }
+          catch { deps.logic.close() }
+        }
+      }
       if (options.params.at !== undefined && typeof options.params.at !== 'string') throw new Error('core:explore 的 at 须为本地节点 ID')
       if (options.params.map !== undefined) {
         if (typeof options.params.map !== 'string') throw new Error('core:explore 的 map 须为地图 ID')
         const current = deps.logic.snapshot()
         if (current?.map !== options.params.map || (options.params.at !== undefined && current.node !== options.params.at)) {
+          previous = current
           deps.logic.open(options.params.map, options.params.at)
           opened = true
         }
@@ -78,7 +90,7 @@ export function exploreScreen(deps: ExploreScreenDeps) {
         scene = scenes.create(stageMount)
       } catch (error) {
         root.remove()
-        if (opened) deps.logic.close()
+        restoreOpened()
         throw error
       }
 
@@ -127,7 +139,7 @@ export function exploreScreen(deps: ExploreScreenDeps) {
           if (!live()) { icon?.dispose(); return }
           if (!icon) { icons.delete(vpath); return }
           icons.set(vpath, icon)
-          for (const target of root.querySelectorAll<HTMLImageElement>(`img[data-vpath="${vpath}"]`)) target.src = icon.url
+          for (const target of root.querySelectorAll<HTMLImageElement>(`img[data-vpath="${escapeAttr(vpath)}"]`)) target.src = icon.url
         }, (error: unknown) => {
           icons.delete(vpath)
           if (live()) deps.warn(`道具图标未能显示：${vpath}（${errorText(error)}）`)
@@ -234,6 +246,7 @@ export function exploreScreen(deps: ExploreScreenDeps) {
         icons.clear()
         scene?.dispose()
         root.remove()
+        restoreOpened()
       }
     },
   }

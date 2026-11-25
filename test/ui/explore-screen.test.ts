@@ -179,6 +179,45 @@ describe('Explore 界面交互', () => {
     expect(t.calls).toContain('late-icon-dispose')
     expect(t.area.querySelector('.adv-explore')).toBeNull()
   })
+
+  it('在已打开的地图界面上叠加挂载另一张地图再撤下，恢复外层地图会话', () => {
+    const t = setup()
+    expect(t.services.map.snapshot()).toEqual({ map: 'demo:map', node: 'entry' })
+    t.area.querySelector<HTMLButtonElement>('[data-hotspot="move"]')!.click()
+    expect(t.services.map.snapshot()).toEqual({ map: 'demo:map', node: 'end' })
+
+    const roomMap = { start: 'entry', nodes: { entry: { presentation: 'demo:room' } } } as const
+    const innerHost = document.createElement('div')
+    document.body.append(innerHost)
+    nodes.push(innerHost)
+    const failingEntry = exploreScreen({
+      logic: t.services.map,
+      maps: { get: (id: string) => id === 'demo:map' ? roomMap : undefined },
+      presentations: { get: (id: string) => id === 'demo:room' ? { background: 'assets/demo/image/room.png' } : undefined },
+      inventory: t.services.items,
+      definitions: { get: () => undefined },
+      scenes: () => undefined,
+      warn: () => {},
+    })
+    expect(() => failingEntry.render(innerHost, { params: { map: 'demo:map', at: 'entry' }, navigate: () => {}, back: () => true })).toThrow('独立场景服务不可用')
+    expect(t.services.map.snapshot()).toEqual({ map: 'demo:map', node: 'end' })
+
+    const innerEntry = exploreScreen({
+      logic: t.services.map,
+      maps: { get: (id: string) => id === 'demo:map' ? roomMap : undefined },
+      presentations: { get: (id: string) => id === 'demo:room' ? { background: 'assets/demo/image/room.png' } : undefined },
+      inventory: t.services.items,
+      definitions: { get: () => undefined },
+      scenes: () => ({ create: () => ({ bg: async () => {}, dispose: () => {} }) }),
+      warn: () => {},
+    })
+    const disposeInner = innerEntry.render(innerHost, { params: { map: 'demo:map', at: 'entry' }, navigate: () => {}, back: () => true })
+    expect(t.services.map.snapshot()).toEqual({ map: 'demo:map', node: 'entry' })
+    disposeInner()
+    expect(t.services.map.snapshot()).toEqual({ map: 'demo:map', node: 'end' })
+    t.dispose()
+    expect(t.services.map.snapshot()).toBeUndefined()
+  })
 })
 
 describe('Explore 真实根插件与资源', () => {

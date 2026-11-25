@@ -24,6 +24,17 @@ export function exploreCommandSet(deps: ExploreCommandDeps) {
     if (args.at !== undefined && (typeof args.at !== 'string' || !LOCAL.test(args.at))) throw new Error('explore:map 的 at 须为本地节点 ID')
     const navigator = deps.navigator()
     if (!navigator) throw new Error('导航服务不可用，不能打开地图界面')
+    const previous = deps.logic.snapshot()
+    let restored = false
+    const restoreSession = () => {
+      if (restored) return
+      restored = true
+      if (!previous) deps.logic.close()
+      else {
+        try { deps.logic.open(previous.map, previous.node) }
+        catch { deps.logic.close() }
+      }
+    }
     deps.logic.open(id, args.at)
     const below = navigator.current()
     try {
@@ -37,18 +48,20 @@ export function exploreCommandSet(deps: ExploreCommandDeps) {
         const off = navigator.subscribe(() => {
           if (navigator.current() !== below) return
           done()
+          restoreSession()
           resolve()
         })
         const aborted = () => {
           done()
           for (let index = 0; index < 8 && navigator.current() !== below && navigator.current() !== undefined; index++) if (!navigator.back()) break
+          restoreSession()
           reject(vm.signal.reason ?? new Error('剧本已停止'))
         }
         if (vm.signal.aborted) aborted()
         else vm.signal.addEventListener('abort', aborted, { once: true })
       })
     } finally {
-      deps.logic.close()
+      restoreSession()
     }
   }
   return Object.freeze({ ns: 'explore', commands: Object.freeze({ map }) })
