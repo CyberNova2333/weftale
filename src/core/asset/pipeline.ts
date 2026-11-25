@@ -541,14 +541,27 @@ export class AssetPipeline {
   /** ② 获取 → ③ 校验（完整性由 Kernel 逐次复核；预算由 budget-policy 判定）→ ④ 解码或生成 → 再判解码体积。 */
   async #load(entry: CacheEntry, plan: Plan): Promise<Master> {
     const { vpath, as } = entry
+    const ensureActive = () => {
+      if (entry.invalidated || entry.abort.signal.aborted) {
+        throw new AssetError('invalidated', `读取期间资源已失效，请重新取用：${vpath}`)
+      }
+    }
+    ensureActive()
     const bytes = await plan.fetcher.fetch(plan.source)
+    ensureActive()
     this.#check(vpath, 'file', bytes.byteLength)
     const ctx: DecodeContext = Object.freeze({ vpath, as })
     let font: Master['font']
     const decodeWith = async (name: string, decoder: Decoder, input: Uint8Array): Promise<unknown> => {
+      ensureActive()
       if (plan.step.kind === 'producer') entry.uses.push({ name, impl: decoder })
       if (as === 'font') font = { decoder, bytes: input.slice(), ctx }
-      return decoder.decode(as === 'font' ? input.slice() : input, ctx)
+      const decodedValue = await decoder.decode(as === 'font' ? input.slice() : input, ctx)
+      if (entry.invalidated || entry.abort.signal.aborted) {
+        closeValue(as, decodedValue)
+        throw new AssetError('invalidated', `读取期间资源已失效，请重新取用：${vpath}`)
+      }
+      return decodedValue
     }
     let value: unknown
     if (plan.step.kind === 'decoder') {
@@ -568,6 +581,10 @@ export class AssetPipeline {
         signal: entry.abort.signal,
       })
       value = await plan.step.impl.produce(Object.freeze({ vpath, as, variant: plan.variant, bytes: bytes.slice() }), produceCtx)
+      if (entry.invalidated || entry.abort.signal.aborted) {
+        closeValue(as, value)
+        throw new AssetError('invalidated', `读取期间资源已失效，请重新取用：${vpath}`)
+      }
       // 每个句柄要重新解码一份 FontFace，故字体生成器须经 decode 交付（Q57）
       if (as === 'font' && (decoded === undefined || decoded.value !== value)) throw new AssetError('unsupported', `字体生成器须经 decode 交付结果：${vpath}`)
     }
@@ -600,6 +617,9 @@ export class AssetPipeline {
 
   /** 句柄副本（Q50、Q57）。 */
   async #copy(entry: CacheEntry, master: Master): Promise<unknown> {
+    if (entry.invalidated || entry.abort.signal.aborted) {
+      throw new AssetError('invalidated', `读取期间资源已失效，请重新取用：${entry.vpath}`)
+    }
     switch (entry.as) {
       case 'bytes':
         return (master.value as Uint8Array).slice().buffer
@@ -616,6 +636,9 @@ export class AssetPipeline {
           return first
         }
         const f = master.font!
+        if (entry.invalidated || entry.abort.signal.aborted) {
+          throw new AssetError('invalidated', `读取期间资源已失效，请重新取用：${entry.vpath}`)
+        }
         return checkFont(entry.vpath, await f.decoder.decode(f.bytes.slice(), f.ctx))
       }
       default:

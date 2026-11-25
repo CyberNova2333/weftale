@@ -246,4 +246,33 @@ describe('变体摘要期间的来源代次', () => {
     releaseHash()
     expect((await pending).value).toBe('new')
   })
+
+  it('fetch 期间条目被置失效：立即中止且不再调用解码器或生成器', async () => {
+    let releaseFetch!: () => void
+    const fetchGate = new Promise<void>((r) => { releaseFetch = r })
+    let decoded = 0
+    const decoder = { version: '1', decode: () => { decoded++; return 'ok' } }
+    const p = new AssetPipeline({
+      resolver: () => exactResolver,
+      fetcher: () => ({ fetch: async () => { await fetchGate; return bytes(4) } }),
+      decoder: (n) => (n === 'text' ? decoder : undefined),
+      producer: () => undefined,
+      budget: () => undefined,
+      cache: () => undefined,
+      resolvePath: { run: (input, impl) => impl(input) },
+      resolveSourceOrder: { run: (input, impl) => impl(input) },
+      resolveDecoding: { run: () => 'text' },
+      redirect: ({ source }) => source,
+      hash: async () => 'sha256:test',
+      copyTexture: async (v) => v,
+      emit: () => {},
+    })
+    p.pushLayer('demo.pack', '1', [TXT])
+    const pending = p.acquire(undefined, TXT, { as: 'text' })
+    await Promise.resolve()
+    p.resetRedirects()
+    releaseFetch()
+    await expect(pending).rejects.toMatchObject({ reason: 'invalidated' })
+    expect(decoded).toBe(0)
+  })
 })
