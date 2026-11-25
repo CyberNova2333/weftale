@@ -64,8 +64,8 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
   const svc = <T>(name: string) => deps.context.get(name) as T
   const detect = (i: TranslateInput) => svc<(i: TranslateInput) => Promise<DetectResult[]>>('translate:detect')(i)
   const run = (j: TranslateJob) => svc<(j: TranslateJob) => Promise<JobResult>>('translate:run')(j)
-  const archive = (source: ZipSource, label: string, budget: CodecBudget) =>
-    svc<(i: { source: ZipSource; label?: string }, o?: { budget?: CodecBudget }) => Promise<ArchiveSession>>('translate:archive')({ source, label }, { budget })
+  const archive = (source: ZipSource, label: string, budget: CodecBudget, signal?: AbortSignal) =>
+    svc<(i: { source: ZipSource; label?: string }, o?: { budget?: CodecBudget; signal?: AbortSignal }) => Promise<ArchiveSession>>('translate:archive')({ source, label }, { budget, ...(signal ? { signal } : {}) })
   const location = deps.tier === 'web' ? '本站点私有存储（OPFS）' : '应用数据目录 packs/'
 
   function open() {
@@ -87,6 +87,7 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
     let ticker: ReturnType<typeof setInterval> | undefined
     // 换输入、发起作业、关闭看板各加一代（漏洞审计报告 P2-11）：await 回来时代次已变，结果作废、新开的会话即关
     let generation = 0
+    let closed = false
     const stale = (gen: number) => gen !== generation
 
     const pills = h('div', { class: 'translate-pills', 'data-skin': 'translate.pills' })
@@ -133,6 +134,7 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
     const close = deps.openModal('离线翻译作业看板', board, () => [], {
       className: 'translate-board',
       onClose: () => {
+        closed = true
         generation++
         controller?.abort()
         failure?.discard?.()
@@ -158,10 +160,12 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
       // 识别用的解压会话只用到识别结束：发起作业时另开一个（墙钟预算与作业一致，Q52）；
       // 识别成功、失败或过期都在 finally 里关掉，不长期持有隔离环境（复核审计报告 P2-01）
       let session: ArchiveSession | undefined
+      const openCtl = picked.kind === 'zip' ? new AbortController() : undefined
+      if (openCtl) controller = openCtl
       try {
         let directory: DirectorySource
         if (picked.kind === 'zip') {
-          session = await archive(picked.source, picked.label, budget)
+          session = await archive(picked.source, picked.label, budget, openCtl?.signal)
           if (stale(gen)) return
           directory = session.source
         } else directory = current.directory = picked.source
@@ -177,18 +181,20 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
         phase = 'idle'
         note = `无法读取该输入：${error instanceof Error ? error.message : String(error)}`
       } finally {
+        if (openCtl && controller === openCtl) controller = undefined
         session?.close()
       }
       render()
     }
     const pick = (form: 'directory' | 'zip') => {
       deps.picker.pick(form).then((picked) => {
-        if (!picked) return
+        if (closed || !picked) return
         const source = picked.ref.source as DirectorySource | ZipSource
         void useInput(form === 'zip'
           ? { label: picked.label, kind: 'zip', source: source as ZipSource }
           : { label: picked.label, kind: 'directory', source: source as DirectorySource })
       }, (error: unknown) => {
+        if (closed) return
         note = `无法打开选择器：${error instanceof Error ? error.message : '当前平台不支持'}`
         render()
       })
@@ -225,7 +231,7 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
           let directory = current.directory
           if (current.kind === 'zip') {
             closeSession()
-            session = await archive(current.source, current.label, budget)
+            session = await archive(current.source, current.label, budget, signal)
             if (stale(gen)) return
             current.session = session
             directory = session.source
@@ -276,17 +282,33 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
     async function retryEmit() {
       const error = failure
       if (!error?.retryEmit) return
+      const gen = ++generation
       phase = 'running'
       failure = undefined
       const view = stages.get('emit')!
       view.state = 'running'
       view.detail = undefined
       render()
-      try {
-        finish(await error.retryEmit())
-      } catch (again) {
-        fail(again as JobError)
-      }
+      const job = (async () => {
+        try {
+          const result = await error.retryEmit!()
+          if (stale(gen)) {
+            error.discard?.()
+            return
+          }
+          finish(result)
+        } catch (again) {
+          if (stale(gen)) {
+            ;(again as JobError | undefined)?.discard?.()
+            error.discard?.()
+            return
+          }
+          fail(again as JobError)
+        }
+      })()
+      running = job
+      await job
+      if (running === job) running = undefined
     }
 
     // —— 渲染 ——

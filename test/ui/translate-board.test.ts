@@ -192,4 +192,147 @@ describe('快速换输入（漏洞审计报告 P2-11）', () => {
     expect(root!.textContent).toContain('没有翻译规则能识别这个输入')
     expect(button('发起离线翻译转换')).toBeUndefined()
   })
+
+  it('只重试写出期间关闭看板或切换输入：不写回已关闭 DOM 且新输入不被旧结果覆盖', async () => {
+    const { Context } = await import('cordis')
+    const logs: string[] = []
+    let releaseRetry!: () => void
+    const retryGate = new Promise<void>((r) => { releaseRetry = r })
+    let discarded = false
+    let runHandler = async () => {
+      const retryEmit = async () => {
+        await retryGate
+        return { job: 'j1', packs: [{ id: 'demo.stale', kind: 'datapack', source: memorySource({}) }] }
+      }
+      throw Object.assign(new Error('磁盘满'), {
+        reason: 'unavailable',
+        stage: 'emit',
+        retryEmit,
+        discard: () => { discarded = true },
+      })
+    }
+
+    const ctx = new Context()
+    ctx.provide('translate:detect', async () => [{ rule: 'demo:r', format: 'demo-json', confidence: 1, matched: ['story.json'], missing: [], reason: 'ok' }])
+    ctx.provide('translate:archive', async () => { throw new Error('unused') })
+    ctx.provide('translate:run', () => runHandler())
+
+    root = document.createElement('div')
+    document.body.append(root)
+    let closeModal!: () => void
+    let pickCount = 0
+    let pickHandler = async () => ({ label: `输入-${++pickCount}`, ref: { form: 'directory' as const, source: input() } })
+    const board = mountTranslateBoard({
+      context: ctx,
+      control: { units: () => [], registrySources: () => [] },
+      tier: 'web',
+      picker: {
+        pick: () => pickHandler(),
+      },
+      openModal: (_t, body, _a, opts) => {
+        root!.append(body)
+        closeModal = () => { opts?.onClose?.(); body.remove() }
+        return closeModal
+      },
+      addLog: (t) => void logs.push(t),
+      startImport() {},
+    })
+
+    // 1. 只重试写出中途关闭看板：迟到完成后立即 discard 且不再写入关闭后的看板或完成日志
+    board.open()
+    button('选择目录…').click()
+    await until(() => root!.textContent!.includes('置信度 100%'))
+    button('发起离线翻译转换').click()
+    await until(() => !!button('只重试写出'))
+    button('只重试写出').click()
+    const detachedBoard = root!.querySelector('.translate-layout')!
+    closeModal()
+    releaseRetry()
+    await new Promise((r) => setTimeout(r, 30))
+    expect(discarded).toBe(true)
+    expect(logs.some((l) => l.includes('离线翻译完成'))).toBe(false)
+    expect(detachedBoard.textContent).not.toContain('demo.stale')
+
+    // 2. 只重试写出中途换新输入：待决选择器延迟完成切换到新输入后，前次 retryEmit 结果作废并丢弃，不覆盖新输入
+    let releaseRetry2!: () => void
+    const retryGate2 = new Promise<void>((r) => { releaseRetry2 = r })
+    let releaseSlowPick!: () => void
+    const slowPickGate = new Promise<void>((r) => { releaseSlowPick = r })
+    let swappedDiscarded = false
+    let runCalls = 0
+    pickHandler = async () => {
+      const idx = ++pickCount
+      if (idx === 3) await slowPickGate
+      return { label: `输入-${idx}`, ref: { form: 'directory', source: input() } }
+    }
+    runHandler = async () => {
+      if (++runCalls === 1) {
+        throw Object.assign(new Error('暂时满'), {
+          reason: 'unavailable',
+          stage: 'emit',
+          retryEmit: async () => {
+            await retryGate2
+            return { job: 'j1b', packs: [{ id: 'demo.stale2', kind: 'datapack', source: memorySource({}) }] }
+          },
+          discard: () => { swappedDiscarded = true },
+        })
+      }
+      return { job: 'j2b', packs: [] }
+    }
+    board.open()
+    button('选择目录…').click()
+    button('选择目录…').click()
+    await until(() => root!.textContent!.includes('输入-2') && root!.textContent!.includes('置信度 100%'))
+    button('发起离线翻译转换').click()
+    await until(() => !!button('只重试写出'))
+    button('只重试写出').click()
+    releaseSlowPick()
+    await until(() => root!.textContent!.includes('输入-3'))
+    releaseRetry2()
+    await until(() => root!.textContent!.includes('输入-3') && root!.textContent!.includes('置信度 100%'))
+    expect(swappedDiscarded).toBe(true)
+    expect(root!.textContent).toContain('输入-3')
+    expect(root!.textContent).not.toContain('demo.stale2')
+  })
+
+  it('ZIP 打开与翻译把 AbortSignal 传给 translate:archive，关闭看板即同步中止', async () => {
+    const { Context } = await import('cordis')
+    const signals: AbortSignal[] = []
+    let releaseArchive!: () => void
+    const archiveGate = new Promise<void>((r) => { releaseArchive = r })
+    const ctx = new Context()
+    ctx.provide('translate:detect', async () => [])
+    ctx.provide('translate:run', async () => ({ job: 'j', packs: [] }))
+    ctx.provide('translate:archive', async (_input: unknown, options?: { signal?: AbortSignal }) => {
+      if (options?.signal) signals.push(options.signal)
+      await archiveGate
+      return { source: input(), close() {}, ended: Promise.resolve() }
+    })
+    root = document.createElement('div')
+    document.body.append(root)
+    let closeModal!: () => void
+    const board = mountTranslateBoard({
+      context: ctx,
+      control: { units: () => [], registrySources: () => [] },
+      tier: 'web',
+      picker: {
+        pick: async () => ({ label: '归档.zip', ref: { form: 'zip', source: { size: 0, read: async () => new Uint8Array() } } }),
+      },
+      openModal: (_t, body, _a, opts) => {
+        root!.append(body)
+        closeModal = () => { opts?.onClose?.(); body.remove() }
+        return closeModal
+      },
+      addLog() {},
+      startImport() {},
+    })
+    board.open()
+    button('选择 ZIP 文件…').click()
+    await vi.waitFor(() => expect(signals).toHaveLength(1))
+    expect(signals[0]!.aborted).toBe(false)
+    closeModal()
+    expect(signals[0]!.aborted).toBe(true)
+    releaseArchive()
+    await new Promise((r) => setTimeout(r, 20))
+  })
 })
