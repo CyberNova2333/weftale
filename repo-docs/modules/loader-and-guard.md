@@ -44,7 +44,7 @@
 
 `KernelGuard` 统一了旧版 `trimContext` 与 `WriteAuthorizer` 逻辑，在方法调用瞬间直接依据 `UnitPolicyGrant` 做同步策略判定（零轮询）：
 
-- **全局与派生上下文双通道拦截**：通过根上下文 `internal/get` 瀑布钩子与扩展单元上下文包装层（拦截 `get`、`intercept`、`provide`，并经 `GUARD_UNIT_STATE` 原型链继承至子上下文/子 Fiber），同时约束实现位、机制插槽各阶段（如 `@before` 放行而未声明 `@replace` 抛出 `SlotError`）、`registry` 运行期直写以及带策略声明的服务方法（含 `callableService` 的 `'$'` 调用）。
+- **全局与派生上下文双通道拦截**：通过根上下文 `internal/get` 瀑布钩子、全局 `internal/listener` 拦截器与扩展单元上下文包装层（拦截 `get`、`intercept`、`provide`、`emit`、`fiber`、`registry` 与不可配置元属性读取，将预授 `caps:*` 作用域与加壳作用域拆分隔离，并经 `KernelGuard` 私有 `#byContext` / `#byFiber` WeakMap 与 `resolveStateForContext` 映射至派生上下文及子 Fiber），同时约束实现位、机制插槽各阶段（如 `@before` 放行而未声明 `@replace` 抛出 `SlotError`）、服务控制符号描述符、`registry` 运行期直写以及带策略声明的服务方法（含 `callableService` 与构造拦截）。
 - **混合模式按需异步提权（Hybrid Option 2）**：同步 API 永不阻塞或使用 `queueMicrotask` 延迟；**只有契约中显式声明 `async: true` 的方法允许设为 `'ask-on-use'`**（非 `async: true` 方法或服务级 `invokePolicy` 设为 `'ask-on-use'` 在 `validateContractDecl()` 阶段即被拒绝）。运行期首次调用时，Guard Proxy 悬停返回的 `Promise`、在同单元同动作节点上去重合并并发请求，经独立信任页 `trust.decide()` 请求用户确认（`request.consent.runtime = true`）；确认期间若单元被 `unload()`，兑现时安全中止且不触发真实执行；获批后将节点合并写入信任存储 `approvedActions` 并在内存升级生效，重装同 `archiveHash` 不再重复弹窗。
 - **细粒度审计留痕**：对 `trusted` 的 `hook` / `intercept` / isolate 域内 `provide` 与运行期按需提权生效，统一在 `guard:report` 写入携带 `target` 与规范化 `action` 节点的 `AUDIT_TRUSTED_WRITE_ON` / `AUDIT_TRUSTED_WRITE_OFF` 记录。
 
@@ -59,7 +59,7 @@
 - 签名与归档取证：`src/core/kernel/inspect.ts`（`inspect`、`InspectedUnit`、`InspectResult`）
 - 策略节点树与规则管线：`src/core/kernel/guard/policy-tree.ts`（`compileUnitGrant`、`evaluatePermissionTree`、`formatActionNode`）与 `src/core/kernel/guard/rules.ts`（`BUILTIN_GUARD_RULES`、`createGuardPipeline`、`GuardRule`）
 - 纯函数裁决入口：`src/core/kernel/guard/judge.ts`（`evaluateGuard`、`judge`、`DEFAULT_BUDGET`、`GuardInput`、`Verdict`）
-- Cordis 内核代理拦截层：`src/core/kernel/guard/proxy.ts`（`KernelGuard`、`createGuardedUnitState`、`GUARD_UNIT_STATE`）
+- Cordis 内核代理拦截层：`src/core/kernel/guard/proxy.ts`（`KernelGuard`、`createGuardedUnitState`、`resolveStateForContext`）
 - 装载生命周期编排：`src/core/kernel/loader.ts`（`LoaderConfig`、`LoadOutcome`、`ReportEntry`）
 - 自动化验证：`test/unit/guard-policy-tree.test.ts`、`test/contract/guard-proxy-runtime.test.ts`、`test/contract/guard.test.ts`、`test/contract/manifest.test.ts`、`test/unit/rpm.test.ts`、`test/unit/layering.test.ts`
 

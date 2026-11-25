@@ -15,7 +15,7 @@
 | `UnitPolicyGrant` / `PermissionNode` | Phase A 准入判定编译生成的单元权限树与快速查表快照，支撑运行期 `KernelGuard` O(1) 同步判定 | [七步单元装载管线与细粒度 Guard 守卫架构](./modules/loader-and-guard.md) |
 | `GuardRule` / `BUILTIN_GUARD_RULES` / `createGuardPipeline` | 可组合的 Guard 守卫规则阶段接口、内置规则集合与管线构建器，支持通过 `LoaderConfig.guardRules` 拓展准入策略 | [七步单元装载管线与细粒度 Guard 守卫架构](./modules/loader-and-guard.md) |
 | `evaluateGuard` | 扩展版纯函数准入入口：除返回兼容三态 `Verdict` 外，一并输出编译好的不可变 `UnitPolicyGrant` 与主体上下文 | [七步单元装载管线与细粒度 Guard 守卫架构](./modules/loader-and-guard.md) |
-| `KernelGuard` / `GUARD_UNIT_STATE` | 挂在 Cordis 内核中的统一 AOP 代理拦截层及其绑定在派生上下文原型链上的单元状态标记 | [七步单元装载管线与细粒度 Guard 守卫架构](./modules/loader-and-guard.md) |
+| `KernelGuard` / `resolveStateForContext` | 挂在 Cordis 内核中的统一 AOP 代理拦截层及其通过私有 `#byContext` / `#byFiber` WeakMap 查找单元权限状态的内部解析入口 | [七步单元装载管线与细粒度 Guard 守卫架构](./modules/loader-and-guard.md) |
 | `ask-on-use` / `'ask-on-use'` | 仅允许在契约中显式标记 `async: true` 的服务方法上声明的延迟提权策略，运行期首次调用时弹出信任确认并记忆同归档授权 | [七步单元装载管线与细粒度 Guard 守卫架构](./modules/loader-and-guard.md) |
 | `guard:report` | 仅在 Kernel 隔离域内提供给控制面与内置 UI 的只读安全审计报告服务，记录拒绝码及 `AUDIT_TRUSTED_WRITE_*` | [七步单元装载管线与细粒度 Guard 守卫架构](./modules/loader-and-guard.md) |
 | `BOOT_DEADLINE_MS` / `BootRun` | 启动全链路共享的 60,000 毫秒总时限与支持后进先出撤销的启动事务，超时或任一步失败立即逆序回滚 | [从构建启动到内核挂载的单次运行走查](./walkthroughs/one-real-run.md) |
