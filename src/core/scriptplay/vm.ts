@@ -93,22 +93,50 @@ export { nextRandom }
 
 export const edgeKey = (graphId: string, e: Edge, index: number) => `${graphId}#${e.id ?? `${e.from}->${e.to}@${index}`}`
 
-export class ScriptVm {
-  #position: Position | undefined
-  #cycle: SaveState['cycle']
-  #rng = 1
-  readonly #visited = new Set<string>()
-  readonly #notices: VmNotice[] = []
-  #running = false
+interface VmFrame {
+  position: Position | undefined
+  cycle: SaveState['cycle']
+  rng: number
+  readonly visited: Set<string>
+  running: boolean
   /** 对话、选项与演出执行者等完的次数（Q78）：判断两步之间是否有过真实等待。 */
-  #waits = 0
-  #controller: AbortController | undefined
-  #completion: Promise<VmResult> | undefined
+  waits: number
+  /** 当前挂起等待外部命令返回的深度（例如 explore:map 期间允许打开嵌套剧情会话）。 */
+  commandDepth: number
+  controller: AbortController | undefined
+  completion: Promise<VmResult> | undefined
+}
+
+const createFrame = (): VmFrame => ({
+  position: undefined,
+  cycle: undefined,
+  rng: 1,
+  visited: new Set<string>(),
+  running: false,
+  waits: 0,
+  commandDepth: 0,
+  controller: undefined,
+  completion: undefined,
+})
+
+export class ScriptVm {
+  #frame: VmFrame = createFrame()
+  readonly #parents: VmFrame[] = []
+  readonly #unwinding = new Set<{ readonly frame: VmFrame; readonly done: Promise<void> }>()
+  readonly #notices: VmNotice[] = []
 
   constructor(private readonly deps: VmDeps) {}
 
   get position(): Position | undefined {
-    return this.#position ? { ...this.#position } : undefined
+    return this.#frame.position ? { ...this.#frame.position } : undefined
+  }
+
+  get running(): boolean {
+    return this.#frame.running
+  }
+
+  get canNest(): boolean {
+    return this.#frame.running && this.#frame.commandDepth > 0
   }
 
   notices(): readonly VmNotice[] {
@@ -116,20 +144,22 @@ export class ScriptVm {
   }
 
   snapshot(): VmSnapshot | undefined {
-    if (!this.#position) return undefined
-    return { ...(this.#cycle && { cycle: { ...this.#cycle } }), position: { ...this.#position }, flags: this.deps.flags.snapshot(), rng: this.#rng, visited: [...this.#visited] }
+    const frame = this.#frame
+    if (!frame.position) return undefined
+    return { ...(frame.cycle && { cycle: { ...frame.cycle } }), position: { ...frame.position }, flags: this.deps.flags.snapshot(), rng: frame.rng, visited: [...frame.visited] }
   }
 
   /** 读档：恢复位置、旗标、随机数状态与已走过的 once 边；之后调用 play() 从该位置继续。 */
   restore(s: VmSnapshot): void {
-    if (this.#running) throw new Error('剧本运行中不能读档')
+    if (this.#frame.running || this.#parents.length > 0 || this.#unwinding.size > 0) throw new Error('剧本运行中不能读档')
     const snapshot = copySaveState(s)
-    this.#position = snapshot.position
+    const frame = this.#frame
+    frame.position = snapshot.position
     this.deps.flags.restore(snapshot.flags)
-    this.#cycle = snapshot.cycle
-    this.#rng = snapshot.rng
-    this.#visited.clear()
-    for (const value of snapshot.visited) this.#visited.add(value)
+    frame.cycle = snapshot.cycle
+    frame.rng = snapshot.rng
+    frame.visited.clear()
+    for (const value of snapshot.visited) frame.visited.add(value)
     this.deps.reset?.('restore')
   }
 
@@ -138,16 +168,57 @@ export class ScriptVm {
    * 不给则沿用当前状态（章节之间衔接，TBD 9）。
    */
   start(graphId: string, seed?: number, chapter?: string): void {
-    if (this.#running) throw new Error('剧本运行中')
+    if (this.#frame.running) throw new Error('剧本运行中')
     const g = this.deps.graph(graphId)
     if (!g) throw new Error(`没有这张剧本图：${graphId}`)
-    this.#position = { graph: graphId, node: g.entry, pc: 0, ...(chapter === undefined ? {} : { chapter }) }
+    const frame = this.#frame
+    frame.position = { graph: graphId, node: g.entry, pc: 0, ...(chapter === undefined ? {} : { chapter }) }
     if (seed !== undefined) {
-      this.#cycle = { kind: 'round', count: 1 }
-      this.#rng = seed >>> 0
-      this.#visited.clear()
+      frame.cycle = { kind: 'round', count: 1 }
+      frame.rng = seed >>> 0
+      frame.visited.clear()
       this.deps.reset?.('start')
     }
+  }
+
+  /** 在外部命令挂起等待期间推入嵌套子会话，保留父会话位置、随机状态、分支记录与台词历史。 */
+  startNested(graphId: string, seed?: number, chapter?: string): () => void {
+    if (!this.canNest) throw new Error('剧本运行中')
+    const g = this.deps.graph(graphId)
+    if (!g) throw new Error(`没有这张剧本图：${graphId}`)
+    const child = createFrame()
+    child.position = { graph: graphId, node: g.entry, pc: 0, ...(chapter === undefined ? {} : { chapter }) }
+    if (seed !== undefined) {
+      child.cycle = { kind: 'round', count: 1 }
+      child.rng = seed >>> 0
+    }
+    this.#parents.push(this.#frame)
+    this.#frame = child
+    let popped = false
+    return () => {
+      if (popped) return
+      popped = true
+      child.controller?.abort()
+      if (this.#frame === child) {
+        const parent = this.#parents.pop()
+        if (parent) this.#frame = parent
+      } else {
+        const index = this.#parents.indexOf(child)
+        if (index >= 0) this.#parents.splice(index, 1)
+      }
+    }
+  }
+
+  /** 若存在已中止或已弹栈但仍在退卷中的帧，返回等待其结束的 Promise；否则同步返回 undefined。 */
+  waitAborted(): Promise<void> | undefined {
+    const pending = () => [...this.#unwinding]
+      .filter((entry) => entry.frame.controller?.signal.aborted || (entry.frame !== this.#frame && !this.#parents.includes(entry.frame)))
+      .map((entry) => entry.done)
+    const initial = pending()
+    if (initial.length === 0) return undefined
+    return (async () => {
+      for (let list = initial; list.length > 0; list = pending()) await Promise.all(list)
+    })()
   }
 
   /** 条件求值（经 script:resolve-condition），供章节 requires 判定使用。 */
@@ -156,39 +227,55 @@ export class ScriptVm {
   }
 
   async stop(): Promise<void> {
-    const completion = this.#completion
-    this.#controller?.abort()
-    await completion?.then(() => undefined, () => undefined)
+    const frames = [this.#frame, ...this.#parents]
+    for (const frame of frames) frame.controller?.abort()
+    for (const entry of this.#unwinding) entry.frame.controller?.abort()
+    await Promise.all([
+      ...frames.map((frame) => frame.completion?.then(() => undefined, () => undefined)),
+      ...[...this.#unwinding].map((entry) => entry.done),
+    ])
   }
 
-  async play(): Promise<VmResult> {
-    if (this.#running) throw new Error('剧本运行中')
-    if (!this.#position) throw new Error('尚未开始')
-    this.#running = true
+  async play(externalSignal?: AbortSignal): Promise<VmResult> {
+    const frame = this.#frame
+    if (frame.running) throw new Error('剧本运行中')
+    if (!frame.position) throw new Error('尚未开始')
+    frame.running = true
     const controller = new AbortController()
-    this.#controller = controller
-    this.#completion = Promise.resolve().then(() => this.#loop(controller.signal)).finally(() => {
-      this.#running = false
-      this.#controller = undefined
+    frame.controller = controller
+    const onAbort = () => controller.abort()
+    if (externalSignal) {
+      if (externalSignal.aborted) controller.abort()
+      else externalSignal.addEventListener('abort', onAbort, { once: true })
+    }
+    const entry = { frame, done: Promise.resolve() }
+    const completion = Promise.resolve().then(() => this.#loop(frame, controller.signal)).finally(() => {
+      externalSignal?.removeEventListener('abort', onAbort)
+      frame.running = false
+      frame.controller = undefined
       controller.abort()
+      this.#unwinding.delete(entry)
     })
-    return this.#completion
+    entry.done = completion.then(() => undefined, () => undefined)
+    this.#unwinding.add(entry)
+    frame.completion = completion
+    return completion
   }
 
-  async #loop(signal: AbortSignal): Promise<VmResult> {
+  async #loop(frame: VmFrame, signal: AbortSignal): Promise<VmResult> {
     const deps = this.deps
     let enteredNode = true
     let steps = 0
     let sinceYield = 0
     for (;;) {
-      const at = this.#position!
+      const at = frame.position!
       if (signal.aborted) return { status: 'stopped', at: { ...at } }
       if (++steps > VM_STEP_BUDGET) return { status: 'error', detail: `连续同步推进超过 ${VM_STEP_BUDGET} 步，判为死循环`, at: { ...at } }
       if (++sinceYield >= VM_YIELD_INTERVAL) {
         sinceYield = 0
         // 让出到宏任务，保证 stop()、计时器和界面输入有机会执行；微任务不能打破自环饿死。
         await new Promise<void>((resolve) => setTimeout(resolve, 0))
-        if (signal.aborted) return { status: 'stopped', at: { ...this.#position! } }
+        if (signal.aborted) return { status: 'stopped', at: { ...frame.position! } }
       }
       const graph = deps.graph(at.graph)
       if (!graph) return { status: 'error', detail: `剧本图不存在或已卸载：${at.graph}`, at: { ...at } }
@@ -201,8 +288,8 @@ export class ScriptVm {
       if (at.pc >= node.body.length) {
         // 节点体执行完：按出边求值（TBD 11）
         const candidates = graph.edges.map((e, i) => ({ e, i })).filter(({ e, i }) =>
-          e.from === at.node && (e.when === undefined || this.#evaluate(e.when)) && !(e.once && this.#visited.has(edgeKey(at.graph, e, i))))
-        const rng = () => { assertActive(signal); return this.#random() }
+          e.from === at.node && (e.when === undefined || this.#evaluate(e.when)) && !(e.once && frame.visited.has(edgeKey(at.graph, e, i))))
+        const rng = () => { assertActive(signal); return this.#random(frame) }
         const edges = candidates.map((c) => c.e)
         const chosen = deps.resolveFlow.run({ graph, node: at.node, candidates: edges, rng }, (input) => defaultFlow(input.candidates, input.rng))
         if (signal.aborted) return { status: 'stopped', at: { ...at } }
@@ -215,7 +302,7 @@ export class ScriptVm {
           edge = defaultFlow(edges, rng)
           if (!edge) return { status: 'ended', at: { ...at } }
         }
-        this.#take(graph, edge)
+        this.#take(frame, graph, edge)
         enteredNode = true
         continue
       }
@@ -234,15 +321,18 @@ export class ScriptVm {
       }
       let directive: void | Directive
       // 这一步里有过真实等待（对话、选项、演出执行者或计时到点），连续同步推进的计数归零（Q78）
-      const waitsBefore = this.#waits + timedWaitCount()
+      const waitsBefore = frame.waits + timedWaitCount()
+      frame.commandDepth++
       try {
-        directive = await interruptible(signal, () => handler(ins.args ?? {}, this.#context(graph, signal)))
+        directive = await interruptible(signal, () => handler(ins.args ?? {}, this.#context(frame, graph, signal)))
       } catch (e) {
         if (signal.aborted) return { status: 'stopped', at: { ...at } }
         return { status: 'error', detail: e instanceof Error ? e.message : String(e), at: { ...at } }
+      } finally {
+        frame.commandDepth--
       }
-      if (this.#waits + timedWaitCount() !== waitsBefore) steps = 0
-      if (signal.aborted) return { status: 'stopped', at: { ...this.#position! } }
+      if (frame.waits + timedWaitCount() !== waitsBefore) steps = 0
+      if (signal.aborted) return { status: 'stopped', at: { ...frame.position! } }
       if (!directive) {
         at.pc++
       } else if ('end' in directive) {
@@ -258,26 +348,26 @@ export class ScriptVm {
         }
         const edge = graph.edges.find((e) => e.id === directive.edge)
         if (!edge) return { status: 'error', detail: `边不存在：${directive.edge}`, at: { ...at } }
-        this.#take(graph, edge)
+        this.#take(frame, graph, edge)
         enteredNode = true
       }
     }
   }
 
-  #take(graph: ScriptGraph, edge: Edge): void {
+  #take(frame: VmFrame, graph: ScriptGraph, edge: Edge): void {
     const index = graph.edges.indexOf(edge)
-    if (edge.once) this.#visited.add(edgeKey(this.#position!.graph, edge, index))
+    if (edge.once) frame.visited.add(edgeKey(frame.position!.graph, edge, index))
     const hash = edge.to.indexOf('#')
-    const chapter = this.#position!.chapter
-    this.#position = hash >= 0
+    const chapter = frame.position!.chapter
+    frame.position = hash >= 0
       ? { graph: edge.to.slice(0, hash), node: edge.to.slice(hash + 1), pc: 0 }
-      : { graph: this.#position!.graph, node: edge.to, pc: 0 }
-    if (chapter !== undefined) this.#position.chapter = chapter
+      : { graph: frame.position!.graph, node: edge.to, pc: 0 }
+    if (chapter !== undefined) frame.position.chapter = chapter
   }
 
-  #random(): number {
-    const r = nextRandom(this.#rng)
-    this.#rng = r.state
+  #random(frame: VmFrame): number {
+    const r = nextRandom(frame.rng)
+    frame.rng = r.state
     return r.value
   }
 
@@ -293,7 +383,7 @@ export class ScriptVm {
     return set && Object.hasOwn(set.commands, name) ? set.commands[name] : undefined
   }
 
-  #context(graph: ScriptGraph, signal: AbortSignal): VmContext {
+  #context(frame: VmFrame, graph: ScriptGraph, signal: AbortSignal): VmContext {
     const vm = this
     const deps = this.deps
     return {
@@ -317,7 +407,7 @@ export class ScriptVm {
         assertActive(signal)
         const r = deps.dialog()
         if (!r) throw new Error('没有可用的对话框渲染器')
-        const at = { ...vm.#position! }
+        const at = { ...frame.position! }
         // 已读的键：<剧本图 ID>#<节点 ID>#<指令位置>（Q55 F2、Q65）
         const key = `${at.graph}#${at.node}#${at.pc}`
         const progress = deps.progress?.()
@@ -326,7 +416,7 @@ export class ScriptVm {
         // 快进只跳已读：遇到未读台词即切回 off、停在这句（Q55、Q65）
         if (state?.mode === 'fast' && !state.fastUnread && !(progress?.isRead(key) ?? false)) policy!.set({ mode: 'off' }, 'unread')
         await interruptible(signal, () => r.say(line, signal))
-        vm.#waits++
+        frame.waits++
         assertActive(signal)
         progress?.markRead(key)
         deps.emit('script:on-advance', { at, line: { ...(line.speaker !== undefined ? { speaker: line.speaker } : {}), text: line.text, ...(line.voice !== undefined ? { voice: line.voice } : {}) } })
@@ -343,7 +433,7 @@ export class ScriptVm {
           if (o.edge === 'continue') return void shown.push({ index, option: { text: o.text, enabled: true } })
           const ei = graph.edges.findIndex((e) => e.id === o.edge)
           const e = graph.edges[ei]
-          const met = !!e && (e.when === undefined || vm.#evaluate(e.when)) && !(e.once && vm.#visited.has(edgeKey(vm.#position!.graph, e, ei)))
+          const met = !!e && (e.when === undefined || vm.#evaluate(e.when)) && !(e.once && frame.visited.has(edgeKey(frame.position!.graph, e, ei)))
           if (met) shown.push({ index, option: { text: o.text, enabled: true } })
           else if (e?.unmet === 'disable') shown.push({ index, option: { text: o.text, enabled: false, hint: e.unmetText ?? '条件未达成' } })
           // unmet 缺省为 hide：不显示（TBD 11）
@@ -357,11 +447,11 @@ export class ScriptVm {
             assertActive(signal)
           }
           const picked = await interruptible(signal, () => r.choose({ ...(prompt === undefined ? {} : { prompt }), options: shown.map((s) => s.option) }, signal))
-          vm.#waits++
+          frame.waits++
           assertActive(signal)
           const s = shown[picked]
           if (s?.option.enabled) {
-            deps.emit('script:on-choice', { at: vm.position, index: s.index })
+            deps.emit('script:on-choice', { at: { ...frame.position! }, index: s.index })
             return s.index
           }
           // 渲染器返回了不可选的选项：不接受，重新请求
@@ -374,21 +464,21 @@ export class ScriptVm {
           return entry ? (args, ctx) => entry.run(args, ctx) : undefined
         })
         assertActive(signal)
-        if (!handler) return void pushBounded(vm.#notices, { kind: 'presentation-degraded', op: ins.op, at: { ...vm.#position! } })
+        if (!handler) return void pushBounded(vm.#notices, { kind: 'presentation-degraded', op: ins.op, at: { ...frame.position! } })
         // Q56：VM 逐条等待演出指令完成；执行者报错即留降级记录、照常推进（与「查不到执行者」同一口径）
         try {
           const fast = deps.autoplay?.()?.get().mode === 'fast'
           await interruptible(signal, () => handler(ins.args ?? {}, Object.freeze({ signal, fast })))
-          vm.#waits++
+          frame.waits++
         } catch (error) {
           if (signal.aborted) throw error
           console.warn('[scriptplay] 演出执行者报错，已跳过：' + ins.op, error)
-          pushBounded(vm.#notices, { kind: 'presentation-degraded', op: ins.op, at: { ...vm.#position! } })
+          pushBounded(vm.#notices, { kind: 'presentation-degraded', op: ins.op, at: { ...frame.position! } })
         }
       },
       get position() {
         assertActive(signal)
-        return { ...vm.#position! }
+        return { ...frame.position! }
       },
     }
   }

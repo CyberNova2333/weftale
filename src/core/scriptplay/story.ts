@@ -14,14 +14,16 @@ export type FlowEnd = (
 ) & { chapter?: string }
 
 interface StoryFlow {
-  play(chapterId: string, seed?: number): Promise<{ result: VmResult; chapter: string }>
-  resume(): Promise<{ result: VmResult; chapter?: string }>
+  play(chapterId: string, seed?: number, options?: { signal?: AbortSignal }): Promise<{ result: VmResult; chapter: string }>
+  resume(options?: { signal?: AbortSignal }): Promise<{ result: VmResult; chapter?: string }>
 }
 
 export interface StoryDeps {
   flow: StoryFlow
   /** 停播（连同章节衔接一并停下）。 */
   stop(): Promise<void>
+  /** 若 flow 支持按挂载 signal 单独中止当前层，则撤下界面时只中止当前挂载而不打断挂起中的父剧情。 */
+  readonly signalStop?: boolean
   emit(payload: FlowEnd): void
   seed(): number
 }
@@ -40,8 +42,11 @@ export function storyScreen(deps: StoryDeps) {
     render(_container: unknown, options: { readonly params: Readonly<Record<string, unknown>> }): () => void {
       const mode = storyParams(options.params)
       const asked = 'chapter' in mode ? mode.chapter : undefined
+      const session = new AbortController()
       let live = true
-      const run = asked !== undefined ? deps.flow.play(asked, deps.seed()) : deps.flow.resume()
+      const run = asked !== undefined
+        ? deps.flow.play(asked, deps.seed(), { signal: session.signal })
+        : deps.flow.resume({ signal: session.signal })
       run.then(({ result, chapter }) => {
         if (!live || result.status === 'stopped') return
         const at = chapter ?? asked
@@ -51,7 +56,8 @@ export function storyScreen(deps: StoryDeps) {
       })
       return () => {
         live = false
-        void deps.stop()
+        session.abort()
+        if (!deps.signalStop) void deps.stop()
       }
     },
   }

@@ -51,8 +51,8 @@ export interface FlowService {
   chapters(): Array<{ id: string; chapter: Chapter; available: boolean }>
   hidden(): string[]
   /** 从某章开始依次播放；兑现为最后一张剧本图的结果与停下时所在章节。 */
-  play(chapterId: string, seed?: number): Promise<{ result: VmResult; chapter: string }>
-  resume(): Promise<{ result: VmResult; chapter?: string }>
+  play(chapterId: string, seed?: number, options?: { signal?: AbortSignal }): Promise<{ result: VmResult; chapter: string }>
+  resume(options?: { signal?: AbortSignal }): Promise<{ result: VmResult; chapter?: string }>
 }
 
 /** 四个机制插槽的输入与输出（默认实现见 vm.ts）。 */
@@ -179,42 +179,77 @@ export function apply(ctx: Context): void {
       return order.map((id) => ({ id, chapter: all.get(id)!, available: evaluate(all.get(id)!.requires) }))
     },
     hidden: () => listed().hidden,
-    async play(chapterId, seed) {
+    async play(chapterId, seed, options?: { signal?: AbortSignal }) {
       const epoch = flowEpoch
+      const signal = options?.signal
+      const draining = vm.waitAborted()
+      if (draining) await draining
+      if (signal?.aborted || epoch !== flowEpoch) {
+        return { result: { status: 'stopped', at: vm.position ?? { graph: chapterId, node: '', pc: 0, chapter: chapterId } }, chapter: chapterId }
+      }
+      const nested = vm.running
+      let popNested: (() => void) | undefined
+      const onAbortNested = () => popNested?.()
       let current = chapterId
       let first = true
-      for (;;) {
-        const { all, order } = listed()
-        const chapter = all.get(current)
-        if (!chapter) throw new Error(`没有这个章节：${current}`)
-        vm.start(chapter.entry, first ? seed : undefined, current)
-        first = false
-        const result = await vm.play()
-        if (result.status !== 'ended') return { result, chapter: current }
-        // 一章播完：取序列中其后第一个 requires 成立的章节（TBD 9，doc-v1.22.0）
-        const currentIndex = order.indexOf(current)
-        // 播放期间章节条目可能已被卸载：按终止处理，不能因 indexOf 为 -1 而从首章重新开始
-        if (currentIndex < 0) return { result: { status: 'error', detail: `当前章节已卸载：${current}`, at: result.at }, chapter: current }
-        const next = order.slice(currentIndex + 1).find((id) => evaluate(all.get(id)!.requires))
-        if (!next) return { result, chapter: current }
-        if (epoch !== flowEpoch) return { result: { status: 'stopped', at: result.at }, chapter: current }
-        current = next
+      try {
+        for (;;) {
+          if (signal?.aborted || epoch !== flowEpoch) {
+            return { result: { status: 'stopped', at: vm.position ?? { graph: current, node: '', pc: 0, chapter: current } }, chapter: current }
+          }
+          const { all, order } = listed()
+          const chapter = all.get(current)
+          if (!chapter) throw new Error(`没有这个章节：${current}`)
+          if (first && nested) {
+            popNested = vm.startNested(chapter.entry, seed, current)
+            if (signal) {
+              if (signal.aborted) {
+                const at = vm.position ?? { graph: chapter.entry, node: '', pc: 0, chapter: current }
+                popNested()
+                return { result: { status: 'stopped', at }, chapter: current }
+              }
+              signal.addEventListener('abort', onAbortNested, { once: true })
+            }
+          } else {
+            vm.start(chapter.entry, first ? seed : undefined, current)
+          }
+          first = false
+          const result = await vm.play(signal)
+          if (result.status !== 'ended') return { result, chapter: current }
+          // 一章播完：取序列中其后第一个 requires 成立的章节（TBD 9，doc-v1.22.0）
+          const currentIndex = order.indexOf(current)
+          // 播放期间章节条目可能已被卸载：按终止处理，不能因 indexOf 为 -1 而从首章重新开始
+          if (currentIndex < 0) return { result: { status: 'error', detail: `当前章节已卸载：${current}`, at: result.at }, chapter: current }
+          const next = order.slice(currentIndex + 1).find((id) => evaluate(all.get(id)!.requires))
+          if (!next) return { result, chapter: current }
+          if (signal?.aborted || epoch !== flowEpoch) return { result: { status: 'stopped', at: result.at }, chapter: current }
+          current = next
+        }
+      } finally {
+        signal?.removeEventListener('abort', onAbortNested)
+        popNested?.()
       }
     },
-    async resume() {
+    async resume(options?: { signal?: AbortSignal }) {
       const epoch = flowEpoch
+      const signal = options?.signal
+      const draining = vm.waitAborted()
+      if (draining) await draining
+      if (signal?.aborted || epoch !== flowEpoch) {
+        return { result: { status: 'stopped', at: vm.position ?? { graph: '', node: '', pc: 0 } }, chapter: vm.position?.chapter }
+      }
       const position = vm.position
       if (!position) throw new Error('尚未恢复播放位置')
       const current = position.chapter
-      if (current === undefined) return { result: await vm.play() }
+      if (current === undefined) return { result: await vm.play(signal) }
       if (!listed().all.has(current)) return { result: { status: 'error', detail: `存档所属章节不存在或已卸载：${current}`, at: position }, chapter: current }
-      const result = await vm.play()
+      const result = await vm.play(signal)
       if (result.status !== 'ended') return { result, chapter: current }
       const { all, order } = listed()
       if (!all.has(current) || !order.includes(current)) return { result: { status: 'error', detail: `当前章节不在可用序列中：${current}`, at: result.at }, chapter: current }
       const next = order.slice(order.indexOf(current) + 1).find((id) => evaluate(all.get(id)!.requires))
-      if (next && epoch !== flowEpoch) return { result: { status: 'stopped', at: result.at }, chapter: current }
-      return next ? flow.play(next) : { result, chapter: current }
+      if (next && (signal?.aborted || epoch !== flowEpoch)) return { result: { status: 'stopped', at: result.at }, chapter: current }
+      return next ? flow.play(next, undefined, { signal }) : { result, chapter: current }
     },
   }
   ctx.provide('script:flow', flow)
@@ -225,6 +260,7 @@ export function apply(ctx: Context): void {
     slot.register('core:story', storyScreen({
       flow,
       stop,
+      signalStop: true,
       emit: (payload) => notify(ctx, 'script:on-flow-end', payload),
       seed: () => crypto.getRandomValues(new Uint32Array(1))[0]!,
     }))

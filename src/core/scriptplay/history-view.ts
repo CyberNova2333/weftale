@@ -41,7 +41,10 @@ export function builtinHistoryView(ctx: Context, log: HistoryLog): HistoryView {
       }
       const cleanup: Array<() => void> = []
       let revision = 0
-      let playing: { vpath: string; button: HTMLButtonElement } | undefined
+      let disposed = false
+      let voiceSeq = 0
+      const stoppedSeqs = new Set<number>()
+      let playing: { seq: number; vpath: string; entry: HistoryEntry; button: HTMLButtonElement } | undefined
 
       const root = el('div', 'adv-history')
       const head = el('div', 'adv-history-head')
@@ -84,7 +87,7 @@ export function builtinHistoryView(ctx: Context, log: HistoryLog): HistoryView {
         if (event.state === 'end' && playing?.vpath === event.vpath) setPlaying(undefined)
       }))
 
-      const voiceButton = (vpath: string) => {
+      const voiceButton = (entry: HistoryEntry, vpath: string) => {
         const button = el('button', 'adv-history-voice', '重播语音')
         button.type = 'button'
         button.dataset.vpath = vpath
@@ -94,14 +97,26 @@ export function builtinHistoryView(ctx: Context, log: HistoryLog): HistoryView {
           if (!audio) return
           // 再次点击打断重播（设计稿 01 §2.2）
           if (playing?.button === button) {
-            audio.stop('voice')
+            stoppedSeqs.add(playing.seq)
             setPlaying(undefined)
+            audio.stop('voice')
             return
           }
-          setPlaying({ vpath, button })
-          audio.playVoice(vpath).catch(() => {
-            if (playing?.button === button) setPlaying(undefined)
-            button.textContent = '语音播放失败'
+          if (playing) {
+            stoppedSeqs.add(playing.seq)
+            setPlaying(undefined)
+            audio.stop('voice')
+          }
+          if (disposed) return
+          const seq = ++voiceSeq
+          setPlaying({ seq, vpath, entry, button })
+          audio.playVoice(vpath).then(() => {
+            stoppedSeqs.delete(seq)
+          }, () => {
+            if (disposed || stoppedSeqs.delete(seq)) return
+            const target = playing?.seq === seq ? playing.button : button
+            if (playing?.seq === seq) setPlaying(undefined)
+            if (target.isConnected) target.textContent = '语音播放失败'
           })
         })
         return button
@@ -112,8 +127,12 @@ export function builtinHistoryView(ctx: Context, log: HistoryLog): HistoryView {
         const text = ctx.get('text:view') as TextView | undefined
         const entries = log.entries()
         const stick = atBottom() || current === 1
-        const replaying = playing?.vpath
         if (!entries.length) {
+          if (playing) {
+            stoppedSeqs.add(playing.seq)
+            ;(ctx.get('audio:channel') as AudioChannel | undefined)?.stop('voice')
+          }
+          setPlaying(undefined)
           list.replaceChildren(el('p', 'adv-history-empty', '本次游玩还没有台词。'))
           latest.hidden = true
           return
@@ -123,6 +142,7 @@ export function builtinHistoryView(ctx: Context, log: HistoryLog): HistoryView {
           if (!text) target.textContent = typeof value === 'string' ? value : Array.isArray(value) ? value.map((run) => run.text).join('') : value.key
           else jobs.push(text.render(value, target).catch(() => { target.textContent = '（无法显示这条台词）' }))
         }
+        const buttonByEntry = new Map<HistoryEntry, HTMLButtonElement>()
         const cards = entries.map((entry: HistoryEntry) => {
           const card = el('article', 'adv-history-entry')
           if (hasSpeaker(entry.speaker)) {
@@ -136,16 +156,26 @@ export function builtinHistoryView(ctx: Context, log: HistoryLog): HistoryView {
           const body = el('div', 'adv-history-text')
           draw(entry.text, body)
           card.append(body)
-          if (entry.voice) card.append(voiceButton(entry.voice))
+          if (entry.voice) {
+            const btn = voiceButton(entry, entry.voice)
+            buttonByEntry.set(entry, btn)
+            card.append(btn)
+          }
           return card
         })
         await Promise.all(jobs)
         if (current !== revision) return
+        // 在等待排版期间用户可能新点了语音重播，等渲染落盘后再读取最新 playing
+        const replaying = playing
         setPlaying(undefined)
         list.replaceChildren(...cards)
-        // 重画时正在重播的语音不打断，播放态挂到新画的同一条上
-        const again = replaying === undefined ? undefined : [...list.querySelectorAll<HTMLButtonElement>('.adv-history-voice')].find((b) => b.dataset.vpath === replaying)
-        if (again) setPlaying({ vpath: replaying!, button: again })
+        // 重画时正在重播的语音不打断，按精确记录对象将播放态挂回同一条上
+        const again = replaying ? buttonByEntry.get(replaying.entry) : undefined
+        if (again && replaying) setPlaying({ seq: replaying.seq, vpath: replaying.vpath, entry: replaying.entry, button: again })
+        else if (replaying) {
+          stoppedSeqs.add(replaying.seq)
+          ;(ctx.get('audio:channel') as AudioChannel | undefined)?.stop('voice')
+        }
         // 打开时停在最新一条（设计稿 01 §3.1）；换语言或新增台词时，原本在底部的仍停在底部
         if (stick) list.scrollTop = list.scrollHeight
         latest.hidden = atBottom()
@@ -158,8 +188,12 @@ export function builtinHistoryView(ctx: Context, log: HistoryLog): HistoryView {
       list.focus()
 
       return () => {
+        disposed = true
         revision++
-        if (playing) (ctx.get('audio:channel') as AudioChannel | undefined)?.stop('voice')
+        if (playing) {
+          stoppedSeqs.add(playing.seq)
+          ;(ctx.get('audio:channel') as AudioChannel | undefined)?.stop('voice')
+        }
         playing = undefined
         for (const dispose of cleanup.splice(0)) dispose()
         root.remove()

@@ -275,6 +275,39 @@ describe('剧情界面 core:story 与 script:on-flow-end（附录 D Q74、Q89）
     probe().pick = () => 1
     await expect(flow.play('demo:c2', 1)).resolves.toMatchObject({ result: { status: 'ended' } })
   })
+  it('同一事件循环内撤销旧 core:story 并立刻重新挂载 { chapter } 或 { resume: true }，等待收尾而不报剧本运行中', async () => {
+    const { vm } = await setup()
+    const seen = ends()
+    let answer!: (n: number) => void
+    probe().pick = () => new Promise<number>((r) => { answer = r }) as unknown as number
+    const dispose1 = open({ chapter: 'demo:c1' })
+    for (let i = 0; i < 200 && probe().choices.length === 0; i++) await new Promise((r) => setTimeout(r, 5))
+    const saved = vm.snapshot()!
+    probe().pick = () => 1
+    dispose1()
+    const dispose2 = open({ chapter: 'demo:c2' })
+    answer(0)
+    for (let i = 0; i < 200 && seen.length === 0; i++) await new Promise((r) => setTimeout(r, 5))
+    expect(seen).toEqual([{ status: 'ended', at: expect.objectContaining({ graph: 'demo:ch2' }), chapter: 'demo:c2' }])
+    dispose2()
+
+    probe().lines = []
+    probe().choices = []
+    vm.restore(saved)
+    let answer2!: (n: number) => void
+    probe().pick = () => new Promise<number>((r) => { answer2 = r }) as unknown as number
+    const dispose3 = open({ resume: true })
+    for (let i = 0; i < 200 && probe().choices.length === 0; i++) await new Promise((r) => setTimeout(r, 5))
+    probe().pick = () => 1
+    dispose3()
+    const dispose4 = open({ resume: true })
+    answer2(0)
+    for (let i = 0; i < 200 && seen.length < 2; i++) await new Promise((r) => setTimeout(r, 5))
+    expect(seen).toHaveLength(2)
+    expect(seen[1]).toEqual({ status: 'ended', at: expect.objectContaining({ graph: 'demo:ch2' }), chapter: 'demo:c2' })
+    expect(probe().lines).toContain('右边')
+    dispose4()
+  })
   it('参数不对即报错，不启动播放', async () => {
     await setup()
     expect(() => open({ chapter: 'demo:c1', resume: true })).toThrow('core:story 的参数')
