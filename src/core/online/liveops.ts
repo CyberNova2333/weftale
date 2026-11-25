@@ -95,9 +95,17 @@ function isQuietOfflineError(err: unknown): boolean {
 export function createLiveopsManager(deps: LiveopsManagerDeps): {
   readonly scheduleService: LiveopsScheduleService
   readonly mailService: LiveopsMailService
-  clearAccountState(): void
+  clearAccountState(silent?: boolean): void
+  clearPublicState(silent?: boolean): void
   dispose(): void
 } {
+  let disposed = false
+  let accountGen = 0
+  let publicGen = 0
+  let scheduleRefreshGen = 0
+  let mailRefreshGen = 0
+  let mailEpoch = 0
+
   let events: LiveopsEventItem[] = []
   let announcements: LiveopsAnnouncement[] = []
   let scheduleSyncedAt: number | undefined
@@ -248,14 +256,20 @@ export function createLiveopsManager(deps: LiveopsManagerDeps): {
     },
 
     async refresh(options) {
+      if (disposed) return scheduleSnapshot()
       if (options?.silentOffline && !deps.hasActiveRoute()) {
         return scheduleSnapshot()
       }
+      const myPublicGen = publicGen
+      const myRefreshGen = ++scheduleRefreshGen
       try {
         const [schedBody, annBody] = await Promise.all([
           callPublic('liveops.schedule'),
           callPublic('liveops.announcements'),
         ])
+        if (disposed || myPublicGen !== publicGen || myRefreshGen !== scheduleRefreshGen) {
+          return scheduleSnapshot()
+        }
         const nowMs = deps.now()
         const rawEvents = Array.isArray(schedBody.events)
           ? schedBody.events
@@ -272,9 +286,15 @@ export function createLiveopsManager(deps: LiveopsManagerDeps): {
         events = rawEvents
           .map((e) => sanitizeLiveopsEvent(e, { allowLoopbackHttp: deps.allowLoopbackHttp, nowMs }))
           .filter((e): e is LiveopsEventItem => Boolean(e))
+          .slice(0, 200)
         announcements = rawAnnouncements
           .map((a) => {
-            const idGuess = a && typeof a === 'object' ? String((a as Record<string, unknown>).id ?? '') : ''
+            const rawObj = a && typeof a === 'object' ? (a as Record<string, unknown>) : undefined
+            const idGuess = typeof rawObj?.id === 'string'
+              ? rawObj.id
+              : typeof rawObj?.announcementId === 'string'
+                ? rawObj.announcementId
+                : ''
             return sanitizeLiveopsAnnouncement(a, {
               allowLoopbackHttp: deps.allowLoopbackHttp,
               locallyRead: locallyReadAnnouncements.has(idGuess),
@@ -282,6 +302,7 @@ export function createLiveopsManager(deps: LiveopsManagerDeps): {
           })
           .filter((a): a is LiveopsAnnouncement => Boolean(a))
           .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.publishedAt - a.publishedAt)
+          .slice(0, 200)
         scheduleSyncedAt = nowMs
         const snap = scheduleSnapshot()
         broadcast('schedule')
@@ -295,12 +316,18 @@ export function createLiveopsManager(deps: LiveopsManagerDeps): {
     },
 
     async markAnnouncementRead(announcementId) {
+      if (disposed) return false
       const id = announcementId?.trim()
       if (!id) throw new OnlineError('ONLINE_INVALID_REQUEST', '公告标识不能为空')
       const idx = announcements.findIndex((a) => a.id === id)
       if (idx < 0) return false
       const already = locallyReadAnnouncements.has(id) || announcements[idx]!.read
+      if (locallyReadAnnouncements.has(id)) locallyReadAnnouncements.delete(id)
       locallyReadAnnouncements.add(id)
+      if (locallyReadAnnouncements.size > 500) {
+        const oldest = locallyReadAnnouncements.values().next().value
+        if (oldest !== undefined) locallyReadAnnouncements.delete(oldest)
+      }
       if (!announcements[idx]!.read) {
         announcements[idx] = Object.freeze({ ...announcements[idx]!, read: true })
       }
@@ -323,9 +350,13 @@ export function createLiveopsManager(deps: LiveopsManagerDeps): {
     },
 
     async refresh(options) {
+      if (disposed) return mailSnapshot()
       if (options?.silentOffline && !deps.hasActiveRoute()) {
         return mailSnapshot()
       }
+      const myAccountGen = accountGen
+      const myMailEpoch = mailEpoch
+      const myRefreshGen = ++mailRefreshGen
       try {
         const limit = options?.limit !== undefined && Number.isFinite(options.limit)
           ? Math.min(100, Math.max(1, Math.floor(options.limit)))
@@ -336,6 +367,9 @@ export function createLiveopsManager(deps: LiveopsManagerDeps): {
             limit,
           },
         })
+        if (disposed || myAccountGen !== accountGen || myMailEpoch !== mailEpoch || myRefreshGen !== mailRefreshGen) {
+          return mailSnapshot()
+        }
         const rawList = Array.isArray(body.items) ? body.items : Array.isArray(body.mail) ? body.mail : []
         const sanitized = rawList
           .map((item) => sanitizeMailItem(item))
@@ -344,9 +378,10 @@ export function createLiveopsManager(deps: LiveopsManagerDeps): {
           const merged = new Map<string, LiveopsMailItem>()
           for (const existing of mailItems) merged.set(existing.mailId, existing)
           for (const next of sanitized) merged.set(next.mailId, next)
-          mailItems = [...merged.values()]
+          const list = [...merged.values()]
+          mailItems = list.length > 500 ? list.slice(-500) : list
         } else {
-          mailItems = sanitized
+          mailItems = sanitized.length > 500 ? sanitized.slice(0, 500) : sanitized
         }
         mailTotal = typeof body.total === 'number' && Number.isFinite(body.total)
           ? Math.max(mailItems.length, Math.floor(body.total))
@@ -367,15 +402,23 @@ export function createLiveopsManager(deps: LiveopsManagerDeps): {
     },
 
     async markRead(mailIds) {
+      if (disposed) {
+        throw new OnlineError('AUTH_TOKEN_REVOKED', '运营模块已销毁')
+      }
       const cleanIds = [...new Set((mailIds ?? []).map((id) => id?.trim()).filter((id): id is string => Boolean(id)))].slice(0, 100)
       if (cleanIds.length === 0) {
         throw new OnlineError('ONLINE_INVALID_REQUEST', '请指定至少一封要标记为已读的邮件')
       }
+      const myAccountGen = accountGen
       const idempotencyKey = `mail-read-${createOnlineNonce()}`
       const body = await callAuthed('liveops.mail.read', {
         body: { mailIds: cleanIds },
         idempotencyKey,
       })
+      if (disposed || myAccountGen !== accountGen) {
+        return mailSnapshot()
+      }
+      mailEpoch++
       const confirmedIds = Array.isArray(body.readIds)
         ? new Set(body.readIds.filter((v): v is string => typeof v === 'string'))
         : new Set(cleanIds)
@@ -388,12 +431,16 @@ export function createLiveopsManager(deps: LiveopsManagerDeps): {
     },
 
     async claim(mailId) {
+      if (disposed) {
+        throw new OnlineError('AUTH_TOKEN_REVOKED', '运营模块已销毁')
+      }
       const id = mailId?.trim()
       if (!id) {
         throw new OnlineError('ONLINE_INVALID_REQUEST', '邮件标识不能为空')
       }
       const existing = inflightClaims.get(id)
       if (existing) return existing
+      const myAccountGen = accountGen
       const idempotencyKey = `mail-claim-${id}-${createOnlineNonce()}`
       const task = (async (): Promise<MailClaimResult> => {
         const body = await callAuthed('liveops.mail.claim', {
@@ -412,12 +459,6 @@ export function createLiveopsManager(deps: LiveopsManagerDeps): {
         const serverReceiptId = typeof body.serverReceiptId === 'string' && body.serverReceiptId.trim()
           ? body.serverReceiptId.trim()
           : undefined
-        const claimedSet = new Set([...claimedIds, ...(alreadyClaimed ?? [])])
-        mailItems = mailItems.map((m) =>
-          claimedSet.has(m.mailId)
-            ? Object.freeze({ ...m, read: true, claimed: true })
-            : m,
-        )
         const result: MailClaimResult = Object.freeze({
           claimedIds: Object.freeze(claimedIds),
           attachments: Object.freeze(attachments),
@@ -425,6 +466,16 @@ export function createLiveopsManager(deps: LiveopsManagerDeps): {
           ...(alreadyClaimed && alreadyClaimed.length > 0 ? { alreadyClaimed: Object.freeze(alreadyClaimed) } : {}),
           ...(serverReceiptId ? { serverReceiptId } : {}),
         })
+        if (disposed || myAccountGen !== accountGen) {
+          return result
+        }
+        mailEpoch++
+        const claimedSet = new Set([...claimedIds, ...(alreadyClaimed ?? [])])
+        mailItems = mailItems.map((m) =>
+          claimedSet.has(m.mailId)
+            ? Object.freeze({ ...m, read: true, claimed: true })
+            : m,
+        )
         broadcast('mail-claim', result)
         return result
       })()
@@ -437,7 +488,11 @@ export function createLiveopsManager(deps: LiveopsManagerDeps): {
     },
 
     async claimAll() {
+      if (disposed) {
+        throw new OnlineError('AUTH_TOKEN_REVOKED', '运营模块已销毁')
+      }
       if (inflightClaimAll) return inflightClaimAll
+      const myAccountGen = accountGen
       const idempotencyKey = `mail-claim-all-${createOnlineNonce()}`
       const task = (async (): Promise<MailClaimResult> => {
         const body = await callAuthed('liveops.mail.claim', {
@@ -456,12 +511,6 @@ export function createLiveopsManager(deps: LiveopsManagerDeps): {
         const serverReceiptId = typeof body.serverReceiptId === 'string' && body.serverReceiptId.trim()
           ? body.serverReceiptId.trim()
           : undefined
-        const claimedSet = new Set([...claimedIds, ...(alreadyClaimed ?? [])])
-        mailItems = mailItems.map((m) =>
-          claimedSet.has(m.mailId)
-            ? Object.freeze({ ...m, read: true, claimed: true })
-            : m,
-        )
         const result: MailClaimResult = Object.freeze({
           claimedIds: Object.freeze(claimedIds),
           attachments: Object.freeze(attachments),
@@ -469,6 +518,16 @@ export function createLiveopsManager(deps: LiveopsManagerDeps): {
           ...(alreadyClaimed && alreadyClaimed.length > 0 ? { alreadyClaimed: Object.freeze(alreadyClaimed) } : {}),
           ...(serverReceiptId ? { serverReceiptId } : {}),
         })
+        if (disposed || myAccountGen !== accountGen) {
+          return result
+        }
+        mailEpoch++
+        const claimedSet = new Set([...claimedIds, ...(alreadyClaimed ?? [])])
+        mailItems = mailItems.map((m) =>
+          claimedSet.has(m.mailId)
+            ? Object.freeze({ ...m, read: true, claimed: true })
+            : m,
+        )
         broadcast('mail-claim', result)
         return result
       })()
@@ -481,14 +540,22 @@ export function createLiveopsManager(deps: LiveopsManagerDeps): {
     },
 
     async deleteRead(mailIds) {
+      if (disposed) {
+        throw new OnlineError('AUTH_TOKEN_REVOKED', '运营模块已销毁')
+      }
       const cleanIds = mailIds
         ? [...new Set(mailIds.map((id) => id?.trim()).filter((id): id is string => Boolean(id)))].slice(0, 100)
         : undefined
+      const myAccountGen = accountGen
       const idempotencyKey = `mail-delete-${createOnlineNonce()}`
       const body = await callAuthed('liveops.mail.delete', {
         body: cleanIds && cleanIds.length > 0 ? { mailIds: cleanIds, deleteRead: true } : { deleteRead: true },
         idempotencyKey,
       })
+      if (disposed || myAccountGen !== accountGen) {
+        return mailSnapshot()
+      }
+      mailEpoch++
       if (Array.isArray(body.deletedIds)) {
         const deletedSet = new Set(body.deletedIds.filter((v): v is string => typeof v === 'string'))
         mailItems = mailItems.filter((m) => !deletedSet.has(m.mailId))
@@ -498,7 +565,10 @@ export function createLiveopsManager(deps: LiveopsManagerDeps): {
       } else {
         mailItems = mailItems.filter((m) => !(m.read && (m.claimed || m.attachments.length === 0)))
       }
-      mailTotal = Math.max(mailItems.length, typeof body.total === 'number' ? Math.floor(body.total) : mailItems.length)
+      mailTotal = Math.max(
+        mailItems.length,
+        typeof body.total === 'number' && Number.isFinite(body.total) ? Math.floor(body.total) : mailItems.length,
+      )
       const snap = mailSnapshot()
       broadcast('mail')
       return snap
@@ -508,20 +578,38 @@ export function createLiveopsManager(deps: LiveopsManagerDeps): {
   return {
     scheduleService,
     mailService,
-    clearAccountState() {
+    clearAccountState(silent = false) {
+      accountGen++
+      mailEpoch++
       mailItems = []
       mailTotal = 0
       mailNextCursor = undefined
       mailSyncedAt = undefined
       inflightClaims.clear()
       inflightClaimAll = undefined
-      deps.emitUiChange()
+      if (!silent) deps.emitUiChange()
     },
-    dispose() {
+    clearPublicState(silent = false) {
+      publicGen++
       events = []
       announcements = []
+      scheduleSyncedAt = undefined
+      locallyReadAnnouncements.clear()
+      if (!silent) deps.emitUiChange()
+    },
+    dispose() {
+      disposed = true
+      accountGen++
+      publicGen++
+      mailEpoch++
+      events = []
+      announcements = []
+      scheduleSyncedAt = undefined
       locallyReadAnnouncements.clear()
       mailItems = []
+      mailTotal = 0
+      mailNextCursor = undefined
+      mailSyncedAt = undefined
       inflightClaims.clear()
       inflightClaimAll = undefined
     },

@@ -158,6 +158,7 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
   dispose(): void
 } {
   const maxConcurrency = Math.min(6, Math.max(1, Math.floor(deps.maxConcurrency ?? 3)))
+  let disposed = false
   let phase: HotfixStatusSnapshot['phase'] = 'idle'
   let currentManifest: HotfixManifest | undefined
   let checkedAt: number | undefined
@@ -167,6 +168,42 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
   let lastErrorCode: string | undefined
   let previousOverallPercent = 0
   let tasks: MutableTask[] = []
+  let manifestGen = 0
+  let checkGen = 0
+  const inflightKeys = new Set<string>()
+  // 按单元标识串行化准入安装，防止清单刷新后的新旧代次并发写同一单元
+  const activeInstalls = new Map<string, Promise<void>>()
+
+  const acquireUnitInstallLocks = async (
+    unitIds: readonly string[],
+    canProceed: () => boolean,
+  ): Promise<(() => void) | undefined> => {
+    const keys = [...new Set(unitIds)].sort()
+    for (;;) {
+      if (!canProceed()) return undefined
+      const pending = keys
+        .map((id) => activeInstalls.get(id))
+        .filter((p): p is Promise<void> => Boolean(p))
+      if (pending.length === 0) break
+      await Promise.allSettled(pending)
+    }
+    if (!canProceed()) return undefined
+    let releaseResolve!: () => void
+    const gate = new Promise<void>((resolve) => {
+      releaseResolve = resolve
+    })
+    for (const id of keys) {
+      activeInstalls.set(id, gate)
+    }
+    return () => {
+      for (const id of keys) {
+        if (activeInstalls.get(id) === gate) {
+          activeInstalls.delete(id)
+        }
+      }
+      releaseResolve()
+    }
+  }
 
   const snapshotTask = (t: MutableTask): HotfixTaskSnapshot => Object.freeze({
     key: t.key,
@@ -299,6 +336,7 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
   const executeOne = async (
     task: MutableTask,
     mode: 'apply' | 'verify',
+    expectedGen = manifestGen,
   ): Promise<{ ok: true; id: string } | { ok: false; id: string; code: string; message: string }> => {
     const pkg = task.entry
     if (!pkg || !HOTFIX_ALLOWED_KINDS.has(pkg.kind) || isForbiddenHotfixUnitId(pkg.id, deps.rpm)) {
@@ -309,6 +347,22 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
       notifyAll()
       return { ok: false, id: task.id, code: 'HOTFIX_FORBIDDEN_TARGET', message: msg }
     }
+    if (disposed || expectedGen !== manifestGen) {
+      return { ok: false, id: pkg.id, code: 'HOTFIX_CANCELLED', message: '热更新清单已刷新，旧任务已中止' }
+    }
+    if (!deps.hasActiveRoute()) {
+      const msg = '尚未配置在线服务线路，当前处于离线模式'
+      task.state = 'error-retry'
+      task.errorCode = 'ONLINE_OFFLINE'
+      task.detail = msg
+      notifyAll()
+      return { ok: false, id: pkg.id, code: 'ONLINE_OFFLINE', message: msg }
+    }
+    const flightKey = `${expectedGen}:${task.key}`
+    if (inflightKeys.has(flightKey)) {
+      return { ok: false, id: pkg.id, code: 'ONLINE_CONFLICT', message: '该热更新任务正在执行中，请勿重复启动' }
+    }
+    inflightKeys.add(flightKey)
 
     const controller = new AbortController()
     task.controller = controller
@@ -326,6 +380,9 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
 
     try {
       const parsedArtifactUrl = new URL(pkg.url)
+      if (parsedArtifactUrl.pathname.startsWith('//')) {
+        throw new OnlineError('ONLINE_ENDPOINT_INVALID', '禁止双斜杠开头的热更新归档路径', { endpointId: 'hotfix.artifact' })
+      }
       const ep = deps.resolveEndpoint(
         'hotfix.artifact',
         parsedArtifactUrl.origin,
@@ -344,7 +401,7 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
       const result = await deps.downloadArtifact(
         dlReq,
         (prog) => {
-          if (controller.signal.aborted) return
+          if (disposed || expectedGen !== manifestGen || controller.signal.aborted) return
           const t = deps.now()
           task.done = prog.receivedBytes
           if (prog.totalBytes !== undefined && prog.totalBytes > 0) {
@@ -364,7 +421,7 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
         controller.signal,
       )
 
-      if (controller.signal.aborted) {
+      if (disposed || expectedGen !== manifestGen || controller.signal.aborted) {
         throw new OnlineError('HOTFIX_CANCELLED', '热更新下载已取消', { endpointId: 'hotfix.artifact' })
       }
 
@@ -383,8 +440,14 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
       }
 
       const zipSource = await buildZipSourceFromResult(result)
+      if (disposed || expectedGen !== manifestGen || controller.signal.aborted) {
+        throw new OnlineError('HOTFIX_CANCELLED', '热更新下载已取消', { endpointId: 'hotfix.artifact' })
+      }
       // 归档级硬边界（§14.5）：核验每个文件路径与 pack.json 绝不触及大插件、RPM、内置包或 SUI
       const unitIds = await assertHotfixArchiveSafe(zipSource, pkg, deps.rpm)
+      if (disposed || expectedGen !== manifestGen || controller.signal.aborted) {
+        throw new OnlineError('HOTFIX_CANCELLED', '热更新下载已取消', { endpointId: 'hotfix.artifact' })
+      }
 
       if (mode === 'verify') {
         task.state = 'complete'
@@ -398,9 +461,24 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
         throw new OnlineError('ONLINE_VAULT_UNSUPPORTED', '当前运行环境未挂载热更新装载桥接', { endpointId: 'hotfix.artifact' })
       }
 
+      const releaseInstallLock = await acquireUnitInstallLocks(
+        unitIds,
+        () => !disposed && expectedGen === manifestGen && !controller.signal.aborted,
+      )
+      if (!releaseInstallLock) {
+        throw new OnlineError('HOTFIX_CANCELLED', '热更新安装已取消', { endpointId: 'hotfix.artifact' })
+      }
       task.detail = '正在经准入装载器安装'
       notifyAll()
-      const outcomes = await deps.installHotfixPack(pkg, zipSource, unitIds)
+      let outcomes: readonly HotfixInstallOutcome[]
+      try {
+        outcomes = await deps.installHotfixPack(pkg, zipSource, unitIds)
+      } finally {
+        releaseInstallLock()
+      }
+      if (disposed || expectedGen !== manifestGen || controller.signal.aborted) {
+        throw new OnlineError('HOTFIX_CANCELLED', '热更新安装已中止', { endpointId: 'hotfix.artifact' })
+      }
       const failedOutcome = outcomes.find((o) => o.status !== 'loaded')
       if (outcomes.length === 0 || failedOutcome) {
         const code = failedOutcome?.code ?? 'GUARD_INDETERMINATE'
@@ -418,6 +496,9 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
       notifyAll()
       return { ok: true, id: pkg.id }
     } catch (error) {
+      if (disposed || expectedGen !== manifestGen) {
+        return { ok: false, id: pkg.id, code: 'HOTFIX_CANCELLED', message: '热更新清单已刷新，旧任务已中止' }
+      }
       if (controller.signal.aborted || (error instanceof OnlineError && error.code === 'HOTFIX_CANCELLED')) {
         task.state = 'error-retry'
         task.errorCode = 'HOTFIX_CANCELLED'
@@ -436,7 +517,10 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
       notifyAll()
       return { ok: false, id: pkg.id, code: err.code, message: err.message }
     } finally {
-      task.controller = undefined
+      inflightKeys.delete(flightKey)
+      if (task.controller === controller) {
+        task.controller = undefined
+      }
     }
   }
 
@@ -448,6 +532,7 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
   ): Promise<HotfixApplyResult> => {
     const applied: string[] = []
     const failed = [...preFailed]
+    const expectedGen = manifestGen
     if (targets.length > 0) {
       phase = 'downloading'
       notifyAll()
@@ -455,6 +540,7 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
       const workerCount = Math.min(maxConcurrency, targets.length)
       const workers = Array.from({ length: workerCount }, async () => {
         for (;;) {
+          if (disposed || expectedGen !== manifestGen) break
           const index = cursor++
           if (index >= targets.length) break
           const task = targets[index]!
@@ -462,15 +548,17 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
             failed.push({ id: task.id, code: 'HOTFIX_CANCELLED', message: '热更新下载已取消' })
             continue
           }
-          const res = await executeOne(task, mode)
+          const res = await executeOne(task, mode, expectedGen)
           if (res.ok) applied.push(res.id)
           else failed.push({ id: res.id, code: res.code, message: res.message })
         }
       })
       await Promise.all(workers)
     }
-    recomputeIdlePhase()
-    notifyAll()
+    if (!disposed && expectedGen === manifestGen) {
+      recomputeIdlePhase()
+      notifyAll()
+    }
     return Object.freeze({
       ...(currentManifest ? { releaseId: currentManifest.releaseId } : {}),
       applied: Object.freeze(applied),
@@ -481,6 +569,12 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
 
   const syncSigningList: HotfixService['syncSigningList'] = async (options) => {
     const spec = ONLINE_ENDPOINTS['online.signing-list']
+    if (disposed) {
+      if (options?.silentOffline) {
+        return Object.freeze({ updated: false, skippedOffline: true })
+      }
+      throw new OnlineError('HOTFIX_CANCELLED', '热更新管理器已销毁', { endpointId: spec.id })
+    }
     if (!deps.hasActiveRoute()) {
       if (options?.silentOffline) {
         return Object.freeze({ updated: false, skippedOffline: true })
@@ -502,7 +596,13 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
         })
         return assertWireSuccess(wireRes, spec.id)
       }, { sleep: deps.sleep })
+      if (disposed) {
+        return Object.freeze({ updated: false, skippedOffline: true })
+      }
       const updated = await deps.updateSigningList(payload)
+      if (disposed) {
+        return Object.freeze({ updated: false, skippedOffline: true })
+      }
       signingListUpdated = updated
       signingListSyncedAt = deps.now()
       notifyAll()
@@ -535,13 +635,22 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
 
     async check(options) {
       const spec = ONLINE_ENDPOINTS['hotfix.manifest']
+      if (disposed) {
+        throw new OnlineError('HOTFIX_CANCELLED', '热更新管理器已销毁', { endpointId: spec.id })
+      }
       if (!deps.hasActiveRoute()) {
         if (options?.silentOffline) {
           return buildStatus()
         }
         throw new OnlineError('ONLINE_OFFLINE', '尚未配置在线服务线路，当前处于离线模式', { endpointId: spec.id })
       }
-      phase = 'checking'
+      const myCheckGen = ++checkGen
+      const hadActiveBeforeCheck = tasks.some(
+        (t) => t.state === 'running' || t.state === 'verifying' || t.state === 'cancelling',
+      )
+      if (!hadActiveBeforeCheck) {
+        phase = 'checking'
+      }
       lastError = undefined
       lastErrorCode = undefined
       notifyAll()
@@ -552,6 +661,9 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
         } catch {
           // 签名清单校验失败不阻断检查热更新清单（可单独调用 syncSigningList 排查）
         }
+      }
+      if (disposed || myCheckGen !== checkGen) {
+        return buildStatus()
       }
 
       try {
@@ -566,12 +678,20 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
           })
           return assertWireSuccess(wireRes, spec.id)
         }, { sleep: deps.sleep })
+        if (disposed || myCheckGen !== checkGen) {
+          return buildStatus()
+        }
 
         const parsed = parseHotfixManifest(raw, {
           allowLoopbackHttp: deps.allowLoopbackHttp,
           baseUrl: deps.activeBaseUrl(),
           rpm: deps.rpm,
         })
+        manifestGen++
+        for (const old of tasks) {
+          old.controller?.abort()
+          old.controller = undefined
+        }
         currentManifest = parsed.manifest
         checkedAt = deps.now()
         previousOverallPercent = 0
@@ -579,6 +699,29 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
         const loaded = deps.loadedUnits?.() ?? []
         const nextTasks: MutableTask[] = []
         for (const pkg of parsed.manifest.packages) {
+          let hasDoubleSlashPath = false
+          try {
+            hasDoubleSlashPath = new URL(pkg.url).pathname.startsWith('//')
+          } catch {
+            hasDoubleSlashPath = true
+          }
+          if (hasDoubleSlashPath) {
+            nextTasks.push({
+              key: `hotfix-rejected:${pkg.id}@${pkg.version}#path-${nextTasks.length}`,
+              id: pkg.id,
+              version: pkg.version,
+              name: `${pkg.name}（${pkg.id}@${pkg.version}）`,
+              kind: pkg.kind,
+              state: 'error-fatal',
+              done: 0,
+              errorCode: 'ONLINE_ENDPOINT_INVALID',
+              detail: '禁止双斜杠开头的热更新归档路径',
+              sha256: '',
+              url: '',
+              required: pkg.required,
+            })
+            continue
+          }
           const existing = loaded.find((u) => u.id === pkg.id)
           const sameVersion = existing !== undefined && existing.version === pkg.version
           nextTasks.push({
@@ -621,6 +764,10 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
         recomputeIdlePhase()
         return notifyAll()
       } catch (error) {
+        if (disposed || myCheckGen !== checkGen) {
+          if (options?.silentOffline) return buildStatus()
+          throw error
+        }
         const err = error instanceof OnlineError
           ? error
           : new OnlineError('ONLINE_OFFLINE', error instanceof Error ? error.message : String(error), { endpointId: spec.id })
@@ -629,7 +776,10 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
           recomputeIdlePhase()
           return notifyAll()
         }
-        phase = 'error'
+        const stillActive = tasks.some(
+          (t) => t.state === 'running' || t.state === 'verifying' || t.state === 'cancelling',
+        )
+        phase = stillActive ? 'downloading' : 'error'
         lastError = err.message
         lastErrorCode = err.code
         notifyAll()
@@ -638,6 +788,12 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
     },
 
     async apply(options) {
+      if (disposed) {
+        throw new OnlineError('HOTFIX_CANCELLED', '热更新管理器已销毁', { endpointId: 'hotfix.artifact' })
+      }
+      if (!deps.hasActiveRoute()) {
+        throw new OnlineError('ONLINE_OFFLINE', '尚未配置在线服务线路，当前处于离线模式', { endpointId: 'hotfix.artifact' })
+      }
       const idFilter = options?.ids ? new Set(options.ids) : undefined
       const targets: MutableTask[] = []
       const skipped: string[] = []
@@ -645,6 +801,10 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
 
       for (const task of tasks) {
         if (idFilter && !idFilter.has(task.id) && !idFilter.has(task.key)) continue
+        if (inflightKeys.has(`${manifestGen}:${task.key}`) || task.state === 'running' || task.state === 'verifying' || task.state === 'cancelling') {
+          skipped.push(task.id)
+          continue
+        }
         if (task.state === 'complete' || task.state === 'unchecked') {
           skipped.push(task.id)
         } else if (task.state === 'error-fatal') {
@@ -662,6 +822,7 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
     },
 
     async cancel(key) {
+      if (disposed) return
       if (key !== undefined) {
         const task = findTask(key)
         if (!task) return
@@ -692,6 +853,12 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
     },
 
     async retry(key) {
+      if (disposed) {
+        throw new OnlineError('HOTFIX_CANCELLED', '热更新管理器已销毁', { endpointId: 'hotfix.artifact' })
+      }
+      if (!deps.hasActiveRoute()) {
+        throw new OnlineError('ONLINE_OFFLINE', '尚未配置在线服务线路，当前处于离线模式', { endpointId: 'hotfix.artifact' })
+      }
       const task = findTask(key)
       if (!task) throw new OnlineError('ONLINE_NOT_FOUND', `未找到热更新任务：${key}`)
       if (task.state === 'error-fatal') {
@@ -700,6 +867,9 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
           task.detail ?? '该热更新条目不可重试',
         )
       }
+      if (inflightKeys.has(`${manifestGen}:${task.key}`) || task.state === 'running' || task.state === 'verifying' || task.state === 'cancelling') {
+        throw new OnlineError('ONLINE_CONFLICT', '该热更新任务正在执行中，请勿重复重试', { status: 409 })
+      }
       task.state = 'wait'
       task.errorCode = undefined
       task.detail = '准备重试下载'
@@ -707,24 +877,56 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
     },
 
     async redownload(key) {
+      if (disposed) {
+        throw new OnlineError('HOTFIX_CANCELLED', '热更新管理器已销毁', { endpointId: 'hotfix.artifact' })
+      }
+      if (!deps.hasActiveRoute()) {
+        throw new OnlineError('ONLINE_OFFLINE', '尚未配置在线服务线路，当前处于离线模式', { endpointId: 'hotfix.artifact' })
+      }
       const task = findTask(key)
       if (!task) throw new OnlineError('ONLINE_NOT_FOUND', `未找到热更新任务：${key}`)
       if (!task.entry || task.errorCode === 'HOTFIX_FORBIDDEN_TARGET') {
         throw new OnlineError('HOTFIX_FORBIDDEN_TARGET', task.detail ?? '禁止热更新目标不可重下')
       }
+      if (inflightKeys.has(`${manifestGen}:${task.key}`) || task.state === 'running' || task.state === 'verifying' || task.state === 'cancelling') {
+        throw new OnlineError('ONLINE_CONFLICT', '该热更新任务正在执行中，请勿重复下载', { status: 409 })
+      }
       task.state = 'wait'
       task.done = 0
       task.errorCode = undefined
       task.detail = '准备重新下载'
-      previousOverallPercent = 0
+      const hasOtherProgressed = tasks.some(
+        (t) =>
+          t !== task &&
+          (t.state === 'complete' || t.state === 'running' || t.state === 'verifying' || t.state === 'cancelling' || t.state === 'unchecked'),
+      )
+      previousOverallPercent = hasOtherProgressed
+        ? (overallPercent(
+          tasks.map((t) => ({
+            done: t.done,
+            ...(t.total !== undefined ? { total: t.total } : {}),
+            unchecked: t.state === 'unchecked',
+          })),
+          0,
+        ) ?? 0)
+        : 0
       return runPool([task], 'apply', [], [])
     },
 
     async verify(key) {
+      if (disposed) {
+        throw new OnlineError('HOTFIX_CANCELLED', '热更新管理器已销毁', { endpointId: 'hotfix.artifact' })
+      }
+      if (!deps.hasActiveRoute()) {
+        throw new OnlineError('ONLINE_OFFLINE', '尚未配置在线服务线路，当前处于离线模式', { endpointId: 'hotfix.artifact' })
+      }
       const task = findTask(key)
       if (!task) throw new OnlineError('ONLINE_NOT_FOUND', `未找到热更新任务：${key}`)
       if (!task.entry) {
         throw new OnlineError('HOTFIX_FORBIDDEN_TARGET', task.detail ?? '禁止热更新目标不可核验')
+      }
+      if (inflightKeys.has(`${manifestGen}:${task.key}`) || task.state === 'running' || task.state === 'verifying' || task.state === 'cancelling') {
+        throw new OnlineError('ONLINE_CONFLICT', '该热更新任务正在执行中，请勿重复核验', { status: 409 })
       }
       return runPool([task], 'verify', [], [])
     },
@@ -733,10 +935,21 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
   return {
     service,
     dispose() {
+      disposed = true
+      checkGen++
+      manifestGen++
       for (const task of tasks) {
         task.controller?.abort()
         task.controller = undefined
       }
+      tasks = []
+      currentManifest = undefined
+      checkedAt = undefined
+      lastError = undefined
+      lastErrorCode = undefined
+      previousOverallPercent = 0
+      inflightKeys.clear()
+      activeInstalls.clear()
     },
   }
 }

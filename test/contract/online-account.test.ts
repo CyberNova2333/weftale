@@ -491,4 +491,361 @@ describe('Online 账号认证、凭据隔离、Guard 权限与单机退化（共
     expect(err).toContain('保存在线线路偏好失败')
     expect(pref.current().customBaseUrl).toBe('https://edge.example.invalid')
   })
+
+  it('submitRealname 不在未登录状态伪造 authenticated=true；session/refresh 遇 AUTH_TOKEN_REVOKED 自动清空会话并联动登出', async () => {
+    let control: OnlineControl | undefined
+    let logoutCalls = 0
+    let sessionMode: 'ok' | 'revoked' = 'ok'
+    const baseVault: OnlineHostVault = {
+      isolation: 'isolated-origin',
+      status: async () => ({ authenticated: false, vaultIsolation: 'isolated-origin', updatedAt: 1 }),
+      login: async () => ({ authenticated: true, accountId: 'u-1', vaultIsolation: 'isolated-origin', updatedAt: 2 }),
+      session: async () => {
+        if (sessionMode === 'revoked') throw new OnlineError('AUTH_TOKEN_REVOKED', '已吊销', { status: 401 })
+        return { authenticated: true, accountId: 'u-1', vaultIsolation: 'isolated-origin', updatedAt: 3 }
+      },
+      refresh: async () => ({ authenticated: true, accountId: 'u-1', vaultIsolation: 'isolated-origin', updatedAt: 4 }),
+      logout: async () => {
+        logoutCalls++
+        return { authenticated: false, vaultIsolation: 'isolated-origin', updatedAt: 5 }
+      },
+      issueTransfer: async () => ({ transferCode: 'c', expiresAt: 1 }),
+      redeemTransfer: async () => ({ authenticated: true, accountId: 'u-1', vaultIsolation: 'isolated-origin', updatedAt: 1 }),
+      realnameStatus: async () => ({ status: 'unverified' }),
+      submitRealname: async () => ({ status: 'verified', ageBracket: 'adult' }),
+      publicRequest: async () => ({ status: 200, headers: {}, body: {} }),
+    }
+    const h = await startKernel({
+      onlineConfig: {
+        vault: baseVault,
+        initialRoutes: [{ id: 'main', label: '主线', baseUrl: 'https://api.example.invalid' }],
+        onOnlineControl: (c) => { control = c },
+        sleep: async () => {},
+      },
+    })
+    harnesses.push(h)
+
+    // 未登录调用 submitRealname 时不可将 cachedSession 伪造为 authenticated=true
+    await control!.submitRealname({ legalName: '张三', idNumber: '110101199001011234' })
+    expect((await control!.session()).authenticated).toBe(false)
+
+    // 登录后遇 AUTH_TOKEN_REVOKED，立即清空本地状态并调用 vault.logout
+    await control!.login({ username: 'u-1', password: 'pw' })
+    expect((await control!.session({ remote: true })).authenticated).toBe(true)
+    sessionMode = 'revoked'
+    await expect(control!.session({ remote: true })).rejects.toMatchObject({ code: 'AUTH_TOKEN_REVOKED' })
+    expect((await control!.session()).authenticated).toBe(false)
+    await new Promise((r) => setTimeout(r, 15))
+    expect(logoutCalls).toBe(1)
+  })
+
+  it('在线偏好存储：ready 未完成前并发 save() 串行排队，不会丢失已保存线路字段', async () => {
+    let finishRead!: (value: OnlinePreferenceData) => void
+    let stored: OnlinePreferenceData = {}
+    const storage: OnlinePreferenceStorage = {
+      read: () => new Promise<OnlinePreferenceData>((resolve) => { finishRead = resolve }),
+      write: async (next) => {
+        await new Promise((r) => setTimeout(r, 5))
+        stored = next
+      },
+    }
+    const pref = createOnlinePreference(storage)
+    const p1 = pref.save({ transport: 'demo.net' })
+    const p2 = pref.save({ gachaRng: 'demo.rng' })
+    finishRead({ routeId: 'r1', customBaseUrl: 'https://saved.example.invalid' })
+    expect(await Promise.all([p1, p2])).toEqual([undefined, undefined])
+    expect(pref.current()).toEqual({
+      routeId: 'r1',
+      customBaseUrl: 'https://saved.example.invalid',
+      transport: 'demo.net',
+      gachaRng: 'demo.rng',
+    })
+    expect(stored).toEqual(pref.current())
+  })
+
+  it('吊销收敛与并发代次隔离（#2/#2b/#3/#4a）：issueTransfer 遇 AUTH_TOKEN_REVOKED 清库并让 session 等待登出，切号与陈旧远端响应不互相污染', async () => {
+    let control: OnlineControl | undefined
+    let logoutCalls = 0
+    let currentUser = 'alice'
+    let vaultAuthenticated = false
+    let deferLogoutResolve: (() => void) | undefined
+    let deferSessionResolve: ((v: { authenticated: boolean; accountId: string; vaultIsolation: 'isolated-origin'; updatedAt: number }) => void) | undefined
+    let deferMailResolve: ((v: { status: number; headers: Record<string, string>; body: unknown }) => void) | undefined
+    let issueMode: 'ok' | 'revoked' = 'ok'
+
+    const baseVault: OnlineHostVault = {
+      isolation: 'isolated-origin',
+      status: async () => ({
+        authenticated: vaultAuthenticated,
+        ...(vaultAuthenticated ? { accountId: currentUser } : {}),
+        vaultIsolation: 'isolated-origin',
+        updatedAt: 10,
+      }),
+      login: async (req) => {
+        currentUser = req.username
+        vaultAuthenticated = true
+        return { authenticated: true, accountId: req.username, vaultIsolation: 'isolated-origin', updatedAt: 20 }
+      },
+      session: async () => {
+        if (deferSessionResolve) {
+          return new Promise((resolve) => { deferSessionResolve = resolve })
+        }
+        return { authenticated: vaultAuthenticated, accountId: currentUser, vaultIsolation: 'isolated-origin', updatedAt: 30 }
+      },
+      refresh: async () => ({ authenticated: vaultAuthenticated, accountId: currentUser, vaultIsolation: 'isolated-origin', updatedAt: 40 }),
+      logout: async () => {
+        logoutCalls++
+        if (deferLogoutResolve) {
+          await new Promise<void>((resolve) => {
+            const done = deferLogoutResolve!
+            deferLogoutResolve = undefined
+            setTimeout(() => { done(); resolve() }, 15)
+          })
+        }
+        vaultAuthenticated = false
+        return { authenticated: false, vaultIsolation: 'isolated-origin', updatedAt: 50 }
+      },
+      issueTransfer: async () => {
+        if (issueMode === 'revoked') {
+          throw new OnlineError('AUTH_TOKEN_REVOKED', '令牌已吊销', { status: 401 })
+        }
+        return { transferCode: 'tr-1', expiresAt: 999_999 }
+      },
+      redeemTransfer: async () => {
+        vaultAuthenticated = true
+        return { authenticated: true, accountId: 'redeemed', vaultIsolation: 'isolated-origin', updatedAt: 60 }
+      },
+      realnameStatus: async () => ({ status: 'verified', ageBracket: 'adult' }),
+      submitRealname: async () => ({ status: 'verified', ageBracket: 'adult' }),
+      publicRequest: async () => ({ status: 200, headers: { 'x-api-version': '1' }, body: {} }),
+      authedRequest: async (req) => {
+        if (req.endpointId === 'liveops.mail.list') {
+          if (deferMailResolve) {
+            return new Promise((resolve) => { deferMailResolve = resolve })
+          }
+          return {
+            status: 200,
+            headers: { 'x-api-version': '1' },
+            body: {
+              items: [{ mailId: `mail-${currentUser}`, title: `${currentUser}的邮件`, sentAt: 100 }],
+              total: 1,
+            },
+          }
+        }
+        return { status: 200, headers: { 'x-api-version': '1' }, body: {} }
+      },
+    }
+
+    const h = await startKernel({
+      onlineConfig: {
+        vault: baseVault,
+        initialRoutes: [{ id: 'main', label: '主线', baseUrl: 'https://api.example.invalid' }],
+        onOnlineControl: (c) => { control = c },
+        sleep: async () => {},
+      },
+    })
+    harnesses.push(h)
+
+    await control!.login({ username: 'alice', password: 'pw' })
+    await control!.liveops.mail.refresh()
+    expect((await control!.liveops.mail.list()).items).toHaveLength(1)
+
+    // issueTransfer 遇 AUTH_TOKEN_REVOKED 时立即清库、发起 logout，且 session() 等待 inflightRevoke 收敛
+    issueMode = 'revoked'
+    deferLogoutResolve = () => {}
+    await expect(control!.issueTransfer({ transferPassword: 'secret' })).rejects.toMatchObject({ code: 'AUTH_TOKEN_REVOKED' })
+    const postRevoke = await control!.session()
+    expect(postRevoke.authenticated).toBe(false)
+    expect(logoutCalls).toBe(1)
+    expect((await control!.liveops.mail.list()).items).toHaveLength(0)
+
+    // 切号瞬间：订阅者在 UI 通知时即已看到空邮件缓存；未决的 Alice 远端 session/mail 响应不污染 Bob
+    issueMode = 'ok'
+    await control!.login({ username: 'alice', password: 'pw' })
+    await control!.liveops.mail.refresh()
+    expect((await control!.liveops.mail.list()).items[0]?.mailId).toBe('mail-alice')
+
+    let resolveSlowSession!: (v: { authenticated: boolean; accountId: string; vaultIsolation: 'isolated-origin'; updatedAt: number }) => void
+    let resolveSlowMail!: (v: { status: number; headers: Record<string, string>; body: unknown }) => void
+    const prevSessionHook = baseVault.session
+    baseVault.session = async () => new Promise((r) => { resolveSlowSession = r })
+    deferMailResolve = () => {}
+    const origAuthed = baseVault.authedRequest!
+    baseVault.authedRequest = async (req) => {
+      if (req.endpointId === 'liveops.mail.list') {
+        return new Promise((r) => { resolveSlowMail = r })
+      }
+      return origAuthed(req)
+    }
+
+    const staleSessionPromise = control!.session({ remote: true })
+    const staleMailPromise = control!.liveops.mail.refresh()
+
+    const seenDuringLoginNotify: number[] = []
+    let checkingSwitch = false
+    const unsub = control!.subscribe(() => {
+      if (checkingSwitch) {
+        void control!.liveops.mail.list().then((snap) => seenDuringLoginNotify.push(snap.items.length))
+      }
+    })
+    checkingSwitch = true
+    await control!.login({ username: 'bob', password: 'pw' })
+    checkingSwitch = false
+    unsub()
+    await new Promise((r) => setTimeout(r, 5))
+    expect(seenDuringLoginNotify).toContain(0)
+
+    baseVault.session = prevSessionHook
+    baseVault.authedRequest = origAuthed
+    resolveSlowSession({ authenticated: true, accountId: 'alice', vaultIsolation: 'isolated-origin', updatedAt: 99 })
+    resolveSlowMail({
+      status: 200,
+      headers: { 'x-api-version': '1' },
+      body: { items: [{ mailId: 'mail-alice-stale', title: '陈旧邮件', sentAt: 101 }], total: 1 },
+    })
+    await staleSessionPromise
+    await staleMailPromise
+
+    expect((await control!.session()).accountId).toBe('bob')
+    expect((await control!.liveops.mail.list()).items).toHaveLength(0)
+    expect(logoutCalls).toBe(1)
+  })
+
+  it('第三方 net:transport@1（#2/#8）：吊销仅调适配器 account.logout 绝不触发 builtin vault.logout，切换传输同步清空公开缓存', async () => {
+    const keys = await newKeyPair()
+    let control: OnlineControl | undefined
+    let builtinLogoutCalls = 0
+    let extLogoutCalls = 0
+
+    const builtinVault: OnlineHostVault = {
+      isolation: 'isolated-origin',
+      status: async () => ({ authenticated: false, vaultIsolation: 'isolated-origin', updatedAt: 1 }),
+      login: async () => ({ authenticated: true, accountId: 'u-b', vaultIsolation: 'isolated-origin', updatedAt: 2 }),
+      session: async () => ({ authenticated: true, accountId: 'u-b', vaultIsolation: 'isolated-origin', updatedAt: 2 }),
+      refresh: async () => ({ authenticated: true, accountId: 'u-b', vaultIsolation: 'isolated-origin', updatedAt: 2 }),
+      logout: async () => {
+        builtinLogoutCalls++
+        return { authenticated: false, vaultIsolation: 'isolated-origin', updatedAt: 3 }
+      },
+      issueTransfer: async () => ({ transferCode: 'c', expiresAt: 1 }),
+      redeemTransfer: async () => ({ authenticated: true, accountId: 'u-b', vaultIsolation: 'isolated-origin', updatedAt: 2 }),
+      realnameStatus: async () => ({ status: 'unverified' }),
+      submitRealname: async () => ({ status: 'unverified' }),
+      publicRequest: async (req) => {
+        if (req.endpointId === 'liveops.schedule') {
+          return { status: 200, headers: { 'x-api-version': '1' }, body: { events: [{ id: 'ev-1', title: '公开活动', startAt: 1, endAt: 9_999_999_999_999 }] } }
+        }
+        if (req.endpointId === 'liveops.announcements') {
+          return { status: 200, headers: { 'x-api-version': '1' }, body: { announcements: [{ id: 'ann-1', title: '公开公告', body: 'hi', publishedAt: 1 }] } }
+        }
+        if (req.endpointId === 'gacha.pools') {
+          return { status: 200, headers: { 'x-api-version': '1' }, body: { pools: [{ poolId: 'p-pub', title: '公开池', kind: 'standard', startAt: 1, endAt: 9_999_999_999_999, singleCost: 1, tenCost: 10 }] } }
+        }
+        if (req.endpointId === 'payment.products') {
+          return {
+            status: 200,
+            headers: { 'x-api-version': '1' },
+            body: {
+              products: [{
+                productId: 'prod-pub',
+                title: '公开商品',
+                priceMinor: 100,
+                currency: 'USD',
+                grantItemId: 'gem',
+                grantAmount: 60,
+              }],
+            },
+          }
+        }
+        return { status: 200, headers: { 'x-api-version': '1' }, body: {} }
+      },
+    }
+
+    ;(globalThis as Record<string, unknown>).__EXT_NET_REV__ = {
+      name: 'ext.net-rev',
+      label: '外部吊销测试传输',
+      send: async () => ({ status: 200, headers: { 'x-api-version': '1' }, body: {} }),
+      sendAuthed: async () => ({
+        status: 401,
+        headers: { 'x-api-version': '1' },
+        body: { error: { code: 'AUTH_TOKEN_REVOKED', message: '外部令牌已吊销' } },
+      }),
+      account: {
+        status: async () => ({ authenticated: false, vaultIsolation: 'external-adapter', updatedAt: 1 }),
+        login: async () => ({ authenticated: true, accountId: 'u-ext', vaultIsolation: 'external-adapter', updatedAt: 2 }),
+        session: async () => ({ authenticated: true, accountId: 'u-ext', vaultIsolation: 'external-adapter', updatedAt: 2 }),
+        refresh: async () => ({ authenticated: true, accountId: 'u-ext', vaultIsolation: 'external-adapter', updatedAt: 2 }),
+        logout: async () => {
+          extLogoutCalls++
+          return { authenticated: false, vaultIsolation: 'external-adapter', updatedAt: 3 }
+        },
+        issueTransfer: async () => ({ transferCode: 'c', expiresAt: 1 }),
+        redeemTransfer: async () => ({ authenticated: true, accountId: 'u-ext', vaultIsolation: 'external-adapter', updatedAt: 2 }),
+        realnameStatus: async () => ({ status: 'unverified' }),
+        submitRealname: async () => ({ status: 'unverified' }),
+      },
+    }
+
+    const h = await startKernel({
+      channel: 'release',
+      signingList: { publishers: [{ name: 'ExtNetPub', fingerprint: await sha256(keys.raw) }], revoked: [], expired: false },
+      onlineConfig: {
+        vault: builtinVault,
+        initialRoutes: [{ id: 'main', label: '主线', baseUrl: 'https://api.example.invalid' }],
+        onOnlineControl: (c) => { control = c },
+        sleep: async () => {},
+      },
+    })
+    harnesses.push(h)
+
+    const netFiles = await makeUnit(
+      {
+        ...baseManifest,
+        id: 'demo.ext-net-rev',
+        kind: 'plugin',
+        name: '外部传输适配器',
+        publisher: 'ExtNetPub',
+        entry: 'code/index.js',
+        targets: ['online@1'],
+        caps: [],
+        budget: { archiveBytes: 65536, fileBytes: 32768, fileCount: 4, ratio: 10 },
+        registers: [{ slot: 'net:transport@1', name: 'ext.net-rev' }],
+        writes: { hooks: [], intercepts: [], isolateProvides: [] },
+      },
+      {
+        'code/index.js': `
+          export const inject = ['net:transport@1']
+          export function apply(ctx) {
+            const off = ctx['net:transport@1'].register('ext.net-rev', globalThis.__EXT_NET_REV__)
+            ctx.effect(() => () => off())
+          }
+        `,
+      },
+      keys,
+    )
+    await h.control.load({ form: 'builtin', source: { files: netFiles } })
+
+    // 先经 builtin 拉取公开缓存
+    await control!.liveops.schedule.refresh()
+    await control!.gacha.pools.refresh()
+    await control!.payment.catalog.refresh()
+    expect((await control!.liveops.schedule.events())).toHaveLength(1)
+    expect((await control!.gacha.pools.list()).pools).toHaveLength(1)
+    expect((await control!.payment.catalog.products()).products).toHaveLength(1)
+
+    // 切换传输后必须立即清空所有公开域缓存
+    control!.selectTransport('ext.net-rev')
+    expect((await control!.liveops.schedule.events())).toHaveLength(0)
+    expect((await control!.liveops.schedule.announcements())).toHaveLength(0)
+    expect((await control!.gacha.pools.list()).pools).toHaveLength(0)
+    expect((await control!.payment.catalog.products()).products).toHaveLength(0)
+
+    // 外部传输下遇 AUTH_TOKEN_REVOKED 仅回调适配器 account.logout，绝不碰 builtin vault.logout
+    await control!.login({ username: 'ext-u', password: 'pw' })
+    await expect(control!.liveops.mail.refresh()).rejects.toMatchObject({ code: 'AUTH_TOKEN_REVOKED' })
+    await control!.session()
+    expect(extLogoutCalls).toBe(1)
+    expect(builtinLogoutCalls).toBe(0)
+    delete (globalThis as Record<string, unknown>).__EXT_NET_REV__
+  })
 })

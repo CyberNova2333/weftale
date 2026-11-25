@@ -29,6 +29,7 @@ import {
 import { applyApproval, emptyStore, querySnapshot, type TrustStoreData } from '../../src/trust/logic'
 import { signingListAccess } from '../../src/trust/signing-list'
 import { createIsolatedOnlineVault, type OnlineVaultStore, type VaultStoredSession } from '../../src/trust/online-vault'
+import { assertHotfixArchiveSafe, parseHotfixManifest } from '../../src/shared/hotfix-guard'
 import { renderDock, renderSlot, type SlotModel } from '../../src/shell/overlay'
 import { unsignedCard } from '../../src/trust/ui/parts'
 
@@ -732,5 +733,247 @@ describe('Online 分发、热更新、远程签名清单与 §14.5 硬边界（�
     expect(hijackOutcome).toMatchObject({ status: 'rejected', code: 'GUARD_POLICY_CLOSED' })
 
     delete (globalThis as Record<string, unknown>).__HOTFIX_PROBE__
+  })
+
+  it('bundle 热更新归档须校验根清单 id/version 与子单元版本/唯一性（防止身份冒充或重复子单元）', async () => {
+    const subA = {
+      'pack.json': toBytes(JSON.stringify({ ...baseManifest, id: 'demo.sub-a', version: '1.0.0', kind: 'datapack', name: '子包A' })),
+    }
+    const subB = {
+      'pack.json': toBytes(JSON.stringify({ ...baseManifest, id: 'demo.sub-a', version: '1.0.0', kind: 'datapack', name: '重名子包' })),
+    }
+    const toZipSource = async (files: Record<string, Uint8Array>) => {
+      const bytes = await buildZip(Object.entries(files).map(([path, data]) => ({ path, data })))
+      return {
+        size: bytes.byteLength,
+        read: async (off: number, len: number) => bytes.subarray(off, off + len),
+      }
+    }
+
+    const mismatchedRoot = await toZipSource({
+      'pack.json': toBytes(JSON.stringify({ ...baseManifest, id: 'demo.other-bundle', version: '9.9.9', kind: 'bundle', units: ['a'] })),
+      'a/pack.json': subA['pack.json']!,
+    })
+    await expect(
+      assertHotfixArchiveSafe(mismatchedRoot, { id: 'demo.expected-bundle', version: '1.0.0', kind: 'bundle' }),
+    ).rejects.toMatchObject({ code: 'HOTFIX_MANIFEST_INVALID' })
+
+    const dupSubIds = await toZipSource({
+      'pack.json': toBytes(JSON.stringify({ ...baseManifest, id: 'demo.expected-bundle', version: '1.0.0', kind: 'bundle', units: ['a', 'b'] })),
+      'a/pack.json': subA['pack.json']!,
+      'b/pack.json': subB['pack.json']!,
+    })
+    await expect(
+      assertHotfixArchiveSafe(dupSubIds, { id: 'demo.expected-bundle', version: '1.0.0', kind: 'bundle' }),
+    ).rejects.toMatchObject({ code: 'HOTFIX_MANIFEST_INVALID' })
+  })
+
+  it('热更新并发代数、双斜杠路径与离线兜底（#5/#6/#11c）：// 路径拒收、离线禁止 apply/retry/redownload/verify、清单刷新中止旧安装并按单元串行安装', async () => {
+    const pubKey = await newKeyPair()
+    const pubFp = await publicKeyFingerprint(pubKey.raw)
+    const p1 = await makeSignedDatapackZip('demo.hf-race', '1.0.0', '竞态包一', 'race_k', 'v1', 'RaceHfPub', pubKey)
+    const p2 = await makeSignedDatapackZip('demo.hf-race', '2.0.0', '竞态包二', 'race_k', 'v2', 'RaceHfPub', pubKey)
+
+    let control: OnlineControl | undefined
+    let manifestMode: 'double-slash' | 'v1' | 'v2' = 'double-slash'
+    let manifestDelayResolve: ((body: unknown) => void) | undefined
+    let downloadCalls = 0
+    let activeInstalls = 0
+    let maxConcurrentInstalls = 0
+    let releaseInstallV1!: () => void
+    const installedVersions: string[] = []
+    const statuses: string[] = []
+
+    const vault: OnlineHostVault = {
+      isolation: 'isolated-origin',
+      status: async () => ({ authenticated: false, vaultIsolation: 'isolated-origin', updatedAt: 1 }),
+      login: async () => ({ authenticated: true, accountId: 'u', vaultIsolation: 'isolated-origin', updatedAt: 2 }),
+      session: async () => ({ authenticated: true, accountId: 'u', vaultIsolation: 'isolated-origin', updatedAt: 2 }),
+      refresh: async () => ({ authenticated: true, accountId: 'u', vaultIsolation: 'isolated-origin', updatedAt: 2 }),
+      logout: async () => ({ authenticated: false, vaultIsolation: 'isolated-origin', updatedAt: 3 }),
+      issueTransfer: async () => ({ transferCode: 'c', expiresAt: 1 }),
+      redeemTransfer: async () => ({ authenticated: true, accountId: 'u', vaultIsolation: 'isolated-origin', updatedAt: 2 }),
+      realnameStatus: async () => ({ status: 'unverified' }),
+      submitRealname: async () => ({ status: 'verified' }),
+      publicRequest: async (req) => {
+        if (req.endpointId === 'hotfix.manifest') {
+          if (manifestDelayResolve) {
+            const body = await new Promise((resolve) => { manifestDelayResolve = resolve })
+            return { status: 200, headers: { 'x-api-version': '1' }, body }
+          }
+          if (manifestMode === 'double-slash') {
+            return {
+              status: 200,
+              headers: { 'x-api-version': '1' },
+              body: {
+                format: 1,
+                releaseId: 'rel-slash',
+                publishedAt: 1,
+                packages: [
+                  { id: 'demo.hf-race', version: '1.0.0', name: '双斜杠包', kind: 'datapack', format: 'zip', url: 'https://cdn.example.invalid//evil.zip', sha256: p1.hash, size: p1.bytes.byteLength, required: true },
+                ],
+              },
+            }
+          }
+          const pkg = manifestMode === 'v1' ? p1 : p2
+          const ver = manifestMode === 'v1' ? '1.0.0' : '2.0.0'
+          return {
+            status: 200,
+            headers: { 'x-api-version': '1' },
+            body: {
+              format: 1,
+              releaseId: `rel-${ver}`,
+              publishedAt: 1,
+              packages: [
+                { id: 'demo.hf-race', version: ver, name: `包${ver}`, kind: 'datapack', format: 'zip', url: `/packs/${ver}.zip`, sha256: pkg.hash, size: pkg.bytes.byteLength, required: true },
+              ],
+            },
+          }
+        }
+        return { status: 404, headers: { 'x-api-version': '1' }, body: {} }
+      },
+      downloadArtifact: async (req) => {
+        downloadCalls++
+        const bin = req.url.includes('/2.0.0.zip') ? p2 : p1
+        return { kind: 'bytes', bytes: bin.bytes, sha256: bin.hash, size: bin.bytes.byteLength, url: req.url }
+      },
+    }
+
+    const h = await startKernel({
+      channel: 'release',
+      signingList: { publishers: [{ name: 'RaceHfPub', fingerprint: pubFp }], revoked: [], expired: false },
+      onlineConfig: {
+        vault,
+        initialRoutes: [{ id: 'main', label: '主线', baseUrl: 'https://api.example.invalid' }],
+        installHotfixPack: async (pkg, _src, unitIds) => {
+          activeInstalls++
+          maxConcurrentInstalls = Math.max(maxConcurrentInstalls, activeInstalls)
+          try {
+            if (pkg.version === '1.0.0') {
+              await new Promise<void>((resolve) => { releaseInstallV1 = resolve })
+            }
+            installedVersions.push(pkg.version)
+            return unitIds.map((id) => ({ status: 'loaded' as const, id }))
+          } finally {
+            activeInstalls--
+          }
+        },
+        onOnlineControl: (c) => { control = c },
+        sleep: async () => {},
+      },
+    })
+    harnesses.push(h)
+    h.root.on('update:on-progress', (ev) => {
+      statuses.push((ev as HotfixProgressEvent).status.phase)
+    })
+
+    // 1. // 开头路径被归为 fatal ONLINE_ENDPOINT_INVALID，不触发 downloadArtifact
+    const slashStatus = await control!.hotfix.check({ skipSigningList: true })
+    expect(slashStatus.tasks[0]).toMatchObject({ state: 'error-fatal', errorCode: 'ONLINE_ENDPOINT_INVALID' })
+    const slashApply = await control!.hotfix.apply()
+    expect(slashApply.failed[0]).toMatchObject({ code: 'ONLINE_ENDPOINT_INVALID' })
+    expect(downloadCalls).toBe(0)
+
+    // 2. 清空线路进入离线后，apply / retry / redownload / verify 全部拒绝并报 ONLINE_OFFLINE
+    manifestMode = 'v1'
+    await control!.hotfix.check({ skipSigningList: true })
+    await control!.selectRoute('')
+    await expect(control!.hotfix.apply()).rejects.toMatchObject({ code: 'ONLINE_OFFLINE' })
+    await expect(control!.hotfix.retry('demo.hf-race')).rejects.toMatchObject({ code: 'ONLINE_OFFLINE' })
+    await expect(control!.hotfix.redownload('demo.hf-race')).rejects.toMatchObject({ code: 'ONLINE_OFFLINE' })
+    await expect(control!.hotfix.verify('demo.hf-race')).rejects.toMatchObject({ code: 'ONLINE_OFFLINE' })
+    expect(downloadCalls).toBe(0)
+
+    // 3. 切回线路并启动 v1 安装，期间调用 check() 切至 v2：不覆盖 downloading、不将 v2 任务错标为 complete、且按单元 ID 串行安装
+    await control!.selectRoute('main')
+    await control!.hotfix.check({ skipSigningList: true })
+    const v1ApplyP = control!.hotfix.apply()
+    await new Promise((r) => setTimeout(r, 15))
+
+    manifestMode = 'v2'
+    const duringCheck = await control!.hotfix.check({ skipSigningList: true })
+    expect(duringCheck.releaseId).toBe('rel-2.0.0')
+    expect(duringCheck.tasks[0]?.state).toBe('wait')
+
+    // 若新世代立刻开始 apply(v2)，必须等待 v1 安装锁释放后再串行进入 installHotfixPack（maxConcurrentInstalls === 1）
+    const v2ApplyP = control!.hotfix.apply()
+    await new Promise((r) => setTimeout(r, 15))
+    expect(maxConcurrentInstalls).toBe(1)
+    releaseInstallV1()
+
+    const [v1Res, v2Res] = await Promise.all([v1ApplyP, v2ApplyP])
+    expect(v1Res.failed.some((f) => f.code === 'HOTFIX_CANCELLED')).toBe(true)
+    expect(v2Res.applied).toEqual(['demo.hf-race'])
+    expect(installedVersions).toEqual(['1.0.0', '2.0.0'])
+    expect(maxConcurrentInstalls).toBe(1)
+
+    // 4. 并发重叠 check()：陈旧 check() 晚返回时不得覆写较新的 releaseId
+    let resolveOldCheck!: (b: unknown) => void
+    const origPub = vault.publicRequest
+    let firstSlow = true
+    vault.publicRequest = async (req) => {
+      if (req.endpointId === 'hotfix.manifest' && firstSlow) {
+        firstSlow = false
+        return new Promise((resolve) => {
+          resolveOldCheck = (b) => resolve({ status: 200, headers: { 'x-api-version': '1' }, body: b })
+        })
+      }
+      return origPub(req)
+    }
+    manifestMode = 'v2'
+    const oldCheckP = control!.hotfix.check({ skipSigningList: true })
+    const newCheckP = control!.hotfix.check({ skipSigningList: true })
+    await newCheckP
+    resolveOldCheck({
+      format: 1,
+      releaseId: 'rel-stale-1.0.0',
+      publishedAt: 1,
+      packages: [
+        { id: 'demo.hf-race', version: '1.0.0', name: '陈旧清单', kind: 'datapack', format: 'zip', url: '/packs/1.0.0.zip', sha256: p1.hash, size: p1.bytes.byteLength, required: true },
+      ],
+    })
+    await oldCheckP
+    expect((await control!.hotfix.manifest())?.releaseId).toBe('rel-2.0.0')
+    void statuses
+  })
+
+  it('共享热更新守卫（hotfix-guard）：parseHotfixManifest 直接拒收 // 前缀、/\\ 反斜杠与带 ?/# baseUrl', async () => {
+    const dummyHash = await sha256(toBytes('dummy'))
+    const parsed = parseHotfixManifest(
+      {
+        format: 1,
+        releaseId: 'rel-guard-align',
+        publishedAt: 1000,
+        packages: [
+          { id: 'demo.abs-ds', version: '1.0.0', name: '绝对双斜杠', kind: 'datapack', format: 'zip', url: 'https://cdn.example.invalid//evil.zip', sha256: dummyHash },
+          { id: 'demo.rel-ds', version: '1.0.0', name: '相对双斜杠', kind: 'datapack', format: 'zip', url: '//evil.example.invalid/evil.zip', sha256: dummyHash },
+          { id: 'demo.rel-bs', version: '1.0.0', name: '反斜杠路径', kind: 'datapack', format: 'zip', url: '/\\evil.example.invalid/evil.zip', sha256: dummyHash },
+          { id: 'demo.abs-bs', version: '1.0.0', name: '绝对反斜杠', kind: 'datapack', format: 'zip', url: 'https://cdn.example.invalid/\\evil.zip', sha256: dummyHash },
+          { id: 'demo.valid', version: '1.0.0', name: '合法包', kind: 'datapack', format: 'zip', url: '/packs/ok.zip', sha256: dummyHash },
+        ],
+      },
+      { baseUrl: 'https://api.example.invalid', allowLoopbackHttp: false },
+    )
+    expect(parsed.manifest.packages.map((p) => p.id)).toEqual(['demo.valid'])
+    expect(parsed.rejected.map((r) => [r.id, r.code])).toEqual([
+      ['demo.abs-ds', 'ONLINE_ENDPOINT_INVALID'],
+      ['demo.rel-ds', 'ONLINE_ENDPOINT_INVALID'],
+      ['demo.rel-bs', 'ONLINE_ENDPOINT_INVALID'],
+      ['demo.abs-bs', 'ONLINE_ENDPOINT_INVALID'],
+    ])
+
+    const dirtyBase = parseHotfixManifest(
+      {
+        format: 1,
+        releaseId: 'rel-dirty-base',
+        publishedAt: 1000,
+        packages: [
+          { id: 'demo.rel-q', version: '1.0.0', name: '脏根地址', kind: 'datapack', format: 'zip', url: '/packs/ok.zip', sha256: dummyHash },
+        ],
+      },
+      { baseUrl: 'https://api.example.invalid/?leak=1', allowLoopbackHttp: false },
+    )
+    expect(dirtyBase.manifest.packages).toHaveLength(0)
+    expect(dirtyBase.rejected[0]?.code).toBe('ONLINE_ENDPOINT_INVALID')
   })
 })

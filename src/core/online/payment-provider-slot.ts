@@ -58,9 +58,10 @@ export class PaymentProviderSlot extends ManagedImplSlot<PaymentProvider, Paymen
   }
 
   protected override toCandidate(name: string, impl: PaymentProvider, builtin: boolean): PaymentProviderCandidate {
-    const channelKind = builtin
+    // 第三方支付提供方严禁冒充内置 host-loopback / trust-origin-redirect 通道
+    const channelKind: PaymentChannelKind = builtin
       ? unwrapSlotOriginal(this).#hostChannelKind()
-      : (impl.channelKind ?? 'external-adapter')
+      : 'external-adapter'
     return Object.freeze({
       name,
       ...(impl.label ? { label: impl.label } : {}),

@@ -9,7 +9,7 @@
 // 3. 在清单解析与归档落地后双重校验，任何违例一律以 HOTFIX_FORBIDDEN_TARGET 拒绝，绝不交给装载器。
 
 import { OnlineError, type OnlineErrorCode } from './online-errors'
-import { validateEndpointUrl } from './online-protocol'
+import { buildEndpointUrl, validateEndpointUrl } from './online-protocol'
 import type { HotfixManifest, HotfixPackageEntry, HotfixUnitKind } from './online-types'
 import { PACK_BYTES, type ZipSource } from './pack-source'
 import { isSafeRelativePath } from './paths'
@@ -124,13 +124,18 @@ export function isForbiddenHotfixPath(path: string): boolean {
 function resolveArtifactUrl(rawUrl: string, baseUrl: string | undefined, allowLoopbackHttp: boolean): string {
   const trimmed = rawUrl.trim()
   if (!trimmed) throw new OnlineError('HOTFIX_MANIFEST_INVALID', '热更新条目缺少下载地址')
+  if (trimmed.startsWith('//')) {
+    throw new OnlineError('ONLINE_ENDPOINT_INVALID', '禁止双斜杠开头的热更新归档路径', { endpointId: 'hotfix.artifact' })
+  }
   if (trimmed.startsWith('/')) {
     if (!baseUrl) throw new OnlineError('HOTFIX_MANIFEST_INVALID', '热更新相对地址缺少基础线路')
-    const base = validateEndpointUrl(baseUrl, { allowLoopbackHttp, endpointId: 'hotfix.artifact' })
-    const joined = `${base.href.replace(/\/$/, '')}${trimmed}`
-    return validateEndpointUrl(joined, { allowLoopbackHttp, endpointId: 'hotfix.artifact' }).href
+    return buildEndpointUrl(baseUrl, trimmed, { allowLoopbackHttp, endpointId: 'hotfix.artifact' }).href
   }
-  return validateEndpointUrl(trimmed, { allowLoopbackHttp, endpointId: 'hotfix.artifact' }).href
+  const valid = validateEndpointUrl(trimmed, { allowLoopbackHttp, endpointId: 'hotfix.artifact' })
+  if (new URL(valid.href).pathname.startsWith('//')) {
+    throw new OnlineError('ONLINE_ENDPOINT_INVALID', '禁止双斜杠开头的热更新归档路径', { endpointId: 'hotfix.artifact' })
+  }
+  return valid.href
 }
 
 /**
@@ -391,13 +396,21 @@ export async function assertHotfixArchiveSafe(
       throw new OnlineError('HOTFIX_MANIFEST_INVALID', '热更新分发包缺少有效 units 列表', { endpointId: 'hotfix.artifact' })
     }
     const unitIds: string[] = []
+    const seenDirs = new Set<string>()
+    const seenSubIds = new Set<string>()
+    const subValidationErrors: OnlineError[] = []
     for (const rawDir of units) {
       if (typeof rawDir !== 'string' || !isSafeRelativePath(rawDir)) {
         throw new OnlineError('HOTFIX_FORBIDDEN_TARGET', '热更新分发包包含非法子目录名', { endpointId: 'hotfix.artifact' })
       }
+      if (seenDirs.has(rawDir)) {
+        subValidationErrors.push(new OnlineError('HOTFIX_MANIFEST_INVALID', `分发包包含重复子目录：${rawDir}`, { endpointId: 'hotfix.artifact' }))
+      }
+      seenDirs.add(rawDir)
       const subManifest = await readJsonEntry(source, byPath, `${rawDir}/pack.json`)
       const subKind = typeof subManifest.kind === 'string' ? subManifest.kind : ''
       const subId = typeof subManifest.id === 'string' ? subManifest.id.trim() : ''
+      const subVersion = typeof subManifest.version === 'string' ? subManifest.version.trim() : ''
       if (!HOTFIX_SUBUNIT_KINDS.has(subKind) || !subId || isForbiddenHotfixUnitId(subId, rpm)) {
         throw new OnlineError(
           'HOTFIX_FORBIDDEN_TARGET',
@@ -405,7 +418,43 @@ export async function assertHotfixArchiveSafe(
           { endpointId: 'hotfix.artifact' },
         )
       }
+      if (!UNIT_ID_RE.test(subId) || !subVersion || subVersion.length > 64 || seenSubIds.has(subId)) {
+        subValidationErrors.push(new OnlineError(
+          'HOTFIX_MANIFEST_INVALID',
+          `分发包子单元「${subId}」标识、版本非法或与同包其他子单元重名`,
+          { endpointId: 'hotfix.artifact' },
+        ))
+      }
+      if (subManifest.files && typeof subManifest.files === 'object' && !Array.isArray(subManifest.files)) {
+        for (const rel of Object.keys(subManifest.files as Record<string, unknown>)) {
+          if (!byPath.has(`${rawDir}/${rel}`)) {
+            subValidationErrors.push(new OnlineError('HOTFIX_MANIFEST_INVALID', `分发包子单元「${subId}」缺少文件：${rel}`, { endpointId: 'hotfix.artifact' }))
+            break
+          }
+        }
+      }
+      if ((subKind === 'plugin' || subKind === 'mod') && typeof subManifest.entry === 'string' && !byPath.has(`${rawDir}/${subManifest.entry}`)) {
+        subValidationErrors.push(new OnlineError('HOTFIX_MANIFEST_INVALID', `分发包子单元「${subId}」缺少代码入口：${subManifest.entry}`, { endpointId: 'hotfix.artifact' }))
+      }
+      seenSubIds.add(subId)
       unitIds.push(subId)
+    }
+    if (subValidationErrors.length > 0) throw subValidationErrors[0]!
+    const actualId = typeof rootManifest.id === 'string' ? rootManifest.id.trim() : ''
+    const actualVersion = typeof rootManifest.version === 'string' ? rootManifest.version.trim() : ''
+    if (actualId && isForbiddenHotfixUnitId(actualId, rpm)) {
+      throw new OnlineError(
+        'HOTFIX_FORBIDDEN_TARGET',
+        `归档 pack.json 声明了受保护的单元标识「${actualId}」`,
+        { endpointId: 'hotfix.artifact' },
+      )
+    }
+    if (actualId !== expected.id || actualVersion !== expected.version) {
+      throw new OnlineError(
+        'HOTFIX_MANIFEST_INVALID',
+        `归档清单身份（${actualId}@${actualVersion}）与热更新声明（${expected.id}@${expected.version}）不一致`,
+        { endpointId: 'hotfix.artifact' },
+      )
     }
     return Object.freeze(unitIds)
   }
@@ -425,6 +474,16 @@ export async function assertHotfixArchiveSafe(
       `归档清单身份（${actualId}@${actualVersion}）与热更新声明（${expected.id}@${expected.version}）不一致`,
       { endpointId: 'hotfix.artifact' },
     )
+  }
+  if (rootManifest.files && typeof rootManifest.files === 'object' && !Array.isArray(rootManifest.files)) {
+    for (const rel of Object.keys(rootManifest.files as Record<string, unknown>)) {
+      if (!byPath.has(rel)) {
+        throw new OnlineError('HOTFIX_MANIFEST_INVALID', `热更新归档「${actualId}」缺少清单声明文件：${rel}`, { endpointId: 'hotfix.artifact' })
+      }
+    }
+  }
+  if ((actualKind === 'plugin' || actualKind === 'mod') && typeof rootManifest.entry === 'string' && !byPath.has(rootManifest.entry)) {
+    throw new OnlineError('HOTFIX_MANIFEST_INVALID', `热更新归档「${actualId}」缺少代码入口：${rootManifest.entry}`, { endpointId: 'hotfix.artifact' })
   }
   return Object.freeze([actualId])
 }

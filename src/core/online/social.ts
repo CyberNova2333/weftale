@@ -102,9 +102,20 @@ function isQuietOfflineError(err: unknown): boolean {
 export function createSocialManager(deps: SocialManagerDeps): {
   readonly friendsService: SocialFriendsService
   readonly profileService: SocialProfileService
-  clearAccountState(): void
+  clearAccountState(silent?: boolean): void
   dispose(): void
 } {
+  const MAX_FRIENDS = 500
+  const MAX_REQUESTS = 200
+  const MAX_BLOCKED = 500
+
+  let disposed = false
+  let accountGen = 0
+  let friendsRefreshGen = 0
+  let friendsEpoch = 0
+  let profileRefreshGen = 0
+  let profileEpoch = 0
+
   let mineProfile: SocialProfile | undefined
   const profileCache = new Map<string, SocialProfile>()
   let friends: SocialFriendEntry[] = []
@@ -172,9 +183,16 @@ export function createSocialManager(deps: SocialManagerDeps): {
 
   const cacheProfile = (p: SocialProfile) => {
     profileCache.set(p.accountId, p)
-    if (profileCache.size > 128) {
-      const oldest = profileCache.keys().next().value
-      if (oldest && oldest !== mineProfile?.accountId) profileCache.delete(oldest)
+    while (profileCache.size > 128) {
+      let evicted = false
+      for (const key of profileCache.keys()) {
+        if (key !== mineProfile?.accountId) {
+          profileCache.delete(key)
+          evicted = true
+          break
+        }
+      }
+      if (!evicted) break
     }
   }
 
@@ -195,9 +213,13 @@ export function createSocialManager(deps: SocialManagerDeps): {
     },
 
     async refresh(options) {
+      if (disposed) return friendsSnapshot()
       if (options?.silentOffline && !deps.hasActiveRoute()) {
         return friendsSnapshot()
       }
+      const myAccountGen = accountGen
+      const myFriendsEpoch = friendsEpoch
+      const myRefreshGen = ++friendsRefreshGen
       try {
         const limit = options?.limit !== undefined && Number.isFinite(options.limit)
           ? Math.min(100, Math.max(1, Math.floor(options.limit)))
@@ -205,6 +227,9 @@ export function createSocialManager(deps: SocialManagerDeps): {
         const body = await callAuthed('social.friends.list', {
           query: { cursor: options?.cursor, limit },
         })
+        if (disposed || myAccountGen !== accountGen || myFriendsEpoch !== friendsEpoch || myRefreshGen !== friendsRefreshGen) {
+          return friendsSnapshot()
+        }
         const opts = sanitizeOpts()
         const rawFriends = Array.isArray(body.friends) ? body.friends : Array.isArray(body.items) ? body.items : []
         const sanitizedFriends = rawFriends
@@ -214,9 +239,10 @@ export function createSocialManager(deps: SocialManagerDeps): {
           const merged = new Map<string, SocialFriendEntry>()
           for (const f of friends) merged.set(f.accountId, f)
           for (const f of sanitizedFriends) merged.set(f.accountId, f)
-          friends = [...merged.values()]
+          const list = [...merged.values()]
+          friends = list.length > MAX_FRIENDS ? list.slice(-MAX_FRIENDS) : list
         } else {
-          friends = sanitizedFriends
+          friends = sanitizedFriends.slice(0, MAX_FRIENDS)
         }
         for (const f of friends) {
           cacheProfile(
@@ -235,23 +261,26 @@ export function createSocialManager(deps: SocialManagerDeps): {
           incoming = body.incoming
             .map((r) => sanitizeSocialFriendRequest(r && typeof r === 'object' ? { ...(r as object), direction: 'incoming' } : r))
             .filter((r): r is SocialFriendRequest => Boolean(r))
+            .slice(0, MAX_REQUESTS)
         }
         if (Array.isArray(body.outgoing)) {
           outgoing = body.outgoing
             .map((r) => sanitizeSocialFriendRequest(r && typeof r === 'object' ? { ...(r as object), direction: 'outgoing' } : r))
             .filter((r): r is SocialFriendRequest => Boolean(r))
+            .slice(0, MAX_REQUESTS)
         }
         if (Array.isArray(body.requests)) {
           const mixed = body.requests
             .map((r) => sanitizeSocialFriendRequest(r))
             .filter((r): r is SocialFriendRequest => Boolean(r))
-          incoming = mixed.filter((r) => r.direction === 'incoming')
-          outgoing = mixed.filter((r) => r.direction === 'outgoing')
+          incoming = mixed.filter((r) => r.direction === 'incoming').slice(0, MAX_REQUESTS)
+          outgoing = mixed.filter((r) => r.direction === 'outgoing').slice(0, MAX_REQUESTS)
         }
         if (Array.isArray(body.blocked)) {
           blocked = body.blocked
             .map((b) => sanitizeSocialBlocked(b))
             .filter((b): b is SocialBlockedEntry => Boolean(b))
+            .slice(0, MAX_BLOCKED)
         }
         nextCursor = typeof body.nextCursor === 'string' && body.nextCursor.trim() ? body.nextCursor.trim() : undefined
         friendsSyncedAt = deps.now()
@@ -267,10 +296,12 @@ export function createSocialManager(deps: SocialManagerDeps): {
     },
 
     async search(query, limit) {
+      if (disposed) return Object.freeze([])
       const q = query?.trim()
       if (!q || q.length > 64) {
         throw new OnlineError('ONLINE_INVALID_REQUEST', '搜索关键词须为 1–64 个字符')
       }
+      const myAccountGen = accountGen
       const cleanLimit = limit !== undefined && Number.isFinite(limit)
         ? Math.min(50, Math.max(1, Math.floor(limit)))
         : 20
@@ -282,11 +313,16 @@ export function createSocialManager(deps: SocialManagerDeps): {
       const out = rawList
         .map((item) => sanitizeSocialProfile(item, opts))
         .filter((item): item is SocialProfile => Boolean(item))
-      for (const p of out) cacheProfile(p)
+      if (!disposed && myAccountGen === accountGen) {
+        for (const p of out) cacheProfile(p)
+      }
       return Object.freeze(out)
     },
 
     async sendRequest(input) {
+      if (disposed) {
+        throw new OnlineError('AUTH_TOKEN_REVOKED', '社交模块已销毁')
+      }
       const targetAccountId = input?.targetAccountId?.trim()
       if (!targetAccountId) {
         throw new OnlineError('ONLINE_INVALID_REQUEST', '目标账号标识不能为空')
@@ -294,11 +330,16 @@ export function createSocialManager(deps: SocialManagerDeps): {
       const message = typeof input.message === 'string' && input.message.trim()
         ? input.message.trim().slice(0, 200)
         : undefined
+      const myAccountGen = accountGen
       const idempotencyKey = `friend-req-${targetAccountId}-${createOnlineNonce()}`
       const body = await callAuthed('social.friends.request', {
         body: { targetAccountId, ...(message ? { message } : {}) },
         idempotencyKey,
       })
+      if (disposed || myAccountGen !== accountGen) {
+        return undefined
+      }
+      friendsEpoch++
       const rawReq = body.request ?? (typeof body.requestId === 'string' ? { ...body, direction: 'outgoing', accountId: targetAccountId } : undefined)
       const created = rawReq
         ? sanitizeSocialFriendRequest(
@@ -308,23 +349,31 @@ export function createSocialManager(deps: SocialManagerDeps): {
         )
         : undefined
       if (created) {
-        outgoing = [created, ...outgoing.filter((r) => r.requestId !== created.requestId)]
+        outgoing = [created, ...outgoing.filter((r) => r.requestId !== created.requestId)].slice(0, MAX_REQUESTS)
       }
       broadcast('requests')
       return created
     },
 
     async respondRequest(input) {
+      if (disposed) {
+        throw new OnlineError('AUTH_TOKEN_REVOKED', '社交模块已销毁')
+      }
       const requestId = input?.requestId?.trim()
       const action = input?.action
       if (!requestId || (action !== 'accept' && action !== 'reject' && action !== 'cancel')) {
         throw new OnlineError('ONLINE_INVALID_REQUEST', '好友申请处理参数无效')
       }
+      const myAccountGen = accountGen
       const idempotencyKey = `friend-resp-${requestId}-${action}-${createOnlineNonce()}`
       const body = await callAuthed('social.friends.respond', {
         body: { requestId, action },
         idempotencyKey,
       })
+      if (disposed || myAccountGen !== accountGen) {
+        return friendsSnapshot()
+      }
+      friendsEpoch++
       const matchReq = incoming.find((r) => r.requestId === requestId) ?? outgoing.find((r) => r.requestId === requestId)
       incoming = incoming.filter((r) => r.requestId !== requestId)
       outgoing = outgoing.filter((r) => r.requestId !== requestId)
@@ -341,7 +390,7 @@ export function createSocialManager(deps: SocialManagerDeps): {
           sanitizeOpts(),
         )
         if (added) {
-          friends = [added, ...friends.filter((f) => f.accountId !== added.accountId)]
+          friends = [added, ...friends.filter((f) => f.accountId !== added.accountId)].slice(0, MAX_FRIENDS)
         }
       }
       const snap = friendsSnapshot()
@@ -350,15 +399,23 @@ export function createSocialManager(deps: SocialManagerDeps): {
     },
 
     async removeFriend(accountId) {
+      if (disposed) {
+        throw new OnlineError('AUTH_TOKEN_REVOKED', '社交模块已销毁')
+      }
       const targetAccountId = accountId?.trim()
       if (!targetAccountId) {
         throw new OnlineError('ONLINE_INVALID_REQUEST', '目标好友标识不能为空')
       }
+      const myAccountGen = accountGen
       const idempotencyKey = `friend-del-${targetAccountId}-${createOnlineNonce()}`
       await callAuthed('social.friends.remove', {
         body: { targetAccountId },
         idempotencyKey,
       })
+      if (disposed || myAccountGen !== accountGen) {
+        return friendsSnapshot()
+      }
+      friendsEpoch++
       friends = friends.filter((f) => f.accountId !== targetAccountId)
       const snap = friendsSnapshot()
       broadcast('friends')
@@ -366,15 +423,23 @@ export function createSocialManager(deps: SocialManagerDeps): {
     },
 
     async block(input) {
+      if (disposed) {
+        throw new OnlineError('AUTH_TOKEN_REVOKED', '社交模块已销毁')
+      }
       const targetAccountId = input?.targetAccountId?.trim()
       if (!targetAccountId) {
         throw new OnlineError('ONLINE_INVALID_REQUEST', '拉黑目标账号标识不能为空')
       }
+      const myAccountGen = accountGen
       const idempotencyKey = `friend-block-${targetAccountId}-${createOnlineNonce()}`
       const body = await callAuthed('social.friends.block', {
         body: { action: 'block', targetAccountId },
         idempotencyKey,
       })
+      if (disposed || myAccountGen !== accountGen) {
+        return friendsSnapshot()
+      }
+      friendsEpoch++
       const existingFriend = friends.find((f) => f.accountId === targetAccountId)
       const entry = sanitizeSocialBlocked(
         body.blockedEntry ?? {
@@ -387,7 +452,7 @@ export function createSocialManager(deps: SocialManagerDeps): {
       incoming = incoming.filter((r) => r.accountId !== targetAccountId)
       outgoing = outgoing.filter((r) => r.accountId !== targetAccountId)
       if (entry) {
-        blocked = [entry, ...blocked.filter((b) => b.accountId !== entry.accountId)]
+        blocked = [entry, ...blocked.filter((b) => b.accountId !== entry.accountId)].slice(0, MAX_BLOCKED)
       }
       const snap = friendsSnapshot()
       broadcast('blocked')
@@ -395,15 +460,23 @@ export function createSocialManager(deps: SocialManagerDeps): {
     },
 
     async unblock(targetAccountId) {
+      if (disposed) {
+        throw new OnlineError('AUTH_TOKEN_REVOKED', '社交模块已销毁')
+      }
       const targetId = targetAccountId?.trim()
       if (!targetId) {
         throw new OnlineError('ONLINE_INVALID_REQUEST', '解除拉黑目标账号标识不能为空')
       }
+      const myAccountGen = accountGen
       const idempotencyKey = `friend-unblock-${targetId}-${createOnlineNonce()}`
       await callAuthed('social.friends.block', {
         body: { action: 'unblock', targetAccountId: targetId },
         idempotencyKey,
       })
+      if (disposed || myAccountGen !== accountGen) {
+        return friendsSnapshot()
+      }
+      friendsEpoch++
       blocked = blocked.filter((b) => b.accountId !== targetId)
       const snap = friendsSnapshot()
       broadcast('blocked')
@@ -417,6 +490,7 @@ export function createSocialManager(deps: SocialManagerDeps): {
     },
 
     async get(accountId, options) {
+      if (disposed) return undefined
       const id = accountId?.trim()
       if (!id) throw new OnlineError('ONLINE_INVALID_REQUEST', '账号标识不能为空')
       if (mineProfile?.accountId === id && !options?.remote) return mineProfile
@@ -425,9 +499,11 @@ export function createSocialManager(deps: SocialManagerDeps): {
       if (!deps.hasActiveRoute() || options?.remote === false) {
         return cached
       }
+      const myAccountGen = accountGen
       const body = await callAuthed('social.profile.get', {
         query: { accountId: id },
       })
+      if (disposed || myAccountGen !== accountGen) return undefined
       const profile = sanitizeSocialProfile(body.profile ?? body, sanitizeOpts())
       if (profile) {
         cacheProfile(profile)
@@ -445,11 +521,18 @@ export function createSocialManager(deps: SocialManagerDeps): {
     },
 
     async refresh(options) {
+      if (disposed) return mineProfile
       if (options?.silentOffline && !deps.hasActiveRoute()) {
         return mineProfile
       }
+      const myAccountGen = accountGen
+      const myProfileEpoch = profileEpoch
+      const myRefreshGen = ++profileRefreshGen
       try {
         const body = await callAuthed('social.profile.get')
+        if (disposed || myAccountGen !== accountGen || myProfileEpoch !== profileEpoch || myRefreshGen !== profileRefreshGen) {
+          return mineProfile
+        }
         const profile = sanitizeSocialProfile(body.profile ?? body, sanitizeOpts())
         if (profile) {
           mineProfile = profile
@@ -466,6 +549,9 @@ export function createSocialManager(deps: SocialManagerDeps): {
     },
 
     async updateProfile(input) {
+      if (disposed) {
+        throw new OnlineError('AUTH_TOKEN_REVOKED', '社交模块已销毁')
+      }
       const cleanName = typeof input.displayName === 'string' && input.displayName.trim()
         ? input.displayName.trim().slice(0, 128)
         : undefined
@@ -474,6 +560,7 @@ export function createSocialManager(deps: SocialManagerDeps): {
       if (cleanName === undefined && cleanBio === undefined && input.avatarUrl === undefined && cleanSupports === undefined) {
         throw new OnlineError('ONLINE_INVALID_REQUEST', '请提供要更新的名片字段')
       }
+      const myAccountGen = accountGen
       const idempotencyKey = `profile-upd-${createOnlineNonce()}`
       const payload: Record<string, unknown> = {}
       if (cleanName !== undefined) payload.displayName = cleanName
@@ -484,6 +571,9 @@ export function createSocialManager(deps: SocialManagerDeps): {
         body: payload,
         idempotencyKey,
       })
+      if (disposed || myAccountGen !== accountGen) {
+        throw new OnlineError('AUTH_TOKEN_REVOKED', '会话状态已变更，名片更新已取消')
+      }
       const next = sanitizeSocialProfile(
         body.profile ?? (body.accountId ? body : mineProfile ? { ...mineProfile, ...payload } : undefined),
         sanitizeOpts(),
@@ -491,6 +581,7 @@ export function createSocialManager(deps: SocialManagerDeps): {
       if (!next) {
         throw new OnlineError('ONLINE_SERVER_ERROR', '服务端未返回有效的更新后名片')
       }
+      profileEpoch++
       mineProfile = next
       cacheProfile(next)
       broadcast('profile', next)
@@ -498,12 +589,20 @@ export function createSocialManager(deps: SocialManagerDeps): {
     },
 
     async setSupports(supports) {
+      if (disposed) {
+        throw new OnlineError('AUTH_TOKEN_REVOKED', '社交模块已销毁')
+      }
+      const myAccountGen = accountGen
       const cleanSupports = sanitizeSocialSupportsList(supports)
       const idempotencyKey = `profile-sup-${createOnlineNonce()}`
       const body = await callAuthed('social.profile.update', {
         body: { supports: cleanSupports },
         idempotencyKey,
       })
+      if (disposed || myAccountGen !== accountGen) {
+        throw new OnlineError('AUTH_TOKEN_REVOKED', '会话状态已变更，助战设置已取消')
+      }
+      profileEpoch++
       const nextProfile = sanitizeSocialProfile(
         body.profile ?? (mineProfile ? { ...mineProfile, supports: cleanSupports } : undefined),
         sanitizeOpts(),
@@ -525,7 +624,10 @@ export function createSocialManager(deps: SocialManagerDeps): {
   return {
     friendsService,
     profileService,
-    clearAccountState() {
+    clearAccountState(silent = false) {
+      accountGen++
+      friendsEpoch++
+      profileEpoch++
       mineProfile = undefined
       profileCache.clear()
       friends = []
@@ -534,9 +636,13 @@ export function createSocialManager(deps: SocialManagerDeps): {
       blocked = []
       nextCursor = undefined
       friendsSyncedAt = undefined
-      deps.emitUiChange()
+      if (!silent) deps.emitUiChange()
     },
     dispose() {
+      disposed = true
+      accountGen++
+      friendsEpoch++
+      profileEpoch++
       mineProfile = undefined
       profileCache.clear()
       friends = []

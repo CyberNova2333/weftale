@@ -81,14 +81,33 @@ function isQuietOfflineError(error: unknown): boolean {
 export function createGachaManager(deps: GachaManagerDeps): {
   readonly poolsService: GachaPoolsService
   readonly drawService: GachaDrawService
-  clearAccountState(): void
+  clearAccountState(silent?: boolean): void
+  clearPublicState(silent?: boolean): void
   dispose(): void
 } {
+  const MAX_POOLS = 128
+  const MAX_HISTORY = 500
+
+  let disposed = false
+  let accountGen = 0
+  let publicGen = 0
+  let poolsRefreshGen = 0
+  let historyRefreshGen = 0
+  let historyEpoch = 0
+
   let rawPools: GachaPoolEntry[] = []
   let poolsSyncedAt: number | undefined
   let historyItems: GachaHistoryEntry[] = []
   let historyNextCursor: string | undefined
   let historySyncedAt: number | undefined
+
+  // 按卡池记录当前账号本地已确认的保底与天井计数，避免公开卡池刷新把账号进度归零
+  const accountPoolCounters = new Map<string, {
+    pityCount: number
+    maxPity: number
+    sparkPt: number
+    redeemedByItem: Map<string, number>
+  }>()
 
   const inflightDraws = new Map<string, Promise<GachaDrawResult>>()
   const inflightExchanges = new Map<string, Promise<GachaExchangeResult>>()
@@ -135,6 +154,20 @@ export function createGachaManager(deps: GachaManagerDeps): {
     poolId: string,
     patch: { pityCount?: number; maxPity?: number; sparkPt?: number; redeemedItemId?: string; redeemedQty?: number },
   ) => {
+    const existing = accountPoolCounters.get(poolId)
+    const redeemedByItem = new Map(existing?.redeemedByItem)
+    const targetPool = rawPools.find((p) => p.poolId === poolId)
+    if (patch.redeemedItemId) {
+      const baseItem = targetPool?.exchangeItems.find((i) => i.itemId === patch.redeemedItemId)
+      const prev = redeemedByItem.get(patch.redeemedItemId) ?? baseItem?.redeemed ?? 0
+      redeemedByItem.set(patch.redeemedItemId, prev + (patch.redeemedQty ?? 1))
+    }
+    accountPoolCounters.set(poolId, {
+      pityCount: patch.pityCount ?? existing?.pityCount ?? targetPool?.pityCount ?? 0,
+      maxPity: patch.maxPity ?? existing?.maxPity ?? targetPool?.maxPity ?? 0,
+      sparkPt: patch.sparkPt ?? existing?.sparkPt ?? targetPool?.sparkPt ?? 0,
+      redeemedByItem,
+    })
     rawPools = rawPools.map((p) => {
       if (p.poolId !== poolId) return p
       const exchangeItems = patch.redeemedItemId
@@ -189,10 +222,14 @@ export function createGachaManager(deps: GachaManagerDeps): {
     },
 
     async refresh(options) {
+      if (disposed) return poolsSnapshot()
       if (options?.silentOffline && !deps.hasActiveRoute()) {
         return poolsSnapshot()
       }
       const spec = ONLINE_ENDPOINTS['gacha.pools']
+      const myPublicGen = publicGen
+      const myAccountGen = accountGen
+      const myRefreshGen = ++poolsRefreshGen
       try {
         const data = await executeWithRetry(spec, async () => {
           const ep = deps.resolveEndpoint(spec.id)
@@ -205,12 +242,37 @@ export function createGachaManager(deps: GachaManagerDeps): {
           })
           return assertWireSuccess(res, spec.id)
         }, { sleep: deps.sleep })
+        if (disposed || myPublicGen !== publicGen || myRefreshGen !== poolsRefreshGen) {
+          return poolsSnapshot()
+        }
         const obj = data && typeof data === 'object' ? (data as Record<string, unknown>) : {}
         const rawList = Array.isArray(obj.pools) ? obj.pools : Array.isArray(obj.items) ? obj.items : []
         const nowMs = deps.now()
+        const preserveAccountCounters = myAccountGen === accountGen
         rawPools = rawList
           .map((item) => sanitizeGachaPool(item, { allowLoopbackHttp: deps.allowLoopbackHttp, nowMs }))
           .filter((p): p is GachaPoolEntry => Boolean(p))
+          .slice(0, MAX_POOLS)
+          .map((p) => {
+            if (!preserveAccountCounters) return p
+            const saved = accountPoolCounters.get(p.poolId)
+            if (!saved) return p
+            const exchangeItems = saved.redeemedByItem.size > 0
+              ? Object.freeze(p.exchangeItems.map((item) => {
+                const savedRedeemed = saved.redeemedByItem.get(item.itemId)
+                return savedRedeemed !== undefined
+                  ? Object.freeze({ ...item, redeemed: savedRedeemed })
+                  : item
+              }))
+              : p.exchangeItems
+            return Object.freeze({
+              ...p,
+              pityCount: saved.pityCount,
+              maxPity: p.maxPity > 0 ? p.maxPity : saved.maxPity,
+              sparkPt: saved.sparkPt,
+              exchangeItems,
+            })
+          })
         poolsSyncedAt = nowMs
         emit('pools')
         return poolsSnapshot()
@@ -225,6 +287,9 @@ export function createGachaManager(deps: GachaManagerDeps): {
 
   const drawService: GachaDrawService = {
     async draw(input) {
+      if (disposed) {
+        throw new OnlineError('AUTH_TOKEN_REVOKED', '卡池模块已销毁', { endpointId: 'gacha.draw' })
+      }
       const poolId = input?.poolId?.trim()
       const count = input?.count
       if (!poolId || (count !== 1 && count !== 10)) {
@@ -237,6 +302,7 @@ export function createGachaManager(deps: GachaManagerDeps): {
       const existingFlight = inflightDraws.get(flightKey)
       if (existingFlight) return existingFlight
 
+      const myAccountGen = accountGen
       const idempotencyKey = `gacha-draw-${poolId}-${createOnlineNonce()}`
       const task = (async (): Promise<GachaDrawResult> => {
         const body = await callAuthed('gacha.draw', {
@@ -252,7 +318,8 @@ export function createGachaManager(deps: GachaManagerDeps): {
             endpointId: 'gacha.draw',
           })
         }
-        const existingPool = rawPools.find((p) => p.poolId === poolId)
+        const sameAccount = !disposed && myAccountGen === accountGen
+        const existingPool = sameAccount ? rawPools.find((p) => p.poolId === poolId) : undefined
         const pity = sanitizeGachaPity(body.pity, existingPool
           ? {
             count: existingPool.pityCount,
@@ -270,6 +337,18 @@ export function createGachaManager(deps: GachaManagerDeps): {
           ? Math.max(0, Math.floor(body.drawnAt))
           : deps.now()
 
+        const result: GachaDrawResult = Object.freeze({
+          poolId,
+          simulated: false,
+          draws: Object.freeze(draws),
+          pity,
+          ...(serverReceiptId ? { serverReceiptId } : {}),
+          idempotencyKey,
+          drawnAt,
+        })
+        if (!sameAccount) {
+          return result
+        }
         updatePoolAccountCounters(poolId, {
           pityCount: pity.count,
           maxPity: pity.maxPity,
@@ -283,17 +362,9 @@ export function createGachaManager(deps: GachaManagerDeps): {
           drawnAt,
         })
         if (histEntry) {
-          historyItems = [histEntry, ...historyItems].slice(0, 100)
+          historyEpoch++
+          historyItems = [histEntry, ...historyItems].slice(0, MAX_HISTORY)
         }
-        const result: GachaDrawResult = Object.freeze({
-          poolId,
-          simulated: false,
-          draws: Object.freeze(draws),
-          pity,
-          ...(serverReceiptId ? { serverReceiptId } : {}),
-          idempotencyKey,
-          drawnAt,
-        })
         emit('draw', { draw: result })
         return result
       })()
@@ -306,6 +377,9 @@ export function createGachaManager(deps: GachaManagerDeps): {
     },
 
     async simulate(input) {
+      if (disposed) {
+        throw new OnlineError('ONLINE_INVALID_REQUEST', '卡池模块已销毁')
+      }
       const poolId = input?.poolId?.trim()
       const count = input?.count
       if (!poolId || (count !== 1 && count !== 10)) {
@@ -349,11 +423,16 @@ export function createGachaManager(deps: GachaManagerDeps): {
         idempotencyKey: `sim-${createOnlineNonce()}`,
         drawnAt: deps.now(),
       })
-      emit('simulate', { draw: result })
+      if (!disposed) {
+        emit('simulate', { draw: result })
+      }
       return result
     },
 
     async exchange(input) {
+      if (disposed) {
+        throw new OnlineError('AUTH_TOKEN_REVOKED', '卡池模块已销毁', { endpointId: 'gacha.exchange' })
+      }
       const poolId = input?.poolId?.trim()
       const itemId = input?.itemId?.trim()
       const quantity = input?.quantity !== undefined ? Math.floor(input.quantity) : 1
@@ -366,6 +445,7 @@ export function createGachaManager(deps: GachaManagerDeps): {
       const existingFlight = inflightExchanges.get(flightKey)
       if (existingFlight) return existingFlight
 
+      const myAccountGen = accountGen
       const idempotencyKey = `gacha-ex-${poolId}-${itemId}-${createOnlineNonce()}`
       const task = (async (): Promise<GachaExchangeResult> => {
         const body = await callAuthed('gacha.exchange', {
@@ -382,6 +462,18 @@ export function createGachaManager(deps: GachaManagerDeps): {
           ? Math.max(0, Math.floor(body.redeemedAt))
           : deps.now()
 
+        const result: GachaExchangeResult = Object.freeze({
+          poolId,
+          itemId,
+          quantity,
+          remainingSparkPt,
+          ...(serverReceiptId ? { serverReceiptId } : {}),
+          idempotencyKey,
+          redeemedAt,
+        })
+        if (disposed || myAccountGen !== accountGen) {
+          return result
+        }
         updatePoolAccountCounters(poolId, {
           sparkPt: remainingSparkPt,
           redeemedItemId: itemId,
@@ -396,17 +488,9 @@ export function createGachaManager(deps: GachaManagerDeps): {
           drawnAt: redeemedAt,
         })
         if (histEntry) {
-          historyItems = [histEntry, ...historyItems].slice(0, 100)
+          historyEpoch++
+          historyItems = [histEntry, ...historyItems].slice(0, MAX_HISTORY)
         }
-        const result: GachaExchangeResult = Object.freeze({
-          poolId,
-          itemId,
-          quantity,
-          remainingSparkPt,
-          ...(serverReceiptId ? { serverReceiptId } : {}),
-          idempotencyKey,
-          redeemedAt,
-        })
         emit('exchange', { exchange: result })
         return result
       })()
@@ -423,21 +507,32 @@ export function createGachaManager(deps: GachaManagerDeps): {
     },
 
     async refreshHistory(options) {
+      if (disposed) return historySnapshot(options?.poolId)
       if (options?.silentOffline && !deps.hasActiveRoute()) {
         return historySnapshot(options?.poolId)
       }
+      const myAccountGen = accountGen
+      const myHistoryEpoch = historyEpoch
+      const myRefreshGen = ++historyRefreshGen
+      const limit = options?.limit !== undefined && Number.isFinite(options.limit)
+        ? Math.min(100, Math.max(1, Math.floor(options.limit)))
+        : undefined
       try {
         const body = await callAuthed('gacha.history', {
           query: {
             ...(options?.poolId?.trim() ? { poolId: options.poolId.trim() } : {}),
             ...(options?.cursor?.trim() ? { cursor: options.cursor.trim() } : {}),
-            ...(options?.limit !== undefined ? { limit: options.limit } : {}),
+            ...(limit !== undefined ? { limit } : {}),
           },
         })
+        if (disposed || myAccountGen !== accountGen || myHistoryEpoch !== historyEpoch || myRefreshGen !== historyRefreshGen) {
+          return historySnapshot(options?.poolId)
+        }
         const rawList = Array.isArray(body.items) ? body.items : []
         historyItems = rawList
           .map(sanitizeGachaHistoryEntry)
           .filter((entry): entry is GachaHistoryEntry => Boolean(entry))
+          .slice(0, MAX_HISTORY)
         historyNextCursor = typeof body.nextCursor === 'string' && body.nextCursor.trim()
           ? body.nextCursor.trim().slice(0, 256)
           : undefined
@@ -457,7 +552,10 @@ export function createGachaManager(deps: GachaManagerDeps): {
   return {
     poolsService,
     drawService,
-    clearAccountState() {
+    clearAccountState(silent = false) {
+      accountGen++
+      historyEpoch++
+      accountPoolCounters.clear()
       historyItems = []
       historyNextCursor = undefined
       historySyncedAt = undefined
@@ -469,11 +567,25 @@ export function createGachaManager(deps: GachaManagerDeps): {
       }))
       inflightDraws.clear()
       inflightExchanges.clear()
-      deps.emitUiChange()
+      if (!silent) deps.emitUiChange()
+    },
+    clearPublicState(silent = false) {
+      publicGen++
+      rawPools = []
+      poolsSyncedAt = undefined
+      if (!silent) deps.emitUiChange()
     },
     dispose() {
+      disposed = true
+      accountGen++
+      publicGen++
+      historyEpoch++
+      accountPoolCounters.clear()
       rawPools = []
+      poolsSyncedAt = undefined
       historyItems = []
+      historyNextCursor = undefined
+      historySyncedAt = undefined
       inflightDraws.clear()
       inflightExchanges.clear()
     },

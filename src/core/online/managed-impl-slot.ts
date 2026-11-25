@@ -65,14 +65,16 @@ export abstract class ManagedImplSlot<TImpl extends object, TCandidate> extends 
   }
 
   override registerBuiltin(name: string, impl: TImpl): void {
+    if (this.ctx) throw new SlotError('内置条目只能由所属大插件直接登记，不能经服务代理调用')
     const self = unwrapSlotOriginal(this)
     self.#assertValidName(name)
     self.validateImpl(name, impl, true)
+    const hadBuiltin = self.#builtin.has(name)
     self.#builtin.add(name)
     try {
       super.registerBuiltin(name, impl)
     } catch (error) {
-      self.#builtin.delete(name)
+      if (!hadBuiltin) self.#builtin.delete(name)
       throw error
     }
   }

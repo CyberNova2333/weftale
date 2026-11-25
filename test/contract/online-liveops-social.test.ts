@@ -838,4 +838,201 @@ describe('Online 活动日程、邮箱与社交及受限鉴权代理（共用契
       expect(hostEl.querySelector('[data-skin="online-hub.status"]')?.textContent).toContain('未配置在线服务线路')
     }
   })
+
+  it('并发竞争、切号隔离与列表上限（#4a/#4b/#8/#10）：切号拦截陈旧 mail/friends/profile，旧 refresh 不覆盖 claim/deleteRead，NaN total 兜底', async () => {
+    const clock = 10_000
+    let currentUser = 'alice'
+    let releaseMailGate!: (b: unknown) => void
+    let gateMail = false
+    let releaseFriendsGate!: (b: unknown) => void
+    let gateFriends = false
+    let releaseProfileGate!: (b: unknown) => void
+    let gateProfile = false
+    let injectNaNTotal = false
+
+    const baseVault: OnlineHostVault = {
+      isolation: 'isolated-origin',
+      status: async () => ({ authenticated: true, accountId: currentUser, vaultIsolation: 'isolated-origin', updatedAt: 1 }),
+      login: async (req) => {
+        currentUser = req.username === 'bob' ? 'bob' : 'alice'
+        return { authenticated: true, accountId: currentUser, vaultIsolation: 'isolated-origin', updatedAt: 2 }
+      },
+      session: async () => ({ authenticated: true, accountId: currentUser, vaultIsolation: 'isolated-origin', updatedAt: 2 }),
+      refresh: async () => ({ authenticated: true, accountId: currentUser, vaultIsolation: 'isolated-origin', updatedAt: 2 }),
+      logout: async () => ({ authenticated: false, vaultIsolation: 'isolated-origin', updatedAt: 3 }),
+      issueTransfer: async () => ({ transferCode: 'c', expiresAt: 1 }),
+      redeemTransfer: async () => ({ authenticated: true, accountId: currentUser, vaultIsolation: 'isolated-origin', updatedAt: 2 }),
+      realnameStatus: async () => ({ status: 'unverified' }),
+      submitRealname: async () => ({ status: 'unverified' }),
+      publicRequest: async (req) => {
+        if (req.endpointId === 'liveops.schedule') {
+          return {
+            status: 200,
+            headers: { 'x-api-version': '1' },
+            body: {
+              events: Array.from({ length: 240 }, (_, i) => ({
+                id: `ev-${i}`,
+                title: `活动${i}`,
+                startAt: 1,
+                endAt: 9_999_999_999_999,
+              })),
+            },
+          }
+        }
+        if (req.endpointId === 'liveops.announcements') {
+          return {
+            status: 200,
+            headers: { 'x-api-version': '1' },
+            body: {
+              announcements: Array.from({ length: 230 }, (_, i) => ({
+                ...(i === 0 ? { announcementId: 'ann-alt-0' } : { id: `ann-${i}` }),
+                title: `公告${i}`,
+                body: '内容',
+                publishedAt: 1000 + i,
+                pinned: i === 0,
+              })),
+            },
+          }
+        }
+        return { status: 404, headers: { 'x-api-version': '1' }, body: {} }
+      },
+      authedRequest: async (req) => {
+        if (req.endpointId === 'liveops.mail.list') {
+          if (gateMail) {
+            gateMail = false
+            const body = await new Promise((resolve) => { releaseMailGate = resolve })
+            return { status: 200, headers: { 'x-api-version': '1' }, body }
+          }
+          return {
+            status: 200,
+            headers: { 'x-api-version': '1' },
+            body: {
+              items: [
+                { mailId: 'm-1', title: '邮件一', read: false, claimed: false, sentAt: 100, attachments: [{ kind: 'currency', itemId: 'gem', amount: 10 }] },
+                { mailId: 'm-2', title: '邮件二', read: true, claimed: true, sentAt: 101, attachments: [] },
+              ],
+              total: 2,
+            },
+          }
+        }
+        if (req.endpointId === 'liveops.mail.claim') {
+          return {
+            status: 200,
+            headers: { 'x-api-version': '1' },
+            body: { claimedIds: ['m-1'], attachments: [{ kind: 'currency', itemId: 'gem', amount: 10 }] },
+          }
+        }
+        if (req.endpointId === 'liveops.mail.delete') {
+          if (injectNaNTotal) {
+            injectNaNTotal = false
+            return { status: 200, headers: { 'x-api-version': '1' }, body: { deletedIds: ['m-2'], total: Number.NaN } }
+          }
+          return { status: 200, headers: { 'x-api-version': '1' }, body: { deletedIds: ['m-2'], total: 1 } }
+        }
+        if (req.endpointId === 'social.friends.list') {
+          if (gateFriends) {
+            gateFriends = false
+            const body = await new Promise((resolve) => { releaseFriendsGate = resolve })
+            return { status: 200, headers: { 'x-api-version': '1' }, body }
+          }
+          return {
+            status: 200,
+            headers: { 'x-api-version': '1' },
+            body: {
+              friends: Array.from({ length: 530 }, (_, i) => ({ accountId: `f-${i}`, displayName: `好友${i}`, addedAt: 10 })),
+              incoming: Array.from({ length: 220 }, (_, i) => ({ requestId: `in-${i}`, accountId: `fi-${i}`, displayName: `申请${i}`, sentAt: 10 })),
+              outgoing: Array.from({ length: 220 }, (_, i) => ({ requestId: `out-${i}`, accountId: `fo-${i}`, displayName: `发出${i}`, sentAt: 10 })),
+              blocked: Array.from({ length: 520 }, (_, i) => ({ accountId: `blk-${i}`, displayName: `黑名单${i}`, blockedAt: 10 })),
+            },
+          }
+        }
+        if (req.endpointId === 'social.profile.get') {
+          if (gateProfile) {
+            gateProfile = false
+            const body = await new Promise((resolve) => { releaseProfileGate = resolve })
+            return { status: 200, headers: { 'x-api-version': '1' }, body }
+          }
+          return {
+            status: 200,
+            headers: { 'x-api-version': '1' },
+            body: { profile: { accountId: 'u-bob', displayName: 'BobProfile', updatedAt: 10 } },
+          }
+        }
+        return { status: 404, headers: { 'x-api-version': '1' }, body: {} }
+      },
+    }
+
+    let control: OnlineControl | undefined
+    const h = await startKernel({
+      channel: 'release',
+      onlineConfig: {
+        vault: baseVault,
+        initialRoutes: [{ id: 'main', label: '主线', baseUrl: 'https://api.example.invalid' }],
+        onOnlineControl: (c) => { control = c },
+        now: () => clock,
+        sleep: async () => {},
+      },
+    })
+    harnesses.push(h)
+
+    // 1. 活动/公告上限 200，announcementId 已读在刷新后保持
+    const sched = await control!.liveops.schedule.refresh()
+    expect(sched.events).toHaveLength(200)
+    expect(sched.announcements).toHaveLength(200)
+    expect(sched.announcements[0]?.id).toBe('ann-alt-0')
+    expect(await control!.liveops.schedule.markAnnouncementRead('ann-alt-0')).toBe(true)
+    const schedAfter = await control!.liveops.schedule.refresh()
+    expect(schedAfter.announcements.find((a) => a.id === 'ann-alt-0')?.read).toBe(true)
+
+    // 2. 邮件 epoch 互斥（旧 refresh 不覆盖 claim/deleteRead）与 deleteRead total NaN 防护
+    await control!.login({ username: 'alice', password: 'pw' })
+    await control!.liveops.mail.refresh()
+    gateMail = true
+    const staleMailRefresh = control!.liveops.mail.refresh()
+    await control!.liveops.mail.claim('m-1')
+    injectNaNTotal = true
+    const afterDel = await control!.liveops.mail.deleteRead(['m-2'])
+    expect(Number.isFinite(afterDel.total)).toBe(true)
+    expect(afterDel.total).toBe(1)
+
+    releaseMailGate({
+      items: [
+        { mailId: 'm-1', title: '未领旧快照', read: false, claimed: false, sentAt: 99, attachments: [{ kind: 'currency', itemId: 'gem', amount: 10 }] },
+        { mailId: 'm-2', title: '已删旧邮件', read: true, claimed: true, sentAt: 101, attachments: [] },
+      ],
+      total: 2,
+    })
+    await staleMailRefresh
+    const mailList = await control!.liveops.mail.list()
+    expect(mailList.items).toHaveLength(1)
+    expect(mailList.items[0]?.mailId).toBe('m-1')
+    expect(mailList.items[0]?.claimed).toBe(true)
+
+    // 3. 好友/申请/黑名单条数上限（500 / 200 / 200 / 500）
+    const friendsSnap = await control!.social.friends.refresh()
+    expect(friendsSnap.friends).toHaveLength(500)
+    expect(friendsSnap.incoming).toHaveLength(200)
+    expect(friendsSnap.outgoing).toHaveLength(200)
+    expect(friendsSnap.blocked).toHaveLength(500)
+
+    // 4. 跨账号在途请求拦截（Alice 在途 mail/friends/profile 不得污染切换后的 Bob）
+    gateMail = true
+    gateFriends = true
+    gateProfile = true
+    const aliceMailP = control!.liveops.mail.refresh()
+    const aliceFriendsP = control!.social.friends.refresh()
+    const aliceProfileP = control!.social.profile.get('alice-target', { remote: true })
+
+    await control!.login({ username: 'bob', password: 'pw' })
+    releaseMailGate({ items: [{ mailId: 'm-alice-leak', title: 'Alice泄漏邮件', sentAt: 1 }], total: 1 })
+    releaseFriendsGate({ friends: [{ accountId: 'f-alice-leak', displayName: 'Alice好友', addedAt: 1 }] })
+    releaseProfileGate({ profile: { accountId: 'alice-target', displayName: 'Alice目标', updatedAt: 1 } })
+
+    await aliceMailP
+    await aliceFriendsP
+    expect(await aliceProfileP).toBeUndefined()
+    expect((await control!.liveops.mail.list()).items).toHaveLength(0)
+    expect((await control!.social.friends.list()).friends).toHaveLength(0)
+    expect(await control!.social.profile.get('alice-target', { remote: false })).toBeUndefined()
+  })
 })

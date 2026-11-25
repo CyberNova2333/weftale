@@ -94,14 +94,16 @@ export class NetTransportSlot extends ImplSlot<NetTransport> {
   }
 
   override registerBuiltin(name: string, impl: NetTransport): void {
+    if (this.ctx) throw new SlotError('内置条目只能由所属大插件直接登记，不能经服务代理调用')
     checkName(name)
     checkTransport(impl)
     const self = original(this)
+    const hadBuiltin = self.#builtin.has(name)
     self.#builtin.add(name)
     try {
       super.registerBuiltin(name, impl)
     } catch (error) {
-      self.#builtin.delete(name)
+      if (!hadBuiltin) self.#builtin.delete(name)
       throw error
     }
   }

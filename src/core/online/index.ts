@@ -429,19 +429,38 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
     return cachedDeviceId
   }
 
-  // —— 线路状态 ——
+  // —— 线路与代数状态 ——
+  const MAX_ROUTES = 64
+  let disposed = false
+  let authGen = 0
+  let transportGen = 0
+  let routeGen = 0
   let routes: OnlineRouteInfo[] = []
   let activeRouteId: string | undefined
+  let inflightRevoke: Promise<void> | undefined
+  let inflightRefresh: Promise<AccountSessionSummary> | undefined
+
+  const assertSafeBaseUrl = (rawUrl: string, endpointId?: OnlineEndpointId) => {
+    const valid = validateEndpointUrl(rawUrl, { allowLoopbackHttp, endpointId })
+    const parsed = new URL(valid.href)
+    if (parsed.search || parsed.hash || rawUrl.includes('?') || rawUrl.includes('#')) {
+      throw new OnlineError('ONLINE_ENDPOINT_INVALID', '在线服务根地址不得包含查询参数或锚点片段', {
+        endpointId,
+      })
+    }
+    return valid
+  }
 
   const normalizeRouteList = (items: readonly OnlineRouteInfo[]): OnlineRouteInfo[] => {
     const out: OnlineRouteInfo[] = []
     const seen = new Set<string>()
     for (const item of items) {
+      if (out.length >= MAX_ROUTES) break
       const id = item.id?.trim()
       const baseUrl = item.baseUrl?.trim()
       if (!id || !baseUrl || seen.has(id)) continue
       try {
-        const valid = validateEndpointUrl(baseUrl, { allowLoopbackHttp })
+        const valid = assertSafeBaseUrl(baseUrl)
         seen.add(id)
         out.push(Object.freeze({
           id: id.slice(0, 64),
@@ -510,7 +529,32 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
       return vault.downloadArtifact(req, onProgress, signal)
     },
   })
-  const transports = new NetTransportSlot(contract.implSlots[0]!, authorizer, emitUiChange)
+  let clearDomainCaches: (silent?: boolean) => void = () => {}
+  let clearPublicCaches: (silent?: boolean) => void = () => {}
+  let cachedSession: AccountSessionSummary = sanitizeAccountSessionSummary(
+    { authenticated: false, vaultIsolation: 'isolated-origin', updatedAt: now() },
+    'isolated-origin',
+    activeRouteId,
+  )
+  let lastTransportName = 'builtin'
+  const transports = new NetTransportSlot(contract.implSlots[0]!, authorizer, () => {
+    const activeName = transports.current()?.name ?? 'builtin'
+    if (activeName !== lastTransportName) {
+      lastTransportName = activeName
+      transportGen++
+      authGen++
+      routeGen++
+      inflightRefresh = undefined
+      clearDomainCaches(true)
+      clearPublicCaches(true)
+      cachedSession = sanitizeAccountSessionSummary(
+        { authenticated: false, vaultIsolation: effectiveIsolation(), updatedAt: now() },
+        effectiveIsolation(),
+        activeRouteId,
+      )
+    }
+    emitUiChange()
+  })
   transports.registerBuiltin('builtin', builtinTransport)
   ctx.provide('net:transport@1', transports)
 
@@ -519,6 +563,12 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
 
   const effectiveIsolation = () =>
     usingExternalAdapter() ? ('external-adapter' as const) : vault.isolation
+
+  cachedSession = sanitizeAccountSessionSummary(
+    { authenticated: false, vaultIsolation: effectiveIsolation(), updatedAt: now() },
+    effectiveIsolation(),
+    activeRouteId,
+  )
 
   const buildRouteSnapshot = (): OnlineRouteSnapshot => {
     const active = activeRouteEntry()
@@ -566,6 +616,7 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
     })) as EndpointResolvePatch | undefined
     const nextBase = typeof resolved?.baseUrl === 'string' && resolved.baseUrl.trim() ? resolved.baseUrl.trim() : base
     const nextPath = typeof resolved?.path === 'string' && resolved.path.trim() ? resolved.path.trim() : initialPath
+    assertSafeBaseUrl(nextBase, endpointId)
     const validated = buildEndpointUrl(nextBase, nextPath, { allowLoopbackHttp, endpointId })
     const safeHeaders = sanitizeCustomHeaders(resolved?.headers)
     const timeoutMs = typeof resolved?.timeoutMs === 'number' && Number.isFinite(resolved.timeoutMs)
@@ -588,12 +639,6 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
     }
     return { isolation: 'external-adapter' as const, backend: entry.impl.account }
   }
-
-  let cachedSession: AccountSessionSummary = sanitizeAccountSessionSummary(
-    { authenticated: false, vaultIsolation: effectiveIsolation(), updatedAt: now() },
-    effectiveIsolation(),
-    activeRouteId,
-  )
 
   const sameSession = (a: AccountSessionSummary, b: AccountSessionSummary): boolean =>
     a.authenticated === b.authenticated
@@ -630,22 +675,64 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
     notify(ctx, 'account:on-login', payload)
   }
 
-  let inflightRefresh: Promise<AccountSessionSummary> | undefined
+  const handleTokenRevoked = (expectedAuthGen = authGen, expectedTransportGen = transportGen) => {
+    if (disposed || expectedAuthGen !== authGen || expectedTransportGen !== transportGen) {
+      return
+    }
+    authGen++
+    inflightRefresh = undefined
+    const entry = currentTransportEntry()
+    const isolation = effectiveIsolation()
+    clearDomainCaches(true)
+    const revokedSession = recordSession({ authenticated: false, updatedAt: now() }, isolation, true)
+    broadcastLogin('logout', revokedSession)
+
+    const logoutPromise = (async () => {
+      try {
+        if (entry.name === 'builtin') {
+          await vault.logout({ endpointId: 'account.logout', url: '' })
+        } else if (entry.impl.account) {
+          await entry.impl.account.logout({ endpointId: 'account.logout', url: '' })
+        }
+      } catch {
+        // 吊销清理失败时保持本地已失效状态
+      }
+    })()
+    const tracked = logoutPromise.finally(() => {
+      if (inflightRevoke === tracked) {
+        inflightRevoke = undefined
+      }
+    })
+    inflightRevoke = tracked
+  }
 
   const authImpl: AccountAuthService = {
     async session(options) {
+      if (inflightRevoke) {
+        await inflightRevoke
+      }
+      const myAuthGen = authGen
+      const myTransportGen = transportGen
       const entry = currentTransportEntry()
       if (!options?.remote) {
         if (entry.name === 'builtin') {
           try {
-            return recordSession(await vault.status(), vault.isolation)
+            const status = await vault.status()
+            if (disposed || myAuthGen !== authGen || myTransportGen !== transportGen) {
+              return cachedSession
+            }
+            return recordSession(status, vault.isolation)
           } catch {
             return cachedSession
           }
         }
         if (entry.impl.account) {
           try {
-            return recordSession(await entry.impl.account.status(), 'external-adapter')
+            const status = await entry.impl.account.status()
+            if (disposed || myAuthGen !== authGen || myTransportGen !== transportGen) {
+              return cachedSession
+            }
+            return recordSession(status, 'external-adapter')
           } catch {
             return cachedSession
           }
@@ -654,16 +741,26 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
       }
       const spec = ONLINE_ENDPOINTS['account.session']
       const { isolation, backend } = pickAccountBackend(spec.id)
-      const result = await executeWithRetry(spec, async () => {
-        const ep = resolveEndpoint(spec.id)
-        return backend.session({
-          endpointId: spec.id,
-          url: ep.url,
-          headers: ep.headers,
-          timeoutMs: ep.timeoutMs,
-        })
-      }, { sleep: config.sleep })
-      return recordSession(result, isolation)
+      try {
+        const result = await executeWithRetry(spec, async () => {
+          const ep = resolveEndpoint(spec.id)
+          return backend.session({
+            endpointId: spec.id,
+            url: ep.url,
+            headers: ep.headers,
+            timeoutMs: ep.timeoutMs,
+          })
+        }, { sleep: config.sleep })
+        if (disposed || myAuthGen !== authGen || myTransportGen !== transportGen) {
+          return cachedSession
+        }
+        return recordSession(result, isolation)
+      } catch (err) {
+        if (err instanceof OnlineError && err.code === 'AUTH_TOKEN_REVOKED') {
+          handleTokenRevoked(myAuthGen, myTransportGen)
+        }
+        throw err
+      }
     },
 
     async realnameStatus(options) {
@@ -672,21 +769,30 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
         return cur.realname ?? sanitizeRealnameStatus({ status: 'unverified' })
       }
       const spec = ONLINE_ENDPOINTS['account.realname.status']
+      const myAuthGen = authGen
+      const myTransportGen = transportGen
       const { isolation, backend } = pickAccountBackend(spec.id)
-      const rn = await executeWithRetry(spec, async () => {
-        const ep = resolveEndpoint(spec.id)
-        return backend.realnameStatus({
-          endpointId: spec.id,
-          url: ep.url,
-          headers: ep.headers,
-          timeoutMs: ep.timeoutMs,
-        })
-      }, { sleep: config.sleep })
-      const sanitized = sanitizeRealnameStatus(rn)
-      if (cachedSession.authenticated) {
-        recordSession({ ...cachedSession, realname: sanitized, updatedAt: now() }, isolation)
+      try {
+        const rn = await executeWithRetry(spec, async () => {
+          const ep = resolveEndpoint(spec.id)
+          return backend.realnameStatus({
+            endpointId: spec.id,
+            url: ep.url,
+            headers: ep.headers,
+            timeoutMs: ep.timeoutMs,
+          })
+        }, { sleep: config.sleep })
+        const sanitized = sanitizeRealnameStatus(rn)
+        if (!disposed && myAuthGen === authGen && myTransportGen === transportGen && cachedSession.authenticated) {
+          recordSession({ ...cachedSession, realname: sanitized, updatedAt: now() }, isolation)
+        }
+        return sanitized
+      } catch (err) {
+        if (err instanceof OnlineError && err.code === 'AUTH_TOKEN_REVOKED') {
+          handleTokenRevoked(myAuthGen, myTransportGen)
+        }
+        throw err
       }
-      return sanitized
     },
 
     async routes(options) {
@@ -694,6 +800,8 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
         return Object.freeze([...routes])
       }
       const spec = ONLINE_ENDPOINTS['online.routes']
+      const myRouteGen = routeGen
+      const myTransportGen = transportGen
       const entry = currentTransportEntry()
       const data = await executeWithRetry(spec, async () => {
         const ep = resolveEndpoint(spec.id)
@@ -706,10 +814,23 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
         })
         return assertWireSuccess(wireRes, spec.id)
       }, { sleep: config.sleep })
-      const fetched = parseRoutesResponse(data, allowLoopbackHttp)
+      if (disposed || myRouteGen !== routeGen || myTransportGen !== transportGen) {
+        return Object.freeze([...routes])
+      }
+      const fetched = parseRoutesResponse(data, allowLoopbackHttp).filter((r) => {
+        if (r.id === CUSTOM_ROUTE_ID) return false
+        try {
+          assertSafeBaseUrl(r.baseUrl, spec.id)
+          return true
+        } catch {
+          return false
+        }
+      })
       if (fetched.length > 0) {
         const custom = routes.find((r) => r.id === CUSTOM_ROUTE_ID)
-        routes = custom && !fetched.some((r) => r.id === CUSTOM_ROUTE_ID) ? [...fetched, custom] : fetched
+        routes = custom
+          ? [...fetched.slice(0, MAX_ROUTES - 1), custom]
+          : fetched.slice(0, MAX_ROUTES)
         if (!activeRouteId || !routes.some((r) => r.id === activeRouteId)) {
           activeRouteId = routes[0]!.id
         }
@@ -729,6 +850,10 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
       if (!username || !password) {
         throw new OnlineError('ONLINE_INVALID_REQUEST', '请输入账号和密码', { endpointId: spec.id })
       }
+      if (inflightRevoke) {
+        await inflightRevoke
+      }
+      const myTransportGen = transportGen
       const { isolation, backend } = pickAccountBackend(spec.id)
       const ep = resolveEndpoint(spec.id)
       const summary = await executeWithRetry(spec, () => backend.login({
@@ -740,17 +865,23 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
         password,
         deviceId: resolveDeviceId(input.deviceId),
       }), { sleep: config.sleep })
-      const clean = recordSession(summary, isolation)
-      liveopsMgr.clearAccountState()
-      socialMgr.clearAccountState()
-      gachaMgr.clearAccountState()
-      paymentMgr.clearAccountState()
+      if (disposed || myTransportGen !== transportGen) {
+        throw new OnlineError('ONLINE_CONFLICT', '网络传输适配器已切换，登录会话已作废', { endpointId: spec.id })
+      }
+      authGen++
+      inflightRefresh = undefined
+      clearDomainCaches(true)
+      const clean = recordSession(summary, isolation, true)
       broadcastLogin('login', clean)
       return clean
     },
 
     async logout() {
+      if (inflightRevoke) {
+        await inflightRevoke
+      }
       const spec = ONLINE_ENDPOINTS['account.logout']
+      const myTransportGen = transportGen
       const { isolation, backend } = pickAccountBackend(spec.id)
       let url = ''
       let headers: Record<string, string> = {}
@@ -769,34 +900,56 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
         headers,
         timeoutMs,
       })
-      const clean = recordSession({ ...summary, authenticated: false }, isolation)
-      liveopsMgr.clearAccountState()
-      socialMgr.clearAccountState()
-      gachaMgr.clearAccountState()
-      paymentMgr.clearAccountState()
+      if (disposed || myTransportGen !== transportGen) {
+        return cachedSession
+      }
+      authGen++
+      inflightRefresh = undefined
+      clearDomainCaches(true)
+      const clean = recordSession({ ...summary, authenticated: false }, isolation, true)
       broadcastLogin('logout', clean)
       return clean
     },
 
     async refresh() {
+      if (inflightRevoke) {
+        await inflightRevoke
+      }
       if (inflightRefresh) return inflightRefresh
       const spec = ONLINE_ENDPOINTS['account.refresh']
+      const myAuthGen = authGen
+      const myTransportGen = transportGen
+      const prevAccountId = cachedSession.accountId
       const { isolation, backend } = pickAccountBackend(spec.id)
       const idempotencyKey = `refresh-${createOnlineNonce()}`
       const task = (async () => {
-        const summary = await executeWithRetry(spec, async () => {
-          const ep = resolveEndpoint(spec.id)
-          return backend.refresh({
-            endpointId: spec.id,
-            url: ep.url,
-            headers: ep.headers,
-            timeoutMs: ep.timeoutMs,
-            idempotencyKey,
-          })
-        }, { sleep: config.sleep })
-        const clean = recordSession(summary, isolation)
-        broadcastLogin('refresh', clean)
-        return clean
+        try {
+          const summary = await executeWithRetry(spec, async () => {
+            const ep = resolveEndpoint(spec.id)
+            return backend.refresh({
+              endpointId: spec.id,
+              url: ep.url,
+              headers: ep.headers,
+              timeoutMs: ep.timeoutMs,
+              idempotencyKey,
+            })
+          }, { sleep: config.sleep })
+          if (disposed || myAuthGen !== authGen || myTransportGen !== transportGen) {
+            return cachedSession
+          }
+          const preview = sanitizeAccountSessionSummary(summary, isolation, activeRouteId)
+          if (prevAccountId && preview.accountId && prevAccountId !== preview.accountId) {
+            clearDomainCaches(true)
+          }
+          const clean = recordSession(summary, isolation)
+          broadcastLogin('refresh', clean)
+          return clean
+        } catch (err) {
+          if (err instanceof OnlineError && err.code === 'AUTH_TOKEN_REVOKED') {
+            handleTokenRevoked(myAuthGen, myTransportGen)
+          }
+          throw err
+        }
       })()
       inflightRefresh = task
       try {
@@ -812,21 +965,36 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
       if (!transferPassword) {
         throw new OnlineError('ONLINE_INVALID_REQUEST', '请设置引继密码', { endpointId: spec.id })
       }
+      if (inflightRevoke) {
+        await inflightRevoke
+      }
+      const myAuthGen = authGen
+      const myTransportGen = transportGen
       const { backend } = pickAccountBackend(spec.id)
       const ep = resolveEndpoint(spec.id)
       const idempotencyKey = input.idempotencyKey?.trim() || `transfer-${createOnlineNonce()}`
-      const raw = await executeWithRetry(spec, () => backend.issueTransfer({
-        endpointId: spec.id,
-        url: ep.url,
-        headers: ep.headers,
-        timeoutMs: ep.timeoutMs,
-        transferPassword,
-        idempotencyKey,
-      }), { sleep: config.sleep })
-      return Object.freeze({
-        transferCode: String(raw.transferCode),
-        expiresAt: Number.isFinite(raw.expiresAt) ? Math.floor(raw.expiresAt) : 0,
-      })
+      try {
+        const raw = await executeWithRetry(spec, () => backend.issueTransfer({
+          endpointId: spec.id,
+          url: ep.url,
+          headers: ep.headers,
+          timeoutMs: ep.timeoutMs,
+          transferPassword,
+          idempotencyKey,
+        }), { sleep: config.sleep })
+        if (disposed || myAuthGen !== authGen || myTransportGen !== transportGen) {
+          throw new OnlineError('AUTH_TOKEN_REVOKED', '会话状态已变更，引继签发结果已作废', { endpointId: spec.id })
+        }
+        return Object.freeze({
+          transferCode: String(raw.transferCode),
+          expiresAt: Number.isFinite(raw.expiresAt) ? Math.floor(raw.expiresAt) : 0,
+        })
+      } catch (err) {
+        if (err instanceof OnlineError && err.code === 'AUTH_TOKEN_REVOKED') {
+          handleTokenRevoked(myAuthGen, myTransportGen)
+        }
+        throw err
+      }
     },
 
     async redeemTransfer(input) {
@@ -836,6 +1004,10 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
       if (!transferCode || !transferPassword) {
         throw new OnlineError('ONLINE_INVALID_REQUEST', '请输入引继码与引继密码', { endpointId: spec.id })
       }
+      if (inflightRevoke) {
+        await inflightRevoke
+      }
+      const myTransportGen = transportGen
       const { isolation, backend } = pickAccountBackend(spec.id)
       const ep = resolveEndpoint(spec.id)
       const summary = await executeWithRetry(spec, () => backend.redeemTransfer({
@@ -847,11 +1019,13 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
         transferPassword,
         deviceId: resolveDeviceId(input.deviceId),
       }), { sleep: config.sleep })
-      const clean = recordSession(summary, isolation)
-      liveopsMgr.clearAccountState()
-      socialMgr.clearAccountState()
-      gachaMgr.clearAccountState()
-      paymentMgr.clearAccountState()
+      if (disposed || myTransportGen !== transportGen) {
+        throw new OnlineError('ONLINE_CONFLICT', '网络传输适配器已切换，引继会话已作废', { endpointId: spec.id })
+      }
+      authGen++
+      inflightRefresh = undefined
+      clearDomainCaches(true)
+      const clean = recordSession(summary, isolation, true)
       broadcastLogin('transfer-redeem', clean)
       return clean
     },
@@ -863,30 +1037,42 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
       if (!legalName || !idNumber) {
         throw new OnlineError('ONLINE_INVALID_REQUEST', '请输入真实姓名与证件号码', { endpointId: spec.id })
       }
+      const myAuthGen = authGen
+      const myTransportGen = transportGen
       const { isolation, backend } = pickAccountBackend(spec.id)
       const ep = resolveEndpoint(spec.id)
       const idempotencyKey = input.idempotencyKey?.trim() || `realname-${createOnlineNonce()}`
-      const rn = await executeWithRetry(spec, () => backend.submitRealname({
-        endpointId: spec.id,
-        url: ep.url,
-        headers: ep.headers,
-        timeoutMs: ep.timeoutMs,
-        legalName,
-        idNumber,
-        idType: input.idType ?? 'national_id',
-        idempotencyKey,
-      }), { sleep: config.sleep })
-      const sanitized = sanitizeRealnameStatus(rn)
-      const nextSession = recordSession(
-        { ...cachedSession, authenticated: true, realname: sanitized, updatedAt: now() },
-        isolation,
-      )
-      broadcastLogin('realname-updated', nextSession)
-      return sanitized
+      try {
+        const rn = await executeWithRetry(spec, () => backend.submitRealname({
+          endpointId: spec.id,
+          url: ep.url,
+          headers: ep.headers,
+          timeoutMs: ep.timeoutMs,
+          legalName,
+          idNumber,
+          idType: input.idType ?? 'national_id',
+          idempotencyKey,
+        }), { sleep: config.sleep })
+        const sanitized = sanitizeRealnameStatus(rn)
+        if (!disposed && myAuthGen === authGen && myTransportGen === transportGen && cachedSession.authenticated) {
+          const nextSession = recordSession(
+            { ...cachedSession, realname: sanitized, updatedAt: now() },
+            isolation,
+          )
+          broadcastLogin('realname-updated', nextSession)
+        }
+        return sanitized
+      } catch (err) {
+        if (err instanceof OnlineError && err.code === 'AUTH_TOKEN_REVOKED') {
+          handleTokenRevoked(myAuthGen, myTransportGen)
+        }
+        throw err
+      }
     },
 
     async selectRoute(routeId) {
       if (routeId === undefined || routeId === '') {
+        routeGen++
         activeRouteId = undefined
         emitUiChange()
         return buildRouteSnapshot()
@@ -894,6 +1080,7 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
       if (!routes.some((r) => r.id === routeId)) {
         throw new OnlineError('ONLINE_NOT_FOUND', `未找到线路：${routeId}`)
       }
+      routeGen++
       activeRouteId = routeId
       emitUiChange()
       return buildRouteSnapshot()
@@ -936,6 +1123,8 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
   ctx.provide('update:hotfix', hotfixMgr.service)
 
   const sendAuthed = async (req: OnlineWireRequest): Promise<OnlineWireResponse> => {
+    const myAuthGen = authGen
+    const myTransportGen = transportGen
     const entry = currentTransportEntry()
     let rawRes: OnlineWireResponse
     if (entry.name === 'builtin') {
@@ -960,12 +1149,7 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
       const errObj = obj.error && typeof obj.error === 'object' ? (obj.error as Record<string, unknown>) : obj
       const code = isOnlineErrorCode(errObj.code) ? errObj.code : undefined
       if (code === 'AUTH_TOKEN_REVOKED') {
-        liveopsMgr.clearAccountState()
-        socialMgr.clearAccountState()
-        gachaMgr.clearAccountState()
-        paymentMgr.clearAccountState()
-        const revokedSession = recordSession({ authenticated: false, updatedAt: now() }, effectiveIsolation())
-        broadcastLogin('logout', revokedSession)
+        handleTokenRevoked(myAuthGen, myTransportGen)
       }
     }
     return cleanBody === rawRes.body ? rawRes : { ...rawRes, body: cleanBody }
@@ -1016,11 +1200,20 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
     label: '框架内置支付通道（宿主持有凭据与回环/信任源回调）',
     channelKind: hostChannelKind(),
   })
+  let onPaymentProviderChanged = () => {}
+  let lastPaymentProviderName = 'builtin'
   const paymentProviders = new PaymentProviderSlot(
     contract.implSlots[2]!,
     authorizer,
     hostChannelKind,
-    emitUiChange,
+    () => {
+      const activeName = paymentProviders.current()?.name ?? 'builtin'
+      if (activeName !== lastPaymentProviderName) {
+        lastPaymentProviderName = activeName
+        onPaymentProviderChanged()
+      }
+      emitUiChange()
+    },
   )
   paymentProviders.registerBuiltin('builtin', builtinPaymentProvider)
   ctx.provide('payment:provider@1', paymentProviders)
@@ -1060,12 +1253,19 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
     emitUiChange,
   })
 
-  const clearAllOnlineAccountState = () => {
-    liveopsMgr.clearAccountState()
-    socialMgr.clearAccountState()
-    gachaMgr.clearAccountState()
-    paymentMgr.clearAccountState()
+  const clearAllOnlineAccountState = (silent = false) => {
+    liveopsMgr.clearAccountState(silent)
+    socialMgr.clearAccountState(silent)
+    gachaMgr.clearAccountState(silent)
+    paymentMgr.clearAccountState(silent)
   }
+  const clearAllOnlinePublicState = (silent = false) => {
+    liveopsMgr.clearPublicState(silent)
+    gachaMgr.clearPublicState(silent)
+    paymentMgr.clearPublicState(silent)
+  }
+  clearDomainCaches = clearAllOnlineAccountState
+  clearPublicCaches = clearAllOnlinePublicState
 
   const paymentMgr = createPaymentManager({
     allowLoopbackHttp,
@@ -1121,13 +1321,19 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
     },
     currentProvider: currentPaymentProviderEntry,
     onTokenRevoked() {
-      clearAllOnlineAccountState()
-      const revokedSession = recordSession({ authenticated: false, updatedAt: now() }, effectiveIsolation())
-      broadcastLogin('logout', revokedSession)
+      handleTokenRevoked()
+    },
+    captureRevokeGuard() {
+      const expectedAuthGen = authGen
+      const expectedTransportGen = transportGen
+      return () => handleTokenRevoked(expectedAuthGen, expectedTransportGen)
     },
     emitOrderEvent: (ev) => notify(ctx, 'payment:on-order', ev),
     emitUiChange,
   })
+  onPaymentProviderChanged = () => {
+    paymentMgr.clearProviderState(true)
+  }
 
   // 注意：不可对暴露给 Guard 代理的服务对象 Object.freeze（ES Proxy get 陷阱不变量）
   ctx.provide('liveops:schedule', liveopsMgr.scheduleService)
@@ -1159,24 +1365,26 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
       orders: paymentMgr.ordersService,
     }),
     async setCustomRoute(baseUrl, label) {
+      routeGen++
       if (baseUrl === undefined || baseUrl.trim() === '') {
         routes = routes.filter((r) => r.id !== CUSTOM_ROUTE_ID)
         if (activeRouteId === CUSTOM_ROUTE_ID) activeRouteId = routes[0]?.id
         emitUiChange()
         return buildRouteSnapshot()
       }
-      const valid = validateEndpointUrl(baseUrl.trim(), { allowLoopbackHttp })
+      const valid = assertSafeBaseUrl(baseUrl.trim())
       const entry: OnlineRouteInfo = Object.freeze({
         id: CUSTOM_ROUTE_ID,
         label: (label?.trim() || '自定义线路').slice(0, 128),
         baseUrl: valid.href.replace(/\/$/, ''),
       })
-      routes = [...routes.filter((r) => r.id !== CUSTOM_ROUTE_ID), entry]
+      routes = [...routes.filter((r) => r.id !== CUSTOM_ROUTE_ID).slice(0, MAX_ROUTES - 1), entry]
       activeRouteId = CUSTOM_ROUTE_ID
       emitUiChange()
       return buildRouteSnapshot()
     },
     setRoutes(nextRoutes, nextActiveId) {
+      routeGen++
       routes = normalizeRouteList(nextRoutes)
       if (nextActiveId !== undefined) {
         activeRouteId = routes.some((r) => r.id === nextActiveId) ? nextActiveId : undefined
@@ -1210,6 +1418,12 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
   config.onOnlineControl?.(control)
 
   ctx.effect(() => () => {
+    disposed = true
+    authGen++
+    transportGen++
+    routeGen++
+    inflightRefresh = undefined
+    inflightRevoke = undefined
     hotfixMgr.dispose()
     liveopsMgr.dispose()
     socialMgr.dispose()

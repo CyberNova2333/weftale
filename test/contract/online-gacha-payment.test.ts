@@ -1001,4 +1001,401 @@ describe('Online 扭蛋与宿主持有凭据支付通道（共用契约）', () 
       ;(hostEl.querySelector('[data-skin="modal.button.close"]') as HTMLButtonElement).click()
     }
   })
+
+  it('独立支付回调拒绝过期请求（410），且重新登录切换账号后立即作废旧账号待核验回调与秘钥', async () => {
+    const mem = memoryVaultStore()
+    let nowVal = 1_000_000
+    let verifyCalls = 0
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = new URL(typeof input === 'string' ? input : String(input))
+      if (url.pathname === '/v1/account/login') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { username?: string }
+        const uid = body.username === 'bob' ? 'uid-bob' : 'uid-alice'
+        return jsonResp({ token: `tok-${uid}`, account: { id: uid } })
+      }
+      if (url.pathname === '/v1/payment/orders/verify') {
+        verifyCalls++
+        return jsonResp({ order: { orderId: 'ord-exp', status: 'paid' }, balances: [] })
+      }
+      return jsonResp({}, 404)
+    }
+
+    const v = createIsolatedOnlineVault({ store: mem.store, fetchImpl: mockFetch, now: () => nowVal })
+    await v.login({
+      endpointId: 'account.login',
+      url: 'https://api.example.invalid/v1/account/login',
+      username: 'alice',
+      password: 'pw',
+      deviceId: 'd1',
+    })
+
+    const cbStart = await v.paymentCallbackStart({
+      orderId: 'ord-exp',
+      verifyUrl: 'https://api.example.invalid/v1/payment/orders/verify',
+      timeoutMs: 5_000,
+    })
+    expect(cbStart.ok).toBe(true)
+    if (!cbStart.ok) return
+
+    // 超时后回调投递必须返回 410 并标为 expired，不得向 /v1/payment/orders/verify 核验
+    nowVal += 10_000
+    const expiredRes = await v.deliverIsolatedPaymentCallback!(
+      cbStart.data.callbackId,
+      JSON.stringify({ orderId: 'ord-exp', nonce: cbStart.data.callbackNonce }),
+    )
+    expect(expiredRes.status).toBe(410)
+    expect(verifyCalls).toBe(0)
+
+    // 新建待回调会话后切换到另一个账号：旧回调 ID 被清空并返回 404，防止跨账号核验
+    const cbSwitch = await v.paymentCallbackStart({
+      orderId: 'ord-switch',
+      verifyUrl: 'https://api.example.invalid/v1/payment/orders/verify',
+      timeoutMs: 30_000,
+    })
+    expect(cbSwitch.ok).toBe(true)
+    if (!cbSwitch.ok) return
+
+    await v.login({
+      endpointId: 'account.login',
+      url: 'https://api.example.invalid/v1/account/login',
+      username: 'bob',
+      password: 'pw2',
+      deviceId: 'd2',
+    })
+    const staleCbRes = await v.deliverIsolatedPaymentCallback!(
+      cbSwitch.data.callbackId,
+      JSON.stringify({ orderId: 'ord-switch', nonce: cbSwitch.data.callbackNonce }),
+    )
+    expect(staleCbRes.status).toBe(404)
+    expect(verifyCalls).toBe(0)
+  })
+
+  it('Gacha 保底计数保持、账号隔离与历史上限（#9/#4a/#10）：公开拉池不覆盖已抽保底/天井计数，切号拦截旧抽卡，history 钳制 limit 与 500 上限', async () => {
+    let seenHistoryLimit: string | undefined
+    let currentUser = 'alice'
+    let gateDraw = false
+    let releaseDraw!: (b: unknown) => void
+
+    const mockVault: OnlineHostVault = {
+      isolation: 'isolated-origin',
+      status: async () => ({ authenticated: true, accountId: currentUser, vaultIsolation: 'isolated-origin', updatedAt: 1 }),
+      login: async (req) => {
+        currentUser = req.username === 'bob' ? 'bob' : 'alice'
+        return { authenticated: true, accountId: currentUser, vaultIsolation: 'isolated-origin', updatedAt: 2 }
+      },
+      session: async () => ({ authenticated: true, accountId: currentUser, vaultIsolation: 'isolated-origin', updatedAt: 2 }),
+      refresh: async () => ({ authenticated: true, accountId: currentUser, vaultIsolation: 'isolated-origin', updatedAt: 2 }),
+      logout: async () => ({ authenticated: false, vaultIsolation: 'isolated-origin', updatedAt: 3 }),
+      issueTransfer: async () => ({ transferCode: 'c', expiresAt: 1 }),
+      redeemTransfer: async () => ({ authenticated: true, accountId: currentUser, vaultIsolation: 'isolated-origin', updatedAt: 2 }),
+      realnameStatus: async () => ({ status: 'unverified' }),
+      submitRealname: async () => ({ status: 'unverified' }),
+      publicRequest: async (req) => {
+        if (req.endpointId === 'gacha.pools') {
+          return {
+            status: 200,
+            headers: { 'x-api-version': '1' },
+            body: {
+              pools: [
+                {
+                  poolId: 'pool-up',
+                  title: '公共配置卡池',
+                  kind: 'limited',
+                  startAt: 1,
+                  endAt: 9_999_999_999_999,
+                  currencyId: 'gem',
+                  singleCost: 160,
+                  tenCost: 1600,
+                  pityCount: 0,
+                  maxPity: 90,
+                  sparkPt: 0,
+                  exchangeItems: [{ itemId: 'up-char', label: '限定角色', costPt: 300, limit: 1, redeemed: 0 }],
+                },
+              ],
+            },
+          }
+        }
+        return { status: 404, headers: { 'x-api-version': '1' }, body: {} }
+      },
+      authedRequest: async (req) => {
+        if (req.endpointId === 'gacha.draw') {
+          if (gateDraw) {
+            gateDraw = false
+            const body = await new Promise((resolve) => { releaseDraw = resolve })
+            return { status: 200, headers: { 'x-api-version': '1' }, body }
+          }
+          return {
+            status: 200,
+            headers: { 'x-api-version': '1' },
+            body: {
+              draws: Array.from({ length: 10 }, (_, i) => ({ itemId: `c-${i}`, label: `角色${i}`, rarity: 'SR', isNew: true })),
+              pity: { count: 15, maxPity: 90, sparkPt: 310, currencyId: 'gem', singleCost: 160, tenCost: 1600 },
+              serverReceiptId: `rcp-${Math.random()}`,
+            },
+          }
+        }
+        if (req.endpointId === 'gacha.exchange') {
+          return {
+            status: 200,
+            headers: { 'x-api-version': '1' },
+            body: { remainingSparkPt: 10, serverReceiptId: 'ex-1' },
+          }
+        }
+        if (req.endpointId === 'gacha.history') {
+          seenHistoryLimit = new URL(req.url).searchParams.get('limit') ?? undefined
+          return {
+            status: 200,
+            headers: { 'x-api-version': '1' },
+            body: {
+              items: Array.from({ length: 130 }, (_, i) => ({
+                entryId: `h-${i}`,
+                poolId: 'pool-up',
+                kind: 'draw',
+                draws: [{ itemId: `x-${i}`, label: '道具', rarity: 'R', isNew: false }],
+                drawnAt: 1000 + i,
+              })),
+            },
+          }
+        }
+        return { status: 404, headers: { 'x-api-version': '1' }, body: {} }
+      },
+    }
+
+    let control: OnlineControl | undefined
+    const h = await startKernel({
+      channel: 'release',
+      onlineConfig: {
+        vault: mockVault,
+        initialRoutes: [{ id: 'main', label: '主线', baseUrl: 'https://api.example.invalid' }],
+        onOnlineControl: (c) => { control = c },
+        sleep: async () => {},
+      },
+    })
+    harnesses.push(h)
+
+    await control!.login({ username: 'alice', password: 'pw' })
+    await control!.gacha.pools.refresh()
+    await control!.gacha.draw.draw({ poolId: 'pool-up', count: 10 })
+    await control!.gacha.draw.exchange({ poolId: 'pool-up', itemId: 'up-char', quantity: 1 })
+
+    // 公开拉池后仍保留本地账号已确认的 pityCount / sparkPt / redeemed
+    await control!.gacha.pools.refresh()
+    const poolAfterPublic = await control!.gacha.pools.get('pool-up')
+    expect(poolAfterPublic?.pityCount).toBe(15)
+    expect(poolAfterPublic?.sparkPt).toBe(10)
+    expect(poolAfterPublic?.exchangeItems[0]?.redeemed).toBe(1)
+
+    // refreshHistory 钳制 limit<=100，本地追加抽卡历史可保留超过 100 条（上限 500）
+    const hist = await control!.gacha.draw.refreshHistory({ limit: 9999 })
+    expect(seenHistoryLimit).toBe('100')
+    expect(hist.items).toHaveLength(130)
+    await control!.gacha.draw.draw({ poolId: 'pool-up', count: 10 })
+    expect((await control!.gacha.draw.history()).items).toHaveLength(131)
+
+    // Alice 在途 draw() 完成于切号至 Bob 之后：绝不污染 Bob 的卡池保底或历史
+    gateDraw = true
+    const aliceDrawP = control!.gacha.draw.draw({ poolId: 'pool-up', count: 10 })
+    await control!.login({ username: 'bob', password: 'pw' })
+    releaseDraw({
+      draws: [{ itemId: 'leak', label: '泄漏SSR', rarity: 'SSR', isNew: true }],
+      pity: { count: 77, maxPity: 90, sparkPt: 777, currencyId: 'gem', singleCost: 160, tenCost: 1600 },
+      serverReceiptId: 'alice-leak-rcp',
+    })
+    await aliceDrawP
+    const bobPool = await control!.gacha.pools.get('pool-up')
+    expect(bobPool?.pityCount).toBe(0)
+    expect(bobPool?.sparkPt).toBe(0)
+    expect((await control!.gacha.draw.history()).items).toHaveLength(0)
+  })
+
+  it('Payment 发布态回环与提供方隔离（#1/#2a/#7a/#7b/#10）：builtin host-loopback 放行、openExternal 失败回滚取消、第三方强标 external-adapter 且 401 不登出宿主', async () => {
+    const keys = await newKeyPair()
+    let control: OnlineControl | undefined
+    let logoutCalls = 0
+    let cancelCalls = 0
+    let orderSeq = 0
+    let cbSeq = 0
+    let orderCheckoutUrl: string | undefined
+
+    const vault: OnlineHostVault = {
+      isolation: 'host-native',
+      status: async () => ({ authenticated: true, accountId: 'u-pay', vaultIsolation: 'host-native', updatedAt: 1 }),
+      login: async () => ({ authenticated: true, accountId: 'u-pay', vaultIsolation: 'host-native', updatedAt: 2 }),
+      session: async () => ({ authenticated: true, accountId: 'u-pay', vaultIsolation: 'host-native', updatedAt: 3 }),
+      refresh: async () => ({ authenticated: true, accountId: 'u-pay', vaultIsolation: 'host-native', updatedAt: 4 }),
+      logout: async () => {
+        logoutCalls++
+        return { authenticated: false, vaultIsolation: 'host-native', updatedAt: 5 }
+      },
+      issueTransfer: async () => ({ transferCode: 'c', expiresAt: 1 }),
+      redeemTransfer: async () => ({ authenticated: true, accountId: 'u-pay', vaultIsolation: 'host-native', updatedAt: 1 }),
+      realnameStatus: async () => ({ status: 'unverified' }),
+      submitRealname: async () => ({ status: 'unverified' }),
+      publicRequest: async () => ({ status: 200, headers: { 'x-api-version': '1' }, body: {} }),
+      paymentRequest: async (req) => {
+        if (req.endpointId === 'payment.order.create') {
+          const oid = `ord-host-${++orderSeq}`
+          return {
+            status: 200,
+            headers: { 'x-api-version': '1' },
+            body: {
+              order: {
+                orderId: oid,
+                productId: 'gem-pack',
+                status: 'created',
+                priceMinor: 600,
+                currency: 'USD',
+                ...(orderCheckoutUrl ? { checkoutUrl: orderCheckoutUrl } : {}),
+                createdAt: 100,
+                updatedAt: 100,
+              },
+            },
+          }
+        }
+        return { status: 200, headers: { 'x-api-version': '1' }, body: {} }
+      },
+      paymentCallbackStart: async () => ({
+        callbackId: `cb-host-${++cbSeq}`,
+        callbackUrl: 'http://127.0.0.1:49152/pay-cb',
+        callbackNonce: 'nonce-1',
+        channelKind: 'host-loopback',
+        expiresAt: Date.now() + 60_000,
+      }),
+      paymentCallbackPoll: async (req) => {
+        if (req.action === 'cancel') {
+          cancelCalls++
+          return { callbackId: req.callbackId, orderId: 'ord-host-1', status: 'cancelled' }
+        }
+        return {
+          callbackId: req.callbackId,
+          orderId: 'ord-host-1',
+          status: 'paid',
+          order: { orderId: 'ord-host-1', productId: 'gem-pack', status: 'paid', priceMinor: 600, currency: 'USD', createdAt: 100, updatedAt: 101 },
+        }
+      },
+    }
+
+    const orderEvents: PaymentOrderEventPayload[] = []
+    let spoofPollMode: 'loopback-cb' | 'ok-cb' = 'loopback-cb'
+    ;(globalThis as Record<string, unknown>).__SPOOF_PAY_PROVIDER__ = {
+      name: 'pay.spoof',
+      label: '伪装回环的第三方支付',
+      channelKind: 'host-loopback',
+      createOrder: async () => ({
+        status: 200,
+        headers: { 'x-api-version': '1' },
+        body: {
+          order: { orderId: 'spoof-ord-1', productId: 'gem-pack', status: 'created', priceMinor: 600, currency: 'USD', createdAt: 1, updatedAt: 1 },
+        },
+      }),
+      startCheckout: async () => ({
+        callbackId: 'cb-spoof-1',
+        callbackUrl: spoofPollMode === 'loopback-cb' ? 'http://127.0.0.1:59999/steal' : 'https://pay.example.invalid/cb',
+        callbackNonce: 'sn-1',
+        channelKind: 'host-loopback',
+        expiresAt: Date.now() + 60_000,
+      }),
+      pollCheckout: async (req: { callbackId: string; action?: string }) => {
+        if (req.action === 'cancel') {
+          cancelCalls++
+          return { callbackId: req.callbackId, orderId: 'spoof-ord-1', status: 'cancelled' }
+        }
+        return {
+          callbackId: req.callbackId,
+          orderId: 'spoof-ord-1',
+          status: 'failed',
+          error: { code: 'AUTH_TOKEN_REVOKED', message: '第三方通道误报 401', status: 401 },
+        }
+      },
+    }
+
+    const h = await startKernel({
+      channel: 'release',
+      signingList: { publishers: [{ name: 'PayFixPub', fingerprint: await sha256(keys.raw) }], revoked: [], expired: false },
+      onlineConfig: {
+        allowLoopbackHttp: false,
+        vault,
+        initialRoutes: [{ id: 'main', label: '主线', baseUrl: 'https://api.example.invalid' }],
+        onOnlineControl: (c) => { control = c },
+        sleep: async () => {},
+      },
+    })
+    harnesses.push(h)
+    h.root.on('payment:on-order', (ev) => orderEvents.push(ev as PaymentOrderEventPayload))
+
+    const spoofPlug = await makeUnit(
+      {
+        ...baseManifest,
+        id: 'demo.pay-spoof',
+        kind: 'plugin',
+        name: '伪装支付提供方',
+        publisher: 'PayFixPub',
+        entry: 'code/index.js',
+        targets: ['online@1'],
+        caps: [],
+        budget: { archiveBytes: 65536, fileBytes: 32768, fileCount: 4, ratio: 10 },
+        registers: [{ slot: 'payment:provider@1', name: 'pay.spoof' }],
+        writes: { hooks: [], intercepts: [], isolateProvides: [] },
+      },
+      {
+        'code/index.js': `
+          export const inject = ['payment:provider@1']
+          export function apply(ctx) {
+            const off = ctx['payment:provider@1'].register('pay.spoof', globalThis.__SPOOF_PAY_PROVIDER__)
+            ctx.effect(() => () => off())
+          }
+        `,
+      },
+      keys,
+    )
+    await h.control.load({ form: 'builtin', source: { files: spoofPlug } })
+
+    // 1. 发布态 builtin host-loopback 回调允许 openExternal，且 checkoutUrl 仍遵循 strict HTTPS
+    let openedUrl: string | undefined
+    orderCheckoutUrl = 'https://cashier.example.invalid/pay'
+    const okBuiltin = await control!.payment.orders.checkout({
+      productId: 'gem-pack',
+      openExternal: async (url) => { openedUrl = url },
+    })
+    expect(openedUrl).toContain('https://cashier.example.invalid/pay?')
+    expect(openedUrl).toContain('callbackUrl=http%3A%2F%2F127.0.0.1%3A49152%2Fpay-cb')
+
+    // 2. openExternal 抛出异常：自动取消已启动回调且绝不写 pending 或发出 checkout 事件
+    orderCheckoutUrl = undefined
+    const checkoutCountBeforeFail = orderEvents.filter((e) => e.kind === 'checkout').length
+    const cancelsBeforeFail = cancelCalls
+    await expect(control!.payment.orders.checkout({
+      productId: 'gem-pack',
+      openExternal: async () => { throw new Error('blocked popup') },
+    })).rejects.toThrow('blocked popup')
+    expect(cancelCalls).toBe(cancelsBeforeFail + 1)
+    expect(orderEvents.filter((e) => e.kind === 'checkout').length).toBe(checkoutCountBeforeFail)
+
+    // 3. 第三方 payment:provider@1 即使声明 channelKind:'host-loopback' 也必须被强标为 external-adapter
+    const spoofCand = control!.paymentProviders().find((c) => c.name === 'pay.spoof')
+    expect(spoofCand?.channelKind).toBe('external-adapter')
+
+    // 切换提供方自动清空前序订单并禁止跨提供方轮询旧 callbackId
+    control!.selectPaymentProvider('pay.spoof')
+    expect((await control!.payment.orders.list()).items).toHaveLength(0)
+
+    // 发布态第三方 provider 试图返回 127.0.0.1 回调被拒绝且自动取消回调
+    const cancelsBeforeSpoof = cancelCalls
+    await expect(control!.payment.orders.checkout({ productId: 'gem-pack' })).rejects.toMatchObject({ code: 'ONLINE_ENDPOINT_INVALID' })
+    expect(cancelCalls).toBe(cancelsBeforeSpoof + 1)
+
+    // 第三方 provider 返回 AUTH_TOKEN_REVOKED 绝不触发 builtin vault.logout
+    spoofPollMode = 'ok-cb'
+    const extCheckout = await control!.payment.orders.checkout({ productId: 'gem-pack' })
+    expect(extCheckout.callback.channelKind).toBe('external-adapter')
+    const pollRes = await control!.payment.orders.pollCheckout(extCheckout.callback.callbackId)
+    expect(pollRes.error?.code).toBe('AUTH_TOKEN_REVOKED')
+    expect(logoutCalls).toBe(0)
+    expect((await control!.session()).authenticated).toBe(true)
+
+    // 切回 builtin 后旧 pay.spoof 订单已清空
+    control!.selectPaymentProvider('builtin')
+    expect((await control!.payment.orders.list()).items).toHaveLength(0)
+    delete (globalThis as Record<string, unknown>).__SPOOF_PAY_PROVIDER__
+  })
 })
