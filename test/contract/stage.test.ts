@@ -153,4 +153,120 @@ export function apply(ctx) {
       box.remove()
     }
   })
+
+  it.skipIf(!dom)('慢速异步合成器挂载中途切回 canvas：过期挂载不得清空 canvas 已挂好的 DOM 舞台', async () => {
+    const s = await setup()
+    await s.h.control.load(builtin(await makeUnit({ ...baseManifest, id: 'demo.art', kind: 'resourcepack', ir: '^1' }, {
+      [BG]: await png(64, 36, '#246'), [CH]: await png(20, 40, '#c33'),
+    })))
+    const { StageDirector } = await import('../../src/core/stage/director')
+    const { createCanvasCompositor, canvasBgRenderer, canvasCastRenderer } = await import('../../src/core/stage/canvas')
+    const rootEl = document.createElement('div')
+    Object.assign(rootEl.style, { width: '640px', height: '360px', position: 'relative' })
+    document.body.append(rootEl)
+    try {
+      let openSlow!: () => void
+      const slowGate = new Promise<void>((r) => { openSlow = r })
+      let cleanedHost = false
+      const slowView = document.createElement('div')
+      const slowAsync = {
+        backend: 'slow-async',
+        async mount(target: unknown, size: { readonly signal?: AbortSignal }) {
+          await slowGate
+          if (!size.signal?.aborted) {
+            cleanedHost = true
+            ;(target as HTMLElement).replaceChildren(slowView)
+          }
+          return {
+            layer: () => slowView,
+            camera: async () => {},
+            screen() {},
+            dispose() { slowView.remove() },
+          }
+        },
+      }
+      const fastCanvas = createCanvasCompositor({ current: () => false })
+      let currentCompositor: typeof slowAsync | typeof fastCanvas = slowAsync
+      const assets = s.h.root.get('asset:acquire') as (v: string, o: { as: 'texture' }) => Promise<{ value: unknown }>
+      const release = s.h.root.get('asset:release') as (h: { value: unknown }) => void
+      const d = new StageDirector({
+        root: () => rootEl,
+        compositor: () => currentCompositor,
+        reduceShake: () => false,
+        bgRenderers: () => [canvasBgRenderer],
+        castRenderers: () => [canvasCastRenderer],
+        transition: () => undefined,
+        acquire: async (vpath) => {
+          const handle = await assets(vpath, { as: 'texture' })
+          return { value: handle.value, release: () => release(handle) }
+        },
+        resolveEffect: { run: (q, impl) => impl(q) },
+        resolveComposition: { run: (i, impl) => impl(i) },
+        onTransition() {},
+        onCastChange() {},
+        warn() {},
+      })
+      const pendingBg = d.setBg(BG)
+      currentCompositor = fastCanvas
+      await d.applyCast({ id: 'hero', action: 'show', asset: CH })
+      expect(rootEl.querySelectorAll('canvas')).toHaveLength(1)
+      openSlow()
+      await pendingBg
+      expect(cleanedHost).toBe(false)
+      expect(rootEl.querySelectorAll('canvas')).toHaveLength(2)
+      expect(d.snapshot()).toMatchObject({ bg: BG, cast: [{ id: 'hero', asset: CH }] })
+      d.dispose()
+    } finally {
+      rootEl.remove()
+    }
+  })
+
+  it.skipIf(!dom)('PixiScene.dispose() 不抛 TypeError、移除自身画布并保留 root 同级节点', async () => {
+    const s = await setup()
+    await s.h.control.load(builtin(await makeUnit({ ...baseManifest, id: 'demo.art', kind: 'resourcepack', ir: '^1' }, { [BG]: await png(64, 36, '#246') })))
+    const { createPixiCompositor, pixiBgRenderer, pixiCastRenderer } = await import('../../src/core/stage/pixi')
+    const { StageDirector } = await import('../../src/core/stage/director')
+    const box = document.createElement('div')
+    Object.assign(box.style, { width: '320px', height: '180px', position: 'relative' })
+    document.body.append(box)
+    try {
+      const compositor = createPixiCompositor({ current: () => false })
+      const scene = await compositor.mount(box, { width: 1280, height: 720 })
+      expect(box.querySelectorAll('canvas')).toHaveLength(1)
+      const sibling = document.createElement('div')
+      sibling.dataset.keep = '1'
+      box.append(sibling)
+      expect(() => scene.dispose()).not.toThrow()
+      expect(box.querySelectorAll('canvas')).toHaveLength(0)
+      expect(box.querySelector('[data-keep="1"]')).toBe(sibling)
+
+      const warns: string[] = []
+      const assets = s.h.root.get('asset:acquire') as (v: string, o: { as: 'texture' }) => Promise<{ value: unknown }>
+      const release = s.h.root.get('asset:release') as (h: { value: unknown }) => void
+      const d = new StageDirector({
+        root: () => box,
+        compositor: () => compositor,
+        reduceShake: () => false,
+        bgRenderers: () => [pixiBgRenderer],
+        castRenderers: () => [pixiCastRenderer],
+        transition: () => undefined,
+        acquire: async (vpath) => {
+          const handle = await assets(vpath, { as: 'texture' })
+          return { value: handle.value, release: () => release(handle) }
+        },
+        resolveEffect: { run: (q, impl) => impl(q) },
+        resolveComposition: { run: (i, impl) => impl(i) },
+        onTransition() {},
+        onCastChange() {},
+        warn: (m) => { warns.push(m) },
+      })
+      await d.setBg(BG)
+      expect(box.querySelectorAll('canvas')).toHaveLength(1)
+      d.dispose()
+      expect(box.querySelectorAll('canvas')).toHaveLength(0)
+      expect(warns.some((w) => w.includes('释放场景失败'))).toBe(false)
+    } finally {
+      box.remove()
+    }
+  })
 })

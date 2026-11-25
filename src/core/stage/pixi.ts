@@ -18,7 +18,10 @@ function load(): Promise<PixiModule> {
     const pixi = await import('pixi.js')
     await import('pixi.js/unsafe-eval')
     return pixi
-  })()
+  })().catch((error) => {
+    loading = undefined
+    throw error
+  })
   return loading
 }
 
@@ -69,8 +72,10 @@ class PixiScene implements StageScene {
 
   dispose(): void {
     this.#layers.clear()
+    // app.destroy 会同步将 renderer 置空，此后访问 getter app.canvas 会抛 TypeError；须提前取引用，且绝不清空 root
+    const canvas = this.app.renderer ? this.app.canvas : undefined
     this.app.destroy({ removeView: true }, { children: true })
-    this.root.replaceChildren()
+    canvas?.remove()
   }
 }
 
@@ -161,12 +166,16 @@ export const pixiCastRenderer: StageCastRenderer = {
 
 export const createPixiCompositor = (motion: ReducedMotion): StageCompositor => ({
   backend: 'pixi',
-  async mount(root) {
+  async mount(root, options = { width: STAGE_WIDTH, height: STAGE_HEIGHT }) {
     const host = element(root)
+    const signal = options.signal
+    if (signal?.aborted) throw new Error('舞台挂载已取消')
     const pixi = await load()
+    if (signal?.aborted) throw new Error('舞台挂载已取消')
     const app = new pixi.Application()
     try {
       await app.init({ width: STAGE_WIDTH, height: STAGE_HEIGHT, backgroundAlpha: 0, antialias: true, preference: 'webgl' })
+      if (signal?.aborted) throw new Error('舞台挂载已取消')
       host.replaceChildren()
       Object.assign(host.style, { position: 'relative', overflow: 'hidden', background: '#000' })
       // 画布是替换元素：object-fit: contain 即等比缩放、居中留黑边（Q55 E1）

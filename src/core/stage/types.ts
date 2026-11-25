@@ -29,7 +29,7 @@ export interface StageScene {
 /** stage:compositor@1 条目（Q61：mount 可返回 Promise）。 */
 export interface StageCompositor {
   readonly backend: string
-  mount(root: unknown, size: { readonly width: number; readonly height: number }): StageScene | Promise<StageScene>
+  mount(root: unknown, size: { readonly width: number; readonly height: number; readonly signal?: AbortSignal }): StageScene | Promise<StageScene>
 }
 
 /** 渲染器句柄（Q61：须提供可读写的 opacity，内置过渡据此淡化）。 */

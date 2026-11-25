@@ -379,13 +379,22 @@ describe('异步竞态（漏洞审计报告 P1-06／P2-12／P2-24）', () => {
     expect(t.acquired).toEqual([])
   })
 
-  it('挂载期间换了合成器：旧场景作废，先发的指令落到新合成器的场景上', async () => {
+  it('挂载期间换了合成器：旧场景作废，先发的指令落到新合成器的场景上；旧挂载的 AbortSignal 同步中止', async () => {
     const t = setup()
     const b = backend('pixi')
-    const open = gated(t.a)
+    let slowSignal: AbortSignal | undefined
+    const origMount = t.a.compositor.mount.bind(t.a.compositor)
+    let open!: () => void
+    const gate = new Promise<void>((r) => { open = r })
+    ;(t.a.compositor as { mount: StageCompositor['mount'] }).mount = async (root, size) => {
+      slowSignal = size.signal
+      await gate
+      return origMount(root, size)
+    }
     const first = t.director.setBg(BG('a'))
     t.switchTo(b)
     await t.director.applyCast({ id: 'x', action: 'show', asset: CH('x') })
+    expect(slowSignal?.aborted).toBe(true)
     open()
     await first
     expect(t.a.scenes[0]!.disposed).toBe(true)

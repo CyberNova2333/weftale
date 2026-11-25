@@ -105,7 +105,7 @@ function invalid(message: string): never {
 
 export class StageDirector {
   #mounted: Mounted | undefined
-  #mounting: { compositor: StageCompositor; root: unknown; promise: Promise<Mounted>; token: object } | undefined
+  #mounting: { compositor: StageCompositor; root: unknown; promise: Promise<Mounted>; token: object; abort: AbortController } | undefined
   /** dispose 一次加一：挂载返回时代次已变即作废，不把舞台挂回已卸载的播放区（漏洞审计报告 P1-06）。 */
   #epoch = 0
   #bg: Shown | undefined
@@ -489,6 +489,7 @@ export class StageDirector {
     this.#epoch++
     for (const ctl of this.#busy.values()) ctl.abort()
     this.#busy.clear()
+    this.#mounting?.abort.abort()
     const mounted = this.#mounted
     for (const s of [...(this.#bg ? [this.#bg] : []), ...this.#cast.values()]) this.#retire(s)
     this.#bg = undefined
@@ -703,15 +704,17 @@ export class StageDirector {
     if (!root) throw new StageError('unavailable', '没有播放区，舞台无法挂载')
     if (this.#mounted?.compositor === compositor && this.#mounted.root === root) return this.#mounted
     if (this.#mounting?.compositor === compositor && this.#mounting.root === root) return this.#mounting.promise
+    this.#mounting?.abort.abort()
     const epoch = this.#epoch
     const token = {}
+    const abort = new AbortController()
     const promise = (async (): Promise<Mounted> => {
       const old = this.#mounted
       this.#mounted = undefined
       for (const ctl of this.#busy.values()) ctl.abort()
       for (const s of [...(this.#bg ? [this.#bg] : []), ...this.#cast.values()]) this.#unmount(s)
       if (old) this.#disposeScene(old.scene, '切换合成器')
-      const scene = await compositor.mount(root, { width: STAGE_WIDTH, height: STAGE_HEIGHT })
+      const scene = await compositor.mount(root, { width: STAGE_WIDTH, height: STAGE_HEIGHT, signal: abort.signal })
       // 挂载期间舞台已卸载：这份场景作废，不挂回去（P1-06）
       if (epoch !== this.#epoch) {
         this.#disposeScene(scene, '舞台卸载后的场景清理')
@@ -734,7 +737,7 @@ export class StageDirector {
       this.#mounted = mounted
       return mounted
     })()
-    this.#mounting = { compositor, root, promise, token }
+    this.#mounting = { compositor, root, promise, token, abort }
     try {
       return await promise
     } finally {

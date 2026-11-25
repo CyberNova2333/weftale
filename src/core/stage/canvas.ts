@@ -82,7 +82,7 @@ class CanvasScene implements StageScene {
 
   dispose(): void {
     this.#resize?.disconnect()
-    this.#root.replaceChildren()
+    this.#view.remove()
     this.#layers.clear()
   }
 }
@@ -172,5 +172,8 @@ export const canvasCastRenderer: StageCastRenderer = {
 
 export const createCanvasCompositor = (motion: ReducedMotion): StageCompositor => ({
   backend: 'canvas',
-  mount: (root) => new CanvasScene(element(root), motion),
+  mount: (root, size) => {
+    if (size?.signal?.aborted) throw new Error('舞台挂载已取消')
+    return new CanvasScene(element(root), motion)
+  },
 })
