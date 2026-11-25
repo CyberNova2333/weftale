@@ -195,6 +195,37 @@ export async function scanOrphanCandidates(
 }
 
 /**
+ * 剥离已清理孤儿命名空间及已移除单元的养成依赖快照：
+ * 保留 `undefined` 与 `schema: 1` 原形，以便仍有其他未清理缺失包时保守锁住数值读取。
+ */
+export function stripOrphanGrowthFromSnapshot(
+  growth: SaveRecord['growth'],
+  purgedNamespaces: ReadonlySet<string>,
+  fullyRemovedUnitIds: ReadonlySet<string>,
+): SaveRecord['growth'] {
+  if (!growth) return undefined
+  const inDeletedNamespace = (flag: string) => purgedNamespaces.has(flag.slice(0, flag.indexOf(':')))
+  const unresolvedUnits = growth.unresolvedUnits?.filter((u) => !fullyRemovedUnitIds.has(u.id))
+  const awakenings = growth.awakenings.filter((a) => !inDeletedNamespace(a.flag))
+  if (growth.schema === 1) {
+    return {
+      schema: 1,
+      awakenings,
+      ...(unresolvedUnits?.length ? { unresolvedUnits } : {}),
+    }
+  }
+  const unresolvedSkillUnits = growth.unresolvedSkillUnits?.filter((u) => !fullyRemovedUnitIds.has(u.id))
+  const skillUps = growth.skillUps.filter((s) => !inDeletedNamespace(s.flag))
+  return {
+    schema: 2,
+    awakenings,
+    skillUps,
+    ...(unresolvedUnits?.length ? { unresolvedUnits } : {}),
+    ...(unresolvedSkillUnits?.length ? { unresolvedSkillUnits } : {}),
+  }
+}
+
+/**
  * 在用户经过二次确认清理已卸载单元的 closed 存档旗标块时，从对应存档槽位安全剥离这些孤儿命名空间，
  * 保留槽位容器、core/sui 及其他单元与仍在场单元的全部进度（§20.8 GC2／§20.9／Q121）。
  */
@@ -211,35 +242,13 @@ export function stripOrphanFlagsFromSaveRecord(
     nextFlags[key] = value
   }
   const nextUnits = record.units.filter((unit) => !fullyRemovedUnitIds.has(unit.id))
-  const inDeletedNamespace = (flag: string) => purgedNamespaces.has(flag.slice(0, flag.indexOf(':')))
-
-  let nextGrowth = record.growth
-  if (nextGrowth) {
-    const unresolvedUnits = nextGrowth.unresolvedUnits?.filter((u) => !fullyRemovedUnitIds.has(u.id))
-    const awakenings = nextGrowth.awakenings.filter((a) => !inDeletedNamespace(a.flag))
-    if (nextGrowth.schema === 1) {
-      nextGrowth = {
-        schema: 1,
-        awakenings,
-        ...(unresolvedUnits?.length ? { unresolvedUnits } : {}),
-      }
-    } else {
-      const unresolvedSkillUnits = nextGrowth.unresolvedSkillUnits?.filter((u) => !fullyRemovedUnitIds.has(u.id))
-      const skillUps = nextGrowth.skillUps.filter((s) => !inDeletedNamespace(s.flag))
-      nextGrowth = {
-        schema: 2,
-        awakenings,
-        skillUps,
-        ...(unresolvedUnits?.length ? { unresolvedUnits } : {}),
-        ...(unresolvedSkillUnits?.length ? { unresolvedSkillUnits } : {}),
-      }
-    }
-  }
+  const nextGrowth = stripOrphanGrowthFromSnapshot(record.growth, purgedNamespaces, fullyRemovedUnitIds)
 
   return copySaveRecord({
     format: record.format,
     slot: record.slot,
     savedAt: record.savedAt,
+    ...(record.cycle !== undefined ? { cycle: record.cycle } : {}),
     position: record.position,
     flags: nextFlags,
     rng: record.rng,

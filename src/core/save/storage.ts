@@ -165,12 +165,17 @@ export function createMemoryCloudStorage(baseStorage?: SaveStorage): SaveCloudSt
       const clean = validateCloudBatch(batch)
       for (const commit of clean.slotCommits) {
         if (commit.removeSlot) await baseStorage?.remove(commit.slot, commit.backendName)
-        else if (commit.record && commit.purgeProvenance?.length) {
-          await baseStorage?.commitSlotAndPurgeProvenance(commit.record, commit.purgeProvenance)
-        } else if (commit.record && commit.provenance && commit.backendName === 'indexeddb') {
-          await baseStorage?.commit(commit.record, commit.provenance)
-        } else if (commit.provenance) {
-          await baseStorage?.replaceRecords(commit.backendName, commit.slot, commit.provenance)
+        else if (commit.record && commit.backendName === 'indexeddb') {
+          if (commit.purgeProvenance?.length) {
+            await baseStorage?.commitSlotAndPurgeProvenance(commit.record, commit.purgeProvenance)
+          } else if (commit.provenance) {
+            await baseStorage?.commit(commit.record, commit.provenance)
+          } else {
+            await baseStorage?.backend.write(commit.slot, commit.record)
+          }
+        } else {
+          if (commit.provenance) await baseStorage?.replaceRecords(commit.backendName, commit.slot, commit.provenance)
+          if (commit.purgeProvenance?.length) await baseStorage?.removeProvenance(commit.purgeProvenance)
         }
       }
       if (clean.meta) currentMeta = clean.meta

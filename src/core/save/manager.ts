@@ -5,10 +5,10 @@ import { canonicalize } from '../../shared/jcs'
 import { copySaveState, type SaveState } from '../../shared/save-state'
 import { blockId, blockLocation, checkSlot, copySaveRecord, copyStageSnapshot, defaultProvenanceSummary, type Provenance, type SaveBackend, type SaveCodec, type SaveRecord, type StageSnapshotData } from './data'
 import { planInheritance, type InheritanceCatalog, type InheritancePreview } from './inheritance'
-import type { InheritanceIntent, InheritanceStorage, SaveCloudStorage, SaveStorage } from './storage'
+import type { CloudSlotCommit, InheritanceIntent, InheritanceStorage, SaveCloudStorage, SaveStorage } from './storage'
 import { createMemoryCloudStorage } from './storage'
 import type { GrowthRestore, GrowthSaveService } from '../../shared/growth-save'
-import { copyGcConfig, DEFAULT_GC_CONFIG, patchGcConfig, scanOrphanCandidates, stripOrphanFlagsFromSaveRecord, type GcConfig, type GcConfigPatch, type GcPurgeResult, type GcScanResult } from './gc'
+import { copyGcConfig, DEFAULT_GC_CONFIG, patchGcConfig, scanOrphanCandidates, stripOrphanFlagsFromSaveRecord, stripOrphanGrowthFromSnapshot, type GcConfig, type GcConfigPatch, type GcPurgeResult, type GcScanResult } from './gc'
 import {
   computeSaveDigest,
   type CloudConflictRecord,
@@ -83,7 +83,8 @@ export interface SaveDependencies {
 export class SaveManager {
   #pending: Promise<unknown> = Promise.resolve()
   #pendingSync: Promise<unknown> = Promise.resolve()
-  #retained: { flags: Record<string, FlagValue>; units: SaveRecord['units']; records: Provenance[] } | undefined
+  #retained: { backendName: string; slot: string; flags: Record<string, FlagValue>; units: SaveRecord['units']; records: Provenance[] } | undefined
+  #purgedFlagsFromRetained: Record<string, FlagValue> = {}
   #growthContext: GrowthRestore | undefined
   #growthService: GrowthSaveService | undefined
   readonly #cloudStorage: SaveCloudStorage
@@ -154,10 +155,14 @@ export class SaveManager {
         const namespace = name.slice(0, name.indexOf(':'))
         const owner = currentOwners.get(namespace)
         if (namespace !== 'core' && namespace !== 'sui' && !owner) {
-          if (!this.#retained || !Object.hasOwn(this.#retained.flags, name) || this.#retained.flags[name] !== original) {
+          if (this.#retained && Object.hasOwn(this.#retained.flags, name) && this.#retained.flags[name] === original) {
+            for (const unit of this.#retained.units) if (!keepUnits.has(unit.id)) keepUnits.set(unit.id, { ...unit })
+          } else if (Object.hasOwn(this.#purgedFlagsFromRetained, name) && this.#purgedFlagsFromRetained[name] === original) {
+            // 读档后若同一会话执行了孤儿块清理，VM 内仍残存的已清理命名空间旗标不再写盘也不阻断保存
+            delete state.flags[name]
+          } else {
             throw new Error(`旗标命名空间没有已装载的所有者：${namespace}`)
           }
-          for (const unit of this.#retained.units) if (!keepUnits.has(unit.id)) keepUnits.set(unit.id, { ...unit })
         } else {
           state.flags[name] = deps.resolveField({ name, value: original })
         }
@@ -384,7 +389,7 @@ export class SaveManager {
       await deps.storage.record(claims)
       const vm = deps.vm()
       await vm.stop()
-      if (record.cycle && (record.cycle.kind === 'inheritance' || record.cycle.count > 1)) await deps.resetSessions?.()
+      await deps.resetSessions?.()
       const context: GrowthRestore = { growth: record.growth, flags: structuredClone(record.flags), units: structuredClone(record.units) }
       growth?.restore(context)
       vm.restore(copySaveState(record))
@@ -392,7 +397,8 @@ export class SaveManager {
       // 依快照还原舞台（Q61：依次调用 stage:bg.set、stage:cast.apply、stage:camera.apply，ms 一律 0）；还原失败不影响读档本身
       const stage = record.stage ? deps.stage?.() : undefined
       if (stage && record.stage) await stage.restore(copyStageSnapshot(record.stage)).catch((error) => console.warn('[save] 舞台还原失败', error))
-      this.#retained = { flags: { ...record.flags }, units: record.units, records: metadata }
+      this.#retained = { backendName: backend.name, slot, flags: { ...record.flags }, units: record.units, records: metadata }
+      this.#purgedFlagsFromRetained = {}
       const result = { slot, missingUnits }
       deps.emit('save:on-load', structuredClone(result))
       return result
@@ -549,15 +555,28 @@ export class SaveManager {
         }
       }
 
-      if (publicTargets.length) {
-        await this.dependencies.storage.removePublicBlocks(publicTargets.map((item) => ({ unitId: item.unitId, blockId: item.blockId })))
-      }
+      const publicBackups = await Promise.all(
+        publicTargets.map(async (item) => ({
+          item,
+          payload: await this.dependencies.storage.readPublicBlock(item.unitId, item.blockId),
+        })),
+      )
 
       const purgedSet = new Set(targets.map((item) => item.blockId))
       const purgedClosedTargets: Provenance[] = []
       const updatedSlots: Array<{ slot: string; record: SaveRecord; digest: string }> = []
+      interface StagedSlotGroup {
+        group: { backendName: string; slot: string; items: Provenance[] }
+        slotBackend: SaveBackend
+        existingSlot: SaveRecord | undefined
+        purgeKeys: Array<{ unitId: string; blockId: string }>
+        purgedNamespaces: Set<string>
+        fullyRemovedUnits: Set<string>
+        updatedSlot: SaveRecord | undefined
+      }
+      const stagedGroups: StagedSlotGroup[] = []
+
       for (const group of slotGroups.values()) {
-        purgedClosedTargets.push(...group.items)
         const activeBackend = this.dependencies.backend()
         const slotBackend = group.backendName === 'indexeddb'
           ? this.dependencies.storage.backend
@@ -566,8 +585,17 @@ export class SaveManager {
 
         const existingSlot = await slotBackend.read(group.slot)
         const purgeKeys = group.items.map((item) => ({ unitId: item.unitId, blockId: item.blockId }))
+        purgedClosedTargets.push(...group.items)
         if (!existingSlot) {
-          await this.dependencies.storage.removeProvenance(purgeKeys)
+          stagedGroups.push({
+            group,
+            slotBackend,
+            existingSlot: undefined,
+            purgeKeys,
+            purgedNamespaces: new Set(),
+            fullyRemovedUnits: new Set(),
+            updatedSlot: undefined,
+          })
           continue
         }
         const purgedNamespaces = new Set(group.items.map((item) => blockLocation(item.blockId)[2]))
@@ -586,32 +614,115 @@ export class SaveManager {
             .filter((id) => !survivingUnitsInSlot.has(id)),
         )
         const updatedSlot = stripOrphanFlagsFromSaveRecord(existingSlot, purgedNamespaces, fullyRemovedUnits)
-        if (group.backendName === 'indexeddb') {
-          await this.dependencies.storage.commitSlotAndPurgeProvenance(updatedSlot, purgeKeys)
-        } else {
-          await slotBackend.write(group.slot, updatedSlot)
-          await this.dependencies.storage.removeProvenance(purgeKeys)
-        }
         updatedSlots.push({ slot: group.slot, record: updatedSlot, digest: await computeSaveDigest(updatedSlot) })
-        // 若当前在途读档保留上下文仍引用已被清除的孤儿块，同步剔除以免再次保存时写回
-        if (this.#retained) {
-          for (const key of Object.keys(this.#retained.flags)) {
-            if (purgedNamespaces.has(key.slice(0, key.indexOf(':')))) delete this.#retained.flags[key]
-          }
-          this.#retained.units = this.#retained.units.filter((u) => !fullyRemovedUnits.has(u.id))
-          this.#retained.records = this.#retained.records.filter((r) => !purgedSet.has(r.blockId))
-        }
+        stagedGroups.push({
+          group,
+          slotBackend,
+          existingSlot,
+          purgeKeys,
+          purgedNamespaces,
+          fullyRemovedUnits,
+          updatedSlot,
+        })
       }
 
-      // TBD 22／Q123：public 块仅本端销毁绝不跨端传播；仅 closed 孤儿块二次确认清理后生成异步 tombstones
+      let tombBatch: ReturnType<typeof buildPurgeTombstonesAndQueue> | undefined
+      const slotCommits: CloudSlotCommit[] = []
       if (purgedClosedTargets.length > 0) {
         const [meta, slotStates, existingTombs] = await Promise.all([
           this.#cloudStorage.meta(),
           this.#cloudStorage.slotStates(),
           this.#cloudStorage.tombstones(),
         ])
-        const tombBatch = buildPurgeTombstonesAndQueue(meta, slotStates, updatedSlots, purgedClosedTargets, existingTombs, now)
-        await this.#cloudStorage.applyBatch(tombBatch)
+        tombBatch = buildPurgeTombstonesAndQueue(meta, slotStates, updatedSlots, purgedClosedTargets, existingTombs, now)
+        for (const staged of stagedGroups) {
+          slotCommits.push({
+            slot: staged.group.slot,
+            backendName: staged.group.backendName,
+            ...(staged.group.backendName === 'indexeddb' && staged.updatedSlot ? { record: staged.updatedSlot } : {}),
+            purgeProvenance: staged.purgeKeys,
+          })
+        }
+      }
+
+      const writtenExternal: Array<{ slotBackend: SaveBackend; slot: string; original: SaveRecord }> = []
+      let removedPublic = false
+      try {
+        for (const staged of stagedGroups) {
+          if (staged.group.backendName !== 'indexeddb' && staged.updatedSlot && staged.existingSlot) {
+            await staged.slotBackend.write(staged.group.slot, staged.updatedSlot)
+            writtenExternal.push({ slotBackend: staged.slotBackend, slot: staged.group.slot, original: staged.existingSlot })
+          }
+        }
+        if (publicTargets.length) {
+          await this.dependencies.storage.removePublicBlocks(publicTargets.map((item) => ({ unitId: item.unitId, blockId: item.blockId })))
+          removedPublic = true
+        }
+        // TBD 22／Q123：public 块仅本端销毁绝不跨端传播；仅 closed 孤儿块二次确认清理后以同一原子批次写回槽位、归属与墓碑
+        if (tombBatch) {
+          await this.#cloudStorage.applyBatch({ ...tombBatch, slotCommits })
+        }
+      } catch (error) {
+        for (let i = writtenExternal.length - 1; i >= 0; i--) {
+          const entry = writtenExternal[i]!
+          await entry.slotBackend.write(entry.slot, entry.original).catch(() => undefined)
+        }
+        if (removedPublic) {
+          for (const backup of publicBackups) {
+            if (backup.payload !== undefined) {
+              await this.dependencies.storage.writePublicBlock(backup.item, backup.payload).catch(() => undefined)
+            } else {
+              await this.dependencies.storage.record([backup.item]).catch(() => undefined)
+            }
+          }
+        }
+        throw error
+      }
+
+      // 盘面与云端批均落定后，再同步更新当前在途读档保留上下文，避免跨槽误匹配或失败污染
+      if (this.#retained) {
+        for (const staged of stagedGroups) {
+          if (!staged.updatedSlot) continue
+          const sameSlot = this.#retained.backendName === staged.group.backendName && this.#retained.slot === staged.group.slot
+          if (!sameSlot) continue
+          for (const key of Object.keys(this.#retained.flags)) {
+            const sep = key.indexOf(':')
+            if (staged.purgedNamespaces.has(sep >= 0 ? key.slice(0, sep) : '')) {
+              this.#purgedFlagsFromRetained[key] = this.#retained.flags[key]!
+              delete this.#retained.flags[key]
+            }
+          }
+          this.#retained.units = this.#retained.units.filter((u) => !staged.fullyRemovedUnits.has(u.id))
+          this.#retained.records = this.#retained.records.filter((r) => !purgedSet.has(r.blockId))
+          if (this.#growthContext) {
+            const liveGrowth = this.syncGrowth()
+            const liveFlags = this.dependencies.vm().snapshot()?.flags
+            if (liveFlags) {
+              const nextFlags: Record<string, FlagValue> = {}
+              for (const [key, value] of Object.entries(liveFlags)) {
+                const sep = key.indexOf(':')
+                const namespace = sep >= 0 ? key.slice(0, sep) : ''
+                if (staged.purgedNamespaces.has(namespace)) continue
+                if (Object.hasOwn(this.#purgedFlagsFromRetained, key) && this.#purgedFlagsFromRetained[key] === value) continue
+                nextFlags[key] = structuredClone(value)
+              }
+              this.#growthContext.flags = nextFlags
+            } else {
+              for (const key of Object.keys(this.#growthContext.flags)) {
+                const sep = key.indexOf(':')
+                if (staged.purgedNamespaces.has(sep >= 0 ? key.slice(0, sep) : '')) {
+                  delete this.#growthContext.flags[key]
+                }
+              }
+            }
+            this.#growthContext.units = this.#growthContext.units.filter((u) => !staged.fullyRemovedUnits.has(u.id))
+            const baseGrowth = this.#growthContext.growth?.schema === 2 && liveGrowth
+              ? liveGrowth.snapshot(structuredClone(this.#growthContext.flags))
+              : this.#growthContext.growth
+            this.#growthContext.growth = stripOrphanGrowthFromSnapshot(baseGrowth, staged.purgedNamespaces, staged.fullyRemovedUnits)
+            liveGrowth?.restore(structuredClone(this.#growthContext))
+          }
+        }
       }
 
       const remaining = (await this.dependencies.storage.records()).map((record) => ({ ...record, orphan: !loaded.has(record.unitId) }))
