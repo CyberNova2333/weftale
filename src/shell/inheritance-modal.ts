@@ -47,6 +47,9 @@ export async function openInheritanceModal(open: OpenModal, saves: SaveSlotsServ
       created(slot, enter)
     } catch (error) {
       if (!openView) return
+      busy = false
+      rule.disabled = target.disabled = false
+      render()
       info.append(h('p', { role: 'alert' }, error instanceof Error ? error.message : String(error)))
     }
   }

@@ -311,4 +311,150 @@ describe('§28 云同步与跨端存档包内置外壳 UI 与皮肤覆盖', () =
     expect((modalHost.querySelector('[data-skin="save.button.conflicts"]') as HTMLButtonElement).disabled).toBe(false)
     expectCovered(modalHost)
   })
+
+  it('showSaves 弹窗关闭后迟到的 saves.list／saves.load 不再重绘脱离 DOM 或重新打开剧情', async () => {
+    const ctx = new Context()
+    let releaseList!: (items: Array<{ slot: string; savedAt: number; position: { graph: string; node: string; pc: number }; units: [] }>) => void
+    let listCalls = 0
+    ctx.provide('audio:mixer', { setVolume: () => {}, volumes: () => ({}), unlocked: () => true })
+    ctx.provide('text:view', { setSpeed: () => {}, speed: () => 40, render: async () => {} })
+    ctx.provide('autoplay:policy@1', { current: () => ({ name: 'builtin', impl: builtinAutoplay() }) })
+    ctx.provide('script:vm', { snapshot: () => undefined, stop: async () => {}, advance: () => {}, choose: () => {}, back: () => {}, settings: () => {}, setSettings: () => {} })
+    ctx.provide('script:graphs', { ids: () => [], get: () => undefined })
+    ctx.provide('i18n:runtime', { subscribe: () => () => {}, language: () => 'zh-CN', setLanguage: () => {} })
+
+    let releaseLoad!: () => void
+    const loadGate = new Promise<void>((r) => { releaseLoad = r })
+    const storyOpens: unknown[] = []
+    ctx.provide('save:slots', {
+      list: async () => {
+        if (++listCalls === 1) {
+          return [{ slot: '01', savedAt: 1700000000000, position: { graph: 'demo:g', node: 'n1', pc: 0 }, units: [] }]
+        }
+        return await new Promise((resolve) => { releaseList = resolve })
+      },
+      save: async () => { throw new Error('unused') },
+      load: async () => { await loadGate; return { slot: '01', missingUnits: [] } },
+      remove: async () => {},
+    })
+
+    const stage = document.createElement('div')
+    const home = document.createElement('div')
+    const modalHost = document.createElement('div')
+    document.body.append(stage, home, modalHost)
+    nodes.push(stage, home, modalHost)
+
+    let closeSaves!: () => void
+    const cloud = makeCloudControl()
+    const pb = mountPlayback(
+      ctx,
+      stage,
+      home,
+      (title, body, actions, opts) => {
+        const box = h('div', { class: 'modal', 'data-skin': 'modal.frame' }, h('h2', {}, title), body, h('div', { class: 'modal-actions' }, ...(actions ? actions(() => closeSaves()) : [])))
+        modalHost.append(box)
+        const close = () => { opts?.onClose?.(); box.remove() }
+        closeSaves = close
+        return close
+      },
+      { units: () => [], subscribe: () => () => {} } as never,
+      { open: (p) => storyOpens.push(p), active: () => false, leave: () => {} },
+      () => ({ cloud, openModal: () => () => {}, confirm: () => {}, addLog: () => {} }),
+    )
+
+    // 1. 并发 sync 刷新 list，先触发后闭窗 -> 迟到 list 不得覆盖已摘除 DOM
+    pb.showSaves()
+    await vi.waitFor(() => expect(modalHost.textContent).toContain('01 · 已有存档'))
+    const grid = modalHost.querySelector('[data-skin="save.grid"]')!
+    // 点读取后立刻关闭存读档弹窗：迟到 saves.load() 完成也不得打开 core:story
+    ;(modalHost.querySelector('[data-skin="save.button.load"]') as HTMLButtonElement).click()
+    closeSaves()
+    releaseLoad()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(storyOpens).toEqual([])
+    expect(grid.isConnected).toBe(false)
+
+    // 2. 在关闭前发起同步导致 renderList 等待 -> 关闭弹窗后再兑现也不改脱离的 grid
+    pb.showSaves()
+    listCalls = 1
+    await vi.waitFor(() => expect(modalHost.querySelector('[data-skin="save.grid"]')).not.toBeNull())
+    const grid2 = modalHost.querySelector('[data-skin="save.grid"]')!
+    ;(modalHost.querySelector('[data-skin="save.button.sync"]') as HTMLButtonElement).click()
+    await vi.waitFor(() => expect(listCalls).toBe(2))
+    closeSaves()
+    const beforeClose = grid2.textContent
+    releaseList([{ slot: '02', savedAt: 1700000000001, position: { graph: 'demo:g', node: 'n2', pc: 0 }, units: [] }])
+    await new Promise((r) => setTimeout(r, 20))
+    expect(grid2.textContent).toBe(beforeClose)
+    pb.dispose()
+  })
+
+  it('冲突裁决防连击与取消 confirm 不锁死，4 参弹窗关闭后迟到导入不再弹出冲突窗', async () => {
+    const modalHost = document.createElement('div')
+    document.body.append(modalHost)
+    nodes.push(modalHost)
+    // 刻意不回调第 4 参 onClose，验证仅靠按钮标记与 DOM 断连守卫仍有效
+    const openModal = (title: string, body: Node, actions?: (close: () => void) => Node[]) => {
+      const box = h('div', { class: 'modal', 'data-skin': 'modal.frame' }, h('h2', {}, title), body, h('div', { class: 'modal-actions' }, ...(actions ? actions(() => box.remove()) : [])))
+      modalHost.append(box)
+      return () => box.remove()
+    }
+
+    let releaseResolve!: () => void
+    const resolveGate = new Promise<void>((r) => { releaseResolve = r })
+    let resolvedList = false
+    const resolveCalls: Array<[string, string]> = []
+    const cloudConflict: SaveCloudControl = {
+      ...makeCloudControl([structuredClone(sampleConflict)]),
+      conflicts: async () => (resolvedList ? [] : [structuredClone(sampleConflict)]),
+      resolveConflict: async (slot, resolution) => {
+        resolveCalls.push([slot, resolution])
+        await resolveGate
+        resolvedList = true
+        return { slot, resolution, conflictResolved: true }
+      },
+    }
+
+    let confirmCount = 0
+    await openConflictModal({
+      cloud: cloudConflict,
+      openModal,
+      confirm: () => { confirmCount++ },
+      addLog: () => {},
+    }, { manual: true })
+
+    // 点击 use-remote 打开二次确认后若用户未确认（取消），不得锁死后续裁决
+    const useRemoteBtn = modalHost.querySelector('[data-skin="cloud.conflict.use-remote"]') as HTMLButtonElement
+    useRemoteBtn.click()
+    expect(confirmCount).toBe(1)
+    expect(resolveCalls).toHaveLength(0)
+
+    // 连击两次「保留本地」只发起一次 resolveConflict
+    const keepLocalBtn = modalHost.querySelector('[data-skin="cloud.conflict.keep-local"]') as HTMLButtonElement
+    keepLocalBtn.click()
+    keepLocalBtn.click()
+    expect(resolveCalls).toEqual([['01', 'keep-local']])
+    releaseResolve()
+    await vi.waitFor(() => expect(modalHost.querySelector('[data-skin="cloud.conflict.frame"]')).toBeNull())
+
+    // 导入期间点取消关闭弹窗：importBundle 完成后不得再弹出冲突裁决窗
+    let finishImport!: (res: { importedSlots: string[]; skippedSlots: string[]; copySlots: string[]; conflicts: CloudConflictRecord[] }) => void
+    const cloudImport: SaveCloudControl = {
+      ...makeCloudControl([structuredClone(sampleConflict)]),
+      importBundle: async () => await new Promise((resolve) => { finishImport = resolve }),
+    }
+    openImportBundleModal({
+      cloud: cloudImport,
+      openModal,
+      confirm: (_t, _b, r) => r(),
+      addLog: () => {},
+    })
+    const textarea = modalHost.querySelector('[data-skin="cloud.import.textarea"]') as HTMLTextAreaElement
+    textarea.value = '{}'
+    ;(modalHost.querySelector('[data-skin="cloud.import.apply"]') as HTMLButtonElement).click()
+    ;(modalHost.querySelector('[data-skin="modal.button.cancel"]') as HTMLButtonElement).click()
+    finishImport({ importedSlots: [], skippedSlots: [], copySlots: [], conflicts: [structuredClone(sampleConflict)] })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(modalHost.querySelector('[data-skin="cloud.conflict.frame"]')).toBeNull()
+  })
 })

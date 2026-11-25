@@ -187,6 +187,7 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
   return {
     screen: 'core:settings',
     render(container, screenCtx) {
+      let disposed = false
       const keyboardGroup = storyKeyboardSection(keyboard)
       const schemeHost = deps.inputSchemes ? h('div', { class: 'cs-row cs-impl cs-input-scheme' }) : undefined
       if (schemeHost) keyboardGroup.append(schemeHost)
@@ -206,12 +207,13 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
             ? `当前按第三方方案解释剧情输入；上方剧情键盘设置已保留，切回内置方案后立即恢复。系统 Esc、编辑区与独立信任页始终受保护。`
             : '当前使用内置方案与上方剧情键盘。第三方插件登记新方案后不会自动替换，需由你在此手动选用。'
         const selectScheme = async (value: string | undefined) => {
-          if (schemeBusy) return
+          if (schemeBusy || disposed) return
           schemeBusy = true
           schemeStatus = '正在保存输入方案…'
           renderInputSchemes()
           const error = await choices.choose(value)
           schemeBusy = false
+          if (disposed || !root.isConnected) return
           schemeStatus = error ?? (value === undefined ? '已切换为内置方案，剧情键盘设置已生效。' : '输入方案已保存并生效。')
           draw()
         }
@@ -284,6 +286,7 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
         }, h('option', { value: '', 'data-skin': 'settings.lang.opt.system' }, `跟随系统（默认）· ${deps.languages.system()}`))
         const chosen = deps.languages.chosen()
         void deps.languages.available().then((tags) => {
+          if (disposed || !select.isConnected) return
           for (const tag of new Set([...tags, ...(chosen ? [chosen] : [])])) select.append(h('option', { value: tag, 'data-skin': 'settings.lang.opt' }, languageName(tag)))
           select.value = chosen ?? ''
         })
@@ -392,7 +395,7 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
           groupHead('storage', '孤儿数据标记与清理', '关闭仅停提示，仍继续记录孤儿标记', gc ? {
             title: '确认恢复「存储与清理」默认设置',
             body: '确定恢复为：开启自动提醒、30 天未认领阈值、64 MiB 空间阈值与 7 天提醒冷却吗？',
-            run: () => { void gc.resetConfig().then(() => draw()) },
+            run: () => { void gc.resetConfig().then(() => { if (!disposed && root.isConnected) draw() }) },
           } : undefined))
         const body = h('div', { class: 'cs-gc-body' }, h('p', { class: 'note' }, gc ? '正在读取孤儿清理配置…' : '当前运行未挂载存档清理控制面'))
         section.append(body)
@@ -417,7 +420,7 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
                     type: 'button',
                     disabled: !deps.syncCloud,
                     'data-skin': 'settings.cloud.sync',
-                    onclick: () => { void deps.syncCloud?.().then(() => draw()) },
+                    onclick: () => { void deps.syncCloud?.().then(() => { if (!disposed && root.isConnected) draw() }) },
                   }, st.queuedCount > 0 ? `立即云同步（${st.queuedCount}）` : '立即云同步'),
                   h('button', {
                     class: 'btn',
@@ -470,7 +473,7 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
             checked: cfg.enabled,
             'data-skin': 'settings.gc.toggle',
             onchange: () => {
-              void gc.setConfig({ enabled: toggle.checked }).then(() => draw())
+              void gc.setConfig({ enabled: toggle.checked }).then(() => { if (!disposed && root.isConnected) draw() })
             },
           })
 
@@ -501,15 +504,15 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
             h('div', { class: 'settings-row cs-row' },
               h('span', { class: 'settings-label' }, '孤儿时长阈值'),
               h('span', { class: 'settings-hint' }, '自最后一次认领起算'),
-              choiceButtons(ageChoices, cfg.maxAgeDays, (maxAgeDays) => { void gc.setConfig({ maxAgeDays }).then(() => draw()) })),
+              choiceButtons(ageChoices, cfg.maxAgeDays, (maxAgeDays) => { void gc.setConfig({ maxAgeDays }).then(() => { if (!disposed && root.isConnected) draw() }) })),
             h('div', { class: 'settings-row cs-row' },
               h('span', { class: 'settings-label' }, '空间占用阈值'),
               h('span', { class: 'settings-hint' }, '单单元孤儿累计字节达到上限时列入候选'),
-              choiceButtons(sizeChoices, cfg.maxBytes, (maxBytes) => { void gc.setConfig({ maxBytes }).then(() => draw()) })),
+              choiceButtons(sizeChoices, cfg.maxBytes, (maxBytes) => { void gc.setConfig({ maxBytes }).then(() => { if (!disposed && root.isConnected) draw() }) })),
             h('div', { class: 'settings-row cs-row' },
               h('span', { class: 'settings-label' }, '提醒冷却频率'),
               h('span', { class: 'settings-hint' }, '用户暂不处理后在冷却期内不重复打扰'),
-              choiceButtons(cooldownChoices, cfg.cooldownDays, (cooldownDays) => { void gc.setConfig({ cooldownDays }).then(() => draw()) })),
+              choiceButtons(cooldownChoices, cfg.cooldownDays, (cooldownDays) => { void gc.setConfig({ cooldownDays }).then(() => { if (!disposed && root.isConnected) draw() }) })),
             h('div', { class: 'settings-row cs-row' },
               h('span', { class: 'settings-label' }, '手工检查与清除'),
               h('span', { class: 'settings-hint' }, statusText),
@@ -534,21 +537,90 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
       let onlineBusy = false
       let routeStatus = ''
       let routeInputDraft = ''
+      let routeInputDirty = false
       let routeSnapshot: OnlineRouteSnapshot | undefined
       let accountSession: AccountSessionSummary | undefined
       let accountFeedback = ''
       let transferResult = ''
+      let lastAuthState: boolean | undefined
+      let lastAccountId: string | undefined
+      let onlineGen = 0
+
+      // 在界面重画期间复用在线文本输入框，避免后台刷新触发 draw() 时丢失焦距与在途输入
+      const urlInput = h('input', {
+        type: 'url',
+        class: 'cs-input',
+        placeholder: 'https://api.example.invalid',
+        'aria-label': '在线服务线路地址',
+        'data-skin': 'settings.route.url',
+        oninput: () => {
+          routeInputDirty = true
+          routeInputDraft = urlInput.value
+        },
+      }) as HTMLInputElement
+      const userInput = h('input', {
+        type: 'text', class: 'cs-input', placeholder: '账号', autocomplete: 'username',
+        'aria-label': '登录账号', 'data-skin': 'settings.account.username',
+      }) as HTMLInputElement
+      const passInput = h('input', {
+        type: 'password', class: 'cs-input', placeholder: '密码（直传宿主保险库）', autocomplete: 'off',
+        'aria-label': '登录密码', 'data-skin': 'settings.account.password',
+      }) as HTMLInputElement
+      const trfCodeInput = h('input', {
+        type: 'text', class: 'cs-input', placeholder: '一次性引继码', autocomplete: 'off',
+        'aria-label': '引继码', 'data-skin': 'settings.account.transfer-code',
+      }) as HTMLInputElement
+      const trfPassInput = h('input', {
+        type: 'password', class: 'cs-input', placeholder: '引继密码', autocomplete: 'off',
+        'aria-label': '引继密码', 'data-skin': 'settings.account.transfer-pass',
+      }) as HTMLInputElement
+      const issuePassInput = h('input', {
+        type: 'password', class: 'cs-input', placeholder: '设定本次引继密码（不落盘本地）', autocomplete: 'off',
+        'aria-label': '签发引继密码', 'data-skin': 'settings.account.transfer-pass',
+      }) as HTMLInputElement
+      const rnNameInput = h('input', {
+        type: 'text', class: 'cs-input', placeholder: '实名姓名（直传远端不落盘）', autocomplete: 'off',
+        'aria-label': '实名姓名', 'data-skin': 'settings.account.realname-name',
+      }) as HTMLInputElement
+      const rnIdInput = h('input', {
+        type: 'password', class: 'cs-input', placeholder: '证件号码（直传远端不落盘）', autocomplete: 'off',
+        'aria-label': '证件号码', 'data-skin': 'settings.account.realname-id',
+      }) as HTMLInputElement
+      const persistentOnlineInputs = [urlInput, userInput, passInput, trfCodeInput, trfPassInput, issuePassInput, rnNameInput, rnIdInput] as const
+
+      const syncAccountInputCleanup = (sess: AccountSessionSummary | undefined) => {
+        const authed = sess?.authenticated === true
+        const nextId = authed ? sess?.accountId : undefined
+        if (lastAuthState !== undefined && (authed !== lastAuthState || (authed && lastAccountId !== nextId))) {
+          userInput.value = ''
+          passInput.value = ''
+          trfCodeInput.value = ''
+          trfPassInput.value = ''
+          issuePassInput.value = ''
+          rnNameInput.value = ''
+          rnIdInput.value = ''
+          transferResult = ''
+        }
+        lastAuthState = authed
+        lastAccountId = nextId
+      }
 
       const refreshOnlineState = () => {
         const bridge = deps.online
-        if (!bridge) return
+        if (!bridge || disposed) return
+        const gen = ++onlineGen
         void Promise.all([
           bridge.control.activeRoute().catch(() => undefined),
           bridge.control.session().catch(() => undefined),
         ]).then(([snap, sess]) => {
+          if (disposed || gen !== onlineGen) return
           routeSnapshot = snap
           accountSession = sess
-          if (!routeInputDraft && snap?.activeBaseUrl) routeInputDraft = snap.activeBaseUrl
+          syncAccountInputCleanup(sess)
+          if (!routeInputDirty) {
+            routeInputDraft = snap?.activeBaseUrl ?? ''
+            urlInput.value = routeInputDraft
+          }
           if (root.isConnected) draw()
         })
       }
@@ -562,31 +634,31 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
         const activeTransport = bridge.control.activeTransport()
         const thirdPartyTransports = candidates.filter((c) => !c.builtin)
         const unloadedTransport = pickedTransport !== undefined && !candidates.some((c) => c.name === pickedTransport)
-        const urlInput = h('input', {
-          type: 'url',
-          class: 'cs-input',
-          placeholder: 'https://api.example.invalid',
-          value: routeInputDraft || snap?.activeBaseUrl || '',
-          disabled: onlineBusy,
-          'aria-label': '在线服务线路地址',
-          'data-skin': 'settings.route.url',
-          oninput: () => { routeInputDraft = urlInput.value },
-        }) as HTMLInputElement
+        urlInput.disabled = onlineBusy
+        if (!routeInputDirty && !onlineBusy) urlInput.value = routeInputDraft || snap?.activeBaseUrl || ''
 
         const runRouteTask = async (label: string, fn: () => Promise<void>) => {
-          if (onlineBusy) return
+          if (onlineBusy || disposed) return
           onlineBusy = true
           routeStatus = label
           draw()
           try {
             await fn()
-            routeSnapshot = await bridge.control.activeRoute()
-            accountSession = await bridge.control.session()
+            const gen = ++onlineGen
+            const [snap, sess] = await Promise.all([
+              bridge.control.activeRoute(),
+              bridge.control.session(),
+            ])
+            if (!disposed && gen === onlineGen) {
+              routeSnapshot = snap
+              accountSession = sess
+              syncAccountInputCleanup(sess)
+            }
           } catch (error) {
-            routeStatus = error instanceof Error ? error.message : String(error)
+            if (!disposed) routeStatus = error instanceof Error ? error.message : String(error)
           } finally {
             onlineBusy = false
-            draw()
+            if (!disposed && root.isConnected) draw()
           }
         }
 
@@ -614,6 +686,8 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
                     void runRouteTask('正在校验并应用线路…', async () => {
                       const next = await bridge.control.setCustomRoute(urlInput.value.trim() || undefined)
                       routeInputDraft = next.activeBaseUrl ?? ''
+                      routeInputDirty = false
+                      urlInput.value = routeInputDraft
                       const err = await bridge.saveRoutePref(next.activeBaseUrl, next.activeRouteId)
                       routeStatus = err ?? (next.activeBaseUrl ? `已切换到线路：${next.activeBaseUrl}` : '已切回离线模式')
                     })
@@ -629,6 +703,8 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
                       await bridge.control.setCustomRoute(undefined)
                       await bridge.control.selectRoute(undefined)
                       routeInputDraft = ''
+                      routeInputDirty = false
+                      urlInput.value = ''
                       await bridge.saveRoutePref(undefined, undefined)
                       routeStatus = '已切回离线模式'
                     })
@@ -679,6 +755,8 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
                     void runRouteTask(`正在切换线路「${r.label}」…`, async () => {
                       const next = await bridge.control.selectRoute(r.id)
                       routeInputDraft = next.activeBaseUrl ?? ''
+                      routeInputDirty = false
+                      urlInput.value = routeInputDraft
                       await bridge.saveRoutePref(next.activeBaseUrl, next.activeRouteId)
                       routeStatus = `已切换至线路：${r.label}`
                     })
@@ -859,19 +937,27 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
         const rnLabel = sess?.realname ? (REALNAME_LABELS[sess.realname.status] ?? sess.realname.status) : '未实名'
 
         const runAccountTask = async (label: string, fn: () => Promise<void>) => {
-          if (onlineBusy) return
+          if (onlineBusy || disposed) return
           onlineBusy = true
           accountFeedback = label
           draw()
           try {
             await fn()
-            accountSession = await bridge.control.session()
-            routeSnapshot = await bridge.control.activeRoute()
+            const gen = ++onlineGen
+            const [sess, snap] = await Promise.all([
+              bridge.control.session(),
+              bridge.control.activeRoute(),
+            ])
+            if (!disposed && gen === onlineGen) {
+              accountSession = sess
+              syncAccountInputCleanup(accountSession)
+              routeSnapshot = snap
+            }
           } catch (error) {
-            accountFeedback = error instanceof Error ? error.message : String(error)
+            if (!disposed) accountFeedback = error instanceof Error ? error.message : String(error)
           } finally {
             onlineBusy = false
-            draw()
+            if (!disposed && root.isConnected) draw()
           }
         }
 
@@ -888,22 +974,10 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
               : '当前未登录（单机阅读、离线导入与本地存档不受影响）')))
 
         if (!authenticated) {
-          const userInput = h('input', {
-            type: 'text', class: 'cs-input', placeholder: '账号', autocomplete: 'username', disabled: onlineBusy,
-            'aria-label': '登录账号', 'data-skin': 'settings.account.username',
-          }) as HTMLInputElement
-          const passInput = h('input', {
-            type: 'password', class: 'cs-input', placeholder: '密码（直传宿主保险库）', autocomplete: 'off', disabled: onlineBusy,
-            'aria-label': '登录密码', 'data-skin': 'settings.account.password',
-          }) as HTMLInputElement
-          const trfCodeInput = h('input', {
-            type: 'text', class: 'cs-input', placeholder: '一次性引继码', autocomplete: 'off', disabled: onlineBusy,
-            'aria-label': '引继码', 'data-skin': 'settings.account.transfer-code',
-          }) as HTMLInputElement
-          const trfPassInput = h('input', {
-            type: 'password', class: 'cs-input', placeholder: '引继密码', autocomplete: 'off', disabled: onlineBusy,
-            'aria-label': '引继密码', 'data-skin': 'settings.account.transfer-pass',
-          }) as HTMLInputElement
+          userInput.disabled = onlineBusy
+          passInput.disabled = onlineBusy
+          trfCodeInput.disabled = onlineBusy
+          trfPassInput.disabled = onlineBusy
 
           section.append(
             h('div', { class: 'cs-row cs-impl' },
@@ -949,18 +1023,9 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
                     },
                   }, '引继码登录')))))
         } else {
-          const issuePassInput = h('input', {
-            type: 'password', class: 'cs-input', placeholder: '设定本次引继密码（不落盘本地）', autocomplete: 'off', disabled: onlineBusy,
-            'aria-label': '签发引继密码', 'data-skin': 'settings.account.transfer-pass',
-          }) as HTMLInputElement
-          const rnNameInput = h('input', {
-            type: 'text', class: 'cs-input', placeholder: '实名姓名（直传远端不落盘）', autocomplete: 'off', disabled: onlineBusy,
-            'aria-label': '实名姓名', 'data-skin': 'settings.account.realname-name',
-          }) as HTMLInputElement
-          const rnIdInput = h('input', {
-            type: 'password', class: 'cs-input', placeholder: '证件号码（直传远端不落盘）', autocomplete: 'off', disabled: onlineBusy,
-            'aria-label': '证件号码', 'data-skin': 'settings.account.realname-id',
-          }) as HTMLInputElement
+          issuePassInput.disabled = onlineBusy
+          rnNameInput.disabled = onlineBusy
+          rnIdInput.disabled = onlineBusy
 
           section.append(
             h('div', { class: 'cs-row cs-impl' },
@@ -1080,12 +1145,13 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
                 ? '当前为「跟随自动」模式（优先级：用户显式选择 ＞ 能力档位匹配 ＞ 内置默认），不接受数据包自动声明切换。'
                 : `当前为「跟随自动」模式，按能力档位自动启用了「${activeName}」；可手动切回内置宿主锁定。`
         const selectHost = async (value: string | undefined) => {
-          if (hostBusy) return
+          if (hostBusy || disposed) return
           hostBusy = true
           hostStatus = '正在保存宿主后端选择…'
           draw()
           const error = await choices.choose(value)
           hostBusy = false
+          if (disposed || !root.isConnected) return
           hostStatus = error ?? (value === undefined
             ? '已切换为跟随自动，后续新装载生效。'
             : value === 'builtin'
@@ -1140,8 +1206,12 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
       }
 
       function draw() {
-        // 整体重画时保留内容区的滚动位置
+        // 整体重画时保留内容区的滚动位置与持久在线输入框的焦点/光标
         const scrolled = root.querySelector('.cs-content')?.scrollTop ?? 0
+        const activeEl = root.contains(root.ownerDocument.activeElement) ? root.ownerDocument.activeElement : null
+        const focusedInput = persistentOnlineInputs.find((input) => input === activeEl)
+        const selStart = focusedInput?.selectionStart ?? null
+        const selEnd = focusedInput?.selectionEnd ?? null
         const ctx = deps.ctx()
         const settings = deps.settings()
         sections.clear()
@@ -1171,12 +1241,19 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
             }, label, !enabled && h('span', { class: 'cs-tag warn', 'data-skin': 'settings.tag.unavailable' }, '暂未提供')))),
             h('div', { class: 'cs-content' }, ...body)))
         root.querySelector('.cs-content')!.scrollTop = scrolled
+        if (focusedInput && focusedInput.isConnected && !focusedInput.disabled) {
+          focusedInput.focus({ preventScroll: true })
+          if (selStart !== null && selEnd !== null) {
+            try { focusedInput.setSelectionRange(selStart, selEnd) } catch { /* url 等输入类型可能不支持选区恢复 */ }
+          }
+        }
       }
       draw()
       refreshOnlineState()
       const unsubscribe = deps.subscribe(draw)
       const unsubscribeOnline = deps.online?.control.subscribe(() => refreshOnlineState())
       return () => {
+        disposed = true
         unsubscribe()
         unsubscribeOnline?.()
         root.remove()

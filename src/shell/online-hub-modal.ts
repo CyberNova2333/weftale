@@ -25,6 +25,7 @@ export interface OnlineHubModalDeps {
   readonly openModal: OpenModal
   addLog(text: string, error?: boolean): void
   onChanged?(): void
+  readonly shouldOpen?: () => boolean
 }
 
 const EVENT_STATUS_LABEL: Readonly<Record<string, string>> = {
@@ -52,7 +53,10 @@ export async function openOnlineHubModal(
   let myProfile: SocialProfile | undefined
   let friendsSnap: SocialFriendsSnapshot = { friends: [], incoming: [], outgoing: [], blocked: [] }
   let searchResults: readonly SocialProfile[] = []
+  let lastAuthenticated = false
+  let lastAccountId: string | undefined
   let closed = false
+  let snapshotGen = 0
 
   const frame = h('div', { class: 'online-hub-modal', 'data-skin': 'online-hub.frame' })
   const tabsRow = h('div', { class: 'online-hub-tabs', role: 'tablist', 'data-skin': 'online-hub.tabs' })
@@ -116,7 +120,8 @@ export async function openOnlineHubModal(
     }
   }
 
-  const loadLocalSnapshots = async () => {
+  const loadLocalSnapshots = async (): Promise<boolean> => {
+    const gen = ++snapshotGen
     const [routeSnap, sess, sched, mail, prof, friends] = await Promise.all([
       deps.online.activeRoute().catch(() => undefined),
       deps.online.session().catch(() => undefined),
@@ -125,15 +130,29 @@ export async function openOnlineHubModal(
       deps.online.social.profile.mine().catch(() => undefined),
       deps.online.social.friends.list().catch(() => ({ friends: [], incoming: [], outgoing: [], blocked: [] })),
     ])
+    if (closed || gen !== snapshotGen) return false
     hasRoute = Boolean(routeSnap?.activeBaseUrl)
     authenticated = sess?.authenticated === true
+    const nextAccountId = authenticated ? (sess?.accountId ?? prof?.accountId) : undefined
+    // 退出登录或切换账号时清理输入框草稿与搜索结果，防止上一账号的信息带入下一账号
+    if ((lastAuthenticated && !authenticated) || (lastAuthenticated && authenticated && lastAccountId !== nextAccountId)) {
+      nameInput.value = ''
+      bioInput.value = ''
+      supUnitInput.value = ''
+      supLabelInput.value = ''
+      searchInput.value = ''
+      searchResults = []
+    }
+    lastAuthenticated = authenticated
+    lastAccountId = nextAccountId
     scheduleSnap = sched
     mailItems = mail.items
     mailUnread = mail.unreadCount
     mailUnclaimed = mail.unclaimedCount
     myProfile = prof
     friendsSnap = friends
-    syncProfileInputs()
+    if (authenticated && myProfile) syncProfileInputs()
+    return true
   }
 
   const runAction = async (label: string, task: () => Promise<void>) => {
@@ -729,11 +748,12 @@ export async function openOnlineHubModal(
   }
 
   await loadLocalSnapshots()
+  if (deps.shouldOpen && !deps.shouldOpen()) return
   draw()
   const unsub = deps.online.subscribe(() => {
     if (closed) return
-    void loadLocalSnapshots().then(() => {
-      if (!closed) draw()
+    void loadLocalSnapshots().then((applied) => {
+      if (applied && !closed) draw()
     })
   })
 

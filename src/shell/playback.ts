@@ -163,14 +163,17 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
 
   /** 外壳在每次用户操作后重新查询 audio:mixer.unlocked()（Q59）；恢复上下文是异步的，故稍后再查几次。 */
   let disposed = false
+  const unlockTimers = new Set<ReturnType<typeof setTimeout>>()
   const recheckUnlock = () => {
     if (!playing || disposed) return
     for (const ms of [0, 100, 400, 1200]) {
-      setTimeout(() => {
+      const id = setTimeout(() => {
+        unlockTimers.delete(id)
         if (disposed) return
         const capsule = stage.querySelector<HTMLElement>('.stage-unlock')
         if (capsule) capsule.hidden = mixer()?.unlocked() !== false
       }, ms)
+      unlockTimers.add(id)
     }
   }
   const unlockEvents = ['pointerdown', 'keydown', 'touchend'] as const
@@ -252,20 +255,26 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
       conflictBtn,
       exportBtn,
       importBtn), list)
-    const close = openModal('存读档', body)
+    let modalClosed = false
+    let listGen = 0
+    const close = openModal('存读档', body, undefined, { onClose: () => { modalClosed = true } })
     body.closest('.modal')?.classList.add('save-modal')
     let busy = false
     // 读档（Q89）：在剧情里先退栈停播并等它停稳，读入存档后以 { resume: true } 重新打开 core:story
     const load = async (summary: SlotSummary) => {
-      if (busy) return
+      if (busy || disposed || modalClosed) return
       busy = true
       try {
         leave()
         await vm.stop()
+        if (disposed || modalClosed) return
         await saves.load(summary.slot)
+        if (disposed || modalClosed) return
         close()
         story.open({ resume: true })
-      } catch (error) { showError(error) } finally { busy = false }
+      } catch (error) {
+        if (!disposed && !modalClosed) showError(error)
+      } finally { busy = false }
     }
     const chooseLoad = (summary: SlotSummary) => {
       const current = new Set(control.units().map((unit) => unit.id))
@@ -279,9 +288,14 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
       ])
     }
     const write = async (slot: string) => {
-      if (busy) return
+      if (busy || disposed || modalClosed) return
       busy = true
-      try { await saves.save(slot); await renderList() } catch (error) { showError(error) } finally { busy = false }
+      try {
+        await saves.save(slot)
+        if (!disposed && !modalClosed && body.isConnected) await renderList()
+      } catch (error) {
+        if (!disposed && !modalClosed) showError(error)
+      } finally { busy = false }
     }
     const chooseWrite = (slot: string, previous?: SlotSummary) => {
       if (!previous) return void write(slot)
@@ -295,7 +309,9 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
       ])
     }
     async function renderList() {
+      const gen = ++listGen
       const [summaries, status] = await Promise.all([saves.list(), cloudDeps?.cloud.status()])
+      if (disposed || modalClosed || !body.isConnected || gen !== listGen) return
       if (syncBtn && status) syncBtn.textContent = status.queuedCount > 0 ? `云同步（待推 ${status.queuedCount}）` : '云同步'
       if (conflictBtn && status) {
         conflictBtn.disabled = status.conflictCount === 0
@@ -325,8 +341,12 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
             summary && h('button', { class: 'btn', 'data-skin': 'save.button.inherit', onclick: () => {
               void openInheritanceModal(openModal, saves, slot, summaries.map(s => s.slot), (next, enter) => {
                 if (enter) void load(next)
-                else if (body.isConnected) void renderList().catch(showError)
-              }, () => body.isConnected).catch(showError)
+                else if (!disposed && !modalClosed && body.isConnected) void renderList().catch((err) => {
+                  if (!disposed && !modalClosed) showError(err)
+                })
+              }, () => !disposed && !modalClosed && body.isConnected).catch((err) => {
+                if (!disposed && !modalClosed) showError(err)
+              })
             } }, '新周目'),
             summary && h('button', { class: 'btn primary', 'data-skin': 'save.button.load', onclick: () => chooseLoad(summary) }, '读取')))
       }
@@ -334,7 +354,9 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
         ...standardSlots.map((slot) => renderCard(slot, summaries.find((item) => item.slot === slot))),
         ...extraSlots.map((slot) => renderCard(slot, summaries.find((item) => item.slot === slot))))
     }
-    void renderList().catch((error) => replace(list, h('p', { class: 'err' }, errorMessage(error))))
+    void renderList().catch((error) => {
+      if (!disposed && !modalClosed && body.isConnected) replace(list, h('p', { class: 'err' }, errorMessage(error)))
+    })
   }
 
   const cleanups: Array<() => void> = [
@@ -356,6 +378,8 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
   const dispose = () => {
     if (disposed) return
     disposed = true
+    for (const id of unlockTimers) clearTimeout(id)
+    unlockTimers.clear()
     closeDrawer()
     settingsDrawer.close()
     for (const type of unlockEvents) document.removeEventListener(type, recheckUnlock, true)

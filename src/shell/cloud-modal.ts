@@ -12,6 +12,7 @@ export interface CloudUiDeps {
   confirm(title: string, body: string, onConfirm: () => void, confirmLabel?: string): void
   addLog(text: string, error?: boolean): void
   onChanged?(): void
+  readonly shouldOpen?: () => boolean
 }
 
 const shortDigest = (digest: string) => (digest ? digest.slice(0, 18) : '空')
@@ -77,15 +78,20 @@ export function openImportBundleModal(deps: CloudUiDeps, onDone?: () => void): v
     '说明：导入时逐字段校验 format 与 SHA-256 摘要；若与本端同槽位存在不同内容，将自动另存为副本槽（例如 01-sync-1），绝不静默覆盖本端存档。')
   const errorEl = h('p', { class: 'gc-warning', hidden: true, 'data-skin': 'cloud.warning' })
   let busy = false
+  let modalClosed = false
+  let modalWasConnected = false
+  const alive = () => !modalClosed && (!modalWasConnected || textarea.isConnected)
 
   fileInput.onchange = () => {
     const file = fileInput.files?.[0]
-    if (!file) return
+    if (!file || !alive()) return
     void file.text().then((text) => {
+      if (!alive()) return
       textarea.value = text
       errorEl.hidden = true
       statusEl.textContent = `已读取文件「${file.name}」（${formatBytes(file.size) ?? `${file.size} B`}），点击「开始校验并导入」即可写入本地槽位。`
     }).catch((err: unknown) => {
+      if (!alive()) return
       errorEl.textContent = `读取文件失败：${err instanceof Error ? err.message : String(err)}`
       errorEl.hidden = false
     })
@@ -105,13 +111,13 @@ export function openImportBundleModal(deps: CloudUiDeps, onDone?: () => void): v
     errorEl)
 
   deps.openModal('导入跨端存档包（Web ↔ Tauri）', body, (close) => [
-    h('button', { class: 'btn', type: 'button', 'data-skin': 'modal.button.cancel', onclick: close }, '取消'),
+    h('button', { class: 'btn', type: 'button', 'data-skin': 'modal.button.cancel', onclick: () => { modalClosed = true; close() } }, '取消'),
     h('button', {
       class: 'btn primary',
       type: 'button',
       'data-skin': 'cloud.import.apply',
       onclick: () => {
-        if (busy) return
+        if (busy || !alive()) return
         const content = textarea.value.trim()
         if (!content) {
           errorEl.textContent = '请先选择存档包文件或粘贴 JSON 内容'
@@ -124,19 +130,23 @@ export function openImportBundleModal(deps: CloudUiDeps, onDone?: () => void): v
           deps.addLog(`存档包导入完成：新增 ${result.importedSlots.length}、另存副本 ${result.copySlots.length}、一致跳过 ${result.skippedSlots.length}`)
           deps.onChanged?.()
           onDone?.()
+          if (!alive()) return
+          modalClosed = true
           close()
           if (result.conflicts.length > 0) void openConflictModal(deps, { manual: true, onDone })
         }).catch((err: unknown) => {
           const msg = err instanceof Error ? err.message : String(err)
+          deps.addLog(`导入跨端存档包失败：${msg}`, true)
+          if (!alive()) return
           errorEl.textContent = `导入已安全中止：${msg}`
           errorEl.hidden = false
-          deps.addLog(`导入跨端存档包失败：${msg}`, true)
         }).finally(() => {
           busy = false
         })
       },
     }, '开始校验并导入'),
-  ], { className: 'gc-dialog' })
+  ], { className: 'gc-dialog', onClose: () => { modalClosed = true } })
+  modalWasConnected = textarea.isConnected
 }
 
 /** 打开确定性云存档冲突裁决窗：展示两侧差异，仅在用户显式择定后解除冲突，绝不静默丢弃任一侧。 */
@@ -149,28 +159,43 @@ export async function openConflictModal(
     '以下槽位在离线或跨端编辑期间产生分叉。框架已冻结双方完整数据（无静默覆盖）；请为每个槽位明确选择保留策略：')
   const errorEl = h('p', { class: 'gc-warning', hidden: true, 'data-skin': 'cloud.warning' })
   let closeModalRef: (() => void) | undefined
+  let busy = false
+  let modalClosed = false
+  let listWasConnected = false
+  const alive = () => !modalClosed && (!listWasConnected || listEl.isConnected)
 
   const render = async (): Promise<number> => {
     const conflicts: CloudConflictRecord[] = await deps.cloud.conflicts()
+    if (!alive()) return conflicts.length
     if (conflicts.length === 0) {
       replace(listEl)
       return 0
     }
     const resolve = (slot: string, resolution: 'keep-local' | 'use-remote' | 'keep-both') => {
+      if (busy || !alive()) return
       const execute = () => {
+        if (busy || !alive()) return
+        busy = true
         errorEl.hidden = true
         void deps.cloud.resolveConflict(slot, resolution).then(async (res) => {
           const note = res.copySlot ? `（云端版本已另存至副本槽 ${res.copySlot}）` : ''
           deps.addLog(`已裁决槽位 ${slot} 冲突：${resolution}${note}`)
           deps.onChanged?.()
           options.onDone?.()
+          if (!alive()) return
           const left = await render()
-          if (left === 0) closeModalRef?.()
+          if (left === 0 && alive()) {
+            modalClosed = true
+            closeModalRef?.()
+          }
         }).catch((err: unknown) => {
           const msg = err instanceof Error ? err.message : String(err)
+          deps.addLog(`槽位 ${slot} 冲突裁决失败：${msg}`, true)
+          if (!alive()) return
           errorEl.textContent = `冲突裁决失败：${msg}`
           errorEl.hidden = false
-          deps.addLog(`槽位 ${slot} 冲突裁决失败：${msg}`, true)
+        }).finally(() => {
+          busy = false
         })
       }
       if (resolution === 'use-remote') {
@@ -216,12 +241,13 @@ export async function openConflictModal(
   }
 
   const initialCount = await render()
+  if (deps.shouldOpen && !deps.shouldOpen()) return
   if (initialCount === 0) {
     if (!options.manual) return
     deps.openModal('云存档冲突管理', h('div', { class: 'cloud-modal', 'data-skin': 'cloud.conflict.frame' },
       h('p', { class: 'gc-intro' }, '当前没有待裁决的云存档分叉冲突。')), (close) => [
-      h('button', { class: 'btn', type: 'button', 'data-skin': 'modal.button.close', onclick: close }, '关闭'),
-    ])
+      h('button', { class: 'btn', type: 'button', 'data-skin': 'modal.button.close', onclick: () => { modalClosed = true; close() } }, '关闭'),
+    ], { onClose: () => { modalClosed = true } })
     return
   }
 
@@ -229,8 +255,9 @@ export async function openConflictModal(
     introEl,
     listEl,
     errorEl), (close) => [
-    h('button', { class: 'btn', type: 'button', 'data-skin': 'modal.button.close', onclick: close }, '稍后处理'),
-  ], { className: 'gc-dialog' })
+    h('button', { class: 'btn', type: 'button', 'data-skin': 'modal.button.close', onclick: () => { modalClosed = true; close() } }, '稍后处理'),
+  ], { className: 'gc-dialog', onClose: () => { modalClosed = true } })
+  listWasConnected = listEl.isConnected
 }
 
 /** 触发一次显式云同步：汇报结果；如存在分叉冲突自动打开裁决弹窗。 */

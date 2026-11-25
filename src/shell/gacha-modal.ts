@@ -22,6 +22,7 @@ export interface GachaModalDeps {
   readonly openModal: OpenModal
   addLog(text: string, error?: boolean): void
   onChanged?(): void
+  readonly shouldOpen?: () => boolean
 }
 
 const POOL_KIND_LABEL: Readonly<Record<string, string>> = {
@@ -45,6 +46,9 @@ export async function openGachaModal(deps: GachaModalDeps): Promise<void> {
   let selectedPoolId: string | undefined
   let latestResult: GachaDrawResult | undefined
   let historyItems: readonly GachaHistoryEntry[] = []
+  let lastAuthenticated = false
+  let lastAccountId: string | undefined
+  let loadGen = 0
   let closed = false
 
   const frame = h('div', { class: 'online-hub-modal gacha-modal', 'data-skin': 'gacha.frame' })
@@ -58,21 +62,32 @@ export async function openGachaModal(deps: GachaModalDeps): Promise<void> {
     feedbackError = isError
   }
 
-  const loadLocal = async () => {
+  const loadLocal = async (): Promise<boolean> => {
+    const gen = ++loadGen
     const [routeSnap, sess, poolsSnap, histSnap] = await Promise.all([
       deps.online.activeRoute().catch(() => undefined),
       deps.online.session().catch(() => undefined),
       deps.online.gacha.pools.list().catch(() => ({ pools: [] })),
       deps.online.gacha.draw.history().catch(() => ({ items: [] })),
     ])
+    if (closed || gen !== loadGen) return false
     hasRoute = Boolean(routeSnap?.activeBaseUrl)
     authenticated = sess?.authenticated === true
+    const nextAccountId = authenticated ? sess?.accountId : undefined
+    if ((lastAuthenticated && !authenticated) || (lastAuthenticated && authenticated && lastAccountId !== nextAccountId)) {
+      latestResult = undefined
+      feedbackText = ''
+      feedbackError = false
+    }
+    lastAuthenticated = authenticated
+    lastAccountId = nextAccountId
     activeRng = deps.online.activeGachaRng()
     pools = poolsSnap.pools
     historyItems = histSnap.items
     if (!selectedPoolId || !pools.some((p) => p.poolId === selectedPoolId)) {
       selectedPoolId = pools[0]?.poolId
     }
+    return true
   }
 
   const runAction = async (label: string, task: () => Promise<void>) => {
@@ -376,11 +391,12 @@ export async function openGachaModal(deps: GachaModalDeps): Promise<void> {
   }
 
   await loadLocal()
+  if (deps.shouldOpen && !deps.shouldOpen()) return
   draw()
   const unsub = deps.online.subscribe(() => {
     if (closed) return
-    void loadLocal().then(() => {
-      if (!closed) draw()
+    void loadLocal().then((applied) => {
+      if (applied && !closed) draw()
     })
   })
 

@@ -25,6 +25,7 @@ export interface PaymentModalDeps {
   onChanged?(): void
   onOpenAccountSettings?(): void
   openCheckoutUrl?(url: string): Promise<void> | void
+  readonly shouldOpen?: () => boolean
 }
 
 const CHANNEL_LABEL: Readonly<Record<string, string>> = {
@@ -60,6 +61,10 @@ export async function openPaymentModal(deps: PaymentModalDeps): Promise<void> {
   let products: readonly PaymentProduct[] = []
   let orders: readonly PaymentOrderSummary[] = []
   const orderCallbackIds = new Map<string, string>()
+  let lastAuthenticated = false
+  let lastAccountId: string | undefined
+  let lastProviderName: string | undefined
+  let loadGen = 0
   let closed = false
   let closeDialogRef: (() => void) | undefined
 
@@ -80,7 +85,8 @@ export async function openPaymentModal(deps: PaymentModalDeps): Promise<void> {
     feedbackError = isError
   }
 
-  const loadLocal = async () => {
+  const loadLocal = async (): Promise<boolean> => {
+    const gen = ++loadGen
     const [routeSnap, sess, prodSnap, balSnap, ordSnap] = await Promise.all([
       deps.online.activeRoute().catch(() => undefined),
       deps.online.session().catch(() => undefined),
@@ -88,10 +94,24 @@ export async function openPaymentModal(deps: PaymentModalDeps): Promise<void> {
       deps.online.payment.catalog.balances().catch(() => ({ balances: [] })),
       deps.online.payment.orders.list().catch(() => ({ items: [] })),
     ])
+    if (closed || gen !== loadGen) return false
     hasRoute = Boolean(routeSnap?.activeBaseUrl)
     authenticated = sess?.authenticated === true
+    const nextAccountId = authenticated ? sess?.accountId : undefined
+    const nextProviderName = deps.online.activePaymentProvider()
+    const accountChanged = (lastAuthenticated && !authenticated) || (lastAuthenticated && authenticated && lastAccountId !== nextAccountId)
+    const providerChanged = lastProviderName !== undefined && nextProviderName !== lastProviderName
+    if (accountChanged || providerChanged) {
+      realnameNeeded = false
+      orderCallbackIds.clear()
+      feedbackText = ''
+      feedbackError = false
+    }
+    lastAuthenticated = authenticated
+    lastAccountId = nextAccountId
+    lastProviderName = nextProviderName
     realname = sess?.realname
-    activeProviderName = deps.online.activePaymentProvider()
+    activeProviderName = nextProviderName
     const candidate = deps.online.paymentProviders().find((p) => p.name === activeProviderName)
     isolationKind = candidate?.channelKind
       ?? (routeSnap?.vaultIsolation === 'host-native'
@@ -104,6 +124,12 @@ export async function openPaymentModal(deps: PaymentModalDeps): Promise<void> {
     products = prodSnap.products
     balances = balSnap.balances
     orders = ordSnap.items
+    for (const ord of orders) {
+      if (ord.status === 'paid' || ord.status === 'cancelled' || ord.status === 'expired') {
+        orderCallbackIds.delete(ord.orderId)
+      }
+    }
+    return true
   }
 
   const runAction = async (label: string, task: () => Promise<void>) => {
@@ -347,11 +373,12 @@ export async function openPaymentModal(deps: PaymentModalDeps): Promise<void> {
   }
 
   await loadLocal()
+  if (deps.shouldOpen && !deps.shouldOpen()) return
   draw()
   const unsub = deps.online.subscribe(() => {
     if (closed) return
-    void loadLocal().then(() => {
-      if (!closed) draw()
+    void loadLocal().then((applied) => {
+      if (applied && !closed) draw()
     })
   })
 

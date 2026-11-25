@@ -156,6 +156,9 @@ export function mountShell(
   let onlineRouteLabel = '离线'
   let onlineHasRoute = false
   let onlineMailUnread = 0
+  let routeBadgeGen = 0
+  let hotfixStateGen = 0
+  let mailUnreadGen = 0
   let hotfixStatus: HotfixStatusSnapshot | undefined
   let hotfixPreviousPercent: number | undefined
   let hotfixBusy = false
@@ -285,21 +288,25 @@ export function mountShell(
       items.length ? h('ul', { class: 'log-list' }, ...items) : h('p', { class: 'note' }, '暂无日志')))
   }
 
-  const startImport = (label: string, ref: PackSourceRef) => {
-    const a = attached
-    if (!a) return
+  const startImport = (label: string, ref: PackSourceRef, owner = attached) => {
+    const a = owner
+    if (!a || disposed || attached !== a) return
     const key = `import-${++seq}`
     tasks.unshift({ key, name: label, state: 'verifying', meta: '扩展单元', detail: '正在解析清单并核验' })
     importing++
     addLog(`开始装载：${label}`)
     render()
-    a.control.load(ref).then((outcomes) => finishImport(key, label, outcomes), () => finishImport(key, label, [{ status: 'rejected', code: 'GUARD_INDETERMINATE' }]))
+    a.control.load(ref).then(
+      (outcomes) => finishImport(key, label, outcomes, a),
+      () => finishImport(key, label, [{ status: 'rejected', code: 'GUARD_INDETERMINATE' }], a),
+    )
   }
 
-  const finishImport = (key: string, label: string, outcomes: LoadOutcome[]) => {
+  const finishImport = (key: string, label: string, outcomes: LoadOutcome[], owner: ShellAttach) => {
+    if (disposed || attached !== owner) return
     importing--
     const at = tasks.findIndex((t) => t.key === key)
-    const units = attached?.control.units() ?? []
+    const units = owner.control.units() ?? []
     // 装载成功的单元出现在下方的已装载列表里；任务槽只留下被拒的结果
     const results: SlotModel[] = []
     outcomes.forEach((o, i) => {
@@ -319,25 +326,28 @@ export function mountShell(
     const a = attached
     if (!a) return
     const list = h('div', {})
+    let modalClosed = false
     const close = openModal('离线导入扩展单元', h('div', {},
       h('p', { class: 'note' }, '选择一个包目录或 ZIP 文件。每个单元都会先经准入判定；需要你确认时会弹出独立的信任页。'),
       list), (closeModal) => [
       h('button', { class: 'btn', type: 'button', 'data-skin': 'modal.button.cancel', onclick: closeModal }, '取消'),
       h('button', { class: 'btn', type: 'button', 'data-skin': 'modal.button.pick-zip', onclick: () => pick('zip', closeModal) }, '选择 ZIP 文件…'),
       h('button', { class: 'btn primary', type: 'button', 'data-skin': 'modal.button.pick-directory', onclick: () => pick('directory', closeModal) }, '选择目录…'),
-    ])
+    ], { onClose: () => { modalClosed = true } })
     function pick(form: 'directory' | 'zip', closeModal: () => void) {
       a!.picker.pick(form).then((picked) => {
-        if (!picked) return
+        if (disposed || attached !== a || modalClosed || !picked) return
         closeModal()
         startImport(picked.label, picked.ref)
       }, (e: unknown) => {
+        if (disposed || attached !== a || modalClosed) return
         replace(list, h('p', { class: 'note' }, `无法打开选择器：${e instanceof Error ? e.message : '当前平台不支持'}`))
       })
     }
     if (a.picker.list) {
       replace(list, h('p', { class: 'note' }, '正在读取已保存的包…'))
       a.picker.list().then((choices) => {
+        if (disposed || attached !== a || modalClosed) return
         replace(list, choices.length === 0
           ? h('p', { class: 'note' }, '没有已保存的包。')
           : h('ul', { class: 'pack-list' }, ...choices.map((c) => h('li', {},
@@ -346,10 +356,21 @@ export function mountShell(
               class: 'btn', type: 'button', 'data-skin': 'import.pack.button',
               onclick: () => {
                 close()
-                c.open().then((ref) => startImport(c.label, ref), () => addLog(`无法打开：${c.label}`, true))
+                c.open().then(
+                  (ref) => {
+                    if (disposed || attached !== a) return
+                    startImport(c.label, ref, a)
+                  },
+                  () => {
+                    if (!disposed && attached === a) addLog(`无法打开：${c.label}`, true)
+                  },
+                )
               },
             }, '装载')))))
-      }, () => replace(list, h('p', { class: 'note' }, '读取应用数据目录失败。')))
+      }, () => {
+        if (disposed || attached !== a || modalClosed) return
+        replace(list, h('p', { class: 'note' }, '读取应用数据目录失败。'))
+      })
     }
   }
 
@@ -439,6 +460,10 @@ export function mountShell(
       }
       return
     }
+    if (screenHost?.current()?.name === 'core:battle' && signal.type === 'gamepad' && standardInputRoute.resolve('control', signal)?.type === 'back') {
+      document.dispatchEvent(new CustomEvent(STORY_INPUT_EVENT, { detail: signal, cancelable: true }))
+      return
+    }
     if (storyNavigation.active() && !surface.hidden && !surface.closest('[inert], [hidden]')) {
       if (STORY_ONLY_GESTURES.has(signal.type) && surface.querySelector('.adv-choice-view')) return
       surface.dispatchEvent(new CustomEvent(STORY_INPUT_EVENT, { detail: signal, cancelable: true }))
@@ -522,19 +547,36 @@ export function mountShell(
         onChanged: screensChanged,
       }
     : undefined
+  const inflightModals = new Map<string, symbol>()
+  const launchModal = (key: string, openFn: (a: ShellAttach) => Promise<void>) => {
+    const a = attached
+    if (!a || disposed || inflightModals.has(key)) return
+    const token = Symbol(key)
+    inflightModals.set(key, token)
+    void openFn(a).catch((error: unknown) => {
+      if (!disposed && attached === a) addLog(`打开弹窗失败：${errorText(error)}`, true)
+    }).finally(() => {
+      if (inflightModals.get(key) === token) inflightModals.delete(key)
+    })
+  }
   const openGc = (options?: { manual?: boolean; initialScan?: Awaited<ReturnType<SaveGcControl['scan']>> }) => {
-    const gc = attached?.gc
-    if (!gc) return
-    void openGcModal({
-      gc,
-      dismissRemote: (id) => attached?.cloud ? attached.cloud.dismissTombstone(id) : Promise.resolve(),
-      openModal,
-      confirm: confirmAction,
-      addLog,
-      onChanged: screensChanged,
-    }, options)
+    launchModal('gc', async (a) => {
+      const gc = a.gc
+      if (!gc) return
+      await openGcModal({
+        gc,
+        dismissRemote: (id) => attached?.cloud ? attached.cloud.dismissTombstone(id) : Promise.resolve(),
+        openModal,
+        confirm: confirmAction,
+        addLog,
+        onChanged: screensChanged,
+        shouldOpen: () => !disposed && attached === a,
+      }, options)
+    })
   }
   let settledTriggered = false
+  let onlineInitPromise: Promise<void> | undefined
+  let onlineTouched = { route: false, transport: false, gachaRng: false, paymentProvider: false }
   // 皮肤（Q74、Q85）：用户选用的皮肤名长期保存；所属单元卸载即回到内置样式，再装载即恢复
   let skins: SkinEngine | undefined
   const skinRegistry = () => attached?.context.get('ui:skins') as { ids(): string[]; get(id: string): SkinEntry | undefined } | undefined
@@ -703,14 +745,22 @@ export function mountShell(
         transportSource: (name: string) => attached?.control.implSource('net:transport@1', name)?.name,
         gachaRngSource: (name: string) => attached?.control.implSource('gacha:rng@1', name)?.name,
         paymentProviderSource: (name: string) => attached?.control.implSource('payment:provider@1', name)?.name,
-        saveRoutePref: (baseUrl: string | undefined, routeId: string | undefined) =>
-          onlinePref.save({ customBaseUrl: baseUrl, routeId }),
-        saveTransportPref: (name: string | undefined) =>
-          onlinePref.save({ transport: name }),
-        saveGachaRngPref: (name: string | undefined) =>
-          onlinePref.save({ gachaRng: name }),
-        savePaymentProviderPref: (name: string | undefined) =>
-          onlinePref.save({ paymentProvider: name }),
+        saveRoutePref: (baseUrl: string | undefined, routeId: string | undefined) => {
+          onlineTouched.route = true
+          return onlinePref.save({ customBaseUrl: baseUrl, routeId })
+        },
+        saveTransportPref: (name: string | undefined) => {
+          onlineTouched.transport = true
+          return onlinePref.save({ transport: name })
+        },
+        saveGachaRngPref: (name: string | undefined) => {
+          onlineTouched.gachaRng = true
+          return onlinePref.save({ gachaRng: name })
+        },
+        savePaymentProviderPref: (name: string | undefined) => {
+          onlineTouched.paymentProvider = true
+          return onlinePref.save({ paymentProvider: name })
+        },
       }
     },
   }, storyKeyboard)
@@ -817,12 +867,13 @@ export function mountShell(
         'online-hub',
         a?.online ? '在线中心' : '在线中心（暂未提供）',
         a?.online ? () => {
-          void openOnlineHubModal({
-            online: a.online!,
+          launchModal('online-hub', (cur) => openOnlineHubModal({
+            online: cur.online!,
             openModal,
             addLog,
             onChanged: screensChanged,
-          })
+            shouldOpen: () => !disposed && attached === cur,
+          }))
         } : undefined,
         { title: a?.online ? '查看活动日程、公告、邮箱与好友社交' : '在线中心随 Phase 5 第 3 批提供' },
         ...(a?.online && onlineMailUnread > 0
@@ -833,12 +884,13 @@ export function mountShell(
         'gacha',
         a?.online ? '扭蛋' : '扭蛋（暂未提供）',
         a?.online ? () => {
-          void openGachaModal({
-            online: a.online!,
+          launchModal('gacha', (cur) => openGachaModal({
+            online: cur.online!,
             openModal,
             addLog,
             onChanged: screensChanged,
-          })
+            shouldOpen: () => !disposed && attached === cur,
+          }))
         } : undefined,
         { title: a?.online ? '查看扭蛋卡池概率公示、保底／天井兑换与本地模拟抽卡' : '扭蛋随 Online 提供' },
       ),
@@ -846,16 +898,17 @@ export function mountShell(
         'payment',
         a?.online ? '商城' : '商城（暂未提供）',
         a?.online ? () => {
-          void openPaymentModal({
-            online: a.online!,
+          launchModal('payment', (cur) => openPaymentModal({
+            online: cur.online!,
             openModal,
             addLog,
             onChanged: screensChanged,
+            shouldOpen: () => !disposed && attached === cur,
             onOpenAccountSettings: () => {
               const nav = navigator()
               if (nav) nav.open('core:settings', { group: 'account' })
             },
-          })
+          }))
         } : undefined,
         { title: a?.online ? '查看在售商品、在线余额与宿主持有凭据支付订单' : '商城随 Online 提供' },
       ),
@@ -941,17 +994,21 @@ export function mountShell(
     renderHotfixBar()
     void fn(a.online)
       .then(async () => {
-        if (attached !== a) return
-        hotfixStatus = await a.online!.hotfix.status()
+        if (disposed || attached !== a) return
+        const gen = ++hotfixStateGen
+        const st = await a.online!.hotfix.status()
+        if (disposed || attached !== a || gen !== hotfixStateGen) return
+        if (st.releaseId !== hotfixStatus?.releaseId) hotfixPreviousPercent = undefined
+        hotfixStatus = st
         const view = await a.trust.binding.signingList().catch(() => undefined)
-        if (view) expired = view.expired
+        if (!disposed && attached === a && view) expired = view.expired
       })
       .catch((error: unknown) => {
-        addLog(`热更新操作未完成：${errorText(error)}`, true)
+        if (!disposed) addLog(`热更新操作未完成：${errorText(error)}`, true)
       })
       .finally(() => {
         hotfixBusy = false
-        render()
+        if (!disposed && attached === a) render()
       })
   }
 
@@ -997,7 +1054,7 @@ export function mountShell(
       controls.push(h('button', {
         class: 'slot-btn primary',
         type: 'button',
-        disabled: hotfixBusy,
+        disabled: !onlineHasRoute || hotfixBusy,
         'data-skin': 'hotfix.button.apply',
         onclick: () => runHotfixTask('开始下载并应用热更新…', async (o) => {
           const res = await o.hotfix.apply()
@@ -1111,7 +1168,14 @@ export function mountShell(
       attached = a
       playback = mountPlayback(a.context, surface, main, openModal, a.control, storyNavigation, cloudUi)
       attachCleanups.push(() => { playback?.dispose(); playback = undefined })
-      translateBoard = mountTranslateBoard({ context: a.context, control: a.control, tier: a.tier, picker: a.picker, openModal, addLog, startImport })
+      translateBoard = mountTranslateBoard({ context: a.context, control: a.control, tier: a.tier, picker: a.picker, openModal, addLog, startImport: (label, ref) => startImport(label, ref, a) })
+      onlineInitPromise = undefined
+      onlineTouched = { route: false, transport: false, gachaRng: false, paymentProvider: false }
+      routeBadgeGen++
+      hotfixStateGen++
+      mailUnreadGen++
+      inflightModals.clear()
+      attachCleanups.push(() => { translateBoard = undefined; onlineInitPromise = undefined; inflightModals.clear(); importing = 0 })
       // 界面容器：以内置主页为栈底打开（Q74）；切换界面语言后主页按当前语言重画
       const screens = screenSlot()!
       // 设回长期保存的界面实现选择（Q88：所选实现此时可尚未登记，登记即生效）与界面语言
@@ -1157,8 +1221,9 @@ export function mountShell(
       if (a.online) {
         const online = a.online
         const syncRouteBadge = () => {
+          const gen = ++routeBadgeGen
           void online.activeRoute().then((snap) => {
-            if (attached !== a) return
+            if (disposed || attached !== a || gen !== routeBadgeGen) return
             const active = snap.routes.find((r) => r.id === snap.activeRouteId)
             onlineRouteLabel = active ? active.label : '离线'
             onlineHasRoute = Boolean(snap.activeBaseUrl)
@@ -1167,8 +1232,9 @@ export function mountShell(
           }).catch(() => {})
         }
         const syncHotfixState = () => {
+          const gen = ++hotfixStateGen
           void online.hotfix.status().then((st) => {
-            if (attached !== a) return
+            if (disposed || attached !== a || gen !== hotfixStateGen) return
             if (st.releaseId !== hotfixStatus?.releaseId) hotfixPreviousPercent = undefined
             hotfixStatus = st
             renderHotfixBar()
@@ -1176,68 +1242,80 @@ export function mountShell(
           }).catch(() => {})
         }
         const syncMailUnread = () => {
+          const gen = ++mailUnreadGen
           void online.liveops.mail.unreadCount().then((n) => {
-            if (attached !== a || n === onlineMailUnread) return
+            if (disposed || attached !== a || gen !== mailUnreadGen || n === onlineMailUnread) return
             onlineMailUnread = n
             renderTopbar()
           }).catch(() => {})
         }
-        const applySavedOnline = () => {
+        const applySavedOnline = async () => {
           if (attached !== a) return
           const saved = onlinePref.current()
-          if (saved.transport) {
+          if (!onlineTouched.transport && saved.transport) {
             try {
               online.restoreTransport(saved.transport)
             } catch {
               // 忽略非法记录
             }
           }
-          if (saved.gachaRng) {
+          if (!onlineTouched.gachaRng && saved.gachaRng) {
             try {
               online.restoreGachaRng(saved.gachaRng)
             } catch {
               // 忽略非法记录
             }
           }
-          if (saved.paymentProvider) {
+          if (!onlineTouched.paymentProvider && saved.paymentProvider) {
             try {
               online.restorePaymentProvider(saved.paymentProvider)
             } catch {
               // 忽略非法记录
             }
           }
-          if (saved.customBaseUrl) {
-            void online.setCustomRoute(saved.customBaseUrl, saved.customLabel).then(syncRouteBadge).catch(() => {})
+          if (!onlineTouched.route && saved.customBaseUrl) {
+            await online.setCustomRoute(saved.customBaseUrl, saved.customLabel).then(syncRouteBadge).catch(() => {})
           } else {
             syncRouteBadge()
           }
         }
-        applySavedOnline()
         syncHotfixState()
         syncMailUnread()
-        void onlinePref.ready.then(applySavedOnline)
+        onlineInitPromise = onlinePref.ready.then(() => applySavedOnline()).catch(() => {})
         attachCleanups.push(online.subscribe(() => {
           syncRouteBadge()
           syncHotfixState()
           syncMailUnread()
           screensChanged()
         }))
+        let lastMailAuth: boolean | undefined
+        let lastMailAccountId: string | undefined
         attachCleanups.push(a.context.on('account:on-login', (ev) => {
-          if (attached !== a) return
-          if (!ev.session.authenticated && onlineMailUnread !== 0) {
-            onlineMailUnread = 0
-            renderTopbar()
+          if (disposed || attached !== a) return
+          const authed = ev.session.authenticated === true
+          const nextId = authed ? ev.session.accountId : undefined
+          const changed = !authed || (lastMailAuth === true && lastMailAccountId !== nextId)
+          lastMailAuth = authed
+          lastMailAccountId = nextId
+          if (changed) {
+            mailUnreadGen++
+            if (onlineMailUnread !== 0) {
+              onlineMailUnread = 0
+              renderTopbar()
+            }
           }
         }))
         attachCleanups.push(a.context.on('liveops:on-event', (ev) => {
-          if (attached !== a) return
+          if (disposed || attached !== a) return
+          mailUnreadGen++
           if (ev.unreadCount !== onlineMailUnread) {
             onlineMailUnread = ev.unreadCount
             renderTopbar()
           }
         }))
         attachCleanups.push(a.context.on('update:on-progress', (ev) => {
-          if (attached !== a) return
+          if (disposed || attached !== a) return
+          hotfixStateGen++
           if (ev.status.releaseId !== hotfixStatus?.releaseId) hotfixPreviousPercent = undefined
           hotfixStatus = ev.status
           renderHotfixBar()
@@ -1288,6 +1366,7 @@ export function mountShell(
         release: (handle) => release(handle),
         degrade: (note) => addLog(`皮肤：${note}`, true),
       })
+      attachCleanups.push(() => { skins?.dispose(); skins = undefined })
       applySkin()
       const onResize = () => skins?.place()
       window.addEventListener('resize', onResize)
@@ -1313,15 +1392,22 @@ export function mountShell(
         applySkin()
       }))
       a.trust.binding.signingList().then((v) => {
+        if (disposed || attached !== a) return
         expired = v.expired
         render()
-      }, () => addLog('读取官方签名清单失败', true))
+      }, () => {
+        if (!disposed && attached === a) addLog('读取官方签名清单失败', true)
+      })
       gamepad.sync()
       render()
     },
     dispose() {
       if (disposed) return
       disposed = true
+      routeBadgeGen++
+      hotfixStateGen++
+      mailUnreadGen++
+      inflightModals.clear()
       gamepad.dispose()
       touch.dispose()
       while (modals.length) modals[modals.length - 1]!.close()
@@ -1337,62 +1423,81 @@ export function mountShell(
       if (settledTriggered) return
       settledTriggered = true
       const a = attached
-      const cloud = a?.cloud
-      const online = a?.online
-      const gc = a?.gc
+      if (!a || disposed) return
+      const cloud = a.cloud
+      const online = a.online
+      const gc = a.gc
+      const alive = () => !disposed && attached === a
       void (async () => {
         if (cloud) {
           try {
             const sync = await cloud.syncNow()
+            if (!alive()) return
             if (sync.status === 'synced') addLog(`云存档启动同步完成：推送 ${sync.pushed}、拉取 ${sync.pulled}`)
             else if (sync.status === 'conflict') addLog(`云存档同步检测到 ${sync.conflicts} 项冲突，请在「存读档」或「存储与清理」中裁决`, true)
             else if (sync.status === 'error') addLog(`启动期云同步跳过：${sync.error ?? '未知错误'}`, true)
             if (sync.pulled > 0 || sync.conflicts > 0 || sync.remoteTombstonesPending > 0) screensChanged()
           } catch (error: unknown) {
+            if (!alive()) return
             addLog(`启动期云同步跳过：${errorText(error)}`, true)
           }
         }
-        // BS2（doc-v1.131.0）：仅在已配置在线线路时静默同步远程签名清单与热更新清单、刷新公开活动公告并在已登录时刷新邮箱未读数；离线零请求
-        if (online && attached === a) {
+        if (!alive()) return
+        // BS2（doc-v1.131.0）：先等待本机在线线路与适配器偏好恢复完成，再在已配置在线线路时执行启动静默巡检；离线零请求
+        if (onlineInitPromise) await onlineInitPromise
+        if (!alive()) return
+        if (online) {
           try {
             const routeSnap = await online.activeRoute()
+            if (!alive()) return
             if (routeSnap.activeBaseUrl) {
               const st = await online.hotfix.check({ silentOffline: true })
-              if (attached === a) {
-                hotfixStatus = st
-                if (st.signingListUpdated) {
-                  const view = await a.trust.binding.signingList().catch(() => undefined)
-                  if (view) expired = view.expired
-                  addLog('启动期已自动同步并验签最新官方签名清单')
-                }
-                if (st.pendingCount > 0) {
-                  addLog(`检测到 ${st.pendingCount} 项可用热更新（批次 ${st.releaseId ?? '默认'}），可在下载浮层点击「立即更新」`)
-                }
-                if (st.forbiddenCount > 0) {
-                  addLog(`热更新安全守卫已拦截 ${st.forbiddenCount} 项越权条目`, true)
-                }
+              if (!alive()) return
+              hotfixStateGen++
+              hotfixStatus = st
+              if (st.signingListUpdated) {
+                const view = await a.trust.binding.signingList().catch(() => undefined)
+                if (!alive()) return
+                if (view) expired = view.expired
+                addLog('启动期已自动同步并验签最新官方签名清单')
+              }
+              if (st.pendingCount > 0) {
+                addLog(`检测到 ${st.pendingCount} 项可用热更新（批次 ${st.releaseId ?? '默认'}），可在下载浮层点击「立即更新」`)
+              }
+              if (st.forbiddenCount > 0) {
+                addLog(`热更新安全守卫已拦截 ${st.forbiddenCount} 项越权条目`, true)
               }
               const sched = await online.liveops.schedule.refresh({ silentOffline: true }).catch(() => undefined)
-              if (sched && attached === a && sched.events.length > 0) {
+              if (!alive()) return
+              if (sched && sched.events.length > 0) {
                 const activeCount = sched.events.filter((e) => e.status === 'active').length
                 if (activeCount > 0) addLog(`当前有 ${activeCount} 项在线活动进行中，可打开顶栏「在线中心」查看`)
               }
               const sess = await online.session().catch(() => undefined)
-              if (sess?.authenticated && attached === a) {
+              if (!alive()) return
+              if (sess?.authenticated) {
                 const mail = await online.liveops.mail.refresh({ silentOffline: true }).catch(() => undefined)
-                if (mail && attached === a) onlineMailUnread = mail.unreadCount
+                if (!alive()) return
+                if (mail) {
+                  mailUnreadGen++
+                  onlineMailUnread = mail.unreadCount
+                }
               }
-              if (attached === a) render()
+              if (!alive()) return
+              render()
             }
           } catch (error: unknown) {
+            if (!alive()) return
             addLog(`启动期在线巡检已跳过：${errorText(error)}`, true)
           }
         }
         if (gc) {
           const scan = await gc.scan()
+          if (!alive()) return
           if (scan.shouldPrompt) openGc({ manual: false, initialScan: scan })
         }
       })().catch((error: unknown) => {
+        if (!alive()) return
         addLog(`启动期孤儿扫描已安全跳过：${errorText(error)}`, true)
       })
     },

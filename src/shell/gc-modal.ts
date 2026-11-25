@@ -17,6 +17,7 @@ export interface GcModalDeps {
   confirm(title: string, body: string, onConfirm: () => void, confirmLabel?: string): void
   addLog(text: string, error?: boolean): void
   onChanged?(): void
+  readonly shouldOpen?: () => boolean
 }
 
 const REASON_LABELS: Readonly<Record<GcReason, string>> = {
@@ -35,12 +36,14 @@ export async function openGcModal(
   try {
     scan = options.initialScan ?? await deps.gc.scan()
   } catch (error) {
+    if (deps.shouldOpen && !deps.shouldOpen()) return
     const message = error instanceof Error ? error.message : String(error)
     deps.addLog(`孤儿数据检查失败（已按安全规则中止清理）：${message}`, true)
     deps.openModal('孤儿数据清理（已安全停用）', h('div', { class: 'gc-modal', 'data-skin': 'gc.frame' },
       h('p', { class: 'gc-warning', 'data-skin': 'gc.warning' }, `无法完整读取归属登记，按 fail-closed 安全原则禁止执行任何清理：${message}`)))
     return
   }
+  if (deps.shouldOpen && !deps.shouldOpen()) return
 
   const items: readonly GcCandidate[] = options.manual ? scan.all : scan.triggered
   if (items.length === 0) {
