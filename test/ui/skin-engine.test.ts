@@ -121,4 +121,65 @@ describe('皮肤引擎', () => {
     expect(t.engine.current()).toBeUndefined()
     expect(t.notes.at(-1)).toContain('未能读取')
   })
+
+  it('并发 apply 时先发后至的旧皮肤仅撤销自身多余 blob URL，绝不误杀新皮肤正在使用的 URL', async () => {
+    const host = document.createElement('div')
+    host.style.cssText = 'width: 400px; height: 300px;'
+    host.innerHTML = '<div data-skin="home.frame" style="width: 300px; height: 200px"></div>'
+    document.body.append(host)
+    nodes.push(host)
+
+    let releaseSlow!: () => void
+    const slowGate = new Promise<void>((r) => { releaseSlow = r })
+    const entries: SkinEntry[] = [
+      { name: '慢皮肤', slices: 'assets/demo/skin/slow-slices.json' },
+      { name: '快皮肤', slices: 'assets/demo/skin/fast-slices.json' },
+    ]
+    const jsonFiles: Record<string, unknown> = {
+      'assets/demo/skin/slow-slices.json': { 'home.frame': { image: 'assets/demo/skin/slow.png', slice: [4, 4, 4, 4] } },
+      'assets/demo/skin/fast-slices.json': { 'home.frame': { image: 'assets/demo/skin/fast.png', slice: [4, 4, 4, 4] } },
+    }
+    const created: string[] = []
+    const revoked: string[] = []
+    const origCreate = URL.createObjectURL.bind(URL)
+    const origRevoke = URL.revokeObjectURL.bind(URL)
+    URL.createObjectURL = (blob: Blob | MediaSource) => {
+      const u = origCreate(blob)
+      created.push(u)
+      return u
+    }
+    URL.revokeObjectURL = (u: string) => {
+      revoked.push(u)
+      origRevoke(u)
+    }
+
+    try {
+      engine = createSkinEngine({
+        entries: () => entries,
+        async acquire(vpath, as) {
+          if (as === 'json') return { value: jsonFiles[vpath] }
+          if (vpath === 'assets/demo/skin/slow.png') await slowGate
+          return { value: await bitmap() }
+        },
+        release() {},
+        degrade() {},
+      })
+      const first = engine.apply('慢皮肤')
+      await Promise.resolve()
+      await engine.apply('快皮肤')
+      const liveBorder = getComputedStyle(host.querySelector('[data-skin="home.frame"]')!).borderImageSource
+      const liveUrl = /url\("([^"]+)"\)/.exec(liveBorder)?.[1]
+      expect(liveUrl).toBeTruthy()
+      releaseSlow()
+      await first
+      expect(engine.current()).toBe('快皮肤')
+      expect(revoked).not.toContain(liveUrl)
+      engine.dispose()
+      expect(revoked).toContain(liveUrl)
+      expect(created.length).toBeGreaterThanOrEqual(1)
+    } finally {
+      URL.createObjectURL = origCreate
+      URL.revokeObjectURL = origRevoke
+    }
+  })
 })

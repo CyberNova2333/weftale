@@ -111,19 +111,25 @@ export function createSkinEngine(deps: SkinEngineDeps): SkinEngine {
     }
   }
 
-  async function image(vpath: string, cache: Map<string, string | undefined>): Promise<string | undefined> {
+  async function image(vpath: string, cache: Map<string, string | undefined>, mine: number, collected: string[]): Promise<string | undefined> {
     if (cache.has(vpath)) return cache.get(vpath)
     let url: string | undefined
     try {
       const handle = await deps.acquire(vpath, 'texture')
       try {
+        if (mine !== generation) return undefined
         url = await bitmapUrl(handle.value as ImageBitmap)
-        urls.push(url)
+        if (mine !== generation) {
+          URL.revokeObjectURL(url)
+          url = undefined
+          return undefined
+        }
+        collected.push(url)
       } finally {
         deps.release(handle)
       }
     } catch (error) {
-      deps.degrade(`皮肤图片未能取用：${vpath}（${error instanceof Error ? error.message : String(error)}）`)
+      if (mine === generation) deps.degrade(`皮肤图片未能取用：${vpath}（${error instanceof Error ? error.message : String(error)}）`)
     }
     cache.set(vpath, url)
     return url
@@ -145,28 +151,27 @@ export function createSkinEngine(deps: SkinEngineDeps): SkinEngine {
     let controlValues: Record<string, SkinControl> = {}
     try {
       const [t, s, c] = await Promise.all([loadJson(entry.tokens), loadJson(entry.slices), loadJson(entry.controls)])
+      if (mine !== generation) return
       if (t !== undefined) { const p = parseThemedTokens(t); report('tokens.json', p.rejected); tokenValues = p.value }
       if (s !== undefined) { const p = parseSlices(s); report('slices.json', p.rejected); sliceValues = p.value }
       if (c !== undefined) { const p = parseControls(c); report('controls.json', p.rejected); controlValues = p.value }
     } catch (error) {
+      if (mine !== generation) return
       deps.degrade(`皮肤「${entry.name}」未能读取：${error instanceof Error ? error.message : String(error)}；回到内置样式`)
-      if (mine === generation) { clear(); current = undefined }
+      clear()
+      current = undefined
       return
     }
     const cache = new Map<string, string | undefined>()
     const images = new Set<string>([...Object.values(sliceValues).map((s) => s.image), ...Object.values(controlValues).flatMap((c) => [c.fill?.image, c.icon].filter((v): v is string => !!v))])
-    const previous = urls
-    urls = []
-    await Promise.all([...images].map((vpath) => image(vpath, cache)))
+    const collected: string[] = []
+    await Promise.all([...images].map((vpath) => image(vpath, cache, mine, collected)))
     if (mine !== generation) {
-      for (const url of urls) URL.revokeObjectURL(url)
-      urls = previous
+      for (const url of collected) URL.revokeObjectURL(url)
       return
     }
-    const fresh = urls
-    urls = previous
     clear()
-    urls = fresh
+    urls = collected
     current = entry.name
     controls = controlValues
 
