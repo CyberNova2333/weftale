@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from 'vitest'
 import { startKernel, type Harness } from '../helpers/kernel-harness'
 import { baseManifest, makeUnit } from '../helpers/packs'
-import type { GrowthEquipments, GrowthStats } from '../../src/core/growth/index'
+import type { GrowthEquipments, GrowthItems, GrowthStats } from '../../src/core/growth/index'
 import type { FlagsService } from '../../src/core/scriptplay/flags'
 import type { SaveSlotsService } from '../../src/core/save/index'
 import type { VmService } from '../../src/core/scriptplay/index'
@@ -74,4 +74,21 @@ it.skipIf(typeof indexedDB === 'undefined')('装备库存与穿戴经真实 Save
     expect(eq.equipped('demo:a')).toEqual(['demo:blade'])
     expect(stats.read('demo:a').stats.power).toBe(15)
   } finally { await slots.remove(slot) }
+})
+
+it('两件装备或两个道具共用同一 count 旗标时拒绝写入，不越界串改', async () => {
+  h = await startKernel({ growth: true })
+  const files = await makeUnit({ ...baseManifest, id: 'demo.shared-flags', kind: 'datapack', ir: '^1', flagNamespaces: ['demo'] }, {
+    'data/growth/equipments/demo/eq1.json': JSON.stringify({ value: { name: '剑一', count: 'demo:shared-eq', stats: { power: 1 } } }),
+    'data/growth/equipments/demo/eq2.json': JSON.stringify({ value: { name: '剑二', count: 'demo:shared-eq', stats: { power: 2 } } }),
+    'data/growth/items/demo/it1.json': JSON.stringify({ value: { name: '甲材', count: 'demo:shared-item' } }),
+    'data/growth/items/demo/it2.json': JSON.stringify({ value: { name: '乙材', count: 'demo:shared-item' } }),
+  })
+  expect(await h.control.load({ form: 'builtin', source: { files } })).toMatchObject([{ status: 'loaded' }])
+  const eq = h.root.get('growth:equipments') as GrowthEquipments
+  const items = h.root.get('growth:items') as GrowthItems
+  expect(() => eq.grant('demo:eq1')).toThrow('旗标不得复用：demo:shared-eq')
+  expect(() => items.grant('demo:it1')).toThrow('旗标不得复用：demo:shared-item')
+  expect(eq.balance('demo:eq1')).toBe(0)
+  expect(items.balance('demo:it1')).toBe(0)
 })

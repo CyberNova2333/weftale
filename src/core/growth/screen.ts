@@ -93,6 +93,10 @@ export function growthScreen(deps: GrowthScreenDeps) {
         status.textContent = errorText(error)
         status.setAttribute('role', 'alert')
       }
+      const readBalance = (read: () => number): string => {
+        try { return String(read()) }
+        catch (error) { return `读取失败（${errorText(error)}）` }
+      }
       const paint = (read: GrowthRead) => {
         shown = read
         level.textContent = `等级 ${read.level} / ${read.cap}（觉醒 ${read.tier}）`
@@ -103,8 +107,7 @@ export function growthScreen(deps: GrowthScreenDeps) {
           enhance.disabled = true
         } else {
           const rows = read.next.cost.map(({ item, count }) => {
-            let have: string
-            try { have = String(deps.items.balance(item)) } catch (error) { have = `读取失败（${errorText(error)}）` }
+            const have = readBalance(() => deps.items.balance(item))
             return el(doc, 'li', { 'data-item': item }, itemName(item), ` 需要 ${count}，持有 ${have}`)
           })
           next.replaceChildren(el(doc, 'p', {}, `下一级：${read.next.level}`), el(doc, 'ul', { class: 'adv-growth-cost' }, ...rows))
@@ -115,8 +118,7 @@ export function growthScreen(deps: GrowthScreenDeps) {
           awakenButton.disabled = true
         } else {
           const rows = read.awaken.cost.map(({ item, count }) => {
-            let have: string
-            try { have = String(deps.items.balance(item)) } catch (error) { have = `读取失败（${errorText(error)}）` }
+            const have = readBalance(() => deps.items.balance(item))
             return el(doc, 'li', { 'data-item': item }, itemName(item), ` 需要 ${count}，持有 ${have}`)
           })
           const maxed = read.level >= read.cap
@@ -141,7 +143,7 @@ export function growthScreen(deps: GrowthScreenDeps) {
                 status.textContent = `${active ? '卸下' : '装备'}成功：${item}`
               } catch (error) { showError(error) }
             } }, active ? '卸下' : '装备')
-            equipmentArea.append(el(doc, 'p', {}, item, ` 持有 ${equipment.balance(item)} `, button))
+            equipmentArea.append(el(doc, 'p', {}, item, ` 持有 ${readBalance(() => equipment.balance(item))} `, button))
           }
         }
         skillArea.replaceChildren(el(doc, 'h3', {}, '技能强化'))
@@ -155,14 +157,19 @@ export function growthScreen(deps: GrowthScreenDeps) {
               status.textContent = `技能强化成功：${skill.skill} 等级 ${after.level}`
             } catch (error) { showError(error) }
           } }, '强化技能')
-          const costs = skill.next?.cost.map(({ item, count }) => el(doc, 'li', {}, itemName(item), ` 需要 ${count}，持有 ${deps.items.balance(item)}`)) ?? []
+          const costs = skill.next?.cost.map(({ item, count }) => el(doc, 'li', {}, itemName(item), ` 需要 ${count}，持有 ${readBalance(() => deps.items.balance(item))}`)) ?? []
           skillArea.append(el(doc, 'div', {}, el(doc, 'p', {}, `${skill.skill} 等级 ${skill.level} / ${skill.cap}`, button), el(doc, 'ul', {}, ...costs)))
         }
-        const balances = deps.items.list()
-        owned.replaceChildren(el(doc, 'p', { class: 'adv-growth-owned-title' }, '持有素材'),
-          balances.length === 0
-            ? el(doc, 'p', { class: 'adv-growth-empty' }, '还没有素材。')
-            : el(doc, 'ul', {}, ...balances.map(({ item, count }) => el(doc, 'li', { 'data-item': item }, itemName(item), ` × ${count}`))))
+        try {
+          const balances = deps.items.list()
+          owned.replaceChildren(el(doc, 'p', { class: 'adv-growth-owned-title' }, '持有素材'),
+            balances.length === 0
+              ? el(doc, 'p', { class: 'adv-growth-empty' }, '还没有素材。')
+              : el(doc, 'ul', {}, ...balances.map(({ item, count }) => el(doc, 'li', { 'data-item': item }, itemName(item), ` × ${count}`))))
+        } catch (error) {
+          owned.replaceChildren(el(doc, 'p', { class: 'adv-growth-owned-title' }, '持有素材'),
+            el(doc, 'p', {}, `读取失败（${errorText(error)}）`))
+        }
       }
       const draw = () => {
         if (!live()) return

@@ -243,3 +243,14 @@ it('技能区键盘强化、余额不足播报与上限禁用', async () => {
   expect(button(t.area, '强化技能').disabled).toBe(true)
   expect(t.area.querySelector('[aria-live]')!.textContent).toContain('技能强化成功')
 })
+
+it('装备或技能消耗的道具余额旗标无效时仅在对应行提示读取失败，不崩坏页面与主角强化', async () => {
+  const t = setup({ equipment: true, skills: true })
+  t.flags.apply({ flag: 'demo:shard', op: 'set', value: -1 })
+  t.flags.apply({ flag: 'demo:sword-count', op: 'set', value: 'bad-count' })
+  await tick()
+  expect(t.area.querySelector('.adv-growth-level')!.textContent).toBe('等级 1 / 2（觉醒 0）')
+  expect(t.area.textContent).toContain('读取失败')
+  expect(t.area.querySelectorAll('div[aria-label="技能强化"] li')[0]!.textContent).toContain('读取失败')
+  expect(button(t.area, '强化').disabled).toBe(false)
+})

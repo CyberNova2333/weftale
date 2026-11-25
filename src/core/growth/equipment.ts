@@ -64,7 +64,7 @@ export function createEquipments(deps: EquipmentDeps): GrowthEquipments {
     for (const id of deps.definitions.ids()) if (definition(id).count === flag) throw new Error('穿戴与数量旗标不得复用')
     if (value && balance(item) < uses + 1) throw new Error('持有份数不足')
     const after = value ? [...current, item] : current.filter(id => id !== item)
-    deps.owned([flag])
+    deps.owned([flag, definition(item).count])
     deps.preview(target, after)
     deps.flags().apply({ flag, op: 'set', value })
     return after

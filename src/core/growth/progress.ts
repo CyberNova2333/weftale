@@ -30,7 +30,7 @@ export function createGrowthProgress(deps: Dependencies): { save: GrowthSaveServ
     return entry ? [{ id, target: entry.target, skill: entry.skill, flag: entry.level }] : []
   })
   const observe = () => {
-    // 旧档原包尚未齐全时，当前条目可能属于错误版本，不把它们变成持久诊断依据。
+    // 旧档原包尚未齐全时，当前条目可能属于错误版本，不把它们变成持久诊断依据；保留历史绑定键供后续核对绑定相容性。
     if (unresolved.length) return
     for (const d of current()) known.set(key(d), d)
   }

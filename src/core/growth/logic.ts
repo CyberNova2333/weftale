@@ -174,8 +174,8 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
       role(entry.flag, `awaken:${entry.profile}:${entry.tier}`)
     }
     for (const id of deps.skillUps.ids()) { const entry = deps.skillUps.get(id)!; role(entry.level, `skill:${entry.target}:${entry.skill}`) }
-    for (const id of deps.items.ids()) role(deps.items.get(id)!.count, 'inventory')
-    for (const id of deps.equipments.ids()) role(deps.equipments.get(id)!.count, 'equipment-count')
+    for (const id of deps.items.ids()) role(deps.items.get(id)!.count, `inventory:${id}`)
+    for (const id of deps.equipments.ids()) role(deps.equipments.get(id)!.count, `equipment-count:${id}`)
     for (const name of names) if ((roles.get(name)?.size ?? 0) > 1) throw new Error(`旗标不得复用：${name}`)
     const owners = deps.owners()
     for (const name of names) if (!owners.has(namespaceOf(name))) throw new Error(`旗标命名空间没有已装载的所有者：${namespaceOf(name)}`)
