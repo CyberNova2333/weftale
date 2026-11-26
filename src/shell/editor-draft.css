@@ -61,3 +61,7 @@
   .editor-content:has(.editor-player) { grid-template-columns: minmax(0, 1fr); }
   .editor-player { border-inline-start: 0; border-block-start: 1px solid var(--line); }
 }
+
+.editor-export { margin-block-start: 1rem; }
+.editor-export-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .6rem; margin-block: .75rem; }
+.editor-export output { display: block; overflow-wrap: anywhere; }

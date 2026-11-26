@@ -107,7 +107,7 @@ describe('editor:doc', () => {
     expect(query('validate')).toEqual({ ok: true })
     expect(query('saveDraft')).toBe(doc.saveDraft())
     expect(() => query('checkIrCompatibility', '^1')).not.toThrow()
-    for (const method of ['load', 'setEntry', 'putNode', 'removeNode', 'addEdge', 'removeEdge', 'exportFormal']) {
+    for (const method of ['load', 'setEntry', 'putNode', 'removeNode', 'addEdge', 'removeEdge', 'exportFormal', 'exportDatapack']) {
       expect(() => query(method)).toThrow(`无权调用 editor:doc#${method}`)
     }
     expect(doc.snapshot()).toEqual(graph())

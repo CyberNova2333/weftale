@@ -23,6 +23,7 @@ export default defineContract({
         { name: 'addEdge', mode: 'write', policy: 'closed' },
         { name: 'removeEdge', mode: 'write', policy: 'closed' },
         { name: 'exportFormal', mode: 'write', policy: 'closed' },
+        { name: 'exportDatapack', mode: 'write', policy: 'closed' },
       ],
     },
     { name: 'ops:console', policy: 'trusted' },

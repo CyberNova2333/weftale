@@ -4,7 +4,8 @@
 // TBD 15：单个归档 ≤ 1 GiB、文件数 ≤ 100,000、单文件 ≤ 256 MiB、解压比 ≤ 100:1）。
 // 纯函数实现，只依赖浏览器与 Node 共有的 DecompressionStream；按中央目录随机读取，不整包解压。
 
-import { isSafeRelativePath } from './paths'
+import { PACK_BYTES, PACK_FILE_BYTES } from './pack-source'
+import { isPortablePath, isSafeRelativePath } from './paths'
 
 export interface RandomAccess {
   readonly size: number
@@ -168,4 +169,51 @@ export function crc32(data: Uint8Array): number {
   let c = 0xffffffff
   for (const b of data) c = crcTable[(c ^ b) & 0xff]! ^ (c >>> 8)
   return (c ^ 0xffffffff) >>> 0
+}
+
+/** 写出不压缩的标准 ZIP。先计算中央目录及文件位置，仅为整包分配一次缓冲区。 */
+export function writeZip(files: Readonly<Record<string, Uint8Array>>): Uint8Array<ArrayBuffer> {
+  const encoder = new TextEncoder()
+  let localSize = 0
+  let centralSize = 0
+  const entries = Object.entries(files).map(([path, bytes]) => {
+    if (!isPortablePath(path) || /[\uD800-\uDFFF]/u.test(path)) throw new Error('ZIP 文件路径不合法：' + path)
+    const name = encoder.encode(path)
+    if (name.length > 0xffff || bytes.length > PACK_FILE_BYTES) throw new Error('ZIP 文件名或文件大小超出上限：' + path)
+    const local = localSize
+    localSize += 30 + name.length + bytes.length
+    centralSize += 46 + name.length
+    return { local, name, bytes }
+  })
+  if (entries.length >= 0xffff || localSize + centralSize + 22 > PACK_BYTES) throw new Error('ZIP 大小或条目数超出上限')
+  const out = new Uint8Array(localSize + centralSize + 22)
+  const view = new DataView(out.buffer)
+  let central = localSize
+  for (const { local, name, bytes } of entries) {
+    const crc = crc32(bytes)
+    // 两种头从「解压所需版本」开始有同一段布局。STORE、时间和可选字段保持零值。
+    for (const start of [local + 4, central + 6]) {
+      view.setUint16(start, 20, true)
+      view.setUint16(start + 2, 0x800, true)
+      view.setUint16(start + 8, 0x21, true) // DOS 日期的最早有效值，1980-01-01
+      view.setUint32(start + 10, crc, true)
+      view.setUint32(start + 14, bytes.length, true)
+      view.setUint32(start + 18, bytes.length, true)
+      view.setUint16(start + 22, name.length, true)
+    }
+    view.setUint32(local, LFH_SIG, true)
+    out.set(name, local + 30)
+    out.set(bytes, local + 30 + name.length)
+    view.setUint32(central, CDH_SIG, true)
+    view.setUint16(central + 4, 20, true)
+    view.setUint32(central + 42, local, true)
+    out.set(name, central + 46)
+    central += 46 + name.length
+  }
+  view.setUint32(central, EOCD_SIG, true)
+  view.setUint16(central + 8, entries.length, true)
+  view.setUint16(central + 10, entries.length, true)
+  view.setUint32(central + 12, centralSize, true)
+  view.setUint32(central + 16, localSize, true)
+  return out
 }

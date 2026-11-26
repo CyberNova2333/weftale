@@ -17,6 +17,7 @@ import type { JsonValue } from '../../shared/jcs'
 import { detectRules, validateRule, type DetectResult, type TranslateRule } from './rules'
 import { runJob, type FailedPayload, type JobResult, type ProgressPayload, type TranslateInput, type TranslateJob } from './jobs'
 import { openZipArchive, type ArchiveSession } from './archive'
+import { writePackDirectory } from '../../shared/pack-output'
 import { notify } from '../../shared/notify'
 
 export { contract }
@@ -71,14 +72,7 @@ export function apply(ctx: Context): void {
   const directoryEmitter = (backend: HostBackend | undefined): Emitter => ({
     async emit(files) {
       if (!backend?.createPack) throw new Error('当前宿主不支持写出产物')
-      const writer = await backend.createPack()
-      try {
-        for (const [path, bytes] of Object.entries(files)) await writer.put(path, bytes)
-        return await writer.commit()
-      } catch (error) {
-        await writer.abort().catch(() => undefined)
-        throw error
-      }
+      return writePackDirectory(await backend.createPack(), files)
     },
   })
   const builtinEmitter: Emitter = { emit: (files) => directoryEmitter(host()).emit(files) }

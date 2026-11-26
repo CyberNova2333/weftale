@@ -61,6 +61,7 @@ pub fn table() -> Vec<Route> {
         Route { name: "host.packs.create", callers: Callers::Shell, channel: Channel::Release, handler: pack_writer::create },
         Route { name: "host.packs.put", callers: Callers::Shell, channel: Channel::Release, handler: pack_writer::put },
         Route { name: "host.packs.commit", callers: Callers::Shell, channel: Channel::Release, handler: pack_writer::commit },
+        Route { name: "host.packs.commitZip", callers: Callers::Shell, channel: Channel::Release, handler: pack_writer::commit_zip },
         Route { name: "host.packs.abort", callers: Callers::Shell, channel: Channel::Release, handler: pack_writer::abort },
         Route {
             name: "host.trust.load",

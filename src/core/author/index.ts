@@ -10,6 +10,8 @@ import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slot
 import type { ImplSlotDecl } from '../../shared/contract-decl'
 import { EditorDoc, checkIrCompatibility, type Draft, type Validation } from './doc'
 import { blockPalette, type BlockTemplate } from './blocks'
+import { exportDatapack, type DatapackFormat, type DatapackOptions, type DatapackOutput } from './datapack'
+import type { HostBackend, HostTier } from '../../shared/host-types'
 import { notify } from '../../shared/notify'
 
 export { contract }
@@ -36,6 +38,7 @@ export interface EditorDocService {
   validate(): Validation
   saveDraft(): string
   exportFormal(): string
+  exportDatapack(options: DatapackOptions, format: DatapackFormat): Promise<DatapackOutput>
 }
 
 /** 仅由启动层交给内置编辑器。扩展通过受方法权限约束的 editor:doc 查询文档。 */
@@ -87,6 +90,11 @@ export function apply(ctx: Context, config: AuthorConfig = {}): void {
     validate: () => doc.validate(),
     saveDraft: () => doc.saveDraft(),
     exportFormal: () => doc.exportFormal(),
+    exportDatapack(options, format) {
+      const tier = (ctx.get('platform:host') as { info?(): { tier: HostTier } } | undefined)?.info?.().tier
+      const host = (ctx.get('host:backend@1') as ImplSlot<HostBackend> | undefined)?.current(tier)?.impl
+      return exportDatapack(doc, options, format, host)
+    },
   }
   ctx.provide('editor:doc', service)
   const control: AuthorControl = { ...service, resolveBlock: (source, title) => resolveBlock(nodes, source, title) }

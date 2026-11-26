@@ -6,8 +6,8 @@
 import { utf8Decode } from '../../shared/bytes'
 import type { EntryPolicy, LayerEntry, Strategy } from '../../shared/registry'
 
-/** 保留命名空间：单元不得以其创建条目（TBD 7）。 */
-export const RESERVED_NAMESPACES: readonly string[] = ['core', 'sui']
+import { RESERVED_NAMESPACES } from '../../shared/pack-identity'
+export { RESERVED_NAMESPACES } from '../../shared/pack-identity'
 
 export interface DataWrite {
   registry: string

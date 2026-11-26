@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
-//! 产物写出路由（设计文稿附录 D Q48，doc-v1.35.0）：`host.packs.create`／`put`／`commit`／`abort`。
+//! 产物写出路由（设计文稿附录 D Q48，doc-v1.35.0）：`host.packs.create`／`put`／`commit`／`commitZip`／`abort`。
 //!
 //! - 暂存在应用数据目录的 `packs-staging/<随机句柄>/`，与 `packs/` 同卷；未提交的目录不出现在 `packs/` 列表里。
-//! - 提交以「目标已存在即失败」的原子改名发布到 `packs/<随机句柄>/`，不覆盖任何已有产物。
+//! - 提交以「目标已存在即失败」的原子改名发布到 `packs/<随机句柄>/`，不覆盖任何已有产物。ZIP 提交将暂存的 story.zip 原子发布为同目录下的新归档。
 //! - 失败或取消只清理本次暂存目录；暂存目录或目标目录被替换（含符号链接）即拒绝操作。
 //! - 写出不授予信任、不自动装载；提交后返回普通外部包句柄，交给装载器照常判定。
 //! - 锁内只取状态、标记进行中，解码、磁盘写入、提交改名与清理都在锁外进行；同一产物的操作须按顺序
@@ -12,7 +12,7 @@
 //! - 新文件建好后由句柄核对真实路径仍在本次暂存目录内；单文件、文件数、总量按 TBD 15 设限（P2-18）。
 //! - 崩溃留下的暂存目录由宿主在启动时清除，不触及 `packs/`（设计文稿附录 D Q48 修订、Q76）。
 //! - 提交、清理与残留清除都先打开暂存根与目标目录并按句柄核对，改名与删除相对这些句柄进行（复核审计报告 P1-04，
-//!   见 fsguard 模块说明）；发布后再按句柄核对落在 `packs/` 里的是普通目录，才登记。
+//!   见 fsguard 模块说明）；发布后再按句柄核对落在 `packs/` 里的形态与提交一致，才登记。
 use crate::{fsguard, limits, packs, HostState};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -342,6 +342,14 @@ fn write_one(pending: &PendingPack, body: &InvokeBody, reserve: impl FnOnce(u64)
 }
 
 pub fn commit(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
+    publish(state, body, packs::Form::Directory)
+}
+
+pub fn commit_zip(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
+    publish(state, body, packs::Form::Zip)
+}
+
+fn publish(state: &HostState, body: &InvokeBody, form: packs::Form) -> Result<Value, String> {
     let handle = handle(body)?;
     // 锁内只标记提交中并取快照，核对、改名与登记都在锁外（P2-23）
     let snapshot = {
@@ -353,28 +361,47 @@ pub fn commit(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     let pending = &snapshot;
     let result = (|| {
         let (staging, dir) = check_pending(pending)?;
-        // 改名需要删除权限，本目录不能被自己的句柄挡着；暂存根与目标目录继续持有
-        drop(dir);
         let destination = fsguard::open_dir_exact(&pending.destination_root)
             .map_err(|_| "产物目标目录发生变化".to_string())?;
         let name = OsStr::new(&pending.name);
-        fsguard::rename_child_new(
-            &staging,
-            &pending.staging_root,
-            name,
-            &destination,
-            &pending.destination_root,
-            name,
-        )?;
-        // 发布后再按句柄核对：核对与改名之间暂存目录若被换成链接，挪进来的只是链接本身——删掉它，不登记
-        let published =
-            fsguard::open_child(&pending.destination_root, name)?.ok_or(PENDING_CHANGED)?;
-        if fsguard::is_link(&published.meta) || !published.meta.is_dir() {
+        let output = match form {
+            packs::Form::Directory => {
+                // Windows 改名时不能持有会阻止删除的源目录句柄。
+                drop(dir);
+                fsguard::rename_child_new(&staging, &pending.staging_root, name,
+                    &destination, &pending.destination_root, name)?;
+                name.to_owned()
+            }
+            packs::Form::Zip => {
+                let archive = OsStr::new("story.zip");
+                let file = fsguard::open_child(&pending.path, archive)?.ok_or("缺少 ZIP 暂存文件")?;
+                if pending.files != 1 || !file.meta.is_file() || fsguard::is_link(&file.meta)
+                    || file.meta.len() != pending.bytes {
+                    return Err("ZIP 产物须有一个完整的暂存文件".into());
+                }
+                drop(file);
+                let output = OsString::from(format!("{}.zip", pending.name));
+                fsguard::rename_child_new(&dir, &pending.path, archive,
+                    &destination, &pending.destination_root, &output)?;
+                drop(dir);
+                // ZIP 已原子发布；空暂存目录若被占用，则交给启动时的既有回收流程。
+                if let Err(error) = fsguard::remove_child(&staging, &pending.staging_root, name) {
+                    eprintln!("[宿主] ZIP 已写出，暂存目录待回收：{error}");
+                }
+                output
+            }
+        };
+        let published = fsguard::open_child(&pending.destination_root, &output)?.ok_or(PENDING_CHANGED)?;
+        let expected = match form {
+            packs::Form::Directory => published.meta.is_dir(),
+            packs::Form::Zip => published.meta.is_file() && published.meta.len() == pending.bytes,
+        };
+        if fsguard::is_link(&published.meta) || !expected {
             drop(published);
-            let _ = fsguard::remove_child(&destination, &pending.destination_root, name);
+            let _ = fsguard::remove_child(&destination, &pending.destination_root, &output);
             return Err(PENDING_CHANGED.into());
         }
-        packs::register(state, published.path, packs::Form::Directory)
+        packs::register(state, published.path, form)
     })();
     match result {
         Ok(value) => {
@@ -560,6 +587,25 @@ mod tests {
         assert!(abort(&fixture.state, &body(&handle)).is_ok());
         assert!(commit(&fixture.state, &body(&handle)).is_err());
         assert!(fixture.root.join("packs").join(&handle).exists());
+    }
+
+    #[test]
+    fn zip_publish_is_atomic_and_preserves_an_earlier_archive() {
+        let fixture = Fixture::new();
+        let first = fixture.start();
+        write(&fixture.state, &first, "story.zip", "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==").unwrap();
+        assert_eq!(fixture.listing(), json!([]));
+        let reference = commit_zip(&fixture.state, &body(&first)).unwrap();
+        assert_eq!(reference["form"], "zip");
+        let file = fixture.root.join("packs").join(reference["name"].as_str().unwrap());
+        let original = fs::read(&file).unwrap();
+        assert_eq!(original.len(), 22);
+        let second = fixture.start();
+        write(&fixture.state, &second, "other.bin", "AQ==").unwrap();
+        assert!(commit_zip(&fixture.state, &body(&second)).is_err());
+        assert_eq!(fixture.listing(), json!([reference]));
+        assert_eq!(fs::read(file).unwrap(), original);
+        assert!(!fixture.root.join("packs-staging").join(second).exists());
     }
 
     #[test]

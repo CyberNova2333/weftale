@@ -4,7 +4,7 @@
 // 能力声明与网页宿主相同（附录 D Q52），同样不向任何单元交出能力对象。
 import type { HostBackend, HostTier } from '../../shared/host-types'
 import { invoke } from './ipc'
-import { createTauriPack } from './pack-writer'
+import { createTauriPack, storeTauriPackZip } from './pack-writer'
 import { HOST_CAPABILITIES } from '../shared/capabilities'
 import { browserFonts, browserLanguage } from '../shared/browser'
 
@@ -16,6 +16,7 @@ export function createTauriHost(tier: HostTier): HostBackend {
     fonts: browserFonts(),
     capabilities: () => HOST_CAPABILITIES,
     createPack: createTauriPack,
+    storePackZip: storeTauriPackZip,
     createCap(name) {
       throw new Error(`Tauri 宿主不向单元交出能力对象：${name}`)
     },

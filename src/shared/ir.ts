@@ -225,7 +225,7 @@ export function validateIr(doc: unknown): IrResult {
   const edgeIds = new Map<string, Edge>()
   for (const e of g.edges) {
     if (!Object.hasOwn(g.nodes, e.from)) return bad(`边的 from 指向不存在的节点：${e.from}`)
-    if (!e.to.includes('#') && !Object.hasOwn(g.nodes, e.to)) return bad(`边的 to 指向不存在的节点：${e.to}`)
+    if (!e.to.includes('#') && !Object.hasOwn(g.nodes, e.to)) return bad(`节点 ${e.from} 的边 ${e.id ?? e.to} 指向不存在的节点：${e.to}`)
     if (e.id !== undefined) {
       if (e.id === 'continue') return bad('边 ID 不得取 continue')
       if (edgeIds.has(e.id)) return bad(`边 ID 重复：${e.id}`)
@@ -254,8 +254,8 @@ export function validateIr(doc: unknown): IrResult {
         for (const o of args.options as Array<{ edge: string }>) {
           if (o.edge === 'continue') continue
           const e = edgeIds.get(o.edge)
-          if (!e) return bad(`选项引用不存在的边：${o.edge}`)
-          if (e.from !== nodeId) return bad(`选项引用的边不从本节点出发：${o.edge}`)
+          if (!e) return bad(`节点 ${nodeId} 的选项引用不存在的边：${o.edge}`)
+          if (e.from !== nodeId) return bad(`节点 ${nodeId} 的选项引用的边不从本节点出发：${o.edge}`)
         }
       }
     }

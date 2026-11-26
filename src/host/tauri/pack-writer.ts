@@ -30,3 +30,16 @@ export async function createTauriPack(): Promise<PackWriter> {
     async abort() { await invoke('host.packs.abort', { handle }) },
   })
 }
+
+/** 原生窗口可从已保存的包直接打开 ZIP，使用与目录相同的暂存和清理规则。 */
+export async function storeTauriPackZip(bytes: Uint8Array): Promise<string> {
+  const handle = await invoke<string>('host.packs.create')
+  try {
+    await invoke('host.packs.put', { handle, path: 'story.zip', bytes: encode(bytes) })
+    const ref = await invoke<HostPackRef>('host.packs.commitZip', { handle })
+    return ref.name
+  } catch (error) {
+    await invoke('host.packs.abort', { handle })
+    throw error
+  }
+}

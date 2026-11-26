@@ -3,6 +3,7 @@
 // 单元清单 pack.json 的解析与形状校验（设计文稿 TBD 7，doc-v1.4.0；装载管线 ① 解析清单、② 版本求解）。
 // 只做形状与取值范围的机械校验；语义判定（契约兼容、落点、policy、签名……）一律交给 guard。
 
+import { STABLE_ID, SEMVER } from '../../shared/pack-identity'
 import { isTaggedHash, type TaggedHash } from '../../shared/hash'
 import { isSafeRelativePath } from '../../shared/paths'
 
@@ -84,8 +85,6 @@ export type ManifestResult =
 /** 包内允许出现的顶层目录（TBD 7）。 */
 export const CONTENT_ROOTS = ['data/', 'assets/', 'code/'] as const
 
-const STABLE_ID = /^[a-z0-9][a-z0-9.-]{2,127}$/
-const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
 const IMPL_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/
 /** script:presentation@1 的实现名即指令名（附录 D Q56），与 IR 的指令名同一写法。 */
 const PRESENTATION_SLOT = 'script:presentation@1'

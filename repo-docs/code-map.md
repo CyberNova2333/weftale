@@ -26,6 +26,7 @@
 | --- | --- | --- | --- |
 | `src/boot/main.ts` | 串联 RPM 检验、宿主建立、Kernel 挂载、内置包装载与首帧后非阻塞 `boot:settled` 调度 | `bootSteps / selectHost / setState / afterFirstFrame` | 前端应用入口 HTML |
 | `src/shell/editor-player.ts`、`src/shell/editor-program.ts`、`src/boot/editor-playback.ts` | 节点预览、完整试玩的入口校验及临时播放环境 | `createEditorPlayer / playtestProgram / editorPlayback` | `test/contract/editor-playback.test.ts` |
+| `src/core/author/datapack.ts`、`src/shell/editor-export.ts`、`src/shared/zip.ts` | 从当前草稿生成单图单章节数据包，导出 ZIP 或提交到宿主目录 | `exportDatapack / createDatapackPanel / writeZip` | `test/contract/editor-datapack.test.ts` |
 | `src/core/kernel/loader.ts`、`src/core/author/node-view.ts` | 从已获准的单元重新装载命令与节点钩子，将钩子输出限定为积木标题和参数提示 | `Loader.openEditor / resolveBlock` | 编辑器临时播放、`test/contract/editor-playback.test.ts` |
 | `src/core/author/doc.ts`、`src/core/author/blocks.ts`、`src/shell/editor-draft.ts` | 检查剧本版本并提供积木模板，内置工作台通过控制面同步积木与 IR JSON | `EditorDoc / inspectBlockPalette / createEditorDraftPanel` | 编辑器启动入口、`test/contract/editor-workbench.test.ts` |
 | `src/boot/deadline.ts` | 维护启动总时限与后进先出逆序清理栈 | `BOOT_DEADLINE_MS / withDeadline / BootRun` | `src/boot/main.ts`、`test/unit/boot-deadline.test.ts` |

@@ -5,6 +5,7 @@ import type { BlockTemplate } from '../core/author/blocks'
 import { h } from '../shared/dom'
 import { button, extraParameter, field, record } from './editor-fields'
 import type { EditorPlayback } from '../boot/editor-playback'
+import { createDatapackPanel } from './editor-export'
 import { createEditorPlayer } from './editor-player'
 import './editor-draft.css'
 
@@ -22,6 +23,7 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
   let draft = control.snapshot()
   if (!draft) { draft = initial(); control.load(draft) }
   let graph: Draft = draft
+  const exporter = createDatapackPanel(control)
   let selected = typeof graph.entry === 'string' ? graph.entry : ''
   const player = playback && createEditorPlayer(control, playback, () => ({ graph, selected }), showBlocks, refreshLibrary)
   const cards: Array<(resolve?: ResolveBlock, report?: (message: string) => void) => void> = []
@@ -37,8 +39,9 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
   const library = h('div', { class: 'editor-library' })
   const stack = h('div', { class: 'editor-stack' })
   const edges = h('div', { class: 'editor-edges' })
+  const setStart = button('设为剧图入口', () => { graph.entry = selected; commit(true) })
   const blocks = h('fieldset', { class: 'editor-blocks', 'aria-label': '积木工作区' },
-    h('div', { class: 'editor-nodebar' }, h('label', {}, '节点 ', nodeSelect), newName, button('新建节点', addNode)),
+    h('div', { class: 'editor-nodebar' }, h('label', {}, '节点 ', nodeSelect), setStart, newName, button('新建节点', addNode)),
     library, stack, edges)
   const restore = button('读回当前草稿', () => {
     graph = control.snapshot()!
@@ -87,6 +90,7 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
       code.setAttribute('aria-invalid', 'true')
       message.textContent = (e instanceof SyntaxError ? 'JSON 尚不完整。' : e instanceof Error ? e.message : '无法载入草稿。') +
         ' 积木与预览保留上一次结果。可继续编辑代码，或读回当前草稿。'
+      exporter.setDraft(graph, true)
       player?.setInvalid(true)
       blocks.disabled = true
       return
@@ -255,12 +259,14 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
   }
   const openGroups = new Set<string>(['对话与选项'])
   function render() {
+    exporter.setDraft(graph, false)
     dragging = undefined
     const nodes = record(graph.nodes) ? graph.nodes : {}
     const ids = Object.keys(nodes)
     if (!Object.hasOwn(nodes, selected)) selected = typeof graph.entry === 'string' && ids.includes(graph.entry) ? graph.entry : ids[0] ?? ''
     nodeSelect.replaceChildren(...ids.map(id => h('option', { value: id }, id)))
     nodeSelect.value = selected
+    setStart.disabled = !selected || selected === graph.entry
     const node = nodes[selected]
     const body = record(node) && Array.isArray(node.body) ? node.body : undefined
     drawLibrary(body)
@@ -276,9 +282,9 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
   render()
   show('split')
   const panel = h('details', { class: 'editor-workbench', open: true }, h('summary', {}, '剧情编辑器'),
-    h('div', { class: 'editor-bar' }, toolbar, message), h('div', { class: 'editor-content' }, layout, player?.element))
+    h('div', { class: 'editor-bar' }, toolbar, message), h('div', { class: 'editor-content' }, layout, player?.element), exporter.element)
   let attached = false
   const visibility = () => player?.setActive(attached && panel.open && !panel.hidden)
   panel.addEventListener('toggle', visibility)
-  return Object.assign(panel, { setActive(value: boolean) { attached = value; visibility() } })
+  return Object.assign(panel, { setActive(value: boolean) { attached = value; visibility(); if (!value) exporter.releaseDownload() } })
 }

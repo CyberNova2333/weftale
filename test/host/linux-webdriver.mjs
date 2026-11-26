@@ -383,6 +383,13 @@ async function runPackWriter(wd) {
   await invokeInCurrentFrame(wd, 'host.packs.abort', { handle })
   const listed = await invokeInCurrentFrame(wd, 'host.packs.list')
   check(listed.ok && listed.value.some((p) => p.name === committed.value.name), '提交后取消不会删除已发布产物')
+  const zip = await create()
+  const emptyZip = 'UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=='
+  await invokeInCurrentFrame(wd, 'host.packs.put', { handle: zip, path: 'story.zip', bytes: emptyZip })
+  const archive = await invokeInCurrentFrame(wd, 'host.packs.commitZip', { handle: zip })
+  check(archive.ok && archive.value.form === 'zip' && archive.value.name.endsWith('.zip'), 'ZIP 原子提交返回归档句柄')
+  const range = await invokeInCurrentFrame(wd, 'host.packs.range', { handle: archive.value.handle, offset: 0, length: 22 })
+  check(range.ok && range.value === emptyZip, '已发布 ZIP 由正式归档读取接口逐字节读回')
   return { platform: 'linux-webkitgtk', passed: checks.length, checks }
 }
 

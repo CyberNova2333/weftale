@@ -39,7 +39,7 @@ export function checkIrCompatibility(ir: unknown): void {
   const graph = /^([1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/.exec(version)
   const major = graph ? Number(graph[1]) : parseIrRange(version)
   if (major === undefined || !majorCompatible(major, IR_CURRENT)) {
-    throw new EditorError(`编辑器不支持此剧本 IR 版本（当前主版本 ${IR_CURRENT}）`, 'GUARD_IR_UNSUPPORTED')
+    throw new EditorError(`编辑器不支持此剧本 IR 版本（ir 字段为 ${String(ir)}，当前主版本 ${IR_CURRENT}）`, 'GUARD_IR_UNSUPPORTED')
   }
 }
 
