@@ -12,8 +12,8 @@ import { canWriteOpfsPacks, createOpfsPack, listOpfsPacks } from '../../src/host
 import { bytesAccess, readZipDirectory, readZipEntry } from '../../src/shared/zip'
 import { sha256 } from '../../src/shared/hash'
 import type { ScriptGraph } from '../../src/shared/ir'
-import type { DirectorySource } from '../../src/shared/pack-source'
-import type { HostBackend, PackWriter } from '../../src/shared/host-types'
+import { outputStore } from '../helpers/pack-writer'
+import type { HostBackend } from '../../src/shared/host-types'
 import { startKernel, testHost, type Harness } from '../helpers/kernel-harness'
 
 const options = { id: 'studio.story', version: '1.0.0', name: '山径', publisher: 'Studio',
@@ -34,28 +34,6 @@ async function setup(host: HostBackend = testHost()) {
   return { h, control }
 }
 
-function outputStore() {
-  const published: DirectorySource[] = []
-  let interrupt = false
-  const abort = vi.fn(async () => {})
-  const createPack = vi.fn(async (): Promise<PackWriter> => {
-    const files = new Map<string, Uint8Array>()
-    return {
-      async put(path, bytes) {
-        if (interrupt && files.size === 1) throw new Error('写出中断')
-        files.set(path, bytes.slice())
-      },
-      async commit() {
-        const source = { list: async () => Array.from(files, ([path, bytes]) => ({ path, size: bytes.length })),
-          read: async (path: string) => files.get(path)!.slice() }
-        published.push(source)
-        return source
-      },
-      abort,
-    }
-  })
-  return { host: { ...testHost(), createPack }, published, abort, interrupt() { interrupt = true } }
-}
 
 describe('剧情数据包导出', () => {
   it('ZIP 与目录条目逐字节一致，UTF-8 名称、CRC、清单和 SHA-256 均可按正式格式读回', async () => {

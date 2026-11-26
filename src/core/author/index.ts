@@ -12,6 +12,7 @@ import { EditorDoc, checkIrCompatibility, type Draft, type Validation } from './
 import { blockPalette, type BlockTemplate } from './blocks'
 import { exportDatapack, type DatapackFormat, type DatapackOptions, type DatapackOutput } from './datapack'
 import type { HostBackend, HostTier } from '../../shared/host-types'
+import { prepareWorkshop, type WorkshopDraft, type WorkshopUnit } from './workshop'
 import { notify } from '../../shared/notify'
 
 export { contract }
@@ -43,6 +44,7 @@ export interface EditorDocService {
 
 /** 仅由启动层交给内置编辑器。扩展通过受方法权限约束的 editor:doc 查询文档。 */
 export interface AuthorControl extends EditorDocService {
+  prepareWorkshop(draft: WorkshopDraft): Promise<WorkshopUnit[]>
   resolveBlock: ResolveBlock
 }
 
@@ -68,6 +70,10 @@ export function apply(ctx: Context, config: AuthorConfig = {}): void {
   ctx.provide('editor:resolve-node', nodes)
 
   const doc = new EditorDoc((graphId) => notify(ctx, 'editor:on-doc-change', Object.freeze({ graphId })))
+  function currentHost() {
+    const tier = (ctx.get('platform:host') as { info?(): { tier: HostTier } } | undefined)?.info?.().tier
+    return (ctx.get('host:backend@1') as ImplSlot<HostBackend> | undefined)?.current(tier)?.impl
+  }
   const service: EditorDocService = {
     inspectBlockPalette() {
       const sets = ctx.get('script:command-set@1') as ImplSlot<{ commands: Record<string, unknown> }> | undefined
@@ -91,12 +97,14 @@ export function apply(ctx: Context, config: AuthorConfig = {}): void {
     saveDraft: () => doc.saveDraft(),
     exportFormal: () => doc.exportFormal(),
     exportDatapack(options, format) {
-      const tier = (ctx.get('platform:host') as { info?(): { tier: HostTier } } | undefined)?.info?.().tier
-      const host = (ctx.get('host:backend@1') as ImplSlot<HostBackend> | undefined)?.current(tier)?.impl
-      return exportDatapack(doc, options, format, host)
+      return exportDatapack(doc, options, format, currentHost())
     },
   }
   ctx.provide('editor:doc', service)
-  const control: AuthorControl = { ...service, resolveBlock: (source, title) => resolveBlock(nodes, source, title) }
+  const control: AuthorControl = {
+    ...service,
+    prepareWorkshop: draft => prepareWorkshop(draft, currentHost()),
+    resolveBlock: (source, title) => resolveBlock(nodes, source, title),
+  }
   config.onAuthorControl?.(Object.freeze(control))
 }

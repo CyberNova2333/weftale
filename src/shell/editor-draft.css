@@ -65,3 +65,10 @@
 .editor-export { margin-block-start: 1rem; }
 .editor-export-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .6rem; margin-block: .75rem; }
 .editor-export output { display: block; overflow-wrap: anywhere; }
+.editor-workshop { margin: .8rem 0; }
+.editor-workshop > summary { cursor: pointer; font-weight: bold; }
+.workshop-fields, .workshop-fields fieldset, .workshop-units section { display: grid; gap: .6rem; min-width: 0; margin: .6rem 0; }
+.workshop-fields textarea { width: 100%; box-sizing: border-box; font-family: monospace; }
+.workshop-fields label:has(> textarea) { display: grid; }
+.workshop-steps li { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-block: .35rem; }
+.workshop-fields [hidden] { display: none; }

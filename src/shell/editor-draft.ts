@@ -5,6 +5,7 @@ import type { BlockTemplate } from '../core/author/blocks'
 import { h } from '../shared/dom'
 import { button, extraParameter, field, record } from './editor-fields'
 import type { EditorPlayback } from '../boot/editor-playback'
+import { createWorkshopPanel } from './editor-workshop'
 import { createDatapackPanel } from './editor-export'
 import { createEditorPlayer } from './editor-player'
 import './editor-draft.css'
@@ -23,6 +24,7 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
   let draft = control.snapshot()
   if (!draft) { draft = initial(); control.load(draft) }
   let graph: Draft = draft
+  const workshop = createWorkshopPanel(control)
   const exporter = createDatapackPanel(control)
   let selected = typeof graph.entry === 'string' ? graph.entry : ''
   const player = playback && createEditorPlayer(control, playback, () => ({ graph, selected }), showBlocks, refreshLibrary)
@@ -229,6 +231,10 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
       refresh()
       tray.append(entries)
       if (group === '我的积木') {
+        tray.append(button('打开扩展工坊', () => {
+          workshop.element.open = true
+          workshop.element.querySelector('input')?.focus()
+        }))
         const op = h('input', { 'aria-label': '自定义指令名', placeholder: '命名空间:指令名' })
         tray.append(op, button('插入自定义指令', () => {
           if (!body) return
@@ -282,9 +288,14 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
   render()
   show('split')
   const panel = h('details', { class: 'editor-workbench', open: true }, h('summary', {}, '剧情编辑器'),
-    h('div', { class: 'editor-bar' }, toolbar, message), h('div', { class: 'editor-content' }, layout, player?.element), exporter.element)
+    h('div', { class: 'editor-bar' }, toolbar, message), h('div', { class: 'editor-content' }, layout, player?.element), exporter.element, workshop.element)
   let attached = false
   const visibility = () => player?.setActive(attached && panel.open && !panel.hidden)
   panel.addEventListener('toggle', visibility)
-  return Object.assign(panel, { setActive(value: boolean) { attached = value; visibility(); if (!value) exporter.releaseDownload() } })
+  return Object.assign(panel, { setActive(value: boolean) {
+    attached = value
+    visibility()
+    workshop.setActive(value)
+    if (!value) exporter.releaseDownload()
+  } })
 }

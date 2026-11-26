@@ -3,27 +3,19 @@ import type { EditorDoc } from './doc'
 import { checkIrCompatibility } from './doc'
 import { irBudgetProblem, type FlagOp, type ScriptGraph } from '../../shared/ir'
 import { isPortablePath } from '../../shared/paths'
-import { RESERVED_NAMESPACES, SEMVER, STABLE_ID } from '../../shared/pack-identity'
-import { checkPublisherName } from '../../shared/names'
+import { RESERVED_NAMESPACES } from '../../shared/pack-identity'
 import { sha256 } from '../../shared/hash'
 import { canonicalize } from '../../shared/jcs'
-import { PACK_FILE_BYTES, type DirectorySource } from '../../shared/pack-source'
+import { PACK_FILE_BYTES } from '../../shared/pack-source'
 import type { HostBackend } from '../../shared/host-types'
-import { writePackDirectory } from '../../shared/pack-output'
-import { writeZip } from '../../shared/zip'
+import { packFilename, publishPack, type PackIdentity, type PackFormat, type PackOutput } from '../../shared/pack-output'
 
-export interface DatapackOptions {
-  id: string
-  version: string
-  name: string
-  publisher: string
+export interface DatapackOptions extends PackIdentity {
   chapter: { id: string; title: string; entry: string }
   flagNamespaces?: string[]
 }
-export type DatapackFormat = 'zip' | 'directory'
-export type DatapackOutput =
-  | { format: 'zip'; filename: string; bytes: Uint8Array<ArrayBuffer>; storedAs?: string }
-  | { format: 'directory'; source: DirectorySource }
+export type DatapackFormat = PackFormat
+export type DatapackOutput = PackOutput
 
 const namespace = /^[a-z0-9][a-z0-9_.-]{0,63}$/
 const text = new TextEncoder()
@@ -56,12 +48,7 @@ export async function exportDatapack(doc: EditorDoc, options: DatapackOptions, f
   if (!validation.ok) throw new Error(String(draft.id ?? '当前剧图') + ' · ' + validation.detail)
   const graph = draft as unknown as ScriptGraph
   const { id, name, version, publisher, chapter, flagNamespaces = [] } = options
-  if (typeof id !== 'string' || !STABLE_ID.test(id)) throw new Error('包 ID 无效，请填写稳定 ID。')
-  if (typeof version !== 'string' || !SEMVER.test(version)) throw new Error('包版本需要符合语义化版本，例如 1.0.0。')
-  const filename = id + '-' + version + '.zip'
-  if (!isPortablePath(filename) || text.encode(filename).length > 255) throw new Error('包 ID 和版本组合后无法用作 ZIP 文件名。')
-  if (typeof name !== 'string' || !name.trim()) throw new Error('请填写包名称。')
-  if (typeof publisher !== 'string' || !checkPublisherName(publisher).ok) throw new Error('发布者名称未通过校验。')
+  const filename = packFilename(options)
   if (!chapter || typeof chapter.id !== 'string') throw new Error('请填写章节 ID。')
   if (typeof chapter.title !== 'string' || !chapter.title.trim()) throw new Error('请填写章节标题。')
   if (chapter.entry !== graph.id) throw new Error('章节 ' + chapter.id + ' 的入口 ' + chapter.entry + ' 未指向本次导出的剧图 ' + graph.id)
@@ -96,11 +83,5 @@ export async function exportDatapack(doc: EditorDoc, options: DatapackOptions, f
   const hashes = await Promise.all(Object.entries(files).map(async ([path, bytes]) => [path, await sha256(bytes)]))
   files['pack.json'] = jsonFile({ format: 1, kind: 'datapack', id, version, name, publisher, ir: '^' + graph.ir.split('.')[0],
     ...(declared.size ? { flagNamespaces: [...declared] } : {}), files: Object.fromEntries(hashes) })
-  if (format === 'zip') {
-    const bytes = writeZip(files)
-    const storedAs = await host?.storePackZip?.(bytes)
-    return { format, bytes, filename, storedAs }
-  }
-  if (!host?.createPack) throw new Error('当前宿主不支持目录写出，可导出 ZIP。')
-  return { format, source: await writePackDirectory(await host.createPack(), files) }
+  return publishPack(files, filename, format, host)
 }
