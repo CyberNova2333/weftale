@@ -2,12 +2,13 @@
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // Author 根插件入口（设计文稿 §18 Author，附录 D Q38／Q49／Q54，doc-v1.38.0）。
 // 不 import cordis（D5）；只进 editor 构建目标，游戏运行时的 RPM 不含本插件（§18 Author「产物关系」）。
-// 本期只提供 editor:doc；编辑器界面、完整播放、运营后台与埋点随后续阶段。
+// 编辑器外壳经根配置取得控制面，外部扩展经服务代理查询草稿。
 import type { Context } from 'cordis'
 import contract from './contract'
 import { ImplSlot, type WriteAuthorizer } from '../../shared/slots'
 import type { ImplSlotDecl } from '../../shared/contract-decl'
-import { EditorDoc, type Draft, type Validation } from './doc'
+import { EditorDoc, checkIrCompatibility, type Draft, type Validation } from './doc'
+import { blockPalette, type BlockTemplate } from './blocks'
 import { notify } from '../../shared/notify'
 
 export { contract }
@@ -22,6 +23,8 @@ declare module 'cordis' {
 
 /** editor:doc（Q54）。 */
 export interface EditorDocService {
+  inspectBlockPalette(): BlockTemplate[]
+  checkIrCompatibility(ir: unknown): void
   load(draft: unknown): void
   snapshot(): Draft | undefined
   setEntry(nodeId: string): void
@@ -34,6 +37,13 @@ export interface EditorDocService {
   exportFormal(): string
 }
 
+/** 仅由启动层交给内置编辑器。扩展通过受方法权限约束的 editor:doc 查询文档。 */
+export type AuthorControl = EditorDocService
+
+export interface AuthorConfig {
+  onAuthorControl?(control: AuthorControl): void
+}
+
 const implDecl = (name: string): ImplSlotDecl => {
   const d = contract.implSlots.find((s) => s.name === name)
   if (!d) throw new Error(`契约未登记实现位：${name}`)
@@ -43,13 +53,24 @@ const implDecl = (name: string): ImplSlotDecl => {
 export const name = 'author'
 export const inject = ['kernel:loader']
 
-export function apply(ctx: Context): void {
+export function apply(ctx: Context, config: AuthorConfig = {}): void {
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
   ctx.provide('editor:view@1', new ImplSlot<unknown>(implDecl('editor:view@1'), auth))
   ctx.provide('telemetry:sink-impl@1', new ImplSlot<unknown>(implDecl('telemetry:sink-impl@1'), auth))
 
   const doc = new EditorDoc((graphId) => notify(ctx, 'editor:on-doc-change', Object.freeze({ graphId })))
   const service: EditorDocService = {
+    inspectBlockPalette() {
+      const sets = ctx.get('script:command-set@1') as ImplSlot<{ commands: Record<string, unknown> }> | undefined
+      const commands: string[] = []
+      for (const ns of sets?.names() ?? []) {
+        if (ns === 'core') continue
+        const set = sets?.get(ns)
+        if (set?.commands) for (const name of Object.keys(set.commands)) commands.push(ns + ':' + name)
+      }
+      return blockPalette(commands.sort())
+    },
+    checkIrCompatibility,
     load: (d) => doc.load(d),
     snapshot: () => doc.snapshot(),
     setEntry: (id) => doc.setEntry(id),
@@ -62,4 +83,5 @@ export function apply(ctx: Context): void {
     exportFormal: () => doc.exportFormal(),
   }
   ctx.provide('editor:doc', service)
+  config.onAuthorControl?.(Object.freeze({ ...service }))
 }

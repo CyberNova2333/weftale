@@ -10,6 +10,7 @@ import { MANIFEST_HASH } from 'virtual:adv-build'
 import { computeManifestHash, isRpmShape, type BuildChannel, type Rpm } from '../shared/rpm'
 import { sha256 } from '../shared/hash'
 import { fromBase64 } from '../shared/bytes'
+import type { AuthorControl } from '../core/author/index'
 import type { RejectCode } from '../shared/codes'
 import type { HostBackend, HostTier } from '../shared/host-types'
 import type { KernelConfig, KernelControl, RootModuleRef } from '../core/kernel/index'
@@ -25,6 +26,7 @@ import { createHostBackendPreference } from '../shell/host-backend'
 import { createOnlinePreference } from '../shell/online-pref'
 import { BOOT_DEADLINE_MS, withDeadline, type BootRun } from './deadline'
 
+declare const __ADV_EDITOR__: boolean
 declare const __ADV_BUILD_CHANNEL__: BuildChannel
 declare const __ADV_TRUST_ORIGIN__: string
 declare const __ADV_TRUST_PAGE__: string
@@ -191,6 +193,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   // 启动时先核验持久化与内嵌清单；无法核验不能带着空官方名单继续装载。
   await Promise.all([trust.signingList(), storyKeyboard.ready, inputScheme.ready, hostBackend.ready, onlinePref.ready])
   run.live()
+  let author: AuthorControl | undefined
   let saveGc: SaveGcControl | undefined
   let saveCloud: SaveCloudControl | undefined
   let onlineControl: OnlineControl | undefined
@@ -202,6 +205,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
       contract: p.contract,
       bytes: () => fetchBytes(coreUrl(p.id)),
       load: () => import(/* @vite-ignore */ coreUrl(p.id)) as Promise<Record<string, unknown>>,
+      ...(__ADV_EDITOR__ && p.id === 'author' ? { config: { onAuthorControl: (control: AuthorControl) => { author = control } } } : {}),
       ...(p.id === 'platform' ? { config: { host, surface: shell.surface, screens: shell.screens, storyKeys: shell.storyKeys } } : {}),
       ...(p.id === 'save' ? { config: { hostKind, onGcControl: (gc: SaveGcControl) => { saveGc = gc }, onCloudControl: (cloud: SaveCloudControl) => { saveCloud = cloud } } } : {}),
       ...(p.id === 'online'
@@ -256,7 +260,10 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   }
   run.live()
   // 控制面只交给内置外壳（L11），不进 ctx
-  shell.attach({ context: root, control, trust: frame, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker, gc: saveGc, cloud: saveCloud, online: onlineControl })
+  const editorDraftPanel = __ADV_EDITOR__ && author
+    ? (await import('../shell/editor-draft')).createEditorDraftPanel(author) : undefined
+  run.live()
+  shell.attach({ editorDraftPanel, context: root, control, trust: frame, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker, gc: saveGc, cloud: saveCloud, online: onlineControl })
   setState('ready')
   if (prepareOffline) {
     shell.setOfflineStatus('正在准备离线使用')

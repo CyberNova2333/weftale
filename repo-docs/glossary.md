@@ -31,7 +31,7 @@
 | `fail-closed` | 安全默认拒绝原则：在签名缺失、字段未知、快照不完整或超时等任何不确定状态下统一返回拒绝，绝不降级放行 | [七步单元装载管线与三态 guard 裁决](./modules/loader-and-guard.md) |
 | Policy（`closed` / `public` / `trusted`） | 决定外部单元对核心服务、插槽或注册表条目的读写与覆盖边界，确保内部状态与关键策略不被低权限扩展改写 | [构建期 RPM 与启动期限](./modules/rpm-and-boot.md) |
 | 信任页与独立源 | 运行在与外壳完全隔离的源（开发默认 `5174`，外壳为 `5173`；Tauri 使用独立协议源）的专用授权页面，独自持有信任存储 | [分层守卫、双端宿主与独立信任通道](./modules/host-and-trust.md) |
-| `Author` / `editor` 目标 | 面向创作工具的根插件；仅在 `dev:editor` 与 `build:editor` 产物进入 RPM（15 个根插件），`runtime` 产物（14 个）不包含它 | [构建期 RPM 与启动期限](./modules/rpm-and-boot.md) |
+| `Author` / `editor` 目标 | 面向创作工具的根插件；仅在 `dev:editor` 与 `build:editor` 产物进入 RPM（16 个根插件），`runtime` 产物（15 个）不包含它 | [构建期 RPM 与启动期限](./modules/rpm-and-boot.md) |
 | `release` / `debug` 渠道 | 区分交付与本地调试的构建渠道；`release` 产物禁绝调试路由与内部标记，需通过 `scan:release` 扫描验证 | [全仓代码地图与覆盖范围](./code-map.md) |
 | `translate:codec@1` | 负责格式转码的核心实现位，强制要求在清单中声明去重的 `formats` 并被装载器放入隔离域执行 | [七步单元装载管线与三态 guard 裁决](./modules/loader-and-guard.md) |
 | `SaveGcControl` / `SaveCloudControl` / `boot:settled` | 经私有钩子 `onGcControl` 与 `onCloudControl` 专供内置外壳的孤儿清理与云同步控制句柄，以及首帧渲染完成后按 BS2（先 `cloud.syncNow()` 再 `gc.scan()`）非阻塞触发的统一时机 | [一次真实主流程](./walkthroughs/one-real-run.md) |

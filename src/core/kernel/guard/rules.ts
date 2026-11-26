@@ -3,7 +3,7 @@
 // Guard 可组合规则管线（Rule Pipeline）：把单体 judgeUnit 拆分为有序、可拓展的纯函数规则节点。
 // 规则本身不持有状态；契约/RPM 驱动插槽约束，自定义规则可经 LoaderConfig.guardRules 或 evaluateUnit 注入。
 
-import { contractCompatible, majorCompatible, parseContract, parseIrRange } from '../../../shared/contract'
+import { IR_CURRENT, contractCompatible, majorCompatible, parseContract, parseIrRange } from '../../../shared/contract'
 import type { PendingCode, RejectCode } from '../../../shared/codes'
 import type {
   CapDescriptor,
@@ -37,8 +37,7 @@ import {
   serviceWriteActionKind,
 } from './policy-tree'
 
-/** 当前框架的剧本 IR 主版本（§12，IR4）。 */
-export const IR_CURRENT = 1
+export { IR_CURRENT } from '../../../shared/contract'
 
 /** 预算默认上限（TBD 15，doc-v1.0.0）；单元可声明更小，不可超出。 */
 export const DEFAULT_BUDGET = {

@@ -9,6 +9,9 @@ export interface ContractRef {
 }
 
 const CONTRACT = /^([a-z][a-z0-9-]*)@([1-9][0-9]*)$/
+/** 当前框架支持的剧本 IR 主版本，装载器和编辑器共用。 */
+export const IR_CURRENT = 1
+
 const IR_RANGE = /^\^([1-9][0-9]*)$/
 
 export function parseContract(text: string): ContractRef | undefined {

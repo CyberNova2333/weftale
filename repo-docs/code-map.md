@@ -25,6 +25,7 @@
 | 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
 | --- | --- | --- | --- |
 | `src/boot/main.ts` | 串联 RPM 检验、宿主建立、Kernel 挂载、内置包装载与首帧后非阻塞 `boot:settled` 调度 | `bootSteps / selectHost / setState / afterFirstFrame` | 前端应用入口 HTML |
+| `src/core/author/doc.ts`、`src/core/author/blocks.ts`、`src/shell/editor-draft.ts` | 检查剧本版本并提供积木模板，内置工作台通过控制面同步积木与 IR JSON | `EditorDoc / inspectBlockPalette / createEditorDraftPanel` | 编辑器启动入口、`test/contract/editor-workbench.test.ts` |
 | `src/boot/deadline.ts` | 维护启动总时限与后进先出逆序清理栈 | `BOOT_DEADLINE_MS / withDeadline / BootRun` | `src/boot/main.ts`、`test/unit/boot-deadline.test.ts` |
 | `src/boot/trust.ts` | 独立信任源入口，按宿主选择存储并挂载授权 UI | `hasTauri / serveTrustPage / startTrustUi` | 独立信任页入口 HTML |
 | `src/host/tauri/ipc.ts` | 原生宿主判定与 IPC 桥接（同时识别 `__TAURI_INTERNALS__` 与 `__ADV_HOST_INVOKE__`） | `hasTauri / tauriInvoke` | `src/boot/main.ts`、`src/boot/trust.ts` |

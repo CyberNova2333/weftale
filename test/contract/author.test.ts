@@ -1,7 +1,10 @@
 // Author 的 editor:doc（设计文稿 §18 Author，附录 D Q38／Q54，doc-v1.38.0）：两端各跑一遍；夹具全部自造。
 import { afterEach, describe, expect, it } from 'vitest'
 import { startKernel, type Harness } from '../helpers/kernel-harness'
-import type { EditorDocService } from '../../src/core/author/index'
+import { baseManifest, makeUnit, newKeyPair } from '../helpers/packs'
+import { CORE_OPS } from '../../src/shared/ir'
+import type { ImplSlot } from '../../src/shared/slots'
+import type { AuthorControl } from '../../src/core/author/index'
 
 let h: Harness | undefined
 afterEach(async () => { await h?.dispose(); h = undefined })
@@ -14,10 +17,12 @@ const graph = () => ({
 })
 
 async function setup() {
-  h = await startKernel({ author: true })
+  let control: AuthorControl | undefined
+  h = await startKernel({ author: true, onAuthorControl: value => { control = value } })
+  if (!control) throw new Error('编辑器未取得控制面')
   const changes: Array<string | undefined> = []
   h.root.on('editor:on-doc-change', (p) => void changes.push(p.graphId))
-  return { doc: h.root.get('editor:doc') as EditorDocService, changes }
+  return { doc: control, changes, harness: h }
 }
 
 describe('editor:doc', () => {
@@ -61,6 +66,70 @@ describe('editor:doc', () => {
     expect(() => doc.removeEdge(5)).toThrow('没有序号')
     expect(() => doc.setEntry('')).toThrow('非空')
     expect(doc.removeNode('none')).toBe(false)
+  })
+
+  it('接受同主版本与缺版本的未完成草稿，拒绝未来或无效版本时保留原稿且不发通知', async () => {
+    const { doc, changes } = await setup()
+    doc.load({ id: 'demo:draft' })
+    expect(doc.validate().ok).toBe(false)
+    doc.load({ ...graph(), ir: '1.12' })
+    const saved = doc.saveDraft()
+    for (const version of ['^1', '1.0', '1.12']) expect(() => doc.checkIrCompatibility(version)).not.toThrow()
+    for (const version of ['2.0', '^2', '1.0.0', '01.0', '', null, 1]) {
+      expect(() => doc.checkIrCompatibility(version)).toThrowError(expect.objectContaining({ code: 'GUARD_IR_UNSUPPORTED' }))
+      expect(() => doc.load({ ir: version })).toThrowError(expect.objectContaining({ code: 'GUARD_IR_UNSUPPORTED' }))
+    }
+    expect(doc.saveDraft()).toBe(saved)
+    expect(changes).toEqual(['demo:draft', 'demo:ch1'])
+  })
+
+  it('经装载器装入的插件可以查询草稿，写入与正式输出由方法守卫拒绝', async () => {
+    const { doc, harness, changes } = await setup()
+    doc.load(graph())
+    const files = await makeUnit({
+      ...baseManifest, kind: 'plugin', entry: 'code/index.js', targets: ['author@1', 'sample@2'], budget: {},
+      registers: [{ slot: 'sample:renderer@1', name: 'reader' }],
+    }, { 'code/index.js': `
+      export const inject = ['editor:doc', 'sample:renderer@1']
+      export function apply(ctx) {
+        const doc = ctx['editor:doc']
+        ctx['sample:renderer@1'].register('reader', (method, ...args) => doc[method](...args))
+      }` }, await newKeyPair())
+    expect(await harness.control.load({ form: 'builtin', source: { files } })).toMatchObject([{ status: 'loaded' }])
+    const slot = harness.root.get('sample:renderer@1') as ImplSlot<(method: string, ...args: unknown[]) => unknown>
+    const query = slot.get('reader')!
+    const palette = doc.inspectBlockPalette()
+    expect(query('inspectBlockPalette')).toEqual(palette)
+    expect(new Set(palette.map(t => t.instruction.op))).toEqual(new Set(CORE_OPS))
+    palette[0]!.instruction.op = 'changed'
+    expect(doc.inspectBlockPalette()[0]!.instruction.op).not.toBe('changed')
+    expect(query('snapshot')).toEqual(graph())
+    expect(query('validate')).toEqual({ ok: true })
+    expect(query('saveDraft')).toBe(doc.saveDraft())
+    expect(() => query('checkIrCompatibility', '^1')).not.toThrow()
+    for (const method of ['load', 'setEntry', 'putNode', 'removeNode', 'addEdge', 'removeEdge', 'exportFormal']) {
+      expect(() => query(method)).toThrow(`无权调用 editor:doc#${method}`)
+    }
+    expect(doc.snapshot()).toEqual(graph())
+    expect(changes).toEqual(['demo:ch1'])
+  })
+
+  it('积木库随扩展命令集装卸更新，查询结果可作为普通草稿插入', async () => {
+    h = await startKernel({ author: true, scriptplay: true })
+    const doc = h.root.get('editor:doc') as AuthorControl
+    const files = await makeUnit({
+      ...baseManifest, id: 'demo.blocks', kind: 'plugin', entry: 'code/index.js', targets: ['scriptplay@1'], budget: {},
+      registers: [{ slot: 'script:command-set@1', name: 'example' }],
+    }, { 'code/index.js': `
+      export const inject = ['script:command-set@1']
+      export function apply(ctx) {
+        ctx['script:command-set@1'].register('example', { ns: 'example', commands: { greet() {} } })
+      }` }, await newKeyPair())
+    expect(await h.control.load({ form: 'builtin', source: { files } })).toMatchObject([{ status: 'loaded' }])
+    const custom = doc.inspectBlockPalette().filter(t => t.group === '我的积木')
+    expect(custom.map(t => t.instruction)).toEqual([{ op: 'example:greet', args: {} }])
+    await h.control.unload('demo.blocks')
+    expect(doc.inspectBlockPalette().some(t => t.instruction.op === 'example:greet')).toBe(false)
   })
 
   it('putNode 与 removeNode 支持 __proto__ 节点名且不污染或改变原型链', async () => {

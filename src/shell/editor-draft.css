@@ -1,0 +1,47 @@
+/* 编辑器构建独立载入，折起工作台即可回到宿主界面。 */
+.main:has(> .editor-workbench) { flex-direction: column; gap: 8px; }
+.main:has(> .editor-workbench[open]:not([hidden])) > .card { display: none; }
+.editor-workbench { background: var(--bg-surface); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; width: 100%; max-width: 1440px; margin-inline: auto; }
+.editor-workbench[open] { flex: 1; overflow: auto; }
+.editor-workbench > summary { padding: 12px 18px; font-size: 18px; font-weight: 700; cursor: pointer; }
+.editor-workbench header, .editor-bar, .editor-actions, .editor-modes, .editor-nodebar, .editor-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.editor-bar { padding: 0 18px 12px; justify-content: space-between; border-bottom: 1px solid var(--line); }
+.editor-workbench button, .editor-workbench input, .editor-workbench select, .editor-workbench textarea { color: var(--fg); border: 1px solid var(--line-strong); border-radius: 4px; background: var(--bg-surface); font: inherit; padding: 5px 8px; min-width: 0; max-width: 100%; }
+.editor-workbench button { cursor: pointer; }
+.editor-workbench button:hover:enabled { border-color: var(--accent); }
+.editor-workbench button:disabled { opacity: .5; cursor: default; }
+.editor-workbench button[aria-pressed=true] { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); font-weight: 700; }
+.editor-workbench :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.editor-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); min-height: 60vh; }
+.editor-layout:not([data-mode=split]) { grid-template-columns: minmax(0, 1fr); }
+.editor-layout [hidden] { display: none; }
+.editor-blocks, .editor-code { min-width: 0; margin: 0; border: 0; padding: 16px; }
+.editor-code { display: flex; flex-direction: column; gap: 12px; background: var(--card-bg); }
+.editor-code header, .editor-edges header { justify-content: space-between; }
+.editor-workbench .editor-source { flex: 1; width: 100%; min-height: 22rem; padding: 12px; font: 14px/1.6 var(--font-mono); tab-size: 2; resize: vertical; }
+.editor-source[aria-invalid=true] { border-color: var(--danger); }
+.editor-library { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 12px 0; }
+.editor-library details { border-inline-start: 4px solid var(--block-color); background: var(--card-subtle); padding: 4px 8px; border-radius: 3px; }
+.editor-library summary { cursor: pointer; font-weight: 600; }
+.editor-tools { padding-block: 6px; }
+.editor-workbench [data-group="流程"] { --block-color: #cf812b; }
+.editor-workbench [data-group="对话与选项"] { --block-color: #227fa6; }
+.editor-workbench [data-group="状态与旗标"] { --block-color: #38855e; }
+.editor-workbench [data-group="舞台与音频"] { --block-color: #8564bc; }
+.editor-workbench [data-group="我的积木"] { --block-color: #b35a75; }
+.editor-block { border: 1px solid var(--line); border-inline-start: 5px solid var(--block-color); border-radius: 6px; padding: 8px 10px; margin: 4px 0; background: var(--card-bg); }
+.editor-block header { margin-bottom: 4px; }
+.editor-block header .editor-actions { margin-inline-start: auto; }
+.editor-workbench .editor-handle { cursor: grab; color: var(--fg-sub); font-weight: 700; }
+.editor-field { display: inline-flex; align-items: baseline; gap: 6px; font-size: 13px; margin: 3px 8px 3px 0; max-width: 100%; }
+.editor-field textarea { vertical-align: middle; }
+.editor-group { min-width: 0; margin: 4px 0; padding: 4px 8px; border: 1px solid var(--line); border-radius: 5px; }
+.editor-edges { margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--line); }
+.editor-edge { padding: 6px 0; }
+@media (max-width: 840px) {
+  .editor-layout { grid-template-columns: minmax(0, 1fr); }
+  .editor-blocks, .editor-code { padding: 10px; }
+}
+.editor-advanced { margin-top: 6px; font-size: 13px; }
+.editor-advanced summary { color: var(--fg-sub); cursor: pointer; }
+.editor-library { align-items: flex-start; }

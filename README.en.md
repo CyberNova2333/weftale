@@ -59,7 +59,7 @@ This starts the dual-origin web dev environment (`http://localhost:5173` shell +
 
 | Mode / Target | Command | Reference |
 | :--- | :--- | :--- |
-| Editor target (16 root plugins incl. `Author`) | `pnpm run dev:editor` | [Installation & Build](docs-site/en/guide/install.md) |
+| Editor target (16 root plugins incl. `Author`) | `pnpm run dev:editor` | Edit story blocks and IR JSON side by side with live updates. [Installation & Build](docs-site/en/guide/install.md) |
 | Tauri 2 native host dev (incl. 9437 debug port) | `pnpm tauri dev` | [Web & Tauri Platforms](docs-site/en/architecture/platform.md) |
 | Production web bundle with split HTTPS origins | `pnpm run build:web` | [Web Build Origins](docs-site/en/guide/install.md) |
 | Release build & marker scan | `pnpm run build:release` | Pair with `pnpm run scan:release -- dist/`, see [Troubleshooting](docs-site/en/guide/troubleshooting.md) |

@@ -59,7 +59,7 @@ pnpm run dev
 
 | 运行或构建模式 | 执行命令 | 说明与文档入口 |
 | :--- | :--- | :--- |
-| 创作模式预览（含 `Author`） | `pnpm run dev:editor` | 启动 16 根插件编辑器目标，见[安装、运行与构建](docs-site/guide/install.md) |
+| 创作模式预览（含 `Author`） | `pnpm run dev:editor` | 打开剧情积木与 IR JSON 并排编辑器，两侧实时同步。见[安装、运行与构建](docs-site/guide/install.md) |
 | Tauri 2 桌面/移动端宿主 | `pnpm tauri dev` | 启动原生调试宿主（开放 9437 调试通道），见[双端矩阵](docs-site/architecture/platform.md) |
 | 生产网页构建（拆分独立源） | `pnpm run build:web` | 生成相对基址产物与 CSP 清单，见[网页构建参数](docs-site/guide/install.md#网页构建) |
 | 发布构建与安全标记扫描 | `pnpm run build:release` | 配合 `pnpm run scan:release -- dist/` 检查发布产物，见[排错手册](docs-site/guide/troubleshooting.md) |

@@ -39,6 +39,7 @@
   "highlights": {
     "zh": [
       "各个功能模块拆分为 16 个根插件，通过 Cordis 插件内核通信，启动时校验根插件清单哈希",
+      "独立剧情编辑器可并排编辑积木与 IR JSON，实时同步节点、对话、分支与舞台指令",
       "将外部内容按数据包、资源包、Plugin 与 Mod 四类区分管理，导入可执行脚本前需在独立页面手动确认",
       "存档支持按内容作者的规则在独立空槽开始新周目，旧档可继续游玩",
       "剧情支持键盘、鼠标、单指点按、多指手势（双指轻点返回、上滑历史、下滑／三指轻点隐藏、右滑自动、长按快进）和标准手柄，可自定义剧情键盘、切换第三方输入方案与宿主后端",
@@ -49,6 +50,7 @@
     ],
     "en": [
       "16 root plugins communicating through the Cordis kernel with manifest hash checks on startup",
+      "The standalone story editor keeps blocks and IR JSON in sync while editing nodes, dialogue, branches, and stage commands",
       "Separates external content into Data, Asset, Plugin, and Mod tiers with user confirmation for executable mods",
       "Start New Game+ in a separate slot with author-defined carryover and keep playing the original save",
       "Story controls support keyboard, mouse, multi-touch gestures (two-finger tap back, swipe-up history, swipe-down / three-finger hide, swipe-right auto, long-press skip), and standard gamepads, with configurable story keys, selectable third-party input schemes, and persistent host backend switching",

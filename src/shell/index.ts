@@ -62,6 +62,8 @@ export interface PackPicker {
 }
 
 export interface ShellAttach {
+  /** 仅编辑器入口构建并传入的内置草稿面板。 */
+  editorDraftPanel?: HTMLElement
   context: Context
   control: KernelControl
   trust: TrustFrame
@@ -1166,6 +1168,11 @@ export function mountShell(
       if (disposed) return
       for (const cleanup of attachCleanups.splice(0)) cleanup()
       attached = a
+      if (a.editorDraftPanel) {
+        const panel = a.editorDraftPanel
+        main.prepend(panel)
+        attachCleanups.push(() => panel.remove())
+      }
       playback = mountPlayback(a.context, surface, main, openModal, a.control, storyNavigation, cloudUi)
       attachCleanups.push(() => { playback?.dispose(); playback = undefined })
       translateBoard = mountTranslateBoard({ context: a.context, control: a.control, tier: a.tier, picker: a.picker, openModal, addLog, startImport: (label, ref) => startImport(label, ref, a) })
@@ -1339,6 +1346,7 @@ export function mountShell(
           mounted(state) {
             touch.cancel()
             playback?.setPlaying(state.name === 'core:story')
+            if (a.editorDraftPanel) a.editorDraftPanel.hidden = state.name !== 'core:home'
             // 独立设置界面铺满主卡片，外壳常驻区暂时隐去（Phase 3 设计稿修订 06：避免两层侧栏挤压）
             shell.classList.toggle('screen-settings', state.name === 'core:settings')
             // 战斗界面同样铺满主卡片（Q96）

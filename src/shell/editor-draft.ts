@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import type { AuthorControl, Draft } from '../core/author/index'
+import type { BlockTemplate } from '../core/author/blocks'
+import { h } from '../shared/dom'
+import { button, extraParameter, field, record } from './editor-fields'
+import './editor-draft.css'
+
+const initial = (): Draft => ({ ir: '1.1', id: 'draft:story', entry: 'start', nodes: { start: { body: [] } }, edges: [] })
+const groups = ['对话与选项', '流程', '状态与旗标', '舞台与音频', '我的积木'] as const
+const modes = { blocks: '积木', split: '并排', code: '代码' } as const
+
+function blockTitle(ins: Draft | undefined, template: BlockTemplate | undefined, op: string) {
+  if (op === 'core:set') return '旗标操作'
+  if (op === 'core:wait' && typeof ins?.label === 'string') return '标签与等待'
+  return template?.title ?? (op || '未完成指令')
+}
+
+export function createEditorDraftPanel(control: AuthorControl): HTMLElement {
+  let draft = control.snapshot()
+  if (!draft) { draft = initial(); control.load(draft) }
+  let graph: Draft = draft
+  let selected = typeof graph.entry === 'string' ? graph.entry : ''
+  let palette = control.inspectBlockPalette()
+  let dragging: number | undefined
+  const code = h('textarea', { class: 'editor-source', 'aria-label': '剧本代码（IR JSON）', spellcheck: 'false', wrap: 'off' })
+  const message = h('output', { 'aria-live': 'polite' })
+  const nodeSelect = h('select', { 'aria-label': '当前节点' })
+  const newName = h('input', { 'aria-label': '新节点名称', placeholder: '新节点名称' })
+  const library = h('div', { class: 'editor-library' })
+  const stack = h('div', { class: 'editor-stack' })
+  const edges = h('div', { class: 'editor-edges' })
+  const blocks = h('fieldset', { class: 'editor-blocks', 'aria-label': '积木工作区' },
+    h('div', { class: 'editor-nodebar' }, h('label', {}, '节点 ', nodeSelect), newName, button('新建节点', addNode)),
+    library, stack, edges)
+  const restore = button('读回当前草稿', () => {
+    graph = control.snapshot()!
+    writeCode()
+    code.removeAttribute('aria-invalid')
+    blocks.disabled = false
+    message.textContent = ''
+    render()
+  })
+  const source = h('section', { class: 'editor-code' }, h('header', {}, h('strong', {}, '剧本代码'), restore), code)
+  const layout = h('div', { class: 'editor-layout' }, blocks, source)
+  const toolbar = h('div', { class: 'editor-modes', 'aria-label': '编辑视图', role: 'group' })
+  for (const [mode, title] of Object.entries(modes)) {
+    const tab = button(title, () => show(mode))
+    tab.dataset.mode = mode
+    toolbar.append(tab)
+  }
+  function show(mode: string) {
+    blocks.hidden = mode === 'code'
+    source.hidden = mode === 'blocks'
+    layout.dataset.mode = mode
+    for (const tab of toolbar.querySelectorAll('button')) tab.setAttribute('aria-pressed', String(tab.dataset.mode === mode))
+    if (mode === 'blocks' && blocks.disabled) show('split')
+  }
+  function writeCode() { code.value = JSON.stringify(graph, null, 2) }
+  function commit(redraw = false) {
+    try { control.load(graph) }
+    catch (e) {
+      graph = control.snapshot()!
+      render()
+      message.textContent = e instanceof Error ? e.message : '无法更新草稿。'
+      return
+    }
+    writeCode()
+    message.textContent = ''
+    if (redraw) render()
+  }
+  function acceptCode() {
+    try {
+      const next: unknown = JSON.parse(code.value)
+      control.load(next)
+      graph = next as Draft
+    } catch (e) {
+      code.setAttribute('aria-invalid', 'true')
+      message.textContent = (e instanceof SyntaxError ? 'JSON 尚不完整。' : e instanceof Error ? e.message : '无法载入草稿。') +
+        ' 积木保留上一次结果。可继续编辑代码，或读回当前草稿。'
+      blocks.disabled = true
+      return
+    }
+    code.removeAttribute('aria-invalid')
+    blocks.disabled = false
+    message.textContent = ''
+    render()
+  }
+  function addNode() {
+    const name = newName.value.trim()
+    if (!name || /[\s#]/u.test(name) || name.length > 128) { message.textContent = '请填写有效的节点名称。'; return }
+    if (graph.nodes !== undefined && !record(graph.nodes)) { message.textContent = '请先在代码中把 nodes 修正为对象。'; return }
+    const nodes = graph.nodes ??= {}
+    if (Object.hasOwn(nodes, name)) { message.textContent = '节点名称已存在。'; return }
+    Object.defineProperty(nodes, name, { value: { body: [] }, enumerable: true, configurable: true, writable: true })
+    graph.entry ??= name
+    selected = name
+    newName.value = ''
+    commit(true)
+  }
+  function move(body: unknown[], from: number, to: number) {
+    if (from === to || to < 0 || to >= body.length) return
+    body.splice(to, 0, ...body.splice(from, 1))
+    commit(true)
+    stack.querySelectorAll<HTMLElement>('.editor-handle')[to]?.focus()
+  }
+  function card(body: unknown[], i: number, item: unknown): HTMLElement {
+    const ins = record(item) ? item : undefined
+    const op = typeof ins?.op === 'string' ? ins.op : ''
+    const template = palette.find(t => t.instruction.op === op)
+    const grip = h('button', { type: 'button', draggable: 'true', class: 'editor-handle', 'aria-label': '拖动积木', title: '拖动重排' }, '⠿')
+    grip.addEventListener('dragstart', e => { dragging = i; e.dataTransfer?.setData('text/plain', String(i)) })
+    grip.addEventListener('dragend', () => { dragging = undefined })
+    const row = h('article', { class: 'editor-block', 'data-group': template?.group ?? '我的积木' },
+      h('header', {}, grip, h('strong', {}, blockTitle(ins, template, op)),
+        h('div', { class: 'editor-actions' },
+          button('上移', () => move(body, i, i - 1), i === 0), button('下移', () => move(body, i, i + 1), i + 1 === body.length),
+          button('复制', () => { body.splice(i + 1, 0, structuredClone(item)); commit(true) }),
+          button('删除', () => { body.splice(i, 1); commit(true) }))))
+    row.addEventListener('dragover', e => { if (dragging !== undefined) e.preventDefault() })
+    row.addEventListener('drop', e => {
+      if (dragging === undefined) return
+      e.preventDefault()
+      const from = dragging
+      dragging = undefined
+      move(body, from, i)
+    })
+    if (!ins) return row
+    const attrs = h('details', { class: 'editor-advanced' }, h('summary', {}, '指令属性'))
+    if (Object.hasOwn(ins, 'label')) row.append(field('label', ins.label, v => { ins.label = v }, commit))
+    else attrs.append(button('添加标签', () => { ins.label = ''; commit(true) }))
+    const optional = h('input', { type: 'checkbox', checked: ins.optional === true })
+    optional.addEventListener('change', () => {
+      if (optional.checked) ins.optional = true
+      else delete ins.optional
+      commit()
+    })
+    attrs.append(h('label', { class: 'editor-field' }, optional, '缺少指令时可跳过'))
+    if (record(ins.args)) {
+      const args = ins.args
+      for (const [k, v] of Object.entries(args)) row.append(field(k, v, next => { args[k] = next }, commit))
+      attrs.append(extraParameter(args, () => commit(true)))
+    } else if (ins.args === undefined) {
+      attrs.append(button('新建参数对象', () => { ins.args = {}; commit(true) }))
+    }
+    row.append(attrs)
+    return row
+  }
+  function renderEdges() {
+    edges.replaceChildren()
+    if (!selected || (graph.edges !== undefined && !Array.isArray(graph.edges))) return
+    const list: unknown[] = Array.isArray(graph.edges) ? graph.edges : []
+    edges.append(h('header', {}, h('strong', {}, '节点出边'), button('添加连线', () => {
+      graph.edges = list
+      list.push({ from: selected, id: '', to: '' })
+      commit(true)
+    })))
+    list.forEach((edge, i) => {
+      if (!record(edge) || edge.from !== selected) return
+      const row = h('div', { class: 'editor-edge' })
+      for (const key of ['id', 'to', 'when']) {
+        if (key === 'when' && edge.when === undefined) row.append(button('添加条件', () => { edge.when = { flag: '', op: 'set' }; commit(true) }))
+        else row.append(field(key, edge[key] ?? '', value => { edge[key] = value }, commit))
+      }
+      row.append(button('移除连线', () => { list.splice(i, 1); commit(true) }))
+      edges.append(row)
+    })
+  }
+  function insert(body: unknown[], t: BlockTemplate) {
+    const ins = structuredClone(t.instruction)
+    if (ins.label) {
+      const taken = new Set(body.map(v => record(v) ? v.label : undefined))
+      let n = 2
+      while (taken.has(ins.label)) ins.label = 'label' + n++
+    }
+    body.push(ins)
+    commit(true)
+  }
+  function drawLibrary(body?: unknown[]) {
+    library.replaceChildren()
+    palette = control.inspectBlockPalette()
+    for (const group of groups) {
+      const drawer = h('details', { 'data-group': group }, h('summary', {}, group))
+      const tray = h('div', { class: 'editor-tools' })
+      const entries = h('div', { class: 'editor-tools' })
+      const refresh = () => entries.replaceChildren(...palette.filter(t => t.group === group)
+        .map(t => button(t.title, () => { if (body) insert(body, t) }, !body)))
+      refresh()
+      tray.append(entries)
+      if (group === '我的积木') {
+        const op = h('input', { 'aria-label': '自定义指令名', placeholder: '命名空间:指令名' })
+        tray.append(op, button('插入自定义指令', () => {
+          if (!body) return
+          if (!/^[a-z0-9][a-z0-9_.-]{0,63}:[a-z][a-z0-9-]{0,63}$/.test(op.value) || op.value.startsWith('core:')) {
+            message.textContent = '请填写扩展的命名空间和指令名。'
+            return
+          }
+          insert(body, { group, title: op.value, instruction: { op: op.value, args: {} } })
+        }, !body))
+      }
+      drawer.append(tray)
+      drawer.open = openGroups.has(group)
+      drawer.addEventListener('toggle', () => {
+        if (!library.contains(drawer)) return
+        if (drawer.open && group === '我的积木') {
+          palette = control.inspectBlockPalette()
+          refresh()
+        }
+        if (drawer.open) openGroups.add(group)
+        else openGroups.delete(group)
+      })
+      library.append(drawer)
+    }
+  }
+  const openGroups = new Set<string>(['对话与选项'])
+  function render() {
+    dragging = undefined
+    const nodes = record(graph.nodes) ? graph.nodes : {}
+    const ids = Object.keys(nodes)
+    if (!Object.hasOwn(nodes, selected)) selected = typeof graph.entry === 'string' && ids.includes(graph.entry) ? graph.entry : ids[0] ?? ''
+    nodeSelect.replaceChildren(...ids.map(id => h('option', { value: id }, id)))
+    nodeSelect.value = selected
+    const node = nodes[selected]
+    const body = record(node) && Array.isArray(node.body) ? node.body : undefined
+    drawLibrary(body)
+    stack.replaceChildren(...(body?.map((ins, i) => card(body, i, ins)) ?? []))
+    if (!body?.length) stack.append(h('p', {}, body ? '从上方选择积木，加入当前节点。' : '新建节点，或在代码中补全节点的 body 数组。'))
+    renderEdges()
+  }
+  code.addEventListener('input', acceptCode)
+  nodeSelect.addEventListener('change', () => { selected = nodeSelect.value; render() })
+  writeCode()
+  render()
+  show('split')
+  return h('details', { class: 'editor-workbench', open: true }, h('summary', {}, '剧情编辑器'),
+    h('div', { class: 'editor-bar' }, toolbar, message), layout)
+}

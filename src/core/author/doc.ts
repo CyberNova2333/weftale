@@ -3,6 +3,7 @@
 // editor:doc 的文档模型（设计文稿 §18 Author，附录 D Q38／Q54，doc-v1.38.0）：直接以内部剧本 IR 为文档，不另建格式。
 // 草稿模型：编辑操作不校验、允许暂时不完整，只拒绝非 JSON 数据等形状错误；校验只在调用方显式 validate()
 // 与 exportFormal() 时发生。草稿保存与正式输出是两个方法，不混为同一行为。
+import { IR_CURRENT, majorCompatible, parseIrRange } from '../../shared/contract'
 import { validateIr } from '../../shared/ir'
 import { canonicalize } from '../../shared/jcs'
 import type { RejectCode } from '../../shared/codes'
@@ -32,13 +33,25 @@ function jsonObject(v: unknown, what: string): Draft {
   return structuredClone(v)
 }
 
+/** 包清单用 ^主版本，剧本图用 主.次。这里只判版本，允许草稿的内容尚未完成。 */
+export function checkIrCompatibility(ir: unknown): void {
+  const version = typeof ir === 'string' ? ir : ''
+  const graph = /^([1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/.exec(version)
+  const major = graph ? Number(graph[1]) : parseIrRange(version)
+  if (major === undefined || !majorCompatible(major, IR_CURRENT)) {
+    throw new EditorError(`编辑器不支持此剧本 IR 版本（当前主版本 ${IR_CURRENT}）`, 'GUARD_IR_UNSUPPORTED')
+  }
+}
+
 export class EditorDoc {
   #draft: Draft | undefined
 
   constructor(private readonly changed: (graphId: string | undefined) => void) {}
 
   load(draft: unknown): void {
-    this.#draft = jsonObject(draft, '草稿')
+    const next = jsonObject(draft, '草稿')
+    if (Object.hasOwn(next, 'ir')) checkIrCompatibility(next.ir)
+    this.#draft = next
     this.#notify()
   }
 

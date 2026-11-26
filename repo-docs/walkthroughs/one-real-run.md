@@ -40,6 +40,8 @@ Android 系统重建页面后，新 WebView 会重新握手并接收物理返回
 
 启动层创建唯一的 Cordis 根上下文，并将宿主后端、信任绑定和根模块引用递交给 Kernel。Kernel 使用无状态纯函数 `judge` 对清单中的其余根插件逐一核验契约兼容与入口字节哈希（`runtime` 含 15 个根插件，`editor` 额外含 `author` 共 16 个），通过后逐个挂载并以 `ctx.provide` 暴露受 Policy 约束的服务。核心层插件彼此禁止静态互导，只通过容器交互。
 
+编辑器目标在启动层取得 `AuthorControl`，内置包装载后打开「剧情编辑器」。在「并排」视图里插入一条台词，输入正文，右侧 IR JSON 会随之更新；在代码中改写正文，积木也会显示新文本。代码未写完或版本过高时，积木保留最近同步的结果。继续编辑代码，或点「读回当前草稿」恢复。扩展可通过 `editor:doc` 查询草稿和积木模板。
+
 对应实现（`src/core/kernel/index.ts`、`src/core/kernel/guard/judge.ts`），定位 `judge`、`RootModuleRef`、`ctx.provide`；裁决与取证规则见[七步单元装载管线与三态 guard 裁决](../modules/loader-and-guard.md)。
 
 ## Step 4: 装载内置包并移交外壳控制面

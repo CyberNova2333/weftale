@@ -66,6 +66,7 @@ export default defineConfig(({ mode }) => {
     ...(web ? { base: './' } : {}),
     plugins: [unicodeData(), isolationPlugin(), acgcoreWasm(), ...(isTest ? [] : [rpmPlugin(channel, target)]), ...(web ? [webCspFiles(web), ...(target === 'runtime' ? [offlinePlugin(web)] : [])] : [])],
     define: isTest ? {} : {
+      __ADV_EDITOR__: JSON.stringify(target === 'editor'),
       __ADV_SHELL_ORIGIN__: JSON.stringify(origins.shell),
       __ADV_TRUST_ORIGIN__: JSON.stringify(origins.trust),
       __ADV_TRUST_PAGE__: JSON.stringify(origins.trust ? `${origins.trust}/trust.html` : ''),
