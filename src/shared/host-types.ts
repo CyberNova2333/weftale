@@ -44,6 +44,6 @@ export interface HostBackend {
   createCap(name: string, unit: { id: string }): unknown
   /** 建立一个产物暂存区（Q48）；宿主不支持写出时不提供此方法。 */
   createPack?(): Promise<PackWriter>
-  /** 执行包内 ESM（§8.9 代价 2 的执行方式：网页 blob:，Tauri 自定义协议）。 */
+  /** 每次独立求值包内 ESM（§8.9 代价 2 的执行方式：网页 blob:，Tauri 自定义协议）。 */
   importModule(code: Uint8Array, label: string): Promise<Record<string, unknown>>
 }

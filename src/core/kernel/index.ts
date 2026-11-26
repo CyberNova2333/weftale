@@ -18,7 +18,9 @@ import { ImplSlot, type CallerCtx, type WriteRequest } from '../../shared/slots'
 export { contract }
 
 /** 交给 boot 与内置外壳的控制面：装卸载、官方清单更新与只读报告。不注册进 ctx（L11、G5）。 */
-export interface KernelControl {
+export type EditorExtensionControl = Pick<Loader, 'openEditor' | 'subscribeEditor'>
+
+export interface KernelControl extends EditorExtensionControl {
   updateSigningList(input: unknown): Promise<boolean>
   load(ref: PackSourceRef): Promise<LoadOutcome[]>
   /** 内置包（附录 D Q42）：只由 boot 在根插件之后调用；与 RPM 登记不符即 GUARD_RPM_HASH_MISMATCH。 */
@@ -141,6 +143,8 @@ export async function apply(ctx: Context, config: KernelConfig): Promise<void> {
   }
 
   config.onControl({
+    openEditor: (ctx, roots) => l.openEditor(ctx, roots),
+    subscribeEditor: listener => l.subscribeEditor(listener),
     updateSigningList: (input) => config.trust.updateSigningList(input),
     load: (ref) => l.load(ref),
     loadBuiltin: (id, ref) => l.loadBuiltin(id, ref),

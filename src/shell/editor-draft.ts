@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { AuthorControl, Draft } from '../core/author/index'
+import type { BlockText, ResolveBlock } from '../core/author/node-view'
 import type { BlockTemplate } from '../core/author/blocks'
 import { h } from '../shared/dom'
 import { button, extraParameter, field, record } from './editor-fields'
@@ -22,7 +23,11 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
   if (!draft) { draft = initial(); control.load(draft) }
   let graph: Draft = draft
   let selected = typeof graph.entry === 'string' ? graph.entry : ''
-  const player = playback && createEditorPlayer(control, playback, () => ({ graph, selected }))
+  const player = playback && createEditorPlayer(control, playback, () => ({ graph, selected }), showBlocks, refreshLibrary)
+  const cards: Array<(resolve?: ResolveBlock, report?: (message: string) => void) => void> = []
+  function showBlocks(resolve?: ResolveBlock, report?: (message: string) => void) {
+    for (const update of cards) update(resolve, report)
+  }
   let palette = control.inspectBlockPalette()
   let dragging: number | undefined
   const code = h('textarea', { class: 'editor-source', 'aria-label': '剧本代码（IR JSON）', spellcheck: 'false', wrap: 'off' })
@@ -117,8 +122,28 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     const grip = h('button', { type: 'button', draggable: 'true', class: 'editor-handle', 'aria-label': '拖动积木', title: '拖动重排' }, '⠿')
     grip.addEventListener('dragstart', e => { dragging = i; e.dataTransfer?.setData('text/plain', String(i)) })
     grip.addEventListener('dragend', () => { dragging = undefined })
+    const heading = h('strong', {}, blockTitle(ins, template, op))
+    const hints = new Map<string, HTMLElement>()
+    cards.push((resolve, report) => {
+      const title = blockTitle(ins, template, op)
+      let view: BlockText = { title, parameterHints: {} }
+      if (resolve && ins) {
+        try {
+          view = resolve({ graph: typeof graph.id === 'string' ? graph.id : '', node: selected, index: i,
+            op, args: record(ins.args) ? ins.args : {} }, title)
+        } catch (error) {
+          report?.(selected + ' 第 ' + (i + 1) + ' 条使用默认积木说明：' + (error instanceof Error ? error.message : String(error)))
+        }
+      }
+      heading.textContent = view.title
+      for (const [key, hint] of hints) {
+        const text = Object.hasOwn(view.parameterHints, key) ? view.parameterHints[key] : ''
+        hint.textContent = text ?? ''
+        hint.hidden = !text
+      }
+    })
     const row = h('article', { class: 'editor-block', 'data-group': template?.group ?? '我的积木' },
-      h('header', {}, grip, h('strong', {}, blockTitle(ins, template, op)),
+      h('header', {}, grip, heading,
         h('div', { class: 'editor-actions' },
           button('上移', () => move(body, i, i - 1), i === 0), button('下移', () => move(body, i, i + 1), i + 1 === body.length),
           button('复制', () => { body.splice(i + 1, 0, structuredClone(item)); commit(true) }),
@@ -144,7 +169,13 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     attrs.append(h('label', { class: 'editor-field' }, optional, '缺少指令时可跳过'))
     if (record(ins.args)) {
       const args = ins.args
-      for (const [k, v] of Object.entries(args)) row.append(field(k, v, next => { args[k] = next }, commit))
+      for (const [k, v] of Object.entries(args)) {
+        const editor = field(k, v, next => { args[k] = next }, commit)
+        const hint = h('small', { class: 'editor-param-hint', hidden: true, id: 'hint-' + crypto.randomUUID() })
+        hints.set(k, hint)
+        for (const input of editor.querySelectorAll('input, textarea, select')) input.setAttribute('aria-describedby', hint.id)
+        row.append(editor, hint)
+      }
       attrs.append(extraParameter(args, () => commit(true)))
     } else if (ins.args === undefined) {
       attrs.append(button('新建参数对象', () => { ins.args = {}; commit(true) }))
@@ -218,6 +249,10 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
       library.append(drawer)
     }
   }
+  function refreshLibrary() {
+    const node = record(graph.nodes) ? graph.nodes[selected] : undefined
+    drawLibrary(record(node) && Array.isArray(node.body) ? node.body : undefined)
+  }
   const openGroups = new Set<string>(['对话与选项'])
   function render() {
     dragging = undefined
@@ -229,6 +264,7 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     const node = nodes[selected]
     const body = record(node) && Array.isArray(node.body) ? node.body : undefined
     drawLibrary(body)
+    cards.length = 0
     stack.replaceChildren(...(body?.map((ins, i) => card(body, i, ins)) ?? []))
     if (!body?.length) stack.append(h('p', {}, body ? '从上方选择积木，加入当前节点。' : '新建节点，或在代码中补全节点的 body 数组。'))
     renderEdges()

@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Context } from 'cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { revokePublisher } from '../../src/trust/logic'
 import { editorPlayback } from '../../src/boot/editor-playback'
 import * as scriptplay from '../../src/core/scriptplay/index'
 import * as audio from '../../src/core/audio/index'
 import * as stage from '../../src/core/stage/index'
+import * as author from '../../src/core/author/index'
 import type { AuthorControl } from '../../src/core/author/index'
 import type { ScriptGraph } from '../../src/shared/ir'
 import { createEditorDraftPanel } from '../../src/shell/editor-draft'
 import { nodeProgram, playtestProgram } from '../../src/shell/editor-program'
-import { baseManifest, makeUnit } from '../helpers/packs'
+import { baseManifest, makeUnit, newKeyPair } from '../helpers/packs'
 import { wav } from '../helpers/wav'
-import type { SaveSlotsService, ProgressStatsService } from '../../src/core/save/index'
+import type { SaveSlotsService, SaveCloudService, ProgressStatsService } from '../../src/core/save/index'
 import type { ImplSlot } from '../../src/shared/slots'
-import { startKernel, type Harness } from '../helpers/kernel-harness'
+import { startKernel, testHost, type Harness } from '../helpers/kernel-harness'
 
 let host: Harness
 const clean: Array<() => void> = []
@@ -22,13 +24,13 @@ const say = (text: string) => ({ op: 'core:say', args: { text } })
 const end = { op: 'core:end' }
 const graph = (): ScriptGraph => ({ ir: '1.1', id: 'demo:story', entry: 'start',
   nodes: { start: { body: [say('甲')] }, finish: { body: [end] } }, edges: [{ from: 'start', to: 'finish' }] })
-async function setup(save = false) {
+async function setup(save = false, backend = testHost()) {
   let control!: AuthorControl
   const gameSurface = typeof document === 'undefined' ? undefined : surface()
-  host = await startKernel({ save, surface: gameSurface, author: true, scriptplay: true, audio: true, stage: true, text: true,
+  host = await startKernel({ save, host: backend, surface: gameSurface, author: true, scriptplay: true, audio: true, stage: true, text: true,
     onAuthorControl: c => { control = c } })
   control.load(graph())
-  const playback = editorPlayback(host.root, () => new Context(), { scriptplay, audio, stage })
+  const playback = editorPlayback(host.root, () => new Context(), { scriptplay, audio, stage, author }, host.control)
   return { control, playback }
 }
 function surface() {
@@ -243,5 +245,194 @@ describe.skipIf(typeof document === 'undefined')('编辑器独立舞台', () => 
       }
     }
     await slots.remove(kept)
+  })
+})
+
+const commandSlot = 'script:command-set@1'
+const nodeSlot = 'editor:resolve-node'
+const codeEntry = 'code/index.js'
+async function commandPack(source: string, manifest = {}) {
+  const files = await makeUnit({ ...baseManifest, id: 'demo.commands', kind: 'plugin', entry: codeEntry,
+    targets: ['scriptplay@1'], budget: {}, registers: [{ slot: commandSlot, name: 'demo' }], ...manifest },
+  { [codeEntry]: source }, await newKeyPair())
+  return { form: 'builtin', source: { files } }
+}
+const routingCommand = `
+  let runs = 0
+  export function apply(ctx) {
+    ctx['script:command-set@1'].register('demo', { ns: 'demo', commands: {
+      route(args, vm) {
+        vm.flags.apply({ flag: 'demo:played', op: 'set', value: true })
+        const edge = ++runs === 1 ? args.edge : 'other'
+        args.edge = 'other'
+        return { edge }
+      }
+    } })
+  }`
+
+describe.skipIf(typeof document === 'undefined')('编辑器扩展隔离装载', () => {
+  it('重新执行命令模块，预览在本节点收束，重复试玩的分支与正式播放相同；保留原稿、存档和旗标', async () => {
+    const { control, playback } = await setup(true)
+    const g = graph()
+    g.nodes.start!.body = [{ op: 'demo:route', args: { edge: 'first' } }]
+    g.nodes.other = { body: [end] }
+    g.edges = [{ id: 'first', from: 'start', to: 'finish' }, { id: 'other', from: 'start', to: 'other' }]
+    const files = await makeUnit({ ...baseManifest, id: 'demo.story', kind: 'datapack', ir: '^1', flagNamespaces: ['demo'] },
+      { 'data/script/graphs/demo/story.json': JSON.stringify({ value: g }) })
+    expect(await host.control.load({ form: 'builtin', source: { files } })).toMatchObject([{ status: 'loaded' }])
+    expect(await host.control.load(await commandPack(routingCommand))).toMatchObject([{ status: 'loaded' }])
+    control.load(g)
+    const original = control.saveDraft()
+    const vm = host.root.get('script:vm') as scriptplay.VmService
+    const slots = host.root.get('save:slots') as SaveSlotsService
+    const flags = host.root.get('state:flags') as { snapshot(): unknown }
+    const cloud = host.root.get('save:cloud') as SaveCloudService
+    const slot = 'editor-' + crypto.randomUUID()
+    vm.start(g.id, 42)
+    await slots.save(slot)
+    const records = async () => (await cloud.exportBundle({ slots: [slot] })).bundle.records
+    try {
+      const state = vm.snapshot(), initial = flags.snapshot(), saved = await records()
+      const preview = session()
+      expect(await playback.play(nodeProgram(control.snapshot()!, 'start'), surface(), preview.signal, () => {}, 42))
+        .toMatchObject({ status: 'ended', at: { node: 'start' } })
+      preview.abort()
+      const program = playtestProgram(control, playback)
+      const play = () => playback.play(program, surface(), session().signal, () => {}, 42)
+      const ended = await play()
+      expect(ended).toMatchObject({ status: 'ended', at: { node: 'finish' } })
+      expect(await play()).toEqual(ended)
+      expect(control.saveDraft()).toBe(original)
+      expect(await records()).toEqual(saved)
+      expect(vm.snapshot()).toEqual(state)
+      expect(flags.snapshot()).toEqual(initial)
+      expect(await vm.play()).toEqual(ended)
+    } finally { await slots.remove(slot) }
+  })
+
+  it('临时节点钩子依序调整标题和参数提示，拒绝第二次替换；热卸载还原展示并保留代码', async () => {
+    const { control, playback } = await setup()
+    const panel = createEditorDraftPanel(control, playback)
+    surface().append(panel)
+    panel.setActive(true)
+    clean.push(() => panel.setActive(false))
+    const code = panel.querySelector<HTMLTextAreaElement>('.editor-source')!
+    const original = code.value
+    const title = () => panel.querySelector('.editor-block header strong')?.textContent
+    const builtin = title()
+    const keys = await newKeyPair()
+    async function loadHook(id: string, phase: string, fn: string) {
+      const files = await makeUnit({ ...baseManifest, id, kind: 'mod', entry: codeEntry, budget: {}, targets: ['author@1'],
+        writes: { hooks: [{ slot: nodeSlot, phase }], intercepts: [], isolateProvides: [] } }, {
+        [codeEntry]: 'export function apply(ctx) { const temp = !ctx.get("platform:host"); ctx["editor:resolve-node"].hook(' +
+          JSON.stringify(phase) + ', ' + fn + ') }',
+      }, keys)
+      const outcome = await host.control.load({ form: 'builtin', source: { files } })
+      if (outcome[0]?.status === 'rejected' && id !== 'demo.conflict') throw new Error(id + ' ' + outcome[0].code)
+      return outcome
+    }
+    expect(await loadHook('demo.before', 'before', `v => ({
+      title: temp && Object.isFrozen(v.args) ? '临时' : '正式', op: '其他', args: {}, parameterHints: { text: '甲', missing: '忽略' }
+    })`)).toMatchObject([{ status: 'loaded' }])
+    expect(await loadHook('demo.replace', 'replace', `v => ({ title: v.title + v.args.text, parameterHints: { text: v.parameterHints.text + '乙' } })`))
+      .toMatchObject([{ status: 'loaded' }])
+    expect(await loadHook('demo.after', 'after', `(v, input) => ({ title: v.title + input.op, parameterHints: { text: v.parameterHints.text + '丙' } })`))
+      .toMatchObject([{ status: 'loaded' }])
+    expect(await loadHook('demo.conflict', 'replace', 'v => v')).toMatchObject([{ status: 'rejected', code: 'GUARD_SLOT_REPLACE_TAKEN' }])
+    await wait(() => expect(title()).toBe('临时甲core:say'))
+    expect(panel.querySelector('.editor-param-hint')?.textContent).toBe('甲乙丙')
+    expect(code.value).toBe(original)
+    expect(control.snapshot()).toEqual(graph())
+    click(panel, '完整试玩')
+    await wait(() => expect(textAt(panel)).toBe('甲'))
+    emitInput(code, original.replace('甲', '乙'))
+    await wait(() => expect(title()).toBe('临时乙core:say'))
+    expect(textAt(panel)).toBe('甲')
+    click(panel, '退出试玩')
+    await wait(() => expect(textAt(panel)).toBe('乙'))
+    emitInput(code, original)
+    await host.control.unload('demo.replace')
+    await wait(() => expect(title()).toBe('临时core:say'))
+    expect(await loadHook('demo.invalid', 'after', '() => ({ title: 42 })')).toMatchObject([{ status: 'loaded' }])
+    await wait(() => expect(panel.querySelector('.editor-play-issues')?.textContent).toContain('默认积木说明'))
+    expect(title()).toBe(builtin)
+    for (const id of ['demo.invalid', 'demo.after', 'demo.before']) await host.control.unload(id)
+    await wait(() => { expect(title()).toBe(builtin); expect(textAt(panel)).toBe('甲') })
+    expect(panel.querySelector('.editor-param-hint')?.textContent).toBe('')
+    expect(code.value).toBe(original)
+  })
+
+  it('装载中停用包会取消旧实例；装载失败撤销此前登记，恢复后可以重播', async () => {
+    const backend = testHost()
+    const { control, playback } = await setup(false, backend)
+    const pack = await commandPack(routingCommand)
+    expect(await host.control.load(pack)).toMatchObject([{ status: 'loaded' }])
+    control.load({ ...graph(), nodes: { start: { body: [end] } }, edges: [] })
+    const run = () => playback.play(playtestProgram(control, playback), surface(), session().signal, () => {}, 1)
+    const original = backend.importModule
+    let resume!: () => void
+    const delayed = new Promise<void>(r => { resume = r })
+    const importing = vi.spyOn(backend, 'importModule').mockImplementationOnce(async (...args) => {
+      await delayed
+      return original(...args)
+    })
+    const pending = expect(run()).rejects.toThrow('变更')
+    await wait(() => expect(importing).toHaveBeenCalled())
+    await host.control.unload('demo.commands')
+    resume()
+    await pending
+    expect(await host.control.load(pack)).toMatchObject([{ status: 'loaded' }])
+    const probe = globalThis as typeof globalThis & { __editorEffects?: number }
+    probe.__editorEffects = 0
+    clean.push(() => { delete probe.__editorEffects })
+    const second = await commandPack(`export function apply(ctx) {
+      ctx.effect(() => { globalThis.__editorEffects++; return () => { globalThis.__editorEffects-- } })
+      ctx['script:command-set@1'].register('extra', { ns: 'extra', commands: {} })
+      if (!ctx.get('platform:host')) throw new Error('测试临时登记后失败')
+    }`, { id: 'other.commands', publisher: 'Other', registers: [{ slot: commandSlot, name: 'extra' }] })
+    expect(await host.control.load(second)).toMatchObject([{ status: 'loaded' }])
+    await expect(run()).rejects.toThrow(/other.commands.*LOADER_POST_CHECK_FAILED/)
+    expect((host.root.get(commandSlot) as ImplSlot<unknown>).names()).toEqual(expect.arrayContaining(['demo', 'extra']))
+    expect(probe.__editorEffects).toBe(1)
+    await host.control.unload('other.commands')
+    expect(probe.__editorEffects).toBe(0)
+    expect(await run()).toMatchObject({ status: 'ended' })
+    await host.control.unload('demo.commands')
+    // 同一测试内新密钥另取发布者名，避免触发首次信任以外的密钥变更流程。
+    const mixed = await commandPack(routingCommand, { id: 'more.commands', publisher: 'More', persistence: 'closed' })
+    expect(await host.control.load(mixed)).toMatchObject([{ status: 'loaded' }])
+    await expect(run()).rejects.toThrow('其他能力或写入')
+    await host.control.unload('more.commands')
+    expect(await run()).toMatchObject({ status: 'ended' })
+    importing.mockRestore()
+  })
+
+  it('拒绝的包不会被重放，已撤销的信任不在预览内重新询问或执行', async () => {
+    const backend = testHost()
+    const { control, playback } = await setup(false, backend)
+    const pack = await commandPack(routingCommand)
+    host.answer('declined')
+    expect(await host.control.load(pack)).toMatchObject([{ status: 'rejected' }])
+    const imported = vi.spyOn(backend, 'importModule')
+    control.load({ ...graph(), nodes: { start: { body: [end] } }, edges: [] })
+    const run = () => playback.play(playtestProgram(control, playback), surface(), session().signal, () => {}, 1)
+    expect(await run()).toMatchObject({ status: 'ended' })
+    expect(imported).not.toHaveBeenCalled()
+    host.answer('approved')
+    expect(await host.control.load(pack)).toMatchObject([{ status: 'loaded' }])
+    const decisions = host.decisions.length
+    const cached = await imported.mock.results[0]!.value
+    imported.mockResolvedValueOnce(cached)
+    await expect(run()).rejects.toThrow('复用了旧模块')
+    const bytes = pack.source.files[codeEntry]!
+    const intact = bytes.slice()
+    bytes[0] = 0
+    await expect(run()).rejects.toThrow('GUARD_SIGNATURE_INVALID')
+    bytes.set(intact)
+    host.updateStore(s => revokePublisher(s, s.publishers[0]!.name, Date.now()))
+    await expect(run()).rejects.toThrow(/demo.commands/)
+    expect(imported).toHaveBeenCalledTimes(2)
+    expect(host.decisions).toHaveLength(decisions)
+    imported.mockRestore()
   })
 })

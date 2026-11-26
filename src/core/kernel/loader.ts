@@ -54,6 +54,8 @@ export interface LoaderConfig {
   /** 每次 load 开始时经 Cordis 读取当前后端；本次装载后续阶段固定使用该对象。 */
   host: () => HostBackend | undefined
   trust: TrustBinding
+  /** 临时编辑器沿用正式准入判定，只能使用此前已授予的信任。 */
+  editorReplica?: boolean
   signingList: () => SigningListView | Promise<SigningListView>
   readers: () => ImplSlot<PackReaderEntry>
   /** 已装载的根插件 fiber（含 Kernel 自己），用于判定写边调用方是否为框架本体。 */
@@ -114,6 +116,7 @@ interface UnitRecord {
   disposeGuard?: () => Promise<void>
   /** 等待软依赖的单元状态监听释放器；装载后卸载或销毁时及时清理。 */
   disposeWatcher?: () => void
+  disposeEditorWatcher?: () => void
   /** 数据包与资源包：已核验的读取器（每次读取复核 sha256），供 kernel:unit-files 只读访问（附录 D Q44）。 */
   dataReader?: PackReader
   dataFiles?: ReadonlySet<string>
@@ -135,6 +138,8 @@ const key = (r: DeclaredWrite) =>
 
 export class Loader implements WriteAuthorizer {
   readonly #units = new Map<string, UnitRecord>()
+  readonly #editorUnits = new Map<string, InspectedUnit>()
+  readonly #editorListeners = new Set<() => void>()
   readonly #byFiber = new Map<Fiber, UnitRecord>()
   readonly #pending = new Map<string, readonly string[]>()
   /** 装载进行中收到卸载请求的稳定 ID：装载流程在下一个检查点以 LOADER_UNLOADED 结束（附录 D Q76）。 */
@@ -145,7 +150,7 @@ export class Loader implements WriteAuthorizer {
   readonly #guard = new KernelGuard()
   readonly #pipeline: readonly GuardRule[]
 
-  constructor(private readonly config: LoaderConfig) {
+  constructor(private readonly config: LoaderConfig, private readonly editorEntries = new WeakSet<object>()) {
     this.#pipeline = createGuardPipeline(config.guardRules)
     // 统一在 Kernel 作用域注册 Cordis internal/get 代理拦截器
     config.ctx.effect(() => this.#guard.installGetHook(config.ctx.root), 'kernel:guard-get')
@@ -197,6 +202,48 @@ export class Loader implements WriteAuthorizer {
       } catch {
         // 外壳的展示错误不影响装载
       }
+    }
+  }
+
+  /** 编辑器只拿到创建临时装载器的控制面，已核验的读取器和正式单元实例均不对外暴露。 */
+  subscribeEditor(listener: () => void): () => void {
+    this.#editorListeners.add(listener)
+    return () => { this.#editorListeners.delete(listener) }
+  }
+
+  #editorChanged() {
+    for (const listener of [...this.#editorListeners]) {
+      try { listener() } catch { /* 界面刷新失败不改变正式装载结果。 */ }
+    }
+  }
+
+  openEditor(ctx: Context, roots: ReadonlySet<Fiber>) {
+    const replica = new Loader({ ...this.config, ctx, rootFibers: () => roots, editorReplica: true }, this.editorEntries)
+    const units = [...this.#editorUnits.values()]
+    let closed = false
+    return {
+      authorize: (caller: CallerCtx, req: WriteRequest) => replica.authorize(caller, req),
+      released: (caller: CallerCtx, req: WriteRequest) => replica.released(caller, req),
+      load: async () => {
+        for (const unit of units) {
+          const m = unit.manifest
+          if (closed || this.#editorUnits.get(m.id) !== unit) throw new Error('编辑器扩展已变更，请重新播放。')
+          if (m.registers.some(r => r.slot !== 'script:command-set@1') || m.writes.hooks.some(h => h.slot !== 'editor:resolve-node')
+            || m.caps.length || m.writes.intercepts.length || m.writes.isolateProvides.length || m.writes.invokes?.length || m.persistence !== 'none') {
+            throw new Error('扩展 ' + m.id + ' 还要求其他能力或写入，无法在临时播放中装载。')
+          }
+          const host = this.config.host()
+          if (!host) throw new Error('编辑器的扩展执行后端不可用。')
+          const result = await replica.#loadUnit(unit, host)
+          if (closed || this.#editorUnits.get(m.id) !== unit) throw new Error('编辑器扩展已变更，请重新播放。')
+          if (result.status !== 'loaded') throw new Error('临时装载扩展 ' + m.id + ' 失败：' + result.code)
+        }
+      },
+      close: () => {
+        closed = true
+        const ids = new Set([...replica.#units.keys(), ...replica.#pending.keys()])
+        return Promise.all([...ids].map(id => replica.unload(id)))
+      },
     }
   }
 
@@ -316,6 +363,8 @@ export class Loader implements WriteAuthorizer {
     const record = this.#units.get(id)
     if (!record) return
     this.#units.delete(id)
+    record.disposeEditorWatcher?.()
+    const editorChanged = this.#editorUnits.delete(id)
     record.disposeWatcher?.()
     record.disposeWatcher = undefined
     this.#guard.unregisterUnit(id)
@@ -324,6 +373,7 @@ export class Loader implements WriteAuthorizer {
     // 单元作用域撤下即摘除它的全部写边与运行期提权审计：仍记着的逐条记摘除（Q98）
     while (record.audited?.length) this.#auditOff(record, record.audited[0]!.key)
     for (const name of record.registries ?? []) this.#registry(name)?.removeLayer(id)
+    if (editorChanged) this.#editorChanged()
     notify(this.config.ctx, 'kernel:on-unit-unloaded', this.#copyInfo(record.info))
     this.#changed()
   }
@@ -390,6 +440,7 @@ export class Loader implements WriteAuthorizer {
       }
       let sourceInfo: Awaited<ReturnType<NonNullable<PackReader['sourceInfo']>>> | undefined
       if (evaluation.verdict.decision === 'pending') {
+        if (this.config.editorReplica) throw new Error('扩展 ' + m.id + ' 当前缺少信任授权，请在正式装载时确认。')
         const verdict = evaluation.verdict
         // 挂起新来者，由信任页向用户展示；写入只发生在信任页内（TBD 16）
         const name = checkPublisherName(m.publisher)
@@ -558,7 +609,9 @@ export class Loader implements WriteAuthorizer {
     } else {
       let mod: Record<string, unknown>
       try {
-        mod = await host.importModule(await unit.reader.read(m.entry!), m.id)
+        const bytes = await unit.reader.read(m.entry!)
+        if (this.#cancelled.has(m.id)) return this.#reject(m.id, 'LOADER_UNLOADED')
+        mod = await host.importModule(bytes, m.id)
       } catch (error) {
         return this.#reject(m.id, error instanceof PackError ? error.code : 'LOADER_MANIFEST_INVALID')
       }
@@ -567,6 +620,9 @@ export class Loader implements WriteAuthorizer {
     }
     if (this.#cancelled.has(m.id)) return this.#reject(m.id, 'LOADER_UNLOADED')
     if (typeof apply !== 'function') return this.#reject(m.id, 'LOADER_MANIFEST_INVALID')
+    // 内置后端每次导入都会求值新模块。第三方后端若复用入口，不能让临时执行改到已有模块状态。
+    if (this.config.editorReplica && this.editorEntries.has(apply)) throw new Error('扩展 ' + m.id + ' 的执行后端复用了旧模块，无法隔离播放。')
+    this.editorEntries.add(apply)
     // 判定之后经过了裁决与执行入口的等待，其间别的单元可能已登记同名实现或占了替换位：
     // 挂载前按当前状态重判，给出规定的原因码，而不是在登记时报错、落成笼统的装载后核验失败（§7 多 Mod 仲裁）
     const taken = this.#slotTaken(m)
@@ -601,7 +657,7 @@ export class Loader implements WriteAuthorizer {
         else this.#auditOff(record, k)
       },
       escalateRuntime: async (detail: ConsentActionDetail) => {
-        if (!this.#units.has(m.id)) return false
+        if (this.config.editorReplica || !this.#units.has(m.id)) return false
         const snap: TrustSnapshot = pubName.ok
           ? await this.config.trust.snapshot({ publisher: { normalized: pubName.normalized, skeleton: pubName.skeleton }, stableId: m.id })
           : { publishers: [] }
@@ -696,6 +752,23 @@ export class Loader implements WriteAuthorizer {
     if (fiber.state === ACTIVE && !this.#postCheck(record)) {
       await this.unload(m.id)
       return this.#reject(m.id, 'LOADER_POST_CHECK_FAILED')
+    }
+    if (this.config.editorReplica && fiber.state !== ACTIVE) {
+      await this.unload(m.id)
+      return this.#reject(m.id, 'LOADER_POST_CHECK_FAILED')
+    }
+    if (!this.config.editorReplica && this.config.rpm.rootPlugins.some(root => root.id === 'author')
+      && (m.registers.some(r => r.slot === 'script:command-set@1') || m.writes.hooks.some(h => h.slot === 'editor:resolve-node'))) {
+      const refresh = () => {
+        if (this.#units.get(m.id) !== record) return
+        if (fiber.state === ACTIVE && this.#postCheck(record)) {
+          if (this.#editorUnits.get(m.id) === unit) return
+          this.#editorUnits.set(m.id, unit)
+        } else if (!this.#editorUnits.delete(m.id)) return
+        this.#editorChanged()
+      }
+      record.disposeEditorWatcher = this.config.ctx.root.on('internal/status', f => { if (f === fiber) refresh() })
+      refresh()
     }
     if (fiber.state !== ACTIVE) {
       // 依赖尚未出现（软依赖）：在根上下文上监听其激活、失败或释放，补做装载后核验并防监听泄漏

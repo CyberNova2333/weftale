@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import type { ResolveBlock } from '../core/author/node-view'
 import type { EditorPlayback } from '../boot/editor-playback'
 import type { AuthorControl, Draft } from '../core/author/index'
 import { h } from '../shared/dom'
 import { button } from './editor-fields'
 import { nodeProgram, playtestProgram, type EditorProgram } from './editor-program'
 
-export function createEditorPlayer(control: AuthorControl, playback: EditorPlayback, selection: () => { graph: Draft; selected: string }) {
+export function createEditorPlayer(control: AuthorControl, playback: EditorPlayback, selection: () => { graph: Draft; selected: string },
+  showBlocks: (resolve?: ResolveBlock, report?: (message: string) => void) => void, refreshLibrary: () => void) {
   const title = h('h3', {}, '节点预览')
   const status = h('output', { 'aria-live': 'polite' })
   const issues = h('ul', { class: 'editor-play-issues', 'aria-label': '播放提示' })
@@ -15,10 +17,15 @@ export function createEditorPlayer(control: AuthorControl, playback: EditorPlayb
   let testing = false
   let invalid = false
   let session: AbortController | undefined
+  let description: AbortController | undefined
+  let unsubscribe: (() => void) | undefined
   function stop() {
+    description?.abort()
+    description = undefined
     session?.abort()
     session = undefined
     viewport.replaceChildren()
+    showBlocks()
   }
   async function run(build: () => EditorProgram) {
     stop()
@@ -36,7 +43,8 @@ export function createEditorPlayer(control: AuthorControl, playback: EditorPlayb
       const program = build()
       status.textContent = program.singleNode ? '当前节点 · ' + program.graph(program.start)!.entry : '正在试玩'
       const seed = crypto.getRandomValues(new Uint32Array(1))[0]!
-      const result = await playback.play(program, surface, playing.signal, report, seed)
+      const result = await playback.play(program, surface, playing.signal, report, seed,
+        resolve => { if (!playing.signal.aborted) showBlocks(resolve, report) })
       if (playing.signal.aborted) return
       const where = result.at.graph + '#' + result.at.node
       if (result.status === 'ended') status.textContent = (program.singleNode ? '节点预览结束 · ' : '试玩结束 · ') + where
@@ -48,9 +56,24 @@ export function createEditorPlayer(control: AuthorControl, playback: EditorPlayb
     }
   }
   function preview() {
-    if (!active || testing) return
+    if (!active) return
     const { graph, selected } = selection()
-    void run(() => nodeProgram(graph, selected))
+    if (!testing) { void run(() => nodeProgram(graph, selected)); return }
+    // 试玩继续按启动时的剧本播放。编辑当前积木只刷新它的说明，不重启试玩或占用其舞台。
+    description?.abort()
+    const pending = description = new AbortController()
+    const report = (text: string) => {
+      if (!pending.signal.aborted && ![...issues.children].some(item => item.textContent === text)) issues.append(h('li', {}, text))
+    }
+    const describe = async () => {
+      try {
+        await playback.describe(nodeProgram(graph, selected), pending.signal, report,
+          resolve => { if (!pending.signal.aborted) showBlocks(resolve, report) })
+      } catch (error) {
+        if (!pending.signal.aborted) { showBlocks(); report(error instanceof Error ? error.message : String(error)) }
+      }
+    }
+    void describe()
   }
   function toggle(on: boolean) {
     testing = on
@@ -95,8 +118,18 @@ export function createEditorPlayer(control: AuthorControl, playback: EditorPlayb
     setActive(value: boolean) {
       if (active === value) return
       active = value
-      if (active) { entries(); preview() }
-      else { stop(); toggle(false) }
+      unsubscribe?.()
+      unsubscribe = undefined
+      if (active) {
+        unsubscribe = playback.subscribeExtensions(() => {
+          refreshLibrary()
+          toggle(false)
+          preview()
+        })
+        refreshLibrary()
+        entries()
+        preview()
+      } else { stop(); toggle(false) }
     },
   }
 }

@@ -5,7 +5,8 @@
 // 编辑器外壳经根配置取得控制面，外部扩展经服务代理查询草稿。
 import type { Context } from 'cordis'
 import contract from './contract'
-import { ImplSlot, type WriteAuthorizer } from '../../shared/slots'
+import { resolveBlock, type NodeSlot, type ResolveBlock } from './node-view'
+import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slots'
 import type { ImplSlotDecl } from '../../shared/contract-decl'
 import { EditorDoc, checkIrCompatibility, type Draft, type Validation } from './doc'
 import { blockPalette, type BlockTemplate } from './blocks'
@@ -38,7 +39,9 @@ export interface EditorDocService {
 }
 
 /** 仅由启动层交给内置编辑器。扩展通过受方法权限约束的 editor:doc 查询文档。 */
-export type AuthorControl = EditorDocService
+export interface AuthorControl extends EditorDocService {
+  resolveBlock: ResolveBlock
+}
 
 export interface AuthorConfig {
   onAuthorControl?(control: AuthorControl): void
@@ -57,6 +60,9 @@ export function apply(ctx: Context, config: AuthorConfig = {}): void {
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
   ctx.provide('editor:view@1', new ImplSlot<unknown>(implDecl('editor:view@1'), auth))
   ctx.provide('telemetry:sink-impl@1', new ImplSlot<unknown>(implDecl('telemetry:sink-impl@1'), auth))
+
+  const nodes: NodeSlot = new MechanismSlot(contract.mechanismSlots[0], auth)
+  ctx.provide('editor:resolve-node', nodes)
 
   const doc = new EditorDoc((graphId) => notify(ctx, 'editor:on-doc-change', Object.freeze({ graphId })))
   const service: EditorDocService = {
@@ -83,5 +89,6 @@ export function apply(ctx: Context, config: AuthorConfig = {}): void {
     exportFormal: () => doc.exportFormal(),
   }
   ctx.provide('editor:doc', service)
-  config.onAuthorControl?.(Object.freeze({ ...service }))
+  const control: AuthorControl = { ...service, resolveBlock: (source, title) => resolveBlock(nodes, source, title) }
+  config.onAuthorControl?.(Object.freeze(control))
 }

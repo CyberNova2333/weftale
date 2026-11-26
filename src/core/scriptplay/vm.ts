@@ -329,7 +329,9 @@ export class ScriptVm {
       const waitsBefore = frame.waits + timedWaitCount()
       frame.commandDepth++
       try {
-        directive = await interruptible(signal, () => handler(ins.args ?? {}, this.#context(frame, graph, signal)))
+        // 扩展可以用自己的参数副本作临时计算；同一预览图的重播或自环仍读取原指令。
+        const args = ins.op.startsWith('core:') ? ins.args : structuredClone(ins.args)
+        directive = await interruptible(signal, () => handler(args ?? {}, this.#context(frame, graph, signal)))
       } catch (e) {
         if (signal.aborted) return { status: 'stopped', at: { ...at } }
         return { status: 'error', detail: e instanceof Error ? e.message : String(e), at: { ...at } }

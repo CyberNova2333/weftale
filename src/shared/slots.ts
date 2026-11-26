@@ -187,6 +187,11 @@ export class MechanismSlot<I, O> {
     return this.decl.name
   }
 
+  get hooked(): boolean {
+    const self = own(this)
+    return self.#before.length > 0 || self.#after.length > 0 || self.#replace !== undefined
+  }
+
   get replaced(): boolean {
     return own(this).#replace !== undefined
   }
@@ -218,12 +223,19 @@ export class MechanismSlot<I, O> {
   }
 
   /** 所属大插件执行本机制：默认实现 impl 只在无 @replace 时使用。 */
-  run(input: I, impl: (input: I) => O): O {
+  run(input: I, impl: (input: I) => O, normalize?: { input(value: I): I; output(value: O): O }): O {
     const self = own(this)
     let x = input
-    for (const h of self.#before) x = h.fn(x)
+    for (const h of self.#before) {
+      x = h.fn(x)
+      if (normalize) x = normalize.input(x)
+    }
     let out = self.#replace ? self.#replace.fn(x) : impl(x)
-    for (const h of self.#after) out = h.fn(out, x)
+    if (normalize) out = normalize.output(out)
+    for (const h of self.#after) {
+      out = h.fn(out, x)
+      if (normalize) out = normalize.output(out)
+    }
     return out
   }
 }

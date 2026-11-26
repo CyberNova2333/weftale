@@ -112,7 +112,7 @@ export function testHost(caps: CapDescriptor[] = [{ name: 'caps:net-fetch', sens
     capabilities: () => caps,
     createCap: (name, unit) => ({ cap: name, owner: unit.id }),
     // 测试宿主用 data: URL 执行包内 ESM；正式宿主按 §8.9 代价 2 用 blob:／自定义协议
-    importModule: (code) => import(/* @vite-ignore */ `data:text/javascript;base64,${toBase64(code)}`),
+    importModule: (code) => import(/* @vite-ignore */ `data:text/javascript;base64,${toBase64(code)}#${crypto.randomUUID()}`),
   }
 }
 

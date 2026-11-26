@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import type { Context } from 'cordis'
+import type { Context, Fiber } from 'cordis'
+import type { EditorExtensionControl } from '../core/kernel/index'
+import type { AuthorControl } from '../core/author/index'
+import type { ResolveBlock } from '../core/author/node-view'
 import type { FlowService, VmService, VmResult } from '../core/scriptplay/index'
 import type { Position, VmNotice } from '../core/scriptplay/vm'
 import type { Chapter } from '../core/scriptplay/chapters'
@@ -7,44 +10,70 @@ import type { AudioOutput, MixerService, Volumes } from '../core/audio/index'
 import type { AcquireOptions, AssetHandle } from '../core/asset/index'
 import type { ScriptGraph } from '../shared/ir'
 import type { Registry } from '../shared/registry'
-import type { ImplSlot, WriteRequest } from '../shared/slots'
+import type { ImplSlot } from '../shared/slots'
 import type { Catalog, EditorProgram } from '../shell/editor-program'
 
-export type PlaybackModules = Record<'scriptplay' | 'stage' | 'audio', Record<string, unknown>>
+export type PlaybackModules = Record<'scriptplay' | 'stage' | 'audio' | 'author', Record<string, unknown>>
 export interface EditorPlayback extends Catalog {
-  play(program: EditorProgram, surface: HTMLElement, signal: AbortSignal, report: (message: string) => void, seed: number): Promise<VmResult>
+  subscribeExtensions(listener: () => void): () => void
+  describe(program: EditorProgram, signal: AbortSignal, report: (message: string) => void, show: (resolve: ResolveBlock) => void): Promise<void>
+  play(program: EditorProgram, surface: HTMLElement, signal: AbortSignal, report: (message: string) => void, seed: number, showBlocks?: (resolve: ResolveBlock) => void): Promise<VmResult>
 }
 
-/** 新实例仅挂启动层已核验的三个根模块。借用文字、只读资源及声音输出，播放轨道、事件、旗标和语句历史各自独立。 */
-export function editorPlayback(host: Context, fresh: () => Context, modules: PlaybackModules): EditorPlayback {
+/** 新实例仅挂启动层已核验的根模块与已获准的扩展。借用文字、只读资源及声音输出，播放轨道、事件、旗标和语句历史各自独立。 */
+export function editorPlayback(host: Context, fresh: () => Context, modules: PlaybackModules, extensions: EditorExtensionControl): EditorPlayback {
   const graphs = host.get('script:graphs') as Registry<ScriptGraph>
   const chapters = host.get('script:chapters') as Registry<Chapter>
-  return {
-    graph: id => graphs.get(id),
-    chapters: () => new Map(chapters.ids().map(id => [id, chapters.get(id)!])),
-    async play(program, surface, signal, report, seed) {
-      signal.throwIfAborted()
-      const ctx = fresh()
-      const loader = host.get('kernel:loader') as { units(): { flagNamespaces?: readonly string[] }[] }
-      const owners = [...loader.units()]
-      // 未装包的草稿可以试写本稿前缀下的旗标；已装载的剧图遵循数据包实际声明的所有权。
-      if (graphs.policyOf(program.start) === undefined) owners.push({ flagNamespaces: [program.namespace] })
-      // 此容器只有框架内置呈现者可以登记；不把正式装载器的写能力带进临时播放。
-      ctx.provide('kernel:loader', {
-        units: () => owners,
-        authorize(_caller: unknown, req: WriteRequest) {
-          if (req.kind !== 'register' || req.slot !== 'script:presentation@1' || !req.name.startsWith('core:')) {
-            throw new Error('临时播放只接受框架演出登记。')
-          }
-        },
-      })
-      ctx.provide('platform:host', { surface: () => surface })
-      for (const name of ['text:view', 'i18n:runtime', 'input:route', 'perf:tier', 'a11y:reduced-motion']) ctx.provide(name, host.get(name))
-      const acquire = host.get('asset:acquire') as (path: string, opts: AcquireOptions) => Promise<AssetHandle>
-      const release = host.get('asset:release') as (handle: AssetHandle) => void
-      const handles = new Set<AssetHandle>()
-      let closed = false
-      ctx.provide('asset:acquire', async (path: string, opts: AcquireOptions) => {
+  async function withExtensions<T>(program: EditorProgram, surface: HTMLElement | undefined, external: AbortSignal,
+    report: (message: string) => void, showBlocks: ((resolve: ResolveBlock) => void) | undefined,
+    run: (ctx: Context, vm: VmService, signal: AbortSignal) => Promise<{ value: T; keep?: boolean }>): Promise<T> {
+    external.throwIfAborted()
+    const changed = new AbortController()
+    const signal = changed.signal
+    const abort = () => changed.abort(external.reason)
+    const ctx = fresh()
+    const loader = host.get('kernel:loader') as { units(): { flagNamespaces?: readonly string[] }[] }
+    const owners = [...loader.units()]
+    // 未装包的草稿可以试写本稿前缀下的旗标；已装载的剧图遵循数据包实际声明的所有权。
+    if (graphs.policyOf(program.start) === undefined) owners.push({ flagNamespaces: [program.namespace] })
+    const roots = new Set<Fiber>()
+    const replica = extensions.openEditor(ctx, roots)
+    const acquire = host.get('asset:acquire') as (path: string, opts: AcquireOptions) => Promise<AssetHandle>
+    const release = host.get('asset:release') as (handle: AssetHandle) => void
+    const handles = new Set<AssetHandle>()
+    let closed = false
+    external.addEventListener('abort', abort, { once: true })
+    const unsubscribe = extensions.subscribeEditor(() => changed.abort(new Error('编辑器扩展已变更，请重新播放。')))
+    let vm: VmService | undefined
+    let cleanup: Promise<unknown> | undefined
+    const stop = () => {
+      if (closed) return cleanup
+      closed = true
+      for (const handle of handles) release(handle)
+      handles.clear()
+      external.removeEventListener('abort', abort)
+      signal.removeEventListener('abort', stop)
+      unsubscribe()
+      cleanup = Promise.all([vm?.stop(), replica.close()]).finally(() => ctx.fiber.dispose())
+      return cleanup
+    }
+    signal.addEventListener('abort', stop, { once: true })
+    try {
+      ctx.provide('kernel:loader', { units: () => owners, authorize: replica.authorize, released: replica.released })
+      // 借来的宿主服务只放在内置呈现模块的域里。扩展与它们共用本次的命令和节点插槽。
+      let presentation = ctx
+      const borrowed = ['text:view', 'i18n:runtime', 'input:route', 'perf:tier', 'a11y:reduced-motion']
+      for (const name of [...borrowed, 'platform:host', 'asset:acquire', 'asset:release']) presentation = presentation.isolate(name)
+      presentation.provide('platform:host', { surface: () => surface })
+      for (const name of borrowed) presentation.provide(name, host.get(name))
+      async function mount(module: keyof PlaybackModules, config: unknown) {
+        signal.throwIfAborted()
+        const fiber = presentation.plugin(modules[module] as never, config as never)
+        roots.add(fiber.ctx.fiber)
+        await fiber
+        signal.throwIfAborted()
+      }
+      presentation.provide('asset:acquire', async (path: string, opts: AcquireOptions) => {
         const handle = await acquire(path, opts)
         if (closed || signal.aborted) {
           release(handle)
@@ -53,7 +82,7 @@ export function editorPlayback(host: Context, fresh: () => Context, modules: Pla
         handles.add(handle)
         return handle
       })
-      ctx.provide('asset:release', (handle: AssetHandle) => { if (handles.delete(handle)) release(handle) })
+      presentation.provide('asset:release', (handle: AssetHandle) => { if (handles.delete(handle)) release(handle) })
       const exists = host.get('asset:exists') as (path: string) => boolean
       ctx.on('script:on-command', raw => {
         const { op, at } = raw as { op: string; at: Position }
@@ -63,29 +92,41 @@ export function editorPlayback(host: Context, fresh: () => Context, modules: Pla
       })
       const read = new Set<string>()
       ctx.provide('progress:stats', { isRead: (key: string) => read.has(key), markRead: (key: string) => read.add(key) })
-      const stop = () => {
-        if (closed) return
-        closed = true
-        for (const handle of handles) release(handle)
-        handles.clear()
-        void ctx.fiber.dispose()
-      }
-      signal.addEventListener('abort', stop, { once: true })
-      try {
-        const onNotice = (n: VmNotice, detail?: string) => report(n.at.graph + '#' + n.at.node + ' 第 ' + (n.at.pc + 1) + ' 条 ' + n.op +
-          (n.kind === 'optional-skipped' ? ' 为可选指令，已跳过。' : ' 的演出已跳过。' + (detail ?? '')))
-        await ctx.plugin(modules.scriptplay as never, { source: program, onNotice } as never)
-        signal.throwIfAborted()
-        const output = (host.get('audio:output@1') as ImplSlot<AudioOutput>).current()?.impl
-        await ctx.plugin(modules.audio as never, { output } as never)
-        signal.throwIfAborted()
-        const volumes = (host.get('audio:mixer') as MixerService).volumes()
-        const mixer = ctx.get('audio:mixer') as MixerService
-        for (const key of Object.keys(volumes) as (keyof Volumes)[]) mixer.setVolume(key, volumes[key])
-        const compositor = (host.get('stage:compositor@1') as ImplSlot<unknown>).current()?.name
-        await ctx.plugin(modules.stage as never, { compositor } as never)
-        signal.throwIfAborted()
-        const vm = ctx.get('script:vm') as VmService
+      const onNotice = (n: VmNotice, detail?: string) => report(n.at.graph + '#' + n.at.node + ' 第 ' + (n.at.pc + 1) + ' 条 ' + n.op +
+        (n.kind === 'optional-skipped' ? ' 为可选指令，已跳过。' : ' 的演出已跳过。' + (detail ?? '')))
+      await mount('scriptplay', { source: program, onNotice })
+      const output = (host.get('audio:output@1') as ImplSlot<AudioOutput>).current()?.impl
+      await mount('audio', { output })
+      const volumes = (host.get('audio:mixer') as MixerService).volumes()
+      const mixer = ctx.get('audio:mixer') as MixerService
+      for (const key of Object.keys(volumes) as (keyof Volumes)[]) mixer.setVolume(key, volumes[key])
+      const compositor = (host.get('stage:compositor@1') as ImplSlot<unknown>).current()?.name
+      await mount('stage', { compositor })
+      let author!: AuthorControl
+      await mount('author', { onAuthorControl: (value: AuthorControl) => { author = value } })
+      await replica.load()
+      signal.throwIfAborted()
+      showBlocks?.(author.resolveBlock)
+      signal.throwIfAborted()
+      vm = ctx.get('script:vm') as VmService
+      const result = await run(ctx, vm, signal)
+      signal.throwIfAborted()
+      if (!result.keep) await stop()
+      return result.value
+    } catch (error) {
+      await stop()
+      if (signal.aborted) throw signal.reason
+      throw error
+    }
+  }
+  return {
+    subscribeExtensions: listener => extensions.subscribeEditor(listener),
+    graph: id => graphs.get(id),
+    chapters: () => new Map(chapters.ids().map(id => [id, chapters.get(id)!])),
+    describe: (program, signal, report, show) =>
+      withExtensions(program, undefined, signal, report, show, async () => ({ value: undefined })),
+    play(program, surface, external, report, seed, showBlocks) {
+      return withExtensions(program, surface, external, report, showBlocks, async (ctx, vm, signal) => {
         let result: VmResult
         if (program.chapter) {
           const flow = ctx.get('script:flow') as FlowService
@@ -95,18 +136,9 @@ export function editorPlayback(host: Context, fresh: () => Context, modules: Pla
           vm.start(program.start, seed)
           result = await vm.play()
         }
-        signal.throwIfAborted()
-        // 节点预览保留末帧；完整试玩或指令错误收场后，只把结果留给编辑器。
-        if (!program.singleNode || result.status !== 'ended') {
-          signal.removeEventListener('abort', stop)
-          stop()
-        }
-        return result
-      } catch (error) {
-        signal.removeEventListener('abort', stop)
-        if (!signal.aborted) stop()
-        throw error
-      }
+        // 节点预览保留末帧，直到下一次编辑或离开工作台。
+        return { value: result, keep: program.singleNode && result.status === 'ended' }
+      })
     },
   }
 }

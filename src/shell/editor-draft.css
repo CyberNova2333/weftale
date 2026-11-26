@@ -34,6 +34,7 @@
 .editor-block header .editor-actions { margin-inline-start: auto; }
 .editor-workbench .editor-handle { cursor: grab; color: var(--fg-sub); font-weight: 700; }
 .editor-field { display: inline-flex; align-items: baseline; gap: 6px; font-size: 13px; margin: 3px 8px 3px 0; max-width: 100%; }
+.editor-param-hint:not([hidden]) { display: block; margin-block: 0 4px; color: var(--fg-sub); overflow-wrap: anywhere; }
 .editor-field textarea { vertical-align: middle; }
 .editor-group { min-width: 0; margin: 4px 0; padding: 4px 8px; border: 1px solid var(--line); border-radius: 5px; }
 .editor-edges { margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--line); }
