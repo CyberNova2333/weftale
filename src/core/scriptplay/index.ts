@@ -77,7 +77,14 @@ const mechDecl = (name: string): MechanismSlotDecl => {
 export const name = 'scriptplay'
 export const inject = ['kernel:loader']
 
-export function apply(ctx: Context): void {
+/** 启动层为编辑器的独立播放实例提供只读剧图和章节快照。 */
+export interface PlaybackSource {
+  graph(id: string): ScriptGraph | undefined
+  chapters: ReadonlyMap<string, Chapter>
+  singleNode: boolean
+}
+
+export function apply(ctx: Context, config: { source?: PlaybackSource; onNotice?: VmDeps['onNotice'] } = {}): void {
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
   const commandSets = new ImplSlot<CommandSet>(implDecl('script:command-set@1'), auth)
   commandSets.registerBuiltin('core', CORE_COMMAND_SET)
@@ -86,7 +93,7 @@ export function apply(ctx: Context): void {
   const choice = new ImplSlot<ChoiceRenderer>(implDecl('choice:renderer@1'), auth)
   const autoplay = new ImplSlot<AutoplayPolicy>(implDecl('autoplay:policy@1'), auth)
   autoplay.registerBuiltin('builtin', builtinAutoplay())
-  const builtin = builtinRenderers(ctx, { autoplay: () => autoplay.current()?.impl })
+  const builtin = builtinRenderers(ctx, { focusOnRender: !config.source?.singleNode, autoplay: () => autoplay.current()?.impl })
   dialog.registerBuiltin('builtin', builtin.dialog)
   choice.registerBuiltin('builtin', builtin.choice)
   // 历史（Q65）：监听推进通知，保留最近 500 条；新开一局与读档时清空；内置条目把它画进外壳给的容器
@@ -135,7 +142,9 @@ export function apply(ctx: Context): void {
   ctx.provide('state:flags', flagsService)
 
   const vm = new ScriptVm({
-    graph: (id) => graphs.get(id),
+    graph: (id) => config.source ? config.source.graph(id) : graphs.get(id),
+    singleNode: config.source?.singleNode === true,
+    onNotice: config.onNotice,
     commandSet: (ns) => commandSets.get(ns),
     resolveCommand,
     resolveCondition,
@@ -170,7 +179,7 @@ export function apply(ctx: Context): void {
 
   const evaluate = (c: Chapter['requires']) => c === undefined || vm.evaluate(c)
   const listed = () => {
-    const all = new Map(chapters.ids().map((id) => [id, chapters.get(id)!]))
+    const all = config.source?.chapters ?? new Map(chapters.ids().map((id) => [id, chapters.get(id)!]))
     return { all, ...orderChapters(all) }
   }
   const flow: FlowService = {

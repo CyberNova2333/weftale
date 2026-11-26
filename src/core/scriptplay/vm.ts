@@ -68,6 +68,9 @@ const VM_STEP_BUDGET = 100_000
 const VM_YIELD_INTERVAL = 256
 
 export interface VmDeps {
+  /** 单节点播放在离开当前节点前结束，节点内部跳转及 continue 照常执行。 */
+  singleNode?: boolean
+  onNotice?(notice: VmNotice, detail?: string): void
   graph(id: string): ScriptGraph | undefined
   commandSet(ns: string): CommandSet | undefined
   resolveCommand: MechanismSlot<Instruction, CommandHandler | undefined>
@@ -286,6 +289,7 @@ export class ScriptVm {
       if (signal.aborted) return { status: 'stopped', at: { ...at } }
 
       if (at.pc >= node.body.length) {
+        if (deps.singleNode) return { status: 'ended', at: { ...at } }
         // 节点体执行完：按出边求值（TBD 11）
         const candidates = graph.edges.map((e, i) => ({ e, i })).filter(({ e, i }) =>
           e.from === at.node && (e.when === undefined || this.#evaluate(e.when)) && !(e.once && frame.visited.has(edgeKey(at.graph, e, i))))
@@ -308,12 +312,13 @@ export class ScriptVm {
       }
 
       const ins = node.body[at.pc]!
+      if (!ins || typeof ins.op !== 'string') return { status: 'error', detail: '指令缺少名称', at: { ...at } }
       deps.emit('script:on-command', { op: ins.op, at: { ...at } })
       if (signal.aborted) return { status: 'stopped', at: { ...at } }
       const handler = deps.resolveCommand.run(ins, (i) => this.#defaultHandler(i))
       if (!handler) {
         if (ins.optional) {
-          pushBounded(this.#notices, { kind: 'optional-skipped', op: ins.op, at: { ...at } })
+          this.#notice({ kind: 'optional-skipped', op: ins.op, at: { ...at } })
           at.pc++
           continue
         }
@@ -348,10 +353,16 @@ export class ScriptVm {
         }
         const edge = graph.edges.find((e) => e.id === directive.edge)
         if (!edge) return { status: 'error', detail: `边不存在：${directive.edge}`, at: { ...at } }
+        if (deps.singleNode) return { status: 'ended', at: { ...at } }
         this.#take(frame, graph, edge)
         enteredNode = true
       }
     }
+  }
+
+  #notice(notice: VmNotice, detail?: string): void {
+    pushBounded(this.#notices, notice)
+    this.deps.onNotice?.(notice, detail)
   }
 
   #take(frame: VmFrame, graph: ScriptGraph, edge: Edge): void {
@@ -464,7 +475,7 @@ export class ScriptVm {
           return entry ? (args, ctx) => entry.run(args, ctx) : undefined
         })
         assertActive(signal)
-        if (!handler) return void pushBounded(vm.#notices, { kind: 'presentation-degraded', op: ins.op, at: { ...frame.position! } })
+        if (!handler) return void vm.#notice({ kind: 'presentation-degraded', op: ins.op, at: { ...frame.position! } })
         // Q56：VM 逐条等待演出指令完成；执行者报错即留降级记录、照常推进（与「查不到执行者」同一口径）
         try {
           const fast = deps.autoplay?.()?.get().mode === 'fast'
@@ -473,7 +484,7 @@ export class ScriptVm {
         } catch (error) {
           if (signal.aborted) throw error
           console.warn('[scriptplay] 演出执行者报错，已跳过：' + ins.op, error)
-          pushBounded(vm.#notices, { kind: 'presentation-degraded', op: ins.op, at: { ...frame.position! } })
+          vm.#notice({ kind: 'presentation-degraded', op: ins.op, at: { ...frame.position! } }, error instanceof Error ? error.message : String(error))
         }
       },
       get position() {

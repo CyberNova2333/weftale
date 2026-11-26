@@ -3,6 +3,8 @@ import type { AuthorControl, Draft } from '../core/author/index'
 import type { BlockTemplate } from '../core/author/blocks'
 import { h } from '../shared/dom'
 import { button, extraParameter, field, record } from './editor-fields'
+import type { EditorPlayback } from '../boot/editor-playback'
+import { createEditorPlayer } from './editor-player'
 import './editor-draft.css'
 
 const initial = (): Draft => ({ ir: '1.1', id: 'draft:story', entry: 'start', nodes: { start: { body: [] } }, edges: [] })
@@ -15,11 +17,12 @@ function blockTitle(ins: Draft | undefined, template: BlockTemplate | undefined,
   return template?.title ?? (op || '未完成指令')
 }
 
-export function createEditorDraftPanel(control: AuthorControl): HTMLElement {
+export function createEditorDraftPanel(control: AuthorControl, playback?: EditorPlayback) {
   let draft = control.snapshot()
   if (!draft) { draft = initial(); control.load(draft) }
   let graph: Draft = draft
   let selected = typeof graph.entry === 'string' ? graph.entry : ''
+  const player = playback && createEditorPlayer(control, playback, () => ({ graph, selected }))
   let palette = control.inspectBlockPalette()
   let dragging: number | undefined
   const code = h('textarea', { class: 'editor-source', 'aria-label': '剧本代码（IR JSON）', spellcheck: 'false', wrap: 'off' })
@@ -36,6 +39,7 @@ export function createEditorDraftPanel(control: AuthorControl): HTMLElement {
     graph = control.snapshot()!
     writeCode()
     code.removeAttribute('aria-invalid')
+    player?.setInvalid(false)
     blocks.disabled = false
     message.textContent = ''
     render()
@@ -67,6 +71,7 @@ export function createEditorDraftPanel(control: AuthorControl): HTMLElement {
     writeCode()
     message.textContent = ''
     if (redraw) render()
+    else player?.preview()
   }
   function acceptCode() {
     try {
@@ -76,11 +81,13 @@ export function createEditorDraftPanel(control: AuthorControl): HTMLElement {
     } catch (e) {
       code.setAttribute('aria-invalid', 'true')
       message.textContent = (e instanceof SyntaxError ? 'JSON 尚不完整。' : e instanceof Error ? e.message : '无法载入草稿。') +
-        ' 积木保留上一次结果。可继续编辑代码，或读回当前草稿。'
+        ' 积木与预览保留上一次结果。可继续编辑代码，或读回当前草稿。'
+      player?.setInvalid(true)
       blocks.disabled = true
       return
     }
     code.removeAttribute('aria-invalid')
+    player?.setInvalid(false)
     blocks.disabled = false
     message.textContent = ''
     render()
@@ -225,12 +232,17 @@ export function createEditorDraftPanel(control: AuthorControl): HTMLElement {
     stack.replaceChildren(...(body?.map((ins, i) => card(body, i, ins)) ?? []))
     if (!body?.length) stack.append(h('p', {}, body ? '从上方选择积木，加入当前节点。' : '新建节点，或在代码中补全节点的 body 数组。'))
     renderEdges()
+    player?.preview()
   }
   code.addEventListener('input', acceptCode)
   nodeSelect.addEventListener('change', () => { selected = nodeSelect.value; render() })
   writeCode()
   render()
   show('split')
-  return h('details', { class: 'editor-workbench', open: true }, h('summary', {}, '剧情编辑器'),
-    h('div', { class: 'editor-bar' }, toolbar, message), layout)
+  const panel = h('details', { class: 'editor-workbench', open: true }, h('summary', {}, '剧情编辑器'),
+    h('div', { class: 'editor-bar' }, toolbar, message), h('div', { class: 'editor-content' }, layout, player?.element))
+  let attached = false
+  const visibility = () => player?.setActive(attached && panel.open && !panel.hidden)
+  panel.addEventListener('toggle', visibility)
+  return Object.assign(panel, { setActive(value: boolean) { attached = value; visibility() } })
 }

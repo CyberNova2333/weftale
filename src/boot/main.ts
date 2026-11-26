@@ -198,13 +198,18 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   let saveCloud: SaveCloudControl | undefined
   let onlineControl: OnlineControl | undefined
   let control: KernelControl | undefined
+  const playbackModules: Record<string, Record<string, unknown>> = {}
   const roots: RootModuleRef[] = rpm.rootPlugins
     .filter((p) => p.id !== 'kernel')
     .map((p) => ({
       id: p.id,
       contract: p.contract,
       bytes: () => fetchBytes(coreUrl(p.id)),
-      load: () => import(/* @vite-ignore */ coreUrl(p.id)) as Promise<Record<string, unknown>>,
+      load: async () => {
+        const module = await import(/* @vite-ignore */ coreUrl(p.id)) as Record<string, unknown>
+        if (__ADV_EDITOR__ && ['scriptplay', 'stage', 'audio'].includes(p.id)) playbackModules[p.id] = module
+        return module
+      },
       ...(__ADV_EDITOR__ && p.id === 'author' ? { config: { onAuthorControl: (control: AuthorControl) => { author = control } } } : {}),
       ...(p.id === 'platform' ? { config: { host, surface: shell.surface, screens: shell.screens, storyKeys: shell.storyKeys } } : {}),
       ...(p.id === 'save' ? { config: { hostKind, onGcControl: (gc: SaveGcControl) => { saveGc = gc }, onCloudControl: (cloud: SaveCloudControl) => { saveCloud = cloud } } } : {}),
@@ -261,7 +266,10 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   run.live()
   // 控制面只交给内置外壳（L11），不进 ctx
   const editorDraftPanel = __ADV_EDITOR__ && author
-    ? (await import('../shell/editor-draft')).createEditorDraftPanel(author) : undefined
+    ? (await import('../shell/editor-draft')).createEditorDraftPanel(author,
+      (await import('./editor-playback')).editorPlayback(root, () => new Context(), {
+        scriptplay: playbackModules.scriptplay!, stage: playbackModules.stage!, audio: playbackModules.audio!,
+      })) : undefined
   run.live()
   shell.attach({ editorDraftPanel, context: root, control, trust: frame, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker, gc: saveGc, cloud: saveCloud, online: onlineControl })
   setState('ready')

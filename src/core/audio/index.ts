@@ -60,11 +60,11 @@ const mechDecl = (name: string): MechanismSlotDecl => {
 export const name = 'audio'
 export const inject = ['kernel:loader', 'asset:acquire', 'asset:release']
 
-export function apply(ctx: Context): void {
+export function apply(ctx: Context, config: { output?: AudioOutput } = {}): void {
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
   const outputs = new ImplSlot<AudioOutput>(implDecl('audio:output@1'), auth)
-  const webaudio = webAudioOutput()
-  outputs.registerBuiltin('webaudio', webaudio)
+  const webaudio = config.output ? undefined : webAudioOutput()
+  outputs.registerBuiltin('webaudio', config.output ?? webaudio!)
   const buses = new ImplSlot<AudioBus>(implDecl('audio:bus@1'), auth)
   buses.registerBuiltin('builtin', builtinBus)
   const resolveMix = new MechanismSlot<MixQuery, number>(mechDecl('audio:resolve-mix'), auth)
@@ -83,7 +83,7 @@ export function apply(ctx: Context): void {
   })
   ctx.effect(() => () => {
     engine.dispose()
-    webaudio.dispose()
+    webaudio?.dispose()
   })
 
   ctx.provide('audio:output@1', outputs)

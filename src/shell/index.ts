@@ -63,7 +63,7 @@ export interface PackPicker {
 
 export interface ShellAttach {
   /** 仅编辑器入口构建并传入的内置草稿面板。 */
-  editorDraftPanel?: HTMLElement
+  editorDraftPanel?: HTMLElement & { setActive(active: boolean): void }
   context: Context
   control: KernelControl
   trust: TrustFrame
@@ -1171,7 +1171,8 @@ export function mountShell(
       if (a.editorDraftPanel) {
         const panel = a.editorDraftPanel
         main.prepend(panel)
-        attachCleanups.push(() => panel.remove())
+        panel.setActive(true)
+        attachCleanups.push(() => { panel.setActive(false); panel.remove() })
       }
       playback = mountPlayback(a.context, surface, main, openModal, a.control, storyNavigation, cloudUi)
       attachCleanups.push(() => { playback?.dispose(); playback = undefined })
@@ -1346,7 +1347,10 @@ export function mountShell(
           mounted(state) {
             touch.cancel()
             playback?.setPlaying(state.name === 'core:story')
-            if (a.editorDraftPanel) a.editorDraftPanel.hidden = state.name !== 'core:home'
+            if (a.editorDraftPanel) {
+              a.editorDraftPanel.hidden = state.name !== 'core:home'
+              a.editorDraftPanel.setActive(!a.editorDraftPanel.hidden)
+            }
             // 独立设置界面铺满主卡片，外壳常驻区暂时隐去（Phase 3 设计稿修订 06：避免两层侧栏挤压）
             shell.classList.toggle('screen-settings', state.name === 'core:settings')
             // 战斗界面同样铺满主卡片（Q96）

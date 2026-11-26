@@ -45,3 +45,18 @@
 .editor-advanced { margin-top: 6px; font-size: 13px; }
 .editor-advanced summary { color: var(--fg-sub); cursor: pointer; }
 .editor-library { align-items: flex-start; }
+.editor-content:has(.editor-player) { display: grid; grid-template-columns: minmax(0, 3fr) minmax(18rem, 2fr); }
+.editor-player { min-width: 0; border-inline-start: 1px solid var(--line); padding: 16px; }
+.editor-player header { justify-content: space-between; }
+.editor-player h3 { margin: 0; font-size: 1rem; }
+.editor-viewport { margin-block: 12px; }
+.editor-stage { height: clamp(17rem, 37vh, 32rem); }
+.editor-stage .adv-dialog-panel { padding: 10px; min-height: 0; }
+.editor-stage .adv-dialog-tools { flex-wrap: wrap; }
+.editor-stage :is(.adv-tool-log, .adv-tool-save, .adv-tool-settings) { display: none; }
+.editor-play-issues { overflow-wrap: anywhere; padding-inline-start: 1.3rem; }
+.editor-play-issues:empty { display: none; }
+@media (max-width: 1040px) {
+  .editor-content:has(.editor-player) { grid-template-columns: minmax(0, 1fr); }
+  .editor-player { border-inline-start: 0; border-block-start: 1px solid var(--line); }
+}

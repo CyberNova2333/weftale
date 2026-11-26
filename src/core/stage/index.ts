@@ -78,7 +78,7 @@ function ordered<T>(slot: ImplSlot<T>, builtins: Record<string, T>): T[] {
 export const name = 'stage'
 export const inject = ['kernel:loader', 'asset:acquire', 'asset:release', 'perf:tier', 'a11y:reduced-motion']
 
-export function apply(ctx: Context): void {
+export function apply(ctx: Context, config: { compositor?: string } = {}): void {
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
   const compositors = new ImplSlot<StageCompositor>(implDecl('stage:compositor@1'), auth)
   const motion = ctx.get('a11y:reduced-motion') as ReducedMotion
@@ -86,6 +86,7 @@ export function apply(ctx: Context): void {
   const pixiCompositor = createPixiCompositor(motion)
   compositors.registerBuiltin('canvas', canvasCompositor)
   compositors.registerBuiltin('pixi', pixiCompositor)
+  if (config.compositor && compositors.has(config.compositor)) compositors.select(config.compositor)
   const casts = new ImplSlot<StageCastRenderer>(implDecl('stage:cast-renderer@1'), auth)
   for (const [n, r] of Object.entries(BUILTIN_CAST)) casts.registerBuiltin(n, r)
   const bgs = new ImplSlot<StageBackgroundRenderer>(implDecl('stage:bg-renderer@1'), auth)

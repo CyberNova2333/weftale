@@ -22,6 +22,7 @@ interface AudioChannel { playVoice(vpath: string): Promise<void>; stop(channel: 
 interface AudioMixer { unlocked(): boolean }
 
 export interface RendererOptions {
+  focusOnRender?: boolean
   /** autoplay:policy@1 的生效条目（Q65）：自动与快进由内置对话框按它推进。 */
   autoplay(): AutoplayPolicy | undefined
 }
@@ -128,7 +129,7 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
           ready = true
           acceptAt = Date.now() + 150
           for (const listener of readyListeners) listener()
-          if (!surface.closest('[inert]')) (region.classList.contains('adv-dialog-view') ? region : region.querySelector<HTMLElement>('button:not(:disabled)') ?? region).focus()
+          if (options.focusOnRender !== false && !surface.closest('[inert]')) (region.classList.contains('adv-dialog-view') ? region : region.querySelector<HTMLElement>('button:not(:disabled)') ?? region).focus()
         } catch (error) {
           if (!settled && current === revision) finish(undefined, error)
         }
