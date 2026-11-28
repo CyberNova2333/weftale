@@ -6,6 +6,7 @@ import { editorPlayback } from '../../src/boot/editor-playback'
 import * as scriptplay from '../../src/core/scriptplay/index'
 import * as audio from '../../src/core/audio/index'
 import * as stage from '../../src/core/stage/index'
+import * as asset from '../../src/core/asset/index'
 import * as author from '../../src/core/author/index'
 import type { AuthorControl } from '../../src/core/author/index'
 import type { ScriptGraph } from '../../src/shared/ir'
@@ -30,7 +31,7 @@ async function setup(save = false, backend = testHost()) {
   host = await startKernel({ save, host: backend, surface: gameSurface, author: true, scriptplay: true, audio: true, stage: true, text: true,
     onAuthorControl: c => { control = c } })
   control.load(graph())
-  const playback = editorPlayback(host.root, () => new Context(), { scriptplay, audio, stage, author }, host.control)
+  const playback = editorPlayback(host.root, () => new Context(), { scriptplay, audio, stage, author, asset }, host.control)
   return { control, playback }
 }
 function surface() {

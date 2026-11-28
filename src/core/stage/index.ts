@@ -117,8 +117,10 @@ export function apply(ctx: Context, config: { compositor?: string } = {}): void 
     castRenderers: () => ordered(casts, BUILTIN_CAST),
     transition: (n) => transitions.get(n),
     acquire: async (vpath) => {
+      // 纹理要归还给取得它时的服务。舞台卸载后，其上下文已无法再查询服务。
+      const release = ctx.get('asset:release') as Release
       const handle = await (ctx.get('asset:acquire') as Acquire)(vpath, { as: 'texture' })
-      return { value: handle.value, release: () => (ctx.get('asset:release') as Release)(handle) }
+      return { value: handle.value, release: () => release(handle) }
     },
     resolveEffect,
     resolveComposition,

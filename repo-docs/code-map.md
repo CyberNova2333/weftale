@@ -26,6 +26,7 @@
 | --- | --- | --- | --- |
 | `src/boot/main.ts` | 串联 RPM 检验、宿主建立、Kernel 挂载、内置包装载与首帧后非阻塞 `boot:settled` 调度 | `bootSteps / selectHost / setState / afterFirstFrame` | 前端应用入口 HTML |
 | `src/shell/editor-player.ts`、`src/shell/editor-program.ts`、`src/boot/editor-playback.ts` | 节点预览、完整试玩的入口校验及临时播放环境 | `createEditorPlayer / playtestProgram / editorPlayback` | `test/contract/editor-playback.test.ts` |
+| `src/core/author/image-pack.ts`、`src/shell/editor-images.ts`、`src/boot/editor-image-source.ts` | 检查 PNG 和包内路径、设置当前节点的背景、为临时播放提供图片资源，并导出标准资源包 | `prepareImage / createImagePanel / openEditorImage` | `test/contract/editor-images.test.ts` |
 | `src/core/author/workshop-source.ts`、`src/core/author/workshop.ts`、`src/shell/editor-workshop.ts` | 将命令积木与受控 ESM 相互转换，生成命令插件和可选的编辑器提示 Mod。按当前清单核验作者签名后写出各单元 | `readCommandSource / prepareWorkshop / createWorkshopPanel` | `test/contract/editor-workshop.test.ts` |
 | `src/core/author/datapack.ts`、`src/shell/editor-export.ts`、`src/shared/zip.ts` | 从当前草稿生成单图单章节数据包，导出 ZIP 或提交到宿主目录 | `exportDatapack / createDatapackPanel / writeZip` | `test/contract/editor-datapack.test.ts` |
 | `src/core/kernel/loader.ts`、`src/core/author/node-view.ts` | 从已获准的单元重新装载命令与节点钩子，将钩子输出限定为积木标题和参数提示 | `Loader.openEditor / resolveBlock` | 编辑器临时播放、`test/contract/editor-playback.test.ts` |

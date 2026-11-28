@@ -3,6 +3,7 @@
 // Asset 的内置条目（设计文稿 §19.3、附录 D Q35／Q56／Q57，doc-v1.45.0）：
 // 精确路径解析器 exact（含字符串变体）、经 Kernel 读包的 pack 获取器、bytes／text／json 三个解码器、
 // 预算与缓存的 builtin 条目。依赖浏览器的 image／font／audio 解码器见 media.ts。
+import { DECODED_ASSET_BYTES } from '../../shared/pack-source'
 import { variantPath, type BudgetPolicy, type CachePolicy, type Decoder, type Fetcher, type Resolver } from './pipeline'
 
 /** ① 精确路径匹配（Q35）：每个提供该路径的资源包是一个候选，后挂者在前；字符串变体的文件排在原文件之前（Q57）。 */
@@ -46,7 +47,7 @@ export const BUILTIN_DECODERS: Readonly<Record<'bytes' | 'text' | 'json', Decode
 const MiB = 1024 * 1024
 /** Q56：单文件 ≤ 256 MiB、解码后单个资源 ≤ 512 MiB；缓存空闲总量 ≤ 512 MiB。 */
 export const BUDGET_FILE_LIMIT = 256 * MiB
-export const BUDGET_DECODED_LIMIT = 512 * MiB
+export const BUDGET_DECODED_LIMIT = DECODED_ASSET_BYTES
 export const CACHE_LIMIT = 512 * MiB
 
 const mib = (n: number) => `${(n / MiB).toFixed(1)} MiB`

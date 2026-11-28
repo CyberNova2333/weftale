@@ -12,8 +12,9 @@ import type { ScriptGraph } from '../shared/ir'
 import type { Registry } from '../shared/registry'
 import type { ImplSlot } from '../shared/slots'
 import type { Catalog, EditorProgram } from '../shell/editor-program'
+import { openEditorImage } from './editor-image-source'
 
-export type PlaybackModules = Record<'scriptplay' | 'stage' | 'audio' | 'author', Record<string, unknown>>
+export type PlaybackModules = Record<'scriptplay' | 'stage' | 'audio' | 'author' | 'asset', Record<string, unknown>>
 export interface EditorPlayback extends Catalog {
   subscribeExtensions(listener: () => void): () => void
   describe(program: EditorProgram, signal: AbortSignal, report: (message: string) => void, show: (resolve: ResolveBlock) => void): Promise<void>
@@ -40,7 +41,9 @@ export function editorPlayback(host: Context, fresh: () => Context, modules: Pla
     const replica = extensions.openEditor(ctx, roots)
     const acquire = host.get('asset:acquire') as (path: string, opts: AcquireOptions) => Promise<AssetHandle>
     const release = host.get('asset:release') as (handle: AssetHandle) => void
-    const handles = new Set<AssetHandle>()
+    const image = program.image
+    const imageContext = image && surface ? fresh() : undefined
+    const handles = new Map<AssetHandle, (handle: AssetHandle) => void>()
     let closed = false
     external.addEventListener('abort', abort, { once: true })
     const unsubscribe = extensions.subscribeEditor(() => changed.abort(new Error('编辑器扩展已变更，请重新播放。')))
@@ -49,12 +52,16 @@ export function editorPlayback(host: Context, fresh: () => Context, modules: Pla
     const stop = () => {
       if (closed) return cleanup
       closed = true
-      for (const handle of handles) release(handle)
-      handles.clear()
       external.removeEventListener('abort', abort)
       signal.removeEventListener('abort', stop)
       unsubscribe()
-      cleanup = Promise.all([vm?.stop(), replica.close()]).finally(() => ctx.fiber.dispose())
+      cleanup = Promise.all([vm?.stop(), replica.close()]).finally(() => {
+        // 让舞台先归还纹理，此时借用的服务和独立资源管线仍然可用。
+        ctx.fiber.dispose()
+        for (const [handle, putBack] of handles) putBack(handle)
+        handles.clear()
+        imageContext?.fiber.dispose()
+      })
       return cleanup
     }
     signal.addEventListener('abort', stop, { once: true })
@@ -73,22 +80,29 @@ export function editorPlayback(host: Context, fresh: () => Context, modules: Pla
         await fiber
         signal.throwIfAborted()
       }
+      const local = imageContext && image && await openEditorImage(imageContext, modules.asset, image)
+      signal.throwIfAborted()
       presentation.provide('asset:acquire', async (path: string, opts: AcquireOptions) => {
-        const handle = await acquire(path, opts)
+        const source = path === image?.path ? local : undefined
+        const putBack = source?.release ?? release
+        const handle = await (source?.acquire ?? acquire)(path, opts)
         if (closed || signal.aborted) {
-          release(handle)
+          putBack(handle)
           throw new DOMException('临时播放已结束', 'AbortError')
         }
-        handles.add(handle)
+        handles.set(handle, putBack)
         return handle
       })
-      presentation.provide('asset:release', (handle: AssetHandle) => { if (handles.delete(handle)) release(handle) })
+      presentation.provide('asset:release', (handle: AssetHandle) => {
+        handles.get(handle)?.(handle)
+        handles.delete(handle)
+      })
       const exists = host.get('asset:exists') as (path: string) => boolean
       ctx.on('script:on-command', raw => {
         const { op, at } = raw as { op: string; at: Position }
         const args = program.graph(at.graph)?.nodes[at.node]?.body[at.pc]?.args
         const path = op === 'core:say' ? args?.voice : args?.asset
-        if (typeof path === 'string' && !exists(path)) report(at.graph + '#' + at.node + ' 第 ' + (at.pc + 1) + ' 条 ' + op + ' 找不到资源 ' + path)
+        if (typeof path === 'string' && path !== image?.path && !exists(path)) report(at.graph + '#' + at.node + ' 第 ' + (at.pc + 1) + ' 条 ' + op + ' 找不到资源 ' + path)
       })
       const read = new Set<string>()
       ctx.provide('progress:stats', { isRead: (key: string) => read.has(key), markRead: (key: string) => read.add(key) })

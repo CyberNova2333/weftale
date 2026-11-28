@@ -12,6 +12,8 @@ import type { RandomAccess } from './zip'
 export const LISTING_LIMIT = 100_000
 /** 单元包的单文件与总量上限（TBD 15），与 Tauri limits.rs 的 FILE_BYTES／PACK_BYTES 相同；产物写出按此累计。 */
 export const PACK_FILE_BYTES = 256 * 1024 * 1024
+/** 单个资源解码后的预算，工作区在解码 PNG 前也按像素检查。 */
+export const DECODED_ASSET_BYTES = 512 * 1024 * 1024
 export const PACK_BYTES = 1024 * 1024 * 1024
 /** 包内路径至多 256 段（TBD 7 修订，附录 D Q80），与 Tauri limits.rs 的 PATH_SEGMENTS 相同。 */
 export const PACK_PATH_SEGMENTS = 256

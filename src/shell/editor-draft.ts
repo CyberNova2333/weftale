@@ -5,6 +5,7 @@ import type { BlockTemplate } from '../core/author/blocks'
 import { h } from '../shared/dom'
 import { button, extraParameter, field, record } from './editor-fields'
 import type { EditorPlayback } from '../boot/editor-playback'
+import { createImagePanel } from './editor-images'
 import { createWorkshopPanel } from './editor-workshop'
 import { createDatapackPanel } from './editor-export'
 import { createEditorPlayer } from './editor-player'
@@ -27,7 +28,8 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
   const workshop = createWorkshopPanel(control)
   const exporter = createDatapackPanel(control)
   let selected = typeof graph.entry === 'string' ? graph.entry : ''
-  const player = playback && createEditorPlayer(control, playback, () => ({ graph, selected }), showBlocks, refreshLibrary)
+  const images = createImagePanel(control, () => graph.id, applyBackground, () => player?.preview())
+  const player = playback && createEditorPlayer(control, playback, () => ({ graph, selected, image: images.source() }), showBlocks, refreshLibrary)
   const cards: Array<(resolve?: ResolveBlock, report?: (message: string) => void) => void> = []
   function showBlocks(resolve?: ResolveBlock, report?: (message: string) => void) {
     for (const update of cards) update(resolve, report)
@@ -92,6 +94,7 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
       code.setAttribute('aria-invalid', 'true')
       message.textContent = (e instanceof SyntaxError ? 'JSON 尚不完整。' : e instanceof Error ? e.message : '无法载入草稿。') +
         ' 积木与预览保留上一次结果。可继续编辑代码，或读回当前草稿。'
+      images.setEditable(false)
       exporter.setDraft(graph, true)
       player?.setInvalid(true)
       blocks.disabled = true
@@ -102,6 +105,15 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     blocks.disabled = false
     message.textContent = ''
     render()
+  }
+  function applyBackground(path: string) {
+    const node = record(graph.nodes) ? graph.nodes[selected] : undefined
+    if (blocks.disabled || !record(node) || !Array.isArray(node.body)) return
+    const first: unknown = node.body[0]
+    if (record(first) && first.op === 'core:bg') {
+      first.args = { ...(record(first.args) ? first.args : {}), asset: path }
+    } else node.body.unshift({ op: 'core:bg', args: { asset: path } })
+    commit(true)
   }
   function addNode() {
     const name = newName.value.trim()
@@ -275,6 +287,7 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     setStart.disabled = !selected || selected === graph.entry
     const node = nodes[selected]
     const body = record(node) && Array.isArray(node.body) ? node.body : undefined
+    images.setEditable(!!body)
     drawLibrary(body)
     cards.length = 0
     stack.replaceChildren(...(body?.map((ins, i) => card(body, i, ins)) ?? []))
@@ -288,13 +301,14 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
   render()
   show('split')
   const panel = h('details', { class: 'editor-workbench', open: true }, h('summary', {}, '剧情编辑器'),
-    h('div', { class: 'editor-bar' }, toolbar, message), h('div', { class: 'editor-content' }, layout, player?.element), exporter.element, workshop.element)
+    h('div', { class: 'editor-bar' }, toolbar, message), h('div', { class: 'editor-content' }, layout, player?.element), images.element, exporter.element, workshop.element)
   let attached = false
   const visibility = () => player?.setActive(attached && panel.open && !panel.hidden)
   panel.addEventListener('toggle', visibility)
   return Object.assign(panel, { setActive(value: boolean) {
     attached = value
     visibility()
+    images.setActive(value)
     workshop.setActive(value)
     if (!value) exporter.releaseDownload()
   } })
