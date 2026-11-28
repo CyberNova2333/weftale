@@ -5,6 +5,7 @@ import type { BlockTemplate } from '../core/author/blocks'
 import { h } from '../shared/dom'
 import { button, extraParameter, field, record } from './editor-fields'
 import type { EditorPlayback } from '../boot/editor-playback'
+import { createLanguagePanel } from './editor-languages'
 import { createImagePanel } from './editor-images'
 import { createWorkshopPanel } from './editor-workshop'
 import { createDatapackPanel } from './editor-export'
@@ -29,7 +30,8 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
   const exporter = createDatapackPanel(control)
   let selected = typeof graph.entry === 'string' ? graph.entry : ''
   const images = createImagePanel(control, () => graph.id, applyBackground, () => player?.preview())
-  const player = playback && createEditorPlayer(control, playback, () => ({ graph, selected, image: images.source() }), showBlocks, refreshLibrary)
+  const languages = createLanguagePanel(control, playback?.language() ?? 'und', () => commit(true), () => player?.preview())
+  const player = playback && createEditorPlayer(control, playback, () => ({ graph, selected, image: images.source(), languages: languages.source() }), showBlocks, refreshLibrary)
   const cards: Array<(resolve?: ResolveBlock, report?: (message: string) => void) => void> = []
   function showBlocks(resolve?: ResolveBlock, report?: (message: string) => void) {
     for (const update of cards) update(resolve, report)
@@ -83,7 +85,11 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     writeCode()
     message.textContent = ''
     if (redraw) render()
-    else player?.preview()
+    else {
+      const node = record(graph.nodes) ? graph.nodes[selected] : undefined
+      languages.setBody(record(node) && Array.isArray(node.body) ? node.body : undefined)
+      player?.preview()
+    }
   }
   function acceptCode() {
     try {
@@ -95,6 +101,7 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
       message.textContent = (e instanceof SyntaxError ? 'JSON 尚不完整。' : e instanceof Error ? e.message : '无法载入草稿。') +
         ' 积木与预览保留上一次结果。可继续编辑代码，或读回当前草稿。'
       images.setEditable(false)
+      languages.setBody()
       exporter.setDraft(graph, true)
       player?.setInvalid(true)
       blocks.disabled = true
@@ -288,6 +295,7 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     const node = nodes[selected]
     const body = record(node) && Array.isArray(node.body) ? node.body : undefined
     images.setEditable(!!body)
+    languages.setBody(body)
     drawLibrary(body)
     cards.length = 0
     stack.replaceChildren(...(body?.map((ins, i) => card(body, i, ins)) ?? []))
@@ -301,7 +309,7 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
   render()
   show('split')
   const panel = h('details', { class: 'editor-workbench', open: true }, h('summary', {}, '剧情编辑器'),
-    h('div', { class: 'editor-bar' }, toolbar, message), h('div', { class: 'editor-content' }, layout, player?.element), images.element, exporter.element, workshop.element)
+    h('div', { class: 'editor-bar' }, toolbar, message), h('div', { class: 'editor-content' }, layout, player?.element), images.element, languages.element, exporter.element, workshop.element)
   let attached = false
   const visibility = () => player?.setActive(attached && panel.open && !panel.hidden)
   panel.addEventListener('toggle', visibility)
@@ -310,6 +318,6 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     visibility()
     images.setActive(value)
     workshop.setActive(value)
-    if (!value) exporter.releaseDownload()
+    if (!value) { exporter.releaseDownload(); languages.releaseDownload() }
   } })
 }

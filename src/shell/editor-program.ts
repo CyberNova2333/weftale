@@ -11,11 +11,17 @@ export interface Catalog {
 }
 
 export interface EditorImageSource { readonly path: string; readonly blob: Blob; readonly hash: string }
+export interface EditorLanguages {
+  readonly files: ReadonlyMap<string, Blob>
+  language(): string
+  subscribe(listener: (tag: string) => void): () => void
+}
 export interface EditorProgram extends PlaybackSource {
   start: string
   chapter?: string
   namespace: string
   image?: EditorImageSource
+  languages?: EditorLanguages
 }
 
 /** 预览只取选中节点与其出边；未完成的入口、别的节点及连线均不参与。 */

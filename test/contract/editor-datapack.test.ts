@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Context } from 'cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as textModule from '../../src/core/text/index'
 import * as asset from '../../src/core/asset/index'
 import * as author from '../../src/core/author/index'
 import * as scriptplay from '../../src/core/scriptplay/index'
@@ -125,7 +126,7 @@ describe('剧情数据包导出', () => {
 
   it.skipIf(typeof document === 'undefined')('试玩及全新正式游戏从 ZIP 和目录开局，同一种子和选择进入相同结局', async () => {
     const { h, control } = await setup(outputStore().host)
-    const playback = editorPlayback(h.root, () => new Context(), { scriptplay, author, stage, audio, asset }, h.control)
+    const playback = editorPlayback(h.root, () => new Context(), { text: textModule, scriptplay, author, stage, audio, asset }, h.control)
     async function choose(el: HTMLElement) {
       await vi.waitFor(() => expect(el.querySelectorAll('.adv-choice-option')).toHaveLength(2))
       await new Promise(resolve => setTimeout(resolve, 180))

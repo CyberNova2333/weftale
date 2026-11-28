@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Context } from 'cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as textModule from '../../src/core/text/index'
 import * as asset from '../../src/core/asset/index'
 import * as author from '../../src/core/author/index'
 import * as audio from '../../src/core/audio/index'
@@ -99,7 +100,7 @@ describe('我的积木扩展工坊', () => {
     expect(control.resolveBlock(input, '路标')).toEqual({ title: '沿路标前进', parameterHints: { path: '本节点的连线名称' } })
     expect(control.resolveBlock({ ...input, op: 'core:end' }, '结束').title).toBe('结束')
     const original = control.saveDraft()
-    const playback = editorPlayback(host.root, () => new Context(), { scriptplay, audio, stage, author, asset }, host.control)
+    const playback = editorPlayback(host.root, () => new Context(), { text: textModule, scriptplay, audio, stage, author, asset }, host.control)
     const play = (program: ReturnType<typeof nodeProgram>) => playback.play(program, document.createElement('div'), new AbortController().signal, () => {}, 31)
     expect(await play(nodeProgram(g, 'fork'))).toMatchObject({ status: 'ended', at: { node: 'fork' } })
     const trial = await play(playtestProgram(control, playback, 'demo:opening'))

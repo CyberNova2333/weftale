@@ -12,6 +12,7 @@ import { EditorDoc, checkIrCompatibility, type Draft, type Validation } from './
 import { blockPalette, type BlockTemplate } from './blocks'
 import { exportDatapack, type DatapackFormat, type DatapackOptions, type DatapackOutput } from './datapack'
 import type { HostBackend, HostTier } from '../../shared/host-types'
+import { createLanguageWorkspace, type LanguageWorkspace } from './language-pack'
 import { prepareImage, type WorkspaceImage } from './image-pack'
 import { prepareWorkshop, type WorkshopDraft, type WorkshopUnit } from './workshop'
 import { notify } from '../../shared/notify'
@@ -45,6 +46,7 @@ export interface EditorDocService {
 
 /** 仅由启动层交给内置编辑器。扩展通过受方法权限约束的 editor:doc 查询文档。 */
 export interface AuthorControl extends EditorDocService {
+  createLanguageWorkspace(): LanguageWorkspace
   prepareImage(file: Blob): Promise<WorkspaceImage>
   prepareWorkshop(draft: WorkshopDraft): Promise<WorkshopUnit[]>
   resolveBlock: ResolveBlock
@@ -105,6 +107,7 @@ export function apply(ctx: Context, config: AuthorConfig = {}): void {
   ctx.provide('editor:doc', service)
   const control: AuthorControl = {
     ...service,
+    createLanguageWorkspace: () => createLanguageWorkspace(currentHost),
     prepareImage: file => prepareImage(file, currentHost()),
     prepareWorkshop: draft => prepareWorkshop(draft, currentHost()),
     resolveBlock: (source, title) => resolveBlock(nodes, source, title),

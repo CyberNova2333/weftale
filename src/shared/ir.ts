@@ -41,6 +41,8 @@ export const IR_BUDGET = { nodes: 10_000, instructionsPerNode: 10_000, instructi
 
 const ID = '^[^\\s#]{1,128}$'
 const NS_NAME = '^[a-z0-9][a-z0-9_.-]{0,63}:[^\\s#]{1,256}$'
+const namespacedId = new RegExp(NS_NAME, 'u')
+export const isNamespacedId = (value: string): boolean => namespacedId.test(value)
 const OP = '^[a-z0-9][a-z0-9_.-]{0,63}:[a-z][a-z0-9-]{0,63}$'
 const VPATH = '^assets/[a-z0-9][a-z0-9_.-]{0,63}/[a-z0-9][a-z0-9_.-]{0,63}/[^\\s]{1,512}$'
 const TARGET = '^(?:[a-z0-9][a-z0-9_.-]{0,63}:[^\\s#]{1,256}#)?[^\\s#]{1,128}$'

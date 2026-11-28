@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Context } from 'cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as textModule from '../../src/core/text/index'
 import * as asset from '../../src/core/asset/index'
 import * as audio from '../../src/core/audio/index'
 import * as author from '../../src/core/author/index'
@@ -108,7 +109,7 @@ describe('PNG 图片资源工作区', () => {
     const original = control.saveDraft()
     const warn = vi.spyOn(console, 'warn')
     cleanup.push(() => warn.mockRestore())
-    const playback = editorPlayback(editor.root, () => new Context(), { asset, scriptplay, stage, audio, author }, editor.control)
+    const playback = editorPlayback(editor.root, () => new Context(), { text: textModule, asset, scriptplay, stage, audio, author }, editor.control)
     for (const program of [nodeProgram(graph, 'gate'), playtestProgram(control, playback)]) {
       const el = document.createElement('div'), controller = new AbortController(), messages: string[] = []
       const run = playback.play({ ...program, image: { path, hash: image.hash, blob: image.blob } }, el,

@@ -12,16 +12,19 @@ import type { ScriptGraph } from '../shared/ir'
 import type { Registry } from '../shared/registry'
 import type { ImplSlot } from '../shared/slots'
 import type { Catalog, EditorProgram } from '../shell/editor-program'
-import { openEditorImage } from './editor-image-source'
+import { openEditorAssets } from './editor-assets'
+import type { I18nService, TextPresentation, TextViewService } from '../core/text/index'
+import type { PlatformHostService } from '../core/platform/index'
 
-export type PlaybackModules = Record<'scriptplay' | 'stage' | 'audio' | 'author' | 'asset', Record<string, unknown>>
+export type PlaybackModules = Record<'scriptplay' | 'stage' | 'audio' | 'author' | 'asset' | 'text', Record<string, unknown>>
 export interface EditorPlayback extends Catalog {
+  language(): string
   subscribeExtensions(listener: () => void): () => void
   describe(program: EditorProgram, signal: AbortSignal, report: (message: string) => void, show: (resolve: ResolveBlock) => void): Promise<void>
   play(program: EditorProgram, surface: HTMLElement, signal: AbortSignal, report: (message: string) => void, seed: number, showBlocks?: (resolve: ResolveBlock) => void): Promise<VmResult>
 }
 
-/** 新实例仅挂启动层已核验的根模块与已获准的扩展。借用文字、只读资源及声音输出，播放轨道、事件、旗标和语句历史各自独立。 */
+/** 新实例仅挂启动层已核验的根模块与已获准的扩展。按会话提供文字、只读资源及声音输出，播放轨道、事件、旗标和语句历史各自独立。 */
 export function editorPlayback(host: Context, fresh: () => Context, modules: PlaybackModules, extensions: EditorExtensionControl): EditorPlayback {
   const graphs = host.get('script:graphs') as Registry<ScriptGraph>
   const chapters = host.get('script:chapters') as Registry<Chapter>
@@ -42,7 +45,10 @@ export function editorPlayback(host: Context, fresh: () => Context, modules: Pla
     const acquire = host.get('asset:acquire') as (path: string, opts: AcquireOptions) => Promise<AssetHandle>
     const release = host.get('asset:release') as (handle: AssetHandle) => void
     const image = program.image
-    const imageContext = image && surface ? fresh() : undefined
+    const languages = surface && program.languages
+    const files = new Map(languages?.files)
+    if (image) files.set(image.path, image.blob)
+    const assetContext = files.size && surface ? fresh() : undefined
     const handles = new Map<AssetHandle, (handle: AssetHandle) => void>()
     let closed = false
     external.addEventListener('abort', abort, { once: true })
@@ -60,7 +66,7 @@ export function editorPlayback(host: Context, fresh: () => Context, modules: Pla
         ctx.fiber.dispose()
         for (const [handle, putBack] of handles) putBack(handle)
         handles.clear()
-        imageContext?.fiber.dispose()
+        assetContext?.fiber.dispose()
       })
       return cleanup
     }
@@ -69,10 +75,13 @@ export function editorPlayback(host: Context, fresh: () => Context, modules: Pla
       ctx.provide('kernel:loader', { units: () => owners, authorize: replica.authorize, released: replica.released })
       // 借来的宿主服务只放在内置呈现模块的域里。扩展与它们共用本次的命令和节点插槽。
       let presentation = ctx
-      const borrowed = ['text:view', 'i18n:runtime', 'input:route', 'perf:tier', 'a11y:reduced-motion']
-      for (const name of [...borrowed, 'platform:host', 'asset:acquire', 'asset:release']) presentation = presentation.isolate(name)
-      presentation.provide('platform:host', { surface: () => surface })
-      for (const name of borrowed) presentation.provide(name, host.get(name))
+      const borrowed = ['input:route', 'perf:tier', 'a11y:reduced-motion']
+      const textServices = ['text:view', 'i18n:runtime']
+      for (const name of [...borrowed, ...textServices, 'text:shaper@1', 'text:fonts', 'i18n:resolver@1',
+        'platform:host', 'asset:acquire', 'asset:release', 'asset:exists']) presentation = presentation.isolate(name)
+      const platform = host.get('platform:host') as PlatformHostService
+      presentation.provide('platform:host', { surface: () => surface, language: () => languages?.language() ?? platform.language(), fonts: () => platform.fonts() })
+      for (const name of languages ? borrowed : [...borrowed, ...textServices]) presentation.provide(name, host.get(name))
       async function mount(module: keyof PlaybackModules, config: unknown) {
         signal.throwIfAborted()
         const fiber = presentation.plugin(modules[module] as never, config as never)
@@ -80,10 +89,10 @@ export function editorPlayback(host: Context, fresh: () => Context, modules: Pla
         await fiber
         signal.throwIfAborted()
       }
-      const local = imageContext && image && await openEditorImage(imageContext, modules.asset, image)
+      const local = assetContext && await openEditorAssets(assetContext, modules.asset, files, image)
       signal.throwIfAborted()
       presentation.provide('asset:acquire', async (path: string, opts: AcquireOptions) => {
-        const source = path === image?.path ? local : undefined
+        const source = files.has(path) ? local : undefined
         const putBack = source?.release ?? release
         const handle = await (source?.acquire ?? acquire)(path, opts)
         if (closed || signal.aborted) {
@@ -98,6 +107,19 @@ export function editorPlayback(host: Context, fresh: () => Context, modules: Pla
         handles.delete(handle)
       })
       const exists = host.get('asset:exists') as (path: string) => boolean
+      presentation.provide('asset:exists', (path: string) => files.has(path) || exists(path))
+      if (languages) {
+        const style: TextPresentation = {
+          shapers: host.get('text:shaper@1') as TextPresentation['shapers'],
+          fonts: host.get('text:fonts') as TextPresentation['fonts'],
+        }
+        await mount('text', { presentation: style })
+        const runtime = presentation.get('i18n:runtime') as I18nService
+        const view = presentation.get('text:view') as TextViewService
+        view.setSpeed((host.get('text:view') as TextViewService).speed())
+        presentation.effect(() => languages.subscribe(tag => runtime.setLanguage(tag)))
+        runtime.setLanguage(languages.language())
+      }
       ctx.on('script:on-command', raw => {
         const { op, at } = raw as { op: string; at: Position }
         const args = program.graph(at.graph)?.nodes[at.node]?.body[at.pc]?.args
@@ -134,6 +156,7 @@ export function editorPlayback(host: Context, fresh: () => Context, modules: Pla
     }
   }
   return {
+    language: () => (host.get('i18n:runtime') as I18nService).language(),
     subscribeExtensions: listener => extensions.subscribeEditor(listener),
     graph: id => graphs.get(id),
     chapters: () => new Map(chapters.ids().map(id => [id, chapters.get(id)!])),

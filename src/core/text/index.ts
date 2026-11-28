@@ -75,7 +75,12 @@ function applyFamily(container: Element, family: string | undefined): void {
 export const name = 'text'
 export const inject = ['kernel:loader', 'asset:acquire', 'asset:release', 'asset:exists', 'platform:host']
 
-export function apply(ctx: Context): void {
+/** 临时舞台沿用宿主选定的排版与已登记字体，语言、字体句柄与渲染位置由本次播放独占。 */
+export interface TextPresentation {
+  shapers: Pick<ImplSlot<Shaper>, 'current'>
+  fonts: Pick<Registry<FontEntry>, 'get' | 'ids'>
+}
+export function apply(ctx: Context, config: { presentation?: TextPresentation } = {}): void {
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
   const shapers = new ImplSlot<Shaper>(implDecl('text:shaper@1'), auth)
   shapers.registerBuiltin('builtin', builtinShaper)
@@ -84,6 +89,7 @@ export function apply(ctx: Context): void {
   const fonts = new Registry<FontEntry>(contract.registries[0]!, auth, { validate: validateFontEntry })
   ctx.provide('text:fonts', fonts)
 
+  const style = config.presentation ?? { shapers, fonts }
   const host = () => ctx.get('platform:host') as { language(): string; fonts(): HostFonts | undefined } | undefined
   let noFontsWarned = false
   const runtime = new I18nRuntime({
@@ -121,7 +127,7 @@ export function apply(ctx: Context): void {
         noFontsWarned = true
         return []
       }
-      return fonts.ids().map((id) => fonts.get(id)).filter((f): f is FontEntry => f !== undefined)
+      return style.fonts.ids().map((id) => style.fonts.get(id)).filter((f): f is FontEntry => f !== undefined)
     },
     language: () => runtime.language(),
     resolve: (text) => runtime.resolve(text),
@@ -147,7 +153,7 @@ export function apply(ctx: Context): void {
       if (!current()) return
       applyFamily(container, family)
       paint(container, runs)
-      const shaper = shapers.current()?.impl
+      const shaper = style.shapers.current()?.impl
       if (reveal && reveal.cps > 0 && shaper) await shaper.reveal(container, runs, { cps: reveal.cps, ...(reveal.signal ? { signal: reveal.signal } : {}) })
     },
     speed: () => speed,

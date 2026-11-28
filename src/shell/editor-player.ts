@@ -4,9 +4,9 @@ import type { EditorPlayback } from '../boot/editor-playback'
 import type { AuthorControl, Draft } from '../core/author/index'
 import { h } from '../shared/dom'
 import { button } from './editor-fields'
-import { nodeProgram, playtestProgram, type EditorProgram, type EditorImageSource } from './editor-program'
+import { nodeProgram, playtestProgram, type EditorProgram, type EditorImageSource, type EditorLanguages } from './editor-program'
 
-export function createEditorPlayer(control: AuthorControl, playback: EditorPlayback, selection: () => { graph: Draft; selected: string; image?: EditorImageSource },
+export function createEditorPlayer(control: AuthorControl, playback: EditorPlayback, selection: () => { graph: Draft; selected: string; image?: EditorImageSource; languages?: EditorLanguages },
   showBlocks: (resolve?: ResolveBlock, report?: (message: string) => void) => void, refreshLibrary: () => void) {
   const title = h('h3', {}, '节点预览')
   const status = h('output', { 'aria-live': 'polite' })
@@ -40,7 +40,8 @@ export function createEditorPlayer(control: AuthorControl, playback: EditorPlayb
       issues.append(h('li', {}, message))
     }
     try {
-      const program = { ...build(), image: selection().image }
+      const { image, languages } = selection()
+      const program = { ...build(), image, languages }
       status.textContent = program.singleNode ? '当前节点 · ' + program.graph(program.start)!.entry : '正在试玩'
       const seed = crypto.getRandomValues(new Uint32Array(1))[0]!
       const result = await playback.play(program, surface, playing.signal, report, seed,

@@ -207,7 +207,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
       bytes: () => fetchBytes(coreUrl(p.id)),
       load: async () => {
         const module = await import(/* @vite-ignore */ coreUrl(p.id)) as Record<string, unknown>
-        if (__ADV_EDITOR__ && ['scriptplay', 'stage', 'audio', 'author', 'asset'].includes(p.id)) playbackModules[p.id] = module
+        if (__ADV_EDITOR__ && ['scriptplay', 'stage', 'audio', 'author', 'asset', 'text'].includes(p.id)) playbackModules[p.id] = module
         return module
       },
       ...(__ADV_EDITOR__ && p.id === 'author' ? { config: { onAuthorControl: (control: AuthorControl) => { author = control } } } : {}),
@@ -268,7 +268,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   const editorDraftPanel = __ADV_EDITOR__ && author
     ? (await import('../shell/editor-draft')).createEditorDraftPanel(author,
       (await import('./editor-playback')).editorPlayback(root, () => new Context(), {
-        asset: playbackModules.asset!, scriptplay: playbackModules.scriptplay!, stage: playbackModules.stage!, audio: playbackModules.audio!, author: playbackModules.author!,
+        text: playbackModules.text!, asset: playbackModules.asset!, scriptplay: playbackModules.scriptplay!, stage: playbackModules.stage!, audio: playbackModules.audio!, author: playbackModules.author!,
       }, control)) : undefined
   run.live()
   shell.attach({ editorDraftPanel, context: root, control, trust: frame, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker, gc: saveGc, cloud: saveCloud, online: onlineControl })

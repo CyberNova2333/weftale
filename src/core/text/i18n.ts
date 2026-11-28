@@ -6,8 +6,8 @@
 
 import type { IrText, SemanticColor, TextRun } from '../../shared/ir'
 import { pushBounded } from '../../shared/records'
+import { isLanguageTag } from '../../shared/language-tag'
 
-const TAG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/
 const NS = /^[a-z0-9][a-z0-9_.-]{0,63}$/
 const COLORS: readonly SemanticColor[] = ['accent', 'success', 'warning', 'danger', 'neutral']
 
@@ -35,8 +35,6 @@ export function languageChain(tag: string): string[] {
   const parts = tag.split('-')
   return parts.map((_, i) => parts.slice(0, parts.length - i).join('-'))
 }
-
-export const isLanguageTag = (tag: unknown): tag is string => typeof tag === 'string' && TAG.test(tag)
 
 /** 拆 <ns>:<键>；不合规返回 undefined。 */
 export function splitKey(key: unknown): { ns: string; name: string } | undefined {
