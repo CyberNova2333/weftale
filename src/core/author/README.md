@@ -387,6 +387,13 @@ view => view.op === 'sample:route'
 - **零 PII 白名单与 7 天 TTL**：`record()` 只接受有限白名单分类（`editor` / `preview` / `playtest` / `export` / `import` / `workshop` / `ops` / `plugin`）、动作码、布尔/大写状态码、时长分桶与至多 8 项纯数值/布尔指标，严格剔除任何剧本正文、路径、节点 ID、图 ID、用户名与凭据；事件存于专属 IndexedDB `adv.author.telemetry` 并在读取、写入与导出时自动删除超过 7 天的记录。
 - **显式选择接收实现**：第三方插件向 `telemetry:sink-impl@1` 登记 `{ label?, emit(event), flush?() }` 不会自动生效（`selectPolicy: 'never'`），须由用户在工作台显式选用；接收实现只收到深冻结的脱敏事件，同步或异步抛错会被隔离，卸载后实现位空缺（`vacant`），重载同名扩展后自动恢复用户原选择。
 
+## 皮肤资源包工作区（`skin-pack.ts`）
+
+皮肤资源包工作区由 [skin-pack.ts](skin-pack.ts) 与 [png.ts](png.ts) 提供纯核心逻辑，仅通过 `AuthorControl.createSkinWorkspace()` 与 `AuthorControl.readSkinBundle(ref, signal?)` 暴露给内置创作工作台（不经公开扩展服务 `editor:doc` 暴露），只进入编辑器产物 `dist-editor/`，`dist/` 游戏运行时零夹带：
+
+- **标准双子单元 `bundle` 分发与读回**：导出标准 `kind: "bundle"` ZIP 或目录，按 `units: ['units/assets', 'units/data']` 顺序先后列出 `resourcepack`（含 `tokens.json`、`slices.json`、`controls.json` 与 `assets/<ns>/skin/*.png`）和 `datapack`（`data/ui/skins/<ns>/<skinKey>.json` `{ value: SkinEntry }`）；主包 `id` 上限 `120` 字符，为 `${id}.assets` 与 `${id}.data` 预留后缀空间，可由未改动的正式运行时 `KernelControl.load()` 一次装载。`readSkinBundle()` 严格核验双子单元清单、SHA-256 摘要、路径规则与 `AbortSignal`，支持跨格式读回预览与替换确认。
+- **规则与安全隔离（Q85 / Q87 / Q90）**：拒绝 `core` / `sui` 保留命名空间与 `assets/sui/` 安全界面路径；同一皮肤名禁止同时配置九宫格切片与控件 `fill` 底图（Q85）；`isListSkinTarget()` 对列表项与地图热区拒绝 `position` 定位（Q87）；被规则引用的贴图在解除引用前禁止删除；工作台在同源隔离 `<iframe>` 内独立挂载 `createSkinEngine` 实时预览（支持深浅主题、横竖屏定位切换与内置样式对比），折叠或停用即销毁预览实例，主页面 DOM 与安全关键界面保持零样式写入。
+
 ## 现状
 
 - `editor:doc`、`ops:console` 与 `telemetry:sink` 均已实现并接入内置创作工作台，严格只进 `editor` 构建目标（`dist-editor/`），`dist/` 游戏运行时不含 Author 及其服务与协议。
@@ -396,4 +403,5 @@ view => view.op === 'sample:route'
 - 「节点预览」随当前节点的积木或有效代码更新。可以点对话或选择分支。离开当前节点时停下。其他节点可继续留空。切换节点、折起工作台或离开编辑器会停止旧声音和演出。
 - 「完整试玩」可从当前剧图入口或已装载的章节开始。启动前核对版本、图结构、分支目标和所选章节的后续入口。可直接按提示的图、节点或指令修正草稿。每次试玩使用新的临时旗标、已读记录和音轨。独立草稿可以试写与图 ID 同命名空间的旗标，已装包的图按包声明检查。退出后可继续编辑原稿。
 - 两种播放都复用内置剧情指令、对话、选项和舞台，并可读取工作区及已装载包的多张图片与多段音频（背景、立绘、BGM、音效、语音）。已获准且启用的 `script:command-set@1` 命令集可在两种播放中使用。
+- 编辑器内置「皮肤资源包工作区（控件级换皮）」，支持设计变量、PNG 贴图、九宫格切片与控件级样式编辑、同源隔离 `<iframe>` 实时预览以及标准 `bundle`（ZIP / 目录）导出与读回续改。
 - 编辑器内置「运营后台（Online-v1 配置与发布）」与「匿名埋点与分析（默认关闭）」面板；`editor:view@1` 保持登记且默认空缺。

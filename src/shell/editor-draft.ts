@@ -8,6 +8,7 @@ import type { EditorPlayback } from '../boot/editor-playback'
 import type { PackPicker } from './index'
 import { createLanguagePanel } from './editor-languages'
 import { createImagePanel } from './editor-images'
+import { createSkinPanel } from './editor-skins'
 import { createWorkshopPanel } from './editor-workshop'
 import { createDatapackPanel } from './editor-export'
 import { createOpsPanel } from './editor-ops'
@@ -78,6 +79,7 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     },
   }, () => player?.preview(), picker)
   const languages = createLanguagePanel(control, playback?.language() ?? 'und', () => commit(true), () => player?.preview(), picker)
+  const skins = createSkinPanel(control, picker)
   const player = playback && createEditorPlayer(control, playback, () => ({ graph, selected, media: images.sources(), languages: languages.source() }), showBlocks, refreshLibrary)
   const cards: Array<(resolve?: ResolveBlock, report?: (message: string) => void) => void> = []
   function showBlocks(resolve?: ResolveBlock, report?: (message: string) => void) {
@@ -361,7 +363,7 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
   render()
   show('split')
   const panel = h('details', { class: 'editor-workbench', open: true }, h('summary', {}, '剧情编辑器'),
-    h('div', { class: 'editor-bar' }, toolbar, message), h('div', { class: 'editor-content' }, layout, player?.element), images.element, languages.element, exporter.element, workshop.element, opsPanel.element, telemetryPanel.element)
+    h('div', { class: 'editor-bar' }, toolbar, message), h('div', { class: 'editor-content' }, layout, player?.element), images.element, languages.element, skins.element, exporter.element, workshop.element, opsPanel.element, telemetryPanel.element)
   let attached = false
   const visibility = () => player?.setActive(attached && panel.open && !panel.hidden)
   panel.addEventListener('toggle', visibility)
@@ -369,8 +371,9 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     attached = value
     visibility()
     images.setActive(value)
+    skins.setActive(value)
     workshop.setActive(value)
     if (value) { opsPanel.refreshStatus(); void telemetryPanel.refresh() }
-    else { exporter.releaseDownload(); languages.releaseDownload(); opsPanel.releaseDownload(); telemetryPanel.releaseDownload() }
+    else { exporter.releaseDownload(); languages.releaseDownload(); skins.releaseDownload(); opsPanel.releaseDownload(); telemetryPanel.releaseDownload() }
   } })
 }

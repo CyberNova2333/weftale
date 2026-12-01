@@ -16,6 +16,7 @@ import type { PackReaderEntry, PackSourceRef } from '../../shared/pack-source'
 import { createLanguageWorkspace, readLanguagePack, type LanguageWorkspace } from './language-pack'
 import { prepareImage, type WorkspaceImage } from './image-pack'
 import { createMediaWorkspace, readMediaPack, type MediaWorkspace } from './media-pack'
+import { createSkinWorkspace, readSkinBundle, type SkinWorkspace } from './skin-pack'
 import { prepareWorkshop, type WorkshopDraft, type WorkshopUnit } from './workshop'
 import { createOpsConsole, type OpsConsoleControl, type OpsConsoleService } from './ops'
 import {
@@ -75,6 +76,8 @@ export interface AuthorControl extends EditorDocService {
   prepareImage(file: Blob): Promise<WorkspaceImage>
   createMediaWorkspace(): MediaWorkspace
   readMediaPack(ref: PackSourceRef, signal?: AbortSignal): ReturnType<typeof readMediaPack>
+  createSkinWorkspace(): SkinWorkspace
+  readSkinBundle(ref: PackSourceRef, signal?: AbortSignal): ReturnType<typeof readSkinBundle>
   prepareWorkshop(draft: WorkshopDraft): Promise<WorkshopUnit[]>
   resolveBlock: ResolveBlock
   readonly ops: OpsConsoleControl
@@ -183,6 +186,8 @@ export function apply(ctx: Context, config: AuthorConfig = {}): void {
     prepareImage: file => prepareImage(file, currentHost()),
     createMediaWorkspace: () => createMediaWorkspace(currentHost),
     readMediaPack: async (ref, signal) => readMediaPack(await openPack(ref, '媒体资源包'), currentHost, signal),
+    createSkinWorkspace: () => createSkinWorkspace(currentHost),
+    readSkinBundle: async (ref, signal) => readSkinBundle(await openPack(ref, '皮肤分发包'), currentHost, signal),
     prepareWorkshop: draft => prepareWorkshop(draft, currentHost()),
     resolveBlock: (source, title) => resolveBlock(nodes, source, title),
     ops: opsManager.control,

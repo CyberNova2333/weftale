@@ -72,12 +72,17 @@
 .workshop-fields label:has(> textarea) { display: grid; }
 .workshop-steps li { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-block: .35rem; }
 .workshop-fields [hidden] { display: none; }
-.editor-images, .editor-languages, .editor-ops, .editor-telemetry { margin-block: .8rem; }
-.editor-images summary, .editor-languages summary, .editor-ops > summary, .editor-telemetry > summary { cursor: pointer; font-weight: bold; }
+.editor-images, .editor-languages, .editor-skins, .editor-ops, .editor-telemetry { margin-block: .8rem; }
+.editor-images summary, .editor-languages summary, .editor-skins > summary, .editor-ops > summary, .editor-telemetry > summary { cursor: pointer; font-weight: bold; }
 .editor-images figure { margin: .5rem 0; }
-.editor-images img { max-width: 100%; max-height: 12rem; object-fit: contain; }
+.editor-images img, .editor-skins img { max-width: 100%; max-height: 12rem; object-fit: contain; }
 .editor-images audio { max-width: 100%; }
-.editor-images output, .editor-languages output, .editor-ops output, .editor-telemetry output { display: block; overflow-wrap: anywhere; }
+.editor-images output, .editor-languages output, .editor-skins output, .editor-ops output, .editor-telemetry output { display: block; overflow-wrap: anywhere; }
+.editor-skin-group { margin-block: .6rem; padding: .6rem; border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
+.editor-skin-hint { margin: .35rem 0; color: var(--fg-sub); font-size: 12px; }
+.editor-skin-preview { margin-block: .6rem; display: grid; gap: .5rem; }
+.editor-skin-preview-scroll { overflow: auto; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--card-bg); }
+.editor-skin-preview-frame { display: block; border: 0; background: transparent; }
 .editor-ops-json { width: 100%; box-sizing: border-box; font: 13px/1.5 var(--font-mono); tab-size: 2; resize: vertical; }
 .editor-ops-issues, .editor-telemetry-audit { overflow-wrap: anywhere; padding-inline-start: 1.3rem; }
 .editor-ops-issues:empty, .editor-telemetry-audit:empty { display: none; }
