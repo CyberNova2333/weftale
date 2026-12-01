@@ -14,7 +14,7 @@
   "order": 2,
   "repository": "https://github.com/CyberNova2333/weftale",
   "homepage": "https://weftale.cbnv.me",
-  "docsUrl": "https://weftale.cbnv.me/",
+  "docsUrl": "https://docs.cbnv.me/weftale/",
   "license": "AGPL-3.0-only",
   "primaryLanguage": "TypeScript",
   "techStack": [

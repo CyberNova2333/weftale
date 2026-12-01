@@ -1,6 +1,6 @@
 # Weftale 文档站
 
-以 VitePress 构建的 **Weftale · 织叙** 文档站，线上发布域名为 <https://weftale.cbnv.me/>，由 GitHub Pages 托管。
+以 VitePress 构建的 **Weftale · 织叙** 文档站，正式文档入口为 <https://docs.cbnv.me/weftale/>，由中央 GitHub Pages 统一发布；现有独立 Pages 暂时保留为公开编译产物的移交通道。
 
 ## 本地开发与构建
 
@@ -23,6 +23,8 @@ pnpm --dir docs-site run docs:build --outDir /tmp/weftale-docs-preview
 `.github/workflows/docs-pages.yml` 在 PR 或推送到 `main` 涉及 `docs-site/**`、`repo-docs/**` 或工作流文件本身时触发，也支持手动运行。构建后，工作流核对产物根目录的 `index.html`，创建 `.nojekyll`，并在 `docs-site/public/CNAME` 存在时将它复制到产物根目录。
 
 PR 只运行构建检查。推送到 `main` 或在 `main` 上手动运行时，构建成功后会上传产物并部署到 GitHub Pages。手动运行时勾选 `skip_deploy`，或选择其他分支，只运行构建检查。
+
+正式发布另以 `/weftale/` 为基路径隔离构建公开文档快照，保留必要的许可通知。仅将已编译的归档与摘要清单移交到独立 Pages 的专用路径；部署完成后，独立任务以专用 App 短期令牌主动触发中央聚合并确认线上回执。中央不读取私有源码，PR 不发布快照、不使用通知凭据。改作 Demo 前须先迁移移交通道。
 
 ## 增量维护基线
 

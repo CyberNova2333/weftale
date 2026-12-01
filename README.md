@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPLv3-blue.svg" alt="License: AGPLv3" /></a>
-  <a href="https://weftale.cbnv.me/"><img src="https://img.shields.io/badge/Docs-weftale.cbnv.me-0ea5e9.svg" alt="Docs" /></a>
+  <a href="https://docs.cbnv.me/weftale/"><img src="https://img.shields.io/badge/Docs-docs.cbnv.me-0ea5e9.svg" alt="Docs" /></a>
 </p>
 
 <p align="center">
@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://weftale.cbnv.me/">在线文档站</a> · <a href="repo-docs/README.md">工程源码指南</a> · <a href="#快速开始">快速开始</a>
+  <a href="https://docs.cbnv.me/weftale/">在线文档站</a> · <a href="repo-docs/README.md">工程源码指南</a> · <a href="#快速开始">快速开始</a>
 </p>
 
 Weftale 是一个基于 **Cordis 4** 插件内核、在现代浏览器与 **Tauri 2** 原生宿主间同构运行的通用 ADV（视觉小说）框架，结合 **PixiJS 8** 与 WebAudio 提供演出、文本、存档及可扩展玩法能力。大插件集合在构建期冻结，第三方仅通过数据包、资源包、插件与 Mod 四档单元在受控插槽与写边机制下扩展功能。
@@ -99,7 +99,7 @@ pnpm run dev
 
 ## 许可协议与第三方致谢
 
-**文档的独立授权：** 由 CyberNova 原创并享有相应许可权、纳入官方文档站的文档内容，在保留原有效许可的同时，另行依据 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 授权，计划通过 [统一文档站](https://docs.cbnv.me/weftale/) 集中发布。此项非排他性授权不扩展至软件代码、第三方材料或单独授权资产，不撤销或限制既有许可；授权范围与贡献要求见 [ASSETS_LICENSES.md](ASSETS_LICENSES.md) 和 [CONTRIBUTING.md](CONTRIBUTING.md)。
+**文档的独立授权：** 由 CyberNova 原创并享有相应许可权、纳入官方文档站的文档内容，在保留原有效许可的同时，另行依据 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 授权，通过 [统一文档站](https://docs.cbnv.me/weftale/) 集中发布。此项非排他性授权不扩展至软件代码、第三方材料或单独授权资产，不撤销或限制既有许可；授权范围与贡献要求见 [ASSETS_LICENSES.md](ASSETS_LICENSES.md) 和 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 - 框架代码与 Weftale 原创标识按 **[GNU Affero General Public License v3.0](LICENSE)** 分发；完整许可明细与安全漏洞披露约定见[许可协议](docs-site/project/license.md)、[贡献规范](CONTRIBUTING.md)与[安全政策](SECURITY.md)。
 - 底层生态与前端组件致谢：[Cordis](https://github.com/cordisjs/cordis)、[Tauri](https://tauri.app/)、[PixiJS](https://pixijs.com/)、`@noble/ed25519`、`miniz_oxide`、`Anime.js` 及随站分发的开源字体（IBM Plex Sans、JetBrains Mono）。

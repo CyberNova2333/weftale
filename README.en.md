@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPLv3-blue.svg" alt="License: AGPLv3" /></a>
-  <a href="https://weftale.cbnv.me/en/"><img src="https://img.shields.io/badge/Docs-weftale.cbnv.me-0ea5e9.svg" alt="Docs" /></a>
+  <a href="https://docs.cbnv.me/weftale/en/"><img src="https://img.shields.io/badge/Docs-docs.cbnv.me-0ea5e9.svg" alt="Docs" /></a>
 </p>
 
 <p align="center">
@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://weftale.cbnv.me/en/">Documentation Site</a> · <a href="repo-docs/README.md">Engineering Guide (ZH)</a> · <a href="#quick-start">Quick Start</a>
+  <a href="https://docs.cbnv.me/weftale/en/">Documentation Site</a> · <a href="repo-docs/README.md">Engineering Guide (ZH)</a> · <a href="#quick-start">Quick Start</a>
 </p>
 
 Weftale is an isomorphic ADV (visual novel) framework built on the **Cordis 4** plugin kernel, running the same TypeScript core across modern browsers and **Tauri 2** native hosts with **PixiJS 8** and WebAudio presentation. Its root plugin collection is sealed at build time, while third parties extend stories, assets, and mechanics via a four-tier unit model.
@@ -99,7 +99,7 @@ Documentation separates user/extender guides (`docs-site/`) from source-grounded
 
 ## License & Acknowledgements
 
-**Separate documentation licensing:** Original documentation content included in the official documentation site for which CyberNova holds the necessary rights is additionally licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), for publication through the planned [central documentation site](https://docs.cbnv.me/weftale/). This non-exclusive grant does not extend to software code, third-party materials, or separately licensed assets and does not revoke or restrict any existing license. See [ASSETS_LICENSES.md](ASSETS_LICENSES.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for scope and contribution requirements.
+**Separate documentation licensing:** Original documentation content included in the official documentation site for which CyberNova holds the necessary rights is additionally licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), for publication through the [central documentation site](https://docs.cbnv.me/weftale/). This non-exclusive grant does not extend to software code, third-party materials, or separately licensed assets and does not revoke or restrict any existing license. See [ASSETS_LICENSES.md](ASSETS_LICENSES.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for scope and contribution requirements.
 
 - Framework source code and original Weftale branding are licensed under **[GNU Affero General Public License v3.0](LICENSE)**; full license notices and disclosure rules live in [License Notice](docs-site/en/project/license.md), [Contributing](CONTRIBUTING.md), and [Security Policy](SECURITY.md).
 - Core ecosystem acknowledgements: [Cordis](https://github.com/cordisjs/cordis), [Tauri](https://tauri.app/), [PixiJS](https://pixijs.com/), `@noble/ed25519`, `miniz_oxide`, `Anime.js`, and bundled open fonts (IBM Plex Sans & JetBrains Mono).

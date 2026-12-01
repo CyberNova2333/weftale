@@ -6,6 +6,10 @@ on:
     paths:
       - docs-site/**
       - repo-docs/**
+      - ASSETS_LICENSES.md
+      - LICENSE*
+      - LICENSES/**
+      - licenses/**
       - .github/workflows/docs-pages.yml
   pull_request:
     paths:
@@ -25,7 +29,7 @@ permissions:
 
 concurrency:
   group: docs-pages-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build:
@@ -74,6 +78,26 @@ jobs:
           if [ -f docs-site/public/CNAME ]; then
             cp docs-site/public/CNAME docs-site/.vitepress/dist/CNAME
           fi
+      - name: 检出固定版本的中央文档工具
+        if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !(github.event_name == 'workflow_dispatch' && inputs.skip_deploy) }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: CyberNova2333/cybernova-docs
+          ref: 171c2e796526bef4b9e20c68a25750e8dea6daf6
+          path: central-publisher
+          persist-credentials: false
+      - name: 隔离导出并构建中央站公开文档快照
+        if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !(github.event_name == 'workflow_dispatch' && inputs.skip_deploy) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          python3 central-publisher/scripts/export_source.py --checkout . --output central-export --repository "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA"
+          python3 central-publisher/scripts/prepare.py --source central-export --slug weftale --commit "$GITHUB_SHA"
+          pnpm --dir central-export/docs-site install --frozen-lockfile --ignore-scripts
+          pnpm --dir central-export/docs-site run docs:build --base /weftale/
+          python3 central-publisher/scripts/pack.py --slug weftale --commit "$GITHUB_SHA" --source central-export --out central-snapshot
+          python3 central-publisher/scripts/pages_transfer.py stage --folder central-snapshot --site docs-site/.vitepress/dist
       - name: 上传 Pages 产物
         if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !(github.event_name == 'workflow_dispatch' && inputs.skip_deploy) }}
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
@@ -87,12 +111,55 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: 检出固定版本的中央文档工具
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: CyberNova2333/cybernova-docs
+          ref: 171c2e796526bef4b9e20c68a25750e8dea6daf6
+          path: central-publisher
+          persist-credentials: false
+      - name: 核对私有来源历史与发布序号
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 central-publisher/scripts/pages_transfer.py guard
       - name: 部署到 GitHub Pages
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
+
+
+  notify:
+    name: 触发中央文档站并确认回执
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: 检出固定版本的中央文档工具
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: CyberNova2333/cybernova-docs
+          ref: 171c2e796526bef4b9e20c68a25750e8dea6daf6
+          path: central-publisher
+          persist-credentials: false
+      - name: 签发仅限中央仓库的短期令牌
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          client-id: ${{ secrets.DOCS_DISPATCH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DOCS_DISPATCH_APP_PRIVATE_KEY }}
+          owner: CyberNova2333
+          repositories: cybernova-docs
+          permission-actions: write
+      - name: 通知中央文档站并等待实际发布回执
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOCS_EVENT_TOKEN: ${{ steps.app.outputs.token }}
+        run: python3 central-publisher/scripts/pages_transfer.py notify
