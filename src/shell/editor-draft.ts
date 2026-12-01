@@ -5,6 +5,7 @@ import type { BlockTemplate } from '../core/author/blocks'
 import { h } from '../shared/dom'
 import { button, extraParameter, field, record } from './editor-fields'
 import type { EditorPlayback } from '../boot/editor-playback'
+import type { PackPicker } from './index'
 import { createLanguagePanel } from './editor-languages'
 import { createImagePanel } from './editor-images'
 import { createWorkshopPanel } from './editor-workshop'
@@ -22,7 +23,7 @@ function blockTitle(ins: Draft | undefined, template: BlockTemplate | undefined,
   return template?.title ?? (op || '未完成指令')
 }
 
-export function createEditorDraftPanel(control: AuthorControl, playback?: EditorPlayback) {
+export function createEditorDraftPanel(control: AuthorControl, playback?: EditorPlayback, picker?: PackPicker) {
   let draft = control.snapshot()
   if (!draft) { draft = initial(); control.load(draft) }
   let graph: Draft = draft
@@ -30,7 +31,7 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
   const exporter = createDatapackPanel(control)
   let selected = typeof graph.entry === 'string' ? graph.entry : ''
   const images = createImagePanel(control, () => graph.id, applyBackground, () => player?.preview())
-  const languages = createLanguagePanel(control, playback?.language() ?? 'und', () => commit(true), () => player?.preview())
+  const languages = createLanguagePanel(control, playback?.language() ?? 'und', () => commit(true), () => player?.preview(), picker)
   const player = playback && createEditorPlayer(control, playback, () => ({ graph, selected, image: images.source(), languages: languages.source() }), showBlocks, refreshLibrary)
   const cards: Array<(resolve?: ResolveBlock, report?: (message: string) => void) => void> = []
   function showBlocks(resolve?: ResolveBlock, report?: (message: string) => void) {

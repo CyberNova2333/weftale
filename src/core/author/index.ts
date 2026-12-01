@@ -12,7 +12,8 @@ import { EditorDoc, checkIrCompatibility, type Draft, type Validation } from './
 import { blockPalette, type BlockTemplate } from './blocks'
 import { exportDatapack, type DatapackFormat, type DatapackOptions, type DatapackOutput } from './datapack'
 import type { HostBackend, HostTier } from '../../shared/host-types'
-import { createLanguageWorkspace, type LanguageWorkspace } from './language-pack'
+import type { PackReaderEntry, PackSourceRef } from '../../shared/pack-source'
+import { createLanguageWorkspace, readLanguagePack, type LanguageWorkspace } from './language-pack'
 import { prepareImage, type WorkspaceImage } from './image-pack'
 import { prepareWorkshop, type WorkshopDraft, type WorkshopUnit } from './workshop'
 import { notify } from '../../shared/notify'
@@ -47,6 +48,7 @@ export interface EditorDocService {
 /** 仅由启动层交给内置编辑器。扩展通过受方法权限约束的 editor:doc 查询文档。 */
 export interface AuthorControl extends EditorDocService {
   createLanguageWorkspace(): LanguageWorkspace
+  readLanguagePack(ref: PackSourceRef, signal?: AbortSignal): ReturnType<typeof readLanguagePack>
   prepareImage(file: Blob): Promise<WorkspaceImage>
   prepareWorkshop(draft: WorkshopDraft): Promise<WorkshopUnit[]>
   resolveBlock: ResolveBlock
@@ -108,6 +110,13 @@ export function apply(ctx: Context, config: AuthorConfig = {}): void {
   const control: AuthorControl = {
     ...service,
     createLanguageWorkspace: () => createLanguageWorkspace(currentHost),
+    async readLanguagePack(ref, signal) {
+      if (ref.form !== 'zip' && ref.form !== 'directory') throw new Error('请选择语言包 ZIP 或目录。')
+      const readers = ctx.get('kernel:pack-reader@1') as ImplSlot<PackReaderEntry> | undefined
+      const entry = readers?.get(ref.form)
+      if (!entry) throw new Error('当前宿主缺少所选格式的读取器。')
+      return readLanguagePack(await entry.open(ref.source), currentHost, signal)
+    },
     prepareImage: file => prepareImage(file, currentHost()),
     prepareWorkshop: draft => prepareWorkshop(draft, currentHost()),
     resolveBlock: (source, title) => resolveBlock(nodes, source, title),

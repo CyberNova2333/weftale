@@ -269,7 +269,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
     ? (await import('../shell/editor-draft')).createEditorDraftPanel(author,
       (await import('./editor-playback')).editorPlayback(root, () => new Context(), {
         text: playbackModules.text!, asset: playbackModules.asset!, scriptplay: playbackModules.scriptplay!, stage: playbackModules.stage!, audio: playbackModules.audio!, author: playbackModules.author!,
-      }, control)) : undefined
+      }, control), picker) : undefined
   run.live()
   shell.attach({ editorDraftPanel, context: root, control, trust: frame, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker, gc: saveGc, cloud: saveCloud, online: onlineControl })
   setState('ready')

@@ -6,23 +6,9 @@
 import { DEFAULT_BUDGET } from '../guard/judge'
 import { isSafeRelativePath } from '../../../shared/paths'
 import { readZipDirectory, readZipEntry, type RandomAccess } from '../../../shared/zip'
-import { copyFileSourceInfo, copySourceInfo, type SourceInfo } from '../../../shared/source-info'
-import { ListingLimitError, type DirectorySource, type PackFile, type ZipSource } from '../../../shared/pack-source'
-export type { DirectorySource, PackFile, ZipSource } from '../../../shared/pack-source'
-
-export interface PackReader {
-  readonly form: string
-  files(): Promise<readonly PackFile[]>
-  read(path: string): Promise<Uint8Array>
-  /** 外部归档来源（TBD 17）；内部文件来源只放在 files() 的各条目中。 */
-  sourceInfo?(): Promise<SourceInfo | undefined>
-}
-
-/** kernel:pack-reader@1 的条目。 */
-export interface PackReaderEntry {
-  form: string
-  open(source: unknown): Promise<PackReader>
-}
+import { copyFileSourceInfo, copySourceInfo } from '../../../shared/source-info'
+import { ListingLimitError, type DirectorySource, type PackFile, type PackReader, type PackReaderEntry, type ZipSource } from '../../../shared/pack-source'
+export type { DirectorySource, PackFile, PackReader, PackReaderEntry, ZipSource } from '../../../shared/pack-source'
 
 export class PackError extends Error {
   constructor(readonly code: 'LOADER_MANIFEST_INVALID' | 'GUARD_BUDGET_EXCEEDED' | 'GUARD_SIGNATURE_INVALID', message: string) {

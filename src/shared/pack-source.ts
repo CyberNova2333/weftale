@@ -51,3 +51,22 @@ export interface DirectorySource {
 export interface ZipSource extends RandomAccess {
   sourceInfo?(): Promise<SourceInfo | undefined>
 }
+
+export interface PackSourceRef {
+  form: string
+  source: unknown
+}
+
+export interface PackReader {
+  readonly form: string
+  files(): Promise<readonly PackFile[]>
+  read(path: string): Promise<Uint8Array>
+  /** 外部归档来源（TBD 17）；内部文件来源只放在 files() 的各条目中。 */
+  sourceInfo?(): Promise<SourceInfo | undefined>
+}
+
+/** kernel:pack-reader@1 的条目。 */
+export interface PackReaderEntry {
+  form: string
+  open(source: unknown): Promise<PackReader>
+}

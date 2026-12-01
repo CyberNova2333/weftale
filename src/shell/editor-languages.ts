@@ -5,6 +5,8 @@ import { h } from '../shared/dom'
 import { isLanguageTag } from '../shared/language-tag'
 import type { PackFormat } from '../shared/pack-output'
 import { button, record } from './editor-fields'
+import { createLanguageImport } from './editor-language-import'
+import type { PackPicker } from './index'
 import type { EditorLanguages } from './editor-program'
 
 function textTargets(body: unknown[]) {
@@ -22,8 +24,8 @@ function textTargets(body: unknown[]) {
   return targets
 }
 
-export function createLanguagePanel(control: AuthorControl, initialLanguage: string, commit: () => void, preview: () => void) {
-  const workspace = control.createLanguageWorkspace()
+export function createLanguagePanel(control: AuthorControl, initialLanguage: string, commit: () => void, preview: () => void, picker?: PackPicker) {
+  let workspace = control.createLanguageWorkspace()
   const input = (name: string, placeholder = '') => h('input', { 'aria-label': name, placeholder })
   const label = (title: string, field: HTMLElement) => h('label', { class: 'editor-field' }, title, field)
   const key = input('文本键', 'demo:greeting'), tag = input('译文语言', 'zh-Hans')
@@ -59,15 +61,21 @@ export function createLanguagePanel(control: AuthorControl, initialLanguage: str
     if (row) { key.value = row.key; tag.value = row.tag; value.value = row.value }
   }
   saved.onchange = loadEntry
+  function refreshEntries() {
+    entries = workspace.entries()
+    const options = document.createDocumentFragment()
+    options.append(h('option', {}, '选择一条已保存的译文'))
+    for (const row of entries) options.append(h('option', {}, row.key + ' · ' + row.tag))
+    saved.replaceChildren(options)
+    updateExport()
+  }
   function edit(remove: boolean) {
     attempt(() => {
       workspace.update(key.value, tag.value, remove ? undefined : value.value)
-      entries = workspace.entries()
-      saved.replaceChildren(h('option', {}, '选择一条已保存的译文'),
-        ...entries.map(row => h('option', {}, row.key + ' · ' + row.tag)))
+      importer?.clear()
+      refreshEntries()
       saved.selectedIndex = entries.findIndex(row => row.key === key.value && row.tag === tag.value) + 1
       status.textContent = remove ? '已移除译文。' : '已保存译文。'
-      updateExport()
       preview()
     })
   }
@@ -104,10 +112,26 @@ export function createLanguagePanel(control: AuthorControl, initialLanguage: str
       if (token === generation) status.textContent = error instanceof Error ? error.message : String(error)
     } finally { writing = false; updateExport() }
   }
-  updateExport()
-  saved.append(h('option', {}, '选择一条已保存的译文'))
+  const importer = picker && createLanguageImport(picker, control, () => entries.length > 0, pack => {
+    workspace = pack.workspace
+    id.value = pack.identity.id
+    name.value = pack.identity.name
+    version.value = pack.identity.version
+    publisher.value = pack.identity.publisher
+    refreshEntries()
+    saved.selectedIndex = 1
+    loadEntry()
+    generation++
+    release()
+    status.textContent = ''
+    preview()
+  })
+  for (const field of [key, tag, value, id, name, version, publisher])
+    field.addEventListener('input', () => importer?.clear())
+  refreshEntries()
   const fields = (...items: HTMLElement[]) => h('div', { class: 'editor-export-fields' }, ...items)
   const element = h('details', { class: 'editor-languages' }, h('summary', {}, '多语言文本工作区'),
+    importer?.element,
     fields(label('已保存的译文', saved), label('文本键', key), label('译文语言', tag), label('译文', value)),
     h('div', { class: 'editor-actions' }, button('保存译文', () => edit(false)), button('移除译文', () => edit(true))),
     fields(label('当前节点的台词或选项', target), bind, label('播放语言', locale), setLanguage),
@@ -129,6 +153,6 @@ export function createLanguagePanel(control: AuthorControl, initialLanguage: str
       if (targets.some(t => t.label === previous)) target.value = previous
       target.disabled = bind.disabled = !targets.length
     },
-    releaseDownload() { generation++; release() },
+    releaseDownload() { generation++; importer?.clear(); release() },
   }
 }

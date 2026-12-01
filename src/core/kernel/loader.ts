@@ -10,6 +10,8 @@
 // 装载器不对外暴露「接收代码并挂载」的接口（L11）：load／unload 只交给 boot 与内置外壳，
 // 对外的 kernel:loader 服务只有只读查询与写边授权。
 
+import type { PackSourceRef } from '../../shared/pack-source'
+export type { PackSourceRef } from '../../shared/pack-source'
 import type { Context, Fiber } from 'cordis'
 import type { Rpm, BuildChannel } from '../../shared/rpm'
 import type { HostBackend } from '../../shared/host-types'
@@ -62,11 +64,6 @@ export interface LoaderConfig {
   rootFibers: () => ReadonlySet<Fiber>
   /** 可选扩展守卫规则，合并入 Guard 规则管线。 */
   guardRules?: readonly GuardRule[]
-}
-
-export interface PackSourceRef {
-  form: string
-  source: unknown
 }
 
 export type LoadOutcome =
