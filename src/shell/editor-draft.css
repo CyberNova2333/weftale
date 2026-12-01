@@ -76,4 +76,5 @@
 .editor-images summary, .editor-languages summary { cursor: pointer; font-weight: bold; }
 .editor-images figure { margin: .5rem 0; }
 .editor-images img { max-width: 100%; max-height: 12rem; object-fit: contain; }
+.editor-images audio { max-width: 100%; }
 .editor-images output, .editor-languages output { display: block; overflow-wrap: anywhere; }

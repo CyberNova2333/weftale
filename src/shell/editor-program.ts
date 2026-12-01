@@ -10,7 +10,8 @@ export interface Catalog {
   chapters(): Map<string, Chapter>
 }
 
-export interface EditorImageSource { readonly path: string; readonly blob: Blob; readonly hash: string }
+export interface EditorMediaSource { readonly path: string; readonly blob: Blob; readonly hash: string }
+export type EditorImageSource = EditorMediaSource
 export interface EditorLanguages {
   readonly files: ReadonlyMap<string, Blob>
   language(): string
@@ -21,6 +22,7 @@ export interface EditorProgram extends PlaybackSource {
   chapter?: string
   namespace: string
   image?: EditorImageSource
+  media?: ReadonlyMap<string, EditorMediaSource>
   languages?: EditorLanguages
 }
 

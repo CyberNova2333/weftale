@@ -153,7 +153,7 @@ describe('PNG 图片资源工作区', () => {
     choose(file(), 'garden.png')
     await vi.waitFor(() => expect(work.querySelector('figcaption')?.textContent).toContain('4 × 2'))
     const apply = [...work.querySelectorAll('button')].find(b => b.textContent?.includes('开场背景'))!
-    const p = work.querySelector<HTMLInputElement>('[aria-label="图片资源路径"]')!
+    const p = work.querySelector<HTMLInputElement>('[aria-label="媒体资源路径"]')!
     p.value = 'assets/demo/image/pond.png'; p.dispatchEvent(new Event('input')); apply.click()
     const code = panel.querySelector<HTMLTextAreaElement>('.editor-source')!
     const result = JSON.parse(code.value)

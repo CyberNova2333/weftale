@@ -45,9 +45,20 @@ export function editorPlayback(host: Context, fresh: () => Context, modules: Pla
     const acquire = host.get('asset:acquire') as (path: string, opts: AcquireOptions) => Promise<AssetHandle>
     const release = host.get('asset:release') as (handle: AssetHandle) => void
     const image = program.image
+    const media = program.media
     const languages = surface && program.languages
     const files = new Map(languages?.files)
-    if (image) files.set(image.path, image.blob)
+    const hashes = new Map<string, string>()
+    if (media) {
+      for (const [path, item] of media) {
+        files.set(path, item.blob)
+        hashes.set(path, item.hash)
+      }
+    }
+    if (image) {
+      files.set(image.path, image.blob)
+      hashes.set(image.path, image.hash)
+    }
     const assetContext = files.size && surface ? fresh() : undefined
     const handles = new Map<AssetHandle, (handle: AssetHandle) => void>()
     let closed = false
@@ -89,7 +100,7 @@ export function editorPlayback(host: Context, fresh: () => Context, modules: Pla
         await fiber
         signal.throwIfAborted()
       }
-      const local = assetContext && await openEditorAssets(assetContext, modules.asset, files, image)
+      const local = assetContext && await openEditorAssets(assetContext, modules.asset, files, hashes)
       signal.throwIfAborted()
       presentation.provide('asset:acquire', async (path: string, opts: AcquireOptions) => {
         const source = files.has(path) ? local : undefined
@@ -124,7 +135,7 @@ export function editorPlayback(host: Context, fresh: () => Context, modules: Pla
         const { op, at } = raw as { op: string; at: Position }
         const args = program.graph(at.graph)?.nodes[at.node]?.body[at.pc]?.args
         const path = op === 'core:say' ? args?.voice : args?.asset
-        if (typeof path === 'string' && path !== image?.path && !exists(path)) report(at.graph + '#' + at.node + ' 第 ' + (at.pc + 1) + ' 条 ' + op + ' 找不到资源 ' + path)
+        if (typeof path === 'string' && !files.has(path) && !exists(path)) report(at.graph + '#' + at.node + ' 第 ' + (at.pc + 1) + ' 条 ' + op + ' 找不到资源 ' + path)
       })
       const read = new Set<string>()
       ctx.provide('progress:stats', { isRead: (key: string) => read.has(key), markRead: (key: string) => read.add(key) })

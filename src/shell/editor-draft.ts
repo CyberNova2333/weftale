@@ -30,9 +30,51 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
   const workshop = createWorkshopPanel(control)
   const exporter = createDatapackPanel(control)
   let selected = typeof graph.entry === 'string' ? graph.entry : ''
-  const images = createImagePanel(control, () => graph.id, applyBackground, () => player?.preview())
+  function activeBody(): unknown[] | undefined {
+    const node = record(graph.nodes) ? graph.nodes[selected] : undefined
+    return !blocks.disabled && record(node) && Array.isArray(node.body) ? node.body : undefined
+  }
+  function appendBeforeEnd(body: unknown[], ins: Record<string, unknown>) {
+    const tail = body.at(-1)
+    const at = record(tail) && tail.op === 'core:end' ? body.length - 1 : body.length
+    body.splice(at, 0, ins)
+    commit(true)
+  }
+  const images = createImagePanel(control, () => graph.id, {
+    applyBackground,
+    addCast(id, path, position) {
+      const body = activeBody()
+      if (!body) return
+      if (!/^\S{1,128}$/u.test(id) || id.includes('#')) throw new Error('请填写有效的立绘角色 ID（不含空白或 #）。')
+      appendBeforeEnd(body, { op: 'core:cast', args: { id, action: 'show', asset: path, position } })
+    },
+    applyBgm(path) {
+      const body = activeBody()
+      if (!body) return
+      const existing = body.find(item => record(item) && item.op === 'core:bgm' && record(item.args) && item.args.action === 'play')
+      if (record(existing) && record(existing.args)) {
+        existing.args = { ...existing.args, asset: path }
+        commit(true)
+      } else {
+        body.unshift({ op: 'core:bgm', args: { action: 'play', asset: path, loop: true } })
+        commit(true)
+      }
+    },
+    addSe(path) {
+      const body = activeBody()
+      if (!body) return
+      appendBeforeEnd(body, { op: 'core:se', args: { asset: path } })
+    },
+    bindVoice(sayIndex, path) {
+      const body = activeBody()
+      const ins = body?.[sayIndex]
+      if (!body || !record(ins) || ins.op !== 'core:say' || !record(ins.args)) return
+      ins.args = { ...ins.args, voice: path }
+      commit(true)
+    },
+  }, () => player?.preview(), picker)
   const languages = createLanguagePanel(control, playback?.language() ?? 'und', () => commit(true), () => player?.preview(), picker)
-  const player = playback && createEditorPlayer(control, playback, () => ({ graph, selected, image: images.source(), languages: languages.source() }), showBlocks, refreshLibrary)
+  const player = playback && createEditorPlayer(control, playback, () => ({ graph, selected, media: images.sources(), languages: languages.source() }), showBlocks, refreshLibrary)
   const cards: Array<(resolve?: ResolveBlock, report?: (message: string) => void) => void> = []
   function showBlocks(resolve?: ResolveBlock, report?: (message: string) => void) {
     for (const update of cards) update(resolve, report)
@@ -88,7 +130,9 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     if (redraw) render()
     else {
       const node = record(graph.nodes) ? graph.nodes[selected] : undefined
-      languages.setBody(record(node) && Array.isArray(node.body) ? node.body : undefined)
+      const body = record(node) && Array.isArray(node.body) ? node.body : undefined
+      images.setBody(body)
+      languages.setBody(body)
       player?.preview()
     }
   }
@@ -102,6 +146,7 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
       message.textContent = (e instanceof SyntaxError ? 'JSON 尚不完整。' : e instanceof Error ? e.message : '无法载入草稿。') +
         ' 积木与预览保留上一次结果。可继续编辑代码，或读回当前草稿。'
       images.setEditable(false)
+      images.setBody()
       languages.setBody()
       exporter.setDraft(graph, true)
       player?.setInvalid(true)
@@ -296,6 +341,7 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     const node = nodes[selected]
     const body = record(node) && Array.isArray(node.body) ? node.body : undefined
     images.setEditable(!!body)
+    images.setBody(body)
     languages.setBody(body)
     drawLibrary(body)
     cards.length = 0

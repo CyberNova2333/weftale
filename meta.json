@@ -40,7 +40,7 @@
     "zh": [
       "各个功能模块拆分为 16 个根插件，通过 Cordis 插件内核通信，启动时校验根插件清单哈希",
       "剧情编辑器同步积木与 IR JSON，节点预览与完整试玩支持受信扩展命令，积木可显示扩展提供的标题和参数提示，单图章节可导出为正式游戏能加载的 ZIP 或目录",
-      "图片工作区可预览 PNG、将它设为节点开场背景，并导出正式游戏可装载的 ZIP 或目录资源包",
+      "媒体资源工作区可管理多张 PNG 图片与多段音频，为节点设置开场背景、立绘、背景音乐、音效与台词语音，并支持将资源包以 ZIP 或目录导出、读回续改",
       "多语言文本工作区可为台词和选项填写译文、在节点预览与试玩中切换语言，并将语言包以 ZIP 或目录导出、读回续改",
       "扩展工坊可用积木或单文件源码编写剧情命令，分别导出玩家命令插件和编辑器节点提示 Mod，核验作者签名后发布",
       "将外部内容按数据包、资源包、Plugin 与 Mod 四类区分管理，导入可执行脚本前需在独立页面手动确认",
@@ -54,7 +54,7 @@
     "en": [
       "16 root plugins communicating through the Cordis kernel with manifest hash checks on startup",
       "The story editor keeps blocks and IR JSON in sync, runs trusted commands in node previews and playtests, shows extension-provided block titles and parameter hints, and exports a single-graph chapter as a game-ready ZIP or directory",
-      "Preview a PNG, use it as a scene background, and export a resource pack that the game can load from a ZIP or directory",
+      "Manage multiple PNG images and audio tracks in the media workspace for backgrounds, portraits, BGM, sound effects, and voice lines, with ZIP/directory resource pack export and reopen editing",
       "Translate dialogue and choices, switch languages during node previews and playtests, and reopen exported ZIP or directory language packs for further editing",
       "The block workshop turns story commands into signed plugins and optional editor-only node hint mods, with synchronized blocks and single-file source editing",
       "Separates external content into Data, Asset, Plugin, and Mod tiers with user confirmation for executable mods",
