@@ -73,7 +73,10 @@ export function controlDeclarations(control: SkinControl, ctx: StyleContext): Re
       out['background-repeat'] = 'no-repeat'
     }
   }
-  if (control.background !== undefined) out['background-color'] = control.background
+  if (control.background !== undefined) {
+    out['background-color'] = control.background
+    if (!out['background-image']) out['background-image'] = 'none'
+  }
   if (control.borderColor !== undefined) out['border-color'] = control.borderColor
   if (control.color !== undefined) out.color = control.color
   if (control.borderWidth !== undefined) {

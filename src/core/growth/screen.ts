@@ -49,21 +49,21 @@ export function growthScreen(deps: GrowthScreenDeps) {
       const ac = new AbortController()
       const live = () => !ac.signal.aborted
 
-      const level = el(doc, 'p', { class: 'adv-growth-level' })
-      const stats = el(doc, 'dl', { class: 'adv-growth-stats', 'aria-label': '当前属性' })
-      const next = el(doc, 'div', { class: 'adv-growth-next', role: 'group', 'aria-label': '下一等级' })
-      const awakenArea = el(doc, 'div', { class: 'adv-growth-awaken', role: 'group', 'aria-label': '觉醒' })
-      const skillArea = el(doc, 'div', { role: 'group', 'aria-label': '技能强化' })
-      const equipmentArea = el(doc, 'div', { role: 'group', 'aria-label': '装备' })
-      const owned = el(doc, 'div', { class: 'adv-growth-owned', role: 'group', 'aria-label': '素材余额' })
-      const status = el(doc, 'div', { class: 'adv-growth-status', role: 'status', 'aria-live': 'polite' })
-      const enhance = el(doc, 'button', { class: 'btn primary', type: 'button', onclick: () => run() }, '强化')
-      const awakenButton = el(doc, 'button', { class: 'btn', type: 'button', onclick: () => runAwaken() }, '觉醒')
-      const leave = el(doc, 'button', { class: 'btn', type: 'button', onclick: () => { options.back() } }, '返回')
-      const root = el(doc, 'section', { class: 'adv-growth', 'aria-label': `养成：${target}` },
-        el(doc, 'header', { class: 'adv-growth-head' }, el(doc, 'h2', {}, '养成'), el(doc, 'code', { class: 'adv-growth-target' }, target)),
+      const level = el(doc, 'p', { class: 'adv-growth-level', 'data-skin': 'growth.level' })
+      const stats = el(doc, 'dl', { class: 'adv-growth-stats', 'data-skin': 'growth.stats', 'aria-label': '当前属性' })
+      const next = el(doc, 'div', { class: 'adv-growth-next', 'data-skin': 'growth.next', role: 'group', 'aria-label': '下一等级' })
+      const awakenArea = el(doc, 'div', { class: 'adv-growth-awaken', 'data-skin': 'growth.awaken', role: 'group', 'aria-label': '觉醒' })
+      const skillArea = el(doc, 'div', { 'data-skin': 'growth.skills', role: 'group', 'aria-label': '技能强化' })
+      const equipmentArea = el(doc, 'div', { 'data-skin': 'growth.equipment', role: 'group', 'aria-label': '装备' })
+      const owned = el(doc, 'div', { class: 'adv-growth-owned', 'data-skin': 'growth.owned', role: 'group', 'aria-label': '素材余额' })
+      const status = el(doc, 'div', { class: 'adv-growth-status', 'data-skin': 'growth.status', role: 'status', 'aria-live': 'polite' })
+      const enhance = el(doc, 'button', { class: 'btn primary', 'data-skin': 'growth.button.enhance', type: 'button', onclick: () => run() }, '强化')
+      const awakenButton = el(doc, 'button', { class: 'btn', 'data-skin': 'growth.button.awaken', type: 'button', onclick: () => runAwaken() }, '觉醒')
+      const leave = el(doc, 'button', { class: 'btn', 'data-skin': 'growth.button.back', type: 'button', onclick: () => { options.back() } }, '返回')
+      const root = el(doc, 'section', { class: 'adv-growth', 'data-skin': 'growth.frame', 'aria-label': `养成：${target}` },
+        el(doc, 'header', { class: 'adv-growth-head', 'data-skin': 'growth.head' }, el(doc, 'h2', { 'data-skin': 'growth.title' }, '养成'), el(doc, 'code', { class: 'adv-growth-target', 'data-skin': 'growth.target' }, target)),
         level, stats, next, awakenArea, equipmentArea, skillArea, owned, status,
-        el(doc, 'div', { class: 'adv-growth-controls' }, enhance, awakenButton, leave))
+        el(doc, 'div', { class: 'adv-growth-controls', 'data-skin': 'growth.controls' }, enhance, awakenButton, leave))
       host.append(root)
 
       const textEpoch = new WeakMap<Element, object>()
@@ -133,7 +133,7 @@ export function growthScreen(deps: GrowthScreenDeps) {
           const worn = equipment.equipped(target)
           for (const item of deps.equipmentOptions?.(target) ?? []) {
             const active = worn.includes(item)
-            const button = el(doc, 'button', { class: 'btn', type: 'button', 'aria-label': `${active ? '卸下' : '装备'} ${item}`, onclick: () => {
+            const button = el(doc, 'button', { class: 'btn', 'data-skin': 'growth.equipment.toggle', type: 'button', 'aria-label': `${active ? '卸下' : '装备'} ${item}`, onclick: () => {
               if (!live()) return
               try {
                 if (active) equipment.unequip(target, item)
@@ -143,12 +143,12 @@ export function growthScreen(deps: GrowthScreenDeps) {
                 status.textContent = `${active ? '卸下' : '装备'}成功：${item}`
               } catch (error) { showError(error) }
             } }, active ? '卸下' : '装备')
-            equipmentArea.append(el(doc, 'p', {}, item, ` 持有 ${readBalance(() => equipment.balance(item))} `, button))
+            equipmentArea.append(el(doc, 'p', { 'data-skin': 'growth.equipment.item' }, item, ` 持有 ${readBalance(() => equipment.balance(item))} `, button))
           }
         }
         skillArea.replaceChildren(el(doc, 'h3', {}, '技能强化'))
         for (const skill of deps.skills?.list(target) ?? []) {
-          const button = el(doc, 'button', { class: 'btn', type: 'button', disabled: !skill.next, 'aria-label': `强化技能 ${skill.skill}`, onclick: () => {
+          const button = el(doc, 'button', { class: 'btn', 'data-skin': 'growth.skill.enhance', type: 'button', disabled: !skill.next, 'aria-label': `强化技能 ${skill.skill}`, onclick: () => {
             if (!live()) return
             try {
               const after = deps.skills!.enhance(target, skill.skill)
@@ -158,16 +158,16 @@ export function growthScreen(deps: GrowthScreenDeps) {
             } catch (error) { showError(error) }
           } }, '强化技能')
           const costs = skill.next?.cost.map(({ item, count }) => el(doc, 'li', {}, itemName(item), ` 需要 ${count}，持有 ${readBalance(() => deps.items.balance(item))}`)) ?? []
-          skillArea.append(el(doc, 'div', {}, el(doc, 'p', {}, `${skill.skill} 等级 ${skill.level} / ${skill.cap}`, button), el(doc, 'ul', {}, ...costs)))
+          skillArea.append(el(doc, 'div', { 'data-skin': 'growth.skill.item' }, el(doc, 'p', {}, `${skill.skill} 等级 ${skill.level} / ${skill.cap}`, button), el(doc, 'ul', {}, ...costs)))
         }
         try {
           const balances = deps.items.list()
-          owned.replaceChildren(el(doc, 'p', { class: 'adv-growth-owned-title' }, '持有素材'),
+          owned.replaceChildren(el(doc, 'p', { class: 'adv-growth-owned-title', 'data-skin': 'growth.owned.title' }, '持有素材'),
             balances.length === 0
-              ? el(doc, 'p', { class: 'adv-growth-empty' }, '还没有素材。')
+              ? el(doc, 'p', { class: 'adv-growth-empty', 'data-skin': 'growth.empty' }, '还没有素材。')
               : el(doc, 'ul', {}, ...balances.map(({ item, count }) => el(doc, 'li', { 'data-item': item }, itemName(item), ` × ${count}`))))
         } catch (error) {
-          owned.replaceChildren(el(doc, 'p', { class: 'adv-growth-owned-title' }, '持有素材'),
+          owned.replaceChildren(el(doc, 'p', { class: 'adv-growth-owned-title', 'data-skin': 'growth.owned.title' }, '持有素材'),
             el(doc, 'p', {}, `读取失败（${errorText(error)}）`))
         }
       }

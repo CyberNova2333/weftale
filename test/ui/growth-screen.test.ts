@@ -12,6 +12,8 @@ import { mountScreenHost } from '../../src/shell/screen-host'
 import type { IrText, TextRun } from '../../src/shared/ir'
 import { startKernel } from '../helpers/kernel-harness'
 import { baseManifest, makeUnit } from '../helpers/packs'
+import { skinCoverage } from '../helpers/skin-coverage'
+import { createSkinEngine } from '../../src/shell/skin-engine'
 
 const nodes: HTMLElement[] = []
 const cleanups: Array<() => void> = []
@@ -253,4 +255,54 @@ it('装备或技能消耗的道具余额旗标无效时仅在对应行提示读�
   expect(t.area.textContent).toContain('读取失败')
   expect(t.area.querySelectorAll('div[aria-label="技能强化"] li')[0]!.textContent).toContain('读取失败')
   expect(button(t.area, '强化').disabled).toBe(false)
+})
+
+it('全展开态与空素材态全皮肤名覆盖，并支持皮肤引擎换皮与撤回', async () => {
+  const t = setup({ awakening: true, equipment: true, skills: true })
+  await tick()
+  expect(t.area.querySelector('.adv-growth-empty')).not.toBeNull()
+  expect(skinCoverage(t.area)).toEqual({ missing: [], unknown: [] })
+
+  t.services.items.grant('demo:shard', 3)
+  t.services.equipments.grant('demo:sword', 1)
+  await tick()
+  expect(skinCoverage(t.area)).toEqual({ missing: [], unknown: [] })
+
+  const enhanceBtn = t.area.querySelector<HTMLElement>('[data-skin="growth.button.enhance"]')!
+  const nextBox = t.area.querySelector<HTMLElement>('[data-skin="growth.next"]')!
+  const equipToggle = t.area.querySelector<HTMLElement>('[data-skin="growth.equipment.toggle"]')!
+  const beforeEnhanceBg = getComputedStyle(enhanceBtn).backgroundColor
+  const beforeEnhanceImage = getComputedStyle(enhanceBtn).backgroundImage
+  const beforeNextBg = getComputedStyle(nextBox).backgroundColor
+  const beforeNextBorder = getComputedStyle(nextBox).borderTopColor
+  const beforeEquipBg = getComputedStyle(equipToggle).backgroundColor
+  expect(beforeEnhanceImage).toContain('linear-gradient')
+
+  const controlsJson = {
+    'growth.button.enhance': { background: '#123456', radius: 10 },
+    'growth.next': { background: '#224466', borderColor: '#335577' },
+    'growth.equipment.toggle': { background: '#654321' },
+  }
+  const engine = createSkinEngine({
+    entries: () => [{ name: '养成皮肤', controls: 'assets/demo/skin/controls.json' }],
+    async acquire(vpath) { return { value: vpath.endsWith('controls.json') ? controlsJson : {} } },
+    release() {},
+    degrade() {},
+  })
+  cleanups.push(() => engine.dispose())
+  await engine.apply('养成皮肤')
+  await expect.poll(() => getComputedStyle(enhanceBtn).backgroundColor).toBe('rgb(18, 52, 86)')
+  expect(getComputedStyle(enhanceBtn).backgroundImage).toBe('none')
+  expect(getComputedStyle(enhanceBtn).borderTopLeftRadius).toBe('10px')
+  expect(getComputedStyle(nextBox).backgroundColor).toBe('rgb(34, 68, 102)')
+  expect(getComputedStyle(nextBox).borderTopColor).toBe('rgb(51, 85, 119)')
+  await expect.poll(() => getComputedStyle(equipToggle).backgroundColor).toBe('rgb(101, 67, 33)')
+
+  await engine.apply(undefined)
+  await expect.poll(() => getComputedStyle(enhanceBtn).backgroundColor).toBe(beforeEnhanceBg)
+  await expect.poll(() => getComputedStyle(enhanceBtn).backgroundImage).toContain('linear-gradient')
+  expect(getComputedStyle(nextBox).backgroundColor).toBe(beforeNextBg)
+  expect(getComputedStyle(nextBox).borderTopColor).toBe(beforeNextBorder)
+  await expect.poll(() => [beforeEquipBg, 'rgb(248, 250, 253)'].includes(getComputedStyle(equipToggle).backgroundColor)).toBe(true)
+  expect(document.querySelector('style[data-adv-skin]')).toBeNull()
 })

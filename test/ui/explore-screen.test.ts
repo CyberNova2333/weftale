@@ -11,6 +11,8 @@ import { mountScreenHost } from '../../src/shell/screen-host'
 import type { IrText, TextRun } from '../../src/shared/ir'
 import { startKernel } from '../helpers/kernel-harness'
 import { baseManifest, makeUnit } from '../helpers/packs'
+import { skinCoverage } from '../helpers/skin-coverage'
+import { createSkinEngine } from '../../src/shell/skin-engine'
 
 const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
 const nodes: HTMLElement[] = []
@@ -258,5 +260,73 @@ describe('Explore 真实根插件与资源', () => {
     } finally {
       await h.dispose()
     }
+  })
+
+  it('初始态与展开道具栏（含空态）全皮肤名覆盖，并支持皮肤引擎换皮与撤回且热区忽略定位', async () => {
+    const t = setup()
+    t.area.style.cssText = 'width: 800px; height: 600px; position: relative;'
+    expect(skinCoverage(t.area)).toEqual({ missing: [], unknown: [] })
+
+    const itemsButton = t.area.querySelector<HTMLButtonElement>('[data-skin="explore.button.items"]')!
+    await userEvent.click(itemsButton)
+    expect(skinCoverage(t.area)).toEqual({ missing: [], unknown: [] })
+
+    // 清空两个一次性消耗品后查看空态同样满足覆盖要求（保留一个或独立空会话检验空态）
+    const emptyLogic = createExploreLogic({
+      maps: { get: (id) => id === 'demo:empty' ? { start: 'only', nodes: { only: { presentation: 'demo:p' } } } : undefined },
+      presentations: { get: (id) => id === 'demo:p' ? { background: 'assets/demo/image/room.png' } : undefined },
+      items: { get: () => undefined },
+      flags: () => createFlags(),
+      resolveHotspot: defaultHotspot,
+      resolveTrigger: (input) => ({ action: input.action }),
+      pathfinder: () => ({ find: findPath }),
+    })
+    const emptyArea = document.createElement('div')
+    document.body.append(emptyArea)
+    nodes.push(emptyArea)
+    const disposeEmpty = exploreScreen({
+      logic: emptyLogic.map,
+      maps: { get: (id) => id === 'demo:empty' ? { start: 'only', nodes: { only: { presentation: 'demo:p' } } } : undefined },
+      presentations: { get: (id) => id === 'demo:p' ? { background: 'assets/demo/image/room.png' } : undefined },
+      inventory: emptyLogic.items,
+      definitions: { get: () => undefined },
+      scenes: () => ({ create: () => ({ bg: async () => {}, dispose: () => {} }) }),
+      icon: async () => undefined,
+      text: () => undefined,
+      warn: () => {},
+    }).render(emptyArea, { params: { map: 'demo:empty' }, navigate: () => {}, back: () => true })
+    cleanups.push(disposeEmpty)
+    await userEvent.click(emptyArea.querySelector<HTMLButtonElement>('[data-skin="explore.button.items"]')!)
+    expect(emptyArea.querySelector('.adv-explore-empty')).not.toBeNull()
+    expect(skinCoverage(emptyArea)).toEqual({ missing: [], unknown: [] })
+
+    const hotspot = t.area.querySelector<HTMLButtonElement>('[data-hotspot="switch"]')!
+    await expect.poll(() => ['rgb(255, 255, 255)', 'rgb(248, 250, 253)'].includes(getComputedStyle(itemsButton).backgroundColor)).toBe(true)
+    const builtinBtnBg = 'rgb(255, 255, 255)'
+    const builtinHotspotBg = getComputedStyle(hotspot).backgroundColor
+    const controlsJson = {
+      'explore.button.items': { background: '#112233', radius: 12, position: { landscape: { anchor: 'top-left', x: 8, y: 12 }, portrait: { anchor: 'top-left', x: 8, y: 12 } } },
+      'explore.hotspot': { background: '#445566', position: { landscape: { anchor: 'top-left', x: 5, y: 5 } } },
+    }
+    const engine = createSkinEngine({
+      entries: () => [{ name: '探索皮肤', controls: 'assets/demo/skin/controls.json' }],
+      async acquire(vpath) { return { value: vpath.endsWith('controls.json') ? controlsJson : {} } },
+      release() {},
+      degrade() {},
+    })
+    cleanups.push(() => engine.dispose())
+    await engine.apply('探索皮肤')
+    await expect.poll(() => getComputedStyle(itemsButton).backgroundColor).toBe('rgb(17, 34, 51)')
+    expect(getComputedStyle(itemsButton).borderTopLeftRadius).toBe('12px')
+    expect(itemsButton.style.position).toBe('absolute')
+    expect(getComputedStyle(hotspot).backgroundColor).toBe('rgb(68, 85, 102)')
+    expect([hotspot.style.left, hotspot.style.top, hotspot.style.position]).toEqual(['0%', '10%', ''])
+
+    await engine.apply(undefined)
+    await expect.poll(() => [builtinBtnBg, 'rgb(248, 250, 253)'].includes(getComputedStyle(itemsButton).backgroundColor)).toBe(true)
+    expect(document.querySelector('style[data-adv-skin]')).toBeNull()
+    expect(itemsButton.style.position).toBe('')
+    expect(getComputedStyle(hotspot).backgroundColor).toBe(builtinHotspotBg)
+    expect([hotspot.style.left, hotspot.style.top]).toEqual(['0%', '10%'])
   })
 })

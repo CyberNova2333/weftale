@@ -182,4 +182,33 @@ describe('皮肤引擎', () => {
       URL.revokeObjectURL = origRevoke
     }
   })
+
+  it('controls.json 的纯色背景能够覆盖高权重渐变按钮，并在撤下皮肤后恢复原渐变', async () => {
+    const t = setup([{ name: '纯色覆写', controls: 'assets/demo/skin/controls.json' }])
+    const save = t.q('home.button.save')
+    save.className = 'btn primary'
+    const builtin = document.createElement('style')
+    builtin.textContent = [
+      '.btn.primary { background: linear-gradient(180deg, #2da44e 0%, #2c974b 100%); color: #ffffff; }',
+      'html.theme-dark .btn.primary { background: linear-gradient(180deg, #238636 0%, #2ea043 100%); }',
+    ].join('\n')
+    document.head.append(builtin)
+    nodes.push(builtin)
+    expect(getComputedStyle(save).backgroundImage).toContain('linear-gradient')
+
+    await t.engine.apply('纯色覆写')
+    expect(getComputedStyle(save).backgroundColor).toBe('rgb(0, 255, 0)')
+    expect(getComputedStyle(save).backgroundImage).toBe('none')
+
+    document.documentElement.classList.add('theme-dark')
+    try {
+      expect(getComputedStyle(save).backgroundColor).toBe('rgb(0, 255, 0)')
+      expect(getComputedStyle(save).backgroundImage).toBe('none')
+    } finally {
+      document.documentElement.classList.remove('theme-dark')
+    }
+
+    await t.engine.apply(undefined)
+    expect(getComputedStyle(save).backgroundImage).toContain('linear-gradient')
+  })
 })

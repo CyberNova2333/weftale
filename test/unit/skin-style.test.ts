@@ -12,7 +12,7 @@ describe('controlDeclarations', () => {
     expect(controlDeclarations(c, { interactive: false, scale: 0.5, url })).toEqual({
       width: '50px', height: '20px', 'border-width': '1px', 'border-style': 'solid', 'border-radius': '4px 4px 0px 0px', padding: '2px 2px 2px 2px',
       'font-size': '10px', 'font-weight': '700', 'text-align': 'center', 'box-shadow': '0px 1px 4px #000', 'z-index': '3',
-      color: '#fff', 'background-color': '#123456', 'border-color': 'rgb(1, 2, 3)',
+      color: '#fff', 'background-color': '#123456', 'background-image': 'none', 'border-color': 'rgb(1, 2, 3)',
     })
   })
   it('交互控件：外观照皮肤写的尺寸，不撑大（可点区域另由 HIT_AREA 补足，Q88）；不透明度不低于 0.6，装饰元素可以完全透明', () => {
@@ -26,6 +26,10 @@ describe('controlDeclarations', () => {
       'background-image': 'url("blob:demo/1")', 'background-size': '100% 100%', 'background-position': 'center bottom', 'background-repeat': 'no-repeat',
     })
     expect(controlDeclarations(control({ fill: { image: 'assets/demo/skin/missing.png', fit: 'cover' } }), { interactive: false, scale: 1, url })).toEqual({})
+    expect(controlDeclarations(control({ fill: { image: 'assets/demo/skin/a.png', fit: 'cover' }, background: '#123456' }), { interactive: false, scale: 1, url })).toMatchObject({
+      'background-color': '#123456',
+      'background-image': 'url("blob:demo/1")',
+    })
   })
 })
 

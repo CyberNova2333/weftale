@@ -45,11 +45,11 @@ function collectionScreen(kind: 'gallery' | 'quests' | 'shop', deps: CollectionS
       const doc = host.ownerDocument
       const ac = new AbortController()
       const live = () => !ac.signal.aborted
-      const title = el(doc, 'h2', {}, kind === 'gallery' ? '图鉴' : kind === 'quests' ? '任务' : '商店')
-      const content = el(doc, 'div', { class: `adv-collection-${kind}` })
-      const status = el(doc, 'div', { class: 'adv-collection-status', role: 'status', 'aria-live': 'polite' })
-      const back = el(doc, 'button', { class: 'btn', type: 'button', onclick: () => { options.back() } }, '返回')
-      const root = el(doc, 'section', { class: 'adv-collection', 'aria-label': title.textContent! }, title, content, status, back)
+      const title = el(doc, 'h2', { 'data-skin': 'collection.title' }, kind === 'gallery' ? '图鉴' : kind === 'quests' ? '任务' : '商店')
+      const content = el(doc, 'div', { class: `adv-collection-${kind}`, 'data-skin': 'collection.body' })
+      const status = el(doc, 'div', { class: 'adv-collection-status', 'data-skin': 'collection.status', role: 'status', 'aria-live': 'polite' })
+      const back = el(doc, 'button', { class: 'btn', 'data-skin': 'collection.button.back', type: 'button', onclick: () => { options.back() } }, '返回')
+      const root = el(doc, 'section', { class: 'adv-collection', 'data-skin': 'collection.frame', 'aria-label': title.textContent! }, title, content, status, back)
       host.append(root)
       const textEpoch = new WeakMap<Element, object>()
       const icons = new Map<string, Icon | null>()
@@ -97,14 +97,14 @@ function collectionScreen(kind: 'gallery' | 'quests' | 'shop', deps: CollectionS
         if (!gallery) return
         const entries = gallery.list()
         content.replaceChildren()
-        const grid = el(doc, 'div', { class: 'adv-collection-grid' })
+        const grid = el(doc, 'div', { class: 'adv-collection-grid', 'data-skin': 'collection.gallery.grid' })
         for (const entry of entries) {
           const heading = el(doc, 'h3')
           paintText(entry.title, heading)
-          const card = el(doc, 'article', { class: 'adv-collection-card', 'data-entry': entry.id }, heading)
+          const card = el(doc, 'article', { class: 'adv-collection-card', 'data-skin': 'collection.card.gallery', 'data-entry': entry.id }, heading)
           if (entry.presentation) {
             const presentation = deps.presentations.get(entry.presentation)
-            if (!presentation?.icon) card.append(el(doc, 'p', { class: 'adv-collection-note', role: 'alert' }, `图标不可用：${entry.presentation}`))
+            if (!presentation?.icon) card.append(el(doc, 'p', { class: 'adv-collection-note', 'data-skin': 'collection.note', role: 'alert' }, `图标不可用：${entry.presentation}`))
             else {
               const image = el(doc, 'img', { class: 'adv-collection-icon', alt: '', 'data-vpath': presentation.icon })
               showIcon(presentation.icon, image)
@@ -116,8 +116,8 @@ function collectionScreen(kind: 'gallery' | 'quests' | 'shop', deps: CollectionS
             paintText(entry.description, description)
             card.append(description)
           }
-          card.append(el(doc, 'p', { class: 'adv-collection-note' }, entry.unlocked ? '已解锁' : entry.available ? '可以解锁' : '条件未满足'))
-          const button = el(doc, 'button', { class: 'btn', type: 'button', 'data-unlock': entry.id, disabled: entry.unlocked || !entry.available, onclick: () => {
+          card.append(el(doc, 'p', { class: 'adv-collection-note', 'data-skin': 'collection.note' }, entry.unlocked ? '已解锁' : entry.available ? '可以解锁' : '条件未满足'))
+          const button = el(doc, 'button', { class: 'btn', 'data-skin': 'collection.gallery.unlock', type: 'button', 'data-unlock': entry.id, disabled: entry.unlocked || !entry.available, onclick: () => {
             try {
               const result = gallery.unlock(entry.id)
               show(result.changed ? `已解锁：${entry.id}` : `已经解锁：${entry.id}`)
@@ -127,7 +127,7 @@ function collectionScreen(kind: 'gallery' | 'quests' | 'shop', deps: CollectionS
           card.append(button)
           grid.append(card)
         }
-        if (entries.length === 0) grid.append(el(doc, 'p', { class: 'adv-collection-empty' }, '没有已装载的图鉴条目。'))
+        if (entries.length === 0) grid.append(el(doc, 'p', { class: 'adv-collection-empty', 'data-skin': 'collection.empty' }, '没有已装载的图鉴条目。'))
         content.append(grid)
         const layout = deps.layouts()
         if (!layout) throw new Error('没有可用的图鉴布局实现')
@@ -145,26 +145,26 @@ function collectionScreen(kind: 'gallery' | 'quests' | 'shop', deps: CollectionS
         for (const quest of listed) {
           const heading = el(doc, 'h3')
           paintText(quest.title, heading)
-          const card = el(doc, 'article', { class: 'adv-collection-card', 'data-quest': quest.id }, heading)
+          const card = el(doc, 'article', { class: 'adv-collection-card', 'data-skin': 'collection.card.quests', 'data-quest': quest.id }, heading)
           if (quest.description) {
             const description = el(doc, 'p')
             paintText(quest.description, description)
             card.append(description)
           }
-          card.append(el(doc, 'p', { class: 'adv-collection-note' }, `${stateText[quest.state]}；${quest.eligible ? '条件已满足' : '条件未满足'}${quest.tracked ? '；正在追踪' : ''}`))
-          const complete = el(doc, 'button', { class: 'btn', type: 'button', 'data-complete': quest.id, disabled: quest.state !== 'pending' || !quest.eligible, onclick: () => {
+          card.append(el(doc, 'p', { class: 'adv-collection-note', 'data-skin': 'collection.note' }, `${stateText[quest.state]}；${quest.eligible ? '条件已满足' : '条件未满足'}${quest.tracked ? '；正在追踪' : ''}`))
+          const complete = el(doc, 'button', { class: 'btn', 'data-skin': 'collection.quests.complete', type: 'button', 'data-complete': quest.id, disabled: quest.state !== 'pending' || !quest.eligible, onclick: () => {
             try { quests.complete(quest.id); show(`已完成：${quest.id}`); draw() } catch (error) { showError(error) }
           } }, '完成')
-          const claim = el(doc, 'button', { class: 'btn', type: 'button', 'data-claim': quest.id, disabled: quest.state !== 'completed', onclick: () => {
+          const claim = el(doc, 'button', { class: 'btn', 'data-skin': 'collection.quests.claim', type: 'button', 'data-claim': quest.id, disabled: quest.state !== 'completed', onclick: () => {
             try { quests.claim(quest.id); show(`已领取：${quest.id}`); draw() } catch (error) { showError(error) }
           } }, '领取')
-          const track = el(doc, 'button', { class: 'btn', type: 'button', 'data-track': quest.id, disabled: quest.tracked, onclick: () => {
+          const track = el(doc, 'button', { class: 'btn', 'data-skin': 'collection.quests.track', type: 'button', 'data-track': quest.id, disabled: quest.tracked, onclick: () => {
             try { quests.track(quest.id); show(`正在追踪：${quest.id}`); draw() } catch (error) { showError(error) }
           } }, quest.tracked ? '正在追踪' : '追踪')
-          card.append(el(doc, 'div', { class: 'adv-collection-actions' }, complete, claim, track))
+          card.append(el(doc, 'div', { class: 'adv-collection-actions', 'data-skin': 'collection.quests.actions' }, complete, claim, track))
           content.append(card)
         }
-        if (listed.length === 0) content.append(el(doc, 'p', { class: 'adv-collection-empty' }, '没有已装载的任务。'))
+        if (listed.length === 0) content.append(el(doc, 'p', { class: 'adv-collection-empty', 'data-skin': 'collection.empty' }, '没有已装载的任务。'))
       }
       const drawShop = () => {
         if (!shop) return
@@ -173,15 +173,15 @@ function collectionScreen(kind: 'gallery' | 'quests' | 'shop', deps: CollectionS
         for (const product of listed) {
           const heading = el(doc, 'h3')
           paintText(product.name, heading)
-          const card = el(doc, 'article', { class: 'adv-collection-card', 'data-product': product.id }, heading)
+          const card = el(doc, 'article', { class: 'adv-collection-card', 'data-skin': 'collection.card.shop', 'data-product': product.id }, heading)
           if (product.description) {
             const description = el(doc, 'p')
             paintText(product.description, description)
             card.append(description)
           }
-          const prices = el(doc, 'ul', { class: 'adv-collection-prices' }, ...product.price.map((price) => el(doc, 'li', {}, `${price.flag} × ${price.count}`)))
-          card.append(prices, el(doc, 'p', { class: 'adv-collection-note' }, `持有 ${product.owned}；${product.remaining === undefined ? '不限量' : `余量 ${product.remaining}`}`))
-          const button = el(doc, 'button', { class: 'btn primary', type: 'button', 'data-purchase': product.id, disabled: product.remaining === 0, onclick: () => {
+          const prices = el(doc, 'ul', { class: 'adv-collection-prices', 'data-skin': 'collection.shop.prices' }, ...product.price.map((price) => el(doc, 'li', {}, `${price.flag} × ${price.count}`)))
+          card.append(prices, el(doc, 'p', { class: 'adv-collection-note', 'data-skin': 'collection.note' }, `持有 ${product.owned}；${product.remaining === undefined ? '不限量' : `余量 ${product.remaining}`}`))
+          const button = el(doc, 'button', { class: 'btn primary', 'data-skin': 'collection.shop.purchase', type: 'button', 'data-purchase': product.id, disabled: product.remaining === 0, onclick: () => {
             try {
               const result = shop.purchase(product.id)
               show(`已购买：${result.product}${result.remaining === undefined ? '' : `；余量 ${result.remaining}`}`)
@@ -191,7 +191,7 @@ function collectionScreen(kind: 'gallery' | 'quests' | 'shop', deps: CollectionS
           card.append(button)
           content.append(card)
         }
-        if (listed.length === 0) content.append(el(doc, 'p', { class: 'adv-collection-empty' }, '没有已装载的商品。'))
+        if (listed.length === 0) content.append(el(doc, 'p', { class: 'adv-collection-empty', 'data-skin': 'collection.empty' }, '没有已装载的商品。'))
       }
       const draw = () => {
         if (!live()) return

@@ -70,18 +70,18 @@ export function exploreScreen(deps: ExploreScreenDeps) {
 
       const stageMount = el(doc, 'div', { class: 'adv-explore-stage-mount' })
       const stage = el(doc, 'div', { class: 'adv-explore-stage' }, stageMount)
-      const hotspots = el(doc, 'div', { class: 'adv-explore-hotspots', role: 'group', 'aria-label': '场景热区' })
-      const field = el(doc, 'div', { class: 'adv-explore-field' }, stage, hotspots)
-      const status = el(doc, 'div', { class: 'adv-explore-info', role: 'status', 'aria-live': 'polite' })
-      const bag = el(doc, 'div', { class: 'adv-explore-items', role: 'group', 'aria-label': '本次会话道具', hidden: true })
-      const bagButton = el(doc, 'button', { class: 'btn', type: 'button', 'aria-expanded': 'false', onclick: () => {
+      const hotspots = el(doc, 'div', { class: 'adv-explore-hotspots', 'data-skin': 'explore.hotspots', role: 'group', 'aria-label': '场景热区' })
+      const field = el(doc, 'div', { class: 'adv-explore-field', 'data-skin': 'explore.field' }, stage, hotspots)
+      const status = el(doc, 'div', { class: 'adv-explore-info', 'data-skin': 'explore.info', role: 'status', 'aria-live': 'polite' })
+      const bag = el(doc, 'div', { class: 'adv-explore-items', 'data-skin': 'explore.items', role: 'group', 'aria-label': '本次会话道具', hidden: true })
+      const bagButton = el(doc, 'button', { class: 'btn', 'data-skin': 'explore.button.items', type: 'button', 'aria-expanded': 'false', onclick: () => {
         bag.hidden = !bag.hidden
         bagButton.setAttribute('aria-expanded', String(!bag.hidden))
         drawItems()
       } }, '道具')
-      const leave = el(doc, 'button', { class: 'btn', type: 'button', onclick: () => { options.back() } }, '离开地图')
-      const controls = el(doc, 'div', { class: 'adv-explore-controls' }, bagButton, leave)
-      const root = el(doc, 'div', { class: 'adv-explore' }, field, status, controls, bag)
+      const leave = el(doc, 'button', { class: 'btn', 'data-skin': 'explore.button.leave', type: 'button', onclick: () => { options.back() } }, '离开地图')
+      const controls = el(doc, 'div', { class: 'adv-explore-controls', 'data-skin': 'explore.controls' }, bagButton, leave)
+      const root = el(doc, 'div', { class: 'adv-explore', 'data-skin': 'explore.frame' }, field, status, controls, bag)
       host.append(root)
       let scene: Scene | undefined
       try {
@@ -149,15 +149,15 @@ export function exploreScreen(deps: ExploreScreenDeps) {
         if (!live()) return
         bag.replaceChildren()
         const listed = deps.inventory.list()
-        if (listed.length === 0) bag.append(el(doc, 'p', { class: 'adv-explore-empty' }, '本次会话还没有道具。'))
+        if (listed.length === 0) bag.append(el(doc, 'p', { class: 'adv-explore-empty', 'data-skin': 'explore.empty' }, '本次会话还没有道具。'))
         for (const { item, count } of listed) {
           const definition = deps.definitions.get(item)
           if (!definition) {
-            bag.append(el(doc, 'p', { class: 'adv-explore-empty', role: 'alert' }, `道具条目已卸载：${item}`))
+            bag.append(el(doc, 'p', { class: 'adv-explore-empty', 'data-skin': 'explore.empty', role: 'alert' }, `道具条目已卸载：${item}`))
             continue
           }
-          const label = el(doc, 'span', { class: 'adv-explore-item-name' })
-          const button = el(doc, 'button', { class: 'adv-explore-item', type: 'button', 'data-item': item, onclick: () => use(item) }, label, ` × ${count}`)
+          const label = el(doc, 'span', { class: 'adv-explore-item-name', 'data-skin': 'explore.item.name' })
+          const button = el(doc, 'button', { class: 'adv-explore-item', 'data-skin': 'explore.item', type: 'button', 'data-item': item, onclick: () => use(item) }, label, ` × ${count}`)
           paintText(definition.name, label)
           if (definition.icon) {
             const presentation = deps.presentations.get(definition.icon)
@@ -184,9 +184,9 @@ export function exploreScreen(deps: ExploreScreenDeps) {
         for (const hotspot of node.hotspots ?? []) {
           const area = presentation.hotspots?.[hotspot.id]
           if (!area) { showError(new Error(`地图表现缺少热区 ${hotspot.id} 的几何：${node.presentation}`)); return }
-          const label = el(doc, 'span', { class: 'adv-explore-hotspot-label' })
+          const label = el(doc, 'span', { class: 'adv-explore-hotspot-label', 'data-skin': 'explore.hotspot.label' })
           const button = el(doc, 'button', {
-            class: 'adv-explore-hotspot', type: 'button', 'data-hotspot': hotspot.id,
+            class: 'adv-explore-hotspot', 'data-skin': 'explore.hotspot', type: 'button', 'data-hotspot': hotspot.id,
             'aria-label': fallbackRuns(area.label ?? hotspot.id).map((run) => run.text).join(''),
             onclick: () => activate(hotspot.id),
           }, label)

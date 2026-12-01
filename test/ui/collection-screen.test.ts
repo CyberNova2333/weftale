@@ -10,6 +10,8 @@ import { createFlags, type FlagsService } from '../../src/core/scriptplay/flags'
 import type { IrText, TextRun } from '../../src/shared/ir'
 import { startKernel, type Harness } from '../helpers/kernel-harness'
 import { baseManifest, makeUnit } from '../helpers/packs'
+import { skinCoverage } from '../helpers/skin-coverage'
+import { createSkinEngine } from '../../src/shell/skin-engine'
 
 const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -160,5 +162,80 @@ describe('Collection 真实根插件', () => {
     expect(host.querySelector('img')?.src.startsWith('blob:')).toBe(true)
     dispose()
     expect(host.querySelector('.adv-collection')).toBeNull()
+  })
+
+  it('图鉴、任务与商店三视图（含空态）全皮肤名覆盖，并支持 Q87 逐级回退叠加与撤回', async () => {
+    const gallery = setup('gallery')
+    const quests = setup('quests')
+    const shop = setup('shop')
+    await tick()
+    expect(skinCoverage(gallery.host)).toEqual({ missing: [], unknown: [] })
+    expect(skinCoverage(quests.host)).toEqual({ missing: [], unknown: [] })
+    expect(skinCoverage(shop.host)).toEqual({ missing: [], unknown: [] })
+
+    const emptyServices = createCollectionLogic({
+      entries: { ids: () => [], get: () => undefined },
+      quests: { ids: () => [], get: () => undefined },
+      products: { ids: () => [], get: () => undefined },
+      flags: () => createFlags(),
+      owners: () => new Set(),
+      resolveCompletion: () => ({ eligible: false }),
+      resolvePrice: (input) => ({ price: input.price }),
+      completed: () => {},
+      purchased: () => {},
+      tracker: () => builtinTracker,
+    })
+    for (const kind of ['gallery', 'quests', 'shop'] as const) {
+      const emptyHost = document.createElement('div')
+      emptyHost.style.width = '480px'
+      document.body.append(emptyHost)
+      nodes.push(emptyHost)
+      const emptyDeps = {
+        layouts: () => ({ layout: () => ({ columns: 1 }) }),
+        presentations: { get: () => undefined },
+        icon: async () => undefined,
+        flags: () => undefined,
+        text: () => undefined,
+        warn: () => {},
+      }
+      const stop = kind === 'gallery'
+        ? galleryScreen(emptyDeps, emptyServices.gallery).render(emptyHost, { params: {}, back: () => true })
+        : kind === 'quests'
+          ? questsScreen(emptyDeps, emptyServices.quests).render(emptyHost, { params: {}, back: () => true })
+          : shopScreen(emptyDeps, emptyServices.shop).render(emptyHost, { params: {}, back: () => true })
+      disposers.push(stop)
+      expect(emptyHost.querySelector('.adv-collection-empty')).not.toBeNull()
+      expect(skinCoverage(emptyHost)).toEqual({ missing: [], unknown: [] })
+    }
+
+    const galleryCard = gallery.host.querySelector<HTMLElement>('[data-skin="collection.card.gallery"]')!
+    const questsCard = quests.host.querySelector<HTMLElement>('[data-skin="collection.card.quests"]')!
+    const shopCard = shop.host.querySelector<HTMLElement>('[data-skin="collection.card.shop"]')!
+    const beforeGalleryBg = getComputedStyle(galleryCard).backgroundColor
+    const beforeShopBg = getComputedStyle(shopCard).backgroundColor
+    const beforeBorderWidth = getComputedStyle(shopCard).borderTopWidth
+
+    const controlsJson = {
+      'collection.card': { background: '#102030', borderWidth: 3 },
+      'collection.card.shop': { background: '#405060' },
+    }
+    const engine = createSkinEngine({
+      entries: () => [{ name: '集合皮肤', controls: 'assets/demo/skin/controls.json' }],
+      async acquire(vpath) { return { value: vpath.endsWith('controls.json') ? controlsJson : {} } },
+      release() {},
+      degrade() {},
+    })
+    disposers.push(() => engine.dispose())
+    await engine.apply('集合皮肤')
+    expect(getComputedStyle(galleryCard).backgroundColor).toBe('rgb(16, 32, 48)')
+    expect(getComputedStyle(questsCard).backgroundColor).toBe('rgb(16, 32, 48)')
+    expect(getComputedStyle(shopCard).backgroundColor).toBe('rgb(64, 80, 96)')
+    expect(getComputedStyle(galleryCard).borderTopWidth).toBe('3px')
+    expect(getComputedStyle(shopCard).borderTopWidth).toBe('3px')
+
+    await engine.apply(undefined)
+    expect(getComputedStyle(galleryCard).backgroundColor).toBe(beforeGalleryBg)
+    expect(getComputedStyle(shopCard).backgroundColor).toBe(beforeShopBg)
+    expect(getComputedStyle(shopCard).borderTopWidth).toBe(beforeBorderWidth)
   })
 })

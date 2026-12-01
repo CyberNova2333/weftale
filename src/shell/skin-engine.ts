@@ -89,7 +89,7 @@ export function createSkinEngine(deps: SkinEngineDeps): SkinEngine {
       : `[data-skin="${name}"]${s}`)
   }
 
-  function rule(sheet: CSSStyleSheet, selector: string, declarations: Record<string, string>) {
+  function rule(sheet: CSSStyleSheet, selector: string, declarations: Record<string, string>, important = false) {
     if (Object.keys(declarations).length === 0) return
     let index: number
     try {
@@ -98,7 +98,7 @@ export function createSkinEngine(deps: SkinEngineDeps): SkinEngine {
       return // 浏览器不认识的选择器（如不支持 :has 的旧内核）：该条不套用
     }
     const target = (sheet.cssRules[index] as CSSStyleRule).style
-    for (const [prop, value] of Object.entries(declarations)) target.setProperty(prop, value)
+    for (const [prop, value] of Object.entries(declarations)) target.setProperty(prop, value, important ? 'important' : '')
   }
 
   async function loadJson(vpath: string | undefined): Promise<unknown> {
@@ -206,12 +206,12 @@ export function createSkinEngine(deps: SkinEngineDeps): SkinEngine {
         const control = resolveControl(controlValues, full)
         // 界面层按 1:1 用皮肤数值（Q91）：内置界面随窗口自适应，缩放档位由外壳整体缩放
         if (control) Object.assign(declarations, controlDeclarations(control, { interactive, scale: 1, url }))
-        for (const selector of selectors(name, state)) rule(sheet, selector, declarations)
+        for (const selector of selectors(name, state)) rule(sheet, selector, declarations, true)
         if (control?.icon && url(control.icon)) {
           for (const selector of selectors(name, state)) rule(sheet, `${selector} [data-skin-icon]`, {
             color: 'transparent', 'background-image': `url("${url(control.icon)}")`, 'background-size': 'contain',
             'background-position': 'center center', 'background-repeat': 'no-repeat',
-          })
+          }, true)
         }
       }
     }
