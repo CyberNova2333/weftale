@@ -99,6 +99,8 @@ pnpm run dev
 
 ## 许可协议与第三方致谢
 
+**文档的独立授权：** 由 CyberNova 原创并享有相应许可权、纳入官方文档站的文档内容，在保留原有效许可的同时，另行依据 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 授权，计划通过 [统一文档站](https://docs.cbnv.me/weftale/) 集中发布。此项非排他性授权不扩展至软件代码、第三方材料或单独授权资产，不撤销或限制既有许可；授权范围与贡献要求见 [ASSETS_LICENSES.md](ASSETS_LICENSES.md) 和 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
 - 框架代码与 Weftale 原创标识按 **[GNU Affero General Public License v3.0](LICENSE)** 分发；完整许可明细与安全漏洞披露约定见[许可协议](docs-site/project/license.md)、[贡献规范](CONTRIBUTING.md)与[安全政策](SECURITY.md)。
 - 底层生态与前端组件致谢：[Cordis](https://github.com/cordisjs/cordis)、[Tauri](https://tauri.app/)、[PixiJS](https://pixijs.com/)、`@noble/ed25519`、`miniz_oxide`、`Anime.js` 及随站分发的开源字体（IBM Plex Sans、JetBrains Mono）。
 - 本项目为独立开源框架，与任何商业视觉小说或游戏作品无从属关系。
