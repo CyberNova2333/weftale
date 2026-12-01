@@ -210,7 +210,9 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
         if (__ADV_EDITOR__ && ['scriptplay', 'stage', 'audio', 'author', 'asset', 'text'].includes(p.id)) playbackModules[p.id] = module
         return module
       },
-      ...(__ADV_EDITOR__ && p.id === 'author' ? { config: { onAuthorControl: (control: AuthorControl) => { author = control } } } : {}),
+      ...(__ADV_EDITOR__ && p.id === 'author'
+        ? { config: { allowLoopbackHttp: __ADV_BUILD_CHANNEL__ === 'debug', rpm, onAuthorControl: (control: AuthorControl) => { author = control } } }
+        : {}),
       ...(p.id === 'platform' ? { config: { host, surface: shell.surface, screens: shell.screens, storyKeys: shell.storyKeys } } : {}),
       ...(p.id === 'save' ? { config: { hostKind, onGcControl: (gc: SaveGcControl) => { saveGc = gc }, onCloudControl: (cloud: SaveCloudControl) => { saveCloud = cloud } } } : {}),
       ...(p.id === 'online'

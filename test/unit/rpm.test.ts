@@ -123,4 +123,34 @@ describe('RPM 生成', () => {
     ])
     expect(rpm.services.find((s) => s.id === 'platform:host')?.methods?.find((m) => m.name === 'select')).toEqual({ name: 'select', mode: 'admin', policy: 'closed' })
   })
+
+  it('Author 仅进入 editor RPM：包含 ops:console、telemetry:sink 方法策略与 telemetry:sink-impl@1，且 runtime 目标零包含', async () => {
+    const runtimeContracts = await loadContracts('runtime')
+    const runtimeHashes = Object.fromEntries(runtimeContracts.map((c) => [c.id, `sha256:${'0'.repeat(64)}`]))
+    const runtimeRpm = finishRpm(rpmBody(runtimeContracts, 'release', '2026.12.01-test', runtimeHashes))
+    expect(runtimeRpm.services.some((s) => s.owner === 'author' || s.id === 'ops:console' || s.id === 'telemetry:sink')).toBe(false)
+    expect(runtimeRpm.slots.some((s) => s.owner === 'author' || s.id === 'telemetry:sink-impl@1')).toBe(false)
+
+    const editorContracts = await loadContracts('editor')
+    const editorHashes = Object.fromEntries(editorContracts.map((c) => [c.id, `sha256:${'0'.repeat(64)}`]))
+    const editorRpm = finishRpm(rpmBody(editorContracts, 'debug', '2026.12.01-test', editorHashes))
+    expect(editorRpm.services.find((s) => s.id === 'ops:console')?.methods?.find((m) => m.name === 'validatePayload')).toEqual({
+      name: 'validatePayload', mode: 'read', policy: 'public',
+    })
+    expect(editorRpm.services.find((s) => s.id === 'ops:console')?.methods?.find((m) => m.name === 'publishHotfix')).toEqual({
+      name: 'publishHotfix', mode: 'admin', policy: 'closed', async: true,
+    })
+    expect(editorRpm.services.find((s) => s.id === 'telemetry:sink')?.methods).toEqual([
+      { name: 'status', mode: 'read', policy: 'public', async: true },
+      { name: 'auditLog', mode: 'read', policy: 'public', async: true },
+      { name: 'record', mode: 'write', policy: 'trusted', async: true },
+      { name: 'setEnabled', mode: 'admin', policy: 'closed', async: true },
+      { name: 'clear', mode: 'admin', policy: 'closed', async: true },
+      { name: 'exportSanitized', mode: 'admin', policy: 'closed', async: true },
+      { name: 'selectSink', mode: 'admin', policy: 'closed', async: true },
+    ])
+    expect(editorRpm.slots.find((s) => s.id === 'telemetry:sink-impl@1')).toEqual({
+      owner: 'author', id: 'telemetry:sink-impl@1', policy: 'public', kind: 'registry', selectPolicy: 'never',
+    })
+  })
 })

@@ -1,17 +1,31 @@
 # Author（创作与后台）
 
-依据设计文稿 §18 Author 与附录 D Q38／Q49／Q54。契约见 [contract.ts](contract.ts)，契约版本 `author@1`。
-本插件只进 editor 构建目标的 RPM（`pnpm run build:editor` → `dist-editor/`）；游戏运行时产物 `dist/` 不含它。
+依据设计文稿 §18 Author、§32.1–§32.3 与附录 D Q38／Q49／Q54。契约见 [contract.ts](contract.ts)，契约版本 `author@1`。
+本插件只进 editor 构建目标的 RPM（`pnpm run build:editor` → `dist-editor/`）；游戏运行时产物 `dist/` 不含它及其任何服务、插槽或协议元数据。
 
 ## 对外接口
 
 | 名字 | 类型 | policy | 说明 |
 | --- | --- | --- | --- |
 | `editor:doc` | 服务 | `closed` | 扩展可调用标记为 `public` 的查询方法。内置编辑器通过 `AuthorControl` 编辑草稿和正式输出。 |
-| `ops:console`／`telemetry:sink` | 服务 | `trusted` | 本期只声明、不提供 |
+| `ops:console` | 服务 | `closed`（调用 `closed`；只读/校验方法 `public`；远端查询与发布 `closed`） | 开放 REST/JSON v1 运营协议、6 类 Online-v1 配置生成/强校验/导出与受控远端发布；管理操作仅内置工作台经 `AuthorControl.ops` 访问。 |
+| `telemetry:sink` | 服务 | `closed`（调用 `closed`；状态与审阅日志 `public`；事件上报 `trusted`；开关/清空/导出/选实现 `closed`） | 仅编辑器开启、默认关闭（`enabled: false`）、每次变更写审阅日志、严格零 PII 白名单与 7 天 TTL 自动清理的匿名埋点接口。 |
 | `editor:resolve-node` | 机制插槽 | `trusted` | Mod 可调整积木标题与已有参数的提示文字。 |
 | `editor:on-doc-change` | 通知 | — | `{ graphId }`：每次修改成功后发出 |
-| `editor:view@1`／`telemetry:sink-impl@1` | 实现位（single） | `public` | 本期空缺 |
+| `editor:view@1` | 实现位（single） | `public`、`onUnload: vacant`、`selectPolicy: never` | 编辑器扩展视图插槽，卸载后空缺。 |
+| `telemetry:sink-impl@1` | 实现位（single） | `public`、`onUnload: vacant`、`selectPolicy: never` | 第三方匿名埋点接收实现 `{ label?, emit(event), flush?() }`，遵循「注册＋用户显式选择」，仅接收冻结脱敏事件。 |
+
+## 机制插槽 vs 实现位对照表（§32.1）
+
+| 类别 | 名称 | 保护档位 | 形态 / 约束 | 职责与扩展边界 |
+| --- | --- | --- | --- | --- |
+| 对外服务 | `editor:doc` | 写边 `closed`；读方法 `public`、编辑与导出方法 `closed` | 读：`snapshot` / `validate` / `saveDraft` / `inspectBlockPalette` / `checkIrCompatibility`；写：`load` / `setEntry` / `putNode` / `removeNode` / `addEdge` / `removeEdge` / `exportFormal` / `exportDatapack` | 扩展可只读查询草稿与模板；草稿变更与数据包导出仅内置编辑器经 `AuthorControl` 执行。 |
+| 对外服务 | `ops:console` | 写边 `closed`；读方法 `public`、管理方法 `closed` | 读：`protocol` / `status` / `validatePayload` / `exportPayload` / `defaultPayload`；管理：`fetchStatus` / `fetchAudit` / `publishHotfix` / `publishSchedule` / `publishAnnouncements` / `publishMail` / `publishGachaPools` / `publishPaymentProducts` | 所有违例（含 `HOTFIX_FORBIDDEN_TARGET` 与敏感凭据字段）在本机触网与导出前阻断；远端请求仅经受控 `OpsTransport` 发出，凭据零入主页面 JS。 |
+| 对外服务 | `telemetry:sink` | 写边 `closed`；`status` / `auditLog` `public`；`record` `trusted`；`setEnabled` / `clear` / `exportSanitized` / `selectSink` `closed` | 默认 `enabled: false`；`adv.author.telemetry` IndexedDB 保留 7 天自动清理 | 扩展无法静默开启埋点；获准扩展仅可调用 `record` 提交原始指标，经严格白名单剥离正文、路径、节点 ID 与凭据后再落盘与转发。 |
+| 机制插槽 | `editor:resolve-node` | `trusted` | `before` / `after` / `replace`（唯一替换） | 仅允许受信编辑器 Mod 改写积木展示标题与已有参数提示文字，输入冻结且不回写草稿。 |
+| 通知型 | `editor:on-doc-change` | 只读订阅 | `{ graphId }` | 剧图草稿修改成功后广播通知。 |
+| 实现位 | `editor:view@1` | `public` | `single`、`onUnload: vacant`、`selectPolicy: never` | 预留扩展编辑器视图实现位，扩展不得代用户自动选择。 |
+| 实现位 | `telemetry:sink-impl@1` | `public` | `single`、`onUnload: vacant`、`selectPolicy: never` | 用户在工作台显式选用后接收已脱敏冻结事件；异步或同步抛错严格隔离；卸载即空缺，原选择随持久化保存并在重载后恢复。 |
 
 ## editor:doc
 
@@ -65,12 +79,321 @@ view => view.op === 'sample:route'
 
 发布时，用作者自己的 Ed25519 签名工具签署下载清单的完整 UTF-8 字节。也可从「待签清单」文本框复制原文，按 UTF-8 保存，保留原文的空白和文件结尾。工坊已经将清单规范化，清单中的哈希绑定当前源码。每份签名文件包含 `alg: "ed25519"`、Base64 编码的 32 字节公钥 `publicKey` 和 64 字节签名 `signature`。导入对应的签名文件或粘贴其 JSON，选择 ZIP 或目录，工坊会先核验签名。改动后的单元须按新清单签名。在调试渠道试用时，可显式选择「生成未签名测试包」。游戏与编辑器均按原有装载规则向使用者请求批准。
 
+## 运营后台（`ops:console`）
+
+`ops:console` 提供仅随 `dist-editor/` 分发的运营配置工作台，定义于 [../../shared/ops-protocol.ts](../../shared/ops-protocol.ts) 与 [ops.ts](ops.ts)：
+
+1. **离线 Online-v1 配置生成、强校验与导出**：支持热更新清单（`hotfix-manifest` → `/v1/hotfix/manifest`）、活动日程（`liveops-schedule` → `/v1/liveops/schedule`）、运营公告（`liveops-announcements` → `/v1/liveops/announcements`）、运营邮件（`liveops-mail` → `/v1/liveops/mail`）、扭蛋卡池（`gacha-pools` → `/v1/gacha/pools`）与商城商品目录（`payment-products` → `/v1/payment/products`）六类标准配置；导出文本前强制执行对应 Online-v1 规则校验与 `HOTFIX_FORBIDDEN_TARGET` 保护，并拒绝混入密码、令牌、秘钥等敏感字段。
+2. **受控远端发布与凭据隔离**：远端通信须经启动层或受控测试环境注入的 `OpsTransport`（仅接收 `https://` 或调试模式下本机回环 `http://` 基础地址）；所有 `/v1/ops/*` 请求强制附 `X-Api-Version: 1`，写请求额外自动生成 `Idempotency-Key` 且禁自动重试，`GET` 请求在 429／5xx／超时下按 `Retry-After` 或指数退避重试；主页面与编辑器工作区不收集、不存储、不发送账号或运营凭据。
+
+### 集中错误码表（`OPS_ERROR_REGISTRY`）
+
+| 错误码 | 默认 HTTP 状态 | 可否自动重试 | 说明 |
+| --- | --- | --- | --- |
+| `OPS_PAYLOAD_INVALID` | 422 | 否 | 运营配置字段、概率权重、时间窗或敏感键检查未通过 |
+| `OPS_TRANSPORT_UNCONFIGURED` | 0 | 否 | 未配置受控 `OpsTransport` 适配器（离线导出照常可用） |
+| `OPS_TRANSPORT_FORBIDDEN` | 403 | 否 | 传输适配器配置非法、协议受限或远端拒绝权限 |
+| `OPS_UNAUTHORIZED` | 401 | 否 | 运营后端返回未认证或授权失效 |
+| `OPS_RATE_LIMIT_EXCEEDED` | 429 | 仅 `GET` | 触发后端限流，按 `Retry-After` 退避 |
+| `OPS_PROTOCOL_VERSION_UNSUPPORTED` | 426 | 否 | 响应头 `X-Api-Version` 主版本不等于 `1` |
+| `OPS_ENDPOINT_INVALID` | 0 | 否 | 端点地址非安全协议、跨源或含内嵌凭据 |
+| `OPS_SERVER_ERROR` | 500 | 仅 `GET` | 后端暂不可用或网络异常 |
+| `OPS_TIMEOUT` | 504 | 仅 `GET` | 请求超时 |
+| `HOTFIX_FORBIDDEN_TARGET` | 403 | 否 | 热更新目标触及大插件、RPM、内置包或保留路径（绝不触网） |
+| `HOTFIX_MANIFEST_INVALID` | 422 | 否 | 热更新清单结构、摘要或格式字段非法 |
+
+### `/v1/ops/*` 开放 REST/JSON v1 端点规范（§32.3）
+
+#### `ops.status`
+
+- 端点 ID：`ops.status`
+- 路径与方法：`GET /v1/ops/status`
+- 所属大插件：Author / `ops:console`
+- 用途：查询受控运营后端的只读健康状态与最近发布版本概要
+- 请求参数：无请求体；请求头必带 `X-Api-Version: 1`、`Accept: application/json`
+- 响应结构：
+
+  | 字段 | 类型 | 说明 |
+  | --- | --- | --- |
+  | `healthy` | `boolean` | 服务可用状态 |
+  | `protocolVersion` | `number` | 当前兼容协议主版本（`1`） |
+  | `releaseId` | `string?` | 当前线上热更新版本标识 |
+  | `updatedAt` | `number?` | 最近变更时间戳（UTC 毫秒） |
+
+- 错误码：`OPS_TRANSPORT_UNCONFIGURED`、`OPS_UNAUTHORIZED`、`OPS_RATE_LIMIT_EXCEEDED`、`OPS_PROTOCOL_VERSION_UNSUPPORTED`、`OPS_TIMEOUT`、`OPS_SERVER_ERROR`
+- 完整调用示例：
+
+  HTTP：
+  ```http
+  GET /v1/ops/status HTTP/1.1
+  Host: api.example.invalid
+  Accept: application/json
+  X-Api-Version: 1
+  ```
+
+  TypeScript：
+  ```ts
+  const remote = await authorControl.ops.fetchStatus()
+  ```
+
+- 版本与兼容：v1 引入；兼容范围 `^1`
+- 幂等与重试：幂等，可自动重试最多 2 次；指数退避 300ms × 2^n，遇 `429` 遵循 `Retry-After`
+
+#### `ops.audit.list`
+
+- 端点 ID：`ops.audit.list`
+- 路径与方法：`GET /v1/ops/audit`
+- 所属大插件：Author / `ops:console`
+- 用途：分页读取运营后端已脱敏的变更审阅日志
+- 请求参数：
+
+  | 字段 | 类型 | 必填 | 默认 | 说明 |
+  | --- | --- | --- | --- | --- |
+  | `cursor` | `string` | 否 | — | 分页游标（URL 查询参数） |
+  | `limit` | `number` | 否 | — | 单页条数上限（URL 查询参数） |
+
+- 响应结构：
+
+  | 字段 | 类型 | 说明 |
+  | --- | --- | --- |
+  | `items` | `Array<object>` | 审阅日志条目列表（不含凭据） |
+  | `nextCursor` | `string?` | 下一页游标，空表示末尾 |
+
+- 错误码：`OPS_TRANSPORT_UNCONFIGURED`、`OPS_UNAUTHORIZED`、`OPS_RATE_LIMIT_EXCEEDED`、`OPS_PROTOCOL_VERSION_UNSUPPORTED`、`OPS_TIMEOUT`、`OPS_SERVER_ERROR`
+- 完整调用示例：
+
+  HTTP：
+  ```http
+  GET /v1/ops/audit?limit=20 HTTP/1.1
+  Host: api.example.invalid
+  Accept: application/json
+  X-Api-Version: 1
+  ```
+
+  TypeScript：
+  ```ts
+  const page = await authorControl.ops.fetchAudit({ limit: 20 })
+  ```
+
+- 版本与兼容：v1 引入；兼容范围 `^1`
+- 幂等与重试：幂等，可自动重试最多 2 次；指数退避 300ms × 2^n，遇 `429` 遵循 `Retry-After`
+
+#### `ops.hotfix.publish`
+
+- 端点 ID：`ops.hotfix.publish`
+- 路径与方法：`POST /v1/ops/hotfix/manifest`
+- 所属大插件：Author / `ops:console`
+- 用途：发布经 `HOTFIX_FORBIDDEN_TARGET` 与结构强校验后的 Online-v1 热更新清单
+- 请求参数：请求头必带 `X-Api-Version: 1`、`Idempotency-Key`；请求体为 `HotfixManifest`：
+
+  | 字段 | 类型 | 必填 | 说明 |
+  | --- | --- | --- | --- |
+  | `format` | `1` | 是 | 清单格式版本，固定 `1` |
+  | `releaseId` | `string` | 是 | 发布批次标识（`1..128`） |
+  | `publishedAt` | `number` | 是 | 发布时间戳（UTC 毫秒） |
+  | `packages` | `Array<HotfixPackageEntry>` | 是 | 仅允许 `datapack` / `resourcepack` / `plugin` / `mod` / `bundle`；严禁大插件／RPM |
+
+- 响应结构：
+
+  | 字段 | 类型 | 说明 |
+  | --- | --- | --- |
+  | `receiptId` | `string?` | 服务端发布回执 ID |
+  | `revision` | `string?` | 发布版本号 |
+
+- 错误码：`HOTFIX_FORBIDDEN_TARGET`、`HOTFIX_MANIFEST_INVALID`、`OPS_PAYLOAD_INVALID`、`OPS_TRANSPORT_UNCONFIGURED`、`OPS_UNAUTHORIZED`、`OPS_PROTOCOL_VERSION_UNSUPPORTED`、`OPS_TIMEOUT`、`OPS_SERVER_ERROR`
+- 完整调用示例：
+
+  HTTP：
+  ```http
+  POST /v1/ops/hotfix/manifest HTTP/1.1
+  Host: api.example.invalid
+  Content-Type: application/json
+  Accept: application/json
+  X-Api-Version: 1
+  Idempotency-Key: ops-00000000000000000000000000000001
+
+  {"format":1,"releaseId":"rel-2026-12-01","publishedAt":1796131200000,"packages":[{"id":"demo.story.patch","version":"1.0.1","name":"示例剧情增补包","kind":"datapack","format":"zip","url":"https://cdn.example.invalid/hotfix/demo.story.patch-1.0.1.zip","sha256":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","required":false}]}
+  ```
+
+  TypeScript：
+  ```ts
+  const receipt = await authorControl.ops.publishHotfix(authorControl.ops.defaultPayload('hotfix-manifest'))
+  ```
+
+- 版本与兼容：v1 引入；兼容范围 `^1`
+- 幂等与重试：通过 `Idempotency-Key` 保证服务端幂等；客户端**禁止自动重试**
+
+#### `ops.liveops.schedule.publish`
+
+- 端点 ID：`ops.liveops.schedule.publish`
+- 路径与方法：`POST /v1/ops/liveops/schedule`
+- 所属大插件：Author / `ops:console`
+- 用途：发布符合 `GET /v1/liveops/schedule` 契约的活动日程配置
+- 请求参数：请求头必带 `X-Api-Version: 1`、`Idempotency-Key`；请求体为 `{ events: Array<{ id, title, startAt, endAt, kind?, summary?, bannerUrl?, unitId?, tags? }> }`（`endAt > startAt`）
+- 响应结构：`{ receiptId?: string, revision?: string }`
+- 错误码：`OPS_PAYLOAD_INVALID`、`OPS_TRANSPORT_UNCONFIGURED`、`OPS_UNAUTHORIZED`、`OPS_PROTOCOL_VERSION_UNSUPPORTED`、`OPS_TIMEOUT`、`OPS_SERVER_ERROR`
+- 完整调用示例：
+
+  HTTP：
+  ```http
+  POST /v1/ops/liveops/schedule HTTP/1.1
+  Host: api.example.invalid
+  Content-Type: application/json
+  Accept: application/json
+  X-Api-Version: 1
+  Idempotency-Key: ops-00000000000000000000000000000002
+
+  {"events":[{"id":"event.winter.prologue","title":"示例季节活动","startAt":1796131200000,"endAt":1797340800000}]}
+  ```
+
+  TypeScript：
+  ```ts
+  const receipt = await authorControl.ops.publishSchedule(authorControl.ops.defaultPayload('liveops-schedule'))
+  ```
+
+- 版本与兼容：v1 引入；兼容范围 `^1`
+- 幂等与重试：携带 `Idempotency-Key`；客户端**禁止自动重试**
+
+#### `ops.liveops.announcements.publish`
+
+- 端点 ID：`ops.liveops.announcements.publish`
+- 路径与方法：`POST /v1/ops/liveops/announcements`
+- 所属大插件：Author / `ops:console`
+- 用途：发布符合 `GET /v1/liveops/announcements` 契约的运营公告配置
+- 请求参数：请求头必带 `X-Api-Version: 1`、`Idempotency-Key`；请求体为 `{ announcements: Array<{ id, title, body, publishedAt, pinned?, category?, url? }> }`
+- 响应结构：`{ receiptId?: string, revision?: string }`
+- 错误码：`OPS_PAYLOAD_INVALID`、`OPS_TRANSPORT_UNCONFIGURED`、`OPS_UNAUTHORIZED`、`OPS_PROTOCOL_VERSION_UNSUPPORTED`、`OPS_TIMEOUT`、`OPS_SERVER_ERROR`
+- 完整调用示例：
+
+  HTTP：
+  ```http
+  POST /v1/ops/liveops/announcements HTTP/1.1
+  Host: api.example.invalid
+  Content-Type: application/json
+  Accept: application/json
+  X-Api-Version: 1
+  Idempotency-Key: ops-00000000000000000000000000000003
+
+  {"announcements":[{"id":"notice.maintenance.01","title":"示例维护公告","body":"示例正文","publishedAt":1796131200000,"pinned":true}]}
+  ```
+
+  TypeScript：
+  ```ts
+  const receipt = await authorControl.ops.publishAnnouncements(authorControl.ops.defaultPayload('liveops-announcements'))
+  ```
+
+- 版本与兼容：v1 引入；兼容范围 `^1`
+- 幂等与重试：携带 `Idempotency-Key`；客户端**禁止自动重试**
+
+#### `ops.liveops.mail.publish`
+
+- 端点 ID：`ops.liveops.mail.publish`
+- 路径与方法：`POST /v1/ops/liveops/mail`
+- 所属大插件：Author / `ops:console`
+- 用途：发布玩家邮件发放模板与附件定义（`amount > 0`、`expiresAt > sentAt`）
+- 请求参数：请求头必带 `X-Api-Version: 1`、`Idempotency-Key`；请求体为 `{ mails: Array<{ mailId, title, body, sender?, sentAt, expiresAt?, attachments }> }`
+- 响应结构：`{ receiptId?: string, revision?: string }`
+- 错误码：`OPS_PAYLOAD_INVALID`、`OPS_TRANSPORT_UNCONFIGURED`、`OPS_UNAUTHORIZED`、`OPS_PROTOCOL_VERSION_UNSUPPORTED`、`OPS_TIMEOUT`、`OPS_SERVER_ERROR`
+- 完整调用示例：
+
+  HTTP：
+  ```http
+  POST /v1/ops/liveops/mail HTTP/1.1
+  Host: api.example.invalid
+  Content-Type: application/json
+  Accept: application/json
+  X-Api-Version: 1
+  Idempotency-Key: ops-00000000000000000000000000000004
+
+  {"mails":[{"mailId":"mail.welcome.01","title":"示例开服纪念礼","body":"感谢参与测试","sentAt":1796131200000,"attachments":[{"itemId":"item.gem.free","kind":"currency","amount":300}]}]}
+  ```
+
+  TypeScript：
+  ```ts
+  const receipt = await authorControl.ops.publishMail(authorControl.ops.defaultPayload('liveops-mail'))
+  ```
+
+- 版本与兼容：v1 引入；兼容范围 `^1`
+- 幂等与重试：携带 `Idempotency-Key`；客户端**禁止自动重试**
+
+#### `ops.gacha.pools.publish`
+
+- 端点 ID：`ops.gacha.pools.publish`
+- 路径与方法：`POST /v1/ops/gacha/pools`
+- 所属大插件：Author / `ops:console`
+- 用途：发布符合 `GET /v1/gacha/pools` 契约的卡池概率与保底/天井配置（强制概率总和等于 `1`、`maxPity >= 1`）
+- 请求参数：请求头必带 `X-Api-Version: 1`、`Idempotency-Key`；请求体为 `{ pools: Array<Omit<GachaPoolEntry, 'active'>> }`
+- 响应结构：`{ receiptId?: string, revision?: string }`
+- 错误码：`OPS_PAYLOAD_INVALID`、`OPS_TRANSPORT_UNCONFIGURED`、`OPS_UNAUTHORIZED`、`OPS_PROTOCOL_VERSION_UNSUPPORTED`、`OPS_TIMEOUT`、`OPS_SERVER_ERROR`
+- 完整调用示例：
+
+  HTTP：
+  ```http
+  POST /v1/ops/gacha/pools HTTP/1.1
+  Host: api.example.invalid
+  Content-Type: application/json
+  Accept: application/json
+  X-Api-Version: 1
+  Idempotency-Key: ops-00000000000000000000000000000005
+
+  {"pools":[{"poolId":"pool.featured.01","title":"示例限定招募卡池","kind":"limited","startAt":1796131200000,"endAt":1797340800000,"currencyId":"gem","singleCost":25,"tenCost":250,"pityCount":0,"maxPity":100,"sparkPt":0,"rates":[{"rarity":"SSR","rate":0.03},{"rarity":"SR","rate":0.17},{"rarity":"R","rate":0.8}],"exchangeItems":[]}]}
+  ```
+
+  TypeScript：
+  ```ts
+  const receipt = await authorControl.ops.publishGachaPools(authorControl.ops.defaultPayload('gacha-pools'))
+  ```
+
+- 版本与兼容：v1 引入；兼容范围 `^1`
+- 幂等与重试：携带 `Idempotency-Key`；客户端**禁止自动重试**
+
+#### `ops.payment.products.publish`
+
+- 端点 ID：`ops.payment.products.publish`
+- 路径与方法：`POST /v1/ops/payment/products`
+- 所属大插件：Author / `ops:console`
+- 用途：发布符合 `GET /v1/payment/products` 契约的商城商品目录（严禁出现任何支付私钥或回调秘钥字段）
+- 请求参数：请求头必带 `X-Api-Version: 1`、`Idempotency-Key`；请求体为 `{ products: Array<PaymentProduct> }`
+- 响应结构：`{ receiptId?: string, revision?: string }`
+- 错误码：`OPS_PAYLOAD_INVALID`、`OPS_TRANSPORT_UNCONFIGURED`、`OPS_UNAUTHORIZED`、`OPS_PROTOCOL_VERSION_UNSUPPORTED`、`OPS_TIMEOUT`、`OPS_SERVER_ERROR`
+- 完整调用示例：
+
+  HTTP：
+  ```http
+  POST /v1/ops/payment/products HTTP/1.1
+  Host: api.example.invalid
+  Content-Type: application/json
+  Accept: application/json
+  X-Api-Version: 1
+  Idempotency-Key: ops-00000000000000000000000000000006
+
+  {"products":[{"productId":"sku.starter.bundle","title":"示例入门礼包","priceMinor":600,"currency":"CNY","displayPrice":"6.00 CNY","grantItemId":"gem_paid","grantAmount":60}]}
+  ```
+
+  TypeScript：
+  ```ts
+  const receipt = await authorControl.ops.publishPaymentProducts(authorControl.ops.defaultPayload('payment-products'))
+  ```
+
+- 版本与兼容：v1 引入；兼容范围 `^1`
+- 幂等与重试：携带 `Idempotency-Key`；客户端**禁止自动重试**
+
+## 匿名埋点与分析（`telemetry:sink` 与 `telemetry:sink-impl@1`）
+
+`telemetry:sink` 定义于 [telemetry.ts](telemetry.ts)，仅进入编辑器产物 `dist-editor/`：
+
+- **默认关闭**：初始状态为 `enabled: false`；关闭期间所有 `record()` 返回 `{ accepted: false, reason: 'disabled' }`，既不写入本机也不转发任何接收实现。
+- **审阅留痕**：只有内置工作台经 `AuthorControl.telemetry` 可以修改开关、清空事件、切换接收实现或导出脱敏 JSON；每次操作均写入带 UTC 时间戳与动作标签的 `auditLog`（扩展单元无权调用管理方法）。
+- **零 PII 白名单与 7 天 TTL**：`record()` 只接受有限白名单分类（`editor` / `preview` / `playtest` / `export` / `import` / `workshop` / `ops` / `plugin`）、动作码、布尔/大写状态码、时长分桶与至多 8 项纯数值/布尔指标，严格剔除任何剧本正文、路径、节点 ID、图 ID、用户名与凭据；事件存于专属 IndexedDB `adv.author.telemetry` 并在读取、写入与导出时自动删除超过 7 天的记录。
+- **显式选择接收实现**：第三方插件向 `telemetry:sink-impl@1` 登记 `{ label?, emit(event), flush?() }` 不会自动生效（`selectPolicy: 'never'`），须由用户在工作台显式选用；接收实现只收到深冻结的脱敏事件，同步或异步抛错会被隔离，卸载后实现位空缺（`vacant`），重载同名扩展后自动恢复用户原选择。
+
 ## 现状
 
-- `editor:doc` 已实现，契约用例在 Node 与系统 Edge 中通过；editor 目标经开发服务器在系统 Edge 中启动到就绪。
+- `editor:doc`、`ops:console` 与 `telemetry:sink` 均已实现并接入内置创作工作台，严格只进 `editor` 构建目标（`dist-editor/`），`dist/` 游戏运行时不含 Author 及其服务与协议。
 - 启动编辑器后可在「积木」「并排」「代码」之间切换。三种视图共用当前会话的草稿。代码使用剧本 IR JSON，编辑时保留光标与原有文本格式；积木写入后代码会重新缩进。
 - 在节点中可插入对话、选项、流程、状态与舞台音频指令，拖动或用按钮调整顺序，编辑嵌套条件，创建节点及出边。「我的积木」读取 `script:command-set@1` 已登记的指令，也可输入正在编写的扩展指令名。
 - 输入完整且版本受支持的 JSON 后，积木即时更新。代码未写完或版本不受支持时，积木暂停修改；可继续输入，或点「读回当前草稿」恢复最近一次成功同步的内容。
 - 「节点预览」随当前节点的积木或有效代码更新。可以点对话或选择分支。离开当前节点时停下。其他节点可继续留空。切换节点、折起工作台或离开编辑器会停止旧声音和演出。
 - 「完整试玩」可从当前剧图入口或已装载的章节开始。启动前核对版本、图结构、分支目标和所选章节的后续入口。可直接按提示的图、节点或指令修正草稿。每次试玩使用新的临时旗标、已读记录和音轨。独立草稿可以试写与图 ID 同命名空间的旗标，已装包的图按包声明检查。退出后可继续编辑原稿。
-- 两种播放都复用内置剧情指令、对话、选项和舞台，并可读取已装载的图片及声音。已获准且启用的 `script:command-set@1` 命令集可在两种播放中使用。
+- 两种播放都复用内置剧情指令、对话、选项和舞台，并可读取工作区及已装载包的多张图片与多段音频（背景、立绘、BGM、音效、语音）。已获准且启用的 `script:command-set@1` 命令集可在两种播放中使用。
+- 编辑器内置「运营后台（Online-v1 配置与发布）」与「匿名埋点与分析（默认关闭）」面板；`editor:view@1` 保持登记且默认空缺。

@@ -32,6 +32,8 @@
 | `src/core/author/datapack.ts`、`src/shell/editor-export.ts`、`src/shared/zip.ts` | 从当前草稿生成单图单章节数据包，导出 ZIP 或提交到宿主目录 | `exportDatapack / createDatapackPanel / writeZip` | `test/contract/editor-datapack.test.ts` |
 | `src/core/kernel/loader.ts`、`src/core/author/node-view.ts` | 从已获准的单元重新装载命令与节点钩子，将钩子输出限定为积木标题和参数提示 | `Loader.openEditor / resolveBlock` | 编辑器临时播放、`test/contract/editor-playback.test.ts` |
 | `src/core/author/doc.ts`、`src/core/author/blocks.ts`、`src/shell/editor-draft.ts` | 检查剧本版本并提供积木模板，内置工作台通过控制面同步积木与 IR JSON | `EditorDoc / inspectBlockPalette / createEditorDraftPanel` | 编辑器启动入口、`test/contract/editor-workbench.test.ts` |
+| `src/shared/ops-protocol.ts`、`src/core/author/ops.ts`、`src/shell/editor-ops.ts` | 仅进编辑器构建的运营后台服务与开放 v1 `/v1/ops/*` 协议，负责 6 类 Online-v1 配置生成、强校验、离线导出与受控适配器发布 | `validateOpsPayload / exportOpsPayloadJson / createOpsConsole / createOpsPanel` | `src/core/author/index.ts`、`test/contract/editor-ops.test.ts` |
+| `src/core/author/telemetry.ts`、`src/shell/editor-telemetry.ts` | 默认关闭、审阅留痕、零 PII 白名单脱敏与 7 天 TTL 的匿名埋点服务，以及显式选用的 `telemetry:sink-impl@1` 管理 | `createTelemetryManager / sanitizeTelemetryInput / createTelemetryPanel` | `src/core/author/index.ts`、`test/contract/editor-telemetry.test.ts` |
 | `src/boot/deadline.ts` | 维护启动总时限与后进先出逆序清理栈 | `BOOT_DEADLINE_MS / withDeadline / BootRun` | `src/boot/main.ts`、`test/unit/boot-deadline.test.ts` |
 | `src/boot/trust.ts` | 独立信任源入口，按宿主选择存储并挂载授权 UI | `hasTauri / serveTrustPage / startTrustUi` | 独立信任页入口 HTML |
 | `src/host/tauri/ipc.ts` | 原生宿主判定与 IPC 桥接（同时识别 `__TAURI_INTERNALS__` 与 `__ADV_HOST_INVOKE__`） | `hasTauri / tauriInvoke` | `src/boot/main.ts`、`src/boot/trust.ts` |

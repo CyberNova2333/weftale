@@ -17,11 +17,33 @@ import { createLanguageWorkspace, readLanguagePack, type LanguageWorkspace } fro
 import { prepareImage, type WorkspaceImage } from './image-pack'
 import { createMediaWorkspace, readMediaPack, type MediaWorkspace } from './media-pack'
 import { prepareWorkshop, type WorkshopDraft, type WorkshopUnit } from './workshop'
+import { createOpsConsole, type OpsConsoleControl, type OpsConsoleService } from './ops'
+import {
+  createTelemetryManager,
+  type TelemetryControl,
+  type TelemetrySinkImpl,
+  type TelemetrySinkService,
+  type TelemetryStorage,
+} from './telemetry'
+import type { OpsTransport } from '../../shared/ops-protocol'
+import type { Rpm } from '../../shared/rpm'
 import { notify } from '../../shared/notify'
 
 export { contract }
 export { EditorError } from './doc'
 export type { Draft, Validation } from './doc'
+export type { OpsConsoleControl, OpsConsoleService } from './ops'
+export type {
+  TelemetryAuditEntry,
+  TelemetryControl,
+  TelemetryEvent,
+  TelemetryEventInput,
+  TelemetryExportBundle,
+  TelemetrySinkImpl,
+  TelemetrySinkService,
+  TelemetryStatus,
+  TelemetryStorage,
+} from './telemetry'
 
 declare module 'cordis' {
   interface Events {
@@ -46,7 +68,7 @@ export interface EditorDocService {
   exportDatapack(options: DatapackOptions, format: DatapackFormat): Promise<DatapackOutput>
 }
 
-/** 仅由启动层交给内置编辑器。扩展通过受方法权限约束的 editor:doc 查询文档。 */
+/** 仅由启动层交给内置编辑器。扩展通过受方法权限约束的服务代理只读查询文档或协议。 */
 export interface AuthorControl extends EditorDocService {
   createLanguageWorkspace(): LanguageWorkspace
   readLanguagePack(ref: PackSourceRef, signal?: AbortSignal): ReturnType<typeof readLanguagePack>
@@ -55,10 +77,19 @@ export interface AuthorControl extends EditorDocService {
   readMediaPack(ref: PackSourceRef, signal?: AbortSignal): ReturnType<typeof readMediaPack>
   prepareWorkshop(draft: WorkshopDraft): Promise<WorkshopUnit[]>
   resolveBlock: ResolveBlock
+  readonly ops: OpsConsoleControl
+  readonly telemetry: TelemetryControl
 }
 
 export interface AuthorConfig {
   onAuthorControl?(control: AuthorControl): void
+  readonly allowLoopbackHttp?: boolean
+  readonly rpm?: Rpm
+  readonly opsTransport?: OpsTransport
+  readonly telemetryStorage?: TelemetryStorage
+  readonly telemetryNow?: () => number
+  readonly opsNow?: () => number
+  readonly opsSleep?: (ms: number) => Promise<void>
 }
 
 const implDecl = (name: string): ImplSlotDecl => {
@@ -73,7 +104,35 @@ export const inject = ['kernel:loader']
 export function apply(ctx: Context, config: AuthorConfig = {}): void {
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
   ctx.provide('editor:view@1', new ImplSlot<unknown>(implDecl('editor:view@1'), auth))
-  ctx.provide('telemetry:sink-impl@1', new ImplSlot<unknown>(implDecl('telemetry:sink-impl@1'), auth))
+
+  let onTelemetrySlotChanged: (() => void) | undefined
+  const telemetrySlot = new ImplSlot<TelemetrySinkImpl>(
+    implDecl('telemetry:sink-impl@1'),
+    auth,
+    () => onTelemetrySlotChanged?.(),
+  )
+  ctx.provide('telemetry:sink-impl@1', telemetrySlot)
+  const telemetryManager = createTelemetryManager({
+    slot: telemetrySlot,
+    storage: config.telemetryStorage,
+    now: config.telemetryNow,
+  })
+  onTelemetrySlotChanged = () => telemetryManager.onSlotChanged()
+  ctx.provide('telemetry:sink', telemetryManager.service)
+
+  const opsManager = createOpsConsole({
+    allowLoopbackHttp: config.allowLoopbackHttp,
+    rpm: config.rpm,
+    initialTransport: config.opsTransport,
+    now: config.opsNow,
+    sleep: config.opsSleep,
+  })
+  ctx.provide('ops:console', opsManager.service)
+
+  ctx.effect(() => () => {
+    telemetryManager.dispose()
+    opsManager.dispose()
+  }, 'author:dispose')
 
   const nodes: NodeSlot = new MechanismSlot(contract.mechanismSlots[0], auth)
   ctx.provide('editor:resolve-node', nodes)
@@ -126,6 +185,8 @@ export function apply(ctx: Context, config: AuthorConfig = {}): void {
     readMediaPack: async (ref, signal) => readMediaPack(await openPack(ref, '媒体资源包'), currentHost, signal),
     prepareWorkshop: draft => prepareWorkshop(draft, currentHost()),
     resolveBlock: (source, title) => resolveBlock(nodes, source, title),
+    ops: opsManager.control,
+    telemetry: telemetryManager.control,
   }
   config.onAuthorControl?.(Object.freeze(control))
 }

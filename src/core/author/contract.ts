@@ -26,8 +26,40 @@ export default defineContract({
         { name: 'exportDatapack', mode: 'write', policy: 'closed' },
       ],
     },
-    { name: 'ops:console', policy: 'trusted' },
-    { name: 'telemetry:sink', policy: 'trusted' },
+    {
+      name: 'ops:console',
+      policy: 'closed',
+      invokePolicy: 'closed',
+      methods: [
+        { name: 'protocol', mode: 'read', policy: 'public' },
+        { name: 'status', mode: 'read', policy: 'public' },
+        { name: 'validatePayload', mode: 'read', policy: 'public' },
+        { name: 'exportPayload', mode: 'read', policy: 'public' },
+        { name: 'defaultPayload', mode: 'read', policy: 'public' },
+        { name: 'fetchStatus', mode: 'admin', policy: 'closed', async: true },
+        { name: 'fetchAudit', mode: 'admin', policy: 'closed', async: true },
+        { name: 'publishHotfix', mode: 'admin', policy: 'closed', async: true },
+        { name: 'publishSchedule', mode: 'admin', policy: 'closed', async: true },
+        { name: 'publishAnnouncements', mode: 'admin', policy: 'closed', async: true },
+        { name: 'publishMail', mode: 'admin', policy: 'closed', async: true },
+        { name: 'publishGachaPools', mode: 'admin', policy: 'closed', async: true },
+        { name: 'publishPaymentProducts', mode: 'admin', policy: 'closed', async: true },
+      ],
+    },
+    {
+      name: 'telemetry:sink',
+      policy: 'closed',
+      invokePolicy: 'closed',
+      methods: [
+        { name: 'status', mode: 'read', policy: 'public', async: true },
+        { name: 'auditLog', mode: 'read', policy: 'public', async: true },
+        { name: 'record', mode: 'write', policy: 'trusted', async: true },
+        { name: 'setEnabled', mode: 'admin', policy: 'closed', async: true },
+        { name: 'clear', mode: 'admin', policy: 'closed', async: true },
+        { name: 'exportSanitized', mode: 'admin', policy: 'closed', async: true },
+        { name: 'selectSink', mode: 'admin', policy: 'closed', async: true },
+      ],
+    },
   ],
   mechanismSlots: [
     { name: 'editor:resolve-node', policy: 'trusted' },
@@ -36,8 +68,7 @@ export default defineContract({
     { name: 'editor:on-doc-change' },
   ],
   implSlots: [
-    // 本期空缺：编辑器界面与埋点随后续阶段
-    { name: 'editor:view@1', policy: 'public', cardinality: 'single', onUnload: 'vacant' },
-    { name: 'telemetry:sink-impl@1', policy: 'public', cardinality: 'single', onUnload: 'vacant' },
+    { name: 'editor:view@1', policy: 'public', cardinality: 'single', onUnload: 'vacant', selectPolicy: 'never' },
+    { name: 'telemetry:sink-impl@1', policy: 'public', cardinality: 'single', onUnload: 'vacant', selectPolicy: 'never' },
   ],
 })

@@ -10,6 +10,8 @@ import { createLanguagePanel } from './editor-languages'
 import { createImagePanel } from './editor-images'
 import { createWorkshopPanel } from './editor-workshop'
 import { createDatapackPanel } from './editor-export'
+import { createOpsPanel } from './editor-ops'
+import { createTelemetryPanel } from './editor-telemetry'
 import { createEditorPlayer } from './editor-player'
 import './editor-draft.css'
 
@@ -29,6 +31,8 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
   let graph: Draft = draft
   const workshop = createWorkshopPanel(control)
   const exporter = createDatapackPanel(control)
+  const opsPanel = createOpsPanel(control)
+  const telemetryPanel = createTelemetryPanel(control)
   let selected = typeof graph.entry === 'string' ? graph.entry : ''
   function activeBody(): unknown[] | undefined {
     const node = record(graph.nodes) ? graph.nodes[selected] : undefined
@@ -115,6 +119,7 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     layout.dataset.mode = mode
     for (const tab of toolbar.querySelectorAll('button')) tab.setAttribute('aria-pressed', String(tab.dataset.mode === mode))
     if (mode === 'blocks' && blocks.disabled) show('split')
+    void control.telemetry.record({ category: 'editor', action: 'switch_mode', ok: true }).catch(() => {})
   }
   function writeCode() { code.value = JSON.stringify(graph, null, 2) }
   function commit(redraw = false) {
@@ -356,7 +361,7 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
   render()
   show('split')
   const panel = h('details', { class: 'editor-workbench', open: true }, h('summary', {}, '剧情编辑器'),
-    h('div', { class: 'editor-bar' }, toolbar, message), h('div', { class: 'editor-content' }, layout, player?.element), images.element, languages.element, exporter.element, workshop.element)
+    h('div', { class: 'editor-bar' }, toolbar, message), h('div', { class: 'editor-content' }, layout, player?.element), images.element, languages.element, exporter.element, workshop.element, opsPanel.element, telemetryPanel.element)
   let attached = false
   const visibility = () => player?.setActive(attached && panel.open && !panel.hidden)
   panel.addEventListener('toggle', visibility)
@@ -365,6 +370,7 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     visibility()
     images.setActive(value)
     workshop.setActive(value)
-    if (!value) { exporter.releaseDownload(); languages.releaseDownload() }
+    if (value) { opsPanel.refreshStatus(); void telemetryPanel.refresh() }
+    else { exporter.releaseDownload(); languages.releaseDownload(); opsPanel.releaseDownload(); telemetryPanel.releaseDownload() }
   } })
 }
