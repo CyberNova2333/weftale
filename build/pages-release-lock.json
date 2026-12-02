@@ -1,6 +1,19 @@
 {
   "schema": 1,
-  "mode": "docs-only",
+  "mode": "source-ready",
   "shell": "https://weftale.cbnv.me",
-  "trust": "https://trust-weftale.cbnv.me"
+  "trust": "https://trust-weftale.cbnv.me",
+  "commit": "6f7e9f60b431ac4d8e625d6bd6c8dd93b27471e4",
+  "asset": {
+    "id": 822462831,
+    "sha256": "2a64afc337146b99c7772af4d6e64f55e746d3c405d2d9c447133d082729c961",
+    "bytes": 67388498
+  },
+  "sources": [
+    {
+      "commit": "6f7e9f60b431ac4d8e625d6bd6c8dd93b27471e4",
+      "sha256": "32cafa95525cd5c12afd5a740f59eabb91a898cfb377576fb1a86f29eda8bcee",
+      "bytes": 30775515
+    }
+  ]
 }
