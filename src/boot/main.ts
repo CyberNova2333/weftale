@@ -15,6 +15,7 @@ import type { RejectCode } from '../shared/codes'
 import type { HostBackend, HostTier } from '../shared/host-types'
 import type { KernelConfig, KernelControl, RootModuleRef } from '../core/kernel/index'
 import type { OnlineControl } from '../core/online/index'
+import type { TranslateControl } from '../core/translate/index'
 import type { SaveAutoQuickControl, SaveCloudControl, SaveGcControl } from '../core/save/index'
 import type { ZipSource } from '../shared/pack-source'
 import type { TrustFrame } from '../host/shared/trust-frame'
@@ -227,6 +228,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   let saveCloud: SaveCloudControl | undefined
   let saveAutoQuick: SaveAutoQuickControl | undefined
   let onlineControl: OnlineControl | undefined
+  let translation: TranslateControl | undefined
   let control: KernelControl | undefined
   const playbackModules: Record<string, Record<string, unknown>> = {}
   const roots: RootModuleRef[] = rpm.rootPlugins
@@ -244,6 +246,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
         ? { config: { allowLoopbackHttp: __ADV_BUILD_CHANNEL__ === 'debug', rpm, onAuthorControl: (control: AuthorControl) => { author = control } } }
         : {}),
       ...(p.id === 'platform' ? { config: { host, surface: shell.surface, screens: shell.screens, storyKeys: shell.storyKeys } } : {}),
+      ...(p.id === 'translate' ? { config: { onControl: (control: TranslateControl) => { translation = control } } } : {}),
       ...(p.id === 'save' ? { config: { hostKind, onGcControl: (gc: SaveGcControl) => { saveGc = gc }, onCloudControl: (cloud: SaveCloudControl) => { saveCloud = cloud }, onAutoQuickControl: (aq: SaveAutoQuickControl) => { saveAutoQuick = aq } } } : {}),
       ...(p.id === 'online'
         ? {
@@ -306,7 +309,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
         text: playbackModules.text!, asset: playbackModules.asset!, scriptplay: playbackModules.scriptplay!, stage: playbackModules.stage!, audio: playbackModules.audio!, author: playbackModules.author!,
       }, control), picker) : undefined
   run.live()
-  shell.attach({ editorDraftPanel, context: root, control, trust: frame, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker, gc: saveGc, cloud: saveCloud, autoQuick: saveAutoQuick, online: onlineControl })
+  shell.attach({ editorDraftPanel, context: root, control, trust: frame, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker, gc: saveGc, cloud: saveCloud, autoQuick: saveAutoQuick, online: onlineControl, translation })
   setState('ready')
   if (prepareOffline) {
     shell.setOfflineStatus('正在准备离线使用')

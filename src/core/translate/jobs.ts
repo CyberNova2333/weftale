@@ -9,6 +9,7 @@ import { TRANSLATE_DEFAULT_BUDGET, TRANSLATE_MAX_BUDGET, type CodecBudget, type 
 import { LISTING_LIMIT, ListingLimitError, type DirectorySource, type PackFile } from '../../shared/pack-source'
 import type { JsonValue } from '../../shared/jcs'
 import { inputPathSafe, type TranslateRule } from './rules'
+import { MemoryBudgetError } from './memory'
 
 /** 默认预算与上限定义在 shared/codec-types.ts，外壳与本插件共用。 */
 export const DEFAULT_BUDGET = TRANSLATE_DEFAULT_BUDGET
@@ -78,6 +79,8 @@ export interface JobDeps {
   /** 写出失败后暂留的结果（同一时间只保留一份）：发起新作业时由这里释放旧的。 */
   /** 暂留的写出失败结果（Q53）：current 为当前暂留者，latest 为最近一次发起的作业；只有最新作业能暂留或释放（复核审计报告 P2-04）。 */
   held: { current?: object; latest?: object }
+  /** 内置在线控制面在此接管已冻结的计划；离线作业不经过暂停门。 */
+  beforeRun?(plan: { jobId: string; codecName: string; codec: CodecProxy; budget: Readonly<CodecBudget> }): Promise<void>
 }
 
 /** 读取本地输入所需的能力（方案 B）：T3 字节通道 + 对应来源的 T2 读取能力。 */
@@ -132,6 +135,7 @@ export async function runJob(deps: JobDeps, job: TranslateJob): Promise<JobResul
     try {
       files = (await job.input.source.list()).map((f) => ({ path: f.path, size: f.size }))
     } catch (error) {
+      if (job.signal?.aborted || isAbort(error)) return fail('cancelled', '翻译已取消')
       // 来源在列举阶段就判定超限（附录 D Q79，如宿主的目录数上限）：明确报超限，不按读不到处理
       if (error instanceof ListingLimitError) return fail('invalid', `输入目录的${error.message}`)
       return fail('unavailable', `无法读取输入：${message(error)}`)
@@ -167,9 +171,18 @@ export async function runJob(deps: JobDeps, job: TranslateJob): Promise<JobResul
       } else deps.progress({ job: id, stage: 'decode', done: usage.inputBytes - copied, total })
       return bytes
     }
-    const request = { path: rule.entry, format: rule.format, rule: deps.resolveRule({ rule, format: rule.format, files }), files }
+    // 在线目录在交给规则机制前独立封存，机制保留其输入引用也不能改写暂停后的请求。
+    const requestFiles = deps.beforeRun ? files.map(file => Object.freeze({ path: file.path, size: file.size })) : files
+    if (deps.beforeRun) Object.freeze(requestFiles)
+    const request = { path: rule.entry, format: rule.format, rule: deps.resolveRule({ rule, format: rule.format, files }), files: requestFiles }
     let output: CodecOutput
     try {
+      if (deps.beforeRun) {
+        // 控制面接管前复制规则，之后机制提供方的对象变化不能改写本次选择。
+        request.rule = structuredClone(request.rule)
+        await deps.beforeRun({ jobId: id, codecName: chosen!, codec: proxy, budget: Object.freeze({ ...budget }) })
+      }
+      if (job.signal?.aborted) throw new DOMException('翻译已取消', 'AbortError')
       output = await proxy.run(request, read, { budget, ...(job.signal ? { signal: job.signal } : {}) })
     } catch (error) {
       if (isAbort(error)) return fail('cancelled', '翻译已取消')
@@ -211,6 +224,15 @@ export async function runJob(deps: JobDeps, job: TranslateJob): Promise<JobResul
         try {
           source = await emitter.emit(packFiles)
         } catch (error) {
+          if (job.signal?.aborted || isAbort(error)) {
+            release()
+            return fail('cancelled', '翻译已取消')
+          }
+          if (error instanceof MemoryBudgetError) {
+            usage.outputBytes = error.used
+            release()
+            return fail('budget', error.message, 'TRANSLATE_BUDGET_EXCEEDED')
+          }
           // 写出失败：保留尚未写出的包，交出只补写剩余包的入口（Q53）
           const text = `产物写出失败：${message(error)}`
           const token = {}
@@ -222,6 +244,10 @@ export async function runJob(deps: JobDeps, job: TranslateJob): Promise<JobResul
           }
           const discard = () => { if (live()) deps.held.current = undefined }
           throw new TranslateError('unavailable', text, report('unavailable', text), 'emit', retryEmit, discard)
+        }
+        if (job.signal?.aborted) {
+          release()
+          return fail('cancelled', '翻译已取消')
         }
         remaining.shift()
         usage.outputBytes += pack.files.reduce((m, f) => m + f.bytes.byteLength, 0)

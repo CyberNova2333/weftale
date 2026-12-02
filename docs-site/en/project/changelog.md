@@ -11,6 +11,15 @@ This document was translated by an AI language model. In case of any discrepanci
 
 This page records only publicly verifiable modifications: documentation content, implementation states, merged bug fixes, and completed test results. The project does not currently publish semantic version tags, ordering records by date; internal tracking numbers, commit hashes, or private audit logs are omitted.
 
+## 2026-12-03
+
+### Automatic Variants and Current-Session Translation
+
+- Asset accepts optional `.variants.json` sidecars to select candidates by representation, exact language, and existing performance tier. Explicit variants take precedence; rules and missing candidates participate in cache identity and invalidation.
+- Translation defaults to an offline directory and also offers current-session output. Memory packs pass ordinary inspection, admission, and trust confirmation individually. Ending a session, changing input, retrying the job, or unloading its codec removes owned packs before releasing sources, while protecting external replacements with the same ID.
+- Fixed overlapping progress cards in the translation board. Added coverage for cancellation during preparation, inspection, and trust; frozen parameters; directory accounting; and synchronous notification reentrancy, preserving the existing independent trust-request protocol.
+- Type checking passed; the full Node/browser suite reported `1920 passed / 194 skipped`, and real Linux Tauri WebKitGTK reported `736 passed / 17 skipped`. All 20 new contracts across the two features ran and passed. The board passed 16 browser UI tests. Other platforms and physical devices were not reverified in this batch.
+
 ## 2026-12-02
 
 ### 3-Engine Immutable Version-Scoped Service Worker Feasibility Verification

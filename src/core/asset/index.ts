@@ -8,6 +8,7 @@ import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slot
 import type { ImplSlotDecl, MechanismSlotDecl } from '../../shared/contract-decl'
 import { callableService } from '../../shared/callable'
 import { sha256 } from '../../shared/hash'
+import type { PerformanceTier } from '../../shared/perf-tier'
 import { BUILTIN_DECODERS, builtinBudget, builtinCache, exactResolver, packFetcher } from './builtins'
 import { MEDIA_DECODERS, copyTexture, fontSubsetProducer, hcaProducer } from './media'
 import { IsolatedMedia } from './isolated'
@@ -35,7 +36,8 @@ interface UnitInfo { id: string; version: string; kind: string }
 interface LoaderService { units(): UnitInfo[] }
 interface UnitFilesService { read(unitId: string, path: string): Promise<Uint8Array>; files(unitId: string): string[] }
 /** 本插件用到的 Platform 服务形状（§18 Platform 包内地址重定向契约 ②）；Platform 排在 Asset 之后装载，故不声明依赖、调用时再取。 */
-interface PlatformHost { resolveAssetUrl(query: { vpath: string; as: string; source: AssetSource }): AssetSource }
+interface PlatformHost { resolveAssetUrl(query: { vpath: string; as: string; source: AssetSource }): AssetSource; language?(): string }
+interface LanguageRuntime { language(): string; subscribe(listener: (language: string) => void): () => void }
 
 const implDecl = (name: string): ImplSlotDecl => {
   const d = contract.implSlots.find((s) => s.name === name)
@@ -95,11 +97,25 @@ export function apply(ctx: Context): void {
       return host && typeof host.resolveAssetUrl === 'function' ? host.resolveAssetUrl(query) : query.source
     },
     hash: (bytes) => sha256(bytes),
+    environment: () => {
+      const language = ctx.get('i18n:runtime') as LanguageRuntime | undefined
+      const host = ctx.get('platform:host') as PlatformHost | undefined
+      const performance = ctx.get('perf:tier') as PerformanceTier | undefined
+      return { language: language?.language() ?? host?.language?.() ?? 'und', tier: performance?.current() ?? 'unknown' }
+    },
     copyTexture,
     emit: (payload) => notify(ctx, 'asset:on-invalidate', payload),
   })
 
   // 来源栈（Q45）：内置资源包在根插件之后最先装载，自然位于最底（A2）；只有资源包进入来源栈（§19.10）
+  // 语言运行时反向消费 Asset，故仅在子作用域软订阅，不能把它列为根插件硬依赖。
+  ctx.inject(['i18n:runtime'], (scope) => {
+    const language = scope.get('i18n:runtime') as LanguageRuntime
+    pipeline.resetEnvironment()
+    scope.effect(() => language.subscribe(() => pipeline.resetEnvironment()))
+    scope.effect(() => () => pipeline.resetEnvironment())
+  })
+
   const push = (info: UnitInfo) => {
     if (info.kind !== 'resourcepack') return
     const files = ctx.get('kernel:unit-files') as UnitFilesService | undefined

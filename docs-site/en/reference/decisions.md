@@ -137,6 +137,13 @@ For concrete fields and fallback sequences, see [Platform](/en/plugins/platform)
 | Undelivered Entries | Displayed but grayed out, marked "Not yet available" | Avoids pretending unfinished features are operational |
 | Output Loading | Translation outputs and editor outputs are files; whether to load is chosen individually by user | Ability to write files does not confer installation trust |
 
+## Automatic Variants and Current-Session Translation
+
+| Decision | Implemented behavior | Boundaries |
+| :--- | :--- | :--- |
+| Automatic variant format | Optional `<VPath>.variants.json` selects ordered variants by representation, exact language, and performance tier; explicit variants take precedence | Uses the existing six representations and three performance tiers. Raw-path queries remain unchanged. See [Asset](/en/plugins/asset) |
+| In-memory translation output | Standard directory sources allow users to load individual packs through ordinary inspection and trust checks | The session belongs to the actual codec scope and unloads outputs before releasing sources. It adds neither a pack form nor network-input permission. See [Translate](/en/plugins/translate) |
+
 ## Pending Decisions
 
 The following items have no consensus yet. Implementations must not guess fields, default values, or behaviors; when needed, register decisions before writing code.
@@ -145,7 +152,6 @@ The following items have no consensus yet. Implementations must not guess fields
 | :--- | :--- | :--- |
 | Variable concatenation, template expressions, and HTML fragments in translation extraction | Pending Decision | Do not delete variables arbitrarily, do not introduce new runtime template mechanisms |
 | Extended battle mechanics beyond the delivered Phase 3 contract scope | Pending Decision | Phase 3 S5, rewards, progression interlocks, and damage implementation slot are landed; additional mechanisms require prior registration |
-| In-memory pack registration protocol and partial variant selection syntax | Pending Decision | Exact path matching and existing variant fallbacks unaffected |
 | Defense against ctx pruning bypass and subtree mounting outside RPM | Pending Decision | Impossible to prevent within same realm, must not claim guarded |
 
 Related pages: [Reference Overview](/en/reference/), [Four-Tier Extension Model](/en/concepts/four-tiers), [Trust & Signatures](/en/concepts/trust), [Translation Layer](/en/concepts/translation), [Root Plugin Manifest](/en/architecture/rpm), [Loading Pipeline & Guard](/en/architecture/loader-guard).

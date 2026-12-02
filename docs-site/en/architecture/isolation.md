@@ -53,7 +53,7 @@ The translator **never receives capability objects**. It cannot invoke host APIs
 | :--- | :--- | :--- |
 | `caps:fs-read` | Authorizes framework to read user-selected inputs on behalf of isolated codecs | Available |
 | `caps:raw-bytes` | Isolation-exclusive; delivers input bytes to proxy entries | Available |
-| `caps:net-fetch` | Network fetching required for online translation | Currently unavailable |
+| `caps:net-fetch` | Network input fetching | Currently unavailable; current-session translation reads selected local input and does not require this capability |
 
 Rules:
 
@@ -131,7 +131,7 @@ Passing artifact verification signifies only that "structure and budgets are com
 | Uncapped Worker Memory | Framework cannot cap memory allocated inside the Worker; it constrains input, output, and duration only |
 | Budgets Are Not Memory Limits | The three budgets constrain framework-mediated bytes and time, not browser process memory |
 | Cancellation Does Not Recall Reads | Cancellation stops subsequent processing and delivery, but cannot recall already dispatched requests |
-| Network Capability Unavailable | `caps:net-fetch` is currently disabled; online translation network fetching paths remain constrained |
+| Network Capability Unavailable | `caps:net-fetch` is currently disabled; network input fetching remains unavailable. Current-session in-memory output is a separate capability and does not enable network access |
 | Host Capability Dependency | Missing required DOM or MessageChannel features truthfully report "host unsupported" without spoofing |
 | Does Not Replace Trust | Isolation constrains translator blast radius; it does not evaluate publisher identity or approve artifacts |
 

@@ -8,7 +8,9 @@
 
 import { isVpath } from '../../shared/paths'
 import { deepFreeze } from '../../shared/freeze'
+import { canonicalize } from '../../shared/jcs'
 import type { CallerCtx } from '../../shared/slots'
+import { matchingVariants, normalizeLanguage, parseVariantRules, VARIANT_RULE_BYTES, type VariantEnvironment } from './variant-rules'
 
 /** 交付形态（Q35、Q56）。 */
 export type AssetAs = 'bytes' | 'text' | 'json' | 'texture' | 'stream' | 'font'
@@ -156,6 +158,8 @@ export interface PipelineDeps {
   /** 包内逻辑地址重定向（经 platform:host.resolveAssetUrl；Platform 不在时原样返回）。 */
   redirect(query: { readonly vpath: string; readonly as: AssetAs; readonly source: AssetSource }): AssetSource
   hash(bytes: Uint8Array): Promise<string>
+  /** 仅内部读取既有语言和性能服务；未接入时保留确定的基线环境。 */
+  environment?(): VariantEnvironment
   /** 纹理的句柄副本（Q56：每个句柄一份 ImageBitmap；网页为 createImageBitmap(主份)）。 */
   copyTexture(master: unknown): Promise<unknown>
   /** asset:on-invalidate（Q50：载荷 { vpaths }）。 */
@@ -219,12 +223,36 @@ type Step =
   | { readonly kind: 'decoder'; readonly name: string; readonly impl: Decoder }
   | { readonly kind: 'producer'; readonly name: string; readonly impl: VariantProducer }
 
+interface AutoSelection extends VariantEnvironment {
+  readonly rule: { readonly unit: string; readonly version: string; readonly path: string; readonly sha256: string }
+  readonly candidates: readonly string[]
+  /** 原文件用 null，避免 JCS 中出现 undefined。 */
+  readonly selected: string | null
+}
+
+interface PreparedSelection {
+  readonly views: readonly SourceLayer[]
+  readonly dependencies: readonly string[]
+  readonly auto?: Omit<AutoSelection, 'selected'>
+}
+
+interface RuleSnapshot {
+  readonly rules: ReturnType<typeof parseVariantRules>
+  readonly sha256: string
+}
+
+/** 只用于①段异步准备期间的重试，不交给消费者。 */
+class Replan extends Error {}
+
 interface Plan {
   readonly source: AssetSource
   readonly origin: string
   readonly fetcher: Fetcher
   readonly views: readonly SourceLayer[]
   readonly variant: AssetVariant | undefined
+  readonly effectiveVariant: AssetVariant | undefined
+  readonly dependencies: readonly string[]
+  readonly autoSelection?: AutoSelection
   readonly step: Step
 }
 
@@ -244,6 +272,8 @@ interface CacheEntry {
   vpath: string
   as: AssetAs
   variant: AssetVariant | undefined
+  dependencies: readonly string[]
+  autoSelection?: AutoSelection
   /** 实际读取的目标包；origin 为重定向前的来源包（契约 ⑤：两者卸载都令其失效）。 */
   unit: string
   origin: string
@@ -276,6 +306,8 @@ interface Layer {
 export class AssetPipeline {
   readonly #layers: Layer[] = []
   readonly #cache = new Map<string, CacheEntry>()
+  /** 仅合并当前代次的在途规则读取，完成或代次变化即移除，不长期保留第二套元数据缓存。 */
+  readonly #ruleReads = new Map<string, Promise<RuleSnapshot>>()
   /** 来源栈／重定向快照代次；异步变体摘要完成后用来拒绝旧计划。 */
   #epoch = 0
   /** 引用归零而按 cache-policy 保留的条目；Map 的插入顺序即由旧到新。 */
@@ -286,12 +318,12 @@ export class AssetPipeline {
 
   /** 外部解析来源或实现生命周期变化时递增代次；进行中的异步计划不可跨变化提交。 */
   touch(): void {
-    this.#epoch++
+    this.#advanceEpoch()
   }
 
   /** Asset 实现位或机制发生变化：正在加载和已缓存的结果都不能继续代表旧实现。 */
   invalidateImplementations(): void {
-    this.#epoch++
+    this.#advanceEpoch()
     this.#invalidate(() => true, new Set([...this.#cache.values()].map((e) => e.vpath)))
   }
 
@@ -300,7 +332,7 @@ export class AssetPipeline {
   /** 压入一个资源包；它遮住的已有路径与已缓存路径即失效（Q50）。 */
   pushLayer(unit: string, version: string, paths: readonly string[]): void {
     if (this.#layers.some((l) => l.unit === unit)) return
-    this.#epoch++
+    this.#advanceEpoch()
     const files = new Set(paths.filter(isVpath))
     const covered = new Set<string>()
     for (const p of files) if (this.#layers.some((l) => l.files.has(p))) covered.add(p)
@@ -308,7 +340,8 @@ export class AssetPipeline {
     const view: SourceLayer = Object.freeze({ unit, version, has: (p: string) => files.has(p), files: () => [...files].sort() })
     this.#layers.push({ unit, version, files, view })
     // 新包带来某个字符串变体的文件：此前按该变体取用（可能回退到了原文件）的结果一并失效
-    const coversVariant = (e: CacheEntry) => typeof e.variant === 'string' && files.has(variantPath(e.vpath, e.variant) ?? '')
+    const coversVariant = (e: CacheEntry) => e.dependencies.some((path) => files.has(path))
+      || (typeof e.variant === 'string' && files.has(variantPath(e.vpath, e.variant) ?? ''))
     for (const e of this.#cache.values()) if (coversVariant(e)) covered.add(e.vpath)
     this.#invalidate((e) => covered.has(e.vpath), covered)
   }
@@ -317,26 +350,36 @@ export class AssetPipeline {
   removeLayer(unit: string): void {
     const i = this.#layers.findIndex((l) => l.unit === unit)
     if (i < 0) return
-    this.#epoch++
+    this.#advanceEpoch()
     const [layer] = this.#layers.splice(i, 1)
     const affected = new Set(layer!.files)
-    for (const e of this.#cache.values()) if (e.unit === unit || e.origin === unit) affected.add(e.vpath)
-    this.#invalidate((e) => e.unit === unit || e.origin === unit || layer!.files.has(e.vpath), affected)
+    const hit = (e: CacheEntry) => e.unit === unit || e.origin === unit || e.autoSelection?.rule.unit === unit
+      || e.dependencies.some((path) => layer!.files.has(path))
+    for (const e of this.#cache.values()) if (hit(e)) affected.add(e.vpath)
+    this.#invalidate(hit, affected)
   }
 
   /** platform:on-asset-url-change：重定向规则可能已变，保守清空缓存并通知已缓存的路径（契约 ⑤）。 */
   resetRedirects(): void {
-    this.#epoch++
+    this.#advanceEpoch()
     this.#invalidate(() => true, new Set([...this.#cache.values()].map((e) => e.vpath)))
   }
 
   // —— 对外服务（§19.9、Q50） ——
+
+  /** 语言服务出现、消失或切换时，使自动选择失效；显式变体与无规则取用保持原状。 */
+  resetEnvironment(): void {
+    this.#advanceEpoch()
+    const paths = new Set([...this.#cache.values()].filter((e) => e.autoSelection !== undefined).map((e) => e.vpath))
+    this.#invalidate((e) => e.autoSelection !== undefined, paths)
+  }
 
   async acquire(caller: CallerCtx | undefined, vpath: string, opts: AcquireOptions): Promise<AssetHandle> {
     if (!isVpath(vpath)) throw new AssetError('invalid-vpath', `不是合法的虚拟路径：${String(vpath)}`)
     if (typeof opts !== 'object' || opts === null || !ASSET_AS.includes(opts.as)) throw new AssetError('unsupported', `不支持的交付形态：${String(opts?.as)}`)
     const as = opts.as
     const variant = normalizeVariant(vpath, opts.variant)
+    if (variant === undefined) this.#refreshEnvironment()
     // 调用方 effect 结束时自动释放（Q35）；登记在 await 之前，调用方中途卸载也能收回
     const ticket: { handle?: AssetHandle; gone: boolean } = { gone: false }
     const dispose = caller?.effect(() => () => {
@@ -350,12 +393,20 @@ export class AssetPipeline {
       // 重新取一次计划，避免在尚未建立 CacheEntry 时把旧快照写入缓存（Q18／§19.5）。
       for (;;) {
         const epoch = this.#epoch
-        plan = this.#plan(vpath, as, variant)
-        const pending = this.#key(vpath, as, plan)
-        key = typeof pending === 'string' ? pending : await pending
-        if (epoch === this.#epoch) {
-          // plan 仍在本作用域内，后续创建条目与它对应。
-          break
+        if (ticket.gone) throw new AssetError('caller-gone', `调用方已结束：${vpath}`)
+        try {
+          const preparation = this.#prepare(vpath, as, variant)
+          const prepared = preparation instanceof Promise ? await preparation : preparation
+          if (ticket.gone) throw new AssetError('caller-gone', `调用方已结束：${vpath}`)
+          if (epoch !== this.#epoch || (prepared.auto && !this.#sameEnvironment(prepared.auto))) continue
+          plan = this.#plan(vpath, as, variant, prepared)
+          const pending = this.#key(vpath, as, plan)
+          key = typeof pending === 'string' ? pending : await pending
+          if (ticket.gone) throw new AssetError('caller-gone', `调用方已结束：${vpath}`)
+          if (epoch === this.#epoch && (!plan.autoSelection || this.#sameEnvironment(plan.autoSelection))) break
+        } catch (error) {
+          if (error instanceof Replan || epoch !== this.#epoch) continue
+          throw error
         }
       }
       let entry = this.#cache.get(key)
@@ -374,7 +425,7 @@ export class AssetPipeline {
         throw error
       }
       // 加载期间发生相关失效：本次结果不交付，由调用方重新取用（契约 ⑥）
-      if (entry.invalidated) {
+      if (this.#entryInvalidated(entry)) {
         this.#unref(entry, true)
         throw new AssetError('invalidated', `读取期间资源已失效，请重新取用：${vpath}`)
       }
@@ -385,7 +436,7 @@ export class AssetPipeline {
         this.#unref(entry, false)
         throw error
       }
-      if (entry.invalidated) {
+      if (this.#entryInvalidated(entry)) {
         closeValue(as, value)
         this.#unref(entry, true)
         throw new AssetError('invalidated', `读取期间资源已失效，请重新取用：${vpath}`)
@@ -450,23 +501,143 @@ export class AssetPipeline {
       throw new AssetError('invalid-vpath', `失效目标须为虚拟路径或以 / 结尾的前缀：${String(target)}`)
     }
     const hit = (p: string) => (prefix ? p.startsWith(target) : p === target)
-    const matched = new Set([...this.#cache.values()].filter((e) => hit(e.vpath)).map((e) => e.vpath))
+    const matched = new Set([...this.#cache.values()].filter((e) => hit(e.vpath) || e.dependencies.some(hit)).map((e) => e.vpath))
     // 代次也要递增：还在等摘要、尚未建立缓存条目的取用（字体子集）与 fingerprint 据此重来（复核审计报告 P2-39）
-    this.#epoch++
+    this.#advanceEpoch()
     this.#invalidate((e) => matched.has(e.vpath), matched)
   }
 
   // —— 内部 ——
 
+  #advanceEpoch(): void {
+    this.#epoch++
+    this.#ruleReads.clear()
+  }
+
   #views(): SourceLayer[] {
     return this.#layers.map((l) => l.view).reverse()
   }
 
+  #environment(): VariantEnvironment {
+    const value = this.deps.environment?.()
+    return Object.freeze({
+      language: normalizeLanguage(typeof value?.language === 'string' && value.language ? value.language : 'und'),
+      tier: value?.tier === 'low' || value?.tier === 'standard' ? value.tier : 'unknown',
+    })
+  }
+
+  #sameEnvironment(snapshot: VariantEnvironment): boolean {
+    const current = this.#environment()
+    return snapshot.language === current.language && snapshot.tier === current.tier
+  }
+
+  /** 性能没有订阅：只在新取用与已有异步结果交付前核对，不启动轮询。 */
+  #refreshEnvironment(): void {
+    const stale = [...this.#cache.values()].filter((e) => e.autoSelection && !this.#sameEnvironment(e.autoSelection))
+    if (stale.length === 0) return
+    this.#advanceEpoch()
+    const entries = new Set(stale)
+    this.#invalidate((e) => entries.has(e), new Set(stale.map((e) => e.vpath)))
+  }
+
+  #entryInvalidated(entry: CacheEntry): boolean {
+    if (!entry.invalidated && entry.autoSelection && !this.#sameEnvironment(entry.autoSelection)) this.#refreshEnvironment()
+    return entry.invalidated || entry.abort.signal.aborted
+  }
+
+  /** 无规则和显式变体仍同步计划；只有真实存在的旁文件才需要异步读取。 */
+  #prepare(vpath: string, as: AssetAs, variant: AssetVariant | undefined): PreparedSelection | Promise<PreparedSelection> {
+    const views = this.#views()
+    const dependencies = [vpath]
+    if (variant !== undefined) {
+      if (typeof variant === 'string') dependencies.push(variantPath(vpath, variant)!)
+      return { views, dependencies }
+    }
+    const path = `${vpath}.variants.json`
+    dependencies.push(path)
+    const layer = views.find((candidate) => candidate.has(path))
+    if (!layer) return { views, dependencies }
+    const source: AssetSource = Object.freeze({ scheme: 'pack', unit: layer.unit, version: layer.version, path })
+    const fetcher = this.deps.fetcher('pack')
+    if (!fetcher) throw new AssetError('unsupported', `无法读取自动变体规则：${path}`)
+    const environment = this.#environment()
+    const epoch = this.#epoch
+    const ensureSnapshot = () => {
+      if (epoch !== this.#epoch || !this.#sameEnvironment(environment)) throw new Replan()
+    }
+    return (async () => {
+      try {
+        const { rules, sha256 } = await this.#readRules(vpath, source, fetcher, epoch)
+        ensureSnapshot()
+        const candidates = matchingVariants(rules, as, environment)
+        dependencies.push(...candidates.map((name) => variantPath(vpath, name)!))
+        return {
+          views,
+          dependencies: Object.freeze(dependencies),
+          auto: Object.freeze({ ...environment, candidates, rule: Object.freeze({ unit: source.unit, version: source.version, path, sha256 }) }),
+        }
+      } catch (error) {
+        // 卸包引起的读取失败属于旧快照；若环境未变，完整性／格式／预算错误原样失败。
+        ensureSnapshot()
+        throw error
+      }
+    })()
+  }
+
+  #readRules(vpath: string, source: AssetSource, fetcher: Fetcher, epoch: number): Promise<RuleSnapshot> {
+    const key = sourceIdentity(source)
+    const existing = this.#ruleReads.get(key)
+    if (existing) return existing
+    const pending = (async () => {
+      const bytes = await fetcher.fetch(source)
+      if (epoch !== this.#epoch) throw new Replan()
+      this.#check(source.path, 'file', bytes.byteLength)
+      if (bytes.byteLength > VARIANT_RULE_BYTES) throw new AssetError('budget', `自动变体规则超过 64 KiB：${source.path}`)
+      let rules: ReturnType<typeof parseVariantRules>
+      try {
+        rules = parseVariantRules(bytes, (name) => name !== '' && !name.includes('/') && variantPath(vpath, name) !== undefined)
+      } catch {
+        throw new AssetError('unsupported', `自动变体规则格式不合法：${source.path}`)
+      }
+      const sha256 = await this.deps.hash(bytes)
+      if (epoch !== this.#epoch) throw new Replan()
+      return Object.freeze({ rules, sha256 })
+    })()
+    this.#ruleReads.set(key, pending)
+    const forget = () => { if (this.#ruleReads.get(key) === pending) this.#ruleReads.delete(key) }
+    void pending.then(forget, forget)
+    return pending
+  }
+
   /** ① 段：VPath → 候选来源序列（经 asset:resolve-path 与 asset:resolve-source-order）；views 为本次解析快照。 */
-  #sources(vpath: string, as: AssetAs, variant: AssetVariant | undefined, views: readonly SourceLayer[]): AssetSource[] {
+  #sources(vpath: string, as: AssetAs, variant: AssetVariant | undefined, views: readonly SourceLayer[], automatic?: readonly string[]): { sources: AssetSource[]; variants: ReadonlyMap<string, string> } {
     const query: PathQuery = Object.freeze({ vpath, as, variant, layers: Object.freeze([...views]) })
-    const found = this.deps.resolvePath.run(query, (q) => this.deps.resolver()?.resolve(q) ?? [])
-    return this.deps.resolveSourceOrder.run(found.map((s) => Object.freeze({ ...s })), (s) => [...s])
+    const variants = new Map<string, string>()
+    const found = this.deps.resolvePath.run(query, (q) => {
+      const resolver = this.deps.resolver()
+      if (!resolver) return []
+      if (automatic === undefined || q.variant !== undefined) return resolver.resolve(q)
+      const originals = resolver.resolve(q)
+      const originalKeys = new Set(originals.map(sourceIdentity))
+      const all: AssetSource[] = []
+      const seen = new Set<string>()
+      const add = (sources: AssetSource[], selected?: string) => {
+        for (const source of sources) {
+          // 同步 resolver 仍保留显式变体的原文件回落；自动候选先全部排完，再单独加入原文件。
+          const key = sourceIdentity(source)
+          if (selected !== undefined && (source.path === q.vpath || originalKeys.has(key))) continue
+          if (seen.has(key)) continue
+          seen.add(key)
+          if (selected !== undefined) variants.set(key, selected)
+          all.push(source)
+        }
+      }
+      for (const selected of automatic) add(resolver.resolve(Object.freeze({ ...q, variant: selected })), selected)
+      add(originals)
+      return all
+    })
+    const sources = this.deps.resolveSourceOrder.run(found.map((s) => Object.freeze({ ...s })), (s) => [...s])
+    return { sources, variants }
   }
 
   /**
@@ -485,41 +656,57 @@ export class AssetPipeline {
   }
 
   /** 取第一个有 fetcher 的候选（重定向后）；其后不再回看来源栈（A3）。origin 为重定向前的来源包。 */
-  #pick(vpath: string, as: AssetAs, variant: AssetVariant | undefined): { source: AssetSource; origin: string; fetcher: Fetcher; views: readonly SourceLayer[] } {
-    const views = this.#views()
-    for (const candidate of this.#sources(vpath, as, variant, views)) {
+  #pick(vpath: string, as: AssetAs, variant: AssetVariant | undefined, prepared?: PreparedSelection): { source: AssetSource; origin: string; fetcher: Fetcher; views: readonly SourceLayer[]; selected: string | undefined } {
+    const views = prepared?.views ?? this.#views()
+    const { sources, variants } = this.#sources(vpath, as, variant, views, prepared?.auto?.candidates)
+    for (const candidate of sources) {
       const source = this.#redirect(vpath, as, candidate, views)
       const fetcher = this.deps.fetcher(source.scheme)
-      if (fetcher) return { source, origin: candidate.unit, fetcher, views }
+      if (fetcher) {
+        const selected = variants.get(sourceIdentity(candidate))
+          ?? prepared?.auto?.candidates.find((name) => variantPath(vpath, name) === candidate.path)
+        return { source, origin: candidate.unit, fetcher, views, selected }
+      }
     }
     throw new AssetError('not-found', `没有来源提供：${vpath}`)
   }
 
   /** ④ 段的决定（Q57）：解码器名，或 { producer }。 */
-  #plan(vpath: string, as: AssetAs, variant: AssetVariant | undefined): Plan {
-    const picked = this.#pick(vpath, as, variant)
-    const decoding: unknown = this.deps.resolveDecoding.run(Object.freeze({ vpath, as, variant, source: picked.source }), defaultDecoding)
+  #plan(vpath: string, as: AssetAs, variant: AssetVariant | undefined, prepared: PreparedSelection): Plan {
+    const picked = this.#pick(vpath, as, variant, prepared)
+    const effectiveVariant = prepared.auto ? picked.selected : variant
+    const selection = {
+      variant,
+      effectiveVariant,
+      dependencies: Object.freeze([...new Set([...prepared.dependencies, picked.source.path])]),
+      ...(prepared.auto ? { autoSelection: Object.freeze({ ...prepared.auto, selected: picked.selected ?? null }) } : {}),
+    }
+    const decoding: unknown = this.deps.resolveDecoding.run(Object.freeze({ vpath, as, variant: effectiveVariant, source: picked.source }), defaultDecoding)
     if (typeof decoding === 'string') {
       const impl = this.deps.decoder(decoding)
       if (!impl) throw new AssetError('unsupported', `没有解码器 ${decoding}：${vpath}`)
-      return { ...picked, variant, step: { kind: 'decoder', name: decoding, impl } }
+      return { ...picked, ...selection, step: { kind: 'decoder', name: decoding, impl } }
     }
     const producer = typeof decoding === 'object' && decoding !== null ? (decoding as { producer?: unknown }).producer : undefined
     if (typeof producer === 'string') {
       const impl = this.deps.producer(producer)
       if (!impl) throw new AssetError('unsupported', `没有变体生成器 ${producer}：${vpath}`)
-      return { ...picked, variant, step: { kind: 'producer', name: producer, impl } }
+      return { ...picked, ...selection, step: { kind: 'producer', name: producer, impl } }
     }
     throw new AssetError('unsupported', `asset:resolve-decoding 的结果不是解码器名或 { producer }：${vpath}`)
   }
 
   /**
    * 缓存键 = 来源包身份 + 版本 + 路径 + 变体 + 形态 + 解码器（或生成器）版本（§19.6）。
-   * 只有字体子集要等摘要；其余同步算出，获取在本次调用内即发起，并发取用合并到同一条目。
+   * 字体子集与自动规则快照需要摘要；无规则及显式字符串仍同步算出，并发取用合并到同一条目。
    */
   #key(vpath: string, as: AssetAs, plan: Plan): string | Promise<string> {
-    const { source, variant, step } = plan
+    const { source, effectiveVariant: variant, step } = plan
     const key = (v: string) => `${source.unit}@${source.version}|${source.path}|${vpath}|${v}|${as}|${step.kind === 'decoder' ? 'd' : 'p'}:${step.name}@${step.impl.version}`
+    if (plan.autoSelection) {
+      const base = key(variant === undefined ? '-' : `v:${String(variant)}`)
+      return this.deps.hash(encoder.encode(canonicalize(plan.autoSelection))).then((digest) => `${base}|auto:${digest}`)
+    }
     if (typeof variant === 'object') return this.deps.hash(encoder.encode(variant.subset)).then((digest) => key(`s:${digest}`))
     return key(variant === undefined ? '-' : `v:${variant}`)
   }
@@ -530,7 +717,9 @@ export class AssetPipeline {
 
   #create(key: string, vpath: string, as: AssetAs, plan: Plan): CacheEntry {
     const entry: CacheEntry = {
-      key, vpath, as, variant: plan.variant, unit: plan.source.unit, origin: plan.origin, impl: plan.step.impl, uses: [],
+      key, vpath, as, variant: plan.effectiveVariant, unit: plan.source.unit, origin: plan.origin, impl: plan.step.impl, uses: [],
+      dependencies: plan.dependencies,
+      ...(plan.autoSelection ? { autoSelection: plan.autoSelection } : {}),
       refs: 0, value: Promise.resolve(undefined as never), invalidated: false, disposed: false, abort: new AbortController(),
     }
     entry.value = this.#load(entry, plan)
@@ -542,7 +731,7 @@ export class AssetPipeline {
   async #load(entry: CacheEntry, plan: Plan): Promise<Master> {
     const { vpath, as } = entry
     const ensureActive = () => {
-      if (entry.invalidated || entry.abort.signal.aborted) {
+      if (this.#entryInvalidated(entry)) {
         throw new AssetError('invalidated', `读取期间资源已失效，请重新取用：${vpath}`)
       }
     }
@@ -557,7 +746,7 @@ export class AssetPipeline {
       if (plan.step.kind === 'producer') entry.uses.push({ name, impl: decoder })
       if (as === 'font') font = { decoder, bytes: input.slice(), ctx }
       const decodedValue = await decoder.decode(as === 'font' ? input.slice() : input, ctx)
-      if (entry.invalidated || entry.abort.signal.aborted) {
+      if (this.#entryInvalidated(entry)) {
         closeValue(as, decodedValue)
         throw new AssetError('invalidated', `读取期间资源已失效，请重新取用：${vpath}`)
       }
@@ -580,8 +769,8 @@ export class AssetPipeline {
         },
         signal: entry.abort.signal,
       })
-      value = await plan.step.impl.produce(Object.freeze({ vpath, as, variant: plan.variant, bytes: bytes.slice() }), produceCtx)
-      if (entry.invalidated || entry.abort.signal.aborted) {
+      value = await plan.step.impl.produce(Object.freeze({ vpath, as, variant: plan.effectiveVariant, bytes: bytes.slice() }), produceCtx)
+      if (this.#entryInvalidated(entry)) {
         closeValue(as, value)
         throw new AssetError('invalidated', `读取期间资源已失效，请重新取用：${vpath}`)
       }
@@ -617,7 +806,7 @@ export class AssetPipeline {
 
   /** 句柄副本（Q50、Q57）。 */
   async #copy(entry: CacheEntry, master: Master): Promise<unknown> {
-    if (entry.invalidated || entry.abort.signal.aborted) {
+    if (this.#entryInvalidated(entry)) {
       throw new AssetError('invalidated', `读取期间资源已失效，请重新取用：${entry.vpath}`)
     }
     switch (entry.as) {
@@ -636,7 +825,7 @@ export class AssetPipeline {
           return first
         }
         const f = master.font!
-        if (entry.invalidated || entry.abort.signal.aborted) {
+        if (this.#entryInvalidated(entry)) {
           throw new AssetError('invalidated', `读取期间资源已失效，请重新取用：${entry.vpath}`)
         }
         return checkFont(entry.vpath, await f.decoder.decode(f.bytes.slice(), f.ctx))
@@ -714,6 +903,10 @@ export class AssetPipeline {
     for (const e of [...this.#cache.values()]) if (hit(e)) this.#discard(e)
     if (vpaths.size > 0) this.deps.emit(Object.freeze({ vpaths: Object.freeze([...vpaths].sort()) }))
   }
+}
+
+function sourceIdentity(source: AssetSource): string {
+  return JSON.stringify([source.scheme, source.unit, source.version, source.path])
 }
 
 function closeValue(as: AssetAs, value: unknown): void {

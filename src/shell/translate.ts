@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
-// 离线翻译作业看板（设计文稿 §10.3、附录 D Q34／Q52／Q53；agy 设计稿 phase1/04 与 05 的 ST-32～ST-36，已放行）。
-// 复用下载浮层的槽位卡片；只经 Cordis 调用 Translate 的服务，不 import 根插件的运行时代码（只取类型）。
+// 翻译作业看板：离线目录为默认，也可把产物限定在本次会话内。
+// 复用下载浮层的槽位卡片；普通服务经 Cordis，在线会话由 boot 交入的封闭控制面协调。
 // 知情权（§8.10）：未完成的工序不显示 ✓；体积未知时不显示 0／0；预算、耗时与失败原因如实呈现。
 import type { Context } from 'cordis'
 import { h, replace } from '../shared/dom'
@@ -9,9 +9,9 @@ import { formatBytes, formatEta, smoothSpeed } from '../shared/format'
 import { TRANSLATE_DEFAULT_BUDGET, TRANSLATE_MAX_BUDGET, type CodecBudget } from '../shared/codec-types'
 import type { HostTier } from '../shared/host-types'
 import type { DirectorySource, ZipSource } from '../shared/pack-source'
-import type { KernelControl } from '../core/kernel/index'
+import type { KernelControl, KernelOnlineSession } from '../core/kernel/index'
 import type { PackSourceRef } from '../core/kernel/loader'
-import type { ArchiveSession, DetectResult, FailedPayload, JobResult, ProgressPayload, TranslateInput, TranslateJob } from '../core/translate/index'
+import type { ArchiveSession, DetectResult, FailedPayload, JobResult, PreparedOnlineTranslation, ProgressPayload, TranslateControl, TranslateInput, TranslateJob } from '../core/translate/index'
 import { renderSlot, type SlotModel, type SlotState } from './overlay'
 import { readDropped, type PickedInput } from './dropped-input'
 import type { PackPicker } from './index'
@@ -30,6 +30,7 @@ interface JobError extends Error {
 export interface TranslateBoardDeps {
   context: Context
   control: KernelControl
+  translation?: TranslateControl
   tier: HostTier
   picker: PackPicker
   openModal(title: string, body: Node, actions: (close: () => void) => Node[], options: { className?: string; onClose?: () => void }): () => void
@@ -59,22 +60,33 @@ const gib = (v: number) => `${Number((v / GIB).toFixed(2))} GiB`
 const budgetText = (b: CodecBudget) => `${Math.round(b.milliseconds / MINUTE)} 分钟 / ${gib(b.inputBytes)} / ${gib(b.outputBytes)}`
 
 interface StageView { state: SlotState; done?: number; total?: number; speed?: number; sampled?: number; at?: number; detail?: string }
+interface OnlineTranslation { session: KernelOnlineSession; prepared: PreparedOnlineTranslation }
+interface BoardPanel { show(): void; dispose(): Promise<void> }
 
-export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } {
+export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void; dispose(): Promise<void> } {
   const svc = <T>(name: string) => deps.context.get(name) as T
   const detect = (i: TranslateInput) => svc<(i: TranslateInput) => Promise<DetectResult[]>>('translate:detect')(i)
   const run = (j: TranslateJob) => svc<(j: TranslateJob) => Promise<JobResult>>('translate:run')(j)
   const archive = (source: ZipSource, label: string, budget: CodecBudget, signal?: AbortSignal) =>
     svc<(i: { source: ZipSource; label?: string }, o?: { budget?: CodecBudget; signal?: AbortSignal }) => Promise<ArchiveSession>>('translate:archive')({ source, label }, { budget, ...(signal ? { signal } : {}) })
   const location = deps.tier === 'web' ? '本站点私有存储（OPFS）' : '应用数据目录 packs/'
+  let disposed = false
+  let disposing: Promise<void> | undefined
+  let active: BoardPanel | undefined
 
   function open() {
+    if (disposed) return
+    if (active) { active.show(); return }
+    let mode: 'offline' | 'online' = 'offline'
+    let online: OnlineTranslation | undefined
+    let ending: Promise<void> | undefined
+    const products = new Map<string, { busy?: boolean; loaded?: boolean; message?: string }>()
     let input: (PickedInput & { directory?: DirectorySource; session?: ArchiveSession }) | undefined
     let results: DetectResult[] = []
     let chosen: DetectResult | undefined
     let confirmLow = false
     let budget: CodecBudget = { ...TRANSLATE_DEFAULT_BUDGET }
-    let phase: 'idle' | 'opening' | 'detected' | 'running' | 'complete' | 'failed' = 'idle'
+    let phase: 'idle' | 'opening' | 'ending' | 'detected' | 'running' | 'complete' | 'failed' = 'idle'
     let stages = new Map<Stage, StageView>()
     let started = 0
     let finishedAt = 0
@@ -88,7 +100,10 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
     // 换输入、发起作业、关闭看板各加一代（漏洞审计报告 P2-11）：await 回来时代次已变，结果作废、新开的会话即关
     let generation = 0
     let closed = false
-    const stale = (gen: number) => gen !== generation
+    let visible = false
+    let closeModal: (() => void) | undefined
+    let disposal: Promise<void> | undefined
+    const stale = (gen: number) => closed || gen !== generation
 
     const pills = h('div', { class: 'translate-pills', 'data-skin': 'translate.pills' })
     const meta = h('dl', { class: 'meta-list translate-meta', 'data-skin': 'translate.meta' })
@@ -104,7 +119,7 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
     const board = h('div', { class: 'translate-layout', 'data-skin': 'translate.frame' }, pills, h('div', { class: 'translate-panes' }, left, body), foot)
 
     const offProgress = deps.context.on('translate:on-progress', (p: ProgressPayload) => {
-      if (phase !== 'running') return
+      if (closed || phase !== 'running' || (mode === 'online' && p.job !== online?.prepared.jobId)) return
       const view = stages.get(p.stage) ?? { state: 'running' }
       const now = performance.now()
       if (view.at !== undefined && view.done !== undefined && now > view.at) {
@@ -129,25 +144,98 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
     /** 中止进行中的作业并等它结束，旧作业的写出与暂留不会和新作业交错。 */
     const stopRunning = async () => {
       controller?.abort()
+      await closeOnline()
       await running?.catch(() => undefined)
     }
-    const close = deps.openModal('离线翻译作业看板', board, () => [], {
-      className: 'translate-board',
-      onClose: () => {
-        closed = true
-        generation++
-        controller?.abort()
-        failure?.discard?.()
-        closeSession()
-        offProgress()
-        clearInterval(ticker)
-      },
-    })
+    /** 先让 Kernel 关停并撤销会话，再释放 Translate 持有的产物来源。 */
+    async function closeOnline() {
+      const current = online
+      online = undefined
+      if (current) {
+        const prior = ending
+        const closing = (async () => { await current.session.close(); current.prepared.release() })()
+        ending = Promise.all([prior, closing]).then(() => undefined)
+      }
+      const pending = ending
+      try { await pending } finally { if (ending === pending) ending = undefined }
+    }
+    function show() {
+      if (closed || visible) return
+      visible = true
+      closeModal = deps.openModal('翻译作业看板', board, () => [], {
+        className: 'translate-board',
+        onClose: () => {
+          visible = false
+          closeModal = undefined
+          if (mode === 'offline') void destroy().catch(error => deps.addLog(`清理翻译作业失败：${String(error)}`, true))
+        },
+      })
+    }
+    function destroy(): Promise<void> {
+      if (closed) return disposal ?? Promise.resolve()
+      closed = true
+      generation++
+      controller?.abort()
+      failure?.discard?.()
+      closeSession()
+      offProgress()
+      clearInterval(ticker)
+      closeModal?.()
+      if (active === panel) active = undefined
+      disposal = closeOnline()
+      return disposal
+    }
+    async function endOnline() {
+      const gen = ++generation
+      controller?.abort()
+      outcome = undefined
+      products.clear()
+      phase = 'ending'
+      note = '正在结束本次会话…'
+      render()
+      await stopRunning()
+      if (stale(gen)) return
+      closeSession()
+      clearInterval(ticker)
+      failure = undefined
+      stages.clear()
+      started = finishedAt = 0
+      phase = chosen ? 'detected' : 'idle'
+      note = '本次会话已结束；已撤销会话产物，内存来源已释放。'
+      deps.addLog('在线翻译会话已结束')
+      render()
+    }
+    async function changeInput() {
+      const gen = ++generation
+      outcome = undefined
+      failure?.discard?.()
+      phase = 'opening'
+      note = ''
+      render()
+      await stopRunning()
+      if (stale(gen)) return
+      closeSession()
+      clearInterval(ticker)
+      input = undefined
+      chosen = undefined
+      results = []
+      products.clear()
+      stages.clear()
+      failure = undefined
+      started = finishedAt = 0
+      phase = 'idle'
+      render()
+    }
 
     // —— 输入 ——
     async function useInput(picked: PickedInput) {
+      if (closed) return
       const gen = ++generation
       closeSession()
+      failure?.discard?.()
+      outcome = undefined
+      failure = undefined
+      products.clear()
       const current: NonNullable<typeof input> = picked
       input = current
       phase = 'opening'
@@ -201,14 +289,55 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
     }
 
     // —— 作业 ——
+    async function runOnline(job: TranslateJob, gen: number): Promise<JobResult | undefined> {
+      if (!deps.translation) throw new Error('当前启动未提供在线翻译控制面')
+      const prepared = await deps.translation.prepareOnline(job)
+      if (stale(gen)) { prepared.release(); return }
+      let lease: OnlineTranslation | undefined
+      try {
+        const session = await deps.control.openOnlineSession({
+          jobId: prepared.jobId, codecName: prepared.codecName, codec: prepared.codec, outputBytes: prepared.budget.outputBytes,
+        })
+        lease = { prepared, session }
+        const current = lease
+        // 所有者卸载或根作用域关闭时，Kernel 完成撤销后才允许释放来源。
+        void session.closed.then(() => {
+          prepared.release()
+          if (online !== current) return
+          online = undefined
+          controller?.abort()
+          generation++
+          outcome = undefined
+          products.clear()
+          clearInterval(ticker)
+          stages.clear()
+          started = finishedAt = 0
+          phase = chosen ? 'detected' : 'idle'
+          note = '本次会话已结束；翻译器已卸载或会话已关闭，产物不再可用。'
+          render()
+        }).catch(error => deps.addLog(`结束翻译会话失败：${String(error)}`, true))
+        if (stale(gen)) { await session.close(); prepared.release(); return }
+        online = lease
+        return await prepared.run(session.signal)
+      } catch (error) {
+        if (lease) {
+          if (online === lease) online = undefined
+          await lease.session.close()
+        }
+        prepared.release()
+        throw error
+      }
+    }
     async function start() {
-      if (!input || !chosen) return
+      if (closed || phase === 'running' || phase === 'opening' || phase === 'ending' || !input || !chosen) return
       const gen = ++generation
       const current = input
       phase = 'running'
       stages = new Map(STAGES.map((s) => [s.key, { state: 'wait' as SlotState }]))
       stages.set('detect', { state: 'running' })
       outcome = undefined
+      products.clear()
+      failure?.discard?.()
       failure = undefined
       note = ''
       started = performance.now()
@@ -216,14 +345,12 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
       clearInterval(ticker)
       ticker = setInterval(render, 500)
       render()
-      deps.addLog(`开始离线翻译：${input.label}（规则 ${chosen.rule}）`)
+      deps.addLog(`开始${mode === 'online' ? '本次会话' : '离线'}翻译：${input.label}（规则 ${chosen.rule}）`)
       const rule = chosen.rule
       // 旧作业先中止并等它结束，再发起这一次（P2-04）
-      const previous = controller
-      const signal = (controller = new AbortController()).signal
-      previous?.abort()
-      await running?.catch(() => undefined)
+      await stopRunning()
       if (stale(gen)) return
+      const signal = (controller = new AbortController()).signal
       const job = (async () => {
         // ZIP：作业用自己的解压会话，墙钟预算与作业一致（Q52）；作业结束即关（P2-01）
         let session: ArchiveSession | undefined
@@ -236,8 +363,9 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
             current.session = session
             directory = session.source
           }
-          const result = await run({ input: { source: directory!, label: current.label }, rule, budget, signal })
-          if (!stale(gen)) finish(result)
+          const request: TranslateJob = { input: { source: directory!, label: current.label }, rule, budget, signal }
+          const result = mode === 'online' ? await runOnline(request, gen) : await run(request)
+          if (!stale(gen) && result) finish(result)
         } catch (error) {
           if (!stale(gen)) fail(error as JobError)
         } finally {
@@ -259,29 +387,32 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
         if (s.key === 'copy' && view.done === undefined) view.detail = '本次没有需要原样搬运的资源'
       }
       clearInterval(ticker)
-      deps.addLog(`离线翻译完成：写出 ${result.packs.length} 个产物包（未自动装载）`)
+      deps.addLog(`${mode === 'online' ? '本次会话' : '离线'}翻译完成：写出 ${result.packs.length} 个产物包（未自动装载）`)
       render()
     }
     function fail(error: JobError) {
-      failure = error
+      if (mode === 'online') {
+        error.discard?.()
+        failure = Object.assign(new Error(error.message), { reason: error.reason, payload: error.payload, stage: error.stage })
+      } else failure = error
       phase = 'failed'
       finishedAt = performance.now()
       clearInterval(ticker)
       const stage = error.stage ?? 'detect'
       const view = stages.get(stage) ?? { state: 'wait' }
-      view.state = stage === 'emit' && error.retryEmit ? 'error-retry' : 'error-fatal'
+      view.state = mode === 'offline' && stage === 'emit' && error.retryEmit ? 'error-retry' : 'error-fatal'
       view.detail = error.message
       stages.set(stage, view)
       for (const s of STAGES) {
         const other = stages.get(s.key)
         if (other?.state === 'running') Object.assign(other, { state: 'wait', detail: '因作业中止未完成' })
       }
-      deps.addLog(`离线翻译失败：${REASON[error.reason] ?? error.reason}（${error.message}）`, error.reason !== 'cancelled')
+      deps.addLog(`${mode === 'online' ? '本次会话' : '离线'}翻译失败：${REASON[error.reason] ?? '作业失败'}（${error.message}）`, error.reason !== 'cancelled')
       render()
     }
     async function retryEmit() {
       const error = failure
-      if (!error?.retryEmit) return
+      if (mode !== 'offline' || !error?.retryEmit) return
       const gen = ++generation
       phase = 'running'
       failure = undefined
@@ -314,14 +445,15 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
     // —— 渲染 ——
     const elapsed = () => (started ? (finishedAt || performance.now()) - started : 0)
     function renderMeta() {
-      const item = (k: string, v: Node | string) => [h('dt', {}, k), h('dd', {}, v)]
+      const item = (k: string, v: Node | string) => [h('dt', {}, k), h('dd', { 'data-skin': 'translate.meta' }, v)]
       const sources = chosen ? deps.control.registrySources('translate:rules', chosen.rule) : []
       replace(meta,
         ...item('输入目标', input ? `${input.label}（${input.kind === 'zip' ? 'ZIP' : '目录'}）` : '尚未选择'),
         ...item('探测结果', chosen ? `${chosen.format} · 置信度 ${Math.round(chosen.confidence * 100)}%` : phase === 'opening' ? '识别中…' : '—'),
         ...item('规则来源', chosen ? h('span', {}, chosen.rule, ...sources.map((s) => h('span', { class: 'translate-source' }, `${s.name} @ ${s.version}`))) : '—'),
         ...item('产物目标', '数据包 + 资源包（写出后需逐个装载）'),
-        ...item('落盘位置', location),
+        ...item('保存方式', mode === 'online' ? '仅本次会话（不写入存储）' : `离线目录 · ${location}`),
+        ...(online ? item('会话所有者', `${online.session.owner.id} @ ${online.session.owner.version}`) : []),
         ...item('已用耗时', started ? `${(elapsed() / 1000).toFixed(1)} 秒 / ${(budget.milliseconds / 1000).toFixed(0)} 秒` : '—'),
         ...item('预算监控', budgetText(budget)),
         ...item('知情权声明', '图像与音频按字节原样搬入资源包，不执行格式转换；HCA 等格式在播放时于隔离环境中解码（Q55）。翻译器在隔离环境中运行，只能读取本次选择的输入。'))
@@ -331,7 +463,23 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
         h('span', { class: 'capsule', 'data-skin': 'translate.pill.worker' }, '处理器：隔离 Worker'),
         h('span', { class: 'capsule', 'data-skin': 'translate.pill.budget' }, `预算：${budgetText(budget)}`),
         h('span', { class: 'spacer' }),
-        h('button', { class: 'capsule', type: 'button', 'data-skin': 'translate.button.close', onclick: close }, '关闭看板'))
+        h('button', { class: 'capsule', type: 'button', 'data-skin': 'translate.button.close', onclick: () => closeModal?.() }, '关闭看板'))
+    }
+    function renderMode(): Node {
+      return h('div', {},
+        h('div', { class: 'translate-actions', role: 'group', 'aria-label': '产物保存方式' },
+          ...(['offline', 'online'] as const).map(value => h('button', {
+            class: `btn${mode === value ? ' primary' : ''}`, type: 'button', 'data-skin': 'translate.detect',
+            'data-output-mode': value, 'aria-pressed': String(mode === value), disabled: value === 'online' && !deps.translation,
+            onclick: () => {
+              mode = value
+              render()
+              body.querySelector<HTMLButtonElement>(`[data-output-mode="${value}"]`)?.focus()
+            },
+          }, value === 'offline' ? '离线目录（默认）' : '仅本次会话'))),
+        h('p', { class: 'note' }, mode === 'online'
+          ? '关闭看板会保留本次会话；结束会话或卸载翻译器后，产物随之移除，不保存到磁盘。'
+          : '产物写入离线目录，关闭看板后仍可使用。'))
     }
     function renderIdle(): Node[] {
       const zone = h('div', {
@@ -344,6 +492,7 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
           const data = (ev as DragEvent).dataTransfer
           if (!data) return
           readDropped(data).then((picked) => useInput(picked), (error: unknown) => {
+            if (closed) return
             note = error instanceof Error ? error.message : String(error)
             render()
           })
@@ -356,6 +505,7 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
     }
     function renderDetected(): Node[] {
       const low = chosen !== undefined && chosen.confidence < 1
+      const launchLabel = mode === 'online' ? '发起本次会话翻译' : '发起离线翻译转换'
       const cards = results.map((r) => h('button', {
         class: `translate-detect ${chosen === r ? 'selected' : ''}`, type: 'button', 'aria-pressed': chosen === r ? 'true' : 'false', 'data-skin': 'translate.detect',
         onclick: () => { chosen = r; confirmLow = false; render() },
@@ -363,12 +513,12 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
       h('span', {}, `置信度 ${Math.round(r.confidence * 100)}%${r.confidence < 1 ? '（部分特征未命中）' : '（全部特征命中）'}`),
       h('span', { class: 'note' }, `规则：${r.rule}`)))
       const launch = low && !confirmLow
-        ? h('button', { class: 'btn', type: 'button', 'data-skin': 'translate.button.start', onclick: () => { confirmLow = true; render() } }, '发起离线翻译转换')
-        : h('button', { class: 'btn primary', type: 'button', 'data-skin': 'translate.button.start', onclick: () => void start() }, low ? '仍然发起' : '发起离线翻译转换')
+        ? h('button', { class: 'btn', type: 'button', 'data-skin': 'translate.button.start', onclick: () => { confirmLow = true; render() } }, launchLabel)
+        : h('button', { class: 'btn primary', type: 'button', 'data-skin': 'translate.button.start', onclick: () => void start() }, low ? '仍然发起' : launchLabel)
       const out: Node[] = [...cards]
       if (low) out.push(h('p', { class: 'translate-warning', role: 'alert', 'data-skin': 'translate.warning' }, '⚠ 置信度低于 100%：规则列出的识别文件没有全部出现在输入中，产物可能不完整。确认无误后再点「仍然发起」。'))
       out.push(h('div', { class: 'translate-actions' },
-        h('button', { class: 'btn', type: 'button', 'data-skin': 'translate.button.change', onclick: () => { closeSession(); input = undefined; phase = 'idle'; render() } }, '换一个输入'),
+        h('button', { class: 'btn', type: 'button', 'data-skin': 'translate.button.change', onclick: () => void changeInput() }, '换一个输入'),
         chosen ? launch : false))
       return out
     }
@@ -425,7 +575,7 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
             const over = payload.usage[m.key] >= payload.budget[m.key]
             return h('tr', { class: over ? 'over' : '' }, h('td', {}, m.name), h('td', {}, m.show(payload.usage[m.key])), h('td', {}, (m.limit ?? m.show)(payload.budget[m.key])), h('td', {}, over ? '超限，已终止' : '未超限'))
           }))),
-        h('p', { class: 'note' }, `原因码：${payload.code ?? '—'}（事件 translate:on-failed） · 本次未提交的暂存已清理，已有产物不受影响。`),
+        h('p', { class: 'note' }, `原因码：${payload.code ?? '—'}（事件 translate:on-failed） · ${mode === 'online' ? '本次会话的产物已撤销，内存来源已释放。' : '本次未提交的暂存已清理，已有产物不受影响。'}`),
         h('div', { class: 'translate-form' },
           h('label', {}, '时间上限（分钟，30～240）', fields.milliseconds),
           h('label', {}, '输入上限（GiB，1～8）', fields.inputBytes),
@@ -438,26 +588,62 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
     function renderOutcome(): Node[] {
       if (phase === 'complete' && outcome) {
         return [h('div', { class: 'translate-products', 'data-skin': 'translate.products' },
-          h('h3', {}, `已写出 ${outcome.packs.length} 个产物包 · ${location}`),
+          h('h3', {}, `已写出 ${outcome.packs.length} 个产物包 · ${mode === 'online' ? '仅本次会话' : location}`),
           h('p', { class: 'note' }, '产物尚未装载：逐个点击「装载」后，照常经准入判定与信任页确认。'),
           h('ul', { class: 'pack-list' }, ...outcome.packs.map((p) => h('li', { 'data-skin': 'translate.product' },
             h('span', {}, `${p.id}（${p.kind === 'datapack' ? '数据包' : '资源包'}）`),
             h('button', {
               class: 'btn', type: 'button', 'data-skin': 'translate.product.button',
+              disabled: mode === 'online' && (!online || products.get(p.id)?.busy),
               onclick: (ev: Event) => {
                 ;(ev.currentTarget as HTMLButtonElement).disabled = true
-                deps.startImport(p.id, { form: 'directory', source: p.source })
+                if (mode === 'online') void toggleProduct(p)
+                else deps.startImport(p.id, { form: 'directory', source: p.source })
               },
-            }, '装载')))))]
+            }, products.get(p.id)?.busy ? '处理中…' : products.get(p.id)?.loaded ? '卸载' : '装载'),
+            products.get(p.id)?.message ? h('span', { class: 'note', role: 'status' }, products.get(p.id)!.message!) : false))),
+          mode === 'online' ? h('div', { class: 'translate-actions' },
+            h('button', { class: 'btn', type: 'button', 'data-skin': 'translate.button.change', onclick: () => void changeInput() }, '换一个输入'),
+            h('button', { class: 'btn', type: 'button', 'data-skin': 'translate.button.retry', onclick: () => void start() }, '重试整次作业')) : false)]
       }
       if (phase === 'failed' && failure) {
         if (failure.reason === 'budget' && failure.payload) return [renderBudgetCard(failure.payload)]
-        if (failure.stage === 'emit' && failure.retryEmit) return [h('p', { class: 'note' }, '写出失败：已解析的结果仍保留，可在「封装清单与写出产物」一栏只重试写出，已写出的包不会重写。')]
+        if (mode === 'offline' && failure.stage === 'emit' && failure.retryEmit) return [h('p', { class: 'note' }, '写出失败：已解析的结果仍保留，可在「封装清单与写出产物」一栏只重试写出，已写出的包不会重写。')]
         return [h('div', { class: 'translate-actions' },
-          h('p', { class: 'translate-warning', 'data-skin': 'translate.warning' }, `${REASON[failure.reason] ?? failure.reason}：${failure.message}`),
+          h('p', { class: 'translate-warning', 'data-skin': 'translate.warning' }, `${REASON[failure.reason] ?? '作业失败'}：${failure.message}`),
           h('button', { class: 'btn primary', type: 'button', 'data-skin': 'translate.button.retry', onclick: () => void start() }, failure.reason === 'cancelled' ? '重新发起' : '重试整次作业'))]
       }
       return []
+    }
+    async function toggleProduct(pack: JobResult['packs'][number]) {
+      const current = online
+      const gen = generation
+      if (!current || current.session.signal.aborted || products.get(pack.id)?.busy) return
+      const loaded = products.get(pack.id)?.loaded ?? false
+      products.set(pack.id, { busy: true, loaded })
+      render()
+      try {
+        if (loaded) {
+          await current.session.unload(pack.id)
+          if (stale(gen) || online !== current) return
+          products.set(pack.id, { loaded: false, message: '已卸载，可在本次会话中重新装载。' })
+          deps.addLog(`会话产物已卸载：${pack.id}`)
+        } else {
+          const results = await current.session.load(pack)
+          if (stale(gen) || online !== current) return
+          const accepted = results.some(result => result.status === 'loaded' && result.id === pack.id)
+          const rejected = results.find(result => result.status === 'rejected')
+          const message = accepted ? '已装载，仅在本次会话中可用。' : `未装载：${rejected?.status === 'rejected' ? rejected.code : '未返回装载结果'}`
+          products.set(pack.id, { loaded: accepted, message })
+          deps.addLog(`${pack.id}：${message}`, !accepted)
+        }
+      } catch (error) {
+        if (stale(gen) || online !== current) return
+        const message = `操作失败：${error instanceof Error ? error.message : String(error)}`
+        products.set(pack.id, { loaded, message })
+        deps.addLog(`${pack.id}：${message}`, true)
+      }
+      render()
     }
     function renderFoot() {
       const done = STAGES.filter((s) => stages.get(s.key)?.state === 'complete').length
@@ -470,21 +656,29 @@ export function mountTranslateBoard(deps: TranslateBoardDeps): { open(): void } 
         h('span', { class: 'dock-muted' }, started ? `已读入 ${formatBytes(stages.get('decode')?.done ?? 0)} · 已写出 ${formatBytes(stages.get('emit')?.done ?? 0)}` : ''),
         eta ? h('span', { class: 'dock-muted' }, eta) : false,
         h('span', { class: 'spacer' }),
-        running ? h('button', { class: 'btn danger', type: 'button', 'data-skin': 'translate.button.abort', onclick: () => controller?.abort() }, '中止作业') : false)
+        mode === 'online' && (online || running)
+          ? h('button', { class: 'btn danger', type: 'button', 'data-skin': 'translate.button.abort', onclick: () => void endOnline() }, '结束会话')
+          : running ? h('button', { class: 'btn danger', type: 'button', 'data-skin': 'translate.button.abort', onclick: () => controller?.abort() }, '中止作业') : false)
     }
     function render() {
+      if (closed) return
       renderPills()
       renderMeta()
       const content: Node[] = []
+      if (phase === 'idle' || phase === 'detected') content.push(renderMode())
       if (phase === 'idle') content.push(...renderIdle())
       else if (phase === 'opening') content.push(h('p', { class: 'note' }, '正在读取输入并识别格式…'))
+      else if (phase === 'ending') content.push(h('p', { class: 'note' }, '正在撤销会话产物…'))
       else if (phase === 'detected') content.push(...renderDetected())
       else content.push(renderSlots(), ...renderOutcome())
       if (note) content.push(h('p', { class: 'translate-warning', role: 'alert', 'data-skin': 'translate.warning' }, note))
       replace(body, ...content)
       renderFoot()
     }
+    const panel: BoardPanel = { show, dispose: destroy }
+    active = panel
     render()
+    show()
   }
-  return { open }
+  return { open, dispose: () => { disposed = true; return disposing ??= active?.dispose() ?? Promise.resolve() } }
 }

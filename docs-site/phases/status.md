@@ -5,6 +5,8 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 # 当前状态与测试
 
+2026-12-03，自动资源变体与本次翻译内存会话完成实现及网页／Linux 原生验证。类型检查通过；Node＋浏览器全量 284 个文件通过、11 个跳过，1,920 项通过、194 项按平台跳过。重新构建的 Linux Tauri WebKitGTK 运行 103 个契约文件，101 个通过、2 个跳过；736 项通过、17 项按平台跳过，0 失败、0 未处理异常。新增自动变体 3 项、在线翻译 17 项均在网页与该原生宿主执行通过。看板浏览器 UI 16 项通过，并核对桌面和手机视口的布局、键盘与会话清理。该批没有重新验证 Windows、macOS、Android 或 iOS 物理设备；旧平台记录保持其原范围。用例入口：`test/contract/asset-variants.test.ts`、`test/contract/translate-online.test.ts`、`test/ui/translate-board.test.ts`。
+
 2026-12-02，整项目多图多章节导出读回、网页 release 回环源护栏、弃用实现位 N-1 窗口非拒绝审计、Collection 任务可选静态奖励、`DB_VERSION = 5` 自动／快速存档槽、全玩法控件级皮肤覆盖，以及 **Phase 6（`Author` 全部四批创作与运营工坊）** 已完成已列浏览器与原生宿主范围的验收。静态托管版本作用域 Service Worker 隔离方案另在无害回环夹具上通过三引擎（Chromium／Firefox／WebKit）本地容器与 GitHub Actions 复验；该实验不包含原生宿主，也不替代完整应用冷启动与生产 HTTPS 验收。
 
 2026-11-22，首批「应用级离线模式」与连带定位到的独立信任页批准按钮刷新修复已在网页端与 Linux、Windows、macOS、Android 四个原生宿主完成复验（iOS 仍待设备验收）。类型检查通过，`pnpm test` 共 226 个文件通过、9 个跳过（1490 项通过、129 项按环境跳过）。本批未改动 `src-tauri/` 原生代码，仍按最终源码在上述四个原生宿主重新构建并实跑：

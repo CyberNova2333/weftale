@@ -45,7 +45,7 @@ Phase 1 把「外部的输入源」变成「框架自己看得懂的通用内容
 | 格式识别与归档解析 | Translate | `translate:detect`、`translate:archive` | 已完成 |
 | 隔离编解码器 | Translate | `translate:codec@1`、沙箱 iframe 与专用 Worker | 已完成 |
 | 翻译规则与翻译执行 | Translate | `translate:resolve-rule`、`translate:run` | 已完成 |
-| 翻译产物生成 | Translate | `translate:emitter@1`、数据包与资源包落盘 | 已完成 |
+| 翻译产物生成 | Translate | `translate:emitter@1`、默认离线目录与可选本次会话内存目录，标准数据包／资源包逐个准入 | 已完成 |
 | Asset 最小版 | Asset | `asset:acquire`、`bytes`／`text`／`json`、builtin 包 | 已完成 |
 | 剧本 VM 与指令集 | ScriptPlay | `script:vm`、`script:command-set@1` | 已完成 |
 | 分支、条件与旗标 | ScriptPlay、Save | `script:resolve-condition`、`state:flags` | 已完成 |
@@ -58,7 +58,7 @@ Phase 1 把「外部的输入源」变成「框架自己看得懂的通用内容
 
 - [x] 能通关一条含至少一个分支的示例剧本。
 - [x] 能在分支点存档，并在读档后回到该分支点。
-- [x] 翻译产物以数据包与资源包落盘，而不是以私有格式直接注入运行时。
+- [x] 离线翻译产物以标准数据包与资源包落盘；本次会话模式使用同一目录契约和普通准入，结束后先卸载再释放内存来源。
 - [x] 翻译器在隔离环境中运行；超过墙钟、输入或输出预算时正确中止。
 - [x] 替换 `dialog:renderer@1` 后外观改变，且该替换被判定为插件而非 Mod。
 - [x] 翻译产物装载时照常经过 guard，不自动装载未裁决的产物。

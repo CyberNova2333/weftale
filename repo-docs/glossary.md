@@ -21,6 +21,8 @@
 | `BOOT_DEADLINE_MS` / `BootRun` | 启动全链路共享的 60,000 毫秒总时限与支持后进先出撤销的启动事务，超时或任一步失败立即逆序回滚 | [从构建启动到内核挂载的单次运行走查](./walkthroughs/one-real-run.md) |
 | `withDeadline` / `run.live()` | 启动期限事务封装函数及其检查点守卫：`withDeadline` 到期即触发逆序撤销，`run.live()` 用于在异步恢复点阻断已超时的后续逻辑 | [构建期 RPM 与 60 秒启动期限](./modules/rpm-and-boot.md) |
 | `CONTENT_ROOTS` | 除清单与签名文件外，扩展包内允许出现的三个顶层目录白名单（`data/`、`assets/`、`code/`） | [七步单元装载管线与三态 guard 裁决](./modules/loader-and-guard.md) |
+| 本次翻译会话／`KernelOnlineSession`／`KernelControl.openOnlineSession` | 由启动层与内置外壳协调、绑定实际 codec 作用域的临时产物会话；逐包普通准入，结束时先卸载再释放内存来源，不是网络获取权限 | [装载与释放边界](./modules/loader-and-guard.md) |
+| 自动变体旁文件／`.variants.json` | 为原始资源路径提供按形态、精确语言与性能档位匹配的有序候选；显式变体优先，缺失候选也参与缓存失效 | [代码地图](./code-map.md) |
 | `CODEC_SLOT` | 对应 `translate:codec@1` 实现位的常量标识；登记该位置的实现必须声明去重 `formats` 并强制在隔离域执行 | [七步单元装载管线与三态 guard 裁决](./modules/loader-and-guard.md) |
 | `pnpm run test:node -- layering` | 运行 `test/unit/layering.test.ts` 的 Node 定向测试命令，静态校验核心与共享层的四条依赖隔离红线 | [分层守卫、双端宿主与独立信任通道](./modules/host-and-trust.md) |
 | Cordis 根插件 | 位于 `src/core/<id>/` 的核心功能大插件；互相禁止直接导入，仅以 `import type` 引用 `cordis`，通过服务、事件与插槽交互 | [分层守卫、双端宿主与独立信任通道](./modules/host-and-trust.md) |

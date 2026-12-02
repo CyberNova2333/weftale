@@ -34,6 +34,7 @@ import { GENERIC_MESSAGES, type PendingCode, type RejectCode } from '../shared/c
 import type { BuildChannel } from '../shared/rpm'
 import type { HostTier } from '../shared/host-types'
 import type { KernelControl } from '../core/kernel/index'
+import type { TranslateControl } from '../core/translate/index'
 import type { HotfixStatusSnapshot, OnlineControl } from '../core/online/index'
 import type { SaveAutoQuickControl, SaveCloudControl, SaveGcControl } from '../core/save/index'
 import type { LoadOutcome, PackSourceRef, ReportEntry } from '../core/kernel/loader'
@@ -78,6 +79,8 @@ export interface ShellAttach {
   autoQuick?: SaveAutoQuickControl
   /** §29 Phase 5 Online 线路、传输与账号封闭控制面（仅 boot 传入，不进入 ctx）。 */
   online?: OnlineControl
+  /** 本次在线翻译的封闭控制面，仅由 boot 交入。 */
+  translation?: TranslateControl
 }
 
 export interface Shell {
@@ -876,7 +879,7 @@ export function mountShell(
     replace(topbar,
       capsule('log', '日志', showLog, {}, h('span', { class: 'count', 'data-skin': 'shell.capsule.count' }, String(log.length))),
       capsule('import', '离线导入', a ? showImport : undefined),
-      capsule('translate', '离线翻译', translateBoard ? () => translateBoard!.open() : undefined, { title: '把游戏资源翻译成框架的数据包与资源包' }),
+      capsule('translate', '翻译', translateBoard ? () => translateBoard!.open() : undefined, { title: '把游戏资源翻译成框架的数据包与资源包' }),
       capsule('trust', '信任管理', a ? () => { void a.trust.ui.manage().catch(() => addLog('信任页未能打开撤销入口', true)) } : undefined),
       // 顶栏线路胶囊（Phase 5 第 1 批解锁；未挂载 Online 控制面时保持置灰）
       capsule(
@@ -1206,7 +1209,8 @@ export function mountShell(
       }
       playback = mountPlayback(a.context, surface, main, openModal, a.control, storyNavigation, cloudUi, () => attached?.autoQuick)
       attachCleanups.push(() => { playback?.dispose(); playback = undefined })
-      translateBoard = mountTranslateBoard({ context: a.context, control: a.control, tier: a.tier, picker: a.picker, openModal, addLog, startImport: (label, ref) => startImport(label, ref, a) })
+      const board = translateBoard = mountTranslateBoard({ context: a.context, control: a.control, translation: a.translation, tier: a.tier, picker: a.picker, openModal, addLog, startImport: (label, ref) => startImport(label, ref, a) })
+      attachCleanups.push(() => { void board.dispose().catch(error => addLog(`结束翻译会话失败：${String(error)}`, true)) })
       onlineInitPromise = undefined
       onlineTouched = { route: false, transport: false, gachaRng: false, paymentProvider: false }
       routeBadgeGen++

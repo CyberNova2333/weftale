@@ -53,6 +53,14 @@
 - **默认预算上限**：`DEFAULT_BUDGET` 限定单包默认归档体积不超过 1 GiB、文件数不超过 `LISTING_LIMIT`、单文件不超过 256 MiB、解压膨胀比不超过 100；单元可在 `pack.json` 声明更小预算，但不可超出默认上限。
 - **双读一致性保护**：数据包与资源包只读打开时，已核验的 `dataReader` 在每次按文件读取时复核 SHA-256；卸载单元时，装载器先注销 `KernelGuard` 活跃标记以中止挂起中的运行期提权，随后撤除 `scope` 与各 `Registry` 图层并补齐审计摘除。
 
+## 本次翻译会话的准入与释放
+
+`KernelControl.openOnlineSession` 只供启动层与内置外壳协调。Kernel 以实现位条目引用、已发生的注册记录和活跃单元作用域核对 codec 所有者，不采用 codec 自报的单元名。会话只接受数据包与资源包，经普通目录读取器、`inspect`、Guard 和信任流程；不会提升为内置包或沿用 codec 的批准。
+
+装载票据在取证前登记，首次完整列表按实际文件声明计入累计原始字节，包含 `pack.json`；取证后还须核对文件表与计量快照一致。重复提交同一来源不重复计量，拒收或卸载后仍由会话保留的来源也不归还额度。关闭会话会中止等待中的取证和准入，按逆序卸载仍归该会话所有的具体记录，再通知 Translate 释放来源；后来使用同一 ID 装载的独立记录不受影响。
+
+既有信任协议不提供取消对话框的方法。结束会话会阻止迟到批准触发装载，但已经打开的独立信任页可能仍显示请求；用户之后作出的批准仍可能写入信任存储。这与产物能否重新进入已关闭会话分别处理。相关契约见 `test/contract/translate-online.test.ts`，内存计量与复制隔离见 `test/unit/translate-memory.test.ts`。
+
 ## 关键源码与验证入口
 
 - 清单形状校验：`src/core/kernel/manifest.ts`（`parseManifest`、`UnitManifest`、`Writes`、`CONTENT_ROOTS`、`CODEC_SLOT`）

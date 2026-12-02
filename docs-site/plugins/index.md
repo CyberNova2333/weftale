@@ -70,7 +70,8 @@ Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建�
   new-tab-label="在新窗口全屏打开 ↗"
 />
 
-主要调用方向如下（经 Cordis 解耦）：
+主要调用及产物流向如下（服务调用经 Cordis 解耦，图中虚线表示待装载产物）：
+
 - **Kernel ──→ Platform**：读取 `host:backend@1`，固定本次装载后端；
 - **Asset ──→ Kernel**：`kernel:unit-files` 读取资源包；
 - **Asset ──→ Platform**：`platform:host.resolveAssetUrl` 重定向包内地址；
@@ -78,9 +79,9 @@ Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建�
 - **ScriptPlay ──→ Audio**：`audio:channel.playVoice` 播放语音；
 - **ScriptPlay ──→ Stage / Audio**：`script:presentation@1` 演出执行者；
 - **Stage / Audio / Text / Explore ──→ Asset**：`asset:acquire` 取资源；
-- **Translate ──→ Asset**：伪装资源包与内存包生命周期绑定。
+- **Translate 产物 ──→ Kernel 准入 ──→ Asset**：标准资源包经用户逐个装载后进入 Asset；本次会话模式由启动层与外壳协调 Kernel／Translate 控制面，Translate 不直接调用 Asset。
 
-上述方向全部经 Cordis，不存在直接模块引用；某个插件缺席时，调用方按既有降级语义继续，例如没有 Audio 时台词照常推进，只标出「音频暂未提供」。
+服务调用均经 Cordis，不存在跨根插件的运行时代码引用；产物装载另经 Kernel 正常准入。某个插件缺席时，调用方按既有降级语义继续，例如没有 Audio 时台词照常推进，只标出「音频暂未提供」。
 
 ## 相关链接
 

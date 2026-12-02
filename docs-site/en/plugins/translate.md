@@ -52,7 +52,7 @@ Names and policies strictly follow `src/core/translate/contract.ts`.
 | `translate:on-progress` | Notification | — | Job stage progress updates |
 | `translate:on-failed` | Notification | — | Job failure details |
 | `translate:codec@1` | Implementation slot (multi) | `public` (`isolatedOnly` + `exclusiveUnit` + `selectPolicy: 'never'`) | Contract-enforced isolated and exclusive execution; registered via loader proxy only |
-| `translate:emitter@1` | Implementation slot (single) | `trusted` | Default `directory`, writing standard directory trees |
+| `translate:emitter@1` | Implementation slot (single) | `trusted` | Default `directory` writes standard directory trees; the built-in control plane binds `memory` per online session without changing global selection |
 
 ### Service Methods
 
@@ -117,9 +117,19 @@ Directory inputs enforce bounds during enumeration on file counts, directory cou
 - Emission does not grant trust or auto-load packs; users must manually select and load generated packs through standard admission checks.
 - Unsigned output packs require explicit user approval during loading.
 
+### In-Memory Outputs for the Current Session
+
+The dashboard's current-session mode uses the built-in `memory` emitter. Each complete pack is sealed in memory and passed as a standard `DirectorySource` to the existing directory reader. `list()` returns file metadata, and `read()` returns independent byte copies. This mode writes neither disk nor OPFS and does not register packs for automatic restoration on the next launch.
+
+The built-in control plane owns these sessions; public `translate:run` and the default `directory` emitter remain unchanged. “Online” here means runtime conversion, not additional network access. Data packs still populate registries and asset packs use the ordinary Asset source stack. Users choose each output for loading through normal integrity, budget, Guard, and trust checks. Codec trust is not inherited by its output, and an existing unit with the same ID is not silently replaced.
+
+A job may retain multiple packs. Their cumulative raw bytes, including manifests, remain charged against the session's output budget. Job completion or unloading a pack does not reset that charge; the session retains the source until it ends. This ownership is separate from the single retained result used for failed offline emission retries and from Asset's decoded-cache budget.
+
+A session belongs to the actual selected codec unit's scope. Closing the dashboard hides the current-session view; reopening it allows inspection or explicitly ending the session. Ending it, changing input, retrying the entire online job, unloading its codec, or disposing its parent scope stops publication and pending work, unloads its own admitted packs, and only then releases the original bytes. Closing is idempotent; late results cannot remount packs, and a later unit loaded through another entry point with the same ID is not accidentally unloaded.
+
 ### Shell Integration
 
-The built-in shell's "Offline Translation" dashboard provides:
+The built-in translation dashboard defaults to offline directory output and also offers a current-session mode:
 
 1. Selecting or dropping directories / ZIP archives.
 2. Detection, with confirmation prompts for confidence below 100%.
@@ -134,6 +144,7 @@ Tauri windows disable native drag-and-drop interception, reading dragged files a
 
 - **Completed**: Four services, rule registry and queries, loader proxy registration, isolated execution, ZIP archive unpacking, directory emitter, progress/failure notifications, and the built-in offline translation dashboard.
 - **Completed**: Staging and atomic commit policies for translation artifacts; web and Tauri hosts utilizing their respective host backends.
+- **Implemented**: In-memory emission, actual codec ownership, ordinary directory admission, cumulative budgets, and unload-before-release session cleanup, while preserving offline defaults and public job signatures.
 - By design, generated packs are not automatically loaded; loading remains initiated by users and audited by guard.
 - **Format extension boundary**: The repository intentionally contains no built-in codecs for specific external formats; format support depends entirely on loaded codec units.
 

@@ -67,6 +67,8 @@
 | `src/core/kernel/guard/judge.ts` | 无状态 `fail-closed` 判定纯函数，输出三态 `Verdict` 与 `UnitPolicyGrant` | `evaluateGuard / judge / DEFAULT_BUDGET / Verdict` | `src/core/kernel/loader.ts`、`src/core/kernel/index.ts` |
 | `src/core/kernel/guard/proxy.ts` | 统一 Cordis 内核级 AOP 代理拦截层与 `ask-on-use` 混合异步提权 | `KernelGuard / createGuardedUnitState` | `src/core/kernel/loader.ts` |
 | `src/core/kernel/loader.ts` | 编排七步单元装载、作用域注入、数据挂载、非拒绝弃用实现位审计（`AUDIT_DEPRECATED_SLOT`）与卸载回滚 | `LoaderConfig / LoadOutcome / ReportEntry` | Kernel 内部、外壳有限控制面与 `test/contract/deprecated-slot.test.ts` |
+| `src/core/asset/{variant-rules,pipeline,index}.ts` | 校验自动变体旁文件，在解析阶段冻结规则与环境，维护候选依赖及缓存失效 | `parseVariantRules / matchingVariants / AssetPipeline` | `test/unit/asset-variants.test.ts`、`test/contract/asset-variants.test.ts` |
+| `src/core/translate/{memory,jobs,index}.ts`、`src/core/kernel/loader.ts`、`src/shell/translate.ts` | 在选定 codec 的实际作用域下管理内存产物会话，经普通目录读取与准入逐包装卸；关闭后释放来源 | `TranslateControl / PreparedOnlineTranslation / KernelOnlineSession / createMemoryOutput` | `src/boot/main.ts` 协调封闭控制面；`test/contract/translate-online.test.ts` 与 `test/ui/translate-board.test.ts` |
 | `src/core/*/contract.ts` | 声明 16 个已实现大插件（`runtime` 15、`editor` 16）的服务方法、阶段策略与插槽 | 各根插件契约导出 | `build/rpm-plugin.ts` 与 `Kernel` |
 
 相关专题：[七步单元装载管线与三态 guard 裁决](modules/loader-and-guard.md)；相关验证：`pnpm run test:node -- rpm`、`pnpm run test:node -- layering`。
