@@ -2,6 +2,7 @@
 """只读公网在线验收：版本、运行时原创示例、编辑器和已有响应头检查。"""
 import argparse
 import json
+import os
 import re
 import time
 import urllib.request
@@ -40,6 +41,16 @@ def get_receipt():
     return receipt
 
 def run(engine,records,save):
+    # 容器内按挂载目录的实际属主运行 Firefox；不重设用户目录或关闭浏览器安全策略。
+    if engine=="firefox" and os.environ.get("GITHUB_ACTIONS")=="true":
+        owner=Path.home().stat()
+        info={"case":"browser-process-identity","status":"RUNNING","uid_before":os.geteuid(),"home_owner_uid":owner.st_uid,"home_owner_gid":owner.st_gid}
+        records.append(info);save()
+        if os.geteuid()==0 and owner.st_uid!=0:
+            os.setgroups([]);os.setgid(owner.st_gid);os.setuid(owner.st_uid)
+        assert os.geteuid()==owner.st_uid,"浏览器进程必须与既有用户目录属主一致"
+        info.update(status="PASS",uid_after=os.geteuid());save()
+        print(json.dumps(info,ensure_ascii=False),flush=True)
     get_receipt()
     print(json.dumps({"phase":"版本核验","engine":engine,"commit":LOCK["commit"]},ensure_ascii=False),flush=True)
     from playwright.sync_api import sync_playwright
@@ -126,7 +137,7 @@ if __name__=="__main__":
         assert all(re.fullmatch("[a-f0-9]{64}",value) for value in EXPECTED_SCOPES.values())
         save();run(args.engine,records,save)
     except Exception as error:
-        records.append({"case":"verification-environment","status":"FAIL","reason":type(error).__name__,"detail":str(error)[:200]})
+        records.append({"case":"verification-environment","status":"FAIL","reason":type(error).__name__,"detail":str(error)[:8192]})
     finally:
         report["success"]=bool(records) and all(row["status"]=="PASS" for row in records);save()
     raise SystemExit(0 if report["success"] else 1)

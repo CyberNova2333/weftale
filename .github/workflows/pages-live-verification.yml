@@ -1,6 +1,13 @@
 name: 网页体验站公网验收
 on:
   workflow_dispatch:
+    inputs:
+      engine:
+        description: '选择需要验证的浏览器'
+        type: choice
+        required: true
+        default: all
+        options: [all, chromium, firefox, webkit]
 permissions:
   contents: read
 concurrency:
@@ -18,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [chromium, firefox, webkit]
+        engine: ${{ fromJSON(inputs.engine == 'firefox' && '["firefox"]' || inputs.engine == 'chromium' && '["chromium"]' || inputs.engine == 'webkit' && '["webkit"]' || '["chromium","firefox","webkit"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
