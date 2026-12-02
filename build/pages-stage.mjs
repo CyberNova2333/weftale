@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// 将显式 --pages 构建生成的字节收窄为两个裸静态站点；不上传、不改变部署配置。
+import { createHash } from 'node:crypto'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { dirname, extname, join, relative, resolve, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { scanPaths } from './scan-release.mjs'
+
+const worker = readFileSync(new URL('./pages-worker.js', import.meta.url), 'utf8')
+const bootstrap = readFileSync(new URL('./pages-bootstrap.js', import.meta.url), 'utf8')
+const hash = bytes => createHash('sha256').update(bytes).digest('hex')
+const MIME = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.json':'application/json', '.txt':'text/plain; charset=utf-8', '.md':'text/plain; charset=utf-8', '.csp':'text/plain; charset=utf-8', '.svg':'image/svg+xml', '.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.webp':'image/webp', '.ico':'image/x-icon', '.gif':'image/gif', '.woff':'font/woff', '.woff2':'font/woff2', '.otf':'font/otf', '.ttf':'font/ttf', '.wasm':'application/wasm', '.bin':'application/octet-stream', '.mp3':'audio/mpeg', '.ogg':'audio/ogg', '.wav':'audio/wav', '.mp4':'video/mp4', '.webm':'video/webm' }
+const require = (condition, message) => { if (!condition) throw Error(message) }
+const pathName = name => /^[A-Za-z0-9_./-]+$/.test(name) && name.split('/').every(p => p && p !== '.' && p !== '..')
+const policyOf = (dir, name) => { const s=readFileSync(join(dir,name),'utf8').trim(); require(s.length > 0 && !s.includes('\n') && !s.includes('\r'), '缺少有效策略'); return s }
+function list(root) {
+  const out=[]
+  function visit(dir) {
+    for (const name of readdirSync(dir).sort()) {
+      const p=join(dir,name), st=lstatSync(p)
+      require(!st.isSymbolicLink(),'发布产物不接受符号链接')
+      if (st.isDirectory()) visit(p)
+      else { require(st.isFile(),'发布产物必须为普通文件'); out.push(relative(root,p).split(sep).join('/')) }
+    }
+  }
+  require(lstatSync(root).isDirectory() && !lstatSync(root).isSymbolicLink(),'构建目录无效');visit(root);return out
+}
+function get(root,name) { require(pathName(name),'不合格的相对产物路径'); const p=join(root,name);require(lstatSync(p).isFile()&&!lstatSync(p).isSymbolicLink(),'产物不是普通文件');const b=readFileSync(p);require(b.length<=64*1024*1024,'单文件超出静态发布预算');return b }
+function output(file,bytes) { mkdirSync(dirname(file),{recursive:true});writeFileSync(file,bytes,{flag:'wx'}) }
+function marker(dir,target) {
+  const m=JSON.parse(get(dir,'pages-build.json').toString('utf8')),rpm=JSON.parse(get(dir,'rpm.json').toString('utf8'))
+  require(m.target===target && rpm.buildChannel==='release' && typeof rpm.buildId==='string' && !rpm.buildId.endsWith('-dirty'),'须使用干净的 --pages release 构建')
+  require(rpm.manifestHash && typeof rpm.manifestHash==='string','缺少 RPM 哈希')
+  require(m.origins && ['shell','trust'].every(k=>{const v=m.origins[k];try { const u=new URL(v);return u.protocol==='https:'&&u.origin===v }catch{return false}}) && m.origins.shell!==m.origins.trust,'构建双源不合格')
+  return {origins:m.origins,buildId:rpm.buildId}
+}
+function addFiles(files,root,names) { for(const name of names) { require(!files.has(name),'重复产物');files.set(name,get(root,name)) } }
+function entryHtml(bytes,trustVersion) {
+  let html=bytes.toString('utf8')
+  html=html.replace(/<base href="\.\/offline-app\/[a-f0-9]{64}\/" data-offline-trust="[a-f0-9]{64}">/,'')
+  require(!/<base\b/i.test(html)&&html.includes('<head>'),'入口的基址不符合构建契约')
+  return Buffer.from(html.replace('<head>','<head>\n    <base href="./" data-offline-trust="'+trustVersion+'">'))
+}
+function editorFiles(dir) {
+  // Vite 的输出清单只在此构建模式生成。以编辑器入口和所有根插件入口为根，不拷贝信任页入口及其私有依赖。
+  const manifest=JSON.parse(get(dir,'.vite/manifest.json').toString('utf8'))
+  const selected=new Set(),seen=new Set()
+  function collect(key) {
+    if(seen.has(key))return;seen.add(key);const e=manifest[key];require(e&&typeof e.file==='string','构建清单依赖缺失')
+    selected.add(e.file);for(const name of [...e.css??[],...e.assets??[]])selected.add(name)
+    for(const dep of [...e.imports??[],...e.dynamicImports??[]])collect(dep)
+  }
+  require(manifest['editor.html'],'缺少编辑器入口清单');collect('editor.html')
+  for(const [key,e] of Object.entries(manifest)) if(e.file?.startsWith('core/'))collect(key)
+  for(const name of list(dir)) if(/^(brand|fonts|licenses|builtin)\//.test(name)||['rpm.json','ir-1.schema.json','codec-sandbox.html','codec-sandbox.csp'].includes(name)) selected.add(name)
+  return [...selected].filter(name=>name!=='editor.html'&&name!=='trust.html').sort()
+}
+function createScope(root,role,files,origins,entry,policies,trustVersion) {
+  const origin=role==='trust'?origins.trust:origins.shell
+  const meta={}
+  for(const [name,bytes] of [...files.entries()].sort(([a],[b])=>a<b?-1:a>b?1:0)) {
+    require(pathName(name)&&!name.startsWith('payload/')&&!['worker.js','bootstrap.js','bootstrap.html'].includes(name),'保留路径冲突')
+    const type=MIME[extname(name).toLowerCase()];require(type,'不支持的发布文件类型：'+name)
+    const policy=name===entry?policies.entry:name==='codec-sandbox.html'?policies.codec:undefined
+    require(!name.endsWith('.html')||policy,'不允许未登记的 HTML 文档')
+    meta[name]={hash:hash(bytes),size:bytes.length,type,...(policy?{policy,document:name===entry?(role==='trust'?'iframe':'document'):'iframe'}:{})}
+  }
+  require(meta[entry],'缺少受保护入口')
+  const version=hash(JSON.stringify({role,origin,entry,meta,origins,trustVersion,worker:hash(worker),bootstrap:hash(bootstrap)}))
+  const scope=(role==='trust'?'/offline-trust/':'/offline-app/')+version+'/'
+  const dir=join(root,scope.slice(1));mkdirSync(dir,{recursive:true})
+  const configuration={role,origin,scope,version,entry,shellOrigin:origins.shell,trustOrigin:origins.trust,trustVersion}
+  const js=Buffer.from('const release = '+JSON.stringify(configuration)+'\n'+bootstrap)
+  const bootstrapPolicy="default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; frame-src "+(role==='trust'?"'none'":origins.trust)+"; base-uri 'none'; object-src 'none'; form-action 'none'"
+  const html=Buffer.from('<!doctype html><html lang="zh-CN" data-pages-state="loading"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+bootstrapPolicy+'"><title>Weftale · 织叙</title><body><p>正在准备当前发布版本…</p><script src="bootstrap.js"></script></body></html>')
+  for(const [name,bytes,type] of [['bootstrap.html',html,MIME['.html']],['bootstrap.js',js,MIME['.js']]]) {
+    meta[name]={hash:hash(bytes),size:bytes.length,type,raw:true,...(name.endsWith('.html')?{document:'bootstrap',policy:bootstrapPolicy}:{})};output(join(dir,name),bytes)
+  }
+  for(const [name,bytes] of files) {const to=join(dir,'payload',meta[name].hash+'.txt');if(!existsSync(to))output(to,bytes.toString('base64'))}
+  output(join(dir,'worker.js'),'const release = '+JSON.stringify({...configuration,files:meta})+'\n'+worker)
+  require(!existsSync(join(dir,entry)),'受保护入口不应存在于原始静态文件中')
+  return {version,scope,entry,files:Object.keys(meta).length}
+}
+export function stagePages({runtime,editor,output:dest,docsUrl}) {
+  require(!existsSync(dest),'输出目录必须不存在')
+  const rm=marker(runtime,'runtime'),em=marker(editor,'editor')
+  require(JSON.stringify(rm.origins)===JSON.stringify(em.origins)&&rm.buildId===em.buildId,'两个构建必须使用同一来源与双源配置')
+  list(runtime);list(editor)
+  require(scanPaths([runtime,editor]).length===0,'发布产物扫描失败')
+  const origins=rm.origins, main=join(dest,'main'),trust=join(dest,'trust');mkdirSync(main,{recursive:true});mkdirSync(trust,{recursive:true})
+  const trustDirs=readdirSync(join(runtime,'offline-trust'));require(trustDirs.length===1&&/^[a-f0-9]{64}$/.test(trustDirs[0]),'信任页构建目录不合格')
+  const trustSource=join(runtime,'offline-trust',trustDirs[0]),tf=new Map();addFiles(tf,trustSource,list(trustSource).filter(n=>n!=='worker.js'))
+  const tr=createScope(trust,'trust',tf,origins,'trust.html',{entry:policyOf(runtime,'web-trust.csp')})
+  const appDirs=readdirSync(join(runtime,'offline-app'));require(appDirs.length===1&&/^[a-f0-9]{64}$/.test(appDirs[0]),'运行时构建目录不合格')
+  const appSource=join(runtime,'offline-app',appDirs[0]),rf=new Map();addFiles(rf,appSource,list(appSource));rf.set('index.html',entryHtml(get(runtime,'index.html'),tr.version))
+  if(existsSync(join(runtime,'licenses')))addFiles(rf,runtime,list(runtime).filter(n=>n.startsWith('licenses/')))
+  const app=createScope(main,'runtime',rf,origins,'index.html',{entry:policyOf(runtime,'web-shell.csp'),codec:policyOf(runtime,'codec-sandbox.csp')},tr.version)
+  const ef=new Map();addFiles(ef,editor,editorFiles(editor));ef.set('editor.html',entryHtml(get(editor,'editor.html'),tr.version))
+  const ed=createScope(main,'editor',ef,origins,'editor.html',{entry:policyOf(editor,'web-shell.csp'),codec:policyOf(editor,'codec-sandbox.csp')},tr.version)
+  const escape = s=>s.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;')
+  let docs='';if(docsUrl){const u=new URL(docsUrl);require(u.protocol==='https:'&&!u.username&&!u.password,'文档链接必须使用 HTTPS');docs='<li><a href="'+escape(u.href)+'">正式文档</a></li>'}
+  output(join(main,'index.html'),'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Weftale · 织叙</title><h1>Weftale · 织叙</h1><ul><li><a href="'+app.scope+'bootstrap.html">运行时</a></li><li><a href="'+ed.scope+'bootstrap.html">编辑器</a></li>'+docs+'</ul></html>')
+  output(join(main,'launcher-worker.js'),readFileSync(new URL('./pages-launcher-worker.js',import.meta.url)))
+  output(join(trust,'index.html'),'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Weftale 信任源</title><p>独立信任源</p></html>')
+  output(join(main,'.nojekyll'),'');output(join(trust,'.nojekyll'),'')
+  const result={buildId:rm.buildId,origins,runtime:app,editor:ed,trust:tr};output(join(dest,'versions.json'),JSON.stringify(result,null,2)+'\n');return result
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
+  const arg=name=>process.argv.find(s=>s.startsWith('--'+name+'='))?.slice(name.length+3)
+  const out=arg('out');require(out,'须指定 --out=<新目录>');console.log(JSON.stringify(stagePages({runtime:resolve('dist'),editor:resolve('dist-editor'),output:resolve(out),docsUrl:arg('docs-url')}),null,2))
+}

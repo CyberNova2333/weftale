@@ -7,6 +7,7 @@ import { build } from 'vite'
 
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3)
 process.env.ADV_BUILD_HOST = 'web'
+process.env.ADV_WEB_PAGES = process.argv.includes('--pages') ? '1' : '0'
 process.env.ADV_WEB_SHELL_ORIGIN = arg('shell-origin') ?? process.env.ADV_WEB_SHELL_ORIGIN ?? ''
 process.env.ADV_WEB_TRUST_ORIGIN = arg('trust-origin') ?? process.env.ADV_WEB_TRUST_ORIGIN ?? ''
 await build({ mode: 'release', configLoader: 'bundle' })

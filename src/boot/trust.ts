@@ -3,7 +3,7 @@
 // 信任页入口（设计文稿 §16.10、TBD 16；界面见附录 D Q28／Q32／Q41）。信任页是独立源的另一个文档，有自己的入口；
 // 它的运行环境判断也只放在 src/boot/ 下（R4）。样式与字体全部来自本页内置文件（SUI1）。
 import '../trust/trust.css'
-import { preparedTrustVersion } from '../host/web/offline'
+import { pagesScopeReady, preparedTrustVersion } from '../host/web/offline'
 import { serveTrustPage } from '../trust/page'
 import { createIsolatedOnlineVault } from '../trust/online-vault'
 import { startTrustUi } from '../trust/ui/app'
@@ -17,23 +17,36 @@ import { decodeRootPublicKey } from '../shared/signing-list'
 
 declare const __ADV_SHELL_ORIGIN__: string
 declare const __ADV_BUILD_CHANNEL__: string
+declare const __ADV_WEB_PAGES__: boolean
 
 // 信任页自己的运行环境判断（本文档唯一一处）
-const tauri = hasTauri()
-const ui = startTrustUi(document.body)
-const allowLoopbackHttp = typeof __ADV_BUILD_CHANNEL__ !== 'undefined' && __ADV_BUILD_CHANNEL__ === 'debug'
+async function start() {
+  const tauri = hasTauri()
+  if (typeof __ADV_WEB_PAGES__ !== 'undefined' && __ADV_WEB_PAGES__ && (tauri || !await pagesScopeReady('trust'))) {
+    document.body.textContent = '静态发布的信任页版本尚未受控'
+    return
+  }
+  const ui = startTrustUi(document.body)
+  const allowLoopbackHttp = typeof __ADV_BUILD_CHANNEL__ !== 'undefined' && __ADV_BUILD_CHANNEL__ === 'debug'
 
-serveTrustPage({
-  shellOrigin: tauri ? tauriOrigin('tauri') : __ADV_SHELL_ORIGIN__,
-  storage: tauri ? tauriTrustStorage() : indexedDbTrustStorage(),
-  onlineVault: tauri
-    ? tauriTrustOnlineVault()
-    : createIsolatedOnlineVault({ store: indexedDbOnlineVaultStore(), allowLoopbackHttp }),
-  rootKey: SIGNING_ROOT_KEY === undefined ? undefined : decodeRootPublicKey(SIGNING_ROOT_KEY),
-  embeddedSigningList: EMBEDDED_SIGNING_LIST,
-  onDecision: (pending) => ui.decision(pending),
-  onTheme: (theme) => ui.theme(theme),
-  onManage: (manager) => ui.manage(manager),
-  offlineVersion: tauri ? undefined : preparedTrustVersion,
-  onBack: () => ui.back(),
+  serveTrustPage({
+    shellOrigin: tauri ? tauriOrigin('tauri') : __ADV_SHELL_ORIGIN__,
+    storage: tauri ? tauriTrustStorage() : indexedDbTrustStorage(),
+    onlineVault: tauri
+      ? tauriTrustOnlineVault()
+      : createIsolatedOnlineVault({ store: indexedDbOnlineVaultStore(), allowLoopbackHttp }),
+    rootKey: SIGNING_ROOT_KEY === undefined ? undefined : decodeRootPublicKey(SIGNING_ROOT_KEY),
+    embeddedSigningList: EMBEDDED_SIGNING_LIST,
+    onDecision: (pending) => ui.decision(pending),
+    onTheme: (theme) => ui.theme(theme),
+    onManage: (manager) => ui.manage(manager),
+    offlineVersion: tauri ? undefined : typeof __ADV_WEB_PAGES__ !== 'undefined' && __ADV_WEB_PAGES__
+      ? async () => await pagesScopeReady('trust') ? /^\/offline-trust\/([a-f0-9]{64})\/trust\.html$/.exec(location.pathname)?.[1] : undefined
+      : preparedTrustVersion,
+    onBack: () => ui.back(),
+  })
+}
+void start().catch(error => {
+  document.body.textContent = '信任页启动失败'
+  console.error(error)
 })

@@ -55,3 +55,32 @@ export async function preparedTrustVersion(): Promise<string | undefined> {
   const version = /^\/offline-trust\/([a-f0-9]{64})\/trust\.html$/.exec(location.pathname)?.[1]
   if (version && await prepareOfflineWorker(new URL('worker.js', location.href))) return version
 }
+
+/** 裸静态发布只接受当前不可变作用域的活跃控制器；本检查不注册或替换 Worker。 */
+export async function pagesScopeReady(role: 'app' | 'trust'): Promise<boolean> {
+  try {
+    if (!isSecureContext || !navigator.serviceWorker) return false
+    const pattern = role === 'app'
+      ? /^\/offline-app\/[a-f0-9]{64}\/(?:index|editor)\.html$/
+      : /^\/offline-trust\/[a-f0-9]{64}\/trust\.html$/
+    if (!pattern.test(location.pathname) || location.search) return false
+    const scope = new URL('./', location.href).href
+    const script = new URL('worker.js', scope).href
+    const sw = navigator.serviceWorker
+    const controller = sw.controller
+    if (!controller || controller.scriptURL !== script || controller.state !== 'activated') return false
+    const registration = await sw.getRegistration(scope)
+    if (registration?.scope !== scope || registration.active?.scriptURL !== script || registration.active.state !== 'activated' || sw.controller !== controller) return false
+    return await new Promise<boolean>(resolve => {
+      const channel = new MessageChannel()
+      const finish = (ready: boolean) => {
+        clearTimeout(timer)
+        channel.port1.close()
+        resolve(ready && sw.controller === controller && controller.state === 'activated')
+      }
+      const timer = setTimeout(() => finish(false), 5_000)
+      channel.port1.onmessage = event => finish(event.data === true)
+      try { controller.postMessage('offline-ready', [channel.port2]) } catch { finish(false) }
+    })
+  } catch { return false }
+}

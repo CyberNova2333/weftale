@@ -46,6 +46,7 @@ function webCspFiles(origins: WebOrigins) {
     generateBundle(this: { emitFile(file: { type: 'asset'; fileName: string; source: string }): void }) {
       this.emitFile({ type: 'asset', fileName: 'web-shell.csp', source: shellCsp(origins) })
       this.emitFile({ type: 'asset', fileName: 'web-trust.csp', source: trustCsp(origins) })
+      if (process.env.ADV_WEB_PAGES === '1') this.emitFile({ type: 'asset', fileName: 'pages-build.json', source: JSON.stringify({ origins, target: process.env.ADV_BUILD_TARGET === 'editor' ? 'editor' : 'runtime' }) })
     },
   }
 }
@@ -61,12 +62,15 @@ export default defineConfig(({ mode }) => {
   const web: WebOrigins | undefined = channel === 'release' && process.env.ADV_BUILD_HOST === 'web'
     ? parseWebOrigins(process.env.ADV_WEB_SHELL_ORIGIN, process.env.ADV_WEB_TRUST_ORIGIN) : undefined
   const origins = web ?? (channel === 'release' ? { shell: '', trust: '' } : { shell: DEV_SHELL_ORIGIN, trust: DEV_TRUST_ORIGIN })
+  const pages = web !== undefined && process.env.ADV_WEB_PAGES === '1'
   return {
     // 网页发布用相对基址，可部署到子路径（Q83）
     ...(web ? { base: './' } : {}),
+    ...(pages ? { build: { manifest: true } } : {}),
     plugins: [unicodeData(), isolationPlugin(), acgcoreWasm(), ...(isTest ? [] : [rpmPlugin(channel, target)]), ...(web ? [webCspFiles(web), ...(target === 'runtime' ? [offlinePlugin(web)] : [])] : [])],
     define: isTest ? {} : {
       __ADV_EDITOR__: JSON.stringify(target === 'editor'),
+      __ADV_WEB_PAGES__: JSON.stringify(pages),
       __ADV_SHELL_ORIGIN__: JSON.stringify(origins.shell),
       __ADV_TRUST_ORIGIN__: JSON.stringify(origins.trust),
       __ADV_TRUST_PAGE__: JSON.stringify(origins.trust ? `${origins.trust}/trust.html` : ''),

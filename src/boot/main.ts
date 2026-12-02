@@ -27,6 +27,7 @@ import { createOnlinePreference } from '../shell/online-pref'
 import { BOOT_DEADLINE_MS, withDeadline, type BootRun } from './deadline'
 
 declare const __ADV_EDITOR__: boolean
+declare const __ADV_WEB_PAGES__: boolean
 declare const __ADV_BUILD_CHANNEL__: BuildChannel
 declare const __ADV_TRUST_ORIGIN__: string
 declare const __ADV_TRUST_PAGE__: string
@@ -156,12 +157,14 @@ async function selectHost(rpm: Rpm): Promise<SelectedHost> {
   const trustVersion = document.querySelector<HTMLBaseElement>('base[data-offline-trust]')?.dataset.offlineTrust
   const appVersion = /\/offline-app\/([a-f0-9]{64})\/$/.exec(new URL(document.baseURI).pathname)?.[1]
   const offlineRelease = appVersion && trustVersion && /^[a-f0-9]{64}$/.test(trustVersion)
+  if (typeof __ADV_WEB_PAGES__ !== 'undefined' && __ADV_WEB_PAGES__ && !offlineRelease) throw new BootRefused('GUARD_INDETERMINATE', '静态发布版本信息缺失')
   bootStage = 'trust-connect'
   const trustPage = offlineRelease ? new URL(`/offline-trust/${trustVersion}/trust.html`, __ADV_TRUST_ORIGIN__).href : __ADV_TRUST_PAGE__
   const frame = await connectTrustFrame(trustPage, __ADV_TRUST_ORIGIN__, undefined, 'isolated-origin')
   const prepareOffline = offlineRelease ? async () => {
     if (await frame.offlineVersion() !== trustVersion) return false
-    const { prepareOfflineWorker } = await import('../host/web/offline')
+    const { prepareOfflineWorker, pagesScopeReady } = await import('../host/web/offline')
+    if (typeof __ADV_WEB_PAGES__ !== 'undefined' && __ADV_WEB_PAGES__) return pagesScopeReady('app')
     return prepareOfflineWorker(new URL(`../../offline-${appVersion}.js`, document.baseURI))
   } : undefined
   return { hostKind: 'web', host: createWebHost(), trust: frame, picker: webPackPicker(), prepareOffline }
@@ -188,6 +191,11 @@ function afterFirstFrame(): Promise<void> {
 async function bootSteps(run: BootRun): Promise<KernelControl> {
   bootStage = 'rpm'
   setState('verifying')
+  if (typeof __ADV_WEB_PAGES__ !== 'undefined' && __ADV_WEB_PAGES__) {
+    const { pagesScopeReady } = await import('../host/web/offline')
+    if (!await pagesScopeReady('app')) throw new BootRefused('GUARD_INDETERMINATE', '静态发布的版本作用域尚未受控')
+    run.live()
+  }
   const raw: unknown = await fetch(new URL('rpm.json', document.baseURI), { cache: 'no-store' }).then((r) => r.json())
   run.live()
   if (!isRpmShape(raw)) throw new BootRefused('GUARD_INDETERMINATE', 'rpm.json 形状不合格')
