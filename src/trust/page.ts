@@ -81,6 +81,12 @@ export function serveTrustPage(options: TrustPageOptions): void {
     port.onmessage = (msg: MessageEvent) => void handle(port, msg.data as { id: number; method: string; params: unknown })
     port.postMessage({ type: 'ready' })
   })
+  // 在注册完消息监听后主动通知外壳就绪，避免模块晚于 iframe load 时丢失握手包
+  if (window.parent && window.parent !== window && typeof window.parent.postMessage === 'function') {
+    try {
+      window.parent.postMessage({ type: 'adv-trust-loaded' }, options.shellOrigin)
+    } catch {}
+  }
 
   async function handle(port: MessagePort, msg: { id: number; method: string; params: unknown }): Promise<void> {
     const reply = (result: unknown) => port.postMessage({ id: msg.id, result })

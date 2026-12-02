@@ -54,6 +54,8 @@ export interface TrustFrame {
 /** 信任页加载并应答的期限。 */
 export const TRUST_READY_MS = 10_000
 const ONLINE_VAULT_CALL_MS = 35_000
+const HANDSHAKE_RETRY_MS = 250
+const MAX_HANDSHAKE_ATTEMPTS = 24
 
 export async function connectTrustFrame(
   trustPageUrl: string,
@@ -73,54 +75,147 @@ export async function connectTrustFrame(
   setActive(false)
   // 「复制指纹」需要跨源 iframe 的剪贴板写入权限
   frame.allow = 'clipboard-write'
-  const channel = new MessageChannel()
-  const port = channel.port1
   const waiting = new Map<number, Pending>()
   let seq = 0
 
   // 统一的关闭路径（漏洞审计报告 P2-04）：超时、消息无法读取、启动失败都走这里——撤掉 iframe、关掉端口、
   // 拒绝全部未完成的调用。用户裁决本身不设期限：等的是人。
+  let activePort: MessagePort | undefined
+  const pendingPorts = new Set<MessagePort>()
+  let settled = false
+  let retryTimer: ReturnType<typeof setInterval> | undefined
+  let attempts = 0
   let closed: Error | undefined
   let failStartup: (error: Error) => void = () => {}
+  let resolveReady!: () => void
+  const ready = new Promise<void>((resolve) => { resolveReady = resolve })
+
+  const clearPendingPorts = () => {
+    for (const port of pendingPorts) {
+      port.onmessage = null
+      port.onmessageerror = null
+      port.close()
+    }
+    pendingPorts.clear()
+  }
+
+  let onWindowMessage = (_ev: MessageEvent) => {}
+  let onFrameLoad = () => {}
+  let onFrameError = () => {}
+  const cleanupHandshake = () => {
+    if (retryTimer !== undefined) {
+      clearInterval(retryTimer)
+      retryTimer = undefined
+    }
+    window.removeEventListener('message', onWindowMessage)
+    frame.removeEventListener('load', onFrameLoad)
+    frame.removeEventListener('error', onFrameError)
+  }
+
   const close = (reason: Error) => {
     if (closed) return
     closed = reason
+    cleanupHandshake()
+    clearPendingPorts()
+    if (activePort) {
+      activePort.onmessage = null
+      activePort.onmessageerror = null
+      activePort.close()
+      activePort = undefined
+    }
     failStartup(reason)
     for (const p of waiting.values()) p.reject(reason)
     waiting.clear()
-    port.onmessage = null
-    port.close()
     frame.remove()
   }
   const startup = new Promise<never>((_, reject) => { failStartup = reject })
   const deadline = setTimeout(() => close(new Error('信任页没有应答')), readyMs)
-  try {
-    const loaded = new Promise<void>((resolve, reject) => {
-      frame.addEventListener('load', () => resolve(), { once: true })
-      frame.addEventListener('error', () => reject(new Error('信任页加载失败')), { once: true })
-    })
-    document.body.appendChild(frame)
-    await Promise.race([loaded, startup])
 
-    const ready = new Promise<void>((resolve) => {
-      port.onmessage = (ev: MessageEvent) => {
-        const msg = ev.data as { type?: string; id?: number; result?: unknown; error?: string }
-        if (msg.type === 'ready') return resolve()
-        const p = msg.id !== undefined ? waiting.get(msg.id) : undefined
-        if (!p) return
-        waiting.delete(msg.id!)
-        if (msg.error !== undefined) p.reject(new Error(msg.error))
-        else p.resolve(msg.result)
+  const attemptConnect = () => {
+    if (settled || closed || attempts >= MAX_HANDSHAKE_ATTEMPTS) return
+    const targetWindow = frame.contentWindow
+    if (!targetWindow) return
+    attempts += 1
+    const channel = new MessageChannel()
+    const port = channel.port1
+    pendingPorts.add(port)
+    port.onmessage = (ev: MessageEvent) => {
+      const msg = ev.data as { type?: string }
+      if (msg?.type !== 'ready') return
+      if (settled || closed) {
+        pendingPorts.delete(port)
+        port.onmessage = null
+        port.close()
+        return
       }
-    })
-    port.onmessageerror = () => close(new Error('信任页消息无法读取'))
-    frame.contentWindow!.postMessage({ type: 'adv-trust-connect' }, trustOrigin, [channel.port2])
+      settled = true
+      pendingPorts.delete(port)
+      activePort = port
+      clearPendingPorts()
+      cleanupHandshake()
+      port.onmessage = (rpcEv: MessageEvent) => {
+        const rpc = rpcEv.data as { id?: number; result?: unknown; error?: string }
+        const p = rpc.id !== undefined ? waiting.get(rpc.id) : undefined
+        if (!p) return
+        waiting.delete(rpc.id!)
+        if (rpc.error !== undefined) p.reject(new Error(rpc.error))
+        else p.resolve(rpc.result)
+      }
+      port.onmessageerror = () => close(new Error('信任页消息无法读取'))
+      resolveReady()
+    }
+    try {
+      targetWindow.postMessage({ type: 'adv-trust-connect' }, trustOrigin, [channel.port2])
+    } catch {
+      pendingPorts.delete(port)
+      port.onmessage = null
+      port.close()
+      channel.port2.close()
+    }
+  }
+
+  const startRetryLoop = () => {
+    if (settled || closed || retryTimer !== undefined) return
+    retryTimer = setInterval(() => {
+      if (settled || closed || attempts >= MAX_HANDSHAKE_ATTEMPTS) {
+        if (retryTimer !== undefined) {
+          clearInterval(retryTimer)
+          retryTimer = undefined
+        }
+        return
+      }
+      attemptConnect()
+    }, HANDSHAKE_RETRY_MS)
+  }
+
+  onWindowMessage = (ev: MessageEvent) => {
+    if (settled || closed) return
+    if (ev.origin !== trustOrigin || ev.source !== frame.contentWindow) return
+    if ((ev.data as { type?: string })?.type !== 'adv-trust-loaded') return
+    attemptConnect()
+    startRetryLoop()
+  }
+  onFrameLoad = () => {
+    if (settled || closed) return
+    attemptConnect()
+    startRetryLoop()
+  }
+  onFrameError = () => {
+    failStartup(new Error('信任页加载失败'))
+  }
+
+  try {
+    window.addEventListener('message', onWindowMessage)
+    frame.addEventListener('load', onFrameLoad)
+    frame.addEventListener('error', onFrameError)
+    document.body.appendChild(frame)
     await Promise.race([ready, startup])
   } catch (error) {
     close(error instanceof Error ? error : new Error(String(error)))
     throw error
   } finally {
     clearTimeout(deadline)
+    cleanupHandshake()
   }
 
   /**
@@ -128,7 +223,7 @@ export async function connectTrustFrame(
    * 与就绪期限相同）；等用户点选的 decide／manage 不设期限（设计文稿附录 D Q81）。
    */
   const call = <T>(method: string, params: unknown, timeoutMs?: number): Promise<T> => new Promise<T>((resolve, reject) => {
-    if (closed) return reject(closed)
+    if (closed || !activePort) return reject(closed ?? new Error('信任页通道未就绪'))
     const id = ++seq
     let timer: ReturnType<typeof setTimeout> | undefined
     waiting.set(id, {
@@ -140,7 +235,7 @@ export async function connectTrustFrame(
         if (waiting.delete(id)) reject(new Error(`信任页调用超时：${method}`))
       }, timeoutMs)
     }
-    port.postMessage({ id, method, params })
+    activePort.postMessage({ id, method, params })
   })
 
   let active = 0

@@ -152,6 +152,82 @@ describe('信任页批准的持久化与答复', () => {
     bare.send(8, 'back')
     await expect.poll(() => bare.replies.find(r => r.id === 8)?.result).toBe(false)
   })
+
+  it('子帧挂载时向父窗指定 shellOrigin 发送 adv-trust-loaded，并继续忽略第二次连接请求', async () => {
+    if (typeof document === 'undefined') {
+      const loadedMessages: Array<{ data: unknown; targetOrigin: string }> = []
+      const parentChannel = new MessageChannel()
+      ports.push(parentChannel.port1, parentChannel.port2)
+      const parentWin = Object.assign(parentChannel.port1, {
+        postMessage: (data: unknown, targetOrigin: string) => {
+          loadedMessages.push({ data, targetOrigin })
+        },
+      })
+      vi.stubGlobal('window', Object.assign(new EventTarget(), { parent: parentWin }))
+      serveTrustPage({
+        shellOrigin: 'https://shell.example',
+        storage: { load: async () => emptyStore(), save: async () => true },
+        onDecision: () => {},
+      })
+      expect(loadedMessages).toEqual([{ data: { type: 'adv-trust-loaded' }, targetOrigin: 'https://shell.example' }])
+      const ch1 = new MessageChannel()
+      const ch2 = new MessageChannel()
+      ports.push(ch1.port1, ch1.port2, ch2.port1, ch2.port2)
+      const r1: unknown[] = []
+      const r2: unknown[] = []
+      ch1.port1.onmessage = e => r1.push(e.data)
+      ch2.port1.onmessage = e => r2.push(e.data)
+      window.dispatchEvent(new MessageEvent('message', { origin: 'https://shell.example', source: parentWin as never, data: { type: 'adv-trust-connect' }, ports: [ch1.port2] }))
+      window.dispatchEvent(new MessageEvent('message', { origin: 'https://shell.example', source: parentWin as never, data: { type: 'adv-trust-connect' }, ports: [ch2.port2] }))
+      await expect.poll(() => r1.length).toBe(1)
+      expect(r1[0]).toEqual({ type: 'ready' })
+      await new Promise(resolve => setTimeout(resolve, 30))
+      expect(r2).toEqual([])
+      return
+    }
+
+    const moduleUrl = (path: string) => JSON.stringify(new URL(path, location.origin).href)
+    const html = `<body><script type="module">
+      import { serveTrustPage } from ${moduleUrl('/src/trust/page.ts')};
+      import { emptyStore } from ${moduleUrl('/src/trust/logic.ts')};
+      serveTrustPage({
+        shellOrigin: ${JSON.stringify(location.origin)},
+        storage: { load: async () => emptyStore(), save: async () => true },
+        onDecision: () => {},
+      });
+    </script></body>`
+    const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
+    const frame = document.createElement('iframe')
+    const received: Array<{ origin: string; data: unknown }> = []
+    const onMessage = (ev: MessageEvent) => {
+      if (ev.source === frame.contentWindow) received.push({ origin: ev.origin, data: ev.data })
+    }
+    window.addEventListener('message', onMessage)
+    frame.src = url
+    document.body.appendChild(frame)
+    try {
+      await expect.poll(() => received.some((m) => (m.data as { type?: string })?.type === 'adv-trust-loaded')).toBe(true)
+      expect(received[0]).toEqual({ origin: location.origin, data: { type: 'adv-trust-loaded' } })
+
+      const ch1 = new MessageChannel()
+      const ch2 = new MessageChannel()
+      ports.push(ch1.port1, ch1.port2, ch2.port1, ch2.port2)
+      const r1: unknown[] = []
+      const r2: unknown[] = []
+      ch1.port1.onmessage = e => r1.push(e.data)
+      ch2.port1.onmessage = e => r2.push(e.data)
+      frame.contentWindow!.postMessage({ type: 'adv-trust-connect' }, location.origin, [ch1.port2])
+      await expect.poll(() => r1.length).toBe(1)
+      expect(r1[0]).toEqual({ type: 'ready' })
+      frame.contentWindow!.postMessage({ type: 'adv-trust-connect' }, location.origin, [ch2.port2])
+      await new Promise(resolve => setTimeout(resolve, 50))
+      expect(r2).toEqual([])
+    } finally {
+      window.removeEventListener('message', onMessage)
+      frame.remove()
+      URL.revokeObjectURL(url)
+    }
+  })
 })
 
 describe('独立信任页在线保险库边界与并发安全', () => {

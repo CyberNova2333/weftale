@@ -86,7 +86,7 @@ export interface Shell {
   /** 内置界面（core:home 等，Q74、Q86）：由 boot 交给 Platform 以内置条目登记，画法在外壳。 */
   screens: ReadonlyArray<{ readonly name: string; readonly entry: ScreenEntry }>
   setOfflineStatus(status: string): void
-  setBootState(state: string): void
+  setBootState(state: string, detail?: string): void
   attach(a: ShellAttach): void
   /** BS1–BS3：在全部扩展装载及首帧绘制完成后触发 boot:settled 后台巡检。 */
   settle?(): void
@@ -1163,10 +1163,15 @@ export function mountShell(
       offlineStatus = status
       renderLeft()
     },
-    setBootState(state) {
-      if (state === bootState) return
+    setBootState(state, detail) {
+      if (state === bootState && detail === undefined) return
       bootState = state
-      addLog(state.startsWith('refused:') ? `拒绝启动：${state.slice(8)}（${message(state.slice(8))}）` : `启动阶段：${state}`, state.startsWith('refused:'))
+      addLog(
+        state.startsWith('refused:')
+          ? `拒绝启动：${state.slice(8)}（${message(state.slice(8))}）${detail ? `｜${detail}` : ''}`
+          : `启动阶段：${state}`,
+        state.startsWith('refused:'),
+      )
       render()
     },
     attach(a) {

@@ -32,13 +32,26 @@ declare const __ADV_TRUST_ORIGIN__: string
 declare const __ADV_TRUST_PAGE__: string
 
 export class BootRefused extends Error {
-  constructor(readonly code: RejectCode, detail: string) {
+  constructor(readonly code: RejectCode, readonly detail: string) {
     super(`拒绝启动：${code}（${detail}）`)
     this.name = 'BootRefused'
   }
 }
 
-let reportState: ((state: string) => Promise<void>) | undefined
+let reportState: ((state: string, detail?: string) => Promise<void>) | undefined
+let bootStage = 'rpm'
+
+function formatBootDetail(stage: string, error: unknown): string {
+  const raw = error instanceof BootRefused
+    ? error.detail
+    : error instanceof Error
+      ? error.message
+      : typeof error === 'string'
+        ? error
+        : String(error ?? '')
+  const clean = raw.replace(/\s+/g, ' ').trim().slice(0, 180)
+  return clean ? `[${stage}] ${clean}` : `[${stage}]`
+}
 
 // 内置外壳最先挂载，校验失败、拒绝启动也能显示（附录 D Q41）
 const storyKeyboard = createStoryKeyboard()
@@ -56,11 +69,13 @@ let recordDynamicCode = (source: string) => {
 }
 watchDynamicCode(document, (source) => recordDynamicCode(source))
 
-const setState = (state: string) => {
+const setState = (state: string, detail?: string) => {
   document.documentElement.dataset.advBoot = state
-  shell.setBootState(state)
+  if (detail !== undefined) document.documentElement.dataset.advBootDetail = detail
+  else delete document.documentElement.dataset.advBootDetail
+  shell.setBootState(state, detail)
   // 调试渠道：把启动状态经调试路由报给宿主（release 构建中这段连同 dev 挂载标记一并被剔除）
-  if (__ADV_BUILD_CHANNEL__ === 'debug') void reportState?.(state).catch(console.error)
+  if (__ADV_BUILD_CHANNEL__ === 'debug') void reportState?.(state, detail).catch(console.error)
 }
 
 function coreUrl(id: string): string {
@@ -94,6 +109,7 @@ async function selectHost(rpm: Rpm): Promise<SelectedHost> {
   const { hasTauri, invoke, tauriOrigin } = await import('../host/tauri/ipc')
   const { connectTrustFrame } = await import('../host/shared/trust-frame')
   if (hasTauri()) {
+    bootStage = 'host-handshake'
     // A2：握手上报 buildId／manifestHash，宿主对照编译期常量；不符即关闭全部路由
     let tier: HostTier
     try {
@@ -103,8 +119,9 @@ async function selectHost(rpm: Rpm): Promise<SelectedHost> {
     }
     if (__ADV_BUILD_CHANNEL__ === 'debug') {
       const { reportToHost } = await import('../host/tauri/debug-report')
-      reportState = (state) => reportToHost('boot', { state })
+      reportState = (state, detail) => reportToHost('boot', detail !== undefined ? { state, detail } : { state })
     }
+    bootStage = 'trust-connect'
     const { createTauriHost } = await import('../host/tauri/backend')
     const { openHostPack, tauriPackPicker } = await import('../host/tauri/pack-source')
     const trustOrigin = tauriOrigin('trust')
@@ -139,6 +156,7 @@ async function selectHost(rpm: Rpm): Promise<SelectedHost> {
   const trustVersion = document.querySelector<HTMLBaseElement>('base[data-offline-trust]')?.dataset.offlineTrust
   const appVersion = /\/offline-app\/([a-f0-9]{64})\/$/.exec(new URL(document.baseURI).pathname)?.[1]
   const offlineRelease = appVersion && trustVersion && /^[a-f0-9]{64}$/.test(trustVersion)
+  bootStage = 'trust-connect'
   const trustPage = offlineRelease ? new URL(`/offline-trust/${trustVersion}/trust.html`, __ADV_TRUST_ORIGIN__).href : __ADV_TRUST_PAGE__
   const frame = await connectTrustFrame(trustPage, __ADV_TRUST_ORIGIN__, undefined, 'isolated-origin')
   const prepareOffline = offlineRelease ? async () => {
@@ -168,6 +186,7 @@ function afterFirstFrame(): Promise<void> {
 }
 
 async function bootSteps(run: BootRun): Promise<KernelControl> {
+  bootStage = 'rpm'
   setState('verifying')
   const raw: unknown = await fetch(new URL('rpm.json', document.baseURI), { cache: 'no-store' }).then((r) => r.json())
   run.live()
@@ -178,6 +197,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
     throw new BootRefused('GUARD_RPM_HASH_MISMATCH', 'manifestHash 与产物常量不符')
   }
   run.live()
+  bootStage = 'kernel'
   const kernelEntry = rpm.rootPlugins.find((p) => p.id === 'kernel')
   if (!kernelEntry) throw new BootRefused('GUARD_INDETERMINATE', 'RPM 缺少 Kernel')
   if ((await sha256(await fetchBytes(coreUrl('kernel')))) !== kernelEntry.entryHash) {
@@ -190,6 +210,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   run.add(() => frame.dispose())
   run.live()
   const trust = frame.binding
+  bootStage = 'trust-signing-list'
   // 启动时先核验持久化与内嵌清单；无法核验不能带着空官方名单继续装载。
   await Promise.all([trust.signingList(), storyKeyboard.ready, inputScheme.ready, hostBackend.ready, onlinePref.ready])
   run.live()
@@ -239,6 +260,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
         : {}),
     }))
 
+  bootStage = 'roots'
   setState('loading')
   const root = new Context()
   const config: KernelConfig = {
@@ -258,6 +280,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   await kernelFiber
   run.live()
   if (!control) throw new BootRefused('GUARD_INDETERMINATE', 'Kernel 未交出控制面')
+  bootStage = 'builtins'
   // 内置包（附录 D Q42）：根插件之后经同一装载器装载；与 RPM 登记不符即拒绝启动
   for (const pack of rpm.builtinPacks) {
     const raw = (await fetch(new URL(`builtin/${pack.id}.json`, document.baseURI), { cache: 'no-store' }).then((r) => r.json())) as { files?: Record<string, string> }
@@ -267,6 +290,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
     if (outcome.status !== 'loaded') throw new BootRefused(outcome.code, `内置包 ${pack.id} 未通过装载`)
   }
   run.live()
+  bootStage = 'attach'
   // 控制面只交给内置外壳（L11），不进 ctx
   const editorDraftPanel = __ADV_EDITOR__ && author
     ? (await import('../shell/editor-draft')).createEditorDraftPanel(author,
@@ -295,6 +319,6 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
 
 boot().catch((e: unknown) => {
   const code = e instanceof BootRefused ? e.code : (e as { code?: string })?.code ?? 'GUARD_INDETERMINATE'
-  setState(`refused:${code}`)
+  setState(`refused:${code}`, formatBootDetail(bootStage, e))
   console.error(e)
 })

@@ -29,4 +29,58 @@ describe('connectTrustFrame', () => {
       URL.revokeObjectURL(url)
     }
   })
+
+  it('iframe 在 load 后延迟注册 message 监听时，connectTrustFrame 经重试在窗口内成功握手', async () => {
+    const html = `<script>
+      addEventListener('load', () => {
+        setTimeout(() => {
+          addEventListener('message', (e) => {
+            if (e.data?.type === 'adv-trust-connect' && e.ports[0]) {
+              e.ports[0].onmessage = (rpc) => {
+                if (rpc.data?.method === 'signingList') {
+                  e.ports[0].postMessage({ id: rpc.data.id, result: { format: 1, seq: 0, issuedAt: 0, expiresAt: 0, publishers: [], revoked: [] } })
+                }
+              }
+              e.ports[0].postMessage({ type: 'ready' })
+            }
+          })
+        }, 180)
+      })
+    </script>`
+    const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
+    const frame = await connectTrustFrame(url, location.origin, 3000)
+    try {
+      await expect(frame.binding.signingList()).resolves.toMatchObject({ revoked: [] })
+    } finally {
+      frame.dispose()
+      URL.revokeObjectURL(url)
+    }
+  })
+
+  it('使用真实 serveTrustPage 时多次 adv-trust-connect 只接受首次，不产生重复应答或端口泄漏', async () => {
+    const moduleUrl = (path: string) => JSON.stringify(new URL(path, location.origin).href)
+    const html = `<body><script type="module">
+      import { serveTrustPage } from ${moduleUrl('/src/trust/page.ts')};
+      import { emptyStore } from ${moduleUrl('/src/trust/logic.ts')};
+      serveTrustPage({ shellOrigin: ${JSON.stringify(location.origin)},
+        storage: { load: async () => emptyStore(), save: async () => true },
+        onDecision: () => {} });
+    </script></body>`
+    const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
+    const frame = await connectTrustFrame(url, location.origin, 5000)
+    const extra = new MessageChannel()
+    let extraReplied = false
+    extra.port1.onmessage = () => { extraReplied = true }
+    try {
+      frame.element.contentWindow!.postMessage({ type: 'adv-trust-connect' }, location.origin, [extra.port2])
+      await expect(frame.binding.signingList()).resolves.toBeDefined()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(extraReplied).toBe(false)
+    } finally {
+      extra.port1.close()
+      extra.port2.close()
+      frame.dispose()
+      URL.revokeObjectURL(url)
+    }
+  })
 })
