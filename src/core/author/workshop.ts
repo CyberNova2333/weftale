@@ -18,7 +18,7 @@ export interface WorkshopDraft {
 
 const entry = 'code/index.js'
 
-async function verifySignature(json: string, manifest: string) {
+export async function verifyWorkshopSignature(json: string, manifest: string) {
   try {
     const value = JSON.parse(json)
     if (value && value.alg === 'ed25519' && typeof value.publicKey === 'string' && typeof value.signature === 'string'
@@ -46,7 +46,7 @@ async function prepareUnit(identity: PackIdentity, source: string, kind: 'plugin
     id: identity.id, kind, manifest, source,
     async publish(format: PackFormat, signature: WorkshopSignature) {
       const files: Record<string, Uint8Array> = { 'pack.json': pack, [entry]: code }
-      if (signature?.mode === 'signed') files['signature.json'] = await verifySignature(signature.json, manifest)
+      if (signature?.mode === 'signed') files['signature.json'] = await verifyWorkshopSignature(signature.json, manifest)
       else if (signature?.mode !== 'unsigned-test') throw new Error('请选择作者签名或显式选择未签名测试包。')
       return publishPack(files, filename, format, host)
     },

@@ -104,6 +104,19 @@ describe('editor:doc', () => {
     palette[0]!.instruction.op = 'changed'
     expect(doc.inspectBlockPalette()[0]!.instruction.op).not.toBe('changed')
     expect(query('snapshot')).toEqual(graph())
+    expect(query('projectSnapshot')).toEqual({
+      activeGraphId: 'demo:ch1',
+      graphs: { 'demo:ch1': graph() },
+      chapters: [],
+      flagNamespaces: [],
+    })
+    expect(query('listGraphs')).toEqual(['demo:ch1'])
+    expect(query('listChapters')).toEqual([])
+    const queriedProject = query('projectSnapshot') as { flagNamespaces: string[]; graphs: Record<string, unknown> }
+    queriedProject.flagNamespaces.push('tampered')
+    queriedProject.graphs['demo:tampered'] = {}
+    expect(doc.projectSnapshot().flagNamespaces).toEqual([])
+    expect(doc.listGraphs()).toEqual(['demo:ch1'])
     expect(query('validate')).toEqual({ ok: true })
     expect(query('saveDraft')).toBe(doc.saveDraft())
     expect(() => query('checkIrCompatibility', '^1')).not.toThrow()
@@ -112,6 +125,46 @@ describe('editor:doc', () => {
     }
     expect(doc.snapshot()).toEqual(graph())
     expect(changes).toEqual(['demo:ch1'])
+  })
+
+  it('创建多图多章项目工作区后，editor:doc 只读方法实时反映多图、章节、旗标与当前草稿切换', async () => {
+    const { doc } = await setup()
+    doc.load(graph())
+    const project = doc.createProjectWorkspace()
+    const ch2Graph = {
+      ir: '1.1',
+      id: 'demo:ch2',
+      entry: 'intro',
+      nodes: { intro: { body: [say('第二张图'), { op: 'core:end' }] } },
+      edges: [],
+    }
+    project.putGraph(ch2Graph)
+    project.putChapter({ id: 'demo:c1', title: '第一章', entry: 'demo:ch1' })
+    project.putChapter({ id: 'demo:c2', title: '第二章', entry: 'demo:ch2', after: 'demo:c1' })
+    project.setFlagNamespaces(['demo', 'side'])
+
+    expect(doc.listGraphs()).toEqual(['demo:ch1', 'demo:ch2'])
+    expect(doc.listChapters().map((c) => c.id)).toEqual(['demo:c1', 'demo:c2'])
+    expect(doc.projectSnapshot()).toEqual({
+      activeGraphId: 'demo:ch1',
+      graphs: { 'demo:ch1': graph(), 'demo:ch2': ch2Graph },
+      chapters: [
+        { id: 'demo:c1', title: '第一章', entry: 'demo:ch1' },
+        { id: 'demo:c2', title: '第二章', entry: 'demo:ch2', after: 'demo:c1' },
+      ],
+      flagNamespaces: ['demo', 'side'],
+    })
+
+    // 通过 doc.load / putNode 修改当前活动草稿时，同步刷新项目快照
+    doc.putNode('extra', { body: [say('新增节点')] })
+    expect((doc.projectSnapshot().graphs['demo:ch1']!.nodes as Record<string, unknown>).extra).toEqual({
+      body: [say('新增节点')],
+    })
+
+    // 切换项目激活图会切回 editor:doc 当前草稿
+    project.activateGraph('demo:ch2')
+    expect(doc.snapshot()).toEqual(ch2Graph)
+    expect(doc.projectSnapshot().activeGraphId).toBe('demo:ch2')
   })
 
   it('积木库随扩展命令集装卸更新，查询结果可作为普通草稿插入', async () => {

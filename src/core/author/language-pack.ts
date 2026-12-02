@@ -90,6 +90,48 @@ function parseObject(bytes: Uint8Array, path: string) {
   throw new Error('需要 UTF-8 编码的 JSON 对象：' + path)
 }
 
+export interface ParsedLanguageTable {
+  readonly ns: string
+  readonly tag: string
+  readonly path: string
+  readonly values: Map<string, string>
+  readonly keys: readonly string[]
+  readonly blob: Blob
+}
+
+/** 校验并解析单个多语言 JSON 表，供独立语言包与整项目读回共用。 */
+export function parseLanguageTableBytes(path: string, bytes: Uint8Array): ParsedLanguageTable {
+  const [, ns, tag] = /^assets\/([^/]+)\/lang\/([^/]+)\.json$/u.exec(path) ?? []
+  if (!ns || !tag || tablePath(ns, tag) !== path) throw new Error('语言表路径无效：' + path)
+  const values = new Map<string, string>()
+  const keys: string[] = []
+  for (const [name, value] of Object.entries(parseObject(bytes, path))) {
+    const key = ns + ':' + name
+    checkTextKey(key)
+    if (typeof value !== 'string') throw new Error('译文必须是文本：' + path + ' · ' + key)
+    values.set(name, value)
+    keys.push(key)
+  }
+  if (!values.size) throw new Error('语言表为空：' + path)
+  return { ns, tag, path, values, keys, blob: new Blob([bytes.slice()], { type: 'application/json' }) }
+}
+
+/** 根据已校验的语言表条目创建可编辑的多语言工作区。 */
+export function createLanguageWorkspaceFromTables(
+  entries: readonly ParsedLanguageTable[],
+  currentHost?: () => HostBackend | undefined,
+): LanguageWorkspace {
+  const tables = new Map<string, Table>()
+  const seen = new Set<string>()
+  for (const item of entries) {
+    const lower = item.path.toLowerCase()
+    if (seen.has(lower)) throw new Error('语言表路径重名：' + item.path)
+    seen.add(lower)
+    tables.set(item.path, { ns: item.ns, tag: item.tag, values: new Map(item.values), blob: item.blob })
+  }
+  return editableTables(tables, currentHost)
+}
+
 /** 在独立工作区读完整包。直到外壳确认替换，旧表与源包均不参与写入。 */
 export async function readLanguagePack(reader: PackReader, currentHost: () => HostBackend | undefined, signal?: AbortSignal) {
   const listed = await reader.files()
@@ -114,27 +156,18 @@ export async function readLanguagePack(reader: PackReader, currentHost: () => Ho
   const paths = Object.keys(files)
   if (!paths.length || listed.length !== paths.length + 1) throw new Error('语言包清单与实际文件集合不一致。')
 
-  const tables = new Map<string, Table>()
+  const entries: ParsedLanguageTable[] = []
   const keys = new Set<string>(), tags = new Set<string>(), seen = new Set<string>()
   for (const path of paths) {
-    const [, ns, tag] = /^assets\/([^/]+)\/lang\/([^/]+)\.json$/u.exec(path) ?? []
-    if (!ns || !tag || tablePath(ns, tag) !== path) throw new Error('语言表路径无效：' + path)
     if (seen.has(path.toLowerCase())) throw new Error('语言表路径重名：' + path)
     seen.add(path.toLowerCase())
     const bytes = await read(path)
     if (files[path] !== await sha256(bytes)) throw new Error('语言表摘要与清单不符：' + path)
-    const values = new Map<string, string>()
-    for (const [name, value] of Object.entries(parseObject(bytes, path))) {
-      const key = ns + ':' + name
-      checkTextKey(key)
-      if (typeof value !== 'string') throw new Error('译文必须是文本：' + path + ' · ' + key)
-      values.set(name, value)
-      keys.add(key)
-    }
-    if (!values.size) throw new Error('语言表为空：' + path)
-    tables.set(path, { ns, tag, values, blob: new Blob([bytes.slice()], { type: 'application/json' }) })
-    tags.add(tag)
+    const parsed = parseLanguageTableBytes(path, bytes)
+    for (const k of parsed.keys) keys.add(k)
+    tags.add(parsed.tag)
+    entries.push(parsed)
   }
   signal?.throwIfAborted()
-  return { identity, languages: [...tags].sort(), keyCount: keys.size, workspace: editableTables(tables, currentHost) }
+  return { identity, languages: [...tags].sort(), keyCount: keys.size, workspace: createLanguageWorkspaceFromTables(entries, currentHost) }
 }

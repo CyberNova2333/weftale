@@ -17,6 +17,18 @@ import { createLanguageWorkspace, readLanguagePack, type LanguageWorkspace } fro
 import { prepareImage, type WorkspaceImage } from './image-pack'
 import { createMediaWorkspace, readMediaPack, type MediaWorkspace } from './media-pack'
 import { createSkinWorkspace, readSkinBundle, type SkinWorkspace } from './skin-pack'
+import {
+  createProjectWorkspace,
+  readProjectBundle,
+  type AttachedSignedPlugin,
+  type AttachedSignedPluginInput,
+  type ProjectBundleData,
+  type ProjectBundleSummary,
+  type ProjectChapter,
+  type ProjectPublishSources,
+  type ProjectReadonlySnapshot,
+  type ProjectWorkspace,
+} from './project-pack'
 import { prepareWorkshop, type WorkshopDraft, type WorkshopUnit } from './workshop'
 import { createOpsConsole, type OpsConsoleControl, type OpsConsoleService } from './ops'
 import {
@@ -33,6 +45,16 @@ import { notify } from '../../shared/notify'
 export { contract }
 export { EditorError } from './doc'
 export type { Draft, Validation } from './doc'
+export type {
+  AttachedSignedPlugin,
+  AttachedSignedPluginInput,
+  ProjectBundleData,
+  ProjectBundleSummary,
+  ProjectChapter,
+  ProjectPublishSources,
+  ProjectReadonlySnapshot,
+  ProjectWorkspace,
+} from './project-pack'
 export type { OpsConsoleControl, OpsConsoleService } from './ops'
 export type {
   TelemetryAuditEntry,
@@ -58,6 +80,9 @@ export interface EditorDocService {
   checkIrCompatibility(ir: unknown): void
   load(draft: unknown): void
   snapshot(): Draft | undefined
+  projectSnapshot(): ProjectReadonlySnapshot
+  listGraphs(): string[]
+  listChapters(): ProjectChapter[]
   setEntry(nodeId: string): void
   putNode(id: string, node: unknown): void
   removeNode(id: string): boolean
@@ -78,6 +103,8 @@ export interface AuthorControl extends EditorDocService {
   readMediaPack(ref: PackSourceRef, signal?: AbortSignal): ReturnType<typeof readMediaPack>
   createSkinWorkspace(): SkinWorkspace
   readSkinBundle(ref: PackSourceRef, signal?: AbortSignal): ReturnType<typeof readSkinBundle>
+  createProjectWorkspace(): ProjectWorkspace
+  readProjectBundle(ref: PackSourceRef, signal?: AbortSignal): Promise<ProjectBundleData>
   prepareWorkshop(draft: WorkshopDraft): Promise<WorkshopUnit[]>
   resolveBlock: ResolveBlock
   readonly ops: OpsConsoleControl
@@ -140,10 +167,24 @@ export function apply(ctx: Context, config: AuthorConfig = {}): void {
   const nodes: NodeSlot = new MechanismSlot(contract.mechanismSlots[0], auth)
   ctx.provide('editor:resolve-node', nodes)
 
-  const doc = new EditorDoc((graphId) => notify(ctx, 'editor:on-doc-change', Object.freeze({ graphId })))
+  let activeProject: ProjectWorkspace | undefined
+  const doc = new EditorDoc((graphId) => {
+    activeProject?.syncActiveDraft(doc.snapshot())
+    notify(ctx, 'editor:on-doc-change', Object.freeze({ graphId }))
+  })
   function currentHost() {
     const tier = (ctx.get('platform:host') as { info?(): { tier: HostTier } } | undefined)?.info?.().tier
     return (ctx.get('host:backend@1') as ImplSlot<HostBackend> | undefined)?.current(tier)?.impl
+  }
+  function fallbackProjectSnapshot(): ProjectReadonlySnapshot {
+    const current = doc.snapshot()
+    const id = typeof current?.id === 'string' && current.id ? current.id : undefined
+    return Object.freeze({
+      activeGraphId: id,
+      graphs: id && current ? { [id]: current } : {},
+      chapters: [],
+      flagNamespaces: [],
+    })
   }
   const service: EditorDocService = {
     inspectBlockPalette() {
@@ -159,6 +200,9 @@ export function apply(ctx: Context, config: AuthorConfig = {}): void {
     checkIrCompatibility,
     load: (d) => doc.load(d),
     snapshot: () => doc.snapshot(),
+    projectSnapshot: () => activeProject ? activeProject.snapshot() : fallbackProjectSnapshot(),
+    listGraphs: () => activeProject ? activeProject.listGraphs() : fallbackProjectSnapshot().activeGraphId ? [fallbackProjectSnapshot().activeGraphId!] : [],
+    listChapters: () => activeProject ? activeProject.listChapters() : [],
     setEntry: (id) => doc.setEntry(id),
     putNode: (id, node) => doc.putNode(id, node),
     removeNode: (id) => doc.removeNode(id),
@@ -188,6 +232,16 @@ export function apply(ctx: Context, config: AuthorConfig = {}): void {
     readMediaPack: async (ref, signal) => readMediaPack(await openPack(ref, '媒体资源包'), currentHost, signal),
     createSkinWorkspace: () => createSkinWorkspace(currentHost),
     readSkinBundle: async (ref, signal) => readSkinBundle(await openPack(ref, '皮肤分发包'), currentHost, signal),
+    createProjectWorkspace() {
+      const ws = createProjectWorkspace({
+        initialDraft: doc.snapshot(),
+        onActivateGraph: (draft) => doc.load(draft),
+        currentHost,
+      })
+      activeProject = ws
+      return ws
+    },
+    readProjectBundle: async (ref, signal) => readProjectBundle(await openPack(ref, '项目分发包'), currentHost, signal),
     prepareWorkshop: draft => prepareWorkshop(draft, currentHost()),
     resolveBlock: (source, title) => resolveBlock(nodes, source, title),
     ops: opsManager.control,

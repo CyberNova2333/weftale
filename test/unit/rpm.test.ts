@@ -153,6 +153,15 @@ describe('RPM 生成', () => {
     expect(editorRpm.slots.find((s) => s.id === 'telemetry:sink-impl@1')).toEqual({
       owner: 'author', id: 'telemetry:sink-impl@1', policy: 'public', kind: 'registry', selectPolicy: 'never',
     })
+    const editorDocMethods = editorRpm.services.find((s) => s.id === 'editor:doc')?.methods ?? []
+    for (const method of ['projectSnapshot', 'listGraphs', 'listChapters']) {
+      expect(editorDocMethods.find((m) => m.name === method)).toEqual({
+        name: method,
+        mode: 'read',
+        policy: 'public',
+      })
+    }
+    expect(runtimeRpm.services.find((s) => s.id === 'editor:doc')).toBeUndefined()
   })
 
   it('TBD 20：弃用实现位的 replacedBy / deprecatedSince 校验、跨根核对与 RPM 透传进 manifestHash', async () => {

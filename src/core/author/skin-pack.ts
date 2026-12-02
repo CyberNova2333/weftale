@@ -369,36 +369,14 @@ function editableSkin(state: SkinState, currentHost?: () => HostBackend | undefi
     },
     async publish(identity: PackIdentity, format: PackFormat) {
       const filename = checkBundleIdentity(identity)
-      const meta = checkSkinMeta(state.meta)
-      const tokens = tokensJsonValue()
-      const slices = state.slices.size ? sortRecord(state.slices) : undefined
-      const controls = state.controls.size ? sortRecord(state.controls) : undefined
-      if (!tokens && !slices && !controls) {
-        throw new Error('请先设置至少一项设计变量、九宫格切片或控件样式，再导出皮肤分发包。')
-      }
-      assertTextureReferences()
-      const skinEntry = buildSkinEntry(Boolean(tokens), Boolean(slices), Boolean(controls))
-      const assetFiles: Record<string, Uint8Array> = {}
-      const assetHashes: Record<string, string> = {}
-
-      async function putAssetJson(relPath: string, payload: unknown, label: string) {
-        const bytes = jsonBytes(payload, label)
-        assetFiles[relPath] = bytes
-        assetHashes[relPath] = await sha256(bytes)
-      }
-
-      if (tokens && skinEntry.tokens) await putAssetJson(skinEntry.tokens, tokens, 'tokens.json')
-      if (slices && skinEntry.slices) await putAssetJson(skinEntry.slices, slices, 'slices.json')
-      if (controls && skinEntry.controls) await putAssetJson(skinEntry.controls, controls, 'controls.json')
-      for (const tex of [...state.textures.values()].sort((a, b) => compareText(a.path, b.path))) {
-        const bytes = new Uint8Array(await tex.blob.arrayBuffer())
-        assetFiles[tex.path] = bytes
-        assetHashes[tex.path] = tex.hash
-      }
-
-      const dataRelPath = `data/ui/skins/${meta.namespace}/${meta.skinKey}.json`
-      const dataBytes = jsonBytes({ value: skinEntry }, 'ui:skins 条目')
-      const dataHashes: Record<string, string> = { [dataRelPath]: await sha256(dataBytes) }
+      const built = await buildSkinPayloadFromSnapshot({
+        meta: { ...state.meta },
+        tokenMode: state.tokenMode,
+        tokens: { light: sortRecord(state.light), dark: sortRecord(state.dark) },
+        slices: sortRecord(state.slices),
+        controls: sortRecord(state.controls),
+        textures: [...state.textures.values()].sort((a, b) => compareText(a.path, b.path)),
+      })
 
       const assetManifestBytes = jsonBytes({
         format: 1,
@@ -408,7 +386,7 @@ function editableSkin(state: SkinState, currentHost?: () => HostBackend | undefi
         version: identity.version,
         name: `${identity.name}（资源）`,
         publisher: identity.publisher,
-        files: assetHashes,
+        files: built.assetHashes,
       }, 'resourcepack 清单')
       const dataManifestBytes = jsonBytes({
         format: 1,
@@ -418,7 +396,7 @@ function editableSkin(state: SkinState, currentHost?: () => HostBackend | undefi
         version: identity.version,
         name: `${identity.name}（登记）`,
         publisher: identity.publisher,
-        files: dataHashes,
+        files: { [built.dataRelPath]: built.dataHash },
       }, 'datapack 清单')
       const rootManifestBytes = jsonBytes({
         format: 1,
@@ -431,9 +409,9 @@ function editableSkin(state: SkinState, currentHost?: () => HostBackend | undefi
       }, 'bundle 根清单')
 
       const allFiles: Record<string, Uint8Array> = { 'pack.json': rootManifestBytes }
-      for (const [relPath, bytes] of Object.entries(assetFiles)) allFiles[`units/assets/${relPath}`] = bytes
+      for (const [relPath, bytes] of Object.entries(built.assetFiles)) allFiles[`units/assets/${relPath}`] = bytes
       allFiles['units/assets/pack.json'] = assetManifestBytes
-      allFiles[`units/data/${dataRelPath}`] = dataBytes
+      allFiles[`units/data/${built.dataRelPath}`] = built.dataBytes
       allFiles['units/data/pack.json'] = dataManifestBytes
 
       const entries = Object.values(allFiles)
@@ -446,6 +424,85 @@ function editableSkin(state: SkinState, currentHost?: () => HostBackend | undefi
       return publishPack(allFiles, filename, format, currentHost?.())
     },
   }
+}
+
+export interface SkinBundlePayload {
+  readonly meta: SkinMeta
+  readonly dataRelPath: string
+  readonly dataBytes: Uint8Array
+  readonly dataHash: string
+  readonly skinEntry: SkinEntry
+  readonly assetFiles: Readonly<Record<string, Uint8Array>>
+  readonly assetHashes: Readonly<Record<string, string>>
+}
+
+/** 基于当前皮肤快照校验并序列化资源文件与 ui:skins 登记条目，供单皮肤与整项目导出共用。 */
+export async function buildSkinPayloadFromSnapshot(snapshot: SkinWorkspaceSnapshot): Promise<SkinBundlePayload> {
+  const meta = checkSkinMeta(snapshot.meta)
+  const light = { ...snapshot.tokens.light }
+  const dark = { ...snapshot.tokens.dark }
+  const tokens = snapshot.tokenMode === 'flat'
+    ? (Object.keys(light).length ? light : undefined)
+    : (() => {
+        const out: Record<string, Record<string, string>> = {}
+        if (Object.keys(light).length) out.light = light
+        if (Object.keys(dark).length) out.dark = dark
+        return Object.keys(out).length ? out : undefined
+      })()
+  const slices = Object.keys(snapshot.slices).length ? { ...snapshot.slices } : undefined
+  const controls = Object.keys(snapshot.controls).length ? { ...snapshot.controls } : undefined
+  if (!tokens && !slices && !controls) {
+    throw new Error('请先设置至少一项设计变量、九宫格切片或控件样式，再导出皮肤分发包。')
+  }
+  const textures = new Map(snapshot.textures.map((t) => [t.path, t]))
+  const nsPrefix = `assets/${meta.namespace}/skin/`
+  if (slices) {
+    for (const [name, slice] of Object.entries(slices)) {
+      if (!slice.image.startsWith(nsPrefix)) throw new Error(`九宫格 ${name} 引用的贴图不属于当前命名空间：${slice.image}`)
+      if (!textures.has(slice.image)) throw new Error(`九宫格 ${name} 引用的贴图不在工作区中：${slice.image}`)
+    }
+  }
+  if (controls) {
+    for (const [name, control] of Object.entries(controls)) {
+      if (control.fill) {
+        if (!control.fill.image.startsWith(nsPrefix)) throw new Error(`控件 ${name} 的底图不属于当前命名空间：${control.fill.image}`)
+        if (!textures.has(control.fill.image)) throw new Error(`控件 ${name} 引用的底图不在工作区中：${control.fill.image}`)
+        if (slices && Object.hasOwn(slices, name)) throw new Error(`皮肤名 ${name} 同时存在九宫格切片与控件 fill 底图（Q85 二选一互斥）。`)
+      }
+      if (control.icon) {
+        if (!control.icon.startsWith(nsPrefix)) throw new Error(`控件 ${name} 的图标不属于当前命名空间：${control.icon}`)
+        if (!textures.has(control.icon)) throw new Error(`控件 ${name} 引用的图标不在工作区中：${control.icon}`)
+      }
+    }
+  }
+  const skinEntry: SkinEntry = {
+    name: meta.skinName,
+    ...(tokens ? { tokens: `assets/${meta.namespace}/skin/tokens.json` } : {}),
+    ...(slices ? { slices: `assets/${meta.namespace}/skin/slices.json` } : {}),
+    ...(controls ? { controls: `assets/${meta.namespace}/skin/controls.json` } : {}),
+  }
+  const problem = validateSkinEntry(skinEntry)
+  if (problem) throw new Error(problem)
+
+  const assetFiles: Record<string, Uint8Array> = {}
+  const assetHashes: Record<string, string> = {}
+  async function putAssetJson(relPath: string, payload: unknown, label: string) {
+    const bytes = jsonBytes(payload, label)
+    assetFiles[relPath] = bytes
+    assetHashes[relPath] = await sha256(bytes)
+  }
+  if (tokens && skinEntry.tokens) await putAssetJson(skinEntry.tokens, tokens, 'tokens.json')
+  if (slices && skinEntry.slices) await putAssetJson(skinEntry.slices, slices, 'slices.json')
+  if (controls && skinEntry.controls) await putAssetJson(skinEntry.controls, controls, 'controls.json')
+  for (const tex of [...snapshot.textures].sort((a, b) => compareText(a.path, b.path))) {
+    const bytes = new Uint8Array(await tex.blob.arrayBuffer())
+    assetFiles[tex.path] = bytes
+    assetHashes[tex.path] = tex.hash
+  }
+
+  const dataRelPath = `data/ui/skins/${meta.namespace}/${meta.skinKey}.json`
+  const dataBytes = jsonBytes({ value: skinEntry }, 'ui:skins 条目')
+  return { meta, dataRelPath, dataBytes, dataHash: await sha256(dataBytes), skinEntry, assetFiles, assetHashes }
 }
 
 export function createSkinWorkspace(currentHost?: () => HostBackend | undefined) {
@@ -474,6 +531,137 @@ function assertExactManifest(
     out[filePath] = hash
   }
   return out
+}
+
+export interface ParsedSkinBundleData {
+  readonly meta: SkinMeta
+  readonly tokenCount: number
+  readonly sliceCount: number
+  readonly controlCount: number
+  readonly textureCount: number
+  readonly workspace: SkinWorkspace
+}
+
+/** 从已读取并验证过哈希的 data/ui/skins 条目与资产集合恢复可编辑皮肤工作区（单皮肤与整项目读回共用）。 */
+export async function parseSkinBundlePayload(
+  params: {
+    readonly dataRelPath: string
+    readonly dataBytes: Uint8Array
+    readonly assetEntries: ReadonlyMap<string, { readonly bytes: Uint8Array; readonly hash: string }>
+    readonly dataDisplayPrefix?: string
+    readonly assetDisplayPrefix?: string
+  },
+  currentHost?: () => HostBackend | undefined,
+  signal?: AbortSignal,
+): Promise<ParsedSkinBundleData> {
+  const { dataRelPath, dataBytes, assetEntries, dataDisplayPrefix = '', assetDisplayPrefix = '' } = params
+  const match = /^data\/ui\/skins\/([^/]+)\/([^/]+)\.json$/u.exec(dataRelPath)
+  if (!match) throw new Error('数据包子单元包含非皮肤登记路径：' + dataRelPath)
+  const [, ns, skinKey] = match
+  const wrapper = parseJsonObject(dataBytes, dataDisplayPrefix + dataRelPath)
+  const { value: entryRaw, ...wrapperExtra } = wrapper
+  if (Object.keys(wrapperExtra).length || !isPlainObject(entryRaw)) {
+    throw new Error('皮肤登记条目须为 { value } 结构：' + dataRelPath)
+  }
+  const entryProblem = validateSkinEntry(entryRaw)
+  if (entryProblem) throw new Error(entryProblem)
+  const skinEntry = entryRaw as unknown as SkinEntry
+  const meta = checkSkinMeta({ namespace: ns!, skinKey: skinKey!, skinName: skinEntry.name })
+
+  const expectedPrefix = `assets/${meta.namespace}/skin/`
+  const declaredJsonSet = new Set(
+    [skinEntry.tokens, skinEntry.slices, skinEntry.controls].filter((v): v is string => typeof v === 'string'),
+  )
+  for (const jsonPath of declaredJsonSet) {
+    if (!jsonPath.startsWith(expectedPrefix)) {
+      throw new Error(`皮肤配置文件路径与命名空间 ${meta.namespace} 不一致：${jsonPath}`)
+    }
+    if (!assetEntries.has(jsonPath)) {
+      throw new Error('皮肤资源包子单元缺少已登记的配置文件：' + jsonPath)
+    }
+  }
+
+  const seenLower = new Set<string>()
+  const state = createDefaultState()
+  state.meta = meta
+  let rawTokens: Record<string, unknown> | undefined
+  let rawSlices: Record<string, unknown> | undefined
+  let rawControls: Record<string, unknown> | undefined
+
+  for (const [relPath, entry] of assetEntries) {
+    signal?.throwIfAborted()
+    if (isSecureUiPath(relPath)) throw new Error('皮肤资源包包含安全界面保留目录文件：' + relPath)
+    if (!relPath.startsWith(expectedPrefix) || !isPortablePath(relPath)) {
+      throw new Error('资源包子单元包含不属于当前皮肤目录或非跨平台路径：' + relPath)
+    }
+    const lower = relPath.toLowerCase()
+    if (seenLower.has(lower)) throw new Error('皮肤资源包存在大小写重名路径：' + relPath)
+    seenLower.add(lower)
+
+    if (declaredJsonSet.has(relPath)) {
+      const obj = parseJsonObject(entry.bytes, assetDisplayPrefix + relPath)
+      if (relPath === skinEntry.tokens) rawTokens = obj
+      else if (relPath === skinEntry.slices) rawSlices = obj
+      else if (relPath === skinEntry.controls) rawControls = obj
+    } else if (/\.png$/iu.test(relPath)) {
+      checkSkinTexturePath(relPath, meta.namespace)
+      state.textures.set(relPath, await inspectPngEntry(entry.bytes, relPath, entry.hash))
+    } else {
+      throw new Error('皮肤资源包包含非皮肤 JSON 或非 PNG 贴图的多余文件：' + relPath)
+    }
+  }
+
+  if (rawTokens !== undefined) {
+    const isThemed = Object.hasOwn(rawTokens, 'light') || Object.hasOwn(rawTokens, 'dark')
+    state.tokenMode = isThemed ? 'themed' : 'flat'
+    const parsed = parseThemedTokens(rawTokens)
+    if (parsed.rejected.length) throw new Error('tokens.json 校验失败：' + parsed.rejected[0]!)
+    for (const [k, v] of Object.entries(parsed.value.light)) state.light.set(k, v)
+    for (const [k, v] of Object.entries(parsed.value.dark)) state.dark.set(k, v)
+  }
+  if (rawSlices !== undefined) {
+    const parsed = parseSlices(rawSlices)
+    if (parsed.rejected.length) throw new Error('slices.json 校验失败：' + parsed.rejected[0]!)
+    for (const [name, slice] of Object.entries(parsed.value)) {
+      if (!slice.image.startsWith(expectedPrefix) || !state.textures.has(slice.image)) {
+        throw new Error(`slices.json 引用的贴图不存在或越出当前皮肤命名空间：${slice.image}`)
+      }
+      state.slices.set(name, slice)
+    }
+  }
+  if (rawControls !== undefined) {
+    const parsed = parseControls(rawControls)
+    if (parsed.rejected.length) throw new Error('controls.json 校验失败：' + parsed.rejected[0]!)
+    for (const [name, control] of Object.entries(parsed.value)) {
+      assertNoListPosition(name, control)
+      if (control.fill) {
+        if (!control.fill.image.startsWith(expectedPrefix) || !state.textures.has(control.fill.image)) {
+          throw new Error(`controls.json 底图引用的贴图不存在或越出当前命名空间：${control.fill.image}`)
+        }
+        if (state.slices.has(name)) {
+          throw new Error(`皮肤名 ${name} 同时出现于 slices.json 与 fill，违反互斥规则（Q85）。`)
+        }
+      }
+      if (control.icon && (!control.icon.startsWith(expectedPrefix) || !state.textures.has(control.icon))) {
+        throw new Error(`controls.json 图标引用的贴图不存在或越出当前命名空间：${control.icon}`)
+      }
+      state.controls.set(name, control)
+    }
+  }
+
+  signal?.throwIfAborted()
+  const uniqueTokens = new Set([...state.light.keys(), ...state.dark.keys()])
+  if (!uniqueTokens.size && !state.slices.size && !state.controls.size) {
+    throw new Error('皮肤分发包未包含任何有效的设计变量、九宫格切片或控件样式。')
+  }
+  return {
+    meta,
+    tokenCount: uniqueTokens.size,
+    sliceCount: state.slices.size,
+    controlCount: state.controls.size,
+    textureCount: state.textures.size,
+    workspace: editableSkin(state, currentHost),
+  }
 }
 
 /** 预览并读回标准皮肤分发包（bundle 双子单元），确认替换前不改写当前工作区与源包。 */
@@ -560,119 +748,29 @@ export async function readSkinBundle(reader: PackReader, currentHost: () => Host
   const dataRelPaths = Object.keys(dataFilesMap)
   if (dataRelPaths.length !== 1) throw new Error('皮肤分发包仅支持包含 1 条 ui:skins 皮肤登记。')
   const dataRelPath = dataRelPaths[0]!
-  const match = /^data\/ui\/skins\/([^/]+)\/([^/]+)\.json$/u.exec(dataRelPath)
-  if (!match) throw new Error('数据包子单元包含非皮肤登记路径：' + dataRelPath)
-  const [, ns, skinKey] = match
   const dataBytes = await read(dataPrefix + dataRelPath)
   if (dataFilesMap[dataRelPath] !== await sha256(dataBytes)) {
     throw new Error('皮肤登记文件摘要与清单不符：' + dataRelPath)
   }
-  const wrapper = parseJsonObject(dataBytes, dataPrefix + dataRelPath)
-  const { value: entryRaw, ...wrapperExtra } = wrapper
-  if (Object.keys(wrapperExtra).length || !isPlainObject(entryRaw)) {
-    throw new Error('皮肤登记条目须为 { value } 结构：' + dataRelPath)
-  }
-  const entryProblem = validateSkinEntry(entryRaw)
-  if (entryProblem) throw new Error(entryProblem)
-  const skinEntry = entryRaw as unknown as SkinEntry
-  const meta = checkSkinMeta({ namespace: ns!, skinKey: skinKey!, skinName: skinEntry.name })
 
-  const expectedPrefix = `assets/${meta.namespace}/skin/`
-  const declaredJsonSet = new Set(
-    [skinEntry.tokens, skinEntry.slices, skinEntry.controls].filter((v): v is string => typeof v === 'string'),
-  )
-  for (const jsonPath of declaredJsonSet) {
-    if (!jsonPath.startsWith(expectedPrefix)) {
-      throw new Error(`皮肤配置文件路径与命名空间 ${meta.namespace} 不一致：${jsonPath}`)
-    }
-    if (!Object.hasOwn(assetFilesMap, jsonPath)) {
-      throw new Error('皮肤资源包子单元缺少已登记的配置文件：' + jsonPath)
-    }
-  }
-
-  const seenLower = new Set<string>()
-  const state = createDefaultState()
-  state.meta = meta
-  let rawTokens: Record<string, unknown> | undefined
-  let rawSlices: Record<string, unknown> | undefined
-  let rawControls: Record<string, unknown> | undefined
-
+  const assetEntries = new Map<string, { bytes: Uint8Array; hash: string }>()
   for (const [relPath, expectedHash] of Object.entries(assetFilesMap)) {
     signal?.throwIfAborted()
-    if (isSecureUiPath(relPath)) throw new Error('皮肤资源包包含安全界面保留目录文件：' + relPath)
-    if (!relPath.startsWith(expectedPrefix) || !isPortablePath(relPath)) {
-      throw new Error('资源包子单元包含不属于当前皮肤目录或非跨平台路径：' + relPath)
-    }
-    const lower = relPath.toLowerCase()
-    if (seenLower.has(lower)) throw new Error('皮肤资源包存在大小写重名路径：' + relPath)
-    seenLower.add(lower)
-
     const bytes = await read(assetPrefix + relPath)
     if (expectedHash !== await sha256(bytes)) throw new Error('皮肤资源文件摘要与清单不符：' + relPath)
-
-    if (declaredJsonSet.has(relPath)) {
-      const obj = parseJsonObject(bytes, assetPrefix + relPath)
-      if (relPath === skinEntry.tokens) rawTokens = obj
-      else if (relPath === skinEntry.slices) rawSlices = obj
-      else if (relPath === skinEntry.controls) rawControls = obj
-    } else if (/\.png$/iu.test(relPath)) {
-      checkSkinTexturePath(relPath, meta.namespace)
-      state.textures.set(relPath, await inspectPngEntry(bytes, relPath, expectedHash))
-    } else {
-      throw new Error('皮肤资源包包含非皮肤 JSON 或非 PNG 贴图的多余文件：' + relPath)
-    }
+    assetEntries.set(relPath, { bytes, hash: expectedHash })
   }
 
-  if (rawTokens !== undefined) {
-    const isThemed = Object.hasOwn(rawTokens, 'light') || Object.hasOwn(rawTokens, 'dark')
-    state.tokenMode = isThemed ? 'themed' : 'flat'
-    const parsed = parseThemedTokens(rawTokens)
-    if (parsed.rejected.length) throw new Error('tokens.json 校验失败：' + parsed.rejected[0]!)
-    for (const [k, v] of Object.entries(parsed.value.light)) state.light.set(k, v)
-    for (const [k, v] of Object.entries(parsed.value.dark)) state.dark.set(k, v)
-  }
-  if (rawSlices !== undefined) {
-    const parsed = parseSlices(rawSlices)
-    if (parsed.rejected.length) throw new Error('slices.json 校验失败：' + parsed.rejected[0]!)
-    for (const [name, slice] of Object.entries(parsed.value)) {
-      if (!slice.image.startsWith(expectedPrefix) || !state.textures.has(slice.image)) {
-        throw new Error(`slices.json 引用的贴图不存在或越出当前皮肤命名空间：${slice.image}`)
-      }
-      state.slices.set(name, slice)
-    }
-  }
-  if (rawControls !== undefined) {
-    const parsed = parseControls(rawControls)
-    if (parsed.rejected.length) throw new Error('controls.json 校验失败：' + parsed.rejected[0]!)
-    for (const [name, control] of Object.entries(parsed.value)) {
-      assertNoListPosition(name, control)
-      if (control.fill) {
-        if (!control.fill.image.startsWith(expectedPrefix) || !state.textures.has(control.fill.image)) {
-          throw new Error(`controls.json 底图引用的贴图不存在或越出当前命名空间：${control.fill.image}`)
-        }
-        if (state.slices.has(name)) {
-          throw new Error(`皮肤名 ${name} 同时出现于 slices.json 与 fill，违反互斥规则（Q85）。`)
-        }
-      }
-      if (control.icon && (!control.icon.startsWith(expectedPrefix) || !state.textures.has(control.icon))) {
-        throw new Error(`controls.json 图标引用的贴图不存在或越出当前命名空间：${control.icon}`)
-      }
-      state.controls.set(name, control)
-    }
-  }
+  const parsedSkin = await parseSkinBundlePayload({
+    dataRelPath,
+    dataBytes,
+    assetEntries,
+    dataDisplayPrefix: dataPrefix,
+    assetDisplayPrefix: assetPrefix,
+  }, currentHost, signal)
 
-  signal?.throwIfAborted()
-  const uniqueTokens = new Set([...state.light.keys(), ...state.dark.keys()])
-  if (!uniqueTokens.size && !state.slices.size && !state.controls.size) {
-    throw new Error('皮肤分发包未包含任何有效的设计变量、九宫格切片或控件样式。')
-  }
   return {
     identity,
-    meta,
-    tokenCount: uniqueTokens.size,
-    sliceCount: state.slices.size,
-    controlCount: state.controls.size,
-    textureCount: state.textures.size,
-    workspace: editableSkin(state, currentHost),
+    ...parsedSkin,
   }
 }

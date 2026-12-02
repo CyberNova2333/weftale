@@ -7,7 +7,7 @@ import { canonicalize } from '../../shared/jcs'
 import { packFilename, publishPack, type PackFormat, type PackIdentity } from '../../shared/pack-output'
 import { DECODED_ASSET_BYTES, LISTING_LIMIT, PACK_BYTES, PACK_FILE_BYTES, type PackReader } from '../../shared/pack-source'
 import { isPortablePath, isSecureUiPath, isVpath } from '../../shared/paths'
-import { checkPng } from './image-pack'
+import { checkPng } from './png'
 
 export type MediaKind = 'image' | 'audio'
 export const IMAGE_EXT = '.png'
@@ -45,6 +45,26 @@ export interface AudioHeaderInfo {
 
 const AUDIO_DECODE_RATE = 48_000
 const LANG_DIR = /^assets\/[^/]+\/lang\//iu
+
+interface DecodedBitmap {
+  readonly width: number
+  readonly height: number
+  close(): void
+}
+
+interface DecodedAudioBuffer {
+  readonly numberOfChannels: number
+  readonly length: number
+  readonly duration: number
+  readonly sampleRate: number
+}
+
+interface MediaGlobalApis {
+  createImageBitmap?: (source: Blob) => Promise<DecodedBitmap>
+  OfflineAudioContext?: new (channels: number, length: number, sampleRate: number) => {
+    decodeAudioData(audioData: ArrayBuffer): Promise<DecodedAudioBuffer>
+  }
+}
 
 function lowerExt(path: string): string {
   const slash = path.lastIndexOf('/')
@@ -171,10 +191,11 @@ export async function inspectMediaBytes(bytes: Uint8Array, path: string, knownHa
 
   if (kind === 'image') {
     checkPng(bytes)
-    if (typeof createImageBitmap !== 'function') throw new Error('当前环境不支持 PNG 纹理解码。')
+    const decodeBitmap = (globalThis as unknown as MediaGlobalApis).createImageBitmap
+    if (typeof decodeBitmap !== 'function') throw new Error('当前环境不支持 PNG 纹理解码。')
     const blob = new Blob([bytes.slice()], { type: mime })
-    let bitmap: ImageBitmap
-    try { bitmap = await createImageBitmap(blob) }
+    let bitmap: DecodedBitmap
+    try { bitmap = await decodeBitmap(blob) }
     catch { throw new Error('PNG 图片无法解码，请检查文件内容：' + path) }
     const { width, height } = bitmap
     bitmap.close()
@@ -183,10 +204,11 @@ export async function inspectMediaBytes(bytes: Uint8Array, path: string, knownHa
   }
 
   const header = checkAudio(bytes, lowerExt(path))
-  if (typeof OfflineAudioContext !== 'function') throw new Error('当前环境不支持音频解码。')
+  const AudioCtx = (globalThis as unknown as MediaGlobalApis).OfflineAudioContext
+  if (typeof AudioCtx !== 'function') throw new Error('当前环境不支持音频解码。')
   const blob = new Blob([bytes.slice()], { type: mime })
-  const ctx = new OfflineAudioContext(1, 1, AUDIO_DECODE_RATE)
-  let decoded: AudioBuffer
+  const ctx = new AudioCtx(1, 1, AUDIO_DECODE_RATE)
+  let decoded: DecodedAudioBuffer
   try { decoded = await ctx.decodeAudioData(bytes.slice().buffer) }
   catch { throw new Error('音频无法解码，请检查文件内容：' + path) }
   if (!decoded.numberOfChannels || !decoded.length || decoded.numberOfChannels * decoded.length * 4 > DECODED_ASSET_BYTES) {
@@ -297,6 +319,23 @@ function editableMedia(map: Map<string, MediaAssetEntry>, currentHost?: () => Ho
 
 export function createMediaWorkspace(currentHost?: () => HostBackend | undefined) {
   return editableMedia(new Map(), currentHost)
+}
+
+/** 根据已校验的媒体条目构建可编辑媒体工作区，供整项目读回恢复使用。 */
+export function createMediaWorkspaceFromEntries(
+  entries: readonly MediaAssetEntry[],
+  currentHost?: () => HostBackend | undefined,
+) {
+  const map = new Map<string, MediaAssetEntry>()
+  const seenLower = new Set<string>()
+  for (const item of entries) {
+    checkMediaPath(item.path)
+    const lower = item.path.toLowerCase()
+    if (seenLower.has(lower)) throw new Error('媒体资源路径重名（不区分大小写）：' + item.path)
+    seenLower.add(lower)
+    map.set(item.path, item)
+  }
+  return editableMedia(map, currentHost)
 }
 
 export type MediaWorkspace = ReturnType<typeof editableMedia>
