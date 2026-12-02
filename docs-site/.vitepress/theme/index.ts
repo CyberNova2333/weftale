@@ -6,6 +6,7 @@ import DiagramFrame from './components/DiagramFrame.vue'
 import {
   checkAndApplyLanguageRedirect,
   setupLanguageSwitcherListener,
+  setupLanguageRouteFallback,
 } from './i18n';
 import './style.css'
 
@@ -17,14 +18,8 @@ const theme: Theme = {
     app.component('DiagramFrame', DiagramFrame)
     if (typeof window === 'undefined') return;
     setupLanguageSwitcherListener();
+    setupLanguageRouteFallback(router, siteData.value?.base || '/');
     checkAndApplyLanguageRedirect(siteData.value?.base || '/');
-    // 动效加载失败时仍保留完整的阅读与外观切换功能。
-    void import('./toggle')
-      .then(({ setupAppearanceToggle }) => setupAppearanceToggle())
-      .catch(() => undefined)
-    void Promise.all([import('./vendor/animejs/anime.esm.min.js'), import('./motion')])
-      .then(([anime, { setupDocsMotion }]) => setupDocsMotion(router, anime))
-      .catch(() => undefined)
   },
 }
 

@@ -1,3 +1,5 @@
+import type { Router } from 'vitepress';
+
 export const STORAGE_KEY_USER_LANG = 'cbnv_user_lang';
 
 /**
@@ -50,10 +52,14 @@ export function getTargetRedirectUrl(
   }
 
   const isEn = isEnglishPath(relPath);
+  const isRepoGuide = /^\/repo-guide(?:\/|\.html$|$)/.test(relPath);
   let targetRelPath = relPath;
 
   if (targetLang === 'en' && !isEn) {
-    if (relPath === '/' || relPath === '/index.html' || relPath === '') {
+    if (isRepoGuide) {
+      // 源码导读仅有中文版，与布局语言菜单共用英文架构入口。
+      targetRelPath = '/en/architecture/';
+    } else if (relPath === '/' || relPath === '/index.html' || relPath === '') {
       targetRelPath = '/en/';
     } else {
       targetRelPath =
@@ -76,7 +82,7 @@ export function getTargetRedirectUrl(
 
   const basePrefix = normalizedBase.slice(0, -1);
   const search = typeof window !== 'undefined' ? window.location.search : '';
-  const hash = typeof window !== 'undefined' ? window.location.hash : '';
+  const hash = !isRepoGuide && typeof window !== 'undefined' ? window.location.hash : '';
   return basePrefix + targetRelPath + search + hash;
 }
 
@@ -108,6 +114,30 @@ export function checkAndApplyLanguageRedirect(base: string = '/'): boolean {
   return false;
 }
 
+/**
+ * VitePress 在 window 的捕获监听器中先读取链接；通过路由钩子移除仅中文页面遗留的锚点。
+ * 原始 hash 仍交给默认主题，用于本页目录及侧栏激活状态。
+ */
+export function setupLanguageRouteFallback(router: Router, base: string = '/'): void {
+  if (typeof window === 'undefined') return;
+  const previous = router.onBeforeRouteChange;
+  router.onBeforeRouteChange = (to) => {
+    const currentPath = window.location.pathname;
+    if (/(?:^|\/)repo-guide(?:\/|\.html$|$)/.test(currentPath)) {
+      const fallback = getTargetRedirectUrl('en', currentPath, base);
+      const target = new URL(to, window.location.href);
+      if (fallback && target.origin === window.location.origin &&
+          target.pathname === new URL(fallback, window.location.href).pathname &&
+          target.hash && target.hash === window.location.hash) {
+        target.hash = '';
+        void router.go(target.href);
+        return false;
+      }
+    }
+    return previous?.call(router, to);
+  };
+}
+
 let isListenerAttached = false;
 
 /**
@@ -134,6 +164,12 @@ export function setupLanguageSwitcherListener(): void {
         ''
       ).toLowerCase();
       const href = link.getAttribute('href') || '';
+      const isEnglishLink = hreflang.startsWith('en') || href.includes('/en/') || href.endsWith('/en');
+
+      // 仅清除跨到英文入口时失效的中文锚点，保留页面与侧栏的真实 hash 响应。
+      if (inTranslationMenu && isEnglishLink && /(?:^|\/)repo-guide(?:\/|\.html$|$)/.test(window.location.pathname)) {
+        link.hash = '';
+      }
 
       if (
         inTranslationMenu ||
@@ -141,11 +177,7 @@ export function setupLanguageSwitcherListener(): void {
         hreflang.startsWith('zh')
       ) {
         try {
-          if (
-            hreflang.startsWith('en') ||
-            href.includes('/en/') ||
-            href.endsWith('/en')
-          ) {
+          if (isEnglishLink) {
             localStorage.setItem(STORAGE_KEY_USER_LANG, 'en');
           } else if (
             hreflang.startsWith('zh') ||
@@ -163,10 +195,15 @@ export function setupLanguageSwitcherListener(): void {
 /**
  * 路由变化时，若用户发生了跨语言分区跳转，同步更新本地偏好。
  */
-export function syncLanguageOnRoute(currentPath: string): void {
+export function syncLanguageOnRoute(currentPath: string, base: string = '/'): void {
   if (typeof window === 'undefined') return;
   try {
-    const isEn = isEnglishPath(currentPath);
+    const normalizedBase = '/' + base.replace(/^\/+|\/+$/g, '') + '/';
+    const prefix = normalizedBase === '//' ? '/' : normalizedBase;
+    const relPath = currentPath.startsWith(prefix)
+      ? '/' + currentPath.slice(prefix.length)
+      : currentPath;
+    const isEn = isEnglishPath(relPath);
     const expectedLang = isEn ? 'en' : 'zh';
     const saved = localStorage.getItem(STORAGE_KEY_USER_LANG);
     if (saved !== expectedLang) {

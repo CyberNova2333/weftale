@@ -1,7 +1,7 @@
 <script setup>
 import DefaultTheme from "vitepress/theme";
-import { ref, computed, onMounted, watch } from "vue";
-import { useRoute, useData } from 'vitepress';
+import { ref, computed, onMounted, watch, provide } from "vue";
+import { useRoute, useRouter, useData, dataSymbol } from 'vitepress';
 import {
   checkAndApplyLanguageRedirect,
   setupLanguageSwitcherListener,
@@ -9,14 +9,77 @@ import {
 } from './i18n';
 
 const route = useRoute();
-const { frontmatter, site } = useData();
+const router = useRouter();
+const data = useData();
+const { frontmatter, site, lang } = data;
+
+const UI_COPY = {
+  zh: {
+    readingLabel: "简约模式",
+    fullLabel: "质感模式",
+    readingMobileLabel: "简约模式（已开启）",
+    fullMobileLabel: "质感模式（已开启）",
+    readingTitle: "简约模式：已开启（极简阅读风格，点击切换质感模式）",
+    fullTitle: "简约模式：已关闭（点击开启）",
+    switchToFull: "切换到质感模式",
+    switchToReading: "切换到简约模式",
+    returnedHome: "已回到官网首页，为您恢复全效质感呈现。",
+    autoReading: "检测到您正在读文档，已为您减少界面干扰。",
+    undone: "已撤销简约模式，后续阅读文档将默认保持质感呈现。",
+    manualReading: "已切换为简约模式，界面已精简为克制阅读风格。",
+    manualFull: "已切换为质感模式，全站视觉特效已恢复。",
+    undo: "点击撤销",
+    dismiss: "关闭提示",
+  },
+  en: {
+    readingLabel: "Reading mode",
+    fullLabel: "Full effects",
+    readingMobileLabel: "Reading mode (on)",
+    fullMobileLabel: "Full effects (on)",
+    readingTitle: "Reading mode: on. Switch to full effects.",
+    fullTitle: "Reading mode: off. Switch to reading mode.",
+    switchToFull: "Switch to full effects",
+    switchToReading: "Switch to reading mode",
+    returnedHome: "You are back on the home page. Full visual effects have been restored.",
+    autoReading: "Reading mode is on to reduce distractions.",
+    undone: "Automatic reading mode is off. Future documentation pages will keep full effects.",
+    manualReading: "Reading mode is on. The page uses a simpler layout.",
+    manualFull: "Full effects are on. Visual effects have been restored.",
+    undo: "Undo",
+    dismiss: "Dismiss notice",
+  },
+};
+// 跟随 VitePress 当前页面语言，兼容服务端渲染、路由切换和部署子路径。
+const uiCopy = computed(() =>
+  String(lang.value).toLowerCase().startsWith("en") ? UI_COPY.en : UI_COPY.zh
+);
+const isRepoGuide = computed(() => Boolean(frontmatter.value?.repoGuideSource));
+
+// 源码导读只有中文版：服务端与客户端都生成有效的英文架构入口。
+// 仅为当前布局子树派生配置，避免改写共享站点数据或在水合前操作 DOM。
+provide(dataSymbol, {
+  ...data,
+  site: computed(() => isRepoGuide.value
+    ? {
+        ...site.value,
+        locales: {
+          ...site.value.locales,
+          en: { ...site.value.locales.en, link: '/en/architecture/' },
+        },
+      }
+    : site.value),
+  theme: computed(() => isRepoGuide.value
+    ? { ...data.theme.value, i18nRouting: false }
+    : data.theme.value),
+});
 
 const STORAGE_KEY_AUTO_DISABLED = "cbnv_serious_auto_disabled";
 const STORAGE_KEY_MANUAL = "cbnv_serious_manual";
 
 const isSeriousMode = ref(false);
 const showToast = ref(false);
-const toastMessage = ref("");
+const toastKey = ref("");
+const toastMessage = computed(() => uiCopy.value[toastKey.value] || "");
 const hasUndoAction = ref(false);
 let toastTimer = null;
 let previousPathWasHome = true;
@@ -40,8 +103,8 @@ function applyMode(serious) {
   }
 }
 
-function triggerToast(message, showUndo = false, duration = 6500) {
-  toastMessage.value = message;
+function triggerToast(messageKey, showUndo = false, duration = 6500) {
+  toastKey.value = messageKey;
   hasUndoAction.value = showUndo;
   showToast.value = true;
   if (toastTimer) clearTimeout(toastTimer);
@@ -74,7 +137,7 @@ function evaluateRouteMode(isUserNavigation = false) {
     applyMode(false);
     // 从文档部分返回官网首页时，触发向质感模式过渡的反馈
     if (isUserNavigation && !previousPathWasHome && wasSerious) {
-      triggerToast("已回到官网首页，为您恢复全效质感呈现。", false, 4500);
+      triggerToast("returnedHome", false, 4500);
     }
     previousPathWasHome = true;
   } else {
@@ -89,7 +152,7 @@ function evaluateRouteMode(isUserNavigation = false) {
         !sessionStorage.getItem("cbnv_serious_toast_shown")
       ) {
         sessionStorage.setItem("cbnv_serious_toast_shown", "true");
-        triggerToast("检测到您正在读文档，已为您减少界面干扰。", true, 7000);
+        triggerToast("autoReading", true, 7000);
       }
     } else {
       applyMode(false);
@@ -102,7 +165,7 @@ function undoSerious() {
   localStorage.setItem(STORAGE_KEY_AUTO_DISABLED, "true");
   localStorage.removeItem(STORAGE_KEY_MANUAL);
   applyMode(false);
-  triggerToast("已撤销简约模式，后续阅读文档将默认保持质感呈现。", false, 4500);
+  triggerToast("undone", false, 4500);
 }
 
 function toggleManual() {
@@ -110,9 +173,9 @@ function toggleManual() {
   applyMode(next);
   localStorage.setItem(STORAGE_KEY_MANUAL, next ? "on" : "off");
   if (next) {
-    triggerToast("已切换为简约模式，界面已精简为克制阅读风格。", false, 4500);
+    triggerToast("manualReading", false, 4500);
   } else {
-    triggerToast("已切换为质感模式，全站视觉特效已恢复。", false, 4500);
+    triggerToast("manualFull", false, 4500);
   }
 }
 
@@ -121,13 +184,26 @@ onMounted(() => {
   evaluateRouteMode(false);
   setupLanguageSwitcherListener();
   checkAndApplyLanguageRedirect(site.value?.base || '/');
+
+  // 等布局完成水合后再增强 DOM，避免热缓存模块抢先改写服务端节点。
+  // 动效加载失败时仍保留完整的阅读与外观切换功能。
+  void import('./toggle')
+    .then(({ setupAppearanceToggle }) => setupAppearanceToggle())
+    .catch(() => undefined);
+  // 布局重新挂载时也只安装一套路由与观察器；加载失败允许下次挂载重试。
+  if (!window.__advDocsMotion) {
+    window.__advDocsMotion = true;
+    void Promise.all([import('./vendor/animejs/anime.esm.min.js'), import('./motion')])
+      .then(([anime, { setupDocsMotion }]) => setupDocsMotion(router, anime))
+      .catch(() => { window.__advDocsMotion = false; });
+  }
 });
 
 watch(
   () => route.path,
   (newPath) => {
     evaluateRouteMode(true);
-    syncLanguageOnRoute(newPath);
+    syncLanguageOnRoute(newPath, site.value?.base || '/');
   }
 );
 </script>
@@ -163,12 +239,8 @@ watch(
         type="button"
         class="cbnv-serious-toggle"
         :class="{ 'is-active': isSeriousMode }"
-        :title="
-          isSeriousMode
-            ? '简约模式：已开启（极简阅读风格，点击切换质感模式）'
-            : '简约模式：已关闭（点击开启）'
-        "
-        :aria-label="isSeriousMode ? '切换到质感模式' : '切换到简约模式'"
+        :title="isSeriousMode ? uiCopy.readingTitle : uiCopy.fullTitle"
+        :aria-label="isSeriousMode ? uiCopy.switchToFull : uiCopy.switchToReading"
         @click="toggleManual"
       >
         <span class="cbnv-serious-toggle__icon" aria-hidden="true">
@@ -203,7 +275,7 @@ watch(
           </svg>
         </span>
         <span class="cbnv-serious-toggle__label">{{
-          isSeriousMode ? "简约模式" : "质感模式"
+          isSeriousMode ? uiCopy.readingLabel : uiCopy.fullLabel
         }}</span>
       </button>
     </template>
@@ -214,7 +286,7 @@ watch(
           type="button"
           class="cbnv-serious-toggle cbnv-serious-toggle--mobile"
           :class="{ 'is-active': isSeriousMode }"
-          :aria-label="isSeriousMode ? '切换到质感模式' : '切换到简约模式'"
+          :aria-label="isSeriousMode ? uiCopy.switchToFull : uiCopy.switchToReading"
           @click="toggleManual"
         >
           <span class="cbnv-serious-toggle__icon" aria-hidden="true">
@@ -249,7 +321,7 @@ watch(
             </svg>
           </span>
           <span class="cbnv-serious-toggle__label">{{
-            isSeriousMode ? "简约模式（已开启）" : "质感模式（已开启）"
+            isSeriousMode ? uiCopy.readingMobileLabel : uiCopy.fullMobileLabel
           }}</span>
         </button>
       </div>
@@ -304,14 +376,14 @@ watch(
                 href="javascript:void(0)"
                 class="cbnv-serious-toast__undo"
                 @click.prevent="undoSerious"
-                >点击撤销</a
+                >{{ uiCopy.undo }}</a
               >
             </span>
           </div>
           <button
             type="button"
             class="cbnv-serious-toast__close"
-            aria-label="关闭提示"
+            :aria-label="uiCopy.dismiss"
             @click="showToast = false"
           >
             <svg
