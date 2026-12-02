@@ -51,9 +51,12 @@ function verifyScope(dir,side,id,origins) {
   const {files,...rest}=release
   require(JSON.stringify(config)===JSON.stringify(rest),'引导版本元数据不符')
   require(files&&typeof files==='object'&&!Array.isArray(files)&&Object.hasOwn(files,entry),'版本清单不合格')
+  // 新应用的呈现文档显式进入版本内容标识；已发布的旧格式仍按其原始描述符核验。
+  const bootstrapDocument=release.bootstrapDocument
+  require(bootstrapDocument===undefined||(side==='main'&&hex(bootstrapDocument)&&bootstrapDocument===files['bootstrap.html']?.hash),'引导文档版本摘要不符')
   const meta={...files}
   delete meta['bootstrap.html'];delete meta['bootstrap.js']
-  require(digest(JSON.stringify({role,origin:release.origin,entry,meta,origins,trustVersion:release.trustVersion,worker:digest(worker),bootstrap:digest(bootstrap)}))===id,'版本内容标识不符')
+  require(digest(JSON.stringify({role,origin:release.origin,entry,meta,origins,trustVersion:release.trustVersion,worker:digest(worker),bootstrap:digest(bootstrap),...(bootstrapDocument===undefined?{}:{bootstrapDocument})}))===id,'版本内容标识不符')
   const expected=new Set(['worker.js','bootstrap.js','bootstrap.html'])
   require(files['bootstrap.html']?.raw===true&&files['bootstrap.js']?.raw===true,'引导文件登记不合格')
   for(const [name,value] of Object.entries(files)) {
