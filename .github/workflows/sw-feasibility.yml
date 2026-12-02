@@ -1,0 +1,66 @@
+name: 独立双源浏览器可行性实验
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'test/research/sw-feasibility/**'
+      - '.github/workflows/sw-feasibility.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: weftale-sw-feasibility-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: test/research/sw-feasibility
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: test/research/sw-feasibility
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: 静态路由与 Worker 逻辑检查
+        run: python3 check_contract.py
+      - name: 安装独立浏览器测试环境
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+          .venv/bin/python -m playwright install --with-deps '${{ matrix.engine }}'
+      - name: 实际浏览器验收
+        run: .venv/bin/python browser_matrix.py --engine '${{ matrix.engine }}' --report browser-results.json
+      - name: 记录浏览器证据
+        if: always()
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          python3 - <<'PYREPORT'
+          import json, os
+          from pathlib import Path
+          path = Path('browser-results.json')
+          lines = ['## ' + os.environ['ENGINE']]
+          if not path.is_file():
+              lines.append('NOT RUN：没有浏览器报告，请检查准备及测试步骤日志。')
+          else:
+              report = json.loads(path.read_text(encoding='utf-8'))
+              print(json.dumps(report, ensure_ascii=False, indent=2))
+              for result in report['results']:
+                  lines.extend([f"- 浏览器版本：{result.get('version')}", f"- 结果：{result['status']}", '', '| 用例 | 结果 |', '| --- | --- |'])
+                  for row in result['records']:
+                      lines.append(f"| {row['case']} | {row['status']} |")
+              lines.extend(['', '仅验证无业务数据的回环夹具，不代表正式 HTTPS 或真实框架验收。'])
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
+              f.write('\n'.join(lines)+'\n')
+          PYREPORT
