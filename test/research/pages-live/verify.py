@@ -10,12 +10,12 @@ from collections import Counter
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[3]
-EXPECTED_COMMIT="144a1d869dd12574a31fde13754706594aa9e4ec"
+EXPECTED_COMMIT="9056a255ecb4621e7d1df94e5a0e189ca45b8f88"
 # 来自本次已批准的 versions.json；不能以仍保留的旧作用域代替当前版本。
 EXPECTED_SCOPES={
-    "runtime":"6baa879b4acedc02c776064c2333a909a29e79c6f057d7eef20dcf28f3ede9e1",
-    "editor":"9223e8ab2bb9a26590a6f710b95ec164646a64511b1d933effa4f1bb495ed413",
-    "trust":"7e0c100d4c73b2dc27c3a197844244ae0d3fa906fdd91ab788cd06f6a8dc344a",
+    "runtime":"729c6f663ae2b4e90f1d27e06a81aef49cff69f5d4292a0bf067b8d2e136b513",
+    "editor":"4d5e18affa51a29778503a1d6954e2906ca15b29f56744859fb5648ed3049161",
+    "trust":"aaa25acd8a7b67abf7cd88e0c64597d055d069c532fcbcc64551a24fa0cf7687",
 }
 PREPARE_SECONDS=1900
 LOCK={}
