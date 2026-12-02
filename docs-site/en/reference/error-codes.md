@@ -17,7 +17,7 @@ A rejected unit receives only the **code** and its **generic message**; it never
 
 - **Rejection** is a terminal outcome; the unit will not proceed to mounting.
 - **Pending Adjudication** is not a terminal outcome: the loader remains suspended waiting for user response, re-reads relevant trust snapshots upon receiving the reply, and re-evaluates.
-- **Runtime Codes** do not belong to load evaluation and are not logged to `guard:report`.
+- **Runtime Codes & Audit Codes** do not count as load rejections: runtime codes are excluded from `guard:report`, while audit codes (`AUDIT_CODES`) are logged to `guard:report` for traceability without rejecting admission or incrementing rejection counts.
 - The "Generic Message" in the table is the exact and complete text exposed to units and UI; the wording for a given code never varies based on specific triggers.
 
 ## Rejection Codes (REJECT_CODES)
@@ -72,6 +72,16 @@ Key boundaries often confused:
 
 Multiple pending codes can occur concurrently—for example, a unit whose publisher is unlisted and simultaneously requests sensitive capabilities. The UI must list each pending reason individually; a single "agree" action must not cover unpresented items. Adjudication outcomes affect only the current load; user rejection results in `LOADER_USER_DECLINED`.
 
+## Audit Codes (AUDIT_CODES)
+
+Audit codes record non-rejecting governance events in `guard:report` with metadata such as `target`, `action`, and optional migration hints (`replacedBy`, `deprecatedSince`); they **are never rejection causes** and do not block unit mounting or selection.
+
+| Code | Generic Message | When It Occurs |
+| :--- | :--- | :--- |
+| `AUDIT_TRUSTED_WRITE_ON` | Unit override on higher-trust target is now active | A write edge or elevated action targeting a `trusted` slot/method activates |
+| `AUDIT_TRUSTED_WRITE_OFF` | Unit override on higher-trust target has been removed | The unit unloads or its tracked `trusted` override is detached |
+| `AUDIT_DEPRECATED_SLOT` | Unit registered an implementation position in deprecation retention | An extension registers an implementation slot marked `deprecated: true` during its N-1 compatibility window (admitted with a migration warning) |
+
 ## Runtime Codes (RUNTIME_CODES)
 
 | Code | Description | Handling |
@@ -94,7 +104,7 @@ Runtime codes are not logged to `guard:report` and do not alter unit load states
 
 | Location | Content |
 | :--- | :--- |
-| `src/shared/codes.ts` | `REJECT_CODES`, `PENDING_CODES`, `RUNTIME_CODES`, `GENERIC_MESSAGES`, `RUNTIME_MESSAGES` |
+| `src/shared/codes.ts` | `REJECT_CODES`, `PENDING_CODES`, `AUDIT_CODES`, `RUNTIME_CODES`, `GENERIC_MESSAGES`, `AUDIT_MESSAGES`, `RUNTIME_MESSAGES` |
 | `KernelControl.report()` | Shell control plane: obtained at boot via `KernelConfig.onControl`, not registered as extension service; returns list of `{ unitId, code, at }`, where `at` is UTC milliseconds |
 | `guard:report.entries()` | Read-only service: visible strictly within Kernel's own isolate scope, contents identical to `report()` |
 | `kernel:loader` | Exposes only `units()`, `pending()`, `authorize()`; does not provide `report()` |

@@ -13,7 +13,7 @@ description: 拒绝码、待裁决码、运行期码与通用说明的对照表�
 
 - **拒绝**是最终结果；单元不会进入挂载。
 - **待裁决**不是最终结果：装载器保持等待，收到用户答复后重读相关信任快照并重新判定。
-- **运行期码**不属装载判定，不记入 `guard:report`。
+- **运行期码与审计码**不属装载拒绝：运行期码不记入 `guard:report`；审计码（`AUDIT_CODES`）记入 `guard:report`，但在统计「准入拒绝」时不计入。
 - 表中的「通用说明」就是单元与界面能看到的全部文本；同一码不因具体原因改变措辞。
 
 ## 拒绝码（REJECT_CODES）
@@ -68,6 +68,16 @@ description: 拒绝码、待裁决码、运行期码与通用说明的对照表�
 
 待裁决码可以同时出现，例如一个发布者不在清单内、同时又申请了敏感能力的单元。界面必须把每个待裁决理由分别列出，不能用一次「同意」覆盖没有展示的项。裁决结果只影响本次装载；用户拒绝后得到 `LOADER_USER_DECLINED`。
 
+## 审计码（AUDIT_CODES）
+
+审计码用于非拒绝性留痕，记入 `guard:report` 并可携带 `target`、`action` 及可选迁移提示字段（`replacedBy`、`deprecatedSince`）；它们**不是拒绝原因**，不影响单元挂载或选用。
+
+| 码 | 说明 | 何时产生 |
+| :--- | :--- | :--- |
+| `AUDIT_TRUSTED_WRITE_ON` | 单元对需更高信任的目标的改写已生效 | 针对 `trusted` 目标或方法节点的改写／提权生效时 |
+| `AUDIT_TRUSTED_WRITE_OFF` | 单元对需更高信任的目标的改写已摘除 | 单元卸载或对应受审改写摘除时 |
+| `AUDIT_DEPRECATED_SLOT` | 单元注册了处于弃用保留期的实现位 | N-1 兼容窗口内，扩展登记了标有 `deprecated: true` 的实现位时（放行并在控制台输出替代提示） |
+
 ## 运行期码（RUNTIME_CODES）
 
 | 码 | 说明 | 处置 |
@@ -90,7 +100,7 @@ description: 拒绝码、待裁决码、运行期码与通用说明的对照表�
 
 | 位置 | 内容 |
 | :--- | :--- |
-| `src/shared/codes.ts` | `REJECT_CODES`、`PENDING_CODES`、`RUNTIME_CODES`、`GENERIC_MESSAGES`、`RUNTIME_MESSAGES` |
+| `src/shared/codes.ts` | `REJECT_CODES`、`PENDING_CODES`、`AUDIT_CODES`、`RUNTIME_CODES`、`GENERIC_MESSAGES`、`AUDIT_MESSAGES`、`RUNTIME_MESSAGES` |
 | `KernelControl.report()` | 外壳控制面：boot 经 `KernelConfig.onControl` 取得，不注册为扩展服务；返回 `{ unitId, code, at }` 列表，`at` 为 UTC 毫秒 |
 | `guard:report.entries()` | 只读服务：只在 Kernel 自身的隔离作用域可见，内容与 `report()` 相同 |
 | `kernel:loader` | 只有 `units()`、`pending()`、`authorize()`；不提供 `report()` |

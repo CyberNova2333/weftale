@@ -49,7 +49,7 @@ description: RPM 如何从源码生成、包含哪些字段、启动与 Tauri �
 | `buildChannel` | `release` / `debug` | 编译期注入，决定释放能力；不是运行期环境变量 |
 | `rootPlugins[]` | `{ id, contract, entryHash }` | 根插件集合；契约是兼容承诺，入口哈希是代码身份 |
 | `services[]` | `{ owner, id, policy, writePolicies?, invokePolicy?, methods? }` | 对外服务及其策略，覆盖 `intercept` / isolate 域 `provide` 写边与方法级读/写/管理及异步 `ask-on-use` 门禁 |
-| `slots[]` | `{ owner, id, policy, kind, phasePolicies?, decodePath?, isolatedOnly?, exclusiveUnit?, selectPolicy? }` | 实现位与机制插槽白名单；`kind` 取 `registry` 或 `mechanism`，可选携带按阶段策略、解码路径、隔离与独占元数据 |
+| `slots[]` | `{ owner, id, policy, kind, phasePolicies?, deprecated?, replacedBy?, deprecatedSince?, decodePath?, isolatedOnly?, exclusiveUnit?, selectPolicy? }` | 实现位与机制插槽白名单；`kind` 取 `registry` 或 `mechanism`，可选携带按阶段策略、弃用保留元数据、解码路径、隔离与独占元数据 |
 | `registries[]` | `{ owner, id, policy, overridePolicy?, protectedNamespaces? }` | 接受数据包写入的 registry；`policy` 是新建条目的缺省值，可选声明覆盖策略与受保护命名空间前缀 |
 | `builtinPacks[]` | `{ id, archiveHash }` | 随产物发布的内置包及其归档哈希 |
 | `manifestHash` | `sha256:...` | 整体指纹，覆盖上述除自身外的全部字段 |
@@ -114,7 +114,7 @@ RPM 守护的是**守规单元**：它们不能在允许的扩展点之外声明
 | V4 | 数据包与资源包必须声明 `ir: ^N` |
 | V5 | 老编辑器不能打开新版本 IR 的数据包；必须给出明确错误，不得静默降级 |
 
-实现位命名一旦交付或被任何已发布单元引用，就长期存在。唯一例外是**尚未交付、且从未被任何已发布单元引用过**的实现位，允许在主线内改名。第一版应把实现位设计得足够全，因为「删」比「加」贵得多。
+实现位命名一旦交付或被任何已发布单元引用，就长期存在。契约可在实现位上标记 `deprecated: true` 并可选声明 `replacedBy`（构建期校验存在且指向自身之外的非弃用实现位）与 `deprecatedSince`，这些元数据随 RPM 参与 `manifestHash` 计算；处于弃用保留窗口期间的注册与用户选择照常放行，同时在 `guard:report` 记一条不计入准入拒绝的 `AUDIT_DEPRECATED_SLOT` 审计记录并提示迁移目标。唯一允许直接改名的是**尚未交付、且从未被任何已发布单元引用过**的实现位。第一版应把实现位设计得足够全，因为「删」比「加」贵得多。
 
 契约文本的形状是 `<大插件名>@<主版本>`，例如 `scriptplay@1`。`targets` 中声明的每一项都必须能匹配 RPM 中的某个根插件契约，否则拒绝装载。
 

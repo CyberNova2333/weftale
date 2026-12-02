@@ -111,7 +111,7 @@ pnpm run build:release
 pnpm run build:web -- --shell-origin=https://game.example --trust-origin=https://trust.example
 ```
 
-两个源必须不同、使用 HTTPS 且不带路径；也可用 `ADV_WEB_SHELL_ORIGIN` 与 `ADV_WEB_TRUST_ORIGIN` 环境变量提供。构建会把资源基址设为相对路径以支持子路径部署，并在 `dist/` 生成 `web-shell.csp` 与 `web-trust.csp`；部署方须把它们作为响应头策略下发。`build:release` 只面向 Tauri，未包含网页源，误用于网页部署会拒绝启动。
+两个源必须不同、使用 HTTPS 且不带路径，并拒绝本地回环与开发主机地址（如 `localhost`、`*.localhost`、`127.*`、`::1`、`0.0.0.0`、`::` 及 IPv4 映射回环地址）；也可用 `ADV_WEB_SHELL_ORIGIN` 与 `ADV_WEB_TRUST_ORIGIN` 环境变量提供。构建会把资源基址设为相对路径以支持子路径部署，并在 `dist/` 生成 `web-shell.csp` 与 `web-trust.csp`；部署方须把它们作为响应头策略下发。`build:release` 只面向 Tauri，未包含网页源，误用于网页部署会拒绝启动。
 
 部署时，把 `index.html`、同次构建的 `offline-<版本>.js` 和 `offline-app/<版本>/` 放在外壳的同一目录。把 `offline-trust/` 放在独立信任源的根目录。先发布两个版本目录和工作线程，再更新首页。信任页使用 `web-trust.csp`，外壳使用 `web-shell.csp`，版本目录内的 `codec-sandbox.html` 使用 `codec-sandbox.csp`。保留仍在使用的版本文件，工作线程须以 JavaScript 类型提供。浏览器限制工作线程或存储时，可继续在线游玩；本次版本准备中断后，已备齐的旧版仍可断网打开。
 

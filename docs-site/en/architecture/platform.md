@@ -149,7 +149,7 @@ Web production builds must supply shell and trust origins explicitly:
 pnpm run build:web -- --shell-origin=https://game.example --trust-origin=https://trust.example
 ```
 
-Both values must be distinct, pathless HTTPS origins; missing, malformed, or identical origins fail the build. They can also be passed via `ADV_WEB_SHELL_ORIGIN` and `ADV_WEB_TRUST_ORIGIN`. Outputs use relative deployment base paths, emitting `web-shell.csp` and `web-trust.csp` for web server header deployment. `build:release` targets Tauri; attempting to deploy it as a web build fails at boot.
+Both values must be distinct, pathless HTTPS origins that reject loopback or local development hosts (`localhost`, `*.localhost`, `127.*`, `::1`, `0.0.0.0`, `::`, and IPv4-mapped loopback addresses); missing, malformed, or identical origins fail the build. They can also be passed via `ADV_WEB_SHELL_ORIGIN` and `ADV_WEB_TRUST_ORIGIN`. Outputs use relative deployment base paths, emitting `web-shell.csp` and `web-trust.csp` for web server header deployment. `build:release` targets Tauri; attempting to deploy it as a web build fails at boot.
 
 ## Code Locations
 

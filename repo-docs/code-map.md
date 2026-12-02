@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | `build/offline-plugin.ts`、`build/offline-worker.js`、`src/host/web/offline.ts` | 生成两源的版本目录、原子缓存发布文件并核对可用版本 | `prepareOfflineWorker` | 外壳就绪后后台准备，断网重开时提供配套文件 |
 | `src/boot/` | 外壳挂载、唯一宿主环境判定、60 秒总时限与信任页入口 | `src/boot/main.ts` | 应用主入口与事务回滚统筹 |
-| `src/shared/` | 提供跨层共享的 RPM 结构、JCS+SHA-256、契约兼容与安全路径校验 | `src/shared/rpm.ts` | 构建期（含 `build/rpm-plugin.ts`）与运行期共用纯工具 |
+| `src/shared/`、`build/web-origins.ts` | 提供跨层共享的 RPM 结构（含弃用实现位元数据）、JCS+SHA-256、契约兼容、安全路径校验与网页 release 回环源拒收 | `src/shared/rpm.ts`、`parseWebOrigins`、`validateDeprecatedSlotTargets` | 构建期（含 `build/rpm-plugin.ts`）与运行期共用纯工具 |
 | `src/core/` | 内核七步装载/三态裁决与 16 个已实现大插件契约实现 | `src/core/kernel/loader.ts` | 受控挂载在 Cordis 根上下文的核心与业务插件 |
 | `src/core/online/`、`src/shared/online-*.ts`、`src/shared/hotfix-guard.ts`、`src-tauri/src/online_vault.rs`、`src/trust/online-vault.ts`、`src/shell/{online-hub-modal,gacha-modal,payment-modal}.ts` | Online 根插件（`online@1`）开放 REST/JSON v1 协议（36 端点／32 错误码）、`net:transport@1`／`gacha:rng@1`／`payment:provider@1` 受管实现位切换、`online:resolve-endpoint` 与 `gacha:resolve-pool` 机制插槽、宿主持有凭据保险库（`account:auth`）与 17 条 `Callers::TrustFrame` 限定 `host.online.*` 路由（含受限代理 `host.online.authed` 与支付专属隔离通道 `host.online.payment.{request,callback.start,callback.poll}`）、分发热更新／远程签名清单同步／禁改大插件与 RPM 双重硬守卫（`update:hotfix`、`update:on-progress`、Rust `host.online.download.*`）、活动日程公告与邮箱（`liveops:schedule`、`liveops:mail`、`liveops:on-event`）、社交好友与公开名片／助战（`social:friends`、`social:profile`、`social:on-update`）、扭蛋与支付（`gacha:pools`、`gacha:draw`、`gacha:on-result`、`payment:catalog`、`payment:orders`、`payment:on-order`）及顶栏「在线中心」「扭蛋」「商城」弹窗 | `NetTransportSlot`、`GachaRngSlot`、`PaymentProviderSlot`、`createIsolatedOnlineVault`、`createHotfixManager`、`createLiveopsManager`、`createSocialManager`、`createGachaManager`、`createPaymentManager`、`parseHotfixManifest`、`assertHotfixArchiveSafe`、`online_vault::{download_start,authed_request,payment_request,payment_callback_start,payment_callback_poll}` | `test/contract/online-protocol.test.ts`、`online-account.test.ts`、`online-hotfix.test.ts`、`online-liveops-social.test.ts` 与 `online-gacha-payment.test.ts` 验收协议版本协商、错误码、令牌／支付秘钥零泄漏、登录引继实名、远程签名清单同步、热更新及硬约束、活动／邮箱／社交、扭蛋（含离线模拟与 `gacha:resolve-pool`）与 Rust 回环／独立信任源 HMAC-SHA256 支付回调核验、`host.online.authed` 拒收 `/v1/payment/`、Guard 只读边界与外壳联调 |
 | `src/shell/host-backend.ts`、`src/core/platform/host-backend.ts`、`src/shared/host-types.ts` | 宿主后端 `host:backend@1` 的「用户显式选择 ＞ 能力档位匹配 ＞ 内置默认」解析、卸载回落与严格 IndexedDB 持久化及独立设置「宿主与平台」切换 | `createHostBackendPreference`、`HostBackendSlot`、`isHostBackendName` | `test/contract/host-backend-persistence.test.ts` 与 `test/contract/host-switch.test.ts` 验证权限拦截、重启恢复与装载固定 |
@@ -32,6 +32,7 @@
 | `src/core/author/skin-pack.ts`、`src/core/author/png.ts`、`src/shell/editor-skins.ts`、`src/shell/editor-skin-import.ts` | 可视化编辑控件级换皮所需设计变量（`tokens`）、PNG 贴图、九宫格与控件样式定位（Q85／Q87），在同源隔离 `<iframe>` 内挂载 `createSkinEngine` 实时预览，并导出/读回含 `units/assets` 与 `units/data` 的标准 `bundle` | `createSkinWorkspace / readSkinBundle / checkSkinMeta / createSkinPanel / createSkinImport` | `test/unit/skin-pack.test.ts`、`test/contract/editor-skins.test.ts` |
 | `src/core/author/workshop-source.ts`、`src/core/author/workshop.ts`、`src/shell/editor-workshop.ts` | 将命令积木与受控 ESM 相互转换，生成命令插件和可选的编辑器提示 Mod。按当前清单核验作者签名后写出各单元 | `readCommandSource / prepareWorkshop / createWorkshopPanel` | `test/contract/editor-workshop.test.ts` |
 | `src/core/author/datapack.ts`、`src/shell/editor-export.ts`、`src/shared/zip.ts` | 从当前草稿生成单图单章节数据包，导出 ZIP 或提交到宿主目录 | `exportDatapack / createDatapackPanel / writeZip` | `test/contract/editor-datapack.test.ts` |
+| `src/core/author/project-pack.ts`、`src/shell/editor-project.ts` | 管理多图多章节项目、跨图与章节拓扑校验、可选附带 Ed25519 签名命令插件（拒收 Mod）及 `units/assets`→`units/plugins`→`units/data` 整项目 `bundle` 导出读回与全项目同构试玩 | `createProjectWorkspace / readProjectBundle / createProjectPanel` | `test/unit/project-pack.test.ts`、`test/contract/editor-project.test.ts`、`test/ui/editor-project.test.ts` |
 | `src/core/kernel/loader.ts`、`src/core/author/node-view.ts` | 从已获准的单元重新装载命令与节点钩子，将钩子输出限定为积木标题和参数提示 | `Loader.openEditor / resolveBlock` | 编辑器临时播放、`test/contract/editor-playback.test.ts` |
 | `src/core/author/doc.ts`、`src/core/author/blocks.ts`、`src/shell/editor-draft.ts` | 检查剧本版本并提供积木模板，内置工作台通过控制面同步积木与 IR JSON | `EditorDoc / inspectBlockPalette / createEditorDraftPanel` | 编辑器启动入口、`test/contract/editor-workbench.test.ts` |
 | `src/shared/ops-protocol.ts`、`src/core/author/ops.ts`、`src/shell/editor-ops.ts` | 仅进编辑器构建的运营后台服务与开放 v1 `/v1/ops/*` 协议，负责 6 类 Online-v1 配置生成、强校验、离线导出与受控适配器发布 | `validateOpsPayload / exportOpsPayloadJson / createOpsConsole / createOpsPanel` | `src/core/author/index.ts`、`test/contract/editor-ops.test.ts` |
@@ -65,7 +66,7 @@
 | `src/core/kernel/guard/rules.ts` | 拆分 `GuardRule[]` 可组合规则管线，消除硬编码列表并支持拓展规则 | `BUILTIN_GUARD_RULES / createGuardPipeline` | `src/core/kernel/guard/judge.ts` |
 | `src/core/kernel/guard/judge.ts` | 无状态 `fail-closed` 判定纯函数，输出三态 `Verdict` 与 `UnitPolicyGrant` | `evaluateGuard / judge / DEFAULT_BUDGET / Verdict` | `src/core/kernel/loader.ts`、`src/core/kernel/index.ts` |
 | `src/core/kernel/guard/proxy.ts` | 统一 Cordis 内核级 AOP 代理拦截层与 `ask-on-use` 混合异步提权 | `KernelGuard / createGuardedUnitState` | `src/core/kernel/loader.ts` |
-| `src/core/kernel/loader.ts` | 编排七步单元装载、作用域注入、数据挂载、审计报告与卸载回滚 | `LoaderConfig / LoadOutcome / ReportEntry` | Kernel 内部与外壳有限控制面 |
+| `src/core/kernel/loader.ts` | 编排七步单元装载、作用域注入、数据挂载、非拒绝弃用实现位审计（`AUDIT_DEPRECATED_SLOT`）与卸载回滚 | `LoaderConfig / LoadOutcome / ReportEntry` | Kernel 内部、外壳有限控制面与 `test/contract/deprecated-slot.test.ts` |
 | `src/core/*/contract.ts` | 声明 16 个已实现大插件（`runtime` 15、`editor` 16）的服务方法、阶段策略与插槽 | 各根插件契约导出 | `build/rpm-plugin.ts` 与 `Kernel` |
 
 相关专题：[七步单元装载管线与三态 guard 裁决](modules/loader-and-guard.md)；相关验证：`pnpm run test:node -- rpm`、`pnpm run test:node -- layering`。
@@ -88,7 +89,7 @@
 | 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
 | --- | --- | --- | --- |
 | `test/unit/layering.test.ts` | 静态扫描源码禁止跨根插件互导、禁止核心层直接引用宿主或 `cordis` 运行时 | 五项分层依赖断言 | `pnpm run test:node` |
-| `test/unit/rpm.test.ts` | 验证 `runtime`/`editor` 目标插件集差异与前后端哈希等价性 | `loadContracts / computeManifestHash` | `pnpm run test:node` |
+| `test/unit/rpm.test.ts`、`test/unit/web-origins.test.ts` | 验证 `runtime`/`editor` 目标插件集差异、前后端哈希等价性、弃用实现位约束与网页发布回环源拒收 | `loadContracts / computeManifestHash / parseWebOrigins` | `pnpm run test:node` |
 | `test/unit/boot-deadline.test.ts` | 覆盖按时返回、异常逆序回滚与超时后滞后协程拦截 | `withDeadline / BOOT_DEADLINE_MS` | `pnpm run test:node` |
 | `test/unit/guard-policy-tree.test.ts` | 验证策略树匹配、可拓展 `GuardRule` 管线与细粒度契约/RPM 校验 | `evaluateGuard / validateContractDecl / isRpmShape` | `pnpm exec vitest run --project node` |
 | `test/contract/guard-proxy-runtime.test.ts` | 验证真实 Cordis 内核下的 Guard Proxy 同步拦截与 `ask-on-use` 混合提权 | `KernelGuard / applyApproval / querySnapshot` | `pnpm exec vitest run --project node` |

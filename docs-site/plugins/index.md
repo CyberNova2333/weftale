@@ -33,7 +33,7 @@ Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建�
 | **Save** | `save@1` | 已完成（含孤儿 GC、云同步契约和周目继承；自动存档待实现） | `save:slots`、`save:orphans`、`progress:stats`、`save:backend@1` | [/plugins/save](/plugins/save) |
 | **Translate** | `translate@1` | 已完成 | `translate:detect`、`translate:archive`、`translate:run`、`translate:codec@1`、`translate:emitter@1` | [/plugins/translate](/plugins/translate) |
 | **Battle** | `battle@1` | 实现中（S5、AUTO、会话内序列、奖励领取、显式养成数值交界与本期伤害管线已验收；其他玩法出口未闭合） | `battle:host`、`battle:state`、`battle:rewards`、`battle:growth-links`、`battle:disc-policy@1`、`battle:ai@1`、`battle:damage-pipeline@1` | [/plugins/battle](/plugins/battle) |
-| **Author** | `author@1` | 实现中（`editor:doc` 已实现） | `editor:doc`、`editor:view@1`、`ops:console`、`telemetry:sink` | [/plugins/author](/plugins/author) |
+| **Author** | `author@1` | 实现中（`editor:doc` 与多图项目打包工作台、`ops:console`、`telemetry:sink` 已落地；`editor:view@1`／`telemetry:sink-impl@1` 空缺） | `editor:doc`、`editor:view@1`、`ops:console`、`telemetry:sink` | [/plugins/author](/plugins/author) |
 | **Explore** | `explore@1` | 已完成（地图、会话内道具与剧情导航范围） | `map:logic`、`explore:items`、`explore:resolve-hotspot`、`explore:resolve-trigger`、`explore:pathfinder@1` | [/plugins/explore](/plugins/explore) |
 | **Growth** | `growth@1` | 实现中（等级与强化范围已验收；觉醒、装备与技能强化已接入，跨重启缺定义保护已接入） | `growth:stats`、`growth:items`、`growth:equipments`、`growth:skill-ups`、`growth:resolve-cost`、`growth:resolve-cap`、`growth:formula@1` | [/plugins/growth](/plugins/growth) |
 | **Collection** | `collection@1` | 已完成（图鉴、任务、商店与购买事务范围） | `archive:gallery`、`quest:registry`、`vendor:shop`、`quest:resolve-completion`、`vendor:resolve-price`、`gallery:layout@1`、`quest:tracker@1` | [/plugins/collection](/plugins/collection) |

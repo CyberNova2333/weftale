@@ -107,4 +107,7 @@ boot 经 `KernelConfig.onControl` 接收 `KernelControl`，该对象不注册为
 
 共用契约用例覆盖四类单元装卸载、准入与拒绝、权限作用域、签名与清单更新、三种包形态及核验后文件变化，见 [test/contract](../../../test/contract)。网页和原生运行方法见 [项目 README](../../../README.md)。
 
+- **弃用实现位 N-1 兼容审计（§14.7 V3、TBD 20）**：[contract-decl.ts](../../shared/contract-decl.ts) 的 `ImplSlotDecl` 与 [rpm.ts](../../shared/rpm.ts) 的 `RpmSlot` 支持 `deprecated: true`、`replacedBy` 与 `deprecatedSince`，在构建期经 `validateContractDecl` 与跨根 `validateDeprecatedSlotTargets` 核验替代目标存在且非自身或同为弃用后并入 `manifestHash`。N-1 兼容窗口内，单元仍可正常向弃用实现位注册并参与控制面选择；装载器放行后写入一条不计入准入拒绝的 `AUDIT_DEPRECATED_SLOT` 审计记录（含 `target`、`action` 及可选 `replacedBy` / `deprecatedSince`）并输出迁移动态告警。
+- **网页独立源发布护栏（TBD 16）**：网页 release 构建通过 `parseWebOrigins`（`build/web-origins.ts`）拒绝任何回环或本地开发主机地址（`localhost`、`*.localhost`、`127.*`、`::1`、`0.0.0.0`、`::` 及 IPv4 映射回环地址）进入发布产物，不把具体部署域名写死在源码中。
+
 数据包已接入内容 registry，资源包经 `kernel:unit-files` 提供已核验的读取能力，Asset 维护来源栈；内置信任页已接入批准／拒绝界面。正式根公钥与签名清单由开发者生成并入库。完整阶段出口及各平台覆盖仍以项目 README 的实际证据为准，不以单项通过代替全部验收。

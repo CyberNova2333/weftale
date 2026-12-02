@@ -19,7 +19,7 @@
 
 | 类别 | 名称 | 保护档位 | 形态 / 约束 | 职责与扩展边界 |
 | --- | --- | --- | --- | --- |
-| 对外服务 | `editor:doc` | 写边 `closed`；读方法 `public`、编辑与导出方法 `closed` | 读：`snapshot` / `validate` / `saveDraft` / `inspectBlockPalette` / `checkIrCompatibility`；写：`load` / `setEntry` / `putNode` / `removeNode` / `addEdge` / `removeEdge` / `exportFormal` / `exportDatapack` | 扩展可只读查询草稿与模板；草稿变更与数据包导出仅内置编辑器经 `AuthorControl` 执行。 |
+| 对外服务 | `editor:doc` | 写边 `closed`；读方法 `public`、编辑与导出方法 `closed` | 读：`snapshot` / `validate` / `saveDraft` / `inspectBlockPalette` / `checkIrCompatibility` / `projectSnapshot` / `listGraphs` / `listChapters`；写：`load` / `setEntry` / `putNode` / `removeNode` / `addEdge` / `removeEdge` / `exportFormal` / `exportDatapack` | 扩展可只读查询草稿、项目结构与模板；草稿变更与数据包导出仅内置编辑器经 `AuthorControl` 执行。 |
 | 对外服务 | `ops:console` | 写边 `closed`；读方法 `public`、管理方法 `closed` | 读：`protocol` / `status` / `validatePayload` / `exportPayload` / `defaultPayload`；管理：`fetchStatus` / `fetchAudit` / `publishHotfix` / `publishSchedule` / `publishAnnouncements` / `publishMail` / `publishGachaPools` / `publishPaymentProducts` | 所有违例（含 `HOTFIX_FORBIDDEN_TARGET` 与敏感凭据字段）在本机触网与导出前阻断；远端请求仅经受控 `OpsTransport` 发出，凭据零入主页面 JS。 |
 | 对外服务 | `telemetry:sink` | 写边 `closed`；`status` / `auditLog` `public`；`record` `trusted`；`setEnabled` / `clear` / `exportSanitized` / `selectSink` `closed` | 默认 `enabled: false`；`adv.author.telemetry` IndexedDB 保留 7 天自动清理 | 扩展无法静默开启埋点；获准扩展仅可调用 `record` 提交原始指标，经严格白名单剥离正文、路径、节点 ID 与凭据后再落盘与转发。 |
 | 机制插槽 | `editor:resolve-node` | `trusted` | `before` / `after` / `replace`（唯一替换） | 仅允许受信编辑器 Mod 改写积木展示标题与已有参数提示文字，输入冻结且不回写草稿。 |
@@ -30,7 +30,7 @@
 ## editor:doc
 
 - `load(草稿)` 接受未完成的 JSON 对象。缺少 `ir` 可以继续编辑，显式声明版本时先检查兼容性。格式不受支持或主版本过高会抛出 `GUARD_IR_UNSUPPORTED`，保留当前草稿，也不发出变更通知。
-- 扩展可以用 `snapshot()` 取副本，用 `checkIrCompatibility(ir)` 检查剧本版本（如 `1.1`）或包清单版本范围（如 `^1`），并调用 `validate()` 与 `saveDraft()`。`inspectBlockPalette()` 返回内置积木与当前已登记扩展指令的独立模板副本。
+- 扩展可以用 `snapshot()` 取副本，用 `checkIrCompatibility(ir)` 检查剧本版本（如 `1.1`）或包清单版本范围（如 `^1`），用 `projectSnapshot()`、`listGraphs()` 与 `listChapters()` 只读查看当前多图多章节项目结构，并调用 `validate()` 与 `saveDraft()`。`inspectBlockPalette()` 返回内置积木与当前已登记扩展指令的独立模板副本。
 - 编辑操作 `setEntry`、`putNode`、`removeNode`、`addEdge`、`removeEdge` 都不校验，草稿可以暂时不完整（删除仍被引用的节点也允许）；只拒绝非 JSON 数据等形状错误。
 - `validate()`：由调用方显式发起，按 IR v1 返回 `{ ok }` 或 `{ ok: false, code, detail }`；编辑操作本身不触发。
 - `saveDraft()` 原样输出草稿文本；`exportFormal()` 先校验，不通过即报错，通过才输出规范化文本。二者是不同的行为。
@@ -394,6 +394,14 @@ view => view.op === 'sample:route'
 - **标准双子单元 `bundle` 分发与读回**：导出标准 `kind: "bundle"` ZIP 或目录，按 `units: ['units/assets', 'units/data']` 顺序先后列出 `resourcepack`（含 `tokens.json`、`slices.json`、`controls.json` 与 `assets/<ns>/skin/*.png`）和 `datapack`（`data/ui/skins/<ns>/<skinKey>.json` `{ value: SkinEntry }`）；主包 `id` 上限 `120` 字符，为 `${id}.assets` 与 `${id}.data` 预留后缀空间，可由未改动的正式运行时 `KernelControl.load()` 一次装载。`readSkinBundle()` 严格核验双子单元清单、SHA-256 摘要、路径规则与 `AbortSignal`，支持跨格式读回预览与替换确认。
 - **规则与安全隔离（Q85 / Q87 / Q90）**：拒绝 `core` / `sui` 保留命名空间与 `assets/sui/` 安全界面路径；同一皮肤名禁止同时配置九宫格切片与控件 `fill` 底图（Q85）；`isListSkinTarget()` 对列表项与地图热区拒绝 `position` 定位（Q87）；被规则引用的贴图在解除引用前禁止删除；工作台在同源隔离 `<iframe>` 内独立挂载 `createSkinEngine` 实时预览（支持深浅主题、横竖屏定位切换与内置样式对比），折叠或停用即销毁预览实例，主页面 DOM 与安全关键界面保持零样式写入。
 
+## 多图多章节项目工作区与整项目 bundle（`project-pack.ts`）
+
+多图多章节项目工作区定义于 [project-pack.ts](project-pack.ts)，仅通过 `AuthorControl.createProjectWorkspace()` 与 `AuthorControl.readProjectBundle(ref, signal?)` 暴露给内置创作工作台（不经 `editor:doc` 写方法暴露，只进 `dist-editor/`、`dist/` 零夹带）：
+
+- **多图多章节编排与静态校验**：管理多张剧图与章节序列（`chapters` 的 `after`/`before` 相对排序与缺失锚点／成环校验、`requires` 章节解锁条件、`entry` 入口图引用核验与跨图 `next` 目标连线校验）及项目声明的 `flagNamespaces`。
+- **资产与已签名命令插件聚合导出**：按 `units/assets` → `units/plugins/<id>` → `units/data` 紧凑次序生成标准 `kind: "bundle"` ZIP 或目录包（主包 ID 上限 `112` 字符以预留子单元后缀空间），汇聚媒体资源（PNG／音频）、多语言文本表与可选控件级皮肤（`ui:skins`），并支持附带已通过 `verifyWorkshopSignature` 验签的 Ed25519 扩展命令小插件；明确拒绝附带任何写边或 `editor:resolve-node` 钩子的 `mod` 单元。导出结果可在未改动正式运行时经 `KernelControl.load()` 一次装载。
+- **整项目跨会话读回与全项目试玩**：`readProjectBundle()` 使用独立哈希快照、安全路径规则与 `AbortSignal` 校验整包清单、子单元摘要与可选签名插件，支持还原多图草稿、章节、旗标命名空间与资产继续编辑；内置工作台（`src/shell/editor-project.ts`）支持工作区一键切换、`editor:doc` 只读查询与汇总全项目图、章节与命名空间的全项目同构试玩。
+
 ## 现状
 
 - `editor:doc`、`ops:console` 与 `telemetry:sink` 均已实现并接入内置创作工作台，严格只进 `editor` 构建目标（`dist-editor/`），`dist/` 游戏运行时不含 Author 及其服务与协议。
@@ -404,4 +412,5 @@ view => view.op === 'sample:route'
 - 「完整试玩」可从当前剧图入口或已装载的章节开始。启动前核对版本、图结构、分支目标和所选章节的后续入口。可直接按提示的图、节点或指令修正草稿。每次试玩使用新的临时旗标、已读记录和音轨。独立草稿可以试写与图 ID 同命名空间的旗标，已装包的图按包声明检查。退出后可继续编辑原稿。
 - 两种播放都复用内置剧情指令、对话、选项和舞台，并可读取工作区及已装载包的多张图片与多段音频（背景、立绘、BGM、音效、语音）。已获准且启用的 `script:command-set@1` 命令集可在两种播放中使用。
 - 编辑器内置「皮肤资源包工作区（控件级换皮）」，支持设计变量、PNG 贴图、九宫格切片与控件级样式编辑、同源隔离 `<iframe>` 实时预览以及标准 `bundle`（ZIP / 目录）导出与读回续改。
+- 编辑器内置「整项目工作区与打包导出」（`src/shell/editor-project.ts`）与 `editor:doc` 只读项目查询（`projectSnapshot` / `listGraphs` / `listChapters`），支持多图多章节编排、工坊一键附带已签名命令插件、`bundle`（ZIP / 目录）导出读回及全项目同构试玩。
 - 编辑器内置「运营后台（Online-v1 配置与发布）」与「匿名埋点与分析（默认关闭）」面板；`editor:view@1` 保持登记且默认空缺。

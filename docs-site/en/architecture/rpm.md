@@ -53,7 +53,7 @@ Both targets generate manifests from the identical core codebase, differing only
 | `buildChannel` | `release` / `debug` | Injected at compile time, determining available capabilities; not a runtime environment variable |
 | `rootPlugins[]` | `{ id, contract, entryHash }` | Root plugin set; contract is compatibility guarantee, entry hash is code identity |
 | `services[]` | `{ owner, id, policy, writePolicies?, invokePolicy?, methods? }` | Outward services and fine-grained policies governing `intercept`, isolate-domain `provide`, method read/write/admin access, and async `ask-on-use` gating |
-| `slots[]` | `{ owner, id, policy, kind, phasePolicies?, decodePath?, isolatedOnly?, exclusiveUnit?, selectPolicy? }` | Whitelist of implementation positions and mechanism slots; `kind` is `registry` or `mechanism`, optionally carrying phase, decode-path, isolation, and exclusivity metadata |
+| `slots[]` | `{ owner, id, policy, kind, phasePolicies?, deprecated?, replacedBy?, deprecatedSince?, decodePath?, isolatedOnly?, exclusiveUnit?, selectPolicy? }` | Whitelist of implementation positions and mechanism slots; `kind` is `registry` or `mechanism`, optionally carrying phase, deprecation retention, decode-path, isolation, and exclusivity metadata |
 | `registries[]` | `{ owner, id, policy, overridePolicy?, protectedNamespaces? }` | Registries accepting data pack writes; `policy` defines default for new entries, optionally declaring override policy and protected namespace prefixes |
 | `builtinPacks[]` | `{ id, archiveHash }` | Built-in packages distributed with the build and their archive hashes |
 | `manifestHash` | `sha256:...` | Holistic digest covering all fields except itself |
@@ -118,7 +118,7 @@ The framework guarantees **N-1 compatibility**.
 | V4 | Data Packs and Asset Packs must declare `ir: ^N` |
 | V5 | Legacy editors cannot open Data Packs written for newer IR versions; they must display explicit errors rather than silently degrading |
 
-Once an implementation position identifier is published or referenced by any released unit, it persists permanently. The sole exception is an **unreleased implementation position never referenced by any published unit**, which may be renamed on mainline branches. The initial version must design implementation positions comprehensively, because deleting is far more expensive than adding.
+Once an implementation position identifier is published or referenced by any released unit, it persists permanently. Contracts may mark an implementation position with `deprecated: true` alongside optional `replacedBy` (verified at build time against all root contracts to exist and point to a distinct non-deprecated position) and `deprecatedSince`; these metadata flow into the RPM and `manifestHash`. During the deprecation retention window, registrations and user selections proceed without rejection while recording a non-blocking `AUDIT_DEPRECATED_SLOT` audit entry in `guard:report` and emitting a migration warning. The sole exception allowing direct renaming is an **unreleased implementation position never referenced by any published unit** on mainline branches. The initial version must design implementation positions comprehensively, because deleting is far more expensive than adding.
 
 Contract strings follow `<plugin>@<major>`, e.g., `scriptplay@1`. Every item declared in a unit's `targets` must match a root plugin contract in the RPM, rejecting loading otherwise.
 
