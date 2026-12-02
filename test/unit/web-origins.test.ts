@@ -11,6 +11,21 @@ describe('网页发布构建的源', () => {
     expect(() => parseWebOrigins('https://play.example.test/app', 'https://trust.example.test')).toThrow('只能是源')
     expect(() => parseWebOrigins('https://same.example.test', 'https://same.example.test')).toThrow('不同')
     expect(() => parseWebOrigins('不是网址', 'https://trust.example.test')).toThrow('不是合法的网址')
+    for (const devOrigin of [
+      'https://localhost',
+      'https://localhost:5173',
+      'https://trust.localhost',
+      'https://127.0.0.1',
+      'https://127.0.1.5:8443',
+      'https://[::1]',
+      'https://[::1]:5174',
+      'https://0.0.0.0',
+      'https://[::]',
+      'https://[::ffff:127.0.0.1]',
+    ]) {
+      expect(() => parseWebOrigins(devOrigin, 'https://trust.example.test'), devOrigin).toThrow('本地回环或开发主机')
+      expect(() => parseWebOrigins('https://play.example.test', devOrigin), devOrigin).toThrow('本地回环或开发主机')
+    }
   })
   it('CSP 不放行 unsafe-eval，不含 localhost；外壳只嵌信任页源，信任页只许外壳源嵌入', () => {
     const origins = { shell: 'https://play.example.test', trust: 'https://trust.example.test' }

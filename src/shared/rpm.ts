@@ -5,7 +5,7 @@
 
 import { canonicalize } from './jcs.ts'
 import { isTaggedHash, sha256, type TaggedHash } from './hash.ts'
-import { parseContract } from './contract.ts'
+import { isImplSlotName, parseContract } from './contract.ts'
 import type { ContractDecl } from './contract-decl.ts'
 import type { MechanismPhase, ServiceAccessMode, ServiceMethodPolicy, ServiceWriteEdge } from './guard-types.ts'
 
@@ -40,6 +40,9 @@ export interface RpmSlot {
   policy: Policy
   kind: 'registry' | 'mechanism'
   phasePolicies?: Partial<Record<MechanismPhase, Policy>>
+  deprecated?: true
+  replacedBy?: string
+  deprecatedSince?: string
   decodePath?: true
   isolatedOnly?: true
   exclusiveUnit?: true
@@ -104,6 +107,9 @@ export function contractRpmEntries(c: ContractDecl): Pick<Rpm, 'services' | 'slo
         id: s.name,
         policy: s.policy,
         kind: 'registry' as const,
+        ...(s.deprecated ? { deprecated: true as const } : {}),
+        ...(s.replacedBy !== undefined ? { replacedBy: s.replacedBy } : {}),
+        ...(s.deprecatedSince !== undefined ? { deprecatedSince: s.deprecatedSince } : {}),
         ...(s.decodePath ? { decodePath: true as const } : {}),
         ...(s.isolatedOnly ? { isolatedOnly: true as const } : {}),
         ...(s.exclusiveUnit ? { exclusiveUnit: true as const } : {}),
@@ -238,12 +244,19 @@ function isSlot(x: unknown): x is RpmSlot {
   if (!isPlainObject(x) || !onlyAllowedKeys(
     x,
     ['owner', 'id', 'policy', 'kind'],
-    ['phasePolicies', 'decodePath', 'isolatedOnly', 'exclusiveUnit', 'selectPolicy'],
+    ['phasePolicies', 'deprecated', 'replacedBy', 'deprecatedSince', 'decodePath', 'isolatedOnly', 'exclusiveUnit', 'selectPolicy'],
   )) return false
   const s = x as Record<string, unknown>
   if (typeof s.owner !== 'string' || typeof s.id !== 'string' || !POLICIES.includes(s.policy as string)) return false
   if (s.kind !== 'registry' && s.kind !== 'mechanism') return false
   if (s.phasePolicies !== undefined && !isPolicyMap(s.phasePolicies, PHASES)) return false
+  if (s.deprecated !== undefined && (s.kind !== 'registry' || s.deprecated !== true)) return false
+  if (s.replacedBy !== undefined) {
+    if (s.kind !== 'registry' || s.deprecated !== true || typeof s.replacedBy !== 'string' || !isImplSlotName(s.replacedBy) || s.replacedBy === s.id) return false
+  }
+  if (s.deprecatedSince !== undefined) {
+    if (s.kind !== 'registry' || s.deprecated !== true || typeof s.deprecatedSince !== 'string' || !parseContract(s.deprecatedSince)) return false
+  }
   if (s.decodePath !== undefined && s.decodePath !== true) return false
   if (s.isolatedOnly !== undefined && s.isolatedOnly !== true) return false
   if (s.exclusiveUnit !== undefined && s.exclusiveUnit !== true) return false

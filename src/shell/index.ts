@@ -36,7 +36,7 @@ import type { HostTier } from '../shared/host-types'
 import type { KernelControl } from '../core/kernel/index'
 import type { HotfixStatusSnapshot, OnlineControl } from '../core/online/index'
 import type { SaveAutoQuickControl, SaveCloudControl, SaveGcControl } from '../core/save/index'
-import type { LoadOutcome, PackSourceRef } from '../core/kernel/loader'
+import type { LoadOutcome, PackSourceRef, ReportEntry } from '../core/kernel/loader'
 import { openGcModal } from './gc-modal'
 import { downloadSaveBundle, openConflictModal, openImportBundleModal, triggerCloudSync, type CloudUiDeps } from './cloud-modal'
 import { openOnlineHubModal } from './online-hub-modal'
@@ -174,6 +174,18 @@ export function mountShell(
   const tasks: SlotModel[] = []
   const log: Array<{ at: number; text: string; error?: boolean }> = []
   let seenObservations = 0
+  const seenDeprecatedKeys = new Set<string>()
+  const formatDeprecatedAudit = (r: ReportEntry) =>
+    `审计（已弃用实现位）：${r.unitId} 注册了 ${r.target ?? ''}${r.deprecatedSince ? `（自 ${r.deprecatedSince} 起弃用）` : ''}${r.replacedBy ? `，建议迁移至 ${r.replacedBy}` : ''}`
+  const syncDeprecatedAudits = (entries: readonly ReportEntry[]) => {
+    for (const r of entries) {
+      if (r.code !== 'AUDIT_DEPRECATED_SLOT') continue
+      const k = `${r.at}:${r.unitId}:${r.target ?? ''}:${r.action ?? ''}`
+      if (seenDeprecatedKeys.has(k)) continue
+      seenDeprecatedKeys.add(k)
+      addLog(formatDeprecatedAudit(r))
+    }
+  }
   let expired = false
   let playback: ReturnType<typeof mountPlayback> | undefined
   let translateBoard: ReturnType<typeof mountTranslateBoard> | undefined
@@ -285,10 +297,16 @@ export function mountShell(
 
   const showLog = () => {
     const a = attached
+    const report = a?.control.report() ?? []
+    const deprecatedAudits = report.filter((r) => r.code === 'AUDIT_DEPRECATED_SLOT')
     const items = log.slice().reverse().map((e) => h('li', { 'data-skin': 'shell.log.entry' }, h('time', {}, formatTime(e.at) ?? ''), h('span', { class: e.error ? 'err' : '' }, e.text)))
     openModal(`运行日志（最近 ${LOG_LIMIT} 条）`, h('div', {},
-      // 审计记录（Q98：trusted 写边的生效与摘除）不是拒绝，分开计
-      a && h('p', { class: 'note' }, `准入拒绝 ${a.control.report().filter((r) => !r.code.startsWith('AUDIT_')).length} 条 · 审计记录 ${a.control.report().filter((r) => r.code.startsWith('AUDIT_')).length} 条 · 观测记录 ${a.control.observations().length} 条（观测只是留痕，不代表已阻止）`),
+      // 审计记录（Q98／TBD 20：trusted 写边与已弃用实现位注册）不是拒绝，分开计
+      a && h('p', { class: 'note' }, `准入拒绝 ${report.filter((r) => !r.code.startsWith('AUDIT_')).length} 条 · 审计记录 ${report.filter((r) => r.code.startsWith('AUDIT_')).length} 条 · 观测记录 ${a.control.observations().length} 条（观测只是留痕，不代表已阻止）`),
+      deprecatedAudits.length
+        ? h('ul', { class: 'log-list', 'aria-label': '已弃用实现位审计' },
+          ...deprecatedAudits.slice().reverse().map((r) => h('li', { 'data-skin': 'shell.log.entry' }, h('time', {}, formatTime(r.at) ?? ''), h('span', {}, formatDeprecatedAudit(r)))))
+        : undefined,
       items.length ? h('ul', { class: 'log-list' }, ...items) : h('p', { class: 'note' }, '暂无日志')))
   }
 
@@ -1178,6 +1196,8 @@ export function mountShell(
       if (disposed) return
       for (const cleanup of attachCleanups.splice(0)) cleanup()
       attached = a
+      seenDeprecatedKeys.clear()
+      syncDeprecatedAudits(a.control.report())
       if (a.editorDraftPanel) {
         const panel = a.editorDraftPanel
         main.prepend(panel)
@@ -1403,7 +1423,8 @@ export function mountShell(
         render()
       }))
       attachCleanups.push(a.control.subscribe(() => {
-        // 装载结果由导入流程记日志；这里只补记观测（观测只是留痕，不代表已阻止）
+        // 装载结果由导入流程记日志；这里补记已弃用实现位审计与观测（观测只是留痕，不代表已阻止）
+        syncDeprecatedAudits(a.control.report())
         const obs = a.control.observations()
         for (const o of obs.slice(seenObservations)) addLog(o.kind === 'dynamic-code' ? `观测：动态代码被拦截（${o.name}）` : `观测：根之外出现子树（${o.name}）`, true)
         seenObservations = obs.length

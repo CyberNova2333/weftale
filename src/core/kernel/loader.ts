@@ -85,10 +85,14 @@ export interface ReportEntry {
   unitId: string
   code: RejectCode | PendingCode | AuditCode
   at: number
-  /** 审计记录（Q98）：被写的插槽或服务名。 */
+  /** 审计记录（Q98／TBD 20）：被写的插槽或服务名。 */
   target?: string
   /** 审计记录动作节点（如 mechanism.replace:... 或 service.invoke.write:save:slots#save）。 */
   action?: string
+  /** 弃用实现位审计附带的替代实现位提示（TBD 20）。 */
+  replacedBy?: string
+  /** 弃用实现位审计附带的起始弃用契约版本（TBD 20）。 */
+  deprecatedSince?: string
 }
 
 /**
@@ -123,6 +127,8 @@ interface UnitRecord {
   entries?: ReadonlyMap<string, ReadonlySet<string>>
   /** 已生效、尚未摘除的 trusted / ask-on-use 写边（Q98）：卸载时逐条记摘除。 */
   audited?: Array<{ key: string; target: string; action?: string }>
+  /** 本单元已记过 AUDIT_DEPRECATED_SLOT 的实现位集合（TBD 20）。 */
+  deprecatedAudited?: Set<string>
   grant?: UnitPolicyGrant
   state?: GuardedUnitState
 }
@@ -254,7 +260,10 @@ export class Loader implements WriteAuthorizer {
     if (!record) throw new SlotError('写边调用方不属于框架本体或任何已装载单元')
     if (record.state) {
       this.#guard.authorize(caller, request, (k) => record.performed.add(k), record.state)
-      if (request.kind === 'register') return record.info.id
+      if (request.kind === 'register') {
+        this.#auditDeprecatedSlot(record, request.slot)
+        return record.info.id
+      }
       return
     }
     if (request.kind === 'registry') throw new SlotError(`单元 ${record.info.id} 不得直接写 registry ${request.registry}；数据只经数据包写入`)
@@ -290,6 +299,28 @@ export class Loader implements WriteAuthorizer {
       target: entry!.target,
       ...(entry!.action ? { action: entry!.action } : {}),
     })
+    this.#changed()
+  }
+
+  /** §14.7 V3 / TBD 20：允许 N-1 窗口内向弃用实现位正常注册，但记非拒绝审计并提示替代位。 */
+  #auditDeprecatedSlot(record: UnitRecord, slotId: string): void {
+    const slot = this.config.rpm.slots.find((s) => s.kind === 'registry' && s.id === slotId)
+    if (!slot?.deprecated) return
+    record.deprecatedAudited ??= new Set<string>()
+    if (record.deprecatedAudited.has(slotId)) return
+    record.deprecatedAudited.add(slotId)
+    pushBounded(this.#report, {
+      unitId: record.info.id,
+      code: 'AUDIT_DEPRECATED_SLOT',
+      at: Date.now(),
+      target: slotId,
+      action: `impl.register:${slotId}`,
+      ...(slot.replacedBy !== undefined ? { replacedBy: slot.replacedBy } : {}),
+      ...(slot.deprecatedSince !== undefined ? { deprecatedSince: slot.deprecatedSince } : {}),
+    })
+    const since = slot.deprecatedSince ? `（自 ${slot.deprecatedSince} 起弃用）` : ''
+    const hint = slot.replacedBy ? `，建议迁移至 ${slot.replacedBy}` : ''
+    console.warn(`[kernel] 单元 ${record.info.id} 注册了处于兼容保留期的已弃用实现位 ${slotId}${since}${hint}`)
     this.#changed()
   }
 

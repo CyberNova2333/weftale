@@ -6,7 +6,7 @@
 
 import type { Policy } from './rpm.ts'
 import type { MechanismPhase, ServiceAccessMode, ServiceMethodPolicy, ServiceWriteEdge } from './guard-types.ts'
-import { parseContract } from './contract.ts'
+import { isImplSlotName, parseContract } from './contract.ts'
 
 export interface ServiceMethodDecl {
   readonly name: string
@@ -50,8 +50,12 @@ export interface ImplSlotDecl {
   onUnload: 'fallback' | 'vacant'
   /** 大插件声明的默认条目名（TBD 6 第 ④ 优先级）。 */
   default?: string
-  /** 弃用但仍可注册（V3）。 */
+  /** 弃用但仍可注册（§14.7 V3、TBD 20）。 */
   deprecated?: true
+  /** 建议迁移的替代实现位名（须先标 deprecated: true，且不能指向自身）。 */
+  replacedBy?: string
+  /** 触发弃用保留窗口的契约版本（如 `<域>@<主版本>`，须先标 deprecated: true）。 */
+  deprecatedSince?: string
   /** 仅限隔离环境（如 Worker）单元或经隔离协议登记/调用。 */
   isolatedOnly?: true
   /** 同名实现独占约束。 */
@@ -94,7 +98,6 @@ const SERVICE = new RegExp(`^${'[a-z][a-z0-9]*'}:${SEG}$`)
 const CAPS_WILDCARD = 'caps:*'
 const NOTIFY = new RegExp(`^[a-z][a-z0-9]*:on-${SEG}$`)
 const MECHANISM = new RegExp(`^[a-z][a-z0-9]*:(?:resolve|filter|render|compute)-${SEG}$`)
-const IMPL = new RegExp(`^[a-z][a-z0-9]*:${SEG}@[1-9][0-9]*$`)
 
 const VALID_POLICIES: ReadonlySet<string> = new Set(['closed', 'public', 'trusted'])
 const VALID_METHOD_POLICIES: ReadonlySet<string> = new Set(['closed', 'public', 'trusted', 'ask-on-use'])
@@ -160,10 +163,20 @@ export function validateContractDecl(decl: ContractDecl): string[] {
   }
   for (const s of decl.implSlots) {
     unique(s.name)
-    if (!IMPL.test(s.name)) errors.push(`实现位须为 <域>:<名>@<主版本>：${s.name}`)
+    if (!isImplSlotName(s.name)) errors.push(`实现位须为 <域>:<名>@<主版本>：${s.name}`)
     if (s.onUnload === 'fallback' && !s.default) errors.push(`回落默认实现的实现位须声明 default：${s.name}`)
     if (s.selectPolicy !== undefined && s.selectPolicy !== 'never' && !VALID_POLICIES.has(s.selectPolicy)) {
       errors.push(`实现位的 selectPolicy 不合法：${s.name}`)
+    }
+    if ((s.replacedBy !== undefined || s.deprecatedSince !== undefined) && s.deprecated !== true) {
+      errors.push(`实现位未标记 deprecated: true，不得声明 replacedBy / deprecatedSince：${s.name}`)
+    }
+    if (s.replacedBy !== undefined) {
+      if (!isImplSlotName(s.replacedBy)) errors.push(`实现位的 replacedBy 须为 <域>:<名>@<主版本>：${s.name} -> ${s.replacedBy}`)
+      else if (s.replacedBy === s.name) errors.push(`实现位的 replacedBy 不能指向自身：${s.name}`)
+    }
+    if (s.deprecatedSince !== undefined && !parseContract(s.deprecatedSince)) {
+      errors.push(`实现位的 deprecatedSince 须为 <域>@<主版本>：${s.name} -> ${s.deprecatedSince}`)
     }
   }
   for (const r of decl.registries ?? []) {
@@ -176,6 +189,27 @@ export function validateContractDecl(decl: ContractDecl): string[] {
     }
     if (r.protectedNamespaces?.some((ns) => typeof ns !== 'string' || !ns)) {
       errors.push(`registry 的 protectedNamespaces 含空命名空间：${r.name}`)
+    }
+  }
+  return errors
+}
+
+/** 校验全部已声明实现位中 replacedBy 替代目标的存在性与非弃用状态（§14.7 V3、TBD 20）。 */
+export function validateDeprecatedSlotTargets(contracts: readonly ContractDecl[]): string[] {
+  const implSlots = new Map<string, ImplSlotDecl>()
+  for (const c of contracts) {
+    for (const s of c.implSlots) implSlots.set(s.name, s)
+  }
+  const errors: string[] = []
+  for (const c of contracts) {
+    for (const s of c.implSlots) {
+      if (!s.replacedBy) continue
+      const target = implSlots.get(s.replacedBy)
+      if (!target) {
+        errors.push(`${c.id}：弃用实现位 ${s.name} 的替代目标 ${s.replacedBy} 未声明`)
+      } else if (target.deprecated) {
+        errors.push(`${c.id}：弃用实现位 ${s.name} 的替代目标 ${s.replacedBy} 自身亦已弃用`)
+      }
     }
   }
   return errors

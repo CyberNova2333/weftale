@@ -1,6 +1,7 @@
 // RPM 生成（构建期，Node）与启动校验（运行期，浏览器）必须对同一份 RPM 算出同一个 manifestHash（TBD 1、TBD 4）。
 import { describe, expect, it } from 'vitest'
 import { finishRpm, loadContracts, rpmBody } from '../../build/rpm-plugin'
+import { defineContract, validateContractDecl, validateDeprecatedSlotTargets } from '../../src/shared/contract-decl'
 import { computeManifestHash, isRpmShape } from '../../src/shared/rpm'
 
 describe('RPM 生成', () => {
@@ -152,5 +153,85 @@ describe('RPM 生成', () => {
     expect(editorRpm.slots.find((s) => s.id === 'telemetry:sink-impl@1')).toEqual({
       owner: 'author', id: 'telemetry:sink-impl@1', policy: 'public', kind: 'registry', selectPolicy: 'never',
     })
+  })
+
+  it('TBD 20：弃用实现位的 replacedBy / deprecatedSince 校验、跨根核对与 RPM 透传进 manifestHash', async () => {
+    const valid = defineContract({
+      id: 'demo',
+      contract: 'demo@2',
+      services: [],
+      mechanismSlots: [],
+      notifySlots: [],
+      implSlots: [
+        { name: 'demo:old@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin', deprecated: true, replacedBy: 'demo:next@2', deprecatedSince: 'demo@2' },
+        { name: 'demo:next@2', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin' },
+      ],
+    })
+    expect(validateContractDecl(valid)).toEqual([])
+    expect(validateDeprecatedSlotTargets([valid])).toEqual([])
+
+    const baseRpm = finishRpm(rpmBody([valid], 'debug', '2026.12.02-test', { demo: `sha256:${'a'.repeat(64)}` }))
+    expect(isRpmShape(baseRpm)).toBe(true)
+    expect(baseRpm.slots.find((s) => s.id === 'demo:old@1')).toEqual({
+      owner: 'demo',
+      id: 'demo:old@1',
+      policy: 'public',
+      kind: 'registry',
+      deprecated: true,
+      replacedBy: 'demo:next@2',
+      deprecatedSince: 'demo@2',
+    })
+
+    // 取消 deprecated 相关字段会改变 manifestHash，且缺少 deprecated: true 的 RPM 元数据将被 isRpmShape 拒绝
+    const active = defineContract({
+      ...valid,
+      implSlots: [
+        { name: 'demo:old@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin' },
+        valid.implSlots[1]!,
+      ],
+    })
+    const activeRpm = finishRpm(rpmBody([active], 'debug', '2026.12.02-test', { demo: `sha256:${'a'.repeat(64)}` }))
+    expect(activeRpm.manifestHash).not.toBe(baseRpm.manifestHash)
+
+    const forged = structuredClone(baseRpm) as unknown as { slots: Array<Record<string, unknown>> }
+    delete forged.slots[0]!.deprecated
+    expect(isRpmShape(forged)).toBe(false)
+
+    // 单契约校验拒绝未标 deprecated 却填替代/版本字段、自指与非法语法
+    const missingFlag = defineContract({
+      ...valid,
+      implSlots: [
+        { name: 'demo:old@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin', replacedBy: 'demo:next@2', deprecatedSince: 'demo@2' },
+        valid.implSlots[1]!,
+      ],
+    })
+    expect(validateContractDecl(missingFlag).join('\n')).toContain('未标记 deprecated: true')
+
+    const selfRef = defineContract({
+      ...valid,
+      implSlots: [
+        { name: 'demo:old@1', policy: 'public', cardinality: 'single', onUnload: 'fallback', default: 'builtin', deprecated: true, replacedBy: 'demo:old@1', deprecatedSince: 'bad-ver' },
+      ],
+    })
+    const selfErr = validateContractDecl(selfRef).join('\n')
+    expect(selfErr).toContain('不能指向自身')
+    expect(selfErr).toContain('deprecatedSince')
+
+    // 跨根/同根目标不存在或自身亦被弃用均须拒绝
+    expect(validateDeprecatedSlotTargets([{
+      ...valid,
+      implSlots: [valid.implSlots[0]!],
+    }]).join('\n')).toContain('未声明')
+    expect(validateDeprecatedSlotTargets([
+      valid,
+      defineContract({
+        id: 'other',
+        contract: 'other@1',
+        services: [],
+        mechanismSlots: [],
+        notifySlots: [],
+        implSlots: [{ name: 'other:v1@1', policy: 'public', cardinality: 'single', onUnload: 'vacant', deprecated: true, replacedBy: 'demo:old@1' }],
+      }),
+    ]).join('\n')).toContain('自身亦已弃用')
   })
 })

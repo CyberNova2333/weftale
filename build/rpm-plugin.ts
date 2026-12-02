@@ -17,7 +17,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { findMarkers } from './scan-release.mjs'
 import { runnerImport, type Plugin, type ViteDevServer } from 'vite'
-import { validateContractDecl, type ContractDecl } from '../src/shared/contract-decl.ts'
+import { validateContractDecl, validateDeprecatedSlotTargets, type ContractDecl } from '../src/shared/contract-decl.ts'
 import { canonicalize } from '../src/shared/jcs.ts'
 import { createRpmBody, hashedRpmFields, type BuildChannel, type Rpm, type RpmBody, type RpmBuiltinPack } from '../src/shared/rpm.ts'
 import { readSigningConfig } from './signing-list.ts'
@@ -57,6 +57,7 @@ export async function loadContracts(target: BuildTarget = 'runtime'): Promise<Co
     for (const e of validateContractDecl(decl)) errors.push(`${id}：${e}`)
     out.push(decl)
   }
+  for (const e of validateDeprecatedSlotTargets(out)) errors.push(e)
   if (!out.some((c) => c.id === 'kernel')) errors.push('缺少 Kernel 根插件')
   if (errors.length) throw new Error(`契约校验失败：\n${errors.join('\n')}`)
   return out
