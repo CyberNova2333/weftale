@@ -1,0 +1,4 @@
+.venv/
+.pydeps/
+__pycache__/
+result.json

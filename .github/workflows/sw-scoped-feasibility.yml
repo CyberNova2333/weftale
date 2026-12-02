@@ -1,0 +1,75 @@
+name: 独立版本作用域可行性实验
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'test/research/sw-scoped-feasibility/**'
+      - '.github/workflows/sw-scoped-feasibility.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sw-scoped-feasibility-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.57.0-noble
+      options: --init --shm-size=1g
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox, webkit]
+    defaults:
+      run:
+        working-directory: test/research/sw-scoped-feasibility
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: test/research/sw-scoped-feasibility
+      - name: 安装匹配的 Python 客户端并核对预装浏览器
+        env:
+          LAB_ENGINE: ${{ matrix.engine }}
+        run: |
+          python3 -m py_compile scope_probe.py
+          python3 -m pip install --no-cache-dir --disable-pip-version-check --target .pydeps 'playwright==1.57.0'
+          PYTHONPATH="$PWD/.pydeps" python3 - <<'PY'
+          import os
+          from importlib.metadata import version
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          assert version('playwright') == '1.57.0', 'Playwright version mismatch'
+          assert os.environ.get('PLAYWRIGHT_BROWSERS_PATH') == '/ms-playwright', 'unexpected browser location'
+          with sync_playwright() as p:
+              executable = Path(getattr(p, os.environ['LAB_ENGINE']).executable_path)
+              assert executable.is_file() and executable.is_relative_to('/ms-playwright'), 'preinstalled browser missing'
+              print(f'Playwright {version("playwright")}: preinstalled {os.environ["LAB_ENGINE"]} at {executable}')
+          PY
+      - name: 实际版本作用域与安全边界验收
+        run: PYTHONPATH="$PWD/.pydeps" python3 scope_probe.py --engine '${{ matrix.engine }}' --report result.json
+      - name: 保留证据
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          p = Path('result.json')
+          lines = ['## 独立版本作用域实验']
+          if p.is_file():
+              d = json.loads(p.read_text())
+              print(json.dumps(d, ensure_ascii=False, indent=2))
+              lines.extend([f"浏览器：{d['engine']} {d['version']}", f"结果：{d['status']}", '', '| 用例 | 结果 |', '| --- | --- |'])
+              for r in d['records']:
+                  lines.append(f"| {r['case']} | {r['status']} |")
+          else:
+              lines.append('NOT RUN：没有实际浏览器报告。')
+          lines.extend(['', '仅验证回环惰性夹具，非正式框架或生产 HTTPS 验收。'])
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
+              f.write('\n'.join(lines) + '\n')
+          PY
