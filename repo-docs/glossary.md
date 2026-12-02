@@ -17,7 +17,7 @@
 | `evaluateGuard` | 扩展版纯函数准入入口：除返回兼容三态 `Verdict` 外，一并输出编译好的不可变 `UnitPolicyGrant` 与主体上下文 | [七步单元装载管线与细粒度 Guard 守卫架构](./modules/loader-and-guard.md) |
 | `KernelGuard` / `resolveStateForContext` | 挂在 Cordis 内核中的统一 AOP 代理拦截层及其通过私有 `#byContext` / `#byFiber` WeakMap 查找单元权限状态的内部解析入口 | [七步单元装载管线与细粒度 Guard 守卫架构](./modules/loader-and-guard.md) |
 | `ask-on-use` / `'ask-on-use'` | 仅允许在契约中显式标记 `async: true` 的服务方法上声明的延迟提权策略，运行期首次调用时弹出信任确认并记忆同归档授权 | [七步单元装载管线与细粒度 Guard 守卫架构](./modules/loader-and-guard.md) |
-| `guard:report` | 仅在 Kernel 隔离域内提供给控制面与内置 UI 的只读安全审计报告服务，记录拒绝码及 `AUDIT_TRUSTED_WRITE_*` | [七步单元装载管线与细粒度 Guard 守卫架构](./modules/loader-and-guard.md) |
+| `guard:report` | 仅在 Kernel 隔离域内提供给控制面与内置 UI 的只读安全审计报告服务，记录拒绝码、`AUDIT_TRUSTED_WRITE_*` 与 `AUDIT_DEPRECATED_SLOT` | [七步单元装载管线与细粒度 Guard 守卫架构](./modules/loader-and-guard.md) |
 | `BOOT_DEADLINE_MS` / `BootRun` | 启动全链路共享的 60,000 毫秒总时限与支持后进先出撤销的启动事务，超时或任一步失败立即逆序回滚 | [从构建启动到内核挂载的单次运行走查](./walkthroughs/one-real-run.md) |
 | `withDeadline` / `run.live()` | 启动期限事务封装函数及其检查点守卫：`withDeadline` 到期即触发逆序撤销，`run.live()` 用于在异步恢复点阻断已超时的后续逻辑 | [构建期 RPM 与 60 秒启动期限](./modules/rpm-and-boot.md) |
 | `CONTENT_ROOTS` | 除清单与签名文件外，扩展包内允许出现的三个顶层目录白名单（`data/`、`assets/`、`code/`） | [七步单元装载管线与三态 guard 裁决](./modules/loader-and-guard.md) |
@@ -28,13 +28,13 @@
 | 扩展单元（`UnitKind`） | 四类可装载扩展包与分发包，包括 `datapack`、`resourcepack`、`plugin`、`mod` 与不可嵌套的 `bundle` | [七步单元装载管线与三态 guard 裁决](./modules/loader-and-guard.md) |
 | `persistence` | 代码单元（`plugin` / `mod`）必须在 `pack.json` 声明的持久数据可清理级别：`none`、`closed` 或 `public`，缺失即被 guard 拒绝 | [七步单元装载管线与三态 guard 裁决](./modules/loader-and-guard.md) |
 | `guard` / `judge` | 内核准入判定纯函数，不持有状态也不直接访问存储，根据取证事实与外部传入的信任快照返回 `allow`、`reject` 或 `pending` | [七步单元装载管线与三态 guard 裁决](./modules/loader-and-guard.md) |
-| `fail-closed` | 安全默认拒绝原则：在签名缺失、字段未知、快照不完整或超时等任何不确定状态下统一返回拒绝，绝不降级放行 | [七步单元装载管线与三态 guard 裁决](./modules/loader-and-guard.md) |
+| `fail-closed` | 安全默认拒绝原则：字段未知、所需参照缺失、快照不完整或超时等不确定状态不得降级放行；未签名须按构建渠道与单元类型分别拒绝或挂起等待批准 | [七步单元装载管线与三态 guard 裁决](./modules/loader-and-guard.md) |
 | Policy（`closed` / `public` / `trusted`） | 决定外部单元对核心服务、插槽或注册表条目的读写与覆盖边界，确保内部状态与关键策略不被低权限扩展改写 | [构建期 RPM 与启动期限](./modules/rpm-and-boot.md) |
 | 信任页与独立源 | 运行在与外壳完全隔离的源（开发默认 `5174`，外壳为 `5173`；Tauri 使用独立协议源）的专用授权页面，独自持有信任存储 | [分层守卫、双端宿主与独立信任通道](./modules/host-and-trust.md) |
 | `Author` / `editor` 目标 | 面向创作工具的根插件；仅在 `dev:editor` 与 `build:editor` 产物进入 RPM（16 个根插件），`runtime` 产物（15 个）不包含它 | [构建期 RPM 与启动期限](./modules/rpm-and-boot.md) |
 | `release` / `debug` 渠道 | 区分交付与本地调试的构建渠道；`release` 产物禁绝调试路由与内部标记，需通过 `scan:release` 扫描验证 | [全仓代码地图与覆盖范围](./code-map.md) |
 | `translate:codec@1` | 负责格式转码的核心实现位，强制要求在清单中声明去重的 `formats` 并被装载器放入隔离域执行 | [七步单元装载管线与三态 guard 裁决](./modules/loader-and-guard.md) |
-| `SaveGcControl` / `SaveCloudControl` / `SaveAutoQuickControl` / `boot:settled` | 经私有钩子 `onGcControl`、`onCloudControl` 与 `onAutoQuickControl` 专供内置外壳的孤儿清理、云同步与自动／快速存档控制句柄，以及首帧渲染完成后按 BS2（先 `cloud.syncNow()` 再 `gc.scan()`）非阻塞触发的统一时机 | [一次真实主流程](./walkthroughs/one-real-run.md) |
+| `SaveGcControl` / `SaveCloudControl` / `SaveAutoQuickControl` / `boot:settled` | 经私有钩子 `onGcControl`、`onCloudControl` 与 `onAutoQuickControl` 专供内置外壳的孤儿清理、云同步与自动／快速存档控制句柄，以及首帧渲染完成后按先 `cloud.syncNow()` 再 `gc.scan()` 的顺序非阻塞触发的统一时机 | [一次真实主流程](./walkthroughs/one-real-run.md) |
 | `SaveBundle` / `save:cloud` | 带 JCS + SHA-256 整体摘要校验的跨端存档互导包（`format: 1`、`bundle: 'weftale-save-bundle'`），以及暴露离线同步队列、三路冲突裁决与云端孤儿墓碑查询的存档云同步服务 | [一次真实主流程](./walkthroughs/one-real-run.md) |
 | `pnpm run test:tauri` / `pnpm run test:tauri:linux` | 分别经 9437 CDP（Windows／Android）与 `WebKitWebDriver` + `tauri-driver`（Linux WebKitGTK）在真实原生调试窗运行共用契约与冒烟的验证命令 | [分层守卫、双端宿主与独立信任通道](./modules/host-and-trust.md) |
 

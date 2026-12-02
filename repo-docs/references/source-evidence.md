@@ -1,6 +1,6 @@
 # Weftale 源码证据
 
-这是调查台账：记录本指南中启动主链与核心机制解释所依赖的源码依据与核对边界，不能替代真实运行或双端验收日志。本次复核锚点为 `b491efb0`（含基于该提交的 Q125 自动／快速存档槽、IndexedDB `DB_VERSION = 5`、云同步／包导出隔离与外壳三分页签本地验证结果）。
+这是调查台账：记录本指南中启动主链与核心机制解释所依赖的源码依据与核对边界，不能替代真实运行或双端验收日志。此前源码调查锚点为 `b491efb0`，涵盖自动／快速存档槽、IndexedDB `DB_VERSION = 5`、云同步／包导出隔离与外壳三分页签。本次内容快照复核以 `43863b8e` 的已提交行为为语义边界，补正审计字段、接口名与验证范围；旧全站基线在当前提交图中缺失，因此不声称完成了缺失基线以来的逐提交审查，也不把历史验收计作本次重跑。
 
 ## 两遍源码调查日志（Evidence Traversal Log）
 
@@ -18,7 +18,7 @@
 | 全启动共享 60 秒时限且按 LIFO 逆序清理，滞后登记立即撤销 | `src/boot/deadline.ts`（`BOOT_DEADLINE_MS`、`withDeadline`）及 `test/unit/boot-deadline.test.ts` | Confirmed | 仅约束启动交接链；就绪后各插件运行时另受生命周期管理 | [主流程](../walkthroughs/one-real-run.md)、[构建期 RPM 与 60 秒启动期限](../modules/rpm-and-boot.md) |
 | 单元装载拆为清单校验、逐文件取证、无状态三态裁决与裁剪挂载 | `src/core/kernel/{manifest,inspect,guard/judge,loader}.ts` | Confirmed | 代码单元缺失 `persistence` 或隔离插槽缺 `formats` 均直接拒绝 | [七步单元装载管线与三态 guard 裁决](../modules/loader-and-guard.md) |
 | 壳（5173）与信任页（5174）在浏览器和 Tauri 均保持独立源隔离，核心层禁止跨插件与宿主静态导入 | `vite.config.ts`、`src/boot/trust.ts`、`src/host/tauri/ipc.ts` 与 `test/unit/layering.test.ts` | Confirmed | 浏览器端同源策略、`hasTauri()` 双通道判定（兼容 `trust://localhost` 子源）与 `test/unit/layering.test.ts` 机械断言共同守卫 | [分层守卫、双端宿主与独立信任通道](../modules/host-and-trust.md) |
-| 首帧后非阻塞 `boot:settled` 调度与封闭 `SaveGcControl`／`SaveCloudControl`／`SaveAutoQuickControl` 交付 | `src/boot/main.ts`、`src/core/save/{slots,data,gc,cloud,cloud-sync,storage,manager,index}.ts`、`test/contract/{save-gc,save-cloud,save-auto-quick}.test.ts`、`test/ui/save-auto-quick.test.ts` | Confirmed | 控制句柄经 `onGcControl`、`onCloudControl` 与 `onAutoQuickControl` 专供内置外壳，`save:slots` 保持 6 个方法且未改动 `src/core/save/contract.ts`，`save:orphans` 仍维持只读，BS2 先执行 `cloud.syncNow()` 再执行 `gc.scan()` | [一次真实主流程](../walkthroughs/one-real-run.md) |
+| 首帧后非阻塞 `boot:settled` 调度与封闭 `SaveGcControl`／`SaveCloudControl`／`SaveAutoQuickControl` 交付 | `src/boot/main.ts`、`src/core/save/{slots,data,gc,cloud,cloud-sync,storage,manager,index}.ts`、`test/contract/{save-gc,save-cloud,save-auto-quick}.test.ts`、`test/ui/save-auto-quick.test.ts` | Confirmed | 控制句柄经 `onGcControl`、`onCloudControl` 与 `onAutoQuickControl` 专供内置外壳，`save:slots` 保持 6 个方法且未改动 `src/core/save/contract.ts`，`save:orphans` 仍维持只读，先执行 `cloud.syncNow()` 再执行 `gc.scan()` | [一次真实主流程](../walkthroughs/one-real-run.md) |
 
 ## 反证与后续问题
 
@@ -28,6 +28,6 @@
 ## 覆盖与未追踪范围
 
 - **已覆盖**：构建期 RPM 冻结与双目标差异、60 秒 `BootRun` 启动流水线、Kernel 七步单元装载与 `guard` 三态裁决、`src/boot/` 单点宿主判断、独立源信任通道及机械分层约束。
-- **未在本轮重新实跑/未完整拆解**：其余 14 个业务大插件内部完整状态机与 `src-tauri/` 全部 Rust 业务路由仅保留高层职责索引；本次文档体系整修未触发全量 Playwright 浏览器套件或真机/模拟器原生编译验收（历史原生测试归属仍在 `change-log.md` 按原批次区分记账）。
+- **未在本轮重新实跑/未完整拆解**：其余 15 个业务大插件内部完整状态机与 `src-tauri/` 全部 Rust 业务路由仅保留高层职责索引；本次文档体系整修未触发全量 Playwright 浏览器套件或真机/模拟器原生编译验收（历史原生测试归属仍在 `change-log.md` 按原批次区分记账）。
 
 证据状态：除特别标注外，本页基于当前源码已确认。
