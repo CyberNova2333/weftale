@@ -8,7 +8,7 @@
 .adv-collection-note, .adv-collection-empty { color: var(--fg-sub); }
 .adv-collection-status { min-height: 24px; }
 .adv-collection-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.adv-collection-prices { padding-left: 20px; }
+.adv-collection-prices, .adv-collection-rewards { padding-left: 20px; }
 .app-shell.screen-collection .pane-left,
 .app-shell.screen-collection .phase,
 .app-shell.screen-collection .slots,

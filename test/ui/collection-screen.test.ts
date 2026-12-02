@@ -26,7 +26,7 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-function setup(kind: 'gallery' | 'quests' | 'shop', options: { delayedIcon?: boolean; delayedText?: boolean } = {}) {
+function setup(kind: 'gallery' | 'quests' | 'shop', options: { delayedIcon?: boolean; delayedText?: boolean; questRewards?: readonly { flag: string; count: number }[] } = {}) {
   const flags = createFlags()
   flags.apply({ flag: 'demo:allow', op: 'set', value: true })
   const services = createCollectionLogic({
@@ -36,7 +36,13 @@ function setup(kind: 'gallery' | 'quests' | 'shop', options: { delayedIcon?: boo
     },
     quests: {
       ids: () => ['demo:quest'],
-      get: (id) => id === 'demo:quest' ? { title: '完成调查', when: { flag: 'demo:allow', op: 'eq', value: true }, state: 'demo:quest.state', tracking: 'demo:tracking' } : undefined,
+      get: (id) => id === 'demo:quest' ? {
+        title: '完成调查',
+        when: { flag: 'demo:allow', op: 'eq', value: true },
+        state: 'demo:quest.state',
+        tracking: 'demo:tracking',
+        ...(options.questRewards === undefined ? {} : { rewards: options.questRewards }),
+      } : undefined,
     },
     products: {
       ids: () => ['demo:supply'],
@@ -237,5 +243,124 @@ describe('Collection 真实根插件', () => {
     expect(getComputedStyle(galleryCard).backgroundColor).toBe(beforeGalleryBg)
     expect(getComputedStyle(shopCard).backgroundColor).toBe(beforeShopBg)
     expect(getComputedStyle(shopCard).borderTopWidth).toBe(beforeBorderWidth)
+  })
+
+  it('Q122 任务页：配置奖励展示、键盘领取防重复、刷新失败保留已领取提示、全皮肤与 Q87 覆盖', async () => {
+    const plain = setup('quests')
+    expect(plain.host.querySelector('[data-skin="collection.quests.rewards"]')).toBeNull()
+
+    const rewards = [{ flag: 'demo:coins', count: 3 }, { flag: 'demo:supplies', count: 2 }] as const
+    const withRewards = setup('quests', { questRewards: rewards })
+    expect(withRewards.host.textContent).toContain('配置奖励')
+    const rewardList = withRewards.host.querySelector<HTMLElement>('[data-skin="collection.quests.rewards"]')!
+    expect(rewardList).not.toBeNull()
+    expect(rewardList.textContent).toContain('demo:coins × 3')
+    expect(rewardList.textContent).toContain('demo:supplies × 2')
+    await tick()
+    expect(skinCoverage(withRewards.host)).toEqual({ missing: [], unknown: [] })
+
+    const beforePos = getComputedStyle(rewardList).position
+    const engine = createSkinEngine({
+      entries: () => [{ name: '任务奖励皮肤', controls: 'assets/demo/skin/controls.json' }],
+      async acquire() {
+        return {
+          value: {
+            'collection.quests.rewards': { background: '#112233', position: 'fixed', top: 40 },
+          },
+        }
+      },
+      release() {},
+      degrade() {},
+    })
+    disposers.push(() => engine.dispose())
+    await engine.apply('任务奖励皮肤')
+    expect(getComputedStyle(rewardList).backgroundColor).toBe('rgb(17, 34, 51)')
+    expect(getComputedStyle(rewardList).position).toBe(beforePos)
+    await engine.apply(undefined)
+
+    // 键盘完成＋领取
+    withRewards.flags.apply({ flag: 'demo:coins', op: 'set', value: 2 })
+    await tick()
+    const completeBtn = withRewards.host.querySelector<HTMLButtonElement>('[data-complete="demo:quest"]')!
+    completeBtn.focus()
+    await userEvent.keyboard('{Enter}')
+    await tick()
+    const claimBtn = withRewards.host.querySelector<HTMLButtonElement>('[data-claim="demo:quest"]')!
+    claimBtn.focus()
+    await userEvent.keyboard('{Enter}')
+    await tick()
+    expect(withRewards.flags.get('demo:coins')).toBe(5)
+    expect(withRewards.flags.get('demo:supplies')).toBe(2)
+    expect(withRewards.flags.get('demo:quest.state')).toBe('claimed')
+    expect(withRewards.host.querySelector<HTMLButtonElement>('[data-claim="demo:quest"]')!.disabled).toBe(true)
+    expect(withRewards.host.querySelector('[data-skin="collection.status"]')?.textContent).toContain('已领取：demo:quest')
+
+    // 重进页面不会自动再次领取
+    const reopenHost = document.createElement('div')
+    document.body.append(reopenHost)
+    nodes.push(reopenHost)
+    disposers.push(questsScreen({
+      layouts: () => ({ layout: () => ({ columns: 1 }) }),
+      presentations: { get: () => undefined },
+      icon: async () => undefined,
+      flags: () => withRewards.flags,
+      text: () => undefined,
+      warn: () => {},
+    }, withRewards.services.quests).render(reopenHost, { params: {}, back: () => true }))
+    expect(withRewards.flags.get('demo:coins')).toBe(5)
+    expect(reopenHost.querySelector<HTMLButtonElement>('[data-claim="demo:quest"]')!.disabled).toBe(true)
+
+    // 领取成功但视图刷新（包括订阅微任务重绘）抛错时，保留「已领取」并展示刷新错误
+    const errFlags = createFlags()
+    errFlags.apply({ flag: 'demo:allow', op: 'set', value: true })
+    let failRefresh = false
+    const errLogic = createCollectionLogic({
+      entries: { ids: () => [], get: () => undefined },
+      quests: {
+        ids: () => ['demo:qerr'],
+        get: (id) => id === 'demo:qerr' ? { title: '失败刷新验证', when: { flag: 'demo:allow', op: 'eq', value: true }, state: 'demo:qerr.state', rewards: [{ flag: 'demo:coins', count: 4 }] } : undefined,
+      },
+      products: { ids: () => [], get: () => undefined },
+      flags: () => errFlags,
+      owners: () => new Set(['demo']),
+      resolveCompletion: (input) => ({ eligible: evaluateCondition(input.when, errFlags) }),
+      resolvePrice: (input) => ({ price: input.price }),
+      completed: () => {},
+      purchased: () => {},
+      tracker: () => builtinTracker,
+    })
+    errLogic.quests.complete('demo:qerr')
+    const wrappedQuests = {
+      list: () => {
+        if (failRefresh) throw new Error('订阅列表刷新异常')
+        return errLogic.quests.list()
+      },
+      read: (id: string) => errLogic.quests.read(id),
+      complete: (id: string) => errLogic.quests.complete(id),
+      claim: (id: string) => {
+        const res = errLogic.quests.claim(id)
+        failRefresh = true
+        return res
+      },
+      track: (id: string) => errLogic.quests.track(id),
+    }
+    const errHost = document.createElement('div')
+    document.body.append(errHost)
+    nodes.push(errHost)
+    disposers.push(questsScreen({
+      layouts: () => ({ layout: () => ({ columns: 1 }) }),
+      presentations: { get: () => undefined },
+      icon: async () => undefined,
+      flags: () => errFlags,
+      text: () => undefined,
+      warn: () => {},
+    }, wrappedQuests).render(errHost, { params: {}, back: () => true }))
+    await userEvent.click(errHost.querySelector<HTMLButtonElement>('[data-claim="demo:qerr"]')!)
+    await tick()
+    const statusEl = errHost.querySelector('[data-skin="collection.status"]')!
+    expect(statusEl.getAttribute('role')).toBe('alert')
+    expect(statusEl.textContent).toContain('已领取：demo:qerr')
+    expect(statusEl.textContent).toContain('刷新视图失败：订阅列表刷新异常')
+    expect(errFlags.get('demo:coins')).toBe(4)
   })
 })

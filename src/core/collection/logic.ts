@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
-// Collection 的读取、解锁、任务与购买（Q114）：长期状态只写显式旗标，全部检查通过才提交。
+// Collection 的读取、解锁、任务与购买（Q114、Q122）：长期状态只写显式旗标，全部检查通过才提交。
 import { evaluateCondition } from '../../shared/conditions'
 import type { FlagOp, FlagValue } from '../../shared/ir'
-import type { ArchiveEntry, Price, ProductData, QuestDefinition, QuestState } from './data'
-import { validatePrice } from './data'
+import type { ArchiveEntry, Price, ProductData, QuestDefinition, QuestRewardItem, QuestState } from './data'
+import { validatePrice, validateQuestRewards } from './data'
 
 export interface ArchiveView {
   readonly id: string
@@ -18,6 +18,7 @@ export interface QuestView {
   readonly id: string
   readonly title: QuestDefinition['title']
   readonly description?: QuestDefinition['description']
+  readonly rewards?: readonly QuestRewardItem[]
   readonly state: QuestState
   readonly eligible: boolean
   readonly tracked: boolean
@@ -72,6 +73,19 @@ const write = (deps: CollectionLogicDeps, flags: { get(name: string): FlagValue 
   for (const op of ops) flags.apply(op)
 }
 const object = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+function sameJsonValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') return false
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => (i in a) === (i in b) && sameJsonValue(v, b[i]))
+  }
+  const objA = a as Record<string, unknown>
+  const objB = b as Record<string, unknown>
+  const keysA = Object.keys(objA).filter((k) => objA[k] !== undefined)
+  const keysB = Object.keys(objB).filter((k) => objB[k] !== undefined)
+  if (keysA.length !== keysB.length) return false
+  return keysA.every((k) => keysB.includes(k) && sameJsonValue(objA[k], objB[k]))
+}
 
 export const builtinLayout: GalleryLayout = Object.freeze({
   layout({ width, count }: { width: number; count: number }) {
@@ -121,6 +135,16 @@ export function createCollectionLogic(deps: CollectionLogicDeps) {
     }
     return tracking
   }
+  const reservedQuestFlags = (): Set<string> => {
+    const reserved = new Set<string>()
+    for (const otherId of deps.quests.ids()) {
+      const def = deps.quests.get(otherId)
+      if (!def) continue
+      reserved.add(def.state)
+      if (def.tracking !== undefined) reserved.add(def.tracking)
+    }
+    return reserved
+  }
   const view = (id: string, resolvedTracking?: () => string | undefined): Omit<QuestView, 'tracked'> => {
     const definition = deps.quests.get(id)
     if (!definition) throw new Error(`任务不存在：${id}`)
@@ -132,8 +156,16 @@ export function createCollectionLogic(deps: CollectionLogicDeps) {
     const tracking = resolvedTracking ? resolvedTracking() : resolveTrackingFlag()
     const current = tracking === undefined ? undefined : service.get(tracking)
     if (current !== undefined && typeof current !== 'string') throw new Error(`任务追踪旗标 ${tracking} 须为字符串`)
-    return { id, title: structuredClone(definition.title), ...(definition.description === undefined ? {} : { description: structuredClone(definition.description) }), state, eligible: result.eligible }
+    return {
+      id,
+      title: structuredClone(definition.title),
+      ...(definition.description === undefined ? {} : { description: structuredClone(definition.description) }),
+      ...(definition.rewards === undefined ? {} : { rewards: structuredClone(definition.rewards) }),
+      state,
+      eligible: result.eligible,
+    }
   }
+  let questMutating = false
   const quests = Object.freeze({
     list: (): QuestView[] => {
       let cachedTracking: { done: boolean; value: string | undefined } | undefined
@@ -147,7 +179,7 @@ export function createCollectionLogic(deps: CollectionLogicDeps) {
       if (current !== undefined && typeof current !== 'string') throw new Error('任务追踪旗标须为字符串')
       const tracker = deps.tracker()
       if (!tracker) throw new Error('没有可用的任务追踪实现')
-      const selected = tracker.select({ quests: views.map((entry) => ({ ...entry, tracked: false })), ...(current === undefined ? {} : { current }) })
+      const selected = tracker.select({ quests: views.map((entry) => structuredClone({ ...entry, tracked: false })), ...(current === undefined ? {} : { current }) })
       if (selected !== undefined && !views.some((entry) => entry.id === selected)) throw new Error('追踪实现输出了不存在的任务')
       return views.map((entry) => ({ ...entry, tracked: entry.id === selected }))
     },
@@ -157,26 +189,108 @@ export function createCollectionLogic(deps: CollectionLogicDeps) {
       return found
     },
     complete(id: string): QuestView {
-      const current = view(id)
-      if (current.state !== 'pending') return quests.read(id)
-      if (!current.eligible) throw new Error(`任务条件尚未满足：${id}`)
-      write(deps, flags(), [{ flag: deps.quests.get(id)!.state, op: 'set', value: 'completed' }])
-      deps.completed(id)
-      return quests.read(id)
+      if (questMutating) throw new Error('任务写入进行中，禁止重入调用任务服务')
+      questMutating = true
+      try {
+        const current = view(id)
+        if (current.state !== 'pending') return quests.read(id)
+        if (!current.eligible) throw new Error(`任务条件尚未满足：${id}`)
+        write(deps, flags(), [{ flag: deps.quests.get(id)!.state, op: 'set', value: 'completed' }])
+        deps.completed(id)
+        return quests.read(id)
+      } finally {
+        questMutating = false
+      }
     },
     claim(id: string): QuestView {
-      const current = view(id)
-      if (current.state === 'claimed') return quests.read(id)
-      if (current.state !== 'completed') throw new Error(`任务尚未完成，不能领取：${id}`)
-      write(deps, flags(), [{ flag: deps.quests.get(id)!.state, op: 'set', value: 'claimed' }])
-      return quests.read(id)
+      if (questMutating) throw new Error('任务写入进行中，禁止重入调用任务服务')
+      questMutating = true
+      try {
+        const initialDef = deps.quests.get(id)
+        if (!initialDef) throw new Error(`任务不存在：${id}`)
+        const service = flags()
+        const readState = (flag: string): QuestState => {
+          const raw = service.get(flag) ?? 'pending'
+          if (raw !== 'pending' && raw !== 'completed' && raw !== 'claimed') {
+            throw new Error(`任务状态旗标 ${flag} 的值不合法：${String(raw)}`)
+          }
+          return raw
+        }
+        const initialState = readState(initialDef.state)
+        const initialRewards = initialDef.rewards === undefined ? undefined : structuredClone(initialDef.rewards)
+        const prepareCommit = () => {
+          const ops: FlagOp[] = []
+          const rawBalances: Array<FlagValue | undefined> = []
+          const writeFlags: string[] = []
+          if (initialRewards !== undefined) {
+            const rewardProblem = validateQuestRewards(initialRewards, [initialDef.state, initialDef.tracking])
+            if (rewardProblem) throw new Error(rewardProblem)
+            const reserved = reservedQuestFlags()
+            for (const item of initialRewards) {
+              if (reserved.has(item.flag)) throw new Error(`任务奖励旗标与任务状态或追踪旗标冲突：${item.flag}`)
+              const raw = service.get(item.flag)
+              const balance = count(raw, `任务奖励旗标 ${item.flag}`)
+              const next = balance + item.count
+              if (!Number.isSafeInteger(next)) throw new Error(`任务奖励数量超出可精确表示的范围：${item.flag}`)
+              rawBalances.push(raw)
+              writeFlags.push(item.flag)
+              ops.push({ flag: item.flag, op: 'set', value: next })
+            }
+          }
+          writeFlags.push(initialDef.state)
+          ops.push({ flag: initialDef.state, op: 'set', value: 'claimed' })
+          if (new Set(writeFlags).size !== writeFlags.length) throw new Error('一次操作的写入旗标必须互不相同')
+          own(deps, writeFlags)
+          return { ops, rawBalances }
+        }
+        const planned = initialState === 'completed' ? prepareCommit() : undefined
+        // 写入前获取预检 QuestView（完成机制与追踪实现坏值或异常均在第一次写入前拒绝）
+        const preView = quests.read(id)
+        const currentDef = deps.quests.get(id)
+        if (!currentDef || !sameJsonValue(currentDef, initialDef)) {
+          throw new Error(`任务定义在领取预检期间发生变化：${id}`)
+        }
+        const currentState = readState(initialDef.state)
+        if (currentState !== initialState) {
+          throw new Error(`任务状态在领取预检期间发生变化：${id}`)
+        }
+        if (initialState === 'claimed') return preView
+        if (initialState !== 'completed') throw new Error(`任务尚未完成，不能领取：${id}`)
+        // 视图扩展完成后重核依赖：奖励余额、跨任务冲突与所有者不得在预检期间被外部修改
+        const rechecked = prepareCommit()
+        if (
+          !planned
+          || rechecked.rawBalances.length !== planned.rawBalances.length
+          || rechecked.rawBalances.some((value, index) => !Object.is(value, planned.rawBalances[index]))
+        ) {
+          throw new Error(`任务奖励余额在领取预检期间发生变化：${id}`)
+        }
+        write(deps, service, planned.ops)
+        return {
+          id: preView.id,
+          title: structuredClone(preView.title),
+          ...(preView.description === undefined ? {} : { description: structuredClone(preView.description) }),
+          ...(initialRewards === undefined ? {} : { rewards: structuredClone(initialRewards) }),
+          state: 'claimed',
+          eligible: preView.eligible,
+          tracked: preView.tracked,
+        }
+      } finally {
+        questMutating = false
+      }
     },
     track(id: string): QuestView {
-      const definition = deps.quests.get(id)
-      if (!definition) throw new Error(`任务不存在：${id}`)
-      if (!definition.tracking) throw new Error(`任务不支持追踪：${id}`)
-      write(deps, flags(), [{ flag: definition.tracking, op: 'set', value: id }])
-      return quests.read(id)
+      if (questMutating) throw new Error('任务写入进行中，禁止重入调用任务服务')
+      questMutating = true
+      try {
+        const definition = deps.quests.get(id)
+        if (!definition) throw new Error(`任务不存在：${id}`)
+        if (!definition.tracking) throw new Error(`任务不支持追踪：${id}`)
+        write(deps, flags(), [{ flag: definition.tracking, op: 'set', value: id }])
+        return quests.read(id)
+      } finally {
+        questMutating = false
+      }
     },
   })
   const product = (id: string): ProductView => {

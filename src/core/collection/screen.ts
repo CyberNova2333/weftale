@@ -93,6 +93,8 @@ function collectionScreen(kind: 'gallery' | 'quests' | 'shop', deps: CollectionS
       const gallery = kind === 'gallery' ? service as ArchiveGallery : undefined
       const quests = kind === 'quests' ? service as QuestRegistry : undefined
       const shop = kind === 'shop' ? service as VendorShop : undefined
+      let claimNotice: string | undefined
+      let claimNoticePendingClear = false
       const drawGallery = () => {
         if (!gallery) return
         const entries = gallery.list()
@@ -152,13 +154,42 @@ function collectionScreen(kind: 'gallery' | 'quests' | 'shop', deps: CollectionS
             card.append(description)
           }
           card.append(el(doc, 'p', { class: 'adv-collection-note', 'data-skin': 'collection.note' }, `${stateText[quest.state]}；${quest.eligible ? '条件已满足' : '条件未满足'}${quest.tracked ? '；正在追踪' : ''}`))
+          if (quest.rewards?.length) {
+            card.append(
+              el(doc, 'p', { class: 'adv-collection-note', 'data-skin': 'collection.note' }, '配置奖励'),
+              el(doc, 'ul', { class: 'adv-collection-rewards', 'data-skin': 'collection.quests.rewards' }, ...quest.rewards.map((item) => el(doc, 'li', {}, `${item.flag} × ${item.count}`))),
+            )
+          }
           const complete = el(doc, 'button', { class: 'btn', 'data-skin': 'collection.quests.complete', type: 'button', 'data-complete': quest.id, disabled: quest.state !== 'pending' || !quest.eligible, onclick: () => {
+            claimNotice = undefined
+            claimNoticePendingClear = false
             try { quests.complete(quest.id); show(`已完成：${quest.id}`); draw() } catch (error) { showError(error) }
           } }, '完成')
           const claim = el(doc, 'button', { class: 'btn', 'data-skin': 'collection.quests.claim', type: 'button', 'data-claim': quest.id, disabled: quest.state !== 'completed', onclick: () => {
-            try { quests.claim(quest.id); show(`已领取：${quest.id}`); draw() } catch (error) { showError(error) }
+            claimNotice = undefined
+            claimNoticePendingClear = false
+            try {
+              quests.claim(quest.id)
+              claimNotice = `已领取：${quest.id}`
+              show(claimNotice)
+            } catch (error) {
+              showError(error)
+              return
+            }
+            draw()
+            if (claimNotice !== undefined) {
+              claimNoticePendingClear = true
+              queueMicrotask(() => {
+                if (claimNoticePendingClear) {
+                  claimNoticePendingClear = false
+                  claimNotice = undefined
+                }
+              })
+            }
           } }, '领取')
           const track = el(doc, 'button', { class: 'btn', 'data-skin': 'collection.quests.track', type: 'button', 'data-track': quest.id, disabled: quest.tracked, onclick: () => {
+            claimNotice = undefined
+            claimNoticePendingClear = false
             try { quests.track(quest.id); show(`正在追踪：${quest.id}`); draw() } catch (error) { showError(error) }
           } }, quest.tracked ? '正在追踪' : '追踪')
           card.append(el(doc, 'div', { class: 'adv-collection-actions', 'data-skin': 'collection.quests.actions' }, complete, claim, track))
@@ -199,7 +230,14 @@ function collectionScreen(kind: 'gallery' | 'quests' | 'shop', deps: CollectionS
           if (gallery) drawGallery()
           else if (quests) drawQuests()
           else if (shop) drawShop()
-        } catch (error) { showError(error) }
+        } catch (error) {
+          if (claimNotice !== undefined) {
+            claimNoticePendingClear = false
+            showError(`${claimNotice}；刷新视图失败：${errorText(error)}`)
+          } else {
+            showError(error)
+          }
+        }
       }
       let queued = false
       const unsubscribe = deps.flags()?.subscribe(() => {

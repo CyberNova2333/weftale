@@ -353,6 +353,7 @@ const SUPPLEMENT: ReadonlyArray<readonly [string, SkinNameEntry]> = [
   ['collection.gallery.unlock', { kind: 'list', states: ['hover', 'pressed', 'disabled'], group: '图鉴·任务·商店 (`core:gallery`／`core:quests`／`core:shop`)' }],
   ['collection.card.quests', { kind: 'list', states: [], group: '图鉴·任务·商店 (`core:gallery`／`core:quests`／`core:shop`)' }],
   ['collection.quests.actions', { kind: 'list', states: [], group: '图鉴·任务·商店 (`core:gallery`／`core:quests`／`core:shop`)' }],
+  ['collection.quests.rewards', { kind: 'list', states: [], group: '图鉴·任务·商店 (`core:gallery`／`core:quests`／`core:shop`)' }],
   ['collection.quests.complete', { kind: 'list', states: ['hover', 'pressed', 'disabled'], group: '图鉴·任务·商店 (`core:gallery`／`core:quests`／`core:shop`)' }],
   ['collection.quests.claim', { kind: 'list', states: ['hover', 'pressed', 'disabled'], group: '图鉴·任务·商店 (`core:gallery`／`core:quests`／`core:shop`)' }],
   ['collection.quests.track', { kind: 'list', states: ['hover', 'pressed', 'disabled'], group: '图鉴·任务·商店 (`core:gallery`／`core:quests`／`core:shop`)' }],

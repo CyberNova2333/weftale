@@ -12,7 +12,7 @@ import { builtinLayout, builtinTracker, createCollectionLogic, type GalleryLayou
 import { galleryScreen, questsScreen, shopScreen } from './screen'
 
 export { contract }
-export type { ArchiveEntry, Price, ProductData, QuestDefinition, QuestState } from './data'
+export type { ArchiveEntry, Price, ProductData, QuestDefinition, QuestRewardItem, QuestState } from './data'
 export type { ArchiveView, GalleryLayout, ProductView, PurchaseResult, QuestTracker, QuestView } from './logic'
 export { builtinLayout, builtinTracker } from './logic'
 
