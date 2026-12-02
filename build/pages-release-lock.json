@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "mode": "source-ready",
+  "mode": "experience",
   "shell": "https://weftale.cbnv.me",
   "trust": "https://trust-weftale.cbnv.me",
   "commit": "6f7e9f60b431ac4d8e625d6bd6c8dd93b27471e4",
