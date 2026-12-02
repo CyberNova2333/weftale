@@ -5,7 +5,7 @@ description: Online 大插件的登记接口、所属阶段与当前状态。
 
 # 规划中的大插件与后续批次接口
 
-随着 Phase 5 全部四批（底座与开放 REST/JSON v1 协议、账号认证、分发热更新 `update:hotfix`、活动日程／邮件／社交，以及扭蛋与支付 `gacha:*`、`payment:*`）全部落地并完成双端验收，仓库内全部 16 个大插件均已建立 `contract.ts` 并进入根插件名单（RPM），**Online** 已收口为「已完成」。完整契约与 36 个端点规范见 [Online 大插件](/plugins/online)；本页作为 Online 四批交付归档索引保留，当前再无未落地的规划中大插件或 Online 批次接口（后续创作端工程属于 Phase 6 的 `Author`）。
+随着 Phase 5 全部四批（底座与开放 REST/JSON v1 协议、账号认证、分发热更新 `update:hotfix`、活动日程／邮件／社交，以及扭蛋与支付 `gacha:*`、`payment:*`）全部落地并完成双端验收，仓库内全部 16 个大插件均已建立 `contract.ts` 并进入根插件名单（RPM），**Online** 与 Phase 6 **Author** 均已收口为「已完成」。完整 Online 契约与 36 个端点规范见 [Online 大插件](/plugins/online)，Phase 6 创作与后台工坊见 [Author 大插件](/plugins/author)；本页作为 Online 四批交付归档索引保留，当前再无未落地的规划中大插件或 Online 批次接口。
 
 ## 顶部信息表
 
@@ -60,7 +60,7 @@ Online 第 1–4 批已在 `src/core/online/contract.ts` 中登记 `account:auth
 ### 当前实现范围
 
 - **已完成（全部四批）**：`online@1` 底座、开放 REST/JSON v1 协议（36 个端点）、32 项集中错误码、宿主持有凭据保险库、受限鉴权代理与 17 条 `Callers::TrustFrame` 限定 `host.online.*` Rust 路由（含 `host.online.payment.*` 回环 HMAC-SHA256 回调验证及网页 `trust-origin-redirect` WebCrypto 验证）、`account:auth`、`account:on-login`、`online:resolve-endpoint`、`net:transport@1`、`update:hotfix`、`update:on-progress`、远程签名清单同步、下载浮层与吸底总进度栏、`liveops:*`、`social:*`、`gacha:*`、`payment:*`、`gacha:resolve-pool`、`gacha:on-result`、`payment:on-order`、`gacha:rng@1`、`payment:provider@1`、顶栏在线中心／「扭蛋」／「商城」弹窗与路线胶囊，以及独立设置「下载线路」「账号」分组。
-- **尚未覆盖**：无（Phase 5 全部四批均已收口；后续完整创作端属于 Phase 6 的 `Author`）。
+- **尚未覆盖**：无（Phase 5 全部四批与 Phase 6 `Author` 均已收口；创作工坊详见 [Author 大插件](/plugins/author)）。
 
 ## 相关链接
 

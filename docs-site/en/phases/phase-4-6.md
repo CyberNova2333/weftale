@@ -11,7 +11,7 @@ This document was translated by an AI language model. In case of any discrepanci
 
 Phases 4–6 cover the subsequent capabilities moving the framework from a standalone offline game to a multi-platform, online-connected, and authorable ecosystem. The shared foundation among these three phases is that they all build upon stable contracts from prior phases, and all involve environments or services external to the framework; thus, isolated standalone tests can never substitute for real-world environmental acceptance.
 
-**Status: Phase 4 is In Progress (Phase 4 has landed full Save orphan GC, cloud save contracts / offline sync queue / 3-way conflict resolution / cross-host `SaveBundle` interchange / cloud orphan deletion propagation, host backend persistence, unified story input with six multi-touch gestures, `input:scheme@1`, performance tiering, reduced motion, and application-wide offline mode); Phase 5 is Completed (all four batches of `online@1` foundation, open REST/JSON v1 protocol, host-owned credential vault & restricted proxies, `account:auth`, `update:hotfix`, `liveops:*`, `social:*`, `gacha:*`, and `payment:*` passed shared contracts across Web and all 4 native hosts); Phase 6 remains Planned.**
+**Status: Phase 4 is In Progress (Phase 4 has landed full Save orphan GC, cloud save contracts / offline sync queue / 3-way conflict resolution / cross-host `SaveBundle` interchange / cloud orphan deletion propagation, `DB_VERSION = 5` auto/quick save slots, host backend persistence, unified story input with six multi-touch gestures, `input:scheme@1`, gameplay control-level skinning, performance tiering, reduced motion, and application-wide offline mode); Phase 5 is Completed (all four batches of `online@1` foundation, open REST/JSON v1 protocol, host-owned credential vault & restricted proxies, `account:auth`, `update:hotfix`, `liveops:*`, `social:*`, `gacha:*`, and `payment:*` passed shared contracts across Web and all 4 native hosts); Phase 6 is Completed (all four `Author` studio batches passed browser and 4-host native verification, bundled strictly in `editor` builds with optional third-party view/telemetry slots vacant by design).**
 
 Foundational interfaces currently landed include: Save slots, flag ownership, and the `progress:stats` visited set (Phase 1); Platform's `host:backend@1` host backend implementation position (Phase 0); and Author's `editor:doc` document model (Phase 1). New capabilities introduced across these phases include cloud save implementations, New Game+ inheritance, complete orphan GC, input routing, performance tiering, and accessibility; story controls now use `input:route`. Stage reads the current session’s tier from `perf:tier.current()`. The first accessibility service exposes the system’s reduced-motion preference. These foundational interfaces do not constitute evidence of completion for subsequent phases.
 
@@ -45,7 +45,9 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 
 | Deliverable | Large Plugin | Key Interface or Artifact | Status |
 | :--- | :--- | :--- | :---: |
-| Cloud Saves & Sync | Save | `save:cloud` / `save:cloud@1`, IDB `DB_VERSION = 4` offline sync queue, 3-way conflict resolution, cross-host `SaveBundle` interchange, cloud orphan deletion propagation | Completed |
+| Cloud Saves & Sync | Save | `save:cloud` / `save:cloud@1`, IDB `DB_VERSION = 5` (adding `'autoSaveConfig'` atop `DB_VERSION = 4` sync stores), offline sync queue, 3-way conflict resolution, cross-host `SaveBundle` interchange, cloud orphan deletion propagation | Completed |
+| Auto & Quick Save Slots | Save / ScriptPlay / Shell | Rotating 10 auto slots (`auto-01`–`auto-10`, read-only Auto tab, state-digest deduplication, excluded from cloud sync) & 6 quick slots (`quick-01`–`quick-06`, `F5`/`F9`, toolbar Quick Save/Quick Load); both categories may be NG+ sources but cannot be NG+ targets | Completed |
+| Gameplay Control-Level Skinning | Platform / Shell | `ui:skins` coverage across `core:battle`, `core:explore`, `core:growth`, `core:gallery`, `core:quests`, `core:shop`, save/load, settings, and online modals | Completed (software & dual-host contracts passed; tactile/visual hardware checks open) |
 | New Game+ & Statistics | Save | `save:inheritance`, `save:slots`, and `progress:stats` | Completed |
 | Complete Orphan GC | Save | Scanner, prompt UI, cleanup engine, user preferences | Completed |
 | Multi-Host Matrix & Input | Platform | `host:backend@1` now supports strict local persistence and standalone Settings switching under Host & Platform (with data-pack scenario declarations disallowed), alongside Linux WebDriver automation and Android >= 109 verification; `input:route` and `input:scheme@1` cover story advance, choice confirm, story key remapping, standard gamepads, all six story multi-touch gestures (two-finger tap Back, swipe-up history, swipe-down / three-finger tap hide toggle, swipe-right AUTO, two-finger long-press SKIP), and third-party input schemes. Shared contracts for all of the above passed on the web and four native hosts (with live automated CDP multi-touch verification on the packaged Android 14 emulator app); physical controllers, human-finger touch on physical Android phones, macOS stable-WebGL Pixi reruns, and iOS device checks remain pending | In Progress |
@@ -155,37 +157,37 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 
 | Deliverable | Key Interface or Artifact | Status |
 | :--- | :--- | :---: |
-| Scenario Authoring Studio | `editor:doc`, `editor:view@1` | Planned (Document model exists) |
-| Asset Workbench & Localization | Asset browser, language tables | Planned |
-| Operations Console | `ops:console` | Planned |
-| Telemetry & Analytics | `telemetry:sink` | Planned |
+| Scenario Authoring Studio | `editor:doc`, `editor:view@1` | Completed (bidirectional blocks/JSON editor, node preview, full-graph & project-wide isomorphic playtest, isolated extension commands/hooks, Ed25519 command workshop, multi-graph/chapter `bundle` export/re-import, and read-only project queries; `editor:view@1` stays optional/vacant by design) |
+| Asset, Skin & Localization Workbenches | Media workspace, language pack workspace, skin resource pack workspace | Completed (multi-image & WAV/OGG/MP3/M4A/FLAC/WebM bindings, multi-language re-import with hierarchical fallback, isolated iframe skin live preview & two-unit `bundle` export/re-import) |
+| Operations Console | `ops:console` | Completed (6 Online-v1 payload validators/templates/exporters, 8 `/v1/ops/*` endpoints, centralized error registry & controlled `OpsTransport` publishing, rejecting secrets locally) |
+| Telemetry & Analytics | `telemetry:sink`, `telemetry:sink-impl@1` | Completed (off by default, zero-PII allowlist, 7-day TTL & audit logging; `telemetry:sink-impl@1` explicit opt-in vacant by design) |
 
 ### Exit Criteria
 
-- [ ] Editor can emit valid data packs and asset packs directly.
-- [ ] Emitted packages load in the game engine without modifying a single line of runtime code.
-- [ ] Editor outputs traverse standard manifest parsing, guard admission, and signature verification.
-- [ ] Localization workbench emits valid, loadable language tables.
-- [ ] Telemetry is disabled by default, with activation and deactivation explicitly logged.
+- [x] Editor can emit valid data packs and asset packs directly.
+- [x] Emitted packages load in the game engine without modifying a single line of runtime code.
+- [x] Editor outputs traverse standard manifest parsing, guard admission, and signature verification.
+- [x] Localization workbench emits valid, loadable language tables.
+- [x] Telemetry is disabled by default, with activation and deactivation explicitly logged.
 
 ### Pending Items & Risks
 
 | Topic | Description |
 | :--- | :--- |
-| Model vs. UI Disconnect | `editor:doc` exists, but lacks a complete visual interface; document models cannot be claimed as an operational studio. |
+| Build Target Isolation Boundary | `Author` ships strictly inside `editor` builds (`dist-editor/`), while player runtime (`dist/`) stays zero-Author; optional `editor:view@1` and `telemetry:sink-impl@1` remain vacant by design. |
 | Output Compatibility | Editor outputs must strictly match runtime manifest and IR versions; version bumps require explicit migration paths. |
-| Ops Console Boundary | The console belongs to the Author large plugin, but must not become a runtime dependency; missing backends must degrade gracefully without aborting. |
-| Telemetry Privacy | Telemetry schemas, retention periods, and opt-out mechanisms must be unambiguous; default state is strictly zero data transmission. |
+| Ops Console Boundary | The console belongs to the Author large plugin and never becomes a runtime dependency; without a configured transport, offline validation and export continue cleanly. |
+| Telemetry Privacy | `enabled` defaults to `false`, enforcing zero-PII allowlists and 7-day TTL cleanup with audit log entries on every toggle/clear/export. |
 
 ## Current Status & Evidence
 
 | Phase | Status | Existing Prerequisites | Phase-Specific Evidence |
 | :--- | :---: | :--- | :--- |
-| Phase 4 | In Progress | Save slots, flag ownership, `progress:stats`, and Platform `host:backend@1` (Phases 0–1) | Cloud save and orphan GC (`save-cloud.test.ts`, `save-gc.test.ts`, `save-indexeddb.test.ts`, `gc-modal.test.ts`), `test/host/linux-webdriver.mjs` (WebKitGTK `503/515`), and Android 14 (API 34) emulator native verification (`511/515`) |
-| Phase 5 | Completed | Platform standalone Settings framework and isolated trust channel (Phases 0–3) | All Batches 1–4 `online@1` foundation, host-owned credential vault & restricted proxies, hotfix distribution, live-ops/mail/social, gacha, and payments (`online-protocol.test.ts` 4 tests, `online-account.test.ts` 6 tests, `online-hotfix.test.ts` 4 tests, `online-liveops-social.test.ts` 5 tests, `online-gacha-payment.test.ts` 5 tests, `src-tauri` 55 Rust unit tests, and Linux / Windows 11 / Android 14 / macOS 15.8.3 native 24/24 shared contracts & host smoke) |
-| Phase 6 | Planned | `editor:doc` document model (Phase 1) | None |
+| Phase 4 | In Progress | Save slots, flag ownership, `progress:stats`, and Platform `host:backend@1` (Phases 0–1) | Full orphan GC, cloud save & `DB_VERSION = 5` auto/quick save slots (`save-cloud.test.ts`, `save-gc.test.ts`, `save-indexeddb.test.ts`, `save-auto-quick.test.ts`, `gc-modal.test.ts`), gameplay control-level skinning (`skin-coverage.test.ts`, `skin-pipeline.test.ts`), `test/host/linux-webdriver.mjs` (WebKitGTK `716 passed / 17 skipped`), and Windows 11 / Android 14 / macOS 15.8.3 native runs |
+| Phase 5 | Completed | Platform standalone Settings framework and isolated trust channel (Phases 0–3) | All Batches 1–4 `online@1` foundation, host-owned credential vault & restricted proxies, hotfix distribution, live-ops/mail/social, gacha, and payments (`online-protocol.test.ts` 4 tests, `online-account.test.ts` 6 tests, `online-hotfix.test.ts` 4 tests, `online-liveops-social.test.ts` 5 tests, `online-gacha-payment.test.ts` 5 tests, `src-tauri` Rust unit tests, and Linux / Windows 11 / Android 14 / macOS 15.8.3 native 24/24 shared contracts & host smoke) |
+| Phase 6 | Completed | `editor:doc` document model (Phase 1) and build-target isolation | `author.test.ts`, `editor-datapack.test.ts`, `editor-workshop.test.ts`, `editor-images.test.ts`, `editor-languages.test.ts`, `editor-media.test.ts`, `editor-ops.test.ts`, `editor-telemetry.test.ts`, `editor-skins.test.ts`, and `editor-project.test.ts` verified across browser and Linux / Windows 11 / Android 14 / macOS 15.8.3 native `dist-editor/` + isolated `dist/` runs (see [Current Status & Tests](/en/phases/status) and [Author Large Plugin](/en/plugins/author)) |
 
-Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for unfinished items. Phase 5 has now closed all four batches (`online@1` foundation, open protocol v1 across 36 endpoints and 32 errors, host credential vault & 17 `Callers::TrustFrame`-restricted `host.online.*` routes, `account:auth`, `update:hotfix`, `liveops:*` / `social:*`, `gacha:*`, and `payment:*`) across Web and all four native hosts and is marked **Completed**; Phase 6 currently possesses zero dedicated contract tests. Phase 4 story key remapping, standard gamepad support, all six story multi-touch gestures, the third-party input scheme slot (`input:scheme@1`), and host backend (`host:backend@1`) local persistence have passed shared contracts on the web and four native hosts. Phase 4 still awaits physical controller testing, physical Android phone human-touch verification, historical macOS Pixi WebGL reruns, and native iOS verification.
+Existing prerequisites indicate strictly the presence of interface foundations; they cannot be cited as implementation or test evidence for unfinished items. Phase 5 has now closed all four batches (`online@1` foundation, open protocol v1 across 36 endpoints and 32 errors, host credential vault & 17 `Callers::TrustFrame`-restricted `host.online.*` routes, `account:auth`, `update:hotfix`, `liveops:*` / `social:*`, `gacha:*`, and `payment:*`) across Web and all four native hosts and is marked **Completed**; Phase 6 has also closed all four `Author` batches (bidirectional editor, preview/playtest, command workshop & signing, media/localization/skin workspaces, `ops:console`, `telemetry:sink`, and multi-graph/chapter project export/re-import) across browser and four native hosts and is marked **Completed**. Phase 4 story key remapping, standard gamepad support, all six story multi-touch gestures, the third-party input scheme slot (`input:scheme@1`), host backend (`host:backend@1`) local persistence, `DB_VERSION = 5` auto/quick save slots, and gameplay control-level skinning have passed shared contracts on the web and four native hosts; Phase 4 still awaits physical controller testing, physical Android phone human-touch verification, historical macOS Pixi WebGL reruns, and native iOS verification.
 
 ## Shared Prerequisites for All Three Phases
 

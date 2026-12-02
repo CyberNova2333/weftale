@@ -98,7 +98,7 @@ export const apiSpecZh: ApiCatalogSpec = {
     { "id": "kernel", "contract": "kernel@1", "entryHash": "sha256:..." },
     { "id": "platform", "contract": "platform@1", "entryHash": "sha256:..." }
   ],
-  "slots": [{ "owner": "scriptplay", "id": "script:presentation@1", "policy": "open", "kind": "registry" }],
+  "slots": [{ "owner": "scriptplay", "id": "script:presentation@1", "policy": "public", "kind": "registry" }],
   "manifestHash": "sha256:..."
 }`,
         },
@@ -136,7 +136,7 @@ pnpm run dev:editor`,
         '支持在 pack.json 中标记 optional: true，宿主不支持时仅发出降级提示而非直接拒载',
       ],
       limitations: [
-        'caps:net-fetch（T2 网络抓取能力）对未信任扩展保持不可用（联网通道统一收归 online@1 隔离保险库与代理）',
+        'caps:net-fetch（T2 网络抓取能力）当前未实现，对扩展不可用；Online 的账号与支付请求由隔离保险库和受控代理承接',
         '必需（非 optional）能力缺失直接返回 GUARD_CAP_UNAVAILABLE；且宿主永不向任何扩展代码交出原生能力句柄',
       ],
       params: [
@@ -160,7 +160,7 @@ pnpm run dev:editor`,
         {
           status: '主 realm 代理读取',
           tone: 'ok',
-          summary: '读取器再次比对私有 SHA-256 快照后将原始字节递交隔离工作区',
+          summary: '宿主核对用户选择的输入路径、读取范围与预算后交付原始字节；包内文件的 SHA-256 校验另由装载管线处理',
         },
         {
           status: 'GUARD_CAP_UNAVAILABLE',
@@ -214,7 +214,7 @@ pnpm run dev:editor`,
           location: 'field',
           type: '{ slot, phase }[]',
           required: false,
-          description: 'phase 限定为 before、after 或 replace；目标需为 open 或受托授权的 trusted。',
+          description: 'phase 限定为 before、after 或 replace；目标需为 public 或受托授权的 trusted。',
         },
         {
           name: 'persistence',
@@ -246,7 +246,7 @@ pnpm run dev:editor`,
   "targets": ["scriptplay@1"],
   "registers": [{ "slot": "script:presentation@1", "name": "demo:flash" }],
   "writes": {
-    "hooks": [{ "slot": "script:on-step", "phase": "before" }],
+    "hooks": [{ "slot": "script:resolve-presentation", "phase": "before" }],
     "intercepts": [],
     "isolateProvides": []
   }
@@ -278,7 +278,7 @@ pnpm run dev:editor`,
         {
           name: 'registers[].formats',
           location: 'field',
-          type: 'hex-safe string[]',
+          type: 'string[]',
           required: true,
           description: '仅允许在 translate:codec@1 登记项出现，声明可解码的外部格式名列表。',
         },
@@ -414,16 +414,16 @@ pnpm run dev:editor`,
       auth: '装载时机唯一触发（不进热路径）',
       stability: '安全核心门禁',
       summary:
-        '仅在根启动或扩展单元装载时执行一次的无状态纯函数裁决。每次裁决从宿主单独读取按需精简后的信任快照，不持有内部状态或跨次缓存。',
+        '在根启动或扩展单元装载时进行无状态纯函数裁决；pending 请求获批后，重新读取信任快照并再次裁决。每次输入仅包含当前单元需要的信任记录，不持有内部状态或跨次缓存。',
       relatedLink: '/architecture/loader-guard',
       relatedLabel: '查看七段装载流程图',
       capabilities: [
-        '对有效官方签名直接放行，对有效非官方签名触发独立源 TOFU 裁决，对未签名包按 release/debug 分流',
+        '识别有效官方或个人已信任的签名；有效但未受信任的发布者进入独立源 TOFU 裁决，未签名包按 release/debug 分流；签名信任不绕过契约、policy、预算或能力检查',
         '所有裁决失败只影响当前提交装载并在第 ⑦ 步 postCheck 失败时自动触发逆序卸载与孤儿登记',
       ],
       limitations: [
         'release 构建无条件拒绝所有未签名代码单元（GUARD_UNSIGNED_IN_RELEASE）；签名损坏无条件拒绝',
-        '不在渲染每帧、每次文件读取或服务调用的热路径上触发；公钥身份永远以指纹为准，不信任可读 publisher 字段',
+        'judge 不在逐帧渲染、文件读取或服务调用热路径触发；服务方法仍执行独立的方法级 policy 检查；公钥身份以指纹为准，不信任可读 publisher 字段',
       ],
       params: [
         {
@@ -549,7 +549,7 @@ pnpm run test:node
       kind: 'CONFIG',
       title: '双端同构宿主与独立源信任边界',
       signature: 'Shell 5173 <-> Trust 5174 · Tauri Custom Protocol + 64 MiB Chunk Read',
-      auth: '物理源隔离与私钥存储隔断',
+      auth: '独立源信任存储与受限消息桥',
       stability: '双端安全基线',
       summary:
         '网页端将外壳运行源与发布者密钥授权源拆分为两个不同 Origin，Tauri 端通过独立自定义协议源与宿主大文件守卫隔离非信任代码与用户信任决策。',
@@ -577,12 +577,12 @@ pnpm run test:node
         {
           status: 'Scoped Approval Recorded',
           tone: 'ok',
-          summary: '仅对本次签名公钥或不可变 archiveHash 记录用户授权，吊销后即时失效',
+          summary: '按发布者指纹或不可变 archiveHash 记录授权；后续装载使用最新撤销记录，已装载单元不会因此自动卸载',
         },
         {
           status: 'GUARD_PUBLISHER_REVOKED',
           tone: 'err',
-          summary: '命中信任管理撤销清单的发布者指纹立即无条件拒载',
+          summary: '后续装载命中信任管理撤销清单的发布者指纹时无条件拒载',
         },
       ],
       examples: [
@@ -716,7 +716,7 @@ pnpm run dev:editor   # 16 editor root plugins incl. author@1`,
         'Allows optional: true so unsupported hosts downgrade gracefully instead of rejecting',
       ],
       limitations: [
-        'caps:net-fetch (T2) remains unavailable to untrusted units; online I/O routes strictly through online@1 isolated vaults and proxies',
+        'caps:net-fetch (T2) is not implemented and is unavailable to extensions; Online account and payment requests use isolated vaults and controlled proxies',
         'Missing required capabilities fail with GUARD_CAP_UNAVAILABLE; T3 caps are granted only to isolated units',
       ],
       params: [
@@ -732,7 +732,7 @@ pnpm run dev:editor   # 16 editor root plugins incl. author@1`,
         {
           status: 'Host Proxy Read',
           tone: 'ok',
-          summary: 'Host re-verifies SHA-256 byte integrity before delivering payloads to isolated workers',
+          summary: 'Host checks selected input paths, read ranges, and budgets before delivering raw bytes; the loader separately verifies hashes of packaged files',
         },
         {
           status: 'GUARD_CAP_UNAVAILABLE',
@@ -798,7 +798,7 @@ pnpm run dev:editor   # 16 editor root plugins incl. author@1`,
   "persistence": "none",
   "targets": ["scriptplay@1"],
   "registers": [{ "slot": "script:presentation@1", "name": "demo:flash" }],
-  "writes": { "hooks": [{ "slot": "script:on-step", "phase": "before" }] }
+  "writes": { "hooks": [{ "slot": "script:resolve-presentation", "phase": "before" }] }
 }`,
         },
       ],
@@ -917,16 +917,16 @@ pnpm run dev:editor   # 16 editor root plugins incl. author@1`,
       auth: 'Admission-Only Trigger',
       stability: 'Fail-Closed Gatekeeper',
       summary:
-        'Pure stateless admission decision executed solely when booting root plugins or loading an extension unit, fed a freshly scoped trust snapshot with zero hot-path overhead.',
+        'Pure stateless admission decision during root boot or extension loading. After a pending request is approved, the loader fetches a fresh scoped trust snapshot and judges again; it does not reuse a prior decision.',
       relatedLink: '/en/architecture/loader-guard',
       relatedLabel: 'View 7-step loader pipeline',
       capabilities: [
-        'Auto-admits verified official publishers, routes valid unknown signers to TOFU trust prompt, and enforces channel policies on unsigned units',
+        'Recognizes valid official or personally trusted signatures, routes valid unknown signers to TOFU consent, and applies channel policies to unsigned units; publisher trust does not bypass contract, policy, budget, or capability checks',
         'Confines failures strictly to the pending load and triggers reverse unmount if postCheck fails',
       ],
       limitations: [
         'Release builds reject unsigned code units unconditionally (GUARD_UNSIGNED_IN_RELEASE)',
-        'Never invoked during per-frame rendering or file reads; trust relies strictly on Ed25519 key fingerprints, not display names',
+        'judge is absent from per-frame rendering, file reads, and service calls; service methods still enforce their own invocation policies. Publisher identity uses Ed25519 key fingerprints, not display names',
       ],
       params: [
         {
@@ -1030,7 +1030,7 @@ pnpm run test:node`,
       relatedLink: '/en/concepts/trust',
       relatedLabel: 'Inspect trust chain design',
       capabilities: [
-        'Handles TOFU prompts and key revocations in the isolated trust origin without exposing keys to the shell DOM',
+        'Handles TOFU prompts and publisher revocations in the isolated trust origin through a controlled bridge, without direct shell access to trust storage',
         'Reads large Tauri directory entries in <=64 MiB chunks while guarding against size mutation mid-read',
       ],
       limitations: [
@@ -1056,7 +1056,7 @@ pnpm run test:node`,
         {
           status: 'GUARD_PUBLISHER_REVOKED',
           tone: 'err',
-          summary: 'Immediately blocks any unit signed by a revoked Ed25519 fingerprint',
+          summary: 'Rejects subsequent admissions signed by a revoked Ed25519 fingerprint; already loaded units are not automatically unmounted',
         },
       ],
       examples: [

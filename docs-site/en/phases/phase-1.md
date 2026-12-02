@@ -86,7 +86,7 @@ Following completion of this phase, `platform:resolve-asset-url` landed alongsid
 
 | Topic | Description |
 | :--- | :--- |
-| Full Authoring Studio | `editor:doc` provides only the document model, lacking a visual editing interface; full studio belongs to Phase 6. |
+| Full Authoring Studio | Phase 1 delivered the `editor:doc` document model; the full editor and workspaces are now completed in [Phase 6](/en/phases/phase-4-6), shipping only in `editor` builds. |
 | Presentation Layer | Sprites, backgrounds, visual effects, audio, and complex typography do not belong to this phase; instructions achieve complete staging in Phase 2. |
 | Translator Coverage | The isolation framework and budget guards are established; supporting additional input sources requires new codecs and translation rules adhering to the same contract. |
 | Budget Tuning | Default wall-clock, input, and output budgets exist, with configurable ranges; excessively large budgets delay feedback on failures. |

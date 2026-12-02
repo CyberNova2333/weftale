@@ -114,7 +114,7 @@ The `apply` method of a code unit receives a context tailored strictly to its ma
 - Undeclared calls throw `SlotError`;
 - Write edges that were declared in the manifest but never executed at runtime are likewise judged non-compliant and trigger unit unloading.
 
-Sub-plugins and contexts derived via `isolate` or `intercept` inherit this restricted sandbox; calls circumventing this via `ctx.root` or similar escape hatches do not belong to compliant operations.
+Sub-plugins and contexts derived via `isolate` or `intercept` inherit the unit's permission constraints; Guard also checks method policies on controlled services. These call-site checks remain procedural constraints within the same realm, not an arbitrary-code security sandbox.
 
 ### Shell Control Plane
 

@@ -97,7 +97,7 @@ input
 | Battle | `battle:resolve-targeting` | Select targets from candidate entity sets |
 | Battle | `battle:resolve-formula` | Return ordered calculation resolution events |
 
-Policies and concrete signatures for these slots are defined in individual plugin pages and source code; see [ScriptPlay](/en/plugins/scriptplay), [Stage](/en/plugins/stage), and [Battle](/en/plugins/battle). Battle provides concrete types and explicit output validation; the default board strategy has not yet invoked these slots, so slot registration alone must not be mistaken for completed gameplay delivery.
+Policies and concrete signatures for these slots are defined in individual plugin pages and source code; see [ScriptPlay](/en/plugins/scriptplay), [Stage](/en/plugins/stage), and [Battle](/en/plugins/battle). Battle's default board strategy and damage pipeline invoke all three mechanism slots for turn order, targeting, and formulas, with explicit output validation. See the Battle page for the verified gameplay scope and remaining exits.
 
 ## Implementation Positions
 
@@ -186,9 +186,9 @@ When making design choices, ask one fundamental question: **"Am I changing how t
 Slot registration, write edge audits, and post-load verification take place within the loading pipeline. The admission phase verifies:
 
 - Whether the anchor point is declared in the Root Plugin Manifest (RPM), rejecting with `GUARD_SLOT_UNDECLARED` otherwise;
-- Whether the target policy is `closed`, rejecting with `GUARD_POLICY_CLOSED` otherwise;
-- Whether the `replace` slot is occupied, rejecting with `GUARD_SLOT_REPLACE_TAKEN` otherwise;
-- Whether the implementation name collides, rejecting with `GUARD_SLOT_NAME_TAKEN` otherwise;
+- If the target policy is `closed`, reject with `GUARD_POLICY_CLOSED`;
+- If the `replace` slot is occupied, reject with `GUARD_SLOT_REPLACE_TAKEN`;
+- If the implementation name collides, reject with `GUARD_SLOT_NAME_TAKEN`;
 - Whether a Mod pins the contract version of the owning Large Plugin, rejecting with `GUARD_CONTRACT_INCOMPATIBLE` otherwise.
 
 For evaluation sequence and rollback behaviors upon failure, see [Loading Pipeline & Guard](/en/architecture/loader-guard); for reason code specifications, consult [Error Reason Codes](/en/reference/error-codes).

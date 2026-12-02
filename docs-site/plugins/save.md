@@ -23,7 +23,8 @@ Save 保存与恢复剧本播放进度，并登记每个扩展单元对旗标命
 - 手动槽位的保存、读取、删除与摘要列表；
 - 存档对象的编码与解码校验；
 - 旗标命名空间的归属登记与孤儿状态；
-- 云存档宿主契约（`save:cloud`／`save:cloud@1`）、IndexedDB `DB_VERSION = 4` 离线同步队列、基于修订号与摘要的冲突检测与裁决、跨端 `SaveBundle` 互导，以及云同步下孤儿删除传播规则；
+- 云存档宿主契约（`save:cloud`／`save:cloud@1`）、IndexedDB `DB_VERSION = 5` 离线同步队列（在 `'syncMeta'`、`'syncQueue'`、`'syncConflicts'` 与 `'remoteTombstones'` 之外新增 `'autoSaveConfig'` 开关仓库）、基于修订号与摘要的冲突检测与裁决、跨端 `SaveBundle` 互导，以及云同步下孤儿删除传播规则；
+- 轮转自动存档槽（`auto-01`–`auto-10`，进入场景与 `core:choice` 自动抓拍并做状态指纹去重）与快速存档槽（`quick-01`–`quick-06`，工具栏「快存」「快读」与 `F5`/`F9`）；
 - 已读键集合的查询与合批写入；
 - 在 Stage 在场时保存、恢复舞台快照。
 
@@ -31,7 +32,7 @@ Save 保存与恢复剧本播放进度，并登记每个扩展单元对旗标命
 
 - 剧本 VM 的状态定义与续播，见 [ScriptPlay](/plugins/scriptplay)；
 - 舞台、音频的实际表现，见 [Stage](/plugins/stage) 与 [Audio](/plugins/audio)；
-- 内置中心化远端云服务账号后台、自动存档；这些属于后续阶段或外部实现位提供方；
+- 内置中心化远端云服务账号后台（由外部 `save:cloud@1` 实现位提供方或后续服务接入）；
 - 外壳的存档界面本身；内置外壳只消费本插件的服务。
 
 ## 对外接口
@@ -103,7 +104,7 @@ Save 经封闭服务 `growth:save` 保存可选的 `growth` 依赖记录，依�
 - `fromGraphs` 匹配原槽记录的剧本图。`startChapter` 必须能解析到已装载的章节和图入口。省略 `endings` 即可随时继承，填写后须在原档中命中至少一条凭据。只有作者列入 `permanent` 的旗标会自动带入。本机设置和已读台词继续使用。
 - `groups` 支持 `levels`（角色及觉醒阶）、`skills`（技能强化条目）、`equipment`（装备份数及穿戴者）、`items`（道具条目）及 `currency`（货币旗标）。缺少定义的组会在预览中说明并整组跳过。组声明 `required: true` 时，玩家须先补齐依赖才能创建。
 - 旧档缺少周目号时，第一次创建的新槽显示「首次继承」。从该槽继续继承会显示「第 2 次继承」。新开游戏已知从第一周目开始，首次继承显示「第 2 周目」。普通读档、另存与存档包互导均保留计数。
-- `save:slots.previewInheritance(source)` 返回各方案的预览；`inherit(source, target, id, token)` 使用刚预览的方案创建空槽。原档、规则发生变化或目标槽被占用时应重新预览。确认成功后可通过普通读档入口进入。
+- `save:slots.previewInheritance(source)` 返回各方案的预览；`inherit(source, target, id, token)` 使用刚预览的方案创建空槽。原档、规则发生变化或目标槽被占用时应重新预览。确认成功后可通过普通读档入口进入。自动槽与快速槽均可作为继承来源，但不能作为新周目的目标槽。
 
 ### 第三方存档插件
 
@@ -164,10 +165,10 @@ Save 经封闭服务 `growth:save` 保存可选的 `growth` 依赖记录，依�
 
 ## 当前实现范围
 
-- 已完成：手动槽位保存、读取、删除与摘要；JSON 编解码；IndexedDB `DB_VERSION = 4` 后端与 `'gcConfig'`／`'publicBlocks'`／`'syncMeta'`／`'syncQueue'`／`'syncConflicts'`／`'remoteTombstones'` 仓库；旗标归属（`schema: 2` 含前迁）、孤儿标记与写入限制；完整孤儿 GC（`boot:settled` 异步触发、默认阈值闲置 `30` 天／占用 `64 MiB`／冷却 `7` 天、应用内两步确认模态层与 `core:settings`「存储与清理」选项卡、默认清理 `public` 块及需用户显式勾选并二次确认剥离的未装载单元 `closed` 旗标块、`save:on-gc-completed` 通知）；云存档宿主契约（`save:cloud`／`save:cloud@1`）、持久离线同步队列、以基线修订号和内容摘要识别冲突，支持三种裁决（保留本地、采用远端、保留两份），并提供带 JCS + SHA-256 校验的跨端 `SaveBundle` 互导，以及云同步下孤儿删除传播规则（`public` 不产墓碑、`closed` 已认领优先与未装载待确认）；已读集合；舞台快照的保存与恢复；内置外壳的 20 个常驻手动槽及按需副本槽、覆盖二次确认与缺失单元提示。
-- 未实现：自动存档与快速槽在界面上置灰，未提供；内置中心化远端云账号后台未实现。
+- 已完成：手动槽位保存、读取、删除与摘要；轮转自动存档槽（`auto-01`–`auto-10`，只读自动页签、不可手动覆盖、不可作为周目继承目标、不参与云同步、默认不导出，但可显式指定导出）与快速存档槽（`quick-01`–`quick-06`，不可作为周目继承目标、参与云同步与默认导出，工具栏「快存」「快读」／`F5`/`F9`、独立设置「存储与清理」自动存档总开关）；JSON 编解码；IndexedDB `DB_VERSION = 5` 后端与 `'gcConfig'`／`'publicBlocks'`／`'syncMeta'`／`'syncQueue'`／`'syncConflicts'`／`'remoteTombstones'`／`'autoSaveConfig'` 仓库；旗标归属（`schema: 2` 含前迁）、孤儿标记与写入限制；完整孤儿 GC（`boot:settled` 异步触发、默认阈值闲置 `30` 天／占用 `64 MiB`／冷却 `7` 天、应用内两步确认模态层与 `core:settings`「存储与清理」选项卡、默认清理 `public` 块及需用户显式勾选并二次确认剥离的未装载单元 `closed` 旗标块、`save:on-gc-completed` 通知）；云存档宿主契约（`save:cloud`／`save:cloud@1`）、持久离线同步队列、以基线修订号和内容摘要识别冲突，支持三种裁决（保留本地、采用远端、保留两份），并提供带 JCS + SHA-256 校验的跨端 `SaveBundle` 互导，以及云同步下孤儿删除传播规则（`public` 不产墓碑、`closed` 已认领优先与未装载待确认）；已读集合；舞台快照的保存与恢复；内置外壳的 20 个常驻手动槽及按需副本槽、覆盖二次确认与缺失单元提示。
+- 未实现：内置中心化远端云账号后台未实现（`save:cloud@1` 作为宿主／第三方实现位保留）。
 - 按设计，卸载单元只标记孤儿，不删除进度；GC 清理与云端 `closed` 墓碑传播仅在满足条件且经本机应用内清单确认（`closed` 槽位块需显式勾选并二次确认）时触发，绝不静默删档。
-- 面向内置外壳的 GC 控制句柄 `SaveGcControl`（经 `config.onGcControl`）与云同步控制句柄 `SaveCloudControl`（`status`、`conflicts`、`queue`、`pendingTombstones`、`syncNow`、`resolveConflict`、`exportBundle`、`importBundle`、`dismissTombstone`，经 `config.onCloudControl`）均通过私有回调注入，不进入普通 `ctx` 服务集合，也不暴露机制插槽；`save:orphans` 仍保持只读 `list()`。
+- 面向内置外壳的 GC 控制句柄 `SaveGcControl`（经 `config.onGcControl`）、云同步控制句柄 `SaveCloudControl`（`status`、`conflicts`、`queue`、`pendingTombstones`、`syncNow`、`resolveConflict`、`exportBundle`、`importBundle`、`dismissTombstone`，经 `config.onCloudControl`）与自动／快速存档控制句柄 `SaveAutoQuickControl`（经 `config.onAutoQuickControl`）均通过私有回调注入，不进入普通 `ctx` 服务集合，也不暴露机制插槽；`save:slots` 保持 6 个公共方法，`save:orphans` 仍保持只读 `list()`。
 
 ## 相关链接
 
@@ -177,4 +178,4 @@ Save 经封闭服务 `growth:save` 保存可选的 `growth` 依赖记录，依�
 - [孤儿标记与清理](/architecture/orphans)：完整生命周期、`boot:settled` 触发、阈值策略与两步安全确认设计。
 - [ScriptPlay](/plugins/scriptplay)：VM 状态、旗标与续播入口。
 
-2026-11-18 实测说明：Phase 4 已落地完整孤儿 GC 与云存档宿主契约／IndexedDB `DB_VERSION = 4` 离线同步队列／三路冲突裁决／跨端 `SaveBundle` 互导／云端孤儿删除传播规则（Node + Web 合计 `1444 passed | 105 skipped`；Windows 11 与 Android 14 各 `519 passed | 4 skipped`；Linux WebKitGTK `511 passed | 12 skipped`；最新完整测试矩阵见[当前状态与测试](/phases/status)）。
+2026-12-02 实测说明：在 2026-11-18 孤儿 GC 与云存档宿主契约基础上，自动与快速存档槽（IndexedDB `DB_VERSION = 5`、`auto-01`–`auto-10`、`quick-01`–`quick-06` 与设置开关）已完成落地：Node + Web 合计 `1805 passed | 191 skipped`（270 文件通过／11 跳过）；Linux WebKitGTK `709 passed / 17 skipped`；Windows 11 虚拟机、Android 14 模拟器与 macOS 15.8.3 虚拟机上的原生包均通过自动／快存／快读闭环及 41 项共享原生契约（`save-auto-quick` 9、`save-inheritance` 6、`save-indexeddb` 6、`save-cloud` 10、`playback-renderers` 10）；最新完整测试矩阵见[当前状态与测试](/phases/status)。

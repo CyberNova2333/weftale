@@ -15,7 +15,7 @@ Weftale 使用应用标识 `io.weftale.app`，以及新的应用与网页存储�
 
 | 命令 | 用途 | 预期结果 |
 | :--- | :--- | :--- |
-| `pnpm install` | 安装前端依赖 | 生成或补齐 `node_modules/`，不修改锁文件版本 |
+| `pnpm install` | 安装前端依赖 | 生成或补齐 `node_modules/`；固定锁文件时加 `--frozen-lockfile` |
 | `pnpm run dev` | 启动开发服务器（外壳 + 信任页两个源） | 外壳在 5173，信任页源在 5174 |
 | `pnpm run dev:editor` | 以编辑器目标启动开发服务器 | 打开 `/editor.html`，RPM 含 Author |
 | `pnpm run build:debug` | 构建调试版前端 | 产物在 `dist/`，渠道为 debug |
@@ -48,7 +48,7 @@ pnpm install
 pnpm install --frozen-lockfile
 ```
 
-`pnpm install --frozen-lockfile` 会按锁文件重建 `node_modules/`，需要已存在锁文件；它不会执行 `pnpm install` 的版本求解。两种方式二选一，不要与 pnpm／yarn 混用。
+`pnpm install --frozen-lockfile` 按已有锁文件安装依赖；若需要生成或更新锁文件则失败，不会自动删除整个 `node_modules/`。两种安装方式按需求选择，统一使用 pnpm，不要混用 npm／yarn。
 
 ## 开发服务器
 
@@ -141,7 +141,7 @@ cargo run --manifest-path src-tauri/Cargo.toml --features debug-channel
 
 ### 两个测试项目
 
-`pnpm test` 等价于按配置依次跑 Node 与浏览器两个项目：
+`pnpm test` 按配置运行 Node 与浏览器两个项目：
 
 | 项目 | 覆盖范围 | 运行环境 |
 | :--- | :--- | :--- |

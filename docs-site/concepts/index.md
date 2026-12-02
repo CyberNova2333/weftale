@@ -13,8 +13,8 @@ Weftale 的扩展体系建立在一组判据与硬边界上，而不是建立在
 
 | 边界维度 | 框架支持与允许范围 | 明确限制与不支持项 | 详细依据 |
 | :--- | :--- | :--- | :--- |
-| **大插件与阶段范围** | 16 个大插件设计已**全部落地**（`runtime` 15 个、`editor` 含 `Author` 16 个）；Phase 0–3 与 Phase 5（`Online` 全四批）已过双端契约，Phase 4 完整 Save 孤儿 GC／云同步／输入／离线与 Linux WebDriver 已落地 | `Author` 完整创作工作室（Phase 6）与自动／快速存档槽未实现；`Online` 仅提供开放协议与宿主隔离客户端 | [大插件总表](/plugins/) · [当前状态](/phases/status) |
-| **四档扩展权限上限** | 数据包写 `public` registry；资源包覆盖非安全 UI 资产；小插件登记 `open` 实现位；Mod 在 `open`/`trusted` 插槽写边 | 第三方**不能新增大插件**、**不能修改 `closed` 契约**；数据包/资源包**不能含代码** | [四档扩展模型](/concepts/four-tiers) · [policy 与写边](/concepts/policy-and-writes) |
+| **大插件与阶段范围** | 16 个大插件设计已**全部落地**（`runtime` 15 个、`editor` 含 `Author` 16 个）；Phase 0–3、Phase 5（`Online` 全四批）与 Phase 6（`Author` 工作台／项目整包／运营配置与零 PII 埋点）已过双端契约，Phase 4 完整 Save 孤儿 GC／云同步／自动与快速槽／输入与手势／离线与 Linux WebDriver 已落地 | 实体手柄、Android 物理机触控、macOS 稳定 WebGL Pixi 复验与 iOS 设备验收待完成；`Online` 仅提供开放协议与宿主隔离客户端，`Author` 第三方视图与埋点接收槽保持默认空缺 | [大插件总表](/plugins/) · [当前状态](/phases/status) |
+| **四档扩展权限上限** | 数据包写 `public` registry；资源包覆盖非安全 UI 资产；小插件按实现位 policy 登记、按方法级策略调用服务；Mod 在 `public`/`trusted` 目标声明并获准写边 | 第三方**不能新增大插件**、**不能修改 `closed` 契约**；数据包/资源包**不能含代码** | [四档扩展模型](/concepts/four-tiers) · [policy 与写边](/concepts/policy-and-writes) |
 | **宿主 Capability（`caps:*`）** | 双端当前可用 `caps:raw-bytes`（T3）与 `caps:fs-read`（T2）；Tauri 仅补原生文件与存储差异 | `caps:net-fetch`（T2）**当前不可用**；**不向扩展单元交出能力对象**（`createCap` 报错），仅由框架按快照代读 | [网页与 Tauri](/architecture/platform#能力与降级) |
 | **内容中立与安全关键 UI** | 原创内置示例可开箱运行；皮肤 JSON 支持白名单布局与浅深色令牌；`translate:codec@1` 隔离运行 | **不附带第三方游戏剧本/素材或旧版迁移脚本**；`assets/sui/` 禁覆盖（`GUARD_SECURE_UI_OVERRIDE`）；信任页、裁决界面与舞台不开放换皮 | [信任边界与签名](/concepts/trust) · [隔离运行](/architecture/isolation) |
 
@@ -66,7 +66,7 @@ Weftale 的扩展体系建立在一组判据与硬边界上，而不是建立在
 
 **判据决定档位，policy 决定准入。** 一个单元有写边，它就是 Mod；但写边能不能落地，要看被写目标声明的 policy。`closed` 直接拒绝，`public` 放行，`trusted` 需要更高信任。policy 不参与「是什么」的判断。
 
-**插槽是写边的入口，实现位是新增实现的入口。** 改写型插槽只对 Mod 开放；实现位只对 Plugin 开放。把「换一个实现」做成「注册一个新条目并切换选择」，就仍然是 Plugin；直接替换正在使用的 provider，就变成 Mod。
+**插槽是写边的入口，实现位是新增实现的入口。** 改写型插槽形成 Mod 写边；按 policy 登记实现本身不形成写边，单元存在其他写边时仍须声明为 Mod。实现的选择权由实现位契约单独控制；登记新条目不等于获准切换选择或直接替换正在使用的 provider。
 
 **包结构承载以上全部声明。** `pack.json` 记录档位、依赖、能力、写边与登记项；装载器据此计算档位、裁剪上下文、登记写边并做装载后核验。包结构不是附属格式，它就是契约本身。
 

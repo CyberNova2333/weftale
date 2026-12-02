@@ -7,7 +7,7 @@ description: 拒绝码、待裁决码、运行期码与通用说明的对照表�
 
 原因码集中定义在 `src/shared/codes.ts`。装载判定只有三种结果：允许、拒绝、待用户裁决；运行期另有一组不参与装载判定的码。
 
-被拒单元只会拿到**码**与**通用说明**，不会拿到哈希、目标名、路径、发布者指纹等参照值。`guard:report` 只记录「单元 ID + 码 + 时间」，时间以 UTC 毫秒表示，不包含参照值。判定流程与记录边界见[装载管线与 guard](/architecture/loader-guard)。
+被拒单元只会拿到**码**与**通用说明**，不会拿到哈希、目标名、路径、发布者指纹等参照值。`guard:report` 的基础字段为「单元 ID + 码 + 时间」，时间以 UTC 毫秒表示；审计记录可另含 `target`、`action`、`replacedBy` 与 `deprecatedSince` 等迁移或动作元数据。这些控制面记录不回传给被拒单元。判定流程与记录边界见[装载管线与 guard](/architecture/loader-guard)。
 
 ## 怎么读这张表
 
@@ -101,7 +101,7 @@ description: 拒绝码、待裁决码、运行期码与通用说明的对照表�
 | 位置 | 内容 |
 | :--- | :--- |
 | `src/shared/codes.ts` | `REJECT_CODES`、`PENDING_CODES`、`AUDIT_CODES`、`RUNTIME_CODES`、`GENERIC_MESSAGES`、`AUDIT_MESSAGES`、`RUNTIME_MESSAGES` |
-| `KernelControl.report()` | 外壳控制面：boot 经 `KernelConfig.onControl` 取得，不注册为扩展服务；返回 `{ unitId, code, at }` 列表，`at` 为 UTC 毫秒 |
+| `KernelControl.report()` | 外壳控制面：boot 经 `KernelConfig.onControl` 取得，不注册为扩展服务；返回以 `{ unitId, code, at }` 为基础的记录列表；`at` 为 UTC 毫秒，审计记录可附带上述动作与弃用元数据 |
 | `guard:report.entries()` | 只读服务：只在 Kernel 自身的隔离作用域可见，内容与 `report()` 相同 |
 | `kernel:loader` | 只有 `units()`、`pending()`、`authorize()`；不提供 `report()` |
 | `kernel:on-unit-rejected` | 载荷 `{ id, code }`；无法识别 ID 时为固定占位值 |

@@ -9,7 +9,7 @@ This document was translated by an AI language model. In case of any discrepanci
 
 # Troubleshooting
 
-Collect three items of information first: full error output with exit codes, executed command and build channel, and Node/npm/Rust/Cargo versions along with any test environment variables. The top bar "Logs" provides loading outcomes, rejection reasons, and the last 300 telemetry events; terminal output and browser DevTools expose build and runtime exceptions. When reporting issues, never include private keys, access credentials, or identity-revealing local paths.
+Collect three items of information first: full error output with exit codes, executed command and build channel, and Node/pnpm/Rust/Cargo versions along with any test environment variables. The top bar "Logs" provides loading outcomes, rejection reasons, and the last 300 telemetry events; terminal output and browser DevTools expose build and runtime exceptions. When reporting issues, never include private keys, access credentials, or identity-revealing local paths.
 
 ## Quick Symptom Reference
 
@@ -65,7 +65,7 @@ Verify `node --version` is 24.x and pnpm is used exclusively. Common causes:
 pnpm install --frozen-lockfile
 ```
 
-`pnpm install --frozen-lockfile` wipes and reconstructs `node_modules/` based on the existing lockfile; it does not resolve Node version or registry connectivity issues.
+`pnpm install --frozen-lockfile` installs from the existing lockfile and fails if it must be created or updated. It does not automatically wipe `node_modules/` or resolve Node version and registry connectivity issues.
 
 ## Missing wasm32 Target
 
@@ -148,7 +148,7 @@ The Windows host automatically appends `--remote-debugging-port=9437` under `deb
 
 ## Startup Refused on First Run
 
-When startup fails, the interface halts at "Startup Refused", presenting an error reason code and loading no root plugins. Common causes:
+When startup fails, the interface halts at "Startup Refused", presents a reason code, and cleans up scopes created during that run. Common causes:
 
 | Reason Code | Likely Cause | Resolution |
 | :--- | :--- | :--- |

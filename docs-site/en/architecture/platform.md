@@ -50,7 +50,7 @@ Contract tests leverage the same test suites: web regressions drive system Edge 
 | **Interface Language** | Host reports browser locale via `platform:host`; falls back to `und` | Identical interface, reported by WebView host | Completed |
 | **Font Installation** | Provided when host supports font installation; omitted otherwise | Identical interface, provided by WebView host | Completed |
 | **Package Code Execution** | Dynamic `import()` via `blob:` URLs | Single-use custom protocol module URLs, revoked upon retrieval | Completed |
-| **Trust Store** | Isolated-origin IndexedDB hosted on trust page origin | SQLite/file storage maintained on Rust side | Completed |
+| **Trust Store** | Isolated-origin IndexedDB hosted on trust page origin | JSON file in application data storage, managed by Rust | Completed |
 | **File Ownership** | Uninferred; provides modification timestamps only | Windows reports SID and account; Unix reports UID and username | Testing |
 | **Native IPC Routes** | None | Static whitelist; verifies origins and per-origin tokens | Completed |
 
@@ -79,7 +79,7 @@ Currently, both runtimes declare identical capability sets:
 - Mutating the returned array or capability objects does not affect the host's underlying table.
 - **Unavailable capabilities represent reported facts**, not an indicator that the host provides fallbacks; callers must degrade or disable features explicitly.
 - `select(name)` picks a registered host backend, reserved exclusively for the framework control plane; extensions cannot choose on behalf of users. Unknown names throw `SlotError`, preserving active selections.
-- Host backend resolution order: explicit selection → earliest registered entry matching host tier → default entry. Backend scene declarations and persistence are not yet wired; UI screen defaults are detailed below.
+- Host backend resolution order: explicit selection → earliest registered entry matching host tier → default entry. Users can pick and persist a backend in the "Host & Platform" section of Standalone Settings (stored as a local shell preference, excluded from saves); scenario-level backend declarations remain disallowed by design, while UI screen defaults are detailed below.
 - Currently neither runtime **hands capability handles to units**: `createCap` throws explicit errors; capabilities serve as authorization records, and the framework proxies reads on behalf of isolated units.
 - `host:backend@1` is `single`, defaults to `builtin`, falling back to default on unload; Platform itself does not branch on Tauri, OS, or browser types.
 
@@ -100,13 +100,13 @@ Implementation lives in `src/shell/shell.css`, `src/shell/playback.css`, and `sr
 
 The shell integrates `ui:screen@1` (multi, dispatched by screen ID), `ui:navigator`, and `ui:skins`, with `core:home` as navigation base, and settings and narrative using `core:settings` and `core:story`. Screen resolution follows user selection → data pack `ui:screen-defaults` declaration → built-in implementation; user selections persist across unmounts, falling back temporarily if the chosen implementation is absent. See [Platform Plugin Reference](/en/plugins/platform).
 
-Independent settings provide Audio, Text, and Visual configuration sections; download mirrors and account sections display "Currently unavailable." Locale, screen implementation, theme, scaling, and skin selections persist in local shell settings. Entering settings hides sidebars and docks while preserving top and bottom bars.
+Standalone settings provide six core sections—Audio Channels, Text & Reading, Display & Skins, Story Keyboard (with `input:scheme@1`), Storage & Cleanup (orphan GC, auto-save toggle, cloud sync & bundle import/export), and Host & Platform (`host:backend@1`)—and unlock Download Routes and Account automatically when `Online` is active (showing "Currently unavailable" otherwise). Locale, screen implementation, theme, scaling, skin, input scheme, and host backend selections persist in local shell settings. Entering settings hides sidebars and docks while preserving top and bottom bars.
 
 Android physical Back button events translate to Escape key events in the host layer, mapping to web routing: modals close first, hidden narrative dialogue un-hides next, active scenes open menus, non-narrative screens pop the stack, and stack base absorbs quietly. When the trust page is active, Back events route exclusively to that page, rejecting adjudication or dismissing the window without shell reaction. Emulator test runs cover 11 standard Back key scenarios and 12 trust page/orientation scenarios; see [Current Status & Tests](/en/phases/status).
 
 Android handles font size, display density, and other common configuration changes in place. Each new WebView gets its own native bridge and Back handler. Returning to a task whose background Activity was released opens the shell, where the player can load an existing save.
 
-The skin engine implements design tokens, 9-slice scaling, and control properties, supporting light and dark modes; coordinates use CSS pixels directly, with overall shell scaling applied separately. Built-in default skins register via data packs and deliver via asset packs, applied automatically on first launch; explicitly choosing "Built-in styles (No skin)" retains that preference. Phase 3 (covering UI navigation stack, standalone settings, and skinning scope) is **Completed**; Phase 4 platform adaptation remains unimplemented.
+The skin engine implements design tokens, 9-slice scaling, and control properties, supporting light and dark modes, with control-level `ui:skins` coverage across playback, save/load, standalone settings, navigation, and online modals; coordinates use CSS pixels directly, with overall shell scaling applied separately. Built-in default skins register via data packs and deliver via asset packs, applied automatically on first launch; explicitly choosing "Built-in styles (No skin)" retains that preference. Phase 3 UI foundations are **Completed**; Phase 4 control-level skinning, input schemes, gamepad polling, and six multi-touch gestures are software-landed (physical gamepad feel and touchscreen hardware gestures remain pending final hardware checks).
 
 ## Security-Critical UI Immune to Asset Packs
 
@@ -127,8 +127,8 @@ Skin JSON files are declarative configs interpreted by the framework, with asset
 | External Package Selection | User-gesture triggered file picker: directory or ZIP; drag-and-drop; lists OPFS artifacts | Scans `packs/` directory; native file picker; drag-and-drop | Web pickers must open synchronously inside user click events; paths derive from picker; checks OPFS and Web Locks |
 | Package Reading | User-authorized directory or ZIP, read file-by-file | Native handle reads; verifies paths stay within registered pack root; chunks large files up to 64 MiB | Prohibits reopening by path after checks to prevent symlink substitution; file size mutations during read abort immediately |
 | Translation Artifacts | Emits to OPFS + Web Locks; completion marker written last | Staged to `packs-staging/` → atomically renamed to `packs/`; files created beneath validated staging handle | Web completion marker ≤4 KiB, list ≤10,000; Tauri staging ≤16 items, 4 GiB total, 1h idle cleanup; handles expire after 24h idle; artifacts never auto-load |
-| Trust Page | Independent origin; production subdomains pending specification | Independent custom protocol origin | Shell and extension code run on separate origins, incapable of accessing trust store |
-| Trust Store | IndexedDB on isolated trust origin | SQLite/file storage on Rust side | Accessible only by routes on trust page origin; unexposed via Cordis |
+| Trust Page | Independent origin; web release builds inject configured shell/trust origins with loopback guards, while version-scoped Service Worker isolation for custom-headerless static hosts has passed 3-engine inert-fixture feasibility checks | Independent custom protocol origin | Shell and extension code run on separate origins, incapable of accessing trust store |
+| Trust Store | IndexedDB on isolated trust origin | Rust-managed JSON file in application data storage | Accessible only by routes on trust page origin; unexposed via Cordis |
 | Native Routes | None | Static whitelist in `src-tauri/src/routes.rs` | Every route restricts callers (shell vs. trust origin) and channels; verifies origins and tokens separately |
 
 Supplementary rules:
@@ -173,10 +173,10 @@ Both values must be distinct, pathless HTTPS origins that reject loopback or loc
 | Web & Tauri host skeleton | Completed | Delivered in Phase 0; shared contract test suite |
 | External package loading & emission | Completed | Directory, ZIP, OPFS, and `packs/` paths integrated |
 | Trust page & trust store | Completed | Isolated origins, Rust storage, monotonic anti-rollback |
-| UI screens & skinning | Completed (Phase 3 scope) | Navigation stack, Home/Settings/Story screens, screen defaults, and default skin verified across Web and native hosts; Phase 4 platform adaptation remains unimplemented |
+| UI screens & skinning | Completed (Phase 3); control-level coverage Completed (Phase 4) | Navigation stack, Home/Settings/Story screens, screen defaults, and default skin verified across Web and native hosts; control-level skinning covers playback, save/load, settings, and online modals (final hardware verification pending) |
 | Story input routing, tiered camera shake, and reduced motion | Completed | Initial Phase 4 scope |
 | Application-wide offline mode | Completed | Initial Phase 4 scope; offline cold start, local packs, and save/resume verified on the web and native Linux, Windows 11, Android 14, and macOS 15.8.3 hosts |
-| Standard gamepad input | Web and native contracts passed | D-pad choice navigation, confirm, and back. Physical controller testing is pending. |
+| Gamepad, multi-touch gestures & input schemes | Web and native contracts passed | Directional navigation, confirm/cancel, gamepad polling, six multi-touch story gestures, and `input:scheme@1` switching are software-landed; physical controller and mobile touchscreen hardware checks remain pending. |
 | Windows WebView2 | Passed | Windows 11 WebView2 157 passes 511 shared contracts with 4 skips, plus 25 host smoke and 10 pack-writer smoke checks; real chapter 409 and sprite switching 86 verified |
 | Android | Passed (WebView >= 109) | Android 14 (API 34, WebView `113.0.5672.136`) emulator passes 511 shared contracts with 4 skips, 25/10 smoke checks, and UI render verification; MuMu Android 15 / WebView 110 and Android 13 / WebView 109 verified; Android 11 API 30 verified APK install/startup (stock AOSP WebView 83 predates ES2022); all 4 ABIs pass `cargo check` |
 | Linux Native Desktop | WebDriver Automation Passed | `acgcore` (16 passed) and `src-tauri` (49 passed) Rust unit tests pass; via `WebKitWebDriver` + `tauri-driver` (`pnpm run test:tauri:linux*`), authentic Linux WebKitGTK windows pass 503 shared contracts with 12 skips (515 total), 27/27 host smoke checks, and 10/10 pack-writer smoke checks |

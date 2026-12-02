@@ -66,13 +66,14 @@ Collection 提供图鉴解锁、任务完成与领取、商品购买及三个独
   when: Condition
   state: string       // pending / completed / claimed 字符串旗标
   tracking?: string   // 可选的当前追踪 ID 旗标
+  rewards?: { flag: string; count: number }[] // 可选静态奖励配置列表
 }
 ```
 
 `quest:registry` 提供 `list()`、`read(id)`、`complete(id)`、`claim(id)`、`track(id)`。视图为 `{ id, title, description?, state, eligible, tracked }`。
 
 - `complete` 仅在 pending 且 `eligible` 时写入 `completed`，并广播 `quest:on-complete { quest }`。重复完成不重复通知。
-- `claim` 只把 `completed` 改成 `claimed`。pending 不可领取，已领取不重复执行；本期不发奖励。
+- `claim` 把 `completed` 改成 `claimed`，并按可选的 `rewards` 发放奖励。pending 不可领取，已领取不重复执行；未声明 `rewards` 的任务维持旧行为（不发奖励），声明 `rewards` 时须为非空密集数组且不与自身或其它任务的 `state`／`tracking` 冲突，领取时依次预检余额／归属／冲突、只读复核定义未被篡改、按顺序发放静态奖励旗标并在最后写入 `state = 'claimed'`（共享重入锁并在刷新视图失败时保留领取结果提示）。
 - `track` 要求条目声明 `tracking`，把当前追踪 ID 写成该任务 ID。没有此字段即明确报不支持追踪，不另造隐式状态。
 - `quest:resolve-completion` 输入 `{ quest, state, when }`，输出 `{ eligible }`，默认用共享条件求值器，输出必须是布尔值；异常或非法输出不写任务旗标。
 
@@ -109,7 +110,7 @@ Collection 提供图鉴解锁、任务完成与领取、商品购买及三个独
 | 页面 | 参数 | 内容 |
 | --- | --- | --- |
 | `core:gallery` | `{}` | 图鉴、解锁状态、可用时的解锁按钮、实际列数 |
-| `core:quests` | `{}` | 条件与任务状态、完成、领取、追踪按钮 |
+| `core:quests` | `{}` | 条件与任务状态、完成、领取（含可选静态奖励列表）、追踪按钮 |
 | `core:shop` | `{}` | 商品价格、持有数、余量与购买一件按钮 |
 
 按钮具有可读标签，支持焦点和键盘操作；结果区域使用 `aria-live`，错误明确显示。页面订阅 `state:flags`，把同一轮多次变化合并成一次重画；撤下时退订、释放图标和尺寸监听，迟到文本不写旧界面。
@@ -121,9 +122,9 @@ Collection 提供图鉴解锁、任务完成与领取、商品购买及三个独
 - `test/contract/collection.test.ts`：真实装载与撤层、图鉴幂等、任务状态、价格机制、异常不写、实现回落、购买及真实 Save 写入读回。
 - `test/ui/collection-screen.test.ts`：真实 DOM、键盘、图标、尺寸监听、旗标订阅、迟到回调和三个页面的根插件登记。
 
-完整回归 1266 项通过、82 项按环境跳过；Windows WebView2 与 MuMu Android 15／WebView 110 的共用契约各 443 项通过、2 项按条件跳过，Collection 与真实 Save 往返均通过。类型检查与两端原生构建通过。
+2026-12-02 补充验收：随任务静态奖励分发支持上线，Node + Web（Chromium）完整测试 270 文件通过 / 11 文件跳过（`1810 passed | 191 skipped`，0 失败），Linux WebKitGTK `711 passed / 17 skipped`，Windows 11、Android 14 与 macOS 15.8.3 三端独立包均通过 Game 冒烟及 `collection`（7）、`save-indexeddb`（6）、`save-auto-quick`（9）共 22 项共享原生契约。
 
-当前状态：已完成（本页所述图鉴、任务、商店与购买事务范围）。Collection 的奖励、活动日程、兑换和其他玩法交界不在本期范围，平台边界见[当前状态与测试](/phases/status)。
+当前状态：已完成（本页所述图鉴、任务及可选静态奖励发放、商店与购买事务范围）。通用物品兑换需另行登记；活动日程、联机商城和扭蛋天井兑换参见 [Online](/plugins/online) 与[当前状态与测试](/phases/status)。
 
 ## 相关页面
 

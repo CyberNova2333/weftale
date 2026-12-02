@@ -12,7 +12,7 @@ This document was translated by an AI language model. In case of any discrepanci
 | Item | Details |
 | :--- | :--- |
 | Contract Version | `asset@1` |
-| Current Status | In Testing |
+| Current Status | Completed (registered Phase 2 scope) |
 | Source Directory | `src/core/asset/` |
 | Page Positioning | Asset pipeline reference: resolution from VPath to handles, reading, budgeting, decoding, caching, and invalidation |
 
@@ -169,7 +169,7 @@ The media Worker session accepts up to 16 concurrent in-flight requests, with an
 - `priority` and `cache` options are accepted by signatures but are not yet functional.
 - Subsetting CJK CID fonts preserves subroutines and ancillary tables verbatim, resulting in relatively large subset sizes.
 - `hca-pcm` reports `unavailable` when the isolated environment is inaccessible.
-- "All assets can be completely substituted by asset packs" across full phase milestones has not yet undergone comprehensive verification.
+- Built-in asset replacement has been checked path by path for bytes, fingerprints, enumeration, and unload fallback in `test/contract/asset-replacement.test.ts`, and closed under [Phase 2](/en/phases/phase-2). This byte-level check does not claim verification of every platform decoder or all external content.
 
 ## Related Links
 

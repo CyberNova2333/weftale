@@ -9,7 +9,7 @@ This document was translated by an AI language model. In case of any discrepanci
 
 # Planned Large Plugins & Subsequent Batch Archive
 
-With all four batches of Phase 5 landed (open REST/JSON v1 foundation, account auth, hotfix distribution & remote signing-list sync, live-ops/mail/social, and Batch 4 gacha & payments), all 16 large plugins in the repository have a `contract.ts`, participate in the Root Plugin Manifest (RPM), and **Online** is now marked **Completed**. See [Online Large Plugin](/en/plugins/online) for the complete `online@1` reference and all 36 endpoints; this page remains as a batch rollout archive with zero unimplemented Online batches remaining (Phase 6 studio tooling belongs to `Author`).
+With all four batches of Phase 5 landed (open REST/JSON v1 foundation, account auth, hotfix distribution & remote signing-list sync, live-ops/mail/social, and Batch 4 gacha & payments) and Phase 6 `Author` also closed as Completed, all 16 large plugins in the repository have a `contract.ts` and participate in the Root Plugin Manifest (RPM). See [Online Large Plugin](/en/plugins/online) for the complete `online@1` reference and all 36 endpoints, and [Author Large Plugin](/en/plugins/author) for the authoring/localization/operations studio; this page remains as an Online batch rollout archive with zero unimplemented large plugins remaining.
 
 ## Summary Table
 
@@ -64,7 +64,7 @@ Responsible for user accounts and authentication, distribution and hotfixes, soc
 ### Current Implementation Scope
 
 - **Completed (Batches 1–4)**: `online@1` foundation, open REST/JSON v1 protocol (36 endpoints), 32 centralized error codes, host-owned credential vault, restricted auth proxy & 17 `Callers::TrustFrame`-restricted `host.online.*` Rust routes (incl. `host.online.payment.*` loopback HMAC-SHA256 verification and Web `trust-origin-redirect` WebCrypto verification), `account:auth`, `account:on-login`, `online:resolve-endpoint`, `net:transport@1`, `update:hotfix`, `update:on-progress`, remote signing-list sync, download overlay & monotonic aggregate progress bar, `liveops:*`, `social:*`, `gacha:*`, `payment:*`, `gacha:resolve-pool`, `gacha:on-result`, `payment:on-order`, `gacha:rng@1`, `payment:provider@1`, topbar Online Hub / Gacha / Store modals & route capsule, and standalone Settings "Download Routes" and "Account" panels.
-- **Unimplemented**: None (all four batches of Phase 5 are closed; full authoring studio work belongs to Phase 6 `Author`).
+- **Unimplemented**: None (all four batches of Phase 5 and Phase 6 `Author` are Completed; see [Author Large Plugin](/en/plugins/author) for studio tooling).
 
 ## Related Links
 

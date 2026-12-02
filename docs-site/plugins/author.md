@@ -12,7 +12,7 @@ Author 承载创作与后台能力。当前在内置编辑器工作台中已落�
 | 项 | 内容 |
 | :--- | :--- |
 | 契约版本 | `author@1` |
-| 当前状态 | 实现中 |
+| 当前状态 | 已完成 |
 | 源码目录 | `src/core/author` |
 | 页面定位 | 说明草稿与多图多章节工作区的编辑导出语义、扩展访问边界、运营配置／匿名埋点约束及实现位空缺状态 |
 
@@ -111,7 +111,7 @@ Author 承载创作与后台能力。当前在内置编辑器工作台中已落�
 ## 当前实现范围
 
 - **已完成**：`editor:doc` 读写契约与 `projectSnapshot`／`listGraphs`／`listChapters` 只读项目查询、多图多章节整项目工作区与 `bundle`（ZIP／目录）导出读回、单章数据包与媒体／多语言／控件皮肤（含隔离实时预览）／工坊插件工作区、单节点预览与全项目同构试玩、`editor:resolve-node` 节点提示钩子、`ops:console` 运营配置与 `telemetry:sink` 默认关闭零 PII 匿名埋点，已通过浏览器、Linux、Windows 11、Android 14 与 macOS 端测试。
-- **实现中／空缺**：第三方扩展位 `editor:view@1` 与 `telemetry:sink-impl@1` 在没有外部插件登记时默认空缺（`selectPolicy: 'never'`）。
+- **可选实现位**：第三方扩展位 `editor:view@1` 与 `telemetry:sink-impl@1` 在没有外部插件登记时默认空缺（`selectPolicy: 'never'`）。
 - **注意**：单步编辑操作不自动触发整图校验是设计行为；需要完整性时由调用方显式调用 `validate()`，或由正式导出与整项目导出前执行完整核验。
 
 ## 相关链接

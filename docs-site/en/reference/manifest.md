@@ -77,7 +77,7 @@ Namespaces `core` and `sui` within paths are reserved by the framework; extensio
 
 An asset pack's file path constitutes its VPath: `assets/<namespace>/<type>/<path>`. Asset packs provide presentation assets and cannot declare gameplay logic or event bindings. Map visuals belong to asset packs, while map navigation logic belongs to data packs.
 
-Widget skinning provides an audited, constrained entrance: variables, 9-slice definitions, and `controls.json` under `assets/<namespace>/skin/` can adjust appearance, position, size, and local z-index of registered controls; this is not arbitrary CSS injection. Hit-test minimum bounds, focus rings, and tab order are reserved and enforced by the shell. For fields, CSS pixel rules, and rejection criteria, see [Platform Skinning Reference](/en/plugins/platform#skinning).
+Widget skinning provides an audited, constrained entrance: variables, 9-slice definitions, and `controls.json` under `assets/<namespace>/skin/` can adjust appearance, position, size, and local z-index of registered controls; this is not arbitrary CSS injection. Hit-test minimum bounds, focus rings, and tab order are reserved and enforced by the shell. For fields, CSS pixel rules, and rejection criteria, see [Platform Skinning Reference](/en/plugins/platform#skins).
 
 ### Screen Defaults & Skin Registration
 

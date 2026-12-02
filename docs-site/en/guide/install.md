@@ -19,7 +19,7 @@ Weftale uses the application identifier `io.weftale.app`, along with dedicated n
 
 | Command | Purpose | Expected Outcome |
 | :--- | :--- | :--- |
-| `pnpm install` | Install frontend dependencies | Generates or updates `node_modules/`, preserving locked versions |
+| `pnpm install` | Install frontend dependencies | Generates or updates `node_modules/`; add `--frozen-lockfile` to require the existing lockfile |
 | `pnpm run dev` | Start dev server (shell + trust page origins) | Shell runs on 5173, trust page origin on 5174 |
 | `pnpm run dev:editor` | Start dev server targeting authoring editor | Opens `/editor.html`, RPM includes Author |
 | `pnpm run build:debug` | Build debug frontend | Artifacts written to `dist/`, channel set to debug |
@@ -52,7 +52,7 @@ The repository provides `pnpm-lock.yaml`. If version drift or non-reproducible b
 pnpm install --frozen-lockfile
 ```
 
-`pnpm install --frozen-lockfile` reconstructs `node_modules/` strictly according to the lockfile, which must already exist; it bypasses `pnpm install`'s version resolution. Choose one of these two workflows; do not mix with pnpm or yarn.
+`pnpm install --frozen-lockfile` installs from the existing lockfile and fails if the lockfile would need to be created or updated; it does not automatically delete all of `node_modules/`. Choose the installation mode you need and use pnpm consistently, without mixing npm or yarn.
 
 ## Development Server
 
@@ -145,7 +145,7 @@ cargo run --manifest-path src-tauri/Cargo.toml --features debug-channel
 
 ### Two Test Suites
 
-Running `pnpm test` is equivalent to running the Node and browser projects sequentially:
+`pnpm test` runs the Node and browser projects defined in the configuration:
 
 | Project | Coverage Scope | Execution Environment |
 | :--- | :--- | :--- |

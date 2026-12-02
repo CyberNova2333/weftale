@@ -8,7 +8,7 @@ description: Asset 大插件 asset@1：五段资源管线、六种交付形态�
 | 项 | 内容 |
 | :--- | :--- |
 | 契约版本 | `asset@1` |
-| 当前状态 | 测试中 |
+| 当前状态 | 已完成（Phase 2 登记范围） |
 | 源码目录 | `src/core/asset/` |
 | 页面定位 | 资源管线参考：从 VPath 到句柄的解析、读取、预算、解码、缓存与失效 |
 
@@ -165,7 +165,7 @@ description: Asset 大插件 asset@1：五段资源管线、六种交付形态�
 - `priority` 与 `cache` 接收但暂不生效。
 - CJK 的 CID 字体因子程序不裁、其他表原样保留，子集仍然较大。
 - 隔离环境不可用时，`hca-pcm` 报 `unavailable`。
-- 完整阶段出口中的「全部资产可被资源包整体替换」尚未逐项核验。
+- 内置资产整体替换已由 `test/contract/asset-replacement.test.ts` 逐路径核验内容、指纹、枚举与卸载回落，并随 [Phase 2](/phases/phase-2) 收口；该项使用字节与指纹检查，不代表所有平台解码或全部外部内容均已验证。
 
 ## 相关链接
 

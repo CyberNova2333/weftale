@@ -135,7 +135,7 @@ Tauri windows disable native drag-and-drop interception, reading dragged files a
 - **Completed**: Four services, rule registry and queries, loader proxy registration, isolated execution, ZIP archive unpacking, directory emitter, progress/failure notifications, and the built-in offline translation dashboard.
 - **Completed**: Staging and atomic commit policies for translation artifacts; web and Tauri hosts utilizing their respective host backends.
 - By design, generated packs are not automatically loaded; loading remains initiated by users and audited by guard.
-- **Unimplemented**: The repository contains no built-in proprietary codecs; format support depends entirely on loaded external codec units.
+- **Format extension boundary**: The repository intentionally contains no built-in codecs for specific external formats; format support depends entirely on loaded codec units.
 
 ## Related Links
 

@@ -16,7 +16,7 @@ Text resolves dialogue text from script IR into displayable text segments accord
 | Item | Details |
 | :--- | :--- |
 | Contract Version | `text@1` |
-| Current Status | In Testing |
+| Current Status | Completed (registered Phase 2 scope) |
 | Source Directory | `src/core/text` |
 | Page Positioning | Guides small plugin authors and shell integrators regarding available services, slots, implementation slots, and typewriter reveal boundaries |
 
@@ -114,9 +114,9 @@ Rendering obtains a fresh request token on the container at start; if a newer re
 ## Current Implementation Scope
 
 - **Completed**: `text:view` rendering, typewriter reveal, and speed control; `i18n:runtime`; `text:fonts` registry and locale matching; built-in `builtin` entry for `text:shaper@1`.
-- **In Testing**: Plugin as a whole. Node and Edge unit tests cover data models, typewriter reveals, and subset fonts, but full Phase 2 exit verification remains pending completion.
+- **Verified**: Node and Edge suites cover data models, typewriter reveal, and subset fonts. Registered Phase 2 exits are closed, including 409 real-chapter checks each on Windows WebView2 and Android; see [Phase 2](/en/phases/phase-2).
 - **Unimplemented**: `text:style`, `text:resolve-style`, and `text:compute-measure` are declared in the contract but currently unavailable; `i18n:resolver@1` slot is vacant.
-- **Not Covered**: End-to-end replay on real content under Windows WebView2 and Android is pending execution.
+- **Verification boundary**: These results do not cover every platform or all external content. Literal dialogue in the tested chapter does not establish bilingual coverage; language-switching evidence comes from frontend language tables.
 
 ## Related Links
 

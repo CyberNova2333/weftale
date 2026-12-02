@@ -118,7 +118,7 @@ Reserve several gigabytes of disk space; actual usage varies depending on platfo
 | `acgcore/target/` | WASM build artifacts and Rust dependency cache |
 | Playwright browser cache | Only required when switching via `ADV_TEST_BROWSER` |
 
-Never place external packages into the repository. The web client only writes translation artifacts to site-private storage (OPFS) when both OPFS and Web Locks are available; the Tauri client writes to `packs/` in the application data directory, using `packs-staging/` as the temporary staging area. The repository itself contains zero third-party content, with test fixtures strictly using self-authored minimal datasets.
+Never place external packages into the repository. The web client only writes translation artifacts to site-private storage (OPFS) when OPFS, Web Locks, and the file handle’s `createWritable` method are all available; the Tauri client writes to `packs/` in the application data directory, using `packs-staging/` as the temporary staging area. The repository itself contains zero third-party content, with test fixtures strictly using self-authored minimal datasets.
 
 ### Network Access
 
@@ -126,7 +126,7 @@ Never place external packages into the repository. The web client only writes tr
 - The build command for `acgcore` is offline, but initial runs still require local cache; fresh environments can complete dependency fetching while connected.
 - When switching to Playwright bundled browsers, download the corresponding browser engines via standard Playwright workflows.
 - Remove `http_proxy` / `https_proxy` before running local tests; loopback addresses should not traverse a proxy.
-- Built-in samples and local loading workflows do not rely on external content services; online capabilities belong to subsequent phases and are currently not implemented.
+- Built-in samples and local loading workflows do not rely on external content services. `Online` client protocols and the isolated credential channel are implemented; account, live-ops, payment, and other online features require a compatible external service configured by the operator. The framework does not include an operations backend.
 
 ::: danger Never Commit Content or Private Keys to Repository
 The repository hosts only framework source code and original samples. Never commit third-party scripts, images, audio, distribution packages, private keys, or access credentials. Root key tools must write to paths outside the repository; private keys must never be printed or uploaded.

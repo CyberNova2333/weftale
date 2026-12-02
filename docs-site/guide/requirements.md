@@ -114,7 +114,7 @@ cargo run --manifest-path src-tauri/Cargo.toml --features debug-channel
 | `acgcore/target/` | WASM 构建产物与 Rust 依赖缓存 |
 | Playwright 浏览器缓存 | 仅在改用 `ADV_TEST_BROWSER` 时需要 |
 
-外部包不要放进仓库。网页端只有在 OPFS 与 Web Locks 都可用时才把翻译产物写入站点私有存储（OPFS）；Tauri 端写入应用数据目录的 `packs/`，暂存目录为 `packs-staging/`。仓库本身不含任何第三方内容，测试夹具只用自己编的最小数据。
+外部包不要放进仓库。网页端只有在 OPFS、Web Locks 与文件句柄的 `createWritable` 都可用时才把翻译产物写入站点私有存储（OPFS）；Tauri 端写入应用数据目录的 `packs/`，暂存目录为 `packs-staging/`。仓库本身不含任何第三方内容，测试夹具只用自己编的最小数据。
 
 ### 网络
 
@@ -122,7 +122,7 @@ cargo run --manifest-path src-tauri/Cargo.toml --features debug-channel
 - `acgcore` 的构建命令是离线的，但首次仍需本机缓存；全新环境可先在可联网状态完成依赖获取。
 - 改用 Playwright 自带浏览器时，需要按 Playwright 的方式安装对应浏览器。
 - 跑本地测试前移除 `http_proxy`／`https_proxy`；回环地址不应经代理。
-- 内置示例与本地装载流程不依赖外部内容服务；在线能力属于后续阶段，当前未实现。
+- 内置示例与本地装载流程不依赖外部内容服务。`Online` 的开放客户端协议与隔离凭据通路已实现；使用账号、云端活动或支付等在线能力时，需要自行配置兼容的外部服务，框架不附带运营后端。
 
 ::: danger 不要把内容或密钥放进仓库
 仓库只放框架自己的代码与原创示例。不要提交任何第三方剧本、图像、音频、安装包、私钥或访问凭证。根密钥工具写到仓库外的路径，私钥不打印、不上传。

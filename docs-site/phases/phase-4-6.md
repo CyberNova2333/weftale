@@ -7,7 +7,7 @@ description: 进度进阶、平台适配、在线运营与创作后台的交付�
 
 Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创作」的后续能力。三个阶段的共同点是：它们都建立在前面阶段的稳定契约之上，且都涉及框架之外的环境或服务，因此不能靠单机测试替代真实环境验收。
 
-**状态：Phase 4 为实现中（Phase 4 已落地 Save 完整孤儿 GC、云存档宿主契约／离线同步队列／三路冲突裁决／跨端 `SaveBundle` 互导／云端孤儿删除传播、宿主后端持久化、统一剧情输入与六项多指手势、`input:scheme@1`、性能分级、减少动态效果及应用级离线模式）；Phase 5 为已完成（全部四批 `online@1` 底座、开放 REST/JSON v1 协议、宿主持有凭据保险库与受限鉴权代理、`account:auth`、`update:hotfix`、`liveops:*`、`social:*`、扭蛋 `gacha:*` 及支付 `payment:*` 均已通过双端及四端原生验收）；Phase 6 为未实现。**
+**状态：Phase 4 为实现中（Phase 4 已落地 Save 完整孤儿 GC、云存档宿主契约／离线同步队列／三路冲突裁决／跨端 `SaveBundle` 互导／云端孤儿删除传播、`DB_VERSION = 5` 自动与快速存档槽、宿主后端持久化、统一剧情输入与六项多指手势、`input:scheme@1`、全玩法控件级皮肤覆盖、性能分级、减少动态效果及应用级离线模式）；Phase 5 为已完成（全部四批 `online@1` 底座、开放 REST/JSON v1 协议、宿主持有凭据保险库与受限鉴权代理、`account:auth`、`update:hotfix`、`liveops:*`、`social:*`、扭蛋 `gacha:*` 及支付 `payment:*` 均已通过双端及四端原生验收）；Phase 6 为已完成（`Author` 全部四批创作与运营工坊已通过浏览器与四端原生验收，仅随 `editor` 构建分发，可选第三方扩展视图与埋点接收实现位保持默认空缺）。**
 
 已有可用的基础接口包括：Save 的槽位、旗标归属与 `progress:stats` 已读集合（Phase 1），Platform 的 `host:backend@1` 宿主后端实现位（Phase 0），以及 Author 的 `editor:doc` 文档模型（Phase 1）。本阶段新增的是云存档实现、周目继承、孤儿 GC 完整版、输入路由、性能分级与无障碍等扩展能力；首批剧情输入已接入 `input:route`。舞台从 `perf:tier.current()` 读取本次运行的画质档位。首批无障碍服务提供系统「减少动态效果」偏好。这些基础接口不构成后续阶段的完成证据。
 
@@ -41,7 +41,9 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 
 | 交付 | 大插件 | 关键接口或产物 | 状态 |
 | :--- | :--- | :--- | :---: |
-| 云存档与跨端同步 | Save | `save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 4` 离线队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播 | 已完成 |
+| 云存档与跨端同步 | Save | `save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 5`（在 `DB_VERSION = 4` 云同步仓库基础上新增 `'autoSaveConfig'`）、离线队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播 | 已完成 |
+| 自动与快速存档槽 | Save／ScriptPlay／外壳 | 轮转 10 自动槽（`auto-01`–`auto-10`，只读自动页签、状态指纹去重、不参与云同步）与 6 快速槽（`quick-01`–`quick-06`、`F5`/`F9`／工具栏快存快读）；两类均可作周目继承源，均不可作继承目标 | 已完成 |
+| 全玩法控件级皮肤覆盖 | Platform／外壳 | `ui:skins` 覆盖 `core:battle`、`core:explore`、`core:growth`、`core:gallery`、`core:quests`、`core:shop`、存读档、设置与在线弹窗 | 已完成（软件覆盖与双端契约已通过；实体质感与真机终验持续跟进） |
 | 周目继承与进度统计 | Save | `save:inheritance`、`save:slots` 与 `progress:stats` | 已完成 |
 | 孤儿 GC 完整版 | Save | 扫描、提示 UI、清理器、用户配置 | 已完成 |
 | 多端宿主与输入 | Platform | `host:backend@1` 已补齐严格本机持久化与独立设置「宿主与平台」切换（不开放数据包自动声明）、Linux WebDriver 自动化与 Android ≥ 109 原生回归已通过；`input:route` 与 `input:scheme@1` 已完整覆盖剧情推进、选项确认、剧情改键、标准手柄、六项剧情多指手势（双指轻点返回、双指上滑历史、双指下滑／三指轻点隐藏恢复、双指右滑 AUTO、双指长按 SKIP）与第三方输入方案切换。以上全部实现均已通过网页与四个原生宿主共享契约（Android 14 模拟器另完成自动化 CDP 实景多指验证）；剩余实体手柄、Android 物理真机人手触控、macOS 稳定 WebGL 设备 Pixi 复验与 iOS 真机验收 | 实现中 |
@@ -151,37 +153,37 @@ Phase 4–6 覆盖框架从「单机可玩」走向「多端、在线、可创�
 
 | 交付 | 关键接口或产物 | 状态 |
 | :--- | :--- | :---: |
-| 完整剧情编辑器 | `editor:doc`、`editor:view@1` | 未实现（仅文档模型已存在） |
-| 资源管理与本地化 | 资源工作台、语言表 | 未实现 |
-| 运营后台 | `ops:console` | 未实现 |
-| 埋点与分析 | `telemetry:sink` | 未实现 |
+| 完整剧情编辑器 | `editor:doc`、`editor:view@1` | 已完成（积木／代码双向编辑、节点预览、全图与全项目同构试玩、扩展命令／钩子隔离、「我的积木」Ed25519 签名工坊、多图多章节整项目 `bundle` 导出读回与只读项目查询；`editor:view@1` 按设计保留可选第三方实现位并默认空缺） |
+| 资源管理、皮肤与本地化工作台 | 多图与音频工作区、语言包工作区、皮肤资源包工作区 | 已完成（多图／WAV·OGG·MP3·M4A·FLAC·WebM 绑定、多语言表读回与级联回退、控件级皮肤隔离实时预览与双子单元 `bundle` 导出读回） |
+| 运营后台 | `ops:console` | 已完成（6 类 Online-v1 配置校验／模板／导出、8 条 `/v1/ops/*` 端点、集中错误码与受控 `OpsTransport` 发布，本机阻断禁区与敏感字段） |
+| 埋点与分析 | `telemetry:sink`、`telemetry:sink-impl@1` | 已完成（默认关闭、严格零 PII 白名单、7 天 TTL、审阅留痕；`telemetry:sink-impl@1` 按设计保留显式选择且默认空缺） |
 
 ### 出口条件
 
-- [ ] 编辑器可以直接产出数据包与资源包。
-- [ ] 产物不改一行运行时代码即可被游戏加载。
-- [ ] 编辑器产物照常经过清单、guard 与签名流程。
-- [ ] 本地化工作台能产出可装载的语言资源。
-- [ ] 埋点默认关闭，开启与关闭均有明确记录。
+- [x] 编辑器可以直接产出数据包与资源包。
+- [x] 产物不改一行运行时代码即可被游戏加载。
+- [x] 编辑器产物照常经过清单、guard 与签名流程。
+- [x] 本地化工作台能产出可装载的语言资源。
+- [x] 埋点默认关闭，开启与关闭均有明确记录。
 
 ### 尚未完成与风险
 
 | 项目 | 说明 |
 | :--- | :--- |
-| 文档模型与界面脱节 | `editor:doc` 已存在，但没有完整视图；不能把模型存在当成编辑器可用。 |
+| 构建目标隔离边界 | Author 只随 `editor` 构建（`dist-editor/`）分发，游戏运行时 `dist/` 不包含编辑器代码与契约；可选 `editor:view@1` 与 `telemetry:sink-impl@1` 按设计保持默认空缺。 |
 | 产物兼容性 | 编辑器产出的包必须与运行时的清单版本、IR 版本匹配；版本升级需要迁移策略。 |
-| 运营后台边界 | 后台属于 Author 大插件，但不能成为运行时必需项；缺失时应降级而非阻断。 |
-| 埋点隐私 | 埋点内容、保留期与关闭方式必须明确；默认不上报。 |
+| 运营后台边界 | 后台属于 Author 大插件，绝不成为运行时必需项；未配置受控传输时离线校验与导出照常可用，不阻断工作流。 |
+| 埋点隐私 | `enabled` 默认 `false`，严格执行零 PII 白名单与 7 天 TTL 自动清理，开启、关闭与导出均写入审阅日志。 |
 
 ## 当前状态与证据
 
 | 阶段 | 状态 | 已有前置能力 | 本阶段证据 |
 | :--- | :---: | :--- | :--- |
-| Phase 4 | 实现中 | Save 槽位、旗标归属、`progress:stats` 与 Platform `host:backend@1`（Phase 0–1） | 云存档与孤儿 GC（`save-cloud.test.ts`、`save-gc.test.ts`、`save-indexeddb.test.ts`、`gc-modal.test.ts`）、`test/host/linux-webdriver.mjs`（WebKitGTK `503/515`）及 Android 14（API 34）模拟器原生回归（`511/515`） |
-| Phase 5 | 已完成 | Platform 独立设置框架与独立源信任通道（Phase 0–3） | 全部四批 `online@1` 底座、宿主持有凭据保险库与受限鉴权代理、分发热更新、活动／邮件／社交、扭蛋与支付（`online-protocol.test.ts` 4 项、`online-account.test.ts` 6 项、`online-hotfix.test.ts` 4 项、`online-liveops-social.test.ts` 5 项、`online-gacha-payment.test.ts` 5 项、`src-tauri` 55 项 Rust 单元测试及 Linux／Windows 11／Android 14／macOS 15.8.3 原生 24/24 共享契约与宿主冒烟） |
-| Phase 6 | 未实现 | `editor:doc` 文档模型（Phase 1） | 无 |
+| Phase 4 | 实现中 | Save 槽位、旗标归属、`progress:stats` 与 Platform `host:backend@1`（Phase 0–1） | 完整孤儿 GC、云存档与 `DB_VERSION = 5` 自动／快速存档槽（`save-cloud.test.ts`、`save-gc.test.ts`、`save-indexeddb.test.ts`、`save-auto-quick.test.ts`、`gc-modal.test.ts`）、全玩法控件级皮肤（`skin-coverage.test.ts`、`skin-pipeline.test.ts`）、`test/host/linux-webdriver.mjs`（WebKitGTK 716 通过／17 跳过）及 Windows 11／Android 14／macOS 15.8.3 原生多端验收 |
+| Phase 5 | 已完成 | Platform 独立设置框架与独立源信任通道（Phase 0–3） | 全部四批 `online@1` 底座、宿主持有凭据保险库与受限鉴权代理、分发热更新、活动／邮件／社交、扭蛋与支付（`online-protocol.test.ts` 4 项、`online-account.test.ts` 6 项、`online-hotfix.test.ts` 4 项、`online-liveops-social.test.ts` 5 项、`online-gacha-payment.test.ts` 5 项、`src-tauri` Rust 单元测试及 Linux／Windows 11／Android 14／macOS 15.8.3 原生 24/24 共享契约与宿主冒烟） |
+| Phase 6 | 已完成 | `editor:doc` 文档模型（Phase 1）与运行时构建目标隔离 | `author.test.ts`、`editor-datapack.test.ts`、`editor-workshop.test.ts`、`editor-images.test.ts`、`editor-languages.test.ts`、`editor-media.test.ts`、`editor-ops.test.ts`、`editor-telemetry.test.ts`、`editor-skins.test.ts`、`editor-project.test.ts` 覆盖浏览器及 Linux／Windows 11／Android 14／macOS 15.8.3 原生 `dist-editor/` 与独立 `dist/` 隔离验收（详见[当前状态与测试](/phases/status)与[Author 大插件](/plugins/author)） |
 
-前置能力只说明接口基础存在，不能当作本阶段的实现或测试证据。Phase 5 已完成全部四批交付（开放协议 v1 36 端点／32 错误码、宿主凭据保险库与 17 条 `Callers::TrustFrame` 限定 `host.online.*` 路由、`account:auth`、`update:hotfix` 分发热更新与远程签名清单同步／禁改大插件与 RPM 硬约束、`liveops:*`／`social:*`、`gacha:*` 扭蛋与 `payment:*` 隔离支付通道）的双端及四端原生共享契约并标记为「已完成」；Phase 6 尚无专属契约测试。Phase 4 的玩家自定义剧情键盘、标准手柄首批、六项剧情多指手势、第三方输入方案 `input:scheme@1` 与宿主后端 `host:backend@1` 本机持久化均已通过网页和四个原生宿主共享契约；仍需完成实体手柄、Android 物理真机人手触控、macOS 历史 Pixi WebGL 复验与 iOS 原生宿主验收。
+前置能力只说明接口基础存在，不能当作本阶段的实现或测试证据。Phase 5 已完成全部四批交付（开放协议 v1 36 端点／32 错误码、宿主凭据保险库与 17 条 `Callers::TrustFrame` 限定 `host.online.*` 路由、`account:auth`、`update:hotfix`、`liveops:*`／`social:*`、`gacha:*` 扭蛋与 `payment:*` 隔离支付通道）的双端及四端原生共享契约并标记为「已完成」；Phase 6 已完成 `Author` 全部四批（积木／代码编辑器、preview/playtest、命令工坊与签名、媒体／多语言／皮肤工作区、`ops:console`、`telemetry:sink` 及多图多章节整项目导出读回）并标记为「已完成」。Phase 4 的玩家自定义剧情键盘、标准手柄、六项剧情多指手势、`input:scheme@1`、`host:backend@1` 本机持久化、`DB_VERSION = 5` 自动与快速存档槽及全玩法控件级皮肤均已通过网页和四个原生宿主共享契约；仍需完成实体手柄、Android 物理真机人手触控、macOS 历史 Pixi WebGL 复验与 iOS 原生宿主验收。
 
 ## 三阶段的共同前提
 

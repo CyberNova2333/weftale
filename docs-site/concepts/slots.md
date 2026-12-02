@@ -93,7 +93,7 @@ input
 | Battle | `battle:resolve-targeting` | 返回候选集合中的目标 |
 | Battle | `battle:resolve-formula` | 返回有序的结算事件 |
 
-这些插槽的 policy 与具体签名以各插件页和代码为准，见 [ScriptPlay](/plugins/scriptplay)、[Stage](/plugins/stage) 与 [Battle](/plugins/battle)。Battle 已提供具体类型与显式输出校验；默认盘策略仍未调用这些插槽，不能仅凭插槽已登记就认为默认玩法已交付。
+这些插槽的 policy 与具体签名以各插件页和代码为准，见 [ScriptPlay](/plugins/scriptplay)、[Stage](/plugins/stage) 与 [Battle](/plugins/battle)。Battle 的默认盘策略与伤害管线已调用行动顺序、目标选择和公式三个机制插槽，并显式校验输出；具体已验收玩法范围与尚未闭合出口见 Battle 页面。
 
 ## 实现位
 
@@ -182,9 +182,9 @@ input
 插槽登记、写边核对与装载后核验都在装载管线中完成。准入阶段会检查：
 
 - 落点是否在根插件名单声明范围内，否则 `GUARD_SLOT_UNDECLARED`；
-- 目标 policy 是否 `closed`，否则 `GUARD_POLICY_CLOSED`；
-- `replace` 位是否已被占用，否则 `GUARD_SLOT_REPLACE_TAKEN`；
-- 实现名是否重复，否则 `GUARD_SLOT_NAME_TAKEN`；
+- 目标 policy 为 `closed` 时，以 `GUARD_POLICY_CLOSED` 拒绝；
+- `replace` 位已被占用时，以 `GUARD_SLOT_REPLACE_TAKEN` 拒绝；
+- 实现名重复时，以 `GUARD_SLOT_NAME_TAKEN` 拒绝；
 - Mod 是否绑定了插槽所属大插件的契约版本，否则 `GUARD_CONTRACT_INCOMPATIBLE`。
 
 判定顺序与失败后的卸载行为见[装载管线与 guard](/architecture/loader-guard)，原因码清单见[装载原因码](/reference/error-codes)。

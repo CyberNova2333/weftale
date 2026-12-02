@@ -53,7 +53,7 @@ Documentation never invents interfaces, fields, commands, ports, or filenames. F
 
 - Documentation is presented in English while code identifiers remain in their original form; field names, service names, and command names are preserved exactly as written.
 - Relative repository paths (e.g., `src/core/kernel/manifest.ts`) are used when citing code locations, never local machine absolute paths.
-- Implementation status strictly follows: "Completed / Testing / In Progress / Planned". "Completed" signifies that automated contract tests pass on both web and host runtimes.
+- Implementation status strictly follows: "Completed / In Testing / In Progress / Unimplemented". "Completed" signifies that automated contract tests pass on both web and host runtimes.
 - Internal links use site-absolute paths without the `.md` extension.
 - Diagrams are rendered using tables, lists, or plaintext trees without requiring extra graphical rendering extensions.
 - No cryptographic private keys, tokens, internal endpoints, or secret deployment configurations are recorded in documentation.

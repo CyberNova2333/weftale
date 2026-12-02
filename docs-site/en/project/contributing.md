@@ -125,7 +125,7 @@ Newly added "prohibited / forbidden" conventions must provide alternative pathwa
 
 - This site uses VitePress with pages located in `docs-site/`; every page starts with an H1 header, optionally configured with frontmatter `title` and `description`.
 - Internal links must use absolute paths without `.md` extensions, pointing only to routes in the sitemap; cross-link related pages.
-- Express content through structured tables, procedural steps, and concise bullet points rather than verbatim copying of internal drafts; use tables, lists, or ASCII text trees for diagrams.
+- Express content through structured tables, procedural steps, and concise bullet points rather than verbatim copying of internal drafts; use tables, lists, or interactive diagrams.
 - Run `pnpm run docs:build` to verify builds; when documentation conflicts with code, code and automated tests serve as truth, reported to maintainers via [Feedback Channels](/en/project/feedback).
 
 ## Pre-Commit Checklist

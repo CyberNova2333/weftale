@@ -128,7 +128,7 @@ Supplementary rules:
 | `{ subset: "<chars>" }` | `font` only | Deduplicates and sorts characters by codepoint to produce subset | Delivers full font if subsetting is unavailable |
 
 - Variant names cannot be empty or contain `/`, and must form a valid VPath after insertion. When newly loaded asset packs introduce a variant file, cached results previously evaluated for that variant (which might have fallen back) invalidate immediately.
-- Font subsetting retains referenced glyphs only; compound glyph components are retained, and `cmap` maps preserved characters only. CJK CID fonts retain subroutine pools and may remain comparatively large.
+- Font subsetting retains referenced glyphs only; compound glyph components are retained, and `cmap` maps preserved characters only. CFF fonts, including CID fonts, conservatively trim global and local subroutines reachable from retained glyphs, preserving the affected pools when dynamic arithmetic prevents safe analysis. Subsets can remain comparatively large because original glyph IDs and other font tables are retained.
 
 ## In-Package Logical Address Redirection
 
@@ -195,25 +195,28 @@ Asset packs represent presentation layer extensions, not content or logic extens
 
 | Permitted | Prohibited |
 | --- | --- |
-| Overriding existing presentation assets via VPath | Declaring or altering control positions, sizes, z-indices, hitboxes, event handlers, or text wrapping rules |
+| Overriding presentation assets via VPath; adjusting registered controls' appearance, position, size, and local z-index through the `controls.json` allowlist | Injecting arbitrary CSS, event bindings, or unregistered control rules; bypassing shell constraints on minimum hit areas, focus rings, or keyboard order |
 | Providing images, audio, fonts, UI skins, `lang` text tables, and map presentation | Influencing decoding pipelines or implementation position selection |
 | Shadowing lower-priority packs in source stack by load order | Carrying registry entries or any data semantically evaluated by the VM |
 
 - **Sole Exception**: Security-critical UI is immune to asset packs even at the presentation layer. `assets/sui/` is a reserved namespace; packages containing files under this prefix are rejected with `GUARD_SECURE_UI_OVERRIDE`. Security UI relies exclusively on build-embedded fonts and styles, never querying the asset pipeline.
 - Maps must be split into two layers: map presentation belongs to Asset Packs; map logic belongs to Data Packs; map data carries no execution semantics.
-- Complete asset replacement exit criteria are undergoing verification, with current status at **Testing**.
+- For widget skin fields, CSS pixel units, and rejection rules, see [Platform Skinning Reference](/en/plugins/platform#skins).
+- Built-in asset replacement acceptance is complete: every path is checked for replacement bytes, fingerprints, enumeration, and unload fallback. This does not substitute for individual media decoder verification.
 
 ## Current Status
 
-| Capability | Status | Description |
-| --- | --- | --- |
-| Exact path resolution, source stack, `bytes` / `text` / `json` | Completed | Dual-runtime acceptance in Phase 1; Node.js and Edge test suites pass |
-| File & decoded size budgets, cache & invalidation events | Testing | Contract tests pass in Node.js and Edge; host re-runs pending |
-| `texture` / `stream` / `font` | Testing | Browser decoding runs on web; host re-runs pending |
-| String variants & `{ subset }` | Testing | As above |
-| `hca-pcm` & `font-subset` | Testing | Executed via acgcore in resident isolation sessions; web suites pass |
-| In-package logical address redirection | Testing | Contract and invalidation paths wired; host re-runs pending |
-| `priority` / `cache` acquisition options | Unimplemented | Accepted in signatures but currently no-op |
-| Complete asset swappability via asset packs | Testing | Phase 2 exit criteria awaiting comprehensive verification |
+| Capability | Implementation and verification scope |
+| --- | --- |
+| Exact path resolution, source stack, `bytes` / `text` / `json` | Dual-runtime acceptance completed in Phase 1 |
+| File and decoded size budgets, cache and invalidation events | Built-in implementations are available; Node and system Edge contracts cover budget rejection, caching, and invalidation |
+| `texture` / `stream` / `font` | All six delivery forms are available; browser decoder tests and Phase 2 real-host chapter runs are recorded separately. Byte replacement tests do not establish decoded output correctness |
+| String variants and `{ subset }` | Exact-path fallback and font subsetting are available; Rust and browser checks cover CFF CID subroutine pruning, conservative fallback for dynamic arithmetic, and font loading |
+| `hca-pcm` and `font-subset` | Call acgcore through resident isolated sessions; hosts without isolation report unsupported. Supported audio and font formats are bounded as described above |
+| In-package logical address redirection | Contract and cache invalidation paths are implemented; redirection remains scoped to the current candidate source pack |
+| `priority` / `cache` acquisition options | Unimplemented: accepted but currently no-op |
+| Built-in asset replacement | Completed: Node, system Edge, Windows WebView2, and an Android emulator verified bytes, fingerprints, enumeration, and unload fallback for every path |
+
+These statements describe committed implementations and existing acceptance records. See the [platform matrix](/en/architecture/platform) for current host and physical-device limits and [Presentation and Audio](/en/phases/phase-2) for the full Phase 2 exit criteria.
 
 Related Reading: [Asset Plugin Reference](/en/plugins/asset), [Web & Tauri Platforms](/en/architecture/platform), [Isolated Execution](/en/architecture/isolation), [Translation Layer](/en/concepts/translation), [Loading Pipeline & Guard](/en/architecture/loader-guard).

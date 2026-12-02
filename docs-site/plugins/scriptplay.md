@@ -8,7 +8,7 @@ description: ScriptPlay 大插件 scriptplay@1：剧本 VM、章节推进、旗�
 | 项 | 内容 |
 | :--- | :--- |
 | 契约版本 | `scriptplay@1` |
-| 当前状态 | 测试中 |
+| 当前状态 | 已完成（Phase 2 登记范围） |
 | 源码目录 | `src/core/scriptplay/` |
 | 页面定位 | 剧本执行参考：IR 如何被推进、指令如何分派、界面与自动播放如何插接 |
 
@@ -143,7 +143,7 @@ restore(快照)       → 先整体校验，再替换当前状态
 - `history:view@1` 的容器由外壳在模态层打开；内置面板打开即停在最新一条，旁白不画说话人、加引用线。有语音的条目可重播（再点一次打断），往上滚出现「返回最新台词」；换语言按当前语言重画，关闭时停掉正在重播的语音。
 - 内存中保留最近 500 条推进过的台词，同一次游玩内跨章节累加；新开一局（`start` 带种子）与读档时清空。
 - 历史条目及其中的文本段是深冻结的副本；监听器出错不会改变剧本推进。
-- 工具条有 AUTO、SKIP、LOG、存读档、隐藏、设置六个按钮。AUTO／SKIP 改 `autoplay:policy@1` 的模式并高亮当前模式；LOG 与设置经 `platform:on-ui-request` 的 `history`／`settings` 请外壳开面板。快捷键 A／S／L 对应自动、快进、历史；Esc 先停自动或快进，都没开时才请外壳开菜单。没有自动策略时 AUTO／SKIP 置灰。
+- 工具条有 AUTO、SKIP、LOG、快存、快读、存读档、隐藏、设置八个按钮。快存／快读及 `F5`／`F9` 经 `platform:on-ui-request` 发送 `quick-save`／`quick-load`，由外壳调用 Save 的私有控制入口。AUTO／SKIP 改 `autoplay:policy@1` 的模式并高亮当前模式；LOG 与设置经 `platform:on-ui-request` 的 `history`／`settings` 请外壳开面板。快捷键 A／S／L 对应自动、快进、历史；Esc 先停自动或快进，都没开时才请外壳开菜单。没有自动策略时 AUTO／SKIP 置灰。
 - 已接入键盘、150 毫秒防连击、隐藏后只恢复、禁用选项提示、语言重绘与停止清理。
 
 ## 当前实现范围

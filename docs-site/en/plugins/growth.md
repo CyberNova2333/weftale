@@ -18,7 +18,7 @@ The contract version is `growth@1`, with source code located at `src/core/growth
 | Name | Category | Policy | Purpose |
 | --- | --- | --- | --- |
 | `growth:stats` | Service | `trusted` | Reads target current level, cap, and stats; executes enhancement |
-| `growth:save` | Service | `closed` | Captures and restores awakening dependency diagnostics for Save |
+| `growth:save` | Service | `closed` | Captures and restores awakening and skill dependency diagnostics for Save |
 | `growth:items` | Service | `trusted` | Queries material balances, lists inventory, grants materials |
 | `growth:equipments` | Service + registry | `trusted` / `public` | Inventory, shared ownership, equip and unequip |
 | `growth:skill-ups` | Service + registry | `trusted` / `public` | Skill level reads and enhancements |
@@ -174,4 +174,4 @@ Saves without skill dependency metadata, including schema 1, must match the comp
 
 2026-11-10 active-skill handoff and dependency verification: Full regression: 1365 passed, 101 environment-specific skips. Windows WebView2 158 and MuMu Android 15/WebView 110 each passed 490 shared contracts with 4 conditional skips. Each host passed three actual process-restart stages with both awakening and skill cases: 6 checks per host, no skips. Type checking, frontend and both native builds passed. The two staged restart cases are skipped in the full suite and run separately; two other cases are conditional host skips. Android verification used an emulator.
 
-2026-11-17 Phase 3 closure & Guard proxy re-run: Full regression: 1411 passed, 101 environment-specific skips; Windows 11 WebView2 157 passed 504 shared contracts with 4 conditional skips. All current Growth deliverables (leveling, enhancement, awakening, equipment, skill upgrades, and restart missing-definition protection) and shared exits are closed; Phase 3 is marked "Completed". Growth overall remains "In Progress" to distinguish experience/quest rewards and future long-term roadmap items.
+2026-11-17 Phase 3 closure & Guard proxy re-run: Full regression: 1411 passed, 101 environment-specific skips; Windows 11 WebView2 157 passed 504 shared contracts with 4 conditional skips. All current Growth deliverables (leveling, enhancement, awakening, equipment, skill upgrades, and restart missing-definition protection) and shared exits are closed; Phase 3 is marked "Completed". Growth overall remains "In Progress" because completion of this scope does not deliver every long-term goal; quest completion and static rewards are provided by [Collection](/en/plugins/collection).

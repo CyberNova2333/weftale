@@ -11,6 +11,55 @@ This document was translated by an AI language model. In case of any discrepanci
 
 This page records only publicly verifiable modifications: documentation content, implementation states, merged bug fixes, and completed test results. The project does not currently publish semantic version tags, ordering records by date; internal tracking numbers, commit hashes, or private audit logs are omitted.
 
+## 2026-12-02
+
+### 3-Engine Immutable Version-Scoped Service Worker Feasibility Verification
+
+- Added standalone inert research fixture `test/research/sw-scoped-feasibility/` (`scope_probe.py`, `README.md`) and `.github/workflows/sw-scoped-feasibility.yml` to verify immutable version-scoped Service Worker isolation on static hosts without custom HTTP headers.
+- Both pinned local Docker (`mcr.microsoft.com/playwright/python:v1.57.0-noble`) and GitHub Actions (Run 46874465800) passed all 12/12 assertions across `chromium 143.0.7499.4`, `firefox 144.0.2`, and `webkit 26.0`, enforcing `X-Content-Type-Options: nosniff`, `unsafe-eval`-free CSP / `frame-ancestors`, cross-version coexistence, unreachable-origin blocks, and disabled-SW rejection (scope limited to inert loopback fixtures without full app cold start or global revocation).
+
+### Multi-Graph/Chapter Project Studio, Web Release Loopback Guardrails & Deprecated Slot Audit
+
+- Landed `src/core/author/project-pack.ts` (`createProjectWorkspace`, `readProjectBundle`), read-only `editor:doc` project queries (`projectSnapshot`, `listGraphs`, `listChapters`), and workspace panel (`src/shell/editor-project.ts`), supporting multi-graph transition validation, chapter ordering/conditions, merged media/language/skin assets, and optional Ed25519-signed workshop command plugins (rejecting Mods and node-hook units) exported as `units/assets` → `units/plugins/<id>` → `units/data` standard bundles loadable without runtime changes, plus project-wide isomorphic playtest. Phase 6 `Author` (all 4 batches) is now **Completed**, shipping strictly in `dist-editor/` with `dist/` zero-contaminated.
+- Added web release loopback/dev host rejections (`localhost`, `*.localhost`, `127.*`, `::1`, `0.0.0.0`), optional `deprecated`/`replacedBy`/`deprecatedSince` slot fields hashed into RPM with N-1 non-blocking `AUDIT_DEPRECATED_SLOT` runtime audit logging, anti-race `adv-trust-loaded` trust-frame handshake retries, and lazy-loaded Pixi chunks removing Vite size/preload warnings.
+- Verification: `pnpm run typecheck` passed; `pnpm test` passed 276 files with 11 skipped (`1831 passed | 192 skipped`, 0 failed); Linux WebKitGTK `716 passed / 17 skipped`; Windows 11 passed 5 consecutive cold starts, and Win11/Android 14/macOS 15.8.3 each passed isolated Editor/Game smoke + 5 shared contracts (`31 passed / 1 skipped / 0 failed`).
+
+### Collection Optional Static Quest Rewards & Save Rotating Auto/Quick Save Slots (`DB_VERSION = 5`)
+
+- Added optional `rewards?: { flag, count }[]` static quest reward payout on `claim(id)` in Collection with balance/ownership/conflict pre-checks, tamper detection on re-read, ordered writes committing `state = 'claimed'` last, re-entrancy lock, and `<ul data-skin="collection.quests.rewards">` skin coverage; Node + Web `1810 passed | 191 skipped` (270 files), Linux `711 / 17`, and Win11/Android 14/macOS `22/22` shared native contracts passed.
+- Added `src/core/save/slots.ts`, bumped IndexedDB to `DB_VERSION = 5` (`'autoSaveConfig'` store), and landed 10 rotating auto-save slots (`auto-01`–`auto-10`, captured on scene entry and `core:choice` with state-digest deduplication, read-only Auto tab, excluded from cloud sync, allowed as NG+ sources but not targets), 6 quick-save slots (`quick-01`–`quick-06`, `F5`/`F9`/toolbar Quick Save & Quick Load), Settings auto-save toggle, and private `onAutoQuickControl` shell injection; Node + Web `1805 passed | 191 skipped`, Linux `709 / 17`, Win11/Android 14/macOS interactive loops + `41/41` shared contracts passed.
+
+## 2026-12-01
+
+### Gameplay Control-Level Skinning Batches 1+2, `ops:console` & `telemetry:sink`
+
+- Completed control-level `data-skin` coverage across `core:explore`, `core:growth`, and `core:gallery`/`quests`/`shop` (fixing high-specificity/gradient button overrides) and landed `Author`'s Skin Resource Pack Workspace (`src/core/author/skin-pack.ts`) with isolated `<iframe>` live preview and dual-unit `bundle` export/re-import; combined regression passed `1786 passed | 189 skipped` (267 files), Linux `700 / 17`, `skin-pipeline` + `editor-skins` `7/7` on Win11 & Android 14 and `6/1` skipped on macOS.
+- Landed `Author` media workspace (multi-image & WAV/OGG/MP3/M4A/FLAC/WebM binding & re-import), editor-only `ops:console` (6 Online-v1 payload validators/templates/exporters, 8 `/v1/ops/*` endpoints, centralized errors, controlled `OpsTransport`), off-by-default/zero-PII/7-day TTL `telemetry:sink` (`telemetry:sink-impl@1`), and language-pack re-import continuation (`1767 passed | 185 skipped`, Linux `695 / 16`, Win11/Android 14 `25/25`, macOS `23/2` skipped).
+
+## 2026-11-26–11-28
+
+### Author Studio Batches 1–2 (Blocks/JSON Editor, Workshop & Asset Workspaces)
+
+- Landed bidirectional blocks/JSON script editor, `editor:doc` draft vs. formal export boundaries, node live preview & full playtest, isolated extension commands/hooks, Ed25519 signed command workshop, datapack export, PNG background workspace, and multi-language workspace, verified across browser and Linux/Win11/Android 14/macOS isolated builds.
+
+## 2026-11-25
+
+### Cross-Repository Stability & Security Hardening
+
+- Landed multi-module security/concurrency fixes covering Kernel permission proxies, `acgcore` font subsetting bounds, Tauri hotfix/loopback safety, web trust CSP/OPFS cleanup, Platform preference serialization & duplicate touch guards, Trust vault queue serialization, Online domain & payment isolation, Save GC/transaction rollbacks, and modal concurrency locks (Node + Edge 247 files passed / 10 skipped, `1679 passed | 146 skipped`).
+
+## 2026-11-24
+
+### Phase 5 Closure (All 4 Batches): `Online` Services, Hotfix Immutability, Live-Ops/Social, Gacha & Host-Isolated Payments
+
+- Completed Batches 1–4 of Phase 5 **Online** (`online@1`): open REST/JSON v1 protocol (36 endpoints / 32 errors), host-isolated credential vaults & 17 `Callers::TrustFrame`-restricted `host.online.*` routes, `account:auth`, `update:hotfix` (manifest + archive large-plugin/RPM immutability guards and remote signing-list sync), `liveops:schedule`/`mail`, `social:friends`/`profile`, `host.online.authed`, `gacha:*`, `payment:*` (Rust loopback / isolated trust-origin HMAC-SHA256 verification without mutating local Save), and Online/Gacha/Store/Settings UI; passed `1569 passed | 142 skipped` in Node+Chromium, `590 / 12` in Linux WebKitGTK, and `24/24` shared native contracts across Win11, Android 14, and macOS 15.8.3.
+
+## 2026-11-22–11-23
+
+### Phase 4 Adaptation & Offline Mode: Multi-Touch Gestures, `input:scheme@1`, `host:backend@1`, Gamepad, Reduced Motion & Performance Tiering
+
+- Landed standard gamepad polling, persistent story key remapping, all six story multi-touch gestures (two-finger tap Back, swipe-up history, swipe-down / three-finger tap toggle hide, swipe-right AUTO, two-finger long-press SKIP), `input:scheme@1` switching, `host:backend@1` local persistence & "Host & Platform" Settings UI, stage performance tiering (40 ms frame-interval median), system reduced-motion shake suppression, and application-wide offline mode across Web and 4 native hosts (including the trust-dialog refresh click fix).
+
 ## 2026-11-18
 
 ### Save Cloud Host Contracts, Offline Sync Queue, 3-Way Conflict Resolution, Cross-Host Bundles & Cloud Orphan Deletion Propagation

@@ -15,8 +15,8 @@ Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建�
 
 | 状态 | 数量 | 大插件 |
 | :--- | :---: | :--- |
-| 已完成 | 12 | Kernel、Asset、ScriptPlay、Stage、Audio、Text、Save、Translate、Explore、Collection、Extra、Online |
-| 实现中 | 4 | Platform、Battle、Author、Growth |
+| 已完成 | 13 | Kernel、Asset、ScriptPlay、Stage、Audio、Text、Save、Translate、Explore、Collection、Extra、Online、Author |
+| 实现中 | 3 | Platform、Battle、Growth |
 | 未实现 | 0 | — |
 
 ## 总表
@@ -24,25 +24,25 @@ Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建�
 | 大插件 | 契约 | 状态 | 主要服务／机制插槽／实现位 | 页面 |
 | :--- | :---: | :---: | :--- | :--- |
 | **Kernel** | `kernel@1` | 已完成 | `kernel:loader`、`kernel:unit-files`、`guard:report`、`caps:*`、`kernel:pack-reader@1` | [/plugins/kernel](/plugins/kernel) |
-| **Platform** | `platform@1` | 实现中（导航、独立设置与皮肤已接入；Phase 4 平台适配未实现） | `platform:host`、`platform:resolve-asset-url`、`host:backend@1`、`ui:screen@1`、`ui:navigator`、`ui:skins`、`ui:screen-defaults` | [/plugins/platform](/plugins/platform) |
+| **Platform** | `platform@1` | 实现中（导航、独立设置、控件级皮肤、多指触控与 `input:scheme@1`／`host:backend@1` 已接入；物理手感与部分硬件终验中） | `platform:host`、`platform:resolve-asset-url`、`host:backend@1`、`ui:screen@1`、`ui:navigator`、`ui:skins`、`ui:screen-defaults`、`input:scheme@1` | [/plugins/platform](/plugins/platform) |
 | **Asset** | `asset@1` | 已完成（Phase 2） | `asset:acquire`、`asset:release`、`asset:resolve-decoding`、`asset:variant-producer@1`、`asset:on-invalidate` | [/plugins/asset](/plugins/asset) |
 | **ScriptPlay** | `scriptplay@1` | 已完成（Phase 2） | `script:vm`、`script:flow`、`state:flags`、`script:resolve-presentation`、`dialog:renderer@1`、`history:view@1`、`autoplay:policy@1` | [/plugins/scriptplay](/plugins/scriptplay) |
 | **Stage** | `stage@1` | 已完成（Phase 2） | `stage:bg`、`stage:cast`、`stage:camera`、`stage:compose`、`stage:compositor@1`、`stage:cast-renderer@1` | [/plugins/stage](/plugins/stage) |
 | **Audio** | `audio@1` | 已完成（Phase 2） | `audio:channel`、`audio:mixer`、`audio:resolve-mix`、`audio:output@1` | [/plugins/audio](/plugins/audio) |
 | **Text** | `text@1` | 已完成（Phase 2） | `text:view`、`i18n:runtime`、`text:shaper@1`、`text:fonts` | [/plugins/text](/plugins/text) |
-| **Save** | `save@1` | 已完成（含孤儿 GC、云同步契约和周目继承；自动存档待实现） | `save:slots`、`save:orphans`、`progress:stats`、`save:backend@1` | [/plugins/save](/plugins/save) |
+| **Save** | `save@1` | 已完成（含 `DB_VERSION = 5` 自动／快速存档槽、孤儿 GC、云同步契约和周目继承） | `save:slots`、`save:orphans`、`progress:stats`、`save:backend@1`、`save:cloud@1` | [/plugins/save](/plugins/save) |
 | **Translate** | `translate@1` | 已完成 | `translate:detect`、`translate:archive`、`translate:run`、`translate:codec@1`、`translate:emitter@1` | [/plugins/translate](/plugins/translate) |
 | **Battle** | `battle@1` | 实现中（S5、AUTO、会话内序列、奖励领取、显式养成数值交界与本期伤害管线已验收；其他玩法出口未闭合） | `battle:host`、`battle:state`、`battle:rewards`、`battle:growth-links`、`battle:disc-policy@1`、`battle:ai@1`、`battle:damage-pipeline@1` | [/plugins/battle](/plugins/battle) |
-| **Author** | `author@1` | 实现中（`editor:doc` 与多图项目打包工作台、`ops:console`、`telemetry:sink` 已落地；`editor:view@1`／`telemetry:sink-impl@1` 空缺） | `editor:doc`、`editor:view@1`、`ops:console`、`telemetry:sink` | [/plugins/author](/plugins/author) |
+| **Author** | `author@1` | 已完成（创作工作台、多图项目打包、本地化工坊、`ops:console`、`telemetry:sink` 均已验收；按设计保留可选视图／遥测实现位） | `editor:doc`、`editor:view@1`、`ops:console`、`telemetry:sink` | [/plugins/author](/plugins/author) |
 | **Explore** | `explore@1` | 已完成（地图、会话内道具与剧情导航范围） | `map:logic`、`explore:items`、`explore:resolve-hotspot`、`explore:resolve-trigger`、`explore:pathfinder@1` | [/plugins/explore](/plugins/explore) |
 | **Growth** | `growth@1` | 实现中（等级与强化范围已验收；觉醒、装备与技能强化已接入，跨重启缺定义保护已接入） | `growth:stats`、`growth:items`、`growth:equipments`、`growth:skill-ups`、`growth:resolve-cost`、`growth:resolve-cap`、`growth:formula@1` | [/plugins/growth](/plugins/growth) |
-| **Collection** | `collection@1` | 已完成（图鉴、任务、商店与购买事务范围） | `archive:gallery`、`quest:registry`、`vendor:shop`、`quest:resolve-completion`、`vendor:resolve-price`、`gallery:layout@1`、`quest:tracker@1` | [/plugins/collection](/plugins/collection) |
+| **Collection** | `collection@1` | 已完成（图鉴、任务含可选静态奖励发放、商店与购买事务范围） | `archive:gallery`、`quest:registry`、`vendor:shop`、`quest:resolve-completion`、`vendor:resolve-price`、`gallery:layout@1`、`quest:tracker@1` | [/plugins/collection](/plugins/collection) |
 | **Extra** | `extra@1` | 已完成（受控生命周期范围） | `extra:modules`、`extra:resolve-module`、`gameplay:module@1` | [/plugins/extra](/plugins/extra) |
 | **Online** | `online@1` | 已完成（Phase 5 全四批：底座与开放协议、账号认证、分发热更新与远程签名清单同步、活动／邮箱／社交、扭蛋与宿主持有凭据支付通道） | `account:auth`、`update:hotfix`、`liveops:schedule`、`liveops:mail`、`social:friends`、`social:profile`、`gacha:pools`、`gacha:draw`、`payment:catalog`、`payment:orders`、`online:resolve-endpoint`、`gacha:resolve-pool`、`account:on-login`、`update:on-progress`、`liveops:on-event`、`social:on-update`、`gacha:on-result`、`payment:on-order`、`net:transport@1`、`gacha:rng@1`、`payment:provider@1` | [/plugins/online](/plugins/online) |
 
 ## 契约字段怎么读
 
-每个大插件的 `contract.ts` 只登记已有真实实现的名字，构建插件据此生成 RPM。表中各列对应契约里的不同字段：
+每个大插件的 `contract.ts` 登记契约名称，构建插件据此生成 RPM；服务是否已提供、实现位是否有默认条目，以对应插件页的实际实现范围为准。表中各列对应契约里的不同字段：
 
 | 契约字段 | 含义 | 谁能改写 |
 | :--- | :--- | :--- |

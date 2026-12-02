@@ -56,10 +56,10 @@ Private keys remain solely in publisher custody. The framework only performs ver
 
 | State | Meaning | Handling |
 | :--- | :--- | :--- |
-| **Signature verified, and listed in official manifest** | Publisher registered by official manifest; content unmodified | Loaded directly |
-| **Signature verified, but NOT in official manifest** | Signature is valid, but publisher is not yet trusted by framework | User alerted explicitly; loaded upon user consent (TOFU) |
+| **Signature verified, and listed in official manifest** | Publisher identity matches the official manifest and signature verification passes | No TOFU needed; all other admission checks still apply |
+| **Signature verified, but NOT in official manifest** | Signature is valid and the publisher is outside the official manifest | Request TOFU if no matching personal trust record exists; reuse matching name/key records and adjudicate key conflicts |
 | **Signature verification failed** | Archive contents do not match signature; high probability of tampering | Load rejected |
-| **Unsigned** | No verifiable signature information present | Rejected for code units in release builds; permitted in debug; data units proceed through unsigned approval workflow |
+| **Unsigned** | No verifiable signature information present | Reject code units in release builds; debug code and non-built-in data units require archive-hash approval, renewed when contents change |
 
 > **Iron Rule: Verification Failed ≠ Unsigned ≠ Not in Manifest.**
 > "Verification failed" declares not that "this is a raw package from a third-party developer," but that "this package has almost certainly been altered by an intermediary." Collapsing these three states into a generic "signature error" deprives users of critical decision-making evidence.
@@ -68,7 +68,7 @@ Private keys remain solely in publisher custody. The framework only performs ver
 
 Supplementary rules:
 
-- **Code units** (Plugins, Mods) must be signed in release builds; debug builds permit unsigned code for development testing.
+- **Code units** (Plugins, Mods) must be signed in release builds; debug builds permit unsigned code to enter archive-hash approval for development testing.
 - **Data units** (Data Packs, Asset Packs) do not require signatures. Attack surfaces are mitigated by ensuring "security-critical UI is immune to data units," rather than requiring signatures on every asset pack.
 - If a signed unit's public key is revoked in the official manifest, **new loads** are rejected; already loaded units continue running and are not unloaded or scoped out by the revocation. Higher sequence manifests can reinstate keys.
 - Manifest expiration is not verification failure: offline scenarios continue using the verified manifest while displaying an expiration notice in the UI.

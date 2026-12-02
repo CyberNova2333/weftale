@@ -58,7 +58,7 @@ Platform consolidates disparities between standard web browsers and Tauri deskto
 | Name | Payload | Trigger Timing |
 | :--- | :--- | :--- |
 | `platform:on-capability-change` | Same as `info()` | Active backend changes, including manual slot selection, auto-selection, unregistration, or unit unload |
-| `platform:on-ui-request` | `{ view: 'save' \| 'menu' \| 'history' \| 'settings' }` | Renderer requests shell to open designated overlay; carries no callbacks and return values do not affect scenario execution |
+| `platform:on-ui-request` | `{ view: 'save' \| 'quick-save' \| 'quick-load' \| 'menu' \| 'history' \| 'settings' }` | Renderer requests shell to open designated overlay; carries no callbacks and return values do not affect scenario execution |
 | `platform:on-asset-url-change` | None | Redirection slot hooks register, unregister, or active host backend switches |
 | `ui:on-navigate` | `{ from?, to }` | Navigation stack changes; factual notification only |
 
@@ -159,7 +159,7 @@ Current built-in screens:
 | Screen | Registrant and Behavior |
 | :--- | :--- |
 | `core:home` | Registered by Platform, rendered by shell; serves as root of navigation stack at boot, displaying chapters, save/load, and standalone settings |
-| `core:settings` | Registered by Platform, rendered by shell; features Audio, Text, Display, Story Keyboard, Storage & Cleanup, Host & Platform, plus grayed-out Download Source and Account sections |
+| `core:settings` | Registered by Platform, rendered by shell; features Audio, Text, Display, Story Keyboard, Storage & Cleanup, Host & Platform, plus Online-backed Download Routes and Account sections (disabled when Online is unavailable) |
 | `core:story` | Registered by ScriptPlay; accepts `{ chapter: <chapterId> }` or `{ resume: true }` only, starting playback on mount, halting on unmount |
 
 `core:story` rejects invocations with missing arguments, combining both parameters, or passing unrecognized fields; loading saves requires the shell to call Save first before entering story mode with `{ resume: true }`. Normal scenario ends, halts on unknown instructions, and runtime errors emit `script:on-flow-end` to notify the shell; manual stops suppress this event. See [ScriptPlay](/en/plugins/scriptplay).

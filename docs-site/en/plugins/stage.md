@@ -12,7 +12,7 @@ This document was translated by an AI language model. In case of any discrepanci
 | Item | Details |
 | :--- | :--- |
 | Contract Version | `stage@1` |
-| Current Status | In Testing |
+| Current Status | Completed (registered Phase 2 scope) |
 | Source Directory | `src/core/stage/` |
 | Page Positioning | Presentation stage reference: mounting viewports, resolving portraits, compositing layers, and switching compositors |
 
@@ -149,7 +149,7 @@ Backdrop Layer
 
 **Incomplete / Limitations**:
 
-- Phase 2 complete; verified across 409 automated checks on Windows WebView2 and Android with real scenarios, backed by physical screen display capture evidence on Android.
+- Phase 2 complete; verified across 409 automated checks on Windows WebView2 and Android with real scenarios, backed by display-capture evidence from the Android emulator.
 - No built-in visual effects are bundled initially; `stage:resolve-effect` provides an extension seam only.
 - Renderers for other asset types (e.g., proprietary Live2D formats) are not bundled in this repository and must be registered via plugins.
 

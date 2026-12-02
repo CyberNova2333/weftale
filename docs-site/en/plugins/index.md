@@ -19,8 +19,8 @@ Status values are strictly "Completed / In Testing / In Progress / Unimplemented
 
 | Status | Count | Large Plugins |
 | :--- | :---: | :--- |
-| Completed | 12 | Kernel, Asset, ScriptPlay, Stage, Audio, Text, Save, Translate, Explore, Collection, Extra, Online |
-| In Progress | 4 | Platform, Battle, Author, Growth |
+| Completed | 13 | Kernel, Asset, ScriptPlay, Stage, Audio, Text, Save, Translate, Explore, Collection, Extra, Online, Author |
+| In Progress | 3 | Platform, Battle, Growth |
 | Unimplemented | 0 | — |
 
 ## Master Table
@@ -28,25 +28,25 @@ Status values are strictly "Completed / In Testing / In Progress / Unimplemented
 | Large Plugin | Contract | Status | Primary Services / Mechanism Slots / Implementation Slots | Page |
 | :--- | :---: | :---: | :--- | :--- |
 | **Kernel** | `kernel@1` | Completed | `kernel:loader`, `kernel:unit-files`, `guard:report`, `caps:*`, `kernel:pack-reader@1` | [/en/plugins/kernel](/en/plugins/kernel) |
-| **Platform** | `platform@1` | In Progress (Navigation, standalone settings, and skins integrated; Phase 4 platform adaptation unimplemented) | `platform:host`, `platform:resolve-asset-url`, `host:backend@1`, `ui:screen@1`, `ui:navigator`, `ui:skins`, `ui:screen-defaults` | [/en/plugins/platform](/en/plugins/platform) |
+| **Platform** | `platform@1` | In Progress (Navigation, standalone settings, control-level skins, multi-touch gestures, and `input:scheme@1` / `host:backend@1` landed; hardware feel checks open) | `platform:host`, `platform:resolve-asset-url`, `host:backend@1`, `ui:screen@1`, `ui:navigator`, `ui:skins`, `ui:screen-defaults`, `input:scheme@1` | [/en/plugins/platform](/en/plugins/platform) |
 | **Asset** | `asset@1` | Completed (Phase 2) | `asset:acquire`, `asset:release`, `asset:resolve-decoding`, `asset:variant-producer@1`, `asset:on-invalidate` | [/en/plugins/asset](/en/plugins/asset) |
 | **ScriptPlay** | `scriptplay@1` | Completed (Phase 2) | `script:vm`, `script:flow`, `state:flags`, `script:resolve-presentation`, `dialog:renderer@1`, `history:view@1`, `autoplay:policy@1` | [/en/plugins/scriptplay](/en/plugins/scriptplay) |
 | **Stage** | `stage@1` | Completed (Phase 2) | `stage:bg`, `stage:cast`, `stage:camera`, `stage:compose`, `stage:compositor@1`, `stage:cast-renderer@1` | [/en/plugins/stage](/en/plugins/stage) |
 | **Audio** | `audio@1` | Completed (Phase 2) | `audio:channel`, `audio:mixer`, `audio:resolve-mix`, `audio:output@1` | [/en/plugins/audio](/en/plugins/audio) |
 | **Text** | `text@1` | Completed (Phase 2) | `text:view`, `i18n:runtime`, `text:shaper@1`, `text:fonts` | [/en/plugins/text](/en/plugins/text) |
-| **Save** | `save@1` | Completed (includes orphan GC, cloud sync contracts and New Game+; autosaves remain planned) | `save:slots`, `save:orphans`, `progress:stats`, `save:backend@1` | [/en/plugins/save](/en/plugins/save) |
+| **Save** | `save@1` | Completed (includes `DB_VERSION = 5` auto/quick save slots, orphan GC, cloud sync contracts, and New Game+) | `save:slots`, `save:orphans`, `progress:stats`, `save:backend@1`, `save:cloud@1` | [/en/plugins/save](/en/plugins/save) |
 | **Translate** | `translate@1` | Completed | `translate:detect`, `translate:archive`, `translate:run`, `translate:codec@1`, `translate:emitter@1` | [/en/plugins/translate](/en/plugins/translate) |
 | **Battle** | `battle@1` | In Progress (S5, AUTO, intra-session sequencing, reward claiming, and explicit growth stat boundaries, and current damage pipeline verified; remaining gameplay exits unclosed) | `battle:host`, `battle:state`, `battle:rewards`, `battle:growth-links`, `battle:disc-policy@1`, `battle:ai@1`, `battle:damage-pipeline@1` | [/en/plugins/battle](/en/plugins/battle) |
-| **Author** | `author@1` | In Progress (`editor:doc`, multi-graph project bundling workbench, `ops:console`, and `telemetry:sink` implemented; `editor:view@1` & `telemetry:sink-impl@1` vacant) | `editor:doc`, `editor:view@1`, `ops:console`, `telemetry:sink` | [/en/plugins/author](/en/plugins/author) |
+| **Author** | `author@1` | Completed (Authoring workbench, multi-graph bundling, localization suite, `ops:console`, and `telemetry:sink` verified; optional view/telemetry slots reserved by design) | `editor:doc`, `editor:view@1`, `ops:console`, `telemetry:sink` | [/en/plugins/author](/en/plugins/author) |
 | **Explore** | `explore@1` | Completed (Map, intra-session items, and scenario navigation scope) | `map:logic`, `explore:items`, `explore:resolve-hotspot`, `explore:resolve-trigger`, `explore:pathfinder@1` | [/en/plugins/explore](/en/plugins/explore) |
 | **Growth** | `growth@1` | In Progress (Level, awakening, equipment and skill enhancement implemented; restart protection implemented) | `growth:stats`, `growth:items`, `growth:equipments`, `growth:skill-ups`, `growth:resolve-cost`, `growth:resolve-cap`, `growth:formula@1` | [/en/plugins/growth](/en/plugins/growth) |
-| **Collection** | `collection@1` | Completed (Gallery, quests, shop, and purchase transaction scope) | `archive:gallery`, `quest:registry`, `vendor:shop`, `quest:resolve-completion`, `vendor:resolve-price`, `gallery:layout@1`, `quest:tracker@1` | [/en/plugins/collection](/en/plugins/collection) |
+| **Collection** | `collection@1` | Completed (Gallery, quests with optional static rewards, shop, and purchase transaction scope) | `archive:gallery`, `quest:registry`, `vendor:shop`, `quest:resolve-completion`, `vendor:resolve-price`, `gallery:layout@1`, `quest:tracker@1` | [/en/plugins/collection](/en/plugins/collection) |
 | **Extra** | `extra@1` | Completed (Controlled lifecycle scope) | `extra:modules`, `extra:resolve-module`, `gameplay:module@1` | [/en/plugins/extra](/en/plugins/extra) |
 | **Online** | `online@1` | Completed (All 4 Phase 5 batches: foundation & open protocol, account auth, hotfix distribution & remote signing-list sync, live-ops/mail/social, gacha & host-isolated payment channels) | `account:auth`, `update:hotfix`, `liveops:schedule`, `liveops:mail`, `social:friends`, `social:profile`, `gacha:pools`, `gacha:draw`, `payment:catalog`, `payment:orders`, `online:resolve-endpoint`, `gacha:resolve-pool`, `account:on-login`, `update:on-progress`, `liveops:on-event`, `social:on-update`, `gacha:on-result`, `payment:on-order`, `net:transport@1`, `gacha:rng@1`, `payment:provider@1` | [/en/plugins/online](/en/plugins/online) |
 
 ## How to Read Contract Fields
 
-The `contract.ts` of each large plugin only registers names that have concrete implementations, based on which build tools generate the RPM. Columns in the table correspond to distinct fields in contracts:
+Each large plugin's `contract.ts` declares contract names from which build tools generate the RPM. Refer to each plugin page for which services are provided and which implementation slots have default entries. Columns in the table correspond to distinct fields in contracts:
 
 | Contract Field | Meaning | Who Can Mutate |
 | :--- | :--- | :--- |

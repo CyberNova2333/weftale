@@ -7,6 +7,55 @@ description: 项目与文档站的公开更新记录，按日期倒序，只列�
 
 本页只记录公开可核对的变化：文档站内容、实现状态、已合并的修复与已完成的测试。项目当前不按语义化版本号发布，记录以日期为序；不列内部编号、提交哈希或未公开的审计材料。
 
+## 2026-12-02
+
+### 三引擎不可变版本作用域 Service Worker 可行性验证
+
+- 新增独立无害实验夹具 `test/research/sw-scoped-feasibility/`（`scope_probe.py`、`README.md`）与工作流 `.github/workflows/sw-scoped-feasibility.yml`，验证纯静态托管无自定义响应头场景下的不可变版本作用域 Service Worker 隔离方案。
+- 本机 Docker 容器（`mcr.microsoft.com/playwright/python:v1.57.0-noble`）与 GitHub Actions（Run 46874465800）三引擎实跑结果：`chromium 143.0.7499.4` 12/12、`firefox 144.0.2` 12/12、`webkit 26.0` 12/12 PASS，强制校验 `X-Content-Type-Options: nosniff`、`unsafe-eval` 禁用 CSP、`frame-ancestors`、跨版本隔离、双源不可达与禁用 SW 显式拒入（范围仅限无害回环夹具，未涵盖完整应用冷启动与全局吊销）。
+
+### 多图多章节整项目工作台、网页 release 回环源护栏与弃用实现位审计
+
+- `Author` 落地 `src/core/author/project-pack.ts`（`createProjectWorkspace`、`readProjectBundle`）、`editor:doc` 只读项目查询（`projectSnapshot`、`listGraphs`、`listChapters`）及工作台面板（`src/shell/editor-project.ts`），支持多图跨图连线核验、章节排序与条件、媒体/多语言/皮肤合并打包、可选 Ed25519 已签名工坊命令插件（显式拒收 Mod 与节点钩子），以 `units/assets` → `units/plugins/<id>` → `units/data` 次序导出标准 `bundle`（无需修改运行时即可一次装载）并支持全项目同构试玩。Phase 6 `Author` 全部四批收口为**已完成**，严格只进 `dist-editor/`、`dist/` 保持零夹带。
+- 网页 release 源解析新增回环与开发主机拦截（拒绝 `localhost`、`*.localhost`、`127.*`、`::1`、`0.0.0.0` 等进入发布构建）；实现位新增 `deprecated`、`replacedBy`、`deprecatedSince` 声明（纳入 RPM 清单哈希）与 N-1 兼容窗口非拒绝审计码 `AUDIT_DEPRECATED_SLOT`；加固信任页 `adv-trust-loaded` 抗竞态握手；Vite 配置拆分 Pixi 懒加载分包，消除构建警告与首屏预加载。
+- 实测结论：`pnpm run typecheck` 通过；`pnpm test` 276 文件通过／11 跳过（`1831 passed | 192 skipped`，0 失败）；Linux WebKitGTK `716 passed / 17 skipped`；Windows 11 连续 5 次 Game 冷启动全绿且 Win11／Android 14／macOS 15.8.3 三端均通过 Editor／Game 冒烟与 5 份共享契约 31 通过／1 按条件跳过。
+
+### Collection 任务可选静态奖励与 Save 自动／快速存档槽（`DB_VERSION = 5`）
+
+- `Collection` 任务新增可选 `rewards?: { flag, count }[]` 静态奖励配置，领取前按序预检余额／归属／冲突、只读复核定义防篡改、顺序写奖励并将 `state = 'claimed'` 放最后，配合重入锁与 `<ul data-skin="collection.quests.rewards">` 列表覆盖；Node + Web 270 文件通过／11 跳过（`1810 passed | 191 skipped`），Linux `711 / 17`，Win11／Android 14／macOS 三端均通过 22/22 共享原生契约。
+- `Save` 新增 `src/core/save/slots.ts`，IndexedDB 升至 `DB_VERSION = 5`（新增 `'autoSaveConfig'` 对象仓库），落地 10 轮转自动槽（`auto-01`–`auto-10`，进入场景与 `core:choice` 自动抓拍并做状态指纹去重，自动页签只读、不参与云同步，可作周目继承源但不可作继承目标）与 6 快速槽（`quick-01`–`quick-06`、`F5`/`F9`／工具栏快存快读）及设置页自动开关，通过 `onAutoQuickControl` 私有注入外壳；Node + Web `1805 passed | 191 skipped`，Linux `709 / 17`，Win11／Android 14／macOS 三端均通过实机闭环及 41/41 共享契约。
+
+## 2026-12-01
+
+### 全玩法控件级皮肤深化第 1+2 批、运营后台 `ops:console` 与匿名埋点 `telemetry:sink`
+
+- 为 `core:explore`、`core:growth`、`core:gallery`/`quests`/`shop` 补齐 `data-skin` 控件级皮肤覆盖并修复高权重渐变按钮纯色覆写；在 `Author` 落地「皮肤资源包工作区」（`src/core/author/skin-pack.ts`），支持设计变量、PNG 贴图、九宫格切片、同源隔离 `<iframe>` 实时预览与双子单元 `bundle` 导出读回。合并回归 267 文件通过／11 跳过（`1786 passed | 189 skipped`），Linux `700 / 17`，Win11／Android 14 通过 7/7、macOS 6/1 跳过。
+- 落地 `Author` 媒体工作区（多图与 WAV／OGG／MP3／M4A／FLAC／WebM 音频及读回续改）、仅进 `dist-editor/` 的 `ops:console`（6 类 Online-v1 配置校验导出、8 条 `/v1/ops/*` 端点、集中错误码、本地阻断禁区与敏感凭据）与默认关闭／零 PII 白名单／7 天 TTL 的 `telemetry:sink`／`telemetry:sink-impl@1`；回归 `1767 passed | 185 skipped`，Linux `695 / 16`，Win11／Android 14 各 25/25 通过、macOS 23/2 跳过；工作区语言包支持预览读回续改。
+
+## 2026-11-26–11-28
+
+### Author 创作工作台第 1–2 批（积木／代码编辑器、工坊与语言／图片资源包）
+
+- 实现剧情积木与 IR JSON 代码双向编辑、`editor:doc` 草稿与正式导出边界、节点实时预览与完整试玩、扩展命令／节点钩子隔离、「我的积木」Ed25519 签名工坊、单图单章节剧情数据包导出、PNG 背景工作区与多语言文本工作区；通过浏览器与 Linux／Windows 11／Android 14／macOS 原生隔离实包验证。
+
+## 2026-11-25
+
+### 全仓稳定性与安全隔离加固
+
+- 完成涵盖内核权限代理、`acgcore` 字体子集化、原生热更与回环安全、独立源 CSP／OPFS 清理、Platform 偏好写盘与重复触控拦截、Trust 队列、Online 域与支付隔离、Save 孤儿清理事务及界面并发锁的多模块审查与回归加固（Node + Edge 247 文件通过／10 跳过，`1679 passed | 146 skipped`）。
+
+## 2026-11-24
+
+### Phase 5 全四批收口：`Online`（账号、热更新、活动／邮件／社交、扭蛋与支付）
+
+- 相继完成 Phase 5 第 1–4 批交付并标为**已完成**：开放 REST/JSON v1 协议（36 端点／32 错误码）、宿主持有凭据保险库与 17 条 `Callers::TrustFrame` 限定 `host.online.*` 路由、`account:auth`、`update:hotfix`（清单与归档双重禁改大插件／RPM 硬守卫与远程签名清单同步）、`liveops:schedule`/`mail`、`social:friends`/`profile`、受限鉴权代理 `host.online.authed`、`gacha:*`、`payment:*`（Rust 回环／独立信任源 HMAC-SHA256 回调核验、绝不改动单机 Save）及对应 UI；浏览器全量 `1569 passed | 142 skipped`（0 失败），Linux `590 / 12` 跳过，Win11／Android 14／macOS 均通过全部 24/24 共享契约。
+
+## 2026-11-22–11-23
+
+### Phase 4 平台适配与离线模式：多指手势、`input:scheme@1`、`host:backend@1`、手柄、减动效与性能分级
+
+- 完成剧情标准手柄轮询、剧情键盘改键保存、六项剧情多指手势（双指轻点返回、双指上滑历史、双指下滑／三指轻点隐藏恢复、双指右滑 AUTO、双指长按 SKIP）、第三方输入方案实现位 `input:scheme@1`、宿主后端 `host:backend@1` 本机持久化与「宿主与平台」切换、舞台性能分级（中位数 40 ms 判定）与系统「减少动态效果」适配，以及网页与四端原生应用级离线模式（含独立信任页按钮防丢点击修复）。
+
 ## 2026-11-18
 
 ### Save 云存档宿主契约、离线同步队列、三路冲突裁决、跨端存档包互导与云端孤儿删除传播

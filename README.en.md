@@ -31,7 +31,7 @@ Weftale is an isomorphic ADV (visual novel) framework built on the **Cordis 4** 
 
 | Area | What Weftale Delivers | Explicit Non-Goals & Hard Bounds |
 | :--- | :--- | :--- |
-| Large Plugins & Phases | All `16` `contract.ts` root plugins implemented (`15` runtime incl. `Online`, `16` editor incl. `Author`), covering full Save orphan GC, cloud save contracts / offline sync queue / `SaveBundle` interchange, New Game+, and all 4 Phase 5 `Online` batches (account auth, hotfix distribution with RPM immutability guards, live-ops/mail/social, gacha, and host-isolated payments), sealed in `rpm.json` and SHA-256 verified within 60s | **Omits** auto/quick save slots and full `Author` studio (Phase 6); `Online` provides open client protocols and isolated vaults only without backend keys or live ops servers; third parties **cannot add root plugins** |
+| Large Plugins & Phases | All `16` `contract.ts` root plugins implemented (`15` runtime incl. `Online`, `16` editor incl. `Author`), covering full Save orphan GC, cloud save contracts / offline sync queue / `SaveBundle` interchange, 10 local auto-save slots and 6 quick-save slots, New Game+, the Phase 6 `Author` studio, and all 4 Phase 5 `Online` batches (account auth, hotfix distribution with RPM immutability guards, live-ops/mail/social, gacha, and host-isolated payments), sealed in `rpm.json` and SHA-256 verified within 60s | `Online` provides open client protocols and isolated vaults only without backend keys or live ops servers; third parties **cannot add root plugins** |
 | Host Capabilities | Exposes `caps:raw-bytes` (T3) and `caps:fs-read` (T2) via host-proxied reads with SHA-256 snapshot checks | `caps:net-fetch` is **currently unavailable**; hosts **never hand raw capability handles** to extensions (`createCap` throws) |
 | Admission & Trust Split | 7-step loader + Ed25519 + stateless `judge` with isolated trust origin (`5174` / Tauri origin) & TOFU consent | `release` builds reject unsigned code unconditionally; `assets/sui/` security-critical UI refuses custom overrides |
 | Content & Migration | Isolated Worker + offline `acgcore` decode external inputs to neutral Script IR v1 alongside original sample story | Repositories bundle **zero** third-party assets/scripts and zero automatic legacy data migration scripts |
@@ -41,7 +41,7 @@ flowchart LR
   A["Input Sources & Packs (ZIP / Dir)"] --> B["Isolated Translation & Inspect (Worker / acgcore)"]
   B --> C["Stateless Guard Judge (allow / pending / reject)"]
   C --> D["Separate-Origin Trust UI (5174 / Tauri Origin)"]
-  C --> E["Cordis Root Mount (14 runtime / 15 editor)"]
+  C --> E["Cordis Root Mount (15 runtime / 16 editor)"]
   E --> F["Presentation & Save Output (PixiJS 8 / Web / Tauri 2)"]
   D --> C
 ```
@@ -76,7 +76,7 @@ Vite compiles the `acgcore` crate offline into WebAssembly during builds so the 
 
 No. Root plugins are sealed into `rpm.json` at build time, and external units pass signature/hash inspection, stateless guard rules, and separate-origin user approval with fail-closed rollback on errors.
 
-### Why do different pages mention 14, 15, and 16 plugins?
+### Why does runtime have 15 plugins while editor has 16?
 
 All 16 large plugins in the architecture now have `contract.ts` definitions and concrete implementations: `runtime` ships `15` root plugins (including completed `Online`), while `editor` includes `Author` to reach `16`.
 

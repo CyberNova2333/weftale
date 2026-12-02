@@ -27,7 +27,8 @@ Save records and restores scenario playback progress, and registers flag namespa
 - Saving, reading, deleting, and summarizing manual save slots;
 - Serialization, deserialization, and structural validation of save payload objects;
 - Ownership registration and orphan state management for flag namespaces;
-- Cloud save host contracts (`save:cloud` / `save:cloud@1`), IndexedDB `DB_VERSION = 4` persistent offline sync queue, revision- and digest-based conflict detection and resolution, cross-host `SaveBundle` interchange, and cloud orphan deletion propagation;
+- Cloud save host contracts (`save:cloud` / `save:cloud@1`), IndexedDB `DB_VERSION = 5` persistent offline sync queue (adding `'autoSaveConfig'` alongside `'syncMeta'`, `'syncQueue'`, `'syncConflicts'`, and `'remoteTombstones'`), revision- and digest-based conflict detection and resolution, cross-host `SaveBundle` interchange, and cloud orphan deletion propagation;
+- Rotating auto-save slots (`auto-01`–`auto-10`, captured on scene entry and `core:choice` with state fingerprint deduplication) and rotating quick-save slots (`quick-01`–`quick-06`, via playback toolbar "Quick Save"/"Quick Load" and `F5`/`F9`);
 - Querying and batched persistence of read dialogue keys;
 - Saving and restoring Stage snapshots when Stage is present.
 
@@ -35,7 +36,7 @@ Save records and restores scenario playback progress, and registers flag namespa
 
 - Defining script VM states or managing scenario resumption (see [ScriptPlay](/en/plugins/scriptplay));
 - Concrete presentation execution for visuals or audio (see [Stage](/en/plugins/stage) and [Audio](/en/plugins/audio));
-- Built-in centralized remote cloud account backends and autosaves; these belong to subsequent phases or external implementation slot providers;
+- Built-in centralized remote cloud account backends (delegated to external `save:cloud@1` providers);
 - The visual presentation of save management screens; the built-in shell merely consumes services from this plugin.
 
 ## Public Interfaces
@@ -95,7 +96,7 @@ Each entry in `groups` has a `kind`, a display `label`, and `entries`. Use profi
 
 Legacy saves without a round number produce a slot marked “first carryover”. Its next descendant shows “second carryover”. For a known first playthrough, the new slot displays round two. The count survives saving, loading and bundle transfer.
 
-Call `save:slots.previewInheritance(source)`, then pass the selected rule ID and its token to `inherit(source, target, id, token)`. Reopen the preview if its source or rule changes. The destination must still be empty at write time.
+Call `save:slots.previewInheritance(source)`, then pass the selected rule ID and its token to `inherit(source, target, id, token)`. Reopen the preview if its source or rule changes. The destination must still be empty at write time. Auto and quick slots may both serve as inheritance sources, but neither may be the new playthrough's destination.
 
 ### Storage plugin support
 
@@ -156,10 +157,10 @@ The framework journals the confirmed request before calling the backend. When th
 
 ## Current Implementation Scope
 
-- **Completed**: Manual slot saving, loading, deletion, and summaries; JSON codec; IndexedDB `DB_VERSION = 4` backend with `'gcConfig'`, `'publicBlocks'`, `'syncMeta'`, `'syncQueue'`, `'syncConflicts'`, and `'remoteTombstones'` stores and transactional atomic commits; flag ownership (`schema: 2` forward-migrating `schema: 1`), orphan flagging, and write restrictions; complete orphan GC (`boot:settled` non-blocking trigger, default `30`-day dormancy / `64 MiB` quota / `7`-day anti-fatigue cooldown, shared in-app confirmation modal + `core:settings` Storage & Cleanup tab, default `public` purge plus explicit opt-in & secondary-confirmed stripping of unloaded units' `closed` flag blocks from save slots, and `save:on-gc-completed` emission); cloud save host contracts (`save:cloud` / `save:cloud@1`), persistent offline sync queue, conflict detection using the base revision and content digests, with choices to keep the local save, use the remote save, or keep both, JCS + SHA-256 verified cross-host `SaveBundle` interchange, and cloud orphan deletion propagation (`public` local-only, `closed` claimed-wins and `pending-confirm`); read dialogue tracking; Stage snapshot persistence and restoration; built-in shell with 20 manual slots plus on-demand copy slots, overwrite confirmation dialogs, and missing unit notifications.
-- **Unimplemented**: Autosaves and quick slots are disabled in the UI; built-in centralized remote cloud account backends are not implemented.
+- **Completed**: Manual slot saving, loading, deletion, and summaries; rotating auto-save slots (`auto-01`–`auto-10`, read-only Auto tab, disallowed from manual overwrite, excluded from New Game+ targets, cloud sync, and default bundle export, but available for explicitly selected export) and quick-save slots (`quick-01`–`quick-06`, excluded from New Game+ targets but included in cloud sync and default bundle export, `F5`/`F9`, toolbar triggers, and Storage & Cleanup auto-save toggle); JSON codec; IndexedDB `DB_VERSION = 5` backend with `'gcConfig'`, `'publicBlocks'`, `'syncMeta'`, `'syncQueue'`, `'syncConflicts'`, `'remoteTombstones'`, and `'autoSaveConfig'` stores and transactional atomic commits; flag ownership (`schema: 2` forward-migrating `schema: 1`), orphan flagging, and write restrictions; complete orphan GC (`boot:settled` non-blocking trigger, default `30`-day dormancy / `64 MiB` quota / `7`-day anti-fatigue cooldown, shared in-app confirmation modal + `core:settings` Storage & Cleanup tab, default `public` purge plus explicit opt-in & secondary-confirmed stripping of unloaded units' `closed` flag blocks from save slots, and `save:on-gc-completed` emission); cloud save host contracts (`save:cloud` / `save:cloud@1`), persistent offline sync queue, conflict detection using the base revision and content digests, with choices to keep the local save, use the remote save, or keep both, JCS + SHA-256 verified cross-host `SaveBundle` interchange, and cloud orphan deletion propagation (`public` local-only, `closed` claimed-wins and `pending-confirm`); read dialogue tracking; Stage snapshot persistence and restoration; built-in shell with 20 manual slots plus on-demand copy slots, overwrite confirmation dialogs, and missing unit notifications.
+- **Unimplemented**: Built-in centralized remote cloud account backends are not implemented (`save:cloud@1` remains a host/third-party implementation slot).
 - By design, unloading units marks data as orphaned without deleting progress; orphan GC and cloud `closed` tombstones clean only after conditions and explicit local in-app confirmation (never auto-cleaning `closed` blocks without explicit opt-in and secondary confirmation).
-- Closed `SaveGcControl` handles (`config.onGcControl`) and `SaveCloudControl` handles (`status`, `conflicts`, `queue`, `pendingTombstones`, `syncNow`, `resolveConflict`, `exportBundle`, `importBundle`, `dismissTombstone` via `config.onCloudControl`) are injected strictly into the built-in shell, staying absent from ordinary `ctx` services and exposing zero mechanism slots while `save:orphans` stays read-only (`list()`).
+- Closed `SaveGcControl` handles (`config.onGcControl`), `SaveCloudControl` handles (`status`, `conflicts`, `queue`, `pendingTombstones`, `syncNow`, `resolveConflict`, `exportBundle`, `importBundle`, `dismissTombstone` via `config.onCloudControl`), and `SaveAutoQuickControl` handles (`config.onAutoQuickControl`) are injected strictly into the built-in shell, staying absent from ordinary `ctx` services and exposing zero mechanism slots while `save:slots` stays at 6 public methods and `save:orphans` stays read-only (`list()`).
 
 ## Related Links
 
@@ -169,4 +170,4 @@ The framework journals the confirmed request before calling the backend. When th
 - [Orphan Tracking and Cleanup](/en/architecture/orphans): Full lifecycle architecture, `boot:settled`, GC thresholds, and two-step safety boundaries.
 - [ScriptPlay](/en/plugins/scriptplay): VM states, flags, and scenario resumption entry points.
 
-2026-11-18 verification note: Phase 4 full orphan GC and cloud save host contracts / IndexedDB `DB_VERSION = 4` offline sync queue / 3-way conflict resolution / cross-host `SaveBundle` interchange / cloud orphan deletion propagation are verified (`1444 passed | 105 skipped` across Node & Web; Windows 11 & Android 14 `519 passed | 4 skipped`; Linux WebKitGTK `511 passed | 12 skipped`; latest full test matrix tracked on [Current Status & Tests](/en/phases/status)).
+2026-12-02 verification note: Building on the 2026-11-18 orphan GC and cloud save contracts, rotating auto/quick save slots (IndexedDB `DB_VERSION = 5`, `auto-01`–`auto-10`, `quick-01`–`quick-06`, and auto-save settings toggle) are landed and verified (`1805 passed | 191 skipped` across Node & Web over 270 passed / 11 skipped files; Linux WebKitGTK `709 passed / 17 skipped`; native packages on a Windows 11 VM, Android 14 emulator, and macOS 15.8.3 VM each pass interactive end-to-end auto/quick save/load loops plus all 41 shared native contracts covering `save-auto-quick` 9, `save-inheritance` 6, `save-indexeddb` 6, `save-cloud` 10, and `playback-renderers` 10; latest full test matrix tracked on [Current Status & Tests](/en/phases/status)).

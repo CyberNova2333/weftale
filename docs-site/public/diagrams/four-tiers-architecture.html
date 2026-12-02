@@ -5326,7 +5326,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <div class="pulse-dot"></div>
         <h1>Weftale 四层架构全景图</h1>
       </div>
-      <p class="subtitle">外壳隔离、内核装载、RPM 大插件与扩展资产流转</p>
+      <p class="subtitle">同 Realm 装载、独立信任源与内容资产流转</p>
     </div>
 
 
@@ -5336,7 +5336,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
          data-preset-badge-editorial-plate="ARCHIFY / PLATE 04">
       <svg viewBox="0 0 950 472" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-node-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="7.5" data-reader-primary-text="14">
         <title id="archify-diagram-title">Weftale 四层架构全景图</title>
-        <desc id="archify-diagram-description">外壳隔离、内核装载、RPM 大插件与扩展资产流转</desc>
+        <desc id="archify-diagram-description">同 Realm 装载、独立信任源与内容资产流转</desc>
         <!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
@@ -5381,9 +5381,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <rect width="100%" height="100%" fill="url(#grid)" />
 
         <!-- Boundaries (behind everything) -->
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="0" data-composition-frame-label="受保护宿主边界 (Host Realm)" x="10" y="130" width="420" height="274" rx="12" class="c-region" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="0" data-composition-frame-label="主页面同 Realm" x="10" y="130" width="900" height="124" rx="12" class="c-region" stroke-width="1"/>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="1" data-composition-frame-label="扩展生态域 (Extension Realm)" x="470" y="130" width="440" height="274" rx="12" class="c-region" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="1" data-composition-frame-label="独立信任源" x="240" y="290" width="180" height="114" rx="12" class="c-region" stroke-width="1"/>
 
         <!-- Connection paths (before components for correct z-order) -->
         <g data-graph-role="automatic-crossover" style="--step:0">
@@ -5404,7 +5404,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </g>
         <g data-graph-role="automatic-crossover" style="--step:4">
           <path data-graph-role="automatic-crossover-underlay" d="M 730 199 L 698 199 Q 690 199 690 207 L 690 344 Q 690 352 682 352 L 650 352" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="subplugins" data-edge-to="datapack" data-edge-label="注册表合并" data-edge-key="4" data-edge-id="sub-data" data-composition-points="730,199;690,199;690,352;650,352" data-composition-crossover="halo" data-composition-independent="true" d="M 730 199 L 698 199 Q 690 199 690 207 L 690 344 Q 690 352 682 352 L 650 352" class="a-dashed" data-animate="edge" style="--step:4" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-edge-from="kernel" data-edge-to="datapack" data-edge-label="注册表装载" data-edge-key="4" data-edge-id="kernel-data" data-composition-points="400,207;450,207;450,352;500,352" data-composition-crossover="halo" data-composition-independent="true" d="M 400 207 L 442 207 Q 450 207 450 215 L 450 344 Q 450 352 458 352 L 500 352" class="a-dashed" data-animate="edge" style="--step:4" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:5">
           <path data-graph-role="automatic-crossover-underlay" d="M 575 224 L 575 264 Q 575 272 583 272 L 797 272 Q 805 272 805 280 L 805 320" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -5412,8 +5412,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </g>
 
         <!-- Components -->
-        <g id="node-shell" data-node-id="shell" data-node-label="内置外壳" tabindex="0" role="button" aria-label="Focus 内置外壳, Shell Host &amp; UI, 受保护宿主边界 (Host Realm)" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Shell Host &amp; UI" data-node-tag="Native Realm" data-node-context="受保护宿主边界 (Host Realm)">
-          <title>内置外壳 · Shell Host &amp; UI · 受保护宿主边界 (Host Realm) · Native Realm</title>
+        <g id="node-shell" data-node-id="shell" data-node-label="内置外壳" tabindex="0" role="button" aria-label="Focus 内置外壳, Shell UI &amp; Control, 主页面同 Realm" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Shell UI &amp; Control" data-node-tag="Same Realm" data-node-context="主页面同 Realm">
+          <title>内置外壳 · Shell UI &amp; Control · 主页面同 Realm · Same Realm</title>
           <rect x="40" y="160" width="140" height="64" rx="8" class="c-mask"/>
           <rect x="40" y="160" width="140" height="64" rx="8" class="c-frontend" data-animate="node" style="--step:0" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(46 166) scale(0.6875)">
@@ -5423,12 +5423,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="110" y="190" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">内置外壳</text>
-        <text data-detail="context" x="110" y="206" class="t-muted" font-size="9" text-anchor="middle">Shell Host &amp; UI</text>
-        <text data-detail="fine" x="110" y="216" class="t-frontend" font-size="7" text-anchor="middle">Native Realm</text>
+        <text data-detail="context" x="110" y="206" class="t-muted" font-size="9" text-anchor="middle">Shell UI &amp; Control</text>
+        <text data-detail="fine" x="110" y="216" class="t-frontend" font-size="7" text-anchor="middle">Same Realm</text>
         </g>
 
-        <g id="node-kernel" data-node-id="kernel" data-node-label="Kernel 核心" tabindex="0" role="button" aria-label="Focus Kernel 核心, Guard &amp; Lifecycle, 受保护宿主边界 (Host Realm)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Guard &amp; Lifecycle" data-node-tag="Cordis Core" data-node-context="受保护宿主边界 (Host Realm)">
-          <title>Kernel 核心 · Guard &amp; Lifecycle · 受保护宿主边界 (Host Realm) · Cordis Core</title>
+        <g id="node-kernel" data-node-id="kernel" data-node-label="Kernel 核心" tabindex="0" role="button" aria-label="Focus Kernel 核心, Guard &amp; Lifecycle, 主页面同 Realm" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Guard &amp; Lifecycle" data-node-tag="Cordis Core" data-node-context="主页面同 Realm">
+          <title>Kernel 核心 · Guard &amp; Lifecycle · 主页面同 Realm · Cordis Core</title>
           <rect x="260" y="160" width="140" height="64" rx="8" class="c-mask"/>
           <rect x="260" y="160" width="140" height="64" rx="8" class="c-backend" data-animate="node" style="--step:1" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(266 166) scale(0.6875)">
@@ -5439,21 +5439,21 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="fine" x="330" y="216" class="t-backend" font-size="7" text-anchor="middle">Cordis Core</text>
         </g>
 
-        <g id="node-trust" data-node-id="trust" data-node-label="独立信任沙箱" tabindex="0" role="button" aria-label="Focus 独立信任沙箱, Trust Page &amp; Verifier, 受保护宿主边界 (Host Realm)" aria-pressed="false" data-node-kind="security" data-node-sublabel="Trust Page &amp; Verifier" data-node-tag="Isolated Origin" data-node-context="受保护宿主边界 (Host Realm)">
-          <title>独立信任沙箱 · Trust Page &amp; Verifier · 受保护宿主边界 (Host Realm) · Isolated Origin</title>
+        <g id="node-trust" data-node-id="trust" data-node-label="独立信任页" tabindex="0" role="button" aria-label="Focus 独立信任页, Trust Page &amp; Verifier, 独立信任源" aria-pressed="false" data-node-kind="security" data-node-sublabel="Trust Page &amp; Verifier" data-node-tag="Isolated Origin" data-node-context="独立信任源">
+          <title>独立信任页 · Trust Page &amp; Verifier · 独立信任源 · Isolated Origin</title>
           <rect x="260" y="320" width="140" height="64" rx="8" class="c-mask"/>
           <rect x="260" y="320" width="140" height="64" rx="8" class="c-security" data-animate="node" style="--step:3" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(266 326) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="330" y="350" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">独立信任沙箱</text>
+          <text data-node-label="" data-detail-anchor="" x="330" y="350" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">独立信任页</text>
         <text data-detail="context" x="330" y="366" class="t-muted" font-size="9" text-anchor="middle">Trust Page &amp; Verifier</text>
         <text data-detail="fine" x="330" y="376" class="t-security" font-size="7" text-anchor="middle">Isolated Origin</text>
         </g>
 
-        <g id="node-rpm" data-node-id="rpm" data-node-label="RPM 根大插件" tabindex="0" role="button" aria-label="Focus RPM 根大插件, Battle / Stage / Save, 扩展生态域 (Extension Realm)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Battle / Stage / Save" data-node-tag="Root Plugin" data-node-context="扩展生态域 (Extension Realm)">
-          <title>RPM 根大插件 · Battle / Stage / Save · 扩展生态域 (Extension Realm) · Root Plugin</title>
+        <g id="node-rpm" data-node-id="rpm" data-node-label="RPM 根大插件" tabindex="0" role="button" aria-label="Focus RPM 根大插件, Battle / Stage / Save, 主页面同 Realm" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Battle / Stage / Save" data-node-tag="Root Plugin" data-node-context="主页面同 Realm">
+          <title>RPM 根大插件 · Battle / Stage / Save · 主页面同 Realm · Root Plugin</title>
           <rect x="500" y="160" width="150" height="64" rx="8" class="c-mask"/>
           <rect x="500" y="160" width="150" height="64" rx="8" class="c-backend" data-animate="node" style="--step:2" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(506 166) scale(0.6875)">
@@ -5464,8 +5464,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="fine" x="575" y="216" class="t-backend" font-size="7" text-anchor="middle">Root Plugin</text>
         </g>
 
-        <g id="node-subplugins" data-node-id="subplugins" data-node-label="普通插件 &amp; Mod" tabindex="0" role="button" aria-label="Focus 普通插件 &amp; Mod, Hook &amp; Intercept, 扩展生态域 (Extension Realm)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Hook &amp; Intercept" data-node-tag="Extension" data-node-context="扩展生态域 (Extension Realm)">
-          <title>普通插件 &amp; Mod · Hook &amp; Intercept · 扩展生态域 (Extension Realm) · Extension</title>
+        <g id="node-subplugins" data-node-id="subplugins" data-node-label="普通插件 &amp; Mod" tabindex="0" role="button" aria-label="Focus 普通插件 &amp; Mod, Hook &amp; Intercept, 主页面同 Realm" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Hook &amp; Intercept" data-node-tag="Extension" data-node-context="主页面同 Realm">
+          <title>普通插件 &amp; Mod · Hook &amp; Intercept · 主页面同 Realm · Extension</title>
           <rect x="730" y="160" width="150" height="64" rx="8" class="c-mask"/>
           <rect x="730" y="160" width="150" height="64" rx="8" class="c-backend" data-animate="node" style="--step:4" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(736 166) scale(0.6875)">
@@ -5476,8 +5476,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="fine" x="805" y="216" class="t-backend" font-size="7" text-anchor="middle">Extension</text>
         </g>
 
-        <g id="node-datapack" data-node-id="datapack" data-node-label="数据包 (Datapack)" tabindex="0" role="button" aria-label="Focus 数据包 (Datapack), IR 条目求值, 扩展生态域 (Extension Realm)" aria-pressed="false" data-node-kind="database" data-node-sublabel="IR 条目求值" data-node-tag="Content Layer" data-node-context="扩展生态域 (Extension Realm)">
-          <title>数据包 (Datapack) · IR 条目求值 · 扩展生态域 (Extension Realm) · Content Layer</title>
+        <g id="node-datapack" data-node-id="datapack" data-node-label="数据包 (Datapack)" tabindex="0" role="button" aria-label="Focus 数据包 (Datapack), IR 条目求值, 无代码内容与资产" aria-pressed="false" data-node-kind="database" data-node-sublabel="IR 条目求值" data-node-tag="Content Layer" data-node-context="无代码内容与资产">
+          <title>数据包 (Datapack) · IR 条目求值 · 无代码内容与资产 · Content Layer</title>
           <rect x="500" y="320" width="150" height="64" rx="8" class="c-mask"/>
           <rect x="500" y="320" width="150" height="64" rx="8" class="c-database" data-animate="node" style="--step:5" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(506 326) scale(0.6875)">
@@ -5489,8 +5489,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="fine" x="575" y="376" class="t-database" font-size="7" text-anchor="middle">Content Layer</text>
         </g>
 
-        <g id="node-resourcepack" data-node-id="resourcepack" data-node-label="资源包 (ResourcePack)" tabindex="0" role="button" aria-label="Focus 资源包 (ResourcePack), Assets 纹理/音频, 扩展生态域 (Extension Realm)" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="Assets 纹理/音频" data-node-tag="Presentation" data-node-context="扩展生态域 (Extension Realm)">
-          <title>资源包 (ResourcePack) · Assets 纹理/音频 · 扩展生态域 (Extension Realm) · Presentation</title>
+        <g id="node-resourcepack" data-node-id="resourcepack" data-node-label="资源包 (ResourcePack)" tabindex="0" role="button" aria-label="Focus 资源包 (ResourcePack), Assets 纹理/音频, 无代码内容与资产" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="Assets 纹理/音频" data-node-tag="Presentation" data-node-context="无代码内容与资产">
+          <title>资源包 (ResourcePack) · Assets 纹理/音频 · 无代码内容与资产 · Presentation</title>
           <rect x="730" y="320" width="150" height="64" rx="8" class="c-mask"/>
           <rect x="730" y="320" width="150" height="64" rx="8" class="c-cloud" data-animate="node" style="--step:6" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(736 326) scale(0.6875)">
@@ -5518,9 +5518,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <rect x="651.4" y="165" width="77.2" height="14" rx="3" class="c-mask"/>
           <text x="690" y="175" class="t-edge-default" font-size="8" text-anchor="middle">服务与插槽提供</text>
         </g>
-        <g data-detail="context" data-edge-from="subplugins" data-edge-to="datapack" data-edge-label="注册表合并" data-edge-key="4" data-edge-id="sub-data">
-          <rect x="626" y="230.25" width="58" height="14" rx="3" class="c-mask"/>
-          <text x="655" y="240.25" class="t-edge-dashed" font-size="8" text-anchor="middle">注册表合并</text>
+        <g data-detail="context" data-edge-from="kernel" data-edge-to="datapack" data-edge-label="注册表装载" data-edge-key="4" data-edge-id="kernel-data">
+          <rect x="421" y="272" width="58" height="14" rx="3" class="c-mask"/>
+          <text x="450" y="282" class="t-edge-dashed" font-size="8" text-anchor="middle">注册表装载</text>
         </g>
         <g data-detail="context" data-edge-from="rpm" data-edge-to="resourcepack" data-edge-label="资产覆盖读取" data-edge-key="5" data-edge-id="rpm-res">
           <rect x="501.40000000000003" y="241" width="67.6" height="14" rx="3" class="c-mask"/>
@@ -5528,14 +5528,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </g>
 
         <!-- Boundary labels (foreground masks keep routes out of titles) -->
-        <g data-graph-role="structural-frame-label" data-composition-frame-id="0" data-composition-frame-kind="region" data-composition-frame-label="受保护宿主边界 (Host Realm)">
+        <g data-graph-role="structural-frame-label" data-composition-frame-id="0" data-composition-frame-kind="region" data-composition-frame-label="主页面同 Realm">
           <rect data-graph-role="structural-frame-label-mask" x="14" y="140" width="155.79999999999998" height="16" rx="3" class="c-mask"/>
-          <text data-boundary-label="" x="18" y="153" class="t-cloud" font-size="9" font-weight="600">受保护宿主边界 (Host Realm)</text>
+          <text data-boundary-label="" x="18" y="153" class="t-cloud" font-size="9" font-weight="600">主页面同 Realm</text>
         </g>
 
-        <g data-graph-role="structural-frame-label" data-composition-frame-id="1" data-composition-frame-kind="region" data-composition-frame-label="扩展生态域 (Extension Realm)">
-          <rect data-graph-role="structural-frame-label-mask" x="474" y="140" width="161.2" height="16" rx="3" class="c-mask"/>
-          <text data-boundary-label="" x="478" y="153" class="t-cloud" font-size="9" font-weight="600">扩展生态域 (Extension Realm)</text>
+        <g data-graph-role="structural-frame-label" data-composition-frame-id="1" data-composition-frame-kind="region" data-composition-frame-label="独立信任源">
+          <rect data-graph-role="structural-frame-label-mask" x="244" y="300" width="62" height="16" rx="3" class="c-mask"/>
+          <text data-boundary-label="" x="248" y="313" class="t-cloud" font-size="9" font-weight="600">独立信任源</text>
         </g>
 
         <!-- Legend -->
@@ -5745,8 +5745,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>四层边界原则</h3>
         </div>
         <ul>
-          <li>外壳与核心宿主完全隔绝不可信代码直接越权</li>
-          <li>大插件 (RPM) 形成骨架，小插件只挂载明确声明的接口位</li>
+          <li>外壳、Kernel、根插件与普通 Plugin／Mod 共享主页面 Realm；ctx 裁剪不是技术隔离</li>
+          <li>真正隔离边界包括独立源信任页、隔离翻译器与宿主持有能力；图中信任页单独成域</li>
         </ul>
       </div>
 
@@ -5756,8 +5756,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>内容与表现分离</h3>
         </div>
         <ul>
-          <li>Datapack 仅承载剧情、战斗与养成等纯数据计算</li>
-          <li>ResourcePack 仅承载静态图片、音频与本地化材质</li>
+          <li>Datapack 承载由框架解释的剧情、战斗与养成数据</li>
+          <li>ResourcePack 提供图像、音频、字体、本地化与白名单控件皮肤</li>
         </ul>
       </div>
     </div>

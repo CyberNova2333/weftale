@@ -54,7 +54,7 @@ Platform 把「网页」与「Tauri 宿主」的差异收在一个抽象后面�
 | 名称 | 载荷 | 触发时机 |
 | :--- | :--- | :--- |
 | `platform:on-capability-change` | 与 `info()` 相同 | 生效后端变化，包括直接操作实现位、自动选中、撤销登记与单元卸载 |
-| `platform:on-ui-request` | `{ view: 'save' \| 'menu' \| 'history' \| 'settings' }` | 渲染器请求外壳打开对应界面；不携带回调，返回值不影响剧本 |
+| `platform:on-ui-request` | `{ view: 'save' \| 'quick-save' \| 'quick-load' \| 'menu' \| 'history' \| 'settings' }` | 渲染器请求外壳打开对应界面；不携带回调，返回值不影响剧本 |
 | `platform:on-asset-url-change` | 无 | 重定向插槽的钩子登记、撤销，或生效宿主后端切换 |
 | `ui:on-navigate` | `{ from?, to }` | 导航栈每次变化；只广播事实 |
 
@@ -155,7 +155,7 @@ Kernel 每次调用 `load` 时通过 Cordis 读取 `host:backend@1` 的当前条
 | 界面 | 登记方与行为 |
 | :--- | :--- |
 | `core:home` | Platform 登记，外壳绘制；作为启动时的栈底，展示实际章节与存读档、独立设置入口 |
-| `core:settings` | Platform 登记，外壳绘制；包含声音、文字、画面、剧情键盘、存储与清理、宿主与平台，以及置灰的下载线路与账号分组 |
+| `core:settings` | Platform 登记，外壳绘制；包含声音、文字、画面、剧情键盘、存储与清理、宿主与平台，以及由 Online 接入的下载线路与账号分组（Online 未提供时置灰） |
 | `core:story` | ScriptPlay 登记；参数只收 `{ chapter: <章节 ID> }` 或 `{ resume: true }`，挂载即播放，撤销即停播 |
 
 `core:story` 参数缺失、两种参数并用或含其他字段时拒绝打开；读档由外壳先调用 Save，再以 `{ resume: true }` 进入剧情。正常结束、未知指令停止和运行错误经 `script:on-flow-end` 通知外壳；主动停播不发该通知。完整载荷见 [ScriptPlay](/plugins/scriptplay)。

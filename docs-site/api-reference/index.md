@@ -33,7 +33,7 @@ import { apiSpecZh } from '../.vitepress/data/api-spec'
 
 ### 七段装载管线与无状态 guard judge (`judge`) {#guard-judge-pipeline}
 
-仅在根启动与扩展装载时执行一次纯函数三态裁决（`allow` / `pending` / `reject`），release 下禁止未签名代码单元。
+在根启动与扩展装载的准入阶段执行纯函数三态裁决（`allow` / `pending` / `reject`）；等待用户答复后重读信任快照并重新裁决，release 下禁止未签名代码单元。运行期服务方法另受方法级调用策略检查。
 
 ### 中立剧本图 IR v1 Schema (`script:graphs`) {#schema-script-ir-v1}
 

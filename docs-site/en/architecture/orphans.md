@@ -11,7 +11,7 @@ This document was translated by an AI language model. In case of any discrepanci
 
 Unloading a unit does not equate to deleting the persistent data it has written. Effect rollbacks dismantle in-memory registrations within the process, but cannot reach save slots, IndexedDB, caches, or cloud synchronization state. Consequently, **lingering state after uninstallation is not a bug, but an inherent architectural reality**; this page defines the sole legitimate disposal path for this reality.
 
-Current Status: **Attribution registration, orphan marking, and comprehensive local Garbage Collection (GC) are Completed and verified across Web and native hosts (cloud sync orphan deletion propagation remains to be finalized alongside cloud sync protocols)**. For related interfaces, see [Save Plugin Reference](/en/plugins/save); for manifest fields, see [Package Manifest](/en/reference/manifest).
+Current Status: **Attribution registration, orphan marking, full Garbage Collection (GC), and cloud deletion propagation are Completed, with recorded Web and native-host acceptance**. Remote cleanup suggestions still require local claimed-data protection and secondary confirmation, as described below. For related interfaces, see [Save Plugin Reference](/en/plugins/save); for manifest fields, see [Package Manifest](/en/reference/manifest).
 
 ## Terminology
 
@@ -160,7 +160,7 @@ Units declare cleanability via `persistence` in their manifest:
 | Value | Meaning | Typical Use Case |
 | --- | --- | --- |
 | `none` | Writes no persistent data | Pure presentation or calculation units |
-| `closed` | Permanently non-cleanable | User progression, irreversible gameplay data |
+| `closed` | Never auto-cleaned or selected by default; unloaded units' save-slot flag blocks may be stripped only after explicit selection and secondary confirmation | User progression and non-reconstructible data; slot containers and other units remain intact |
 | `public` | Cleanable | Caches, reconstructible derived state |
 
 Strict requirements:
@@ -184,7 +184,7 @@ Flag ownership operates under a parallel rule: packages declare owned flag names
 
 - **When Disabled**: Automated prompts and sweeps cease, while orphan tracking continues in the background and users can still initiate manual scans with explicit secondary confirmation from Settings.
 - Consequences of disabling are surfaced transparently via a persistent warning banner: orphan data will **accumulate indefinitely**.
-- Configuration persists in the dedicated `closed` IndexedDB object store `'gcConfig'` (`DB_VERSION = 3` introduced, carried forward into `DB_VERSION = 4` alongside `'syncMeta'`, `'syncQueue'`, `'syncConflicts'`, and `'remoteTombstones'`). If units could rewrite thresholds, they could immunize themselves against cleanup or induce deletion of others' data.
+- Configuration persists in the dedicated `closed` IndexedDB object store `'gcConfig'` (`DB_VERSION = 3` introduced, carried forward into `DB_VERSION = 4` alongside `'syncMeta'`, `'syncQueue'`, `'syncConflicts'`, and `'remoteTombstones'`, and into `DB_VERSION = 5` alongside `'autoSaveConfig'`). If units could rewrite thresholds, they could immunize themselves against cleanup or induce deletion of others' data.
 - All configuration options, default thresholds, and the `core:settings` Storage & Cleanup tab are **now implemented**.
 
 ## Platform Considerations

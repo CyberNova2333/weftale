@@ -24,7 +24,7 @@ The former is determined by write edges and the policy of the target being writt
 | Calling `provide` inside an isolate domain to replace the active provider | Yes | Write Edge |
 | Writing registry entries from a Data Pack | Not applicable (codeless) | Content override, does not count as write edge |
 
-The definition of a write edge is singular: **altering the observable behavior of existing nodes outside an extension's own subtree**. Read edges alter no existing nodes, remaining Plugins; write edges alter existing nodes, categorizing the unit as a Mod.
+A write edge means **altering the observable behavior of existing nodes outside an extension's own subtree**. Reading a service or subscribing to notifications does not itself create a write edge. Service calls are checked separately against method policies: `public` calls need no additional grant; `trusted` calls must be declared in `writes.invokes` and approved; `ask-on-use` methods declared `async: true` request consent when called; and `closed` methods are unavailable to extensions. Declaring or making an approved method call alone does not reclassify a Plugin as a Mod.
 
 Code units must declare all write edges within `writes` in their manifest:
 
@@ -39,7 +39,7 @@ If any of `hooks`, `intercepts`, or `isolateProvides` is non-empty, the unit is 
 
 ## Who Declares Policy
 
-Policy represents the **static degree of openness declared by the target being modified**, not a self-attestation by the caller, nor a runtime negotiation.
+Policy is the **static degree of openness declared by the target being modified**. A caller cannot redefine it. Approval determines whether that caller receives a grant under the declared policy, including runtime consent for async `ask-on-use` methods; approval does not change the policy itself.
 
 | Question | Rule |
 | :--- | :--- |
@@ -114,7 +114,7 @@ Verification is strictly bidirectional:
 - **Invoked without declaration**: Fails immediately at the call site; will not silently take effect.
 - **Declared without occurring**: Judged equally non-compliant; unmounted post-load. Declarations are promises, not permissive wishlists.
 
-The `ctx` supplied to code units is uniformly wrapped by `KernelGuard`: combining a root `internal/get` waterfall hook and a unit context proxy layer, it enforces zero-polling synchronous checks at `ctx.get`, `ctx[prop]`, `intercept`, isolate-domain `provide`, and service method call sites against the immutable `UnitPolicyGrant` compiled during Phase A (plus lazy `ask-on-use` escalation strictly on declared `async: true` methods). Bypassing calls via `ctx.root` in the same realm still falls under the boundary clarified in the next section.
+The `ctx` supplied to code units is uniformly wrapped by `KernelGuard`: combining a root `internal/get` waterfall hook and a unit context proxy layer, it enforces zero-polling synchronous checks at `ctx.get`, `ctx[prop]`, `intercept`, isolate-domain `provide`, and service method call sites against the immutable `UnitPolicyGrant` compiled during Phase A (plus lazy `ask-on-use` escalation strictly on declared `async: true` methods). These call-site checks do not isolate arbitrary extension code within the same realm; the next section distinguishes procedural checks from a security sandbox.
 
 ## This Is Not a Security Sandbox Boundary
 

@@ -58,7 +58,7 @@ Phase 0 建立的是「什么东西可以被装进来、装进来之后能拿到
 | 翻译器不在隔离 realm 中运行 | 拒绝装载 |
 | release 下装载调试类单元 | 拒绝装载 |
 | 签名核验失败 | 拒绝装载 |
-| release 下未签名单元 | 拒绝装载 |
+| release 下未签名代码单元 | 拒绝装载 |
 | 同名异钥的发布者 | 提示冲突并挂起新来者 |
 | 资源包试图影响安全关键 UI | 拒绝装载并给出原因码 |
 | 发布产物中检出 dev 挂载符号 | 构建期失败 |
@@ -81,7 +81,7 @@ Phase 0 建立的是「什么东西可以被装进来、装进来之后能拿到
 | 契约测试 | `test/contract/kernel.test.ts`、`guard.test.ts`、`manifest.test.ts`、`names.test.ts` | 通过 |
 | 签名与信任 | `test/contract/signing-list.test.ts`、`signing-update.test.ts`、`signing-probe.test.ts` | 通过 |
 | 宿主切换 | `test/contract/host-switch.test.ts`、`inspection-consistency.test.ts` | 通过 |
-| Rust 侧 | `cargo test --manifest-path src-tauri/Cargo.toml` | 通过 |
+| Rust 侧 | `cargo test --manifest-path src-tauri/Cargo.toml --features debug-channel` | 通过 |
 | 宿主冒烟 | `test/host/tauri-smoke.js`、`trust-smoke.js` | 通过 |
 | 测试记录 | 见[当前状态与测试](/phases/status) | 两端契约测试通过 |
 
@@ -91,7 +91,7 @@ Phase 0 建立的是「什么东西可以被装进来、装进来之后能拿到
 
 | 项目 | 说明 |
 | :--- | :--- |
-| `platform:resolve-asset-url` | 不在 Phase 0 落地；按已确认的包内逻辑地址重定向方案在 Phase 1 实现。Phase 0 不宣称该接口可用。 |
+| `platform:resolve-asset-url` | 不属 Phase 0 交付范围；已在 Phase 1 随 Asset 管线实现包内逻辑地址重定向。 |
 | 同 realm 的技术隔离 | 插件与宿主运行在同一个 JavaScript realm，eval、原型篡改等行为在技术上不可完全拦截；只要求可观测与留痕，不得宣称为「已守护」。 |
 | 信任页正式域名 | 开发期使用独立源；网页正式部署的独立子域尚未确定，不写入文档承诺。 |
 | 调试通道 | 调试接口只在调试构建存在；发布构建必须不注册、不监听，并以产物扫描兜底。 |

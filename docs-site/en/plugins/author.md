@@ -16,7 +16,7 @@ Author carries authoring tools and backend operations capabilities. The built-in
 | Item | Details |
 | :--- | :--- |
 | Contract Version | `author@1` |
-| Current Status | In Progress |
+| Current Status | Completed |
 | Source Directory | `src/core/author` |
 | Page Positioning | Explains draft and multi-graph/multi-chapter project authoring semantics, read-only boundaries, ops/telemetry isolation, and vacant slot status |
 
@@ -115,7 +115,7 @@ The built-in editor uses `AuthorControl` to expose the whole-project workspace (
 ## Current Implementation Scope
 
 - **Completed**: `editor:doc` read/write contracts including `projectSnapshot`, `listGraphs`, and `listChapters`; multi-graph/multi-chapter project workspace and compact `bundle` (ZIP/directory) export and read-back; single-chapter datapack export; media, localization, control-level skin (isolated `<iframe>` preview), and workshop command plugin workspaces; node preview and whole-project isomorphic playtest; `editor:resolve-node` display hooks; `ops:console` config tooling and default-disabled zero-PII `telemetry:sink` — verified across web browsers and Linux, Windows 11, Android 14, and macOS native WebViews.
-- **In Progress / Vacant**: External slots `editor:view@1` and `telemetry:sink-impl@1` remain vacant by default when no third-party plugin registers (`selectPolicy: 'never'`).
+- **Optional implementation slots**: External slots `editor:view@1` and `telemetry:sink-impl@1` remain vacant by default when no third-party plugin registers (`selectPolicy: 'never'`).
 - **Note**: Unvalidated editing mutations are intentional by design; callers invoke `validate()` explicitly, and formal/datapack/project-bundle exports perform full checks before writing outputs.
 
 ## Related Links

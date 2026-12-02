@@ -31,9 +31,9 @@ Launching is far more than simply "loading a webpage". The shell systematically 
 | Artifact Verification | Verifying artifacts | Reads `rpm.json`, validates build channel, manifest hash, and Kernel entry hash |
 | Root Plugin Loading | Loading root plugins | Performs host handshake, reads official signature list, loads RPM root plugins sequentially |
 | Readiness | Framework Ready | Built-in data packs and skin asset packs load; displays home view and applies saved UI settings |
-| Refusal | Startup Refused | Any verification step fails; displays reason code and strictly refuses to load any root plugin code |
+| Refusal | Startup Refused | Any startup step fails; stops startup, cleans up scopes created by this run, and displays the reason code |
 
-If startup fails, the main area displays a "Startup Refused" banner along with an error reason code and the notification: "To protect your device, no root plugins were loaded." The unit list on the right and bottom will retain no partially initialized root code. For detailed descriptions of error codes, see [Error Reason Codes](/en/reference/error-codes).
+If startup fails, the main area displays "Startup Refused" and a reason code. Root-plugin scopes, trust channels, and shell bindings created during that run are unwound through the cleanup stack, leaving no partially initialized runtime scopes. For detailed descriptions of error codes, see [Error Reason Codes](/en/reference/error-codes).
 
 ::: warning Startup Refusal Cannot Be Bypassed by Refreshing
 Startup refusal indicates mismatched artifacts, channels, or manifests. Verify that frontend and host channels align and that `dist/` contains fresh artifacts before restarting; refreshing repeatedly will not bypass security verification.
@@ -51,7 +51,7 @@ Once "Framework Ready" is achieved, the interface is organized into a top bar, l
 | Offline Import | Opens "Offline Import Extension Units" dialog to select directories or ZIP archives |
 | Offline Translation | Opens the "Offline Translation Task Board" |
 | Trust Management | Requests trust page to open the revocation interface, listing stored publisher keys |
-| Routes (Not yet available) | Grayed out; content download routes belong to subsequent phases |
+| Routes / Online Hub / Gacha / Store | Active when `Online` is loaded (route config, live-ops/mail/social, gacha, host-isolated payments); grayed out ("Not yet available") otherwise |
 | `Aa 100%` | Toggles display scaling between 90%, 100%, 110%, and 125% |
 | Light / Dark | Toggles color theme; trust page synchronizes with the same theme enum |
 
@@ -69,10 +69,10 @@ The home view main area consists of:
 
 1. **Phase Card**: Displays current bootstrap or package loading status;
 2. **Chapter Catalog**: Lists only currently registered chapters with their source data pack; playable chapters are marked "Unlocked" with an "Enter Chapter" button; locked chapters display "Locked" without speculative unlock hints;
-3. **Quick Entries**: "Save/Load" opens 20 manual save slots; "Settings" navigates to standalone settings;
+3. **Quick Entries**: "Save/Load" opens 20 manual slots, 10 read-only auto slots, and 6 quick slots; "Settings" navigates to standalone settings;
 4. **Tasks & Loaded Units List**: Displays loading states, rejection reason codes, or unit names, IDs, versions, tiers, and an "Uninstall" button.
 
-When no chapters are registered, the home view clearly states that no script chapters exist and provides shortcuts for offline import and trust status. Placeholder entries for unreleased gameplay modes (such as formations or battles) are never shown.
+When no chapters are registered, the home view clearly states that no script chapters exist and provides shortcuts for offline import and trust status. The built-in home view does not pre-populate formation or battle entries; content enters gameplay through the corresponding interfaces.
 
 The bottom bar permanently shows "Trust Storage: Isolated Origin · Security confirmations performed exclusively within isolated trust page" along with the current build channel and identifier.
 
@@ -108,7 +108,7 @@ This sample exercises Script IR dialogue, branching choices, flags, conditional 
 | Click dialogue box or empty stage | Advances dialogue by one line |
 | Click choice button | Enters corresponding branch |
 | "Menu" | Returns home, opens save/load, opens playback settings, or resumes |
-| "Save/Load" | Opens 20 manual slots; auto and quick slots are currently grayed out |
+| "Save/Load" | Opens 20 manual slots, read-only auto slots (`auto-01`–`auto-10`), and quick slots (`quick-01`–`quick-06`); `F5`/`F9` and toolbar "Quick Save"/"Quick Load" also operate in-story |
 | "Settings" | Opens audio and typography drawer |
 | First browser audio playback | Displays "Click to unlock audio" capsule; unlocks on any interaction |
 
@@ -147,7 +147,7 @@ This is why the development server runs two separate ports: if the trust page an
 4. The shell hands the source to Kernel, which parses manifests, verifies cryptographic signatures, and performs admission checks per unit;
 5. Successfully admitted units enter the loaded units list; rejected units retain their reason codes in the task slot.
 
-When OPFS is available, the web client can list previously saved packages in site-private storage; package export additionally requires Web Locks. If OPFS is absent, neither is supported; if Web Locks is absent, loading saved packages or external folders/ZIPs remains functional, but the UI clearly indicates that exporting artifacts is unsupported on the current host.
+When OPFS is available, the web client can list previously saved packages in site-private storage; package export additionally requires Web Locks and the file handle’s `createWritable` method. Without OPFS, saved-artifact listing and writing are unavailable; if either of the latter two capabilities is missing, loading saved packages or external folders/ZIPs remains functional, but the UI clearly indicates that exporting artifacts is unsupported on the current host.
 
 ### Tauri Runtime
 
@@ -169,7 +169,7 @@ Package structures and manifest fields are detailed in [Packages & Structure](/e
 
 ## Adjudicating Unsigned Units
 
-When confirmation is required, the trust page renders an unforgeable dialog. Dialog titles, action buttons, and validation rules vary by trigger condition:
+Unsigned data units and unsigned code units in the debug channel can enter user adjudication; release rejects unsigned code outright. When confirmation is required, the isolated trust page displays the adjudication dialog. Dialog titles, action buttons, and validation rules vary by trigger condition:
 
 | Trigger Reason | Dialog Title | Confirmation Button | Additional Rules |
 | :--- | :--- | :--- | :--- |
@@ -193,14 +193,18 @@ Trust page records indicate that "you inspected this archive and authorized exec
 
 ## Standalone Settings & Playback Settings
 
-Clicking "Settings" on the home view opens standalone settings without requiring active script playback. It comprises five groups:
+Clicking "Settings" on the home view opens standalone settings without requiring active script playback. It comprises eight sections:
 
 | Group | Current Content |
 | :--- | :--- |
 | Audio Channels | Five volume sliders |
 | Text & Reading | Character display rate (CPS), auto-wait delay, skip policies, language selection |
 | Display & Skins | Light/Dark theme, UI scaling, skin and UI implementation selectors |
-| Download Routes & Accounts | Grayed out and marked "Not yet available" |
+| Story Keyboard | Default bindings plus `input:scheme@1` third-party scheme selector |
+| Storage & Cleanup | Orphan GC, auto-save toggle, cloud sync, and `SaveBundle` import/export |
+| Host & Platform | `host:backend@1` backend selector (persisted as local shell preference) |
+| Download Routes | Unlocked when `Online` is loaded; grayed out ("Not yet available") otherwise |
+| Account | Unlocked when `Online` is loaded; grayed out ("Not yet available") otherwise |
 
 Audio, typography, and display groups each offer "Restore Group Defaults", requiring confirmation before applying. Language selection tracks system settings or loaded language tables; it governs script and extension text without translating the shell's native interface.
 
@@ -219,7 +223,7 @@ Settings persist in shell local storage; they are reloaded and validated on next
 
 Under "Display & Skins", choose between "Core Built-in Default Skin", other registered skins, or "Built-in Styles (No Skin)". First run defaults to the built-in skin; explicitly selecting "No Skin" preserves that choice across refreshes. If a skin's provider unit is uninstalled, the display falls back to built-in styles while retaining the preference, restoring automatically if reloaded. Inability to read a skin does not halt startup, logging details to top bar "Logs".
 
-In current releases, clicking "Display & Skins → Restore Group Defaults" resets theme to light, scaling to 100%, UI implementation to "Follow Default", and selects "No Skin". Restoring the first-run default skin via this button is not yet part of the codebase baseline; select "Core Built-in Default Skin" directly if needed.
+Clicking "Display & Skins → Restore Group Defaults" resets theme to light, scaling to 100%, and UI implementation to "Follow Default", clears the skin preference, and reapplies the built-in default skin. It falls back to built-in styles if that skin is unavailable.
 
 "UI Implementation" appears only when an interface has multiple candidates or a previously selected implementation was uninstalled. User selection takes precedence, followed by data pack specification, then built-in implementations; if a selected implementation is uninstalled, it falls back to default until reinstalled. Skins customize appearance; UI implementations determine which registered component renders the view. Interfaces and constraints are detailed in [Platform](/en/plugins/platform).
 
@@ -243,13 +247,13 @@ The top bar's "Offline Translation" button opens the "Offline Translation Task B
 | Total Input Data | 1 GiB | 1–8 GiB |
 | Total Output Artifacts | 1 GiB | 1–8 GiB |
 
-On the web, artifacts are written to site-private storage (OPFS) only when both OPFS and Web Locks are available; on Tauri, they are saved to `packs/` in the application data directory. Web completion markers do not exceed 4 KiB, with completed artifact lists capped at 10,000 entries; Tauri staging holds up to 16 packages (4 GiB aggregate), garbage-collected after 1 hour of idle time. If an export fails, you can retry writing without re-running earlier steps; previously written packages are preserved. If resource budgets are exceeded, isolated execution environments are terminated and uncommitted staging data is purged.
+On the web, artifacts are written to site-private storage (OPFS) only when OPFS, Web Locks, and the file handle’s `createWritable` method are all available; on Tauri, they are saved to `packs/` in the application data directory. Web completion markers do not exceed 4 KiB, with completed artifact lists capped at 10,000 entries; Tauri staging holds up to 16 packages (4 GiB aggregate), garbage-collected after 1 hour of idle time. If an export fails, you can retry writing without re-running earlier steps; previously written packages are preserved. If resource budgets are exceeded, isolated execution environments are terminated and uncommitted staging data is purged.
 
 If no matching rule data pack is loaded, the task board alerts: "No translation rule recognizes this input." In that case, load the required rule pack first or provide alternate input. For details on translation rules, budgets, and artifact boundaries, see [Translation Layer](/en/concepts/translation).
 
 ## Capabilities Not Currently Provided
 
-Story input and tiered built-in camera shake are available. Network routes, auto and quick save slots, account authentication, hot updates, social features, live events, payments, full authoring editor, localization studio, and operations consoles are not implemented. Battle supports optional reward tables, idempotent claims, and settlement progression, but does not provide mid-battle cross-process resumption; Explore provides maps, hotspots, in-session items, and story navigation, but lacks map persistence or process restore; Growth implements levels, enhancements, and base stat handoffs to Battle via explicit links, with awakening, equipment and skill enhancement also implemented; missing awakening definitions after restart block affected stat reads; Collection includes galleries, quests, and purchases, while event schedules and item exchanges are out of scope; Extra implements a controlled lifecycle without constituting full gameplay content. Grayed-out buttons align with these architectural boundaries; for authoritative phase scoping, consult [Phases Overview](/en/phases/) and [Current Status & Tests](/en/phases/status).
+Story input, `input:scheme@1`, `host:backend@1`, tiered camera shake, rotating auto/quick save slots (`auto-01`–`auto-10`, `quick-01`–`quick-06`), all four `Online` batches (routes, account, online hub, gacha, events, social, payment), and the `Author` studio (authoring/localization/operations) are all integrated; only `caps:net-fetch` stays unavailable to isolated third-party units (network I/O runs through `online@1`). Battle supports optional reward tables, idempotent claims, and settlement progression, without mid-battle cross-process resumption; Explore provides maps, hotspots, in-session items, and story navigation, without map persistence or process restore; Growth implements levels, enhancements, and base stat handoffs to Battle via explicit links, with awakening, equipment, and skill enhancement, plus missing-definition protection across restarts; Collection includes galleries, static quests (with optional static reward payout on claim), and store purchases (item exchanges require separate registration, and live event schedules live in Online); Extra implements a controlled lifecycle without constituting full gameplay content. Remaining open items primarily concern hardware checks (physical gamepad, mobile touchscreen feel, iOS device, and stable-WebGL Mac verification). For authoritative phase scoping, consult [Phases Overview](/en/phases/) and [Current Status & Tests](/en/phases/status).
 
 ## Next Steps
 

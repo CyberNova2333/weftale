@@ -11,7 +11,7 @@ This document was translated by an AI language model. In case of any discrepanci
 
 Error reason codes are centrally defined in `src/shared/codes.ts`. Load evaluations have only three outcomes: allow, reject, or pending user adjudication; runtime has an additional set of codes that do not participate in loading evaluation.
 
-A rejected unit receives only the **code** and its **generic message**; it never receives reference values such as hashes, target names, internal paths, or publisher key fingerprints. `guard:report` records strictly "Unit ID + Code + Timestamp", where timestamp is expressed in UTC milliseconds without reference values. For evaluation workflows and logging boundaries, refer to [Loading Pipeline & Guard](/en/architecture/loader-guard).
+A rejected unit receives only the **code** and its **generic message**; it never receives reference values such as hashes, target names, internal paths, or publisher key fingerprints. `guard:report` uses "Unit ID + Code + Timestamp" as its base fields, with UTC milliseconds for the timestamp; audit entries may additionally carry `target`, `action`, `replacedBy`, and `deprecatedSince` metadata. These control-plane records are not returned to rejected units. For evaluation workflows and logging boundaries, refer to [Loading Pipeline & Guard](/en/architecture/loader-guard).
 
 ## How to Read This Table
 
@@ -105,7 +105,7 @@ Runtime codes are not logged to `guard:report` and do not alter unit load states
 | Location | Content |
 | :--- | :--- |
 | `src/shared/codes.ts` | `REJECT_CODES`, `PENDING_CODES`, `AUDIT_CODES`, `RUNTIME_CODES`, `GENERIC_MESSAGES`, `AUDIT_MESSAGES`, `RUNTIME_MESSAGES` |
-| `KernelControl.report()` | Shell control plane: obtained at boot via `KernelConfig.onControl`, not registered as extension service; returns list of `{ unitId, code, at }`, where `at` is UTC milliseconds |
+| `KernelControl.report()` | Shell control plane: obtained at boot via `KernelConfig.onControl`, not registered as extension service; returns records based on `{ unitId, code, at }`, with UTC milliseconds for `at`; audit records may include the action and deprecation metadata described above |
 | `guard:report.entries()` | Read-only service: visible strictly within Kernel's own isolate scope, contents identical to `report()` |
 | `kernel:loader` | Exposes only `units()`, `pending()`, `authorize()`; does not provide `report()` |
 | `kernel:on-unit-rejected` | Payload `{ id, code }`; uses fixed placeholder value when ID cannot be recognized |

@@ -62,7 +62,7 @@ Phase 0 establishes the minimal closed loop answering "what can be loaded, what 
 | Translator running outside isolated realm | Refuse load |
 | Loading debug-class unit in release profile | Refuse load |
 | Signature verification failure | Refuse load |
-| Unsigned unit in release profile | Refuse load |
+| Unsigned code unit in release profile | Refuse load |
 | Conflicting keys under identical publisher name | Notify conflict and suspend newcomer pending user adjudication |
 | Asset pack attempting to override security-critical UI | Refuse load and emit error reason code |
 | Development mount symbols detected in release build | Build-time failure |
@@ -85,7 +85,7 @@ Phase 0 establishes the minimal closed loop answering "what can be loaded, what 
 | Contract Tests | `test/contract/kernel.test.ts`, `guard.test.ts`, `manifest.test.ts`, `names.test.ts` | Passed |
 | Signatures & Trust | `test/contract/signing-list.test.ts`, `signing-update.test.ts`, `signing-probe.test.ts` | Passed |
 | Host Switching | `test/contract/host-switch.test.ts`, `inspection-consistency.test.ts` | Passed |
-| Rust Native Core | `cargo test --manifest-path src-tauri/Cargo.toml` | Passed |
+| Rust Native Core | `cargo test --manifest-path src-tauri/Cargo.toml --features debug-channel` | Passed |
 | Host Smoke Tests | `test/host/tauri-smoke.js`, `trust-smoke.js` | Passed |
 | Test Records | See [Current Status & Tests](/en/phases/status) | Contract tests pass on both Web and host |
 
@@ -95,7 +95,7 @@ Phase 0 establishes the minimal closed loop answering "what can be loaded, what 
 
 | Topic | Description |
 | :--- | :--- |
-| `platform:resolve-asset-url` | Not landed in Phase 0; scheduled for Phase 1 following confirmed intra-package logical path redirection scheme. Phase 0 does not claim availability. |
+| `platform:resolve-asset-url` | Outside the Phase 0 deliverables; implemented in Phase 1 alongside the Asset pipeline for intra-package logical path redirection. |
 | Same-Realm Technical Isolation | Plugins and host run within the same JavaScript realm; operations like `eval` or prototype manipulation cannot be totally intercepted technically. Architecture enforces observability and audit trails without claiming complete technical isolation. |
 | Production Trust Page Domain | Uses isolated origins in development; formal production deployment subdomains for Web remain pending and are not promised in documentation. |
 | Debug Ingress Channels | Debug interfaces exist strictly in debug builds; release builds must not register or listen on debug hooks, backed by build artifact scanning. |

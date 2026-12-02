@@ -130,7 +130,7 @@ If a key reference cannot be resolved, `<ns>:<key>` is displayed verbatim, a deg
 | Reserved Namespaces | `core` and `sui` are reserved by the framework; extension units cannot register entries under them |
 | VPath | `assets/<ns>/<type>/<path>`; first two segments match `[a-z0-9][a-z0-9_.-]{0,63}`, trailing segment 1–512 characters without whitespace; see `schema/ir-1.schema.json` for full regex pattern |
 
-`assets/sui/` is a reserved namespace for security-critical UI; any extension unit containing files under this prefix will be rejected at load time. Asset packs override presentation assets via VPath; registered UI skins can adjust validated widget layout and appearance attributes, but cannot alter interaction event behaviors. Skinning does not belong to script IR instructions; see [Platform](/en/plugins/platform#skinning) for exact boundaries. Map presentation belongs to asset packs, while map logic belongs to data packs.
+`assets/sui/` is a reserved namespace for security-critical UI; any extension unit containing files under this prefix will be rejected at load time. Asset packs override presentation assets via VPath; registered UI skins can adjust validated widget layout and appearance attributes, but cannot alter interaction event behaviors. Skinning does not belong to script IR instructions; see [Platform](/en/plugins/platform#skins) for exact boundaries. Map presentation belongs to asset packs, while map logic belongs to data packs.
 
 ## Validation Budgets
 

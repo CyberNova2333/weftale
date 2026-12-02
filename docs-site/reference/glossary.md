@@ -18,7 +18,7 @@ description: 按架构、信任、剧本资源与平台宿主四组排列的核�
 | 根插件名单（RPM） | 构建脚本从源码扫描生成的不可变清单，列出根插件、契约、入口哈希与可写落点。 | [根插件名单](/architecture/rpm) |
 | 大插件契约 | 大插件声明的服务、插槽、registry 与版本，是准入与替换的机械依据。 | [大插件总表](/plugins/) |
 | 装载管线 | 从解析清单、版本求解、签名核验、准入判定到挂载与装载后核验的固定流程。 | [装载管线与 guard](/architecture/loader-guard) |
-| guard | 装载器的一部分，只在单元装载时做三态裁决。 | [装载管线与 guard](/architecture/loader-guard) |
+| guard | Phase A 在装载时以纯函数做三态裁决并编译权限快照；Phase B `KernelGuard` 在运行期入口执行已声明策略。 | [装载管线与 guard](/architecture/loader-guard) |
 | 三态裁决 | guard 的输出：允许、拒绝、待用户裁决；挂起与界面归装载器。 | [装载管线与 guard](/architecture/loader-guard) |
 | 作用域（scope） | 单元挂载时建立的 Cordis 生命周期范围，卸载时整域撤销。 | [Kernel](/plugins/kernel) |
 | 隔离域（isolate） | 服务解析的命名空间隔离，不是安全边界。 | [隔离运行](/architecture/isolation) |
@@ -37,9 +37,9 @@ description: 按架构、信任、剧本资源与平台宿主四组排列的核�
 | 资源包 | 无代码、通过 VPath 覆盖表现资产的表现单元。 | [资源管线](/architecture/asset) |
 | 插件 | 有代码、无写边，只新增自己的能力节点。 | [四档扩展模型](/concepts/four-tiers) |
 | Mod | 有代码且至少有一条写边的单元，改写既有能力。 | [policy 与写边](/concepts/policy-and-writes) |
-| 读边 | 只读取他人能力，不需要许可，不参与四档分类。 | [policy 与写边](/concepts/policy-and-writes) |
+| 读边 | 只读取他人能力，不参与 Plugin／Mod 分类；调用仍须遵守目标服务与方法的读取策略。 | [policy 与写边](/concepts/policy-and-writes) |
 | 写边 | 改变自身子树之外既有服务或机制插槽的可观测行为，是 Plugin 与 Mod 分类的唯一依据；数据包写 registry 条目不计写边，属于内容覆盖。 | [policy 与写边](/concepts/policy-and-writes) |
-| policy | 被作用目标自身声明的静态开放度，只决定准入，不参与运行期协商。 | [policy 与写边](/concepts/policy-and-writes) |
+| policy | 被作用目标声明的访问策略，装载时编译、运行期入口检查；仅显式异步方法可用 `ask-on-use` 请求首次调用授权。 | [policy 与写边](/concepts/policy-and-writes) |
 | closed | 目标独占，写入一律拒绝并保留原值。 | [policy 与写边](/concepts/policy-and-writes) |
 | public | 预授权覆盖，放行后表现为普通 Mod。 | [policy 与写边](/concepts/policy-and-writes) |
 | trusted | 允许写入但须更高信任：清单内签名或逐条用户同意，并记入审计。 | [policy 与写边](/concepts/policy-and-writes) |
@@ -93,7 +93,7 @@ description: 按架构、信任、剧本资源与平台宿主四组排列的核�
 | :--- | :--- | :--- |
 | 宿主 | 为框架提供文件、窗口、音频等能力的平台层，网页与 Tauri 是两种宿主。 | [网页与 Tauri](/architecture/platform) |
 | 网页宿主 | 以浏览器能力为基线的宿主，功能完整但不伪造原生能力。 | [网页与 Tauri](/architecture/platform) |
-| Tauri 宿主 | 在浏览器基线之上补充文件系统、原生选择器等差异的桌面宿主。 | [网页与 Tauri](/architecture/platform) |
+| Tauri 宿主 | 在浏览器基线之上补充文件系统、原生选择器等差异的桌面与移动原生宿主。 | [网页与 Tauri](/architecture/platform) |
 | 外壳 | 框架自带的应用界面层，持有装卸载控制面与设置，不属于扩展单元。 | [Platform](/plugins/platform) |
 | 播放区 | 外壳提供给 Stage 与对话框的绘制容器，经 `platform:host.surface()` 取得。 | [Platform](/plugins/platform) |
 | 控制面 | 只交给 boot 与内置外壳的装卸载、信任与查询接口，不进入普通 ctx。 | [Kernel](/plugins/kernel) |

@@ -33,7 +33,7 @@ Allows strictly single-file bundled ESM entries, prohibits data/resource mixing 
 
 ### 7-Step Loader Pipeline & Stateless Guard Judge (`judge`) {#guard-judge-pipeline}
 
-Runs stateless `allow` / `pending` / `reject` decisions solely at admission boundaries, blocking unsigned code in release builds.
+Runs stateless `allow` / `pending` / `reject` decisions at admission boundaries, re-evaluating fresh trust snapshots after user replies and blocking unsigned code in release builds. Runtime service calls are checked separately against method policies.
 
 ### Neutral Script IR v1 Schema (`script:graphs`) {#schema-script-ir-v1}
 

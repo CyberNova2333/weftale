@@ -12,7 +12,7 @@ This document was translated by an AI language model. In case of any discrepanci
 | Item | Details |
 | :--- | :--- |
 | Contract Version | `scriptplay@1` |
-| Current Status | In Testing |
+| Current Status | Completed (registered Phase 2 scope) |
 | Source Directory | `src/core/scriptplay/` |
 | Page Positioning | Script execution reference: how IR is advanced, commands are dispatched, and UI/autoplay components integrate |
 
@@ -147,7 +147,7 @@ restore(snapshot)     → Validates snapshot holistically before replacing activ
 - `history:view@1` renders inside a modal container provided by the shell; the built-in backlog panel opens pinned to the latest dialogue line, formatting narrations with quotation styling and omitting speaker labels. Voiced entries can be replayed (clicking again interrupts), and scrolling upward reveals a "Jump to Latest" button; changing languages re-renders in the active locale, and closing the panel halts active voice replays.
 - In-memory history retains the latest 500 lines across chapters within the current play session; cleared when starting a new game (`start` with seed) or loading saves.
 - Backlog entries and contained text segments are deep-frozen copies; listener errors cannot disrupt scenario progression.
-- The control toolbar features six buttons: AUTO, SKIP, LOG, Save/Load, Hide UI, and Settings. AUTO/SKIP update `autoplay:policy@1` modes and highlight active states; LOG and Settings request shell modal overlays via `platform:on-ui-request` with `history` / `settings`. Keyboard shortcuts A / S / L map to Auto, Skip, and History; Esc halts auto or skip first, requesting shell menus only if neither is active. If auto policies are absent, AUTO/SKIP buttons are disabled.
+- The control toolbar features eight buttons: AUTO, SKIP, LOG, Quick Save, Quick Load, Save/Load, Hide UI, and Settings. Quick Save/Load and `F5`/`F9` emit `quick-save`/`quick-load` through `platform:on-ui-request`, and the shell invokes Save's private controls. AUTO/SKIP update `autoplay:policy@1` modes and highlight active states; LOG and Settings request shell modal overlays via `platform:on-ui-request` with `history` / `settings`. Keyboard shortcuts A / S / L map to Auto, Skip, and History; Esc halts auto or skip first, requesting shell menus only if neither is active. If auto policies are absent, AUTO/SKIP buttons are disabled.
 - Includes keyboard support, 150ms debounce against accidental double-clicks, hide-to-resume controls, disabled choice prompts, multilingual re-rendering, and teardown cleanup.
 
 ## Current Implementation Scope

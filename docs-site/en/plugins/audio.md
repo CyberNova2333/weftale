@@ -12,7 +12,7 @@ This document was translated by an AI language model. In case of any discrepanci
 | Item | Details |
 | :--- | :--- |
 | Contract Version | `audio@1` |
-| Current Status | In Testing |
+| Current Status | Completed (registered Phase 2 scope) |
 | Source Directory | `src/core/audio/` |
 | Page Positioning | Audio playback reference: channel routing, volume mixing, voice interruption, and level metering |
 

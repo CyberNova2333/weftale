@@ -31,7 +31,7 @@ Host differences do not lie across this main spine; rather, they are detected by
   new-tab-label="Open in Fullscreen ↗"
 />
 
-There are 16 Large Plugins by design; currently **15 have concrete `contract.ts` implementations**: Kernel, Asset, ScriptPlay, Stage, Audio, Text, Save, Translate, Explore, Collection, and Extra are completed; Platform, Battle, Author, and Growth are in development. Among them, Author enters the RPM for the `editor` target only (15 root plugins), while the `runtime` target registers the other 14; only Online remains planned without entering the RPM. For individual contracts, see [Large Plugins Summary](/en/plugins/).
+There are 16 Large Plugins by design; currently **all 16 have concrete `contract.ts` implementations**: Kernel, Asset, ScriptPlay, Stage, Audio, Text, Save, Translate, Explore, Collection, Extra, Online, and Author are completed (Author's optional third-party view and telemetry receiver slots remain vacant by design), while Platform, Battle, and Growth remain in progress. Among them, Author enters the RPM for the `editor` target only (16 root plugins), while the `runtime` target registers the other 15 (including Online). For individual contracts, see [Large Plugins Summary](/en/plugins/), and for boot/loader internals see the [Engineering Source Guide](/repo-guide/).
 
 ## Layer Responsibilities
 
@@ -89,7 +89,7 @@ Genuine hard security boundaries consist of only three mechanisms: **host-held c
 | `src/core/kernel/` | Loader, guard, manifest parsing, package readers, codec proxies, and error code wiring |
 | `src/shared/` | Cross-module pure functions, contract types, RPM schema, IR, JCS, hashing, and slot base classes |
 | `src/host/web/` | Web browser host: Blob URLs, file pickers, IndexedDB trust store |
-| `src/host/tauri/` | Tauri host: IPC, native file access, isolated SQLite trust store, and debug telemetry |
+| `src/host/tauri/` | Tauri host: IPC, native file access, Rust-managed JSON trust storage, and debug telemetry |
 | `src/shell/` | Navigation-driven built-in shell: home, independent settings, playback stage, skin engine, translation board |
 | `src/trust/` | Trust page interface, adjudication modals, and embedded fonts |
 | `src/isolation/` | Bootstrap HTML and Worker loader for isolated execution |

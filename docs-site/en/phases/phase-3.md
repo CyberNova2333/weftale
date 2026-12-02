@@ -34,7 +34,7 @@ The navigation shell, Home / standalone Settings / Story screens, skinning engin
 
 **Non-Goals**
 
-- Do not implement multiplayer combat, leaderboards, or live online events; these belong to Phase 5.
+- Do not implement multiplayer combat or leaderboards; registered online contracts such as accounts and event schedules belong to Phase 5.
 - Do not implement cloud saves, cross-platform synchronization, or performance tiering; these belong to Phase 4.
 - Do not implement complete scenario authoring tools or live-ops backends; these belong to Phase 6.
 - Do not check concrete gameplay balance numbers, level stages, or visual assets into the core framework repository; they must ship as data packs or asset packs.
@@ -46,9 +46,9 @@ The navigation shell, Home / standalone Settings / Story screens, skinning engin
 | Battle | Combat host, runtime payload, state machine, rule pipeline, and mechanism slots | Completed (S5, AUTO, in-session sequences, rewards and damage handoff) |
 | Explore | Map logic, hotspots, scene clicks, inventory items | Completed (Current map, in-session items, and story navigation scope; no map save protocol) |
 | Growth | Character progression and enhancement, attribute scaling | Completed (current leveling, awakening, equipment, skill enhancement and restart missing-definition protection) |
-| Collection | Compendiums, achievements, quests, shops | Completed (Current compendium, quest, and purchase transaction scope; quest rewards not implemented; activity schedules belong to Phase 5) |
+| Collection | Compendiums, achievements, quests, shops | Completed (Phase 3 closed compendiums, quest states & purchases; optional static rewards added 2026-12-02; live events belong to Phase 5) |
 | Extra | `gameplay:module@1` and third-party gameplay module fixtures | Completed (Controlled lifecycle scope) |
-| Platform | Screen implementations, navigation stack, skins, and data pack default declarations | Completed (Phase 3 navigation, standalone settings, and skinning scope; Phase 4 platform adaptation unwritten) |
+| Platform | Screen implementations, navigation stack, skins, and data pack default declarations | Completed (Phase 3 navigation, standalone settings, and skinning scope; Phase 4 software capabilities landed, with hardware verification still open) |
 
 ## Deliverables Checklist
 
@@ -62,9 +62,9 @@ The navigation shell, Home / standalone Settings / Story screens, skinning engin
 | Combat Rules & Rewards | Battle | Default turn progression, damage, victory/defeat rating, `battle:rewards`, reward parsing, and progress writing | Completed (current S5 rules, statistics, rewards and damage handoff) |
 | Maps & Exploration | Explore | `explore:maps`, `explore:presentations`, `explore:items`, `map:logic`, `core:explore`, `explore:map` | Completed (Map, in-session items, and story navigation scope; passed on both native hosts) |
 | Leveling & Enhancement | Growth | `growth:profiles`, `growth:tables`, `growth:items`, `growth:stats`, `growth:formula@1`, `core:growth` | Completed (current leveling, awakening, equipment, skill enhancement and dependency protection) |
-| Growth / Battle Numerical Interlock | Battle / Growth | `battle:growth-links`; read-only query to `growth:stats.read` | Completed (Explicit attributes, optional levels, sequences, and Save interlock; specialized awakening/equipment coverage appears above) |
+| Growth / Battle Numerical Interlock | Battle / Growth | `battle:growth-links`; read-only query to `growth:stats.read` | Completed (Explicit attributes, optional levels, sequences, and Save interlock; this row covers base stats, while active skills use separate explicit bindings) |
 | Active-skill levels and dependencies | Battle/Growth/Save | In-skill `growth` bindings, level tables and schema 2 skill dependencies | Completed (active-skill handoff, legacy migration and actual restart protection) |
-| Compendiums, Quests & Shops | Collection | `archive:entries`, `quest:definitions`, `vendor:items`, `archive:gallery`, `quest:registry`, `vendor:shop`, `core:gallery`, `core:quests`, `core:shop` | Completed (Compendiums, quests, and purchase transaction scope; quest rewards not implemented; activity schedules belong to Phase 5) |
+| Compendiums, Quests & Shops | Collection | `archive:entries`, `quest:definitions`, `vendor:items`, `archive:gallery`, `quest:registry`, `vendor:shop`, `core:gallery`, `core:quests`, `core:shop` | Completed (Phase 3 closed compendiums, quest states & purchases; optional static rewards added 2026-12-02; live events belong to Phase 5) |
 | Gameplay Module Slot | Extra | `gameplay:module@1` | Completed (Controlled lifecycle scope) |
 | Third-Party Plugin Sample | Extra | Loadable and unloadable gameplay module | Completed (Authentic signed external plugin fixture) |
 | UI Navigation & Defaults | Platform / ScriptPlay | `core:home`, `core:settings`, `core:story`; user preference precedes `ui:screen-defaults`, falling back to built-in | Completed (Integrated into shell; dual-end & native contracts passed) |
@@ -93,16 +93,17 @@ Guard fine-grained policies, damage implementations, and skill dependencies have
 | Mechanism Slot Payload | `test/unit/battle-mechanisms.test.ts` | Initial 8 validation cases correspond to 966 passed, 76 skipped; subsequent additions cover inputs, composition rules, events, RNG handoff, and failure rollback |
 | UI Implementations & Navigation | `test/contract/platform.test.ts`, `test/ui/screen-host.test.ts`, `test/unit/story-screen.test.ts` | Covers screen selection, default fallbacks, mount revocations, and story completion notifications |
 | Skinning | `test/contract/skin-pipeline.test.ts`, `test/ui/skin-engine.test.ts`, `skin-coverage.test.ts`, `skin-hit-area.test.ts` | Covers live loading chain, style application/removal, skin names, and transparent clickable padding |
-| Shell Operations | Root README Edge and Android records | Navigation, settings, 12 built-in screen coverage checks, back button, and default skins verified live |
+| Shell Operations | Historical Edge and Android records in [Current Status & Tests](/en/phases/status) | Navigation, settings, 12 built-in screen coverage checks, back button, and default skins verified live |
 | Native Shared Contracts | See [Current Status & Tests](/en/phases/status) | Windows 11 WebView2 157 passes 504 shared contracts (4 skipped) and MuMu Android 15 / WebView 110 passes 499 items (4 skipped); S5, Explore, Growth, Collection, Extra, Platform, and Guard runtime proxy verified |
+| Battle Damage Implementations & Formula Records | `test/contract/battle-damage.test.ts`, `test/unit/battle-damage.test.ts`, `test/ui/battle-screen.test.ts` | Nine shared contracts passed on both native hosts, covering selection, unloading, mechanism composition, AI/AUTO, atomic rejection, and formula provenance; seven attack categories and hidden UI diagnostics have additional verification |
 | Battle Rewards & Settlement UI | `test/contract/battle-rewards.test.ts`, `test/ui/battle-reward.test.ts` | Covers conditions, resolution, idempotent claiming, pre-check failure, sequence abort, Save roundtrip, and settlement errors |
-| Extra Lifecycle | `test/contract/extra.test.ts` | Authentic signed external fixture covers registration, real DOM, exit signals, anomaly cleanup, and unmounting; all 7 passed on physical hosts |
+| Extra Lifecycle | `test/contract/extra.test.ts` | Authentic signed external fixture covers registration, real DOM, exit signals, anomaly cleanup, and unmounting; all 7 passed on both native hosts |
 | Explore Maps & Items | `test/contract/explore.test.ts`, `explore-command.test.ts`, `test/ui/explore-screen.test.ts` | Covers 4 action types, notifications, inventory consumption, pathfinding fallback, images, keyboard, story roundtrips, and cleanup; no map saves |
 | Growth Restart Protection | `test/contract/growth-save.test.ts`, `save.test.ts`, `growth-restart.test.ts` | Shared contracts and three-stage actual process restarts passed on both native hosts; resaving with missing definitions retains protection |
 | Growth Awakening, Equipment and Skills | `test/contract/growth-awaken.test.ts`, `growth-equipment.test.ts`, `growth-skills.test.ts`; keyboard screen tests | 13 added contracts passed on both native hosts, including Save roundtrips; restart protection is covered separately below |
 | Growth Leveling & Enhancement | `test/contract/growth.test.ts`, `test/ui/growth-screen.test.ts` | Covers data tables, explicit flags, formula mutation, save roundtrips, real DOM, and keyboard; specialized awakening/equipment coverage appears above |
 | Growth / Battle Interlock | `test/unit/battle-growth.test.ts`, `test/contract/battle-growth.test.ts` | Covers explicit links, shared targets, formula replacement, formation ordering, snapshots, sequences, and Save re-starts; dual-host verified |
-| Collection Compendiums & Shops | `test/contract/collection.test.ts`, `test/ui/collection-screen.test.ts` | Covers idempotent unlocks, quest states, pricing, purchases, save roundtrips, real DOM, keyboard, and resize listener cleanup; rewards/schedules open |
+| Collection Compendiums & Shops | `test/contract/collection.test.ts`, `test/ui/collection-screen.test.ts` | Covers idempotent unlocks, quest states and subsequent optional static reward payouts, pricing, purchases, save roundtrips, real DOM, keyboard, and resize listener cleanup; schedules live in `Online` |
 
 The built-in combat pack triggers from script, settles completely, and writes back results; S5 scenarios, statistics, AUTO mode, and sequences have dual-host and native-host contract coverage. Explore maps/story navigation, Growth leveling/enhancement/awakening/equipment/skill enhancement and missing-definition protection, Collection compendiums/purchases, Extra controlled lifecycle, and Platform navigation/skinning have completed verification, closing all registered Phase 3 deliverables and shared exit criteria.
 
@@ -112,7 +113,7 @@ The built-in combat pack triggers from script, settles completely, and writes ba
 | :--- | :--- |
 | Cross-Process Combat Continuation | S5, strategy replacement lifecycles, rewards, and the damage implementation handoff are completed; cross-process combat state resumption is outside Phase 3. |
 | Explore Session Boundary | Explore maps, hotspots, items, and pathfinding close within a session; maps and inventory do not write automatically to Save. |
-| Quest Rewards & Online Events | Collection compendiums, quest states, and shop purchase transactions are completed; claiming a quest currently changes its state, while quest rewards and exchanges require separate registration and activity schedules belong to Phase 5. |
+| Quest Rewards & Online Events | Collection compendiums, quest states, and shop purchase transactions closed in Phase 3 (with optional static reward payout added and dual-host verified on 2026-12-02); exchanges remain separately scoped and activity schedules belong to Phase 5. |
 | Gameplay Module Async Boundary | Extra controlled lifecycle is completed; asynchronous background work is revoked by the module's own scope without cross-module async suspend protocols. |
 | Multi-Platform & Future Adaptation | Input routing, performance tiers, accessibility, cloud saves, and full-platform native automation belong to Phase 4; see [Current Status & Tests](/en/phases/status) and [Phase 4–6](/en/phases/phase-4-6). |
 | Scope Creep | Gameplay design easily confuses "framework capability" with "sample content"; sample code must retain strictly minimal verifiable datasets. |

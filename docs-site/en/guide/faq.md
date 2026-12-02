@@ -22,7 +22,7 @@ node --version
 pnpm --version
 ```
 
-Dependencies are pinned via `pnpm-lock.yaml`. Do not mix with pnpm or yarn, and never delete the lockfile without prior impact evaluation. For full prerequisites, see [Requirements](/en/guide/requirements).
+Dependencies are pinned via `pnpm-lock.yaml`. Use pnpm consistently without mixing npm or yarn, and never delete the lockfile without prior impact evaluation. For full prerequisites, see [Requirements](/en/guide/requirements).
 
 ### Is Rust required even if I only run the web client?
 
@@ -73,7 +73,7 @@ Core framework behavior is isomorphic; differences reside strictly in host-level
 | Feature | Web Runtime | Tauri Runtime |
 | :--- | :--- | :--- |
 | External Package Loading | File picker for directory/ZIP; lists saved packs if OPFS available | Native file picker; scans `packs/` in app data directory |
-| Translation Artifact Persistence | Written to site-private storage only when OPFS and Web Locks exist | Written directly to `packs/` in application data directory |
+| Translation Artifact Persistence | Written to site-private storage only when OPFS, Web Locks, and the file handle’s `createWritable` method exist | Written directly to `packs/` in application data directory |
 | Trust Storage | IndexedDB within trust page's isolated origin | Secure application data file managed on Rust host |
 | Code Unit Execution | Dynamic `import()` via `blob:` URL | One-time `advmod` custom protocol URL |
 | Rendering & Audio | Canvas / Pixi and Web Audio | Identical web frontend hosted within system WebView |
@@ -82,7 +82,7 @@ Plugins and Mods share the same JavaScript realm as the framework in both runtim
 
 ### Why can't the web client export translation artifacts?
 
-Web export requires both OPFS and Web Locks to be supported concurrently. If either capability is missing, the framework explicitly reports that the current host cannot export artifacts, without attempting fake degraded storage; reading, loading, and other functions remain available. Switch to a browser supporting both APIs or use the Tauri desktop build.
+Web export requires OPFS, Web Locks, and the file handle’s `createWritable` method. When a required write capability is missing, the framework reports that artifact export is unsupported; existing OPFS artifacts remain readable, and external directories or ZIPs can still be loaded. Use a browser with the complete write capabilities or the Tauri host.
 
 ### Why do saved packages or file handles disappear?
 
@@ -107,13 +107,13 @@ Audio capabilities belong to Phase 2, which is completed; non-zero PCM decoding 
 
 ### Where are settings located? Why are there two settings buttons?
 
-"Settings" on the home view opens standalone settings to configure audio, typography, languages, themes, scaling, skins, UI implementations, story keyboard / input schemes, storage & cleanup, and host backend selection. "Settings" in the playback toolbar or menu opens the audio & typography drawer without pausing the scene or BGM. Both share identical audio and reading values, persisted immediately upon change. Download routes and account grouping are currently grayed out.
+"Settings" on the home view opens standalone settings to configure audio, typography, languages, themes, scaling, skins, UI implementations, story keyboard / input schemes, storage & cleanup (including auto-save toggle and cloud/interchange actions), and host backend selection. "Settings" in the playback toolbar or menu opens the audio & typography drawer without pausing the scene or BGM. Both share identical audio and reading values, persisted immediately upon change. Download Routes and Account unlock when `Online` is active (grayed out only if unloaded).
 
 ### What is the difference between Default Skin and "Built-in Styles (No Skin)"?
 
 The built-in default skin is supplied via bundled packages and applied through the skinning pipeline (colors, 9-slice textures, controls). On first run, it applies automatically when no prior selection exists. "Built-in Styles (No Skin)" strips these skin overrides; once explicitly chosen, refreshes will not re-apply the default skin.
 
-When a skin's provider unit is uninstalled, preferences are remembered while temporarily falling back to built-in styles; reloading the unit restores the skin. In current releases, clicking "Restore Group Defaults" in Display settings chooses "No Skin"; to use the default skin, select "Core Built-in Default Skin" directly.
+When a skin's provider unit is uninstalled, preferences are remembered while temporarily falling back to built-in styles; reloading the unit restores the skin. Clicking "Restore Group Defaults" in Display settings clears the skin preference and reapplies the built-in default skin, falling back to built-in styles only if that skin is unavailable.
 
 ### I loaded a new Home Page implementation, why hasn't the home view changed?
 
@@ -121,17 +121,18 @@ Registering a UI component does not automatically activate it. Resolution preced
 
 ### Why does pressing the back key on the home view not exit the app?
 
-The home view is the root of the navigation stack; Esc and Android physical back keys are absorbed here to prevent unintended app termination. Settings pop one level; playback handles hidden dialogue, auto/skip, or opens the playback menu; exiting playback is done via "Return Home". This does not use browser history back navigation. Android back button forwarding from the isolated trust page uses explicit buttons within the trust view.
+The home view is the root of the navigation stack; Esc and Android physical back keys are absorbed here to prevent unintended app termination. Settings pop one level; playback handles hidden dialogue, auto/skip, or opens the playback menu; exiting playback is done via "Return Home". This does not use browser history back navigation. While the isolated trust page is active, Android back events are forwarded to it to reject the pending adjudication or close management; they never approve or navigate the underlying page.
 
 ### Why are some UI entries grayed out?
 
-Grayed-out or placeholder entries indicate explicit phase boundaries, not loading failures. Remaining unreleased capabilities include:
+Grayed-out, read-only, or degraded indicators represent intentional scope boundaries and security policies rather than loading failures. Notable active boundaries include:
 
-- "Auto (Not yet available)" and "Quick (Not yet available)" save slots (pending implementation);
-- Full authoring editor, localization studio, and operations backend (Phase 6);
-- For `Online` (Phase 5 completed), Route, Download Routes, Account, Online Hub, Gacha, and Store entries are unlocked, gracefully staying zero-request offline or reporting `ONLINE_VAULT_UNSUPPORTED` on single-origin web setups.
+- The Save/Load UI displays rotating auto-save slots (`auto-01`–`auto-10`) as read-only ("Auto" tab), while the story toolbar and `F5`/`F9` drive rotating quick-save slots (`quick-01`–`quick-06`);
+- The `Author` studio (Phase 6 completed) is bundled into editor builds (`pnpm run build:editor`) rather than player runtime bundles;
+- For `Online` (Phase 5 completed), Route, Download Routes, Account, Online Hub, Gacha, and Store entries are unlocked, gracefully staying zero-request offline or reporting `ONLINE_VAULT_UNSUPPORTED` on single-origin web setups;
+- Hardware verification of physical gamepads, touchscreen multi-touch gestures, iOS devices, and stable-WebGL Macs remains open for final hardware sign-off.
 
-Do not attempt to force-enable them by modifying the DOM; corresponding backend services do not exist. For phase boundaries, see [Phases Overview](/en/phases/).
+These boundaries depend on build targets, service policies, and host capabilities. For phase boundaries, see [Phases Overview](/en/phases/).
 
 ## Extensions
 
@@ -143,7 +144,7 @@ Distinction hinges on "contains executable code" and "produces write edges":
 | :--- | :---: | :---: | :--- |
 | Data Pack | No | No | Contributes registry entries (scripts, rules, stats) |
 | Asset Pack | No | No | Provides virtual assets under `assets/` (images, audio, fonts) |
-| Plugin | Yes | No | Registers implementations in slots, listens to events, read-only queries |
+| Plugin | Yes | No | Registers implementations in slots, listens to events, invokes services under method policies |
 | Mod | Yes | Yes | Modifies mechanics via `intercept`, mechanic slot hooks, or isolate `provide` |
 
 Large Plugins are immutable root plugins sealed in the RPM at build time (Kernel, Platform, Asset, etc.); third parties cannot add Large Plugins. Small Plugins are slot implementation entries (Plugins). Runtime-loadable units are Data Packs, Asset Packs, Plugins, and Mods. To evaluate tiers and write edge constraints, see [Four-Tier Extension Model](/en/concepts/four-tiers) and [Policy & Write Edges](/en/concepts/policy-and-writes).
@@ -166,8 +167,8 @@ Rejection reasons and codes appear in the task slot and runtime logs. Look up th
 No. The architecture mandates explicit user adjudication under the following circumstances:
 
 - Valid publisher signature, but not listed in official signature manifest (Trust on First Use, TOFU);
-- Extension unit is completely unsigned;
-- An unsigned unit's content hash changed since previous approval;
+- A data unit is unsigned, or a code unit is unsigned in the debug channel (release rejects unsigned code outright);
+- An unsigned unit eligible for adjudication has changed since previous approval;
 - The same publisher name presents a different public key;
 - The unit requests sensitive capabilities or writes to a `trusted` policy target.
 
