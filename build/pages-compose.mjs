@@ -61,12 +61,25 @@ function verifyScope(dir,side,id,origins) {
     require(value&&hex(value.hash)&&Number.isSafeInteger(value.size)&&value.size>=0&&value.size<=64*1024*1024,'版本文件摘要不合格')
     const raw=name==='bootstrap.html'||name==='bootstrap.js'
     require(Boolean(value.raw)===raw,'版本含非引导裸文件')
-    const path=raw?name:'payload/'+value.hash+'.txt'
-    expected.add(path)
-    const bytes=read(join(dir,path))
-    const decoded=raw?bytes:Buffer.from(bytes.toString('ascii'),'base64')
-    if(!raw) require(decoded.toString('base64')===bytes.toString('ascii'),'版本载荷编码不合格')
-    require(decoded.length===value.size&&digest(decoded)===value.hash,'版本文件摘要不符')
+    // 兼容已经发布的整文件载荷；新版本可有内容寻址分块。
+    const chunks=value.chunks
+    if(chunks!==undefined) {
+      require(!raw&&Array.isArray(chunks)&&chunks.length>=2&&chunks.length<=128&&value.size>512*1024,'版本分块清单不合格')
+      require(chunks.every((part,i)=>part&&hex(part.hash)&&Number.isSafeInteger(part.size)&&part.size>0&&part.size<=512*1024&&(i===chunks.length-1||part.size===512*1024)),'版本分块登记不合格')
+      require(chunks.reduce((n,part)=>n+part.size,0)===value.size,'分块总长度不符')
+    }
+    const fileHash=createHash('sha256')
+    let length=0
+    for(const part of chunks??[value]) {
+      const path=raw?name:'payload/'+part.hash+'.txt'
+      expected.add(path)
+      const bytes=read(join(dir,path))
+      const decoded=raw?bytes:Buffer.from(bytes.toString('ascii'),'base64')
+      if(!raw) require(decoded.toString('base64')===bytes.toString('ascii'),'版本载荷编码不合格')
+      require(decoded.length===part.size&&digest(decoded)===part.hash,'版本分块或文件摘要不符')
+      fileHash.update(decoded);length+=decoded.length
+    }
+    require(length===value.size&&fileHash.digest('hex')===value.hash,'版本文件摘要不符')
   }
   require(sameSet(actualPaths,[...expected]),'版本目录含未登记文件或缺失文件')
   return {role,version:id,scope:release.scope,entry,files:Object.keys(files).length,trustVersion:release.trustVersion}

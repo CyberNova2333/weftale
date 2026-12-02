@@ -1,30 +1,83 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 此公开引导页只准备当前版本；不访问应用或信任存储。
 const root = document.documentElement
-const fail = () => { root.dataset.pagesState = 'unavailable'; document.body.textContent = '当前版本尚未准备好，请联网重试。' }
 const scope = new URL('./', location.href).href
 const script = new URL('worker.js', scope).href
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
-async function check(worker) {
+const IDLE_MS = 120_000
+const TOTAL_MS = 30 * 60_000
+const BATCH_MS = 115_000
+const statusRows = new Map()
+const lifetime = new AbortController()
+const mib = n => (n / (1024 * 1024)).toFixed(2) + ' MiB'
+function showProgress(side, progress) {
+  let row = statusRows.get(side)
+  if (!row) {
+    const label = document.createElement('p')
+    const bar = document.createElement('progress')
+    bar.max = 1; bar.value = 0
+    bar.setAttribute('aria-label', side === 'trust' ? '信任源准备进度' : '应用准备进度')
+    document.body.append(label, bar)
+    row = { label, bar }; statusRows.set(side, row)
+  }
+  row.label.textContent = (side === 'trust' ? '信任源' : '应用') + '：已校验 ' + mib(progress.verified) + ' / ' + mib(progress.total) + '，文件 ' + progress.files + ' / ' + progress.totalFiles + (progress.failed ? '，正在重试' : '')
+  row.bar.max = Math.max(1, progress.total)
+  row.bar.value = progress.verified
+}
+function validProgress(p) {
+  return !!p && Number.isSafeInteger(p.verified) && Number.isSafeInteger(p.total) && p.total > 0 && p.total <= 900 * 1024 * 1024 && p.verified >= 0 && p.verified <= p.total && Number.isSafeInteger(p.files) && Number.isSafeInteger(p.totalFiles) && p.files >= 0 && p.files <= p.totalFiles && p.totalFiles <= 20000 && typeof p.ready === 'boolean' && (!p.ready || (p.verified === p.total && p.files === p.totalFiles))
+}
+function relay(type, extra = {}) {
+  if (release.role === 'trust' && window.parent !== window) window.parent.postMessage({ type, version: release.version, ...extra }, release.shellOrigin)
+}
+function fail() {
+  lifetime.abort()
+  root.dataset.pagesState = 'unavailable'
+  const notice = document.createElement('p')
+  notice.textContent = '当前版本尚未准备好。已校验的资源会尽量保留，请检查网络或可用存储空间后重试。'
+  const retry = document.createElement('button')
+  retry.type = 'button'
+  retry.textContent = '重新准备'
+  retry.addEventListener('click', () => location.reload())
+  document.body.append(notice, retry)
+  relay('weftale-pages-unavailable')
+}
+async function batch(worker, timeout) {
   return new Promise(resolve => {
     const ch = new MessageChannel()
-    const finish = ok => { clearTimeout(timer); ch.port1.close(); resolve(ok) }
-    const timer = setTimeout(() => finish(false), 1500)
-    ch.port1.onmessage = event => finish(event.data === true)
-    try { worker.postMessage('offline-ready', [ch.port2]) } catch { finish(false) }
+    const finish = value => { clearTimeout(timer); ch.port1.close(); resolve(value) }
+    const timer = setTimeout(() => finish(null), timeout)
+    ch.port1.onmessage = event => finish(event.data)
+    try { worker.postMessage('offline-prepare', [ch.port2]) } catch { finish(null) }
   })
 }
 async function prepare() {
   if (!isSecureContext || location.origin !== release.origin || new URL(release.scope, release.origin).href !== scope || !navigator.serviceWorker) throw Error('不支持版本作用域')
   const sw = navigator.serviceWorker
+  const started = Date.now(), deadline = started + TOTAL_MS
+  let lastProgress = started, bestBytes = -1, bestFiles = -1, total, totalFiles
   let registration = await sw.getRegistration(scope)
   if (!registration || registration.scope !== scope) registration = await sw.register(script, { scope, updateViaCache: 'none' })
   if (registration.scope !== scope) throw Error('作用域不符')
-  const deadline = Date.now() + 120_000
-  while (Date.now() < deadline) {
+  while (!lifetime.signal.aborted && Date.now() < deadline && Date.now() - lastProgress < IDLE_MS) {
     const worker = registration.active
-    if (worker?.state === 'activated' && worker.scriptURL === script && await check(worker)) return
-    await sleep(150)
+    if (worker?.state === 'activated' && worker.scriptURL === script) {
+      const progress = await batch(worker, Math.max(1, Math.min(BATCH_MS, deadline - Date.now(), lastProgress + IDLE_MS - Date.now())))
+      if (lifetime.signal.aborted) throw Error('准备已结束')
+      if (validProgress(progress)) {
+        if (total !== undefined && (total !== progress.total || totalFiles !== progress.totalFiles)) throw Error('版本进度不符')
+        total = progress.total; totalFiles = progress.totalFiles
+        if (progress.verified > bestBytes || progress.files > bestFiles) {
+          bestBytes = Math.max(bestBytes, progress.verified)
+          bestFiles = Math.max(bestFiles, progress.files)
+          lastProgress = Date.now()
+        }
+        showProgress(release.role === 'trust' ? 'trust' : 'app', progress)
+        relay('weftale-pages-progress', { progress })
+        if (progress.ready && registration.active?.scriptURL === script && registration.active.state === 'activated') return
+        if (progress.failed) await sleep(800)
+      } else await sleep(500)
+    } else await sleep(150)
   }
   throw Error('版本未就绪')
 }
@@ -60,13 +113,30 @@ async function prepareTrust() {
   frame.hidden = true
   try {
     await new Promise((resolve, reject) => {
-      const cleanup = () => { clearTimeout(timer); window.removeEventListener('message', receive) }
+      let lastProgress = Date.now(), bestBytes = -1, bestFiles = -1, total, totalFiles
+      const deadline = lastProgress + TOTAL_MS
+      const cleanup = () => { clearInterval(timer); window.removeEventListener('message', receive); lifetime.signal.removeEventListener('abort', cancelled) }
+      const stop = error => { cleanup(); reject(error) }
+      const cancelled = () => stop(Error('准备已结束'))
       const receive = event => {
-        if (event.origin !== release.trustOrigin || event.source !== frame.contentWindow || event.data?.type !== 'weftale-pages-ready' || event.data?.version !== release.trustVersion) return
-        cleanup(); resolve()
+        if (event.origin !== release.trustOrigin || event.source !== frame.contentWindow || event.data?.version !== release.trustVersion) return
+        if (event.data.type === 'weftale-pages-progress' && validProgress(event.data.progress)) {
+          const p = event.data.progress
+          if (total !== undefined && (total !== p.total || totalFiles !== p.totalFiles)) return stop(Error('信任版本进度不符'))
+          total = p.total; totalFiles = p.totalFiles
+          if (p.verified > bestBytes || p.files > bestFiles) {
+            bestBytes = Math.max(bestBytes, p.verified); bestFiles = Math.max(bestFiles, p.files); lastProgress = Date.now()
+          }
+          showProgress('trust', p)
+        } else if (event.data.type === 'weftale-pages-ready') { cleanup(); resolve() }
+        else if (event.data.type === 'weftale-pages-unavailable') stop(Error('信任版本未就绪'))
       }
-      const timer = setTimeout(() => { cleanup(); reject(Error('信任版本未就绪')) }, 120_000)
+      const timer = setInterval(() => {
+        if (Date.now() >= deadline || Date.now() - lastProgress >= IDLE_MS) stop(Error('信任版本未就绪'))
+      }, 1000)
       window.addEventListener('message', receive)
+      lifetime.signal.addEventListener('abort', cancelled, { once: true })
+      if (lifetime.signal.aborted) return cancelled()
       frame.src = new URL('/offline-trust/' + release.trustVersion + '/bootstrap.html', release.trustOrigin).href
       document.body.appendChild(frame)
     })
@@ -79,7 +149,7 @@ async function prepareTrust() {
       if (window.parent === window) return fail()
       await prepare()
       root.dataset.pagesState = 'ready'
-      window.parent.postMessage({ type: 'weftale-pages-ready', version: release.version }, release.shellOrigin)
+      relay('weftale-pages-ready')
       return
     }
     await Promise.all([prepare(), prepareTrust()])

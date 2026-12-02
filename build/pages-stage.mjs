@@ -9,6 +9,16 @@ import { scanPaths } from './scan-release.mjs'
 const worker = readFileSync(new URL('./pages-worker.js', import.meta.url), 'utf8')
 const bootstrap = readFileSync(new URL('./pages-bootstrap.js', import.meta.url), 'utf8')
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
+// 每块最多 512 KiB 原始字节；保留原文件摘要和完整字符覆盖。
+const CHUNK_BYTES = 512 * 1024
+function chunksOf(bytes) {
+  const chunks=[]
+  for(let offset=0;offset<bytes.length;offset+=CHUNK_BYTES) {
+    const part=bytes.subarray(offset,offset+CHUNK_BYTES)
+    chunks.push({hash:hash(part),size:part.length})
+  }
+  return chunks
+}
 const MIME = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.json':'application/json', '.txt':'text/plain; charset=utf-8', '.md':'text/plain; charset=utf-8', '.csp':'text/plain; charset=utf-8', '.svg':'image/svg+xml', '.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.webp':'image/webp', '.ico':'image/x-icon', '.gif':'image/gif', '.woff':'font/woff', '.woff2':'font/woff2', '.otf':'font/otf', '.ttf':'font/ttf', '.wasm':'application/wasm', '.bin':'application/octet-stream', '.mp3':'audio/mpeg', '.ogg':'audio/ogg', '.wav':'audio/wav', '.mp4':'video/mp4', '.webm':'video/webm' }
 const require = (condition, message) => { if (!condition) throw Error(message) }
 const pathName = name => /^[A-Za-z0-9_./-]+$/.test(name) && name.split('/').every(p => p && p !== '.' && p !== '..')
@@ -63,7 +73,7 @@ function createScope(root,role,files,origins,entry,policies,trustVersion) {
     const type=MIME[extname(name).toLowerCase()];require(type,'不支持的发布文件类型：'+name)
     const policy=name===entry?policies.entry:name==='codec-sandbox.html'?policies.codec:undefined
     require(!name.endsWith('.html')||policy,'不允许未登记的 HTML 文档')
-    meta[name]={hash:hash(bytes),size:bytes.length,type,...(policy?{policy,document:name===entry?(role==='trust'?'iframe':'document'):'iframe'}:{})}
+    meta[name]={hash:hash(bytes),size:bytes.length,type,...(bytes.length>CHUNK_BYTES?{chunks:chunksOf(bytes)}:{}),...(policy?{policy,document:name===entry?(role==='trust'?'iframe':'document'):'iframe'}:{})}
   }
   require(meta[entry],'缺少受保护入口')
   const version=hash(JSON.stringify({role,origin,entry,meta,origins,trustVersion,worker:hash(worker),bootstrap:hash(bootstrap)}))
@@ -76,7 +86,15 @@ function createScope(root,role,files,origins,entry,policies,trustVersion) {
   for(const [name,bytes,type] of [['bootstrap.html',html,MIME['.html']],['bootstrap.js',js,MIME['.js']]]) {
     meta[name]={hash:hash(bytes),size:bytes.length,type,raw:true,...(name.endsWith('.html')?{document:'bootstrap',policy:bootstrapPolicy}:{})};output(join(dir,name),bytes)
   }
-  for(const [name,bytes] of files) {const to=join(dir,'payload',meta[name].hash+'.txt');if(!existsSync(to))output(to,bytes.toString('base64'))}
+  for(const [name,bytes] of files) {
+    let offset=0
+    for(const part of meta[name].chunks??[meta[name]]) {
+      const data=bytes.subarray(offset,offset+part.size)
+      const to=join(dir,'payload',part.hash+'.txt')
+      if(!existsSync(to))output(to,data.toString('base64'))
+      offset+=part.size
+    }
+  }
   output(join(dir,'worker.js'),'const release = '+JSON.stringify({...configuration,files:meta})+'\n'+worker)
   require(!existsSync(join(dir,entry)),'受保护入口不应存在于原始静态文件中')
   return {version,scope,entry,files:Object.keys(meta).length}

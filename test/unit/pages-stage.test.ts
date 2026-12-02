@@ -35,14 +35,19 @@ function fixtures(root: string) {
 }
 function metadata(dir: string, scope: PagesScope) {
   const worker = readFileSync(join(dir, scope.scope, 'worker.js'), 'utf8')
-  return JSON.parse(worker.split('\n')[0]!.slice('const release = '.length)) as { files: Record<string, { hash: string; size: number; raw?: boolean; policy?: string; document?: string }> }
+  return JSON.parse(worker.split('\n')[0]!.slice('const release = '.length)) as { files: Record<string, { hash: string; size: number; raw?: boolean; chunks?: {hash:string;size:number}[]; policy?: string; document?: string }> }
 }
 function inspect(dir: string, scope: PagesScope) {
   const at = join(dir, scope.scope), meta = metadata(dir, scope)
   expect(existsSync(join(at, scope.entry))).toBe(false)
   expect(readdirSync(at).sort()).toEqual(['bootstrap.html', 'bootstrap.js', 'payload', 'worker.js'])
   for (const [name, file] of Object.entries(meta.files)) {
-    const bytes = file.raw ? readFileSync(join(at,name)) : Buffer.from(readFileSync(join(at,'payload',file.hash+'.txt'),'utf8'),'base64')
+    const bytes = file.raw ? readFileSync(join(at,name)) : Buffer.concat((file.chunks ?? [file]).map(part => {
+      const decoded=Buffer.from(readFileSync(join(at,'payload',part.hash+'.txt'),'utf8'),'base64')
+      expect(decoded.length).toBe(part.size)
+      expect(createHash('sha256').update(decoded).digest('hex')).toBe(part.hash)
+      return decoded
+    }))
     expect(bytes.length).toBe(file.size)
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(file.hash)
   }
@@ -93,6 +98,8 @@ describe('统一发布产物组装', () => {
       const f=fixtures(root),old=join(root,'old'),current=join(root,'current'),docs=join(root,'docs')
       const first=stagePages({...f,output:old})
       put(f.runtime,'offline-trust/'+id+'/assets/trust.js','export const value = 6;')
+      const large='a'.repeat(512*1024)+'b'.repeat(512*1024)+'end'
+      put(f.runtime,'offline-trust/'+id+'/assets/large.txt',large)
       const second=stagePages({...f,output:current})
       const payload='central verified archive fixture'
       const sha256=createHash('sha256').update(payload).digest('hex'),commit='b'.repeat(40),asset='weftale-'+commit+'-'+sha256+'.zip'
@@ -100,6 +107,16 @@ describe('统一发布产物组装', () => {
       put(docs,'central-docs-transfer/v1/manifest.json',JSON.stringify({schema:1,snapshot:{slug:'weftale',storage:'pages',commit,sequence:7,sha256,bytes:Buffer.byteLength(payload),asset}}))
       const out=join(root,'composed'),receipt=composePages({current,previous:[old],docsStage:docs,output:out})
       expect(receipt.retained.main).toHaveLength(4);expect(receipt.retained.trust).toHaveLength(2)
+      const parts=metadata(join(current,'trust'),second.trust).files['assets/large.txt']!.chunks!
+      expect(parts.map(x=>x.size)).toEqual([512*1024,512*1024,3])
+      expect(existsSync(join(current,'trust',second.trust.scope,'payload',createHash('sha256').update(large).digest('hex')+'.txt'))).toBe(false)
+      const partPath=join(current,'trust',second.trust.scope,'payload',parts[0]!.hash+'.txt')
+      const partBytes=readFileSync(partPath)
+      writeFileSync(partPath,Buffer.from('invalid').toString('base64'))
+      expect(()=>composePages({current,docsStage:docs,output:join(root,'corrupt-part')})).toThrow('版本分块或文件摘要不符')
+      expect(existsSync(join(root,'corrupt-part'))).toBe(false)
+      writeFileSync(partPath,partBytes)
+
       for(const [dir,scope] of [['main',first.runtime],['main',first.editor],['trust',first.trust],['main',second.runtime],['main',second.editor],['trust',second.trust]] as const)inspect(join(out,dir),scope)
       expect(readFileSync(join(out,'main','index.html'))).toEqual(readFileSync(join(current,'main','index.html')))
       expect(readFileSync(join(out,'main','central-docs-transfer/v1',asset),'utf8')).toBe(payload)
