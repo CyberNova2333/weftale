@@ -52,6 +52,8 @@ jobs:
               print(f'Playwright {version("playwright")}: preinstalled {os.environ["LAB_ENGINE"]} at {executable}')
           PY
       - name: 实际版本作用域与安全边界验收
+        env:
+          HOME: /root
         run: PYTHONPATH="$PWD/.pydeps" python3 scope_probe.py --engine '${{ matrix.engine }}' --report result.json
       - name: 保留证据
         if: always()
