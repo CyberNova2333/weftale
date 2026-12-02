@@ -71,7 +71,7 @@ Three iron rules:
 
 | Rule | Specification |
 | --- | --- |
-| A1 | **Translation artifacts must disguise as Asset Packs**. Offline artifacts emit as standard Asset Packs; online artifacts register as in-memory packages bound to the translator's fiber lifecycle. The pipeline recognizes no special entrypoints. |
+| A1 | **Translation outputs use standard packs**. Data belongs in data packs and media in asset packs. Offline mode writes to a host directory; current-session mode supplies an in-memory directory source. Memory outputs pass ordinary admission and belong to a session under the actual codec scope. Asset continues reading mounted asset packs through its existing pipeline. |
 | A2 | **Built-in assets count as an Asset Pack**, residing at the absolute bottom of the source stack. |
 | A3 | **The source stack is constructed strictly in Stage ①**. Downstream stages (②–⑤) must not inspect the source stack; swapping packs requires re-running Stage ①. |
 
@@ -79,7 +79,7 @@ Additional constraints:
 
 - Only `resourcepack` units enter the source stack, pushed and popped via `kernel:on-unit-loaded` / `kernel:on-unit-unloaded`; the built-in pack loads first after root plugins, naturally occupying the bottom layer.
 - Candidate sources carry `{ scheme, unit, version, path }`; `unit` represents the stable ID of the asset pack.
-- `asset:exists`, `asset:list`, `asset:fingerprint`, and acquisition share identical resolution and redirection pipelines; `asset:list` enumerates physical in-package paths without synthesizing arbitrary aliases.
+- `asset:exists`, `asset:list`, and `asset:fingerprint` retain raw-path query semantics and do not select automatic variants. `exists` and `fingerprint` retain original-path resolution and redirection; `list` enumerates physical in-package paths without synthesizing aliases.
 
 ## The Five-Stage Pipeline
 
@@ -124,11 +124,14 @@ Supplementary rules:
 
 | Variant Format | Applicable Representations | Lookup Rule | Fallback |
 | --- | --- | --- | --- |
-| String `v` | All | Appends `@v` before file extension in same directory: `a.png` → `a@2x.png` | Falls back to original file if variant is missing in current source stack |
+| Omitted `variant` | All | Optional `<VPath>.variants.json` supplies ordered candidates by representation, exact language, and performance tier | Uses the original only when candidates are absent; read and validation failures are reported |
+| String `v` | All | Appends `@v` before the extension, such as `a.png` → `a@2x.png`, bypassing automatic rules | Falls back to the original if the variant is absent from the source stack |
 | `{ subset: "<chars>" }` | `font` only | Deduplicates and sorts characters by codepoint to produce subset | Delivers full font if subsetting is unavailable |
 
 - Variant names cannot be empty or contain `/`, and must form a valid VPath after insertion. When newly loaded asset packs introduce a variant file, cached results previously evaluated for that variant (which might have fallen back) invalidate immediately.
-- Font subsetting retains referenced glyphs only; compound glyph components are retained, and `cmap` maps preserved characters only. CFF fonts, including CID fonts, conservatively trim global and local subroutines reachable from retained glyphs, preserving the affected pools when dynamic arithmetic prevents safe analysis. Subsets can remain comparatively large because original glyph IDs and other font tables are retained.
+- Font subsetting retains referenced glyphs only; compound glyph components are retained, and `cmap` maps preserved characters only. CFF fonts, including CID fonts, conservatively reduce global and local subroutine data using reachability from retained glyphs, preserving affected pools when dynamic arithmetic prevents safe analysis. Original glyph IDs and most other font tables remain; `cmap` is rebuilt and invalidated `DSIG` signatures are removed, so subsets can still be comparatively large.
+
+See the [Asset reference](/en/plugins/asset) for the complete automatic-rule format, its 64 KiB / 64-rule / 16-names-per-rule bounds, source replacement, and explicit-variant precedence. Automatic preparation remains in Stage ①, and the public resolver keeps its synchronous input shape.
 
 ## In-Package Logical Address Redirection
 
@@ -153,12 +156,15 @@ Cache keys incorporate:
 SourceUnitStableId + Version + PhysicalPath + VPath + Variant + Representation + DecoderOrProducerNameAndVersion
 ```
 
+Automatic variants also hash a snapshot of the rule source and digest, environment, candidate order, and selected result using JCS + SHA-256. Dependencies include missing sidecars and candidates, so adding a higher-priority file invalidates an earlier fallback. Concurrent preparation within one epoch shares the in-flight rule read and removes that index after completion.
+
 Invalidation triggers:
 
 | Trigger | Impact Scope |
 | --- | --- |
 | New asset pack mounts, shadowing existing paths | Shadowed paths and their cached entries |
-| New asset pack introduces a string variant file | Cached results for that variant's base path |
+| New asset pack adds a variant or automatic-rule sidecar | Dependent base-path caches, including earlier fallbacks for missing files |
+| Language changes or a later acquisition observes a new performance tier | Affected automatic selections; no performance polling or replacement of delivered handles |
 | Asset pack unmounts | Paths provided by it, plus entries sourcing or redirecting to it |
 | `platform:on-asset-url-change` | Conservatively purges entire cache |
 | Decoder, generator, or implementation position mutations | All cached assets |
@@ -214,6 +220,7 @@ Asset packs represent presentation layer extensions, not content or logic extens
 | String variants and `{ subset }` | Exact-path fallback and font subsetting are available; Rust and browser checks cover CFF CID subroutine pruning, conservative fallback for dynamic arithmetic, and font loading |
 | `hca-pcm` and `font-subset` | Call acgcore through resident isolated sessions; hosts without isolation report unsupported. Supported audio and font formats are bounded as described above |
 | In-package logical address redirection | Contract and cache invalidation paths are implemented; redirection remains scoped to the current candidate source pack |
+| Automatic variant sidecars | Rule preparation, language/performance matching, missing-candidate dependencies, and invalidation are implemented; new contracts passed in a real browser and Linux Tauri WebKitGTK |
 | `priority` / `cache` acquisition options | Unimplemented: accepted but currently no-op |
 | Built-in asset replacement | Completed: Node, system Edge, Windows WebView2, and an Android emulator verified bytes, fingerprints, enumeration, and unload fallback for every path |
 

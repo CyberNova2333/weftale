@@ -49,7 +49,7 @@ Phase 1 transforms external input sources into generic content natively understo
 | Format Detection & Archive Parsing | Translate | `translate:detect`, `translate:archive` | Completed |
 | Isolated Codecs | Translate | `translate:codec@1`, sandboxed iframe, and dedicated Worker | Completed |
 | Translation Rules & Execution | Translate | `translate:resolve-rule`, `translate:run` | Completed |
-| Translation Output Generation | Translate | `translate:emitter@1`, data pack and asset pack persistence | Completed |
+| Translation Output Generation | Translate | `translate:emitter@1`, default offline directories and optional current-session memory directories, with individual admission of standard data/asset packs | Completed |
 | Minimal Asset Pipeline | Asset | `asset:acquire`, `bytes` / `text` / `json`, builtin packages | Completed |
 | Script VM & Instruction Set | ScriptPlay | `script:vm`, `script:command-set@1` | Completed |
 | Branching, Conditions & Flags | ScriptPlay, Save | `script:resolve-condition`, `state:flags` | Completed |
@@ -62,7 +62,7 @@ Phase 1 transforms external input sources into generic content natively understo
 
 - [x] Successfully play through a sample script containing at least one decision branch.
 - [x] Create a save state at a branch point and reload it to return accurately to that branch point.
-- [x] Translation outputs persist as standard data packs and asset packs on disk, rather than injecting proprietary formats directly into runtime memory.
+- [x] Offline translation persists standard data and asset packs; current-session mode uses the same directory contract and ordinary admission, unloading outputs before releasing their memory sources.
 - [x] Translators execute within an isolated environment; jobs abort cleanly when exceeding wall-clock, input, or output budgets.
 - [x] Replacing `dialog:renderer@1` alters visual appearance, and the replacement is classified as a Plugin rather than a Mod.
 - [x] Loading translation outputs traverses the guard pipeline normally; unadjudicated outputs are never automatically loaded.

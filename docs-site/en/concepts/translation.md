@@ -61,7 +61,7 @@ The initial phase integrates one input source, but interface signatures must res
 | **Offline Translation** | One-time conversion into internal packages, persisted to repository | **Default Mode**; pre-stageable, distributable, auditable |
 | **Online Translation** | Real-time on-the-fly conversion, artifacts not persisted | Unconverted ad-hoc sources; mandatory isolated execution |
 
-Offline mode turns conversion results into inspectable, cacheable, reusable standard packages; online mode solves "run immediately," without persistence guarantees.
+Offline mode produces inspectable, cacheable, reusable packages. Online mode seals complete packs in memory for the current session and retains normal directory reading, user-initiated loading, and trust checks. Online means runtime conversion rather than network downloading. The session belongs to the actual codec scope and unloads admitted outputs before releasing their bytes. Closing its dashboard hides the active session, which can be reopened and explicitly ended. See [in-memory outputs](/en/plugins/translate#in-memory-outputs-for-the-current-session).
 
 ## Complete Offline Translation Lifecycle
 
@@ -128,7 +128,7 @@ When limits are exceeded, outputs are withheld from the main thread. Failure rea
 
 ## Current Implementation
 
-Translation services, rule registration, loader proxies, isolated execution, emission, and archive decompression are fully implemented; contract test suites pass in Node.js and browser environments, while isolated execution and archive decompression run natively in browsers. The shell's offline translation dashboard is integrated with directory/ZIP picking, confidence confirmation, pipeline progress tracking, itemized artifact loading, and budget adjustments. The network fetching capability `caps:net-fetch` is currently disabled, leaving online translation network paths constrained.
+Translation services, rule registration, loader proxies, isolated execution, emission, and archive decompression have contract coverage; isolation and decompression execute in browsers. The shell supports offline directories and in-memory outputs for the current session, sharing directory/ZIP selection, detection confirmation, progress, individual pack admission, and budget rules. The `caps:net-fetch` capability remains unavailable; memory sessions use inputs already approved for the current operation.
 
 For phase scope and evidence, see [Current Status & Tests](/en/phases/status); for interface specifications, consult [Translate Large Plugin](/en/plugins/translate).
 

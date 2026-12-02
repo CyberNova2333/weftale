@@ -74,7 +74,8 @@ Large plugins never `import` each other directly; they communicate solely via Co
   new-tab-label="Open Fullscreen in New Window ↗"
 />
 
-Primary call directions are as follows (decoupled via Cordis):
+The main service calls and output flow are shown below. Service calls use Cordis; the dashed diagram edge denotes outputs awaiting loading:
+
 - **Kernel ──→ Platform**: Reads `host:backend@1`, fixing the loader backend for the current run;
 - **Asset ──→ Kernel**: Uses `kernel:unit-files` to read asset packs;
 - **Asset ──→ Platform**: Uses `platform:host.resolveAssetUrl` to redirect package-internal paths;
@@ -82,9 +83,9 @@ Primary call directions are as follows (decoupled via Cordis):
 - **ScriptPlay ──→ Audio**: Uses `audio:channel.playVoice` to play voice lines;
 - **ScriptPlay ──→ Stage / Audio**: Dispatches `script:presentation@1` presentation executors;
 - **Stage / Audio / Text / Explore ──→ Asset**: Uses `asset:acquire` to retrieve assets;
-- **Translate ──→ Asset**: Binds lifecycles of disguised asset packs and memory packs.
+- **Translate outputs ──→ Kernel admission ──→ Asset**: Standard asset packs become available after individual user-directed loading. Boot and Shell coordinate the Kernel/Translate controls for current-session output; Translate does not call Asset directly.
 
-All the above interactions pass through Cordis without direct module references. When any plugin is absent, callers continue under predefined fallback semantics—for instance, dialogue progresses normally without Audio, merely noting that "Audio is currently unavailable".
+Service calls use Cordis without runtime imports between root plugins; output loading separately passes ordinary Kernel admission. When a plugin is absent, callers retain their existing fallback semantics—for example, dialogue can continue without Audio while reporting that audio is unavailable.
 
 ## Related Links
 

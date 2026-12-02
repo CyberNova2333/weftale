@@ -47,7 +47,7 @@ Bidirectional sprite implementation switching, built-in asset replacement, and m
 
 | Deliverable | Large Plugin | Key Interface or Artifact | Status |
 | :--- | :--- | :--- | :---: |
-| Complete Asset Pipeline | Asset | `asset:variant-producer@1`, `asset:on-invalidate`, budgets and cache | Completed |
+| Complete Asset Pipeline | Asset | `asset:variant-producer@1`, `asset:on-invalidate`, budgets, cache, and automatic variant sidecars matching language/performance tier | Completed |
 | Sprite Rendering & Facial Variants | Stage | `stage:cast-renderer@1`; static image implemented, Live2D external private plugin | Completed |
 | Backgrounds, CG & Compositing | Stage | `stage:compositor@1`, `stage:compose` | Completed |
 | Visual Effects, Transitions & Camera | Stage | `stage:resolve-effect`, `stage:camera` | Completed |

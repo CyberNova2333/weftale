@@ -23,7 +23,8 @@ Weftale is an isomorphic ADV (visual novel) framework built on the **Cordis 4** 
 
 - **Build-Sealed Root Plugin Manifest (RPM)**: All 16 architectural root plugins implement `contract.ts` (`15` in `runtime`, `16` including `Author` in `editor`), verified via JCS + SHA-256 within a 60-second boot deadline.
 - **Four-Tier Units & Fail-Closed Guard**: Data packs, asset packs, plugins, and mods pass manifest shape validation, per-file SHA-256 and Ed25519 inspection, and stateless `judge` checks before mounting into trimmed Cordis scopes.
-- **Sandboxed Translation to Neutral IR v1**: External story formats and archives decode inside isolated Web Workers and offline-compiled Rust/WASM (`acgcore`) so core subsystems remain format-agnostic.
+- **Isolated Translation to Neutral IR v1**: External inputs decode inside isolated Web Workers and offline-compiled Rust/WASM (`acgcore`). Output defaults to an offline directory, with an optional current-session mode for loading individual packs. Ending the session or unloading its codec removes those outputs. Both modes use standard data/asset packs and ordinary admission.
+- **Automatic Asset Variants**: Optional `.variants.json` sidecars select ordered variants by representation, language, and performance tier. Explicit variants take precedence; changes to candidates, rules, or language invalidate affected caches.
 - **Offline play**: On the web, open the game online and check offline startup in the runtime information panel. Once ready, close all windows and reopen offline to play the built-in story or load a saved local pack. Select session-only directories or ZIPs again after restarting. The installed native app can start offline on its first launch.
 - **Isomorphic Core & Split-Origin Trust**: Automated layering tests forbid Node, Tauri, or cross-plugin imports in `src/core/`; browsers separate shell (`5173`) and trust (`5174`) origins, while Tauri isolates trust via custom protocol origins.
 

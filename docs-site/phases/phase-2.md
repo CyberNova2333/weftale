@@ -43,7 +43,7 @@ Phase 2 把「能读」推进到「能演」：资源管线从最小取用扩展
 
 | 交付 | 大插件 | 关键接口或产物 | 状态 |
 | :--- | :--- | :--- | :---: |
-| Asset 完整版 | Asset | `asset:variant-producer@1`、`asset:on-invalidate`、预算与缓存 | 已完成 |
+| Asset 完整版 | Asset | `asset:variant-producer@1`、`asset:on-invalidate`、预算与缓存、按语言／性能档位匹配的自动变体旁文件 | 已完成 |
 | 立绘渲染与表情差分 | Stage | `stage:cast-renderer@1`；image 已实现，l2d 为仓库外私有插件 | 已完成 |
 | 背景、CG 与图层合成 | Stage | `stage:compositor@1`、`stage:compose` | 已完成 |
 | 特效、转场与镜头 | Stage | `stage:resolve-effect`、`stage:camera` | 已完成 |

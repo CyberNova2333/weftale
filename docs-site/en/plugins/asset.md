@@ -126,11 +126,46 @@ Supplementary notes:
 - Variant identifiers cannot be empty or contain `/`, and must remain valid VPaths after interpolation.
 - When newly loaded packs introduce variant files, affected paths are invalidated immediately and broadcast via notifications.
 
+### Automatic Variants
+
+When `variant` is omitted, an asset pack may supply a `<VPath>.variants.json` sidecar next to the logical original path. For example, `assets/demo/image/scene.png.variants.json`:
+
+```json
+{
+  "format": 1,
+  "rules": [
+    {
+      "as": "texture",
+      "when": { "language": "zh-CN", "tier": "low" },
+      "variants": ["zh-CN-low", "zh-CN"]
+    },
+    { "as": "texture", "when": { "tier": "low" }, "variants": ["low"] }
+  ]
+}
+```
+
+| Field | Rule |
+| --- | --- |
+| `format` | Exactly `1` |
+| `rules` | Ordered array of at most 64 rules; an empty array selects only the original file |
+| `as` | Required; one of the six delivery representations, matching the current acquisition exactly |
+| `when.language` | Optional exact language-tag match, ignoring ASCII case only |
+| `when.tier` | Optional `unknown`, `low`, or `standard`; combined with the language condition using AND |
+| `variants` | Nonempty ordered string array, at most 16 names per rule, using existing variant-path validation |
+
+A rule file is limited to 64 KiB. Byte length is checked before parsing; unknown fields, incorrect types, and invalid UTF-8 are rejected. Rules select files, not decoders or producers.
+
+Explicit string variants and font subsets take precedence and bypass the sidecar completely. Automatic selection uses only the last-mounted pack containing that sidecar; it replaces the complete rule table without merging packs. All matching rules contribute names in order, with duplicates removed. Each variant path is tried before the original path, and later-mounted sources take precedence within each path. If both example rules match, the order is `scene@zh-CN-low.png`, `scene@zh-CN.png`, `scene@low.png`, then `scene.png`.
+
+Only missing files permit fallback. Invalid rules, integrity failures, budget errors, and decoding failures remain explicit errors. Without a sidecar, existing exact-path behavior is preserved. Language comes from `i18n:runtime.language()`, falling back to the host language and then `und`; performance comes from the existing `perf:tier.current()`, falling back to `unknown`.
+
 ### Source Stack and Cache Keys
 
 - Only asset packs enter the source stack; pushed and popped on `kernel:on-unit-loaded` / `kernel:on-unit-unloaded`, with later mounts taking precedence.
 - Built-in asset packs load immediately after root plugins, resting at the very bottom of the stack.
-- Cache Key = Source Pack Stable ID + Version + Resolved File Path + VPath + Variant + Form + Decoder (or Producer) Entry Name and Version.
+- Base cache key = source pack stable ID + version + resolved file path + VPath + variant + representation + decoder (or producer) entry name and version.
+- Automatic selection additionally hashes the rule source and digest, language/performance snapshot, ordered candidates, and final choice using JCS + SHA-256. Explicit variants and exact paths without rules retain their existing keys.
+- Dependencies include the sidecar and every candidate path, including absent rules or files. Adding a rule or a higher-priority candidate invalidates an earlier fallback to the original file.
 - If decoders or producers that yielded an entry are swapped, or if decoders utilized by a producer via `decode` are replaced, cached entries are marked stale.
 
 ### Invalidation
@@ -142,6 +177,7 @@ The following scenarios invalidate affected caches and trigger `asset:on-invalid
 - Explicit calls to `asset:invalidate`;
 - Changes to Platform address redirection hooks, or active host backend switches (Asset conservatively flushes all caches);
 - Changes to implementation slots or mechanism slots.
+- Changes to automatic-rule or candidate dependencies, and current-language changes. Performance changes are checked on new acquisitions and before asynchronous delivery, without polling.
 
 If invalidation occurs during a read operation, the in-flight result is rejected with `invalidated`, prompting callers to re-acquire; already delivered handles follow notification conventions. Explicit `asset:invalidate` advances the invalidation generation counter even when no cache entry exists, causing pending font subsets and fingerprint digests to recalculate against current sources. Upon receiving `platform:on-asset-url-change`, Asset purges its cache and emits invalidation events for cached paths.
 
@@ -167,7 +203,7 @@ The media Worker session accepts up to 16 concurrent in-flight requests, with an
 **Incomplete / Limitations**:
 
 - `priority` and `cache` options are accepted by signatures but are not yet functional.
-- Subsetting CJK CID fonts preserves subroutines and ancillary tables verbatim, resulting in relatively large subset sizes.
+- CFF subsetting, including CID fonts, conservatively reduces subroutine data using reachability from retained glyphs. Dynamic arithmetic preserves affected subroutine pools. Original glyph IDs and most other font tables remain; `cmap` is rebuilt and invalidated `DSIG` signatures are removed, so subsets can still be comparatively large.
 - `hca-pcm` reports `unavailable` when the isolated environment is inaccessible.
 - Built-in asset replacement has been checked path by path for bytes, fingerprints, enumeration, and unload fallback in `test/contract/asset-replacement.test.ts`, and closed under [Phase 2](/en/phases/phase-2). This byte-level check does not claim verification of every platform decoder or all external content.
 
