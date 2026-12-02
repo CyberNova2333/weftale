@@ -35,7 +35,7 @@ function fixtures(root: string) {
 }
 function metadata(dir: string, scope: PagesScope) {
   const worker = readFileSync(join(dir, scope.scope, 'worker.js'), 'utf8')
-  return JSON.parse(worker.split('\n')[0]!.slice('const release = '.length)) as { files: Record<string, { hash: string; size: number; raw?: boolean; chunks?: {hash:string;size:number}[]; policy?: string; document?: string }> }
+  return JSON.parse(worker.split('\n')[0]!.slice('const release = '.length)) as { bootstrapDocument?: string; files: Record<string, { hash: string; size: number; raw?: boolean; chunks?: {hash:string;size:number}[]; policy?: string; document?: string }> }
 }
 function inspect(dir: string, scope: PagesScope) {
   const at = join(dir, scope.scope), meta = metadata(dir, scope)
@@ -75,6 +75,52 @@ describe('裸静态发布组装', () => {
       expect(next.editor.version).not.toBe(result.editor.version)
       expect(() => stagePages({...f,output})).toThrow('输出目录必须不存在')
     } finally { rmSync(root,{recursive:true,force:true}) }
+  })
+  it('引导文档进入应用内容标识，样式受精确策略授权且不改变信任版本', () => {
+    const root=mkdtempSync(join(tmpdir(),'weftale-pages-presentation-'))
+    try {
+      const f=fixtures(root),a=join(root,'a'),b=join(root,'b')
+      const first=stagePages({...f,output:a,docsUrl:'https://docs.example.test/first/'}),second=stagePages({...f,output:b,docsUrl:'https://docs.example.test/second/'})
+      expect(first.runtime.version).not.toBe(second.runtime.version)
+      expect(first.editor.version).not.toBe(second.editor.version)
+      expect(first.trust).toEqual(second.trust)
+      const trust=metadata(join(a,'trust'),first.trust)
+      expect(trust.bootstrapDocument).toBeUndefined()
+      expect(readFileSync(join(a,'trust',first.trust.scope,'bootstrap.html'))).toEqual(readFileSync(join(b,'trust',second.trust.scope,'bootstrap.html')))
+      for(const scope of [first.runtime,first.editor]) {
+        const meta=metadata(join(a,'main'),scope),html=readFileSync(join(a,'main',scope.scope,'bootstrap.html'),'utf8')
+        expect(meta.bootstrapDocument).toBe(createHash('sha256').update(html).digest('hex'))
+        const style=html.match(/<style>([\s\S]*?)<\/style>/)?.[1]
+        expect(style).toBeDefined()
+        expect(meta.files['bootstrap.html']?.policy).toContain("style-src 'sha256-"+createHash('sha256').update(style!).digest('base64')+"'")
+        expect(meta.files['bootstrap.html']?.policy).not.toContain('unsafe-inline')
+        expect(html).not.toMatch(/@font-face|@import|<link[^>]+stylesheet/)
+      }
+      const code=(dir:string,scope:PagesScope)=>readFileSync(join(dir,'main',scope.scope,'bootstrap.js'),'utf8').split('\n').slice(1).join('\n')
+      expect(code(a,first.runtime)).toBe(code(b,second.runtime))
+    } finally {rmSync(root,{recursive:true,force:true})}
+  })
+  it('同时改写引导字节与文件摘要也不能在原应用作用域覆盖外观', () => {
+    const root=mkdtempSync(join(tmpdir(),'weftale-pages-presentation-integrity-'))
+    try {
+      const f=fixtures(root),current=join(root,'current'),result=stagePages({...f,output:current}),docs=join(root,'docs')
+      const payload='verified documentation fixture',sha256=createHash('sha256').update(payload).digest('hex'),commit='d'.repeat(40),asset='weftale-'+commit+'-'+sha256+'.zip'
+      put(docs,'central-docs-transfer/v1/'+asset,payload)
+      put(docs,'central-docs-transfer/v1/manifest.json',JSON.stringify({schema:1,snapshot:{slug:'weftale',storage:'pages',commit,sequence:1,sha256,bytes:Buffer.byteLength(payload),asset}}))
+      const dir=join(current,'main',result.runtime.scope),html=readFileSync(join(dir,'bootstrap.html'),'utf8')+'\n<!-- 呈现变更 -->\n'
+      writeFileSync(join(dir,'bootstrap.html'),html)
+      const workerText=readFileSync(join(dir,'worker.js'),'utf8'),workerBreak=workerText.indexOf('\n'),release=JSON.parse(workerText.slice('const release = '.length,workerBreak))
+      const hash=createHash('sha256').update(html).digest('hex')
+      release.files['bootstrap.html'].hash=hash;release.files['bootstrap.html'].size=Buffer.byteLength(html)
+      const writeWorker=()=>writeFileSync(join(dir,'worker.js'),'const release = '+JSON.stringify(release)+workerText.slice(workerBreak))
+      writeWorker()
+      expect(()=>composePages({current,docsStage:docs,output:join(root,'replaced-file')})).toThrow('引导文档版本摘要不符')
+      release.bootstrapDocument=hash;writeWorker()
+      const bootstrapText=readFileSync(join(dir,'bootstrap.js'),'utf8'),bootstrapBreak=bootstrapText.indexOf('\n'),config=JSON.parse(bootstrapText.slice('const release = '.length,bootstrapBreak))
+      config.bootstrapDocument=hash
+      writeFileSync(join(dir,'bootstrap.js'),'const release = '+JSON.stringify(config)+bootstrapText.slice(bootstrapBreak))
+      expect(()=>composePages({current,docsStage:docs,output:join(root,'replaced-descriptor')})).toThrow('版本内容标识不符')
+    } finally {rmSync(root,{recursive:true,force:true})}
   })
   it('拒绝不同构建来源、调试构建和未登记的文档', () => {
     const root=mkdtempSync(join(tmpdir(),'weftale-pages-stage-'))
