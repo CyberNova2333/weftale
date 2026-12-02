@@ -34,6 +34,36 @@ function deps(run: CodecProxy['run'], failed: FailedPayload[]): JobDeps {
 }
 
 describe('翻译作业', () => {
+  it('在线准备后规则机制留存的目录和规则引用不能改写已冻结请求', async () => {
+    const failed: FailedPayload[] = []
+    let resume!: () => void
+    let ready!: () => void
+    const gate = new Promise<void>(resolve => { resume = resolve })
+    const prepared = new Promise<void>(resolve => { ready = resolve })
+    let retained: Parameters<JobDeps['resolveRule']>[0] | undefined
+    const returnedRule = { nested: { value: '准备时' } }
+    const run = vi.fn<CodecProxy['run']>(async () => ({ packs: [] }))
+    const d = deps(run, failed)
+    d.resolveRule = query => { retained = query; return returnedRule }
+    d.beforeRun = async () => { ready(); await gate }
+    const pending = runJob(d, { input: { source }, rule: 'demo:basic' })
+    await prepared
+    expect(run).not.toHaveBeenCalled()
+    retained!.files[0]!.path = 'changed.json'
+    retained!.files[0]!.size = 999
+    retained!.files.push({ path: 'late.json', size: 1000 })
+    returnedRule.nested.value = '迟到修改'
+    resume()
+    await pending
+    expect(run.mock.calls[0]![0]).toEqual({
+      path: 'story.json', format: 'demo-json',
+      files: [{ path: 'story.json', size: 10 }, { path: 'media.bin', size: 5 }],
+      rule: { nested: { value: '准备时' } },
+    })
+    expect(Object.isFrozen(run.mock.calls[0]![0].files)).toBe(true)
+    expect(Object.isFrozen(run.mock.calls[0]![0].files[0])).toBe(true)
+  })
+
   it('超预算 → budget + TRANSLATE_BUDGET_EXCEEDED，并给出超限项的实际用量与三项上限', async () => {
     const failed: FailedPayload[] = []
     const run: CodecProxy['run'] = async (_req, read) => {

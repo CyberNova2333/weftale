@@ -10,7 +10,8 @@
 // 装载器不对外暴露「接收代码并挂载」的接口（L11）：load／unload 只交给 boot 与内置外壳，
 // 对外的 kernel:loader 服务只有只读查询与写边授权。
 
-import type { PackSourceRef } from '../../shared/pack-source'
+import { LISTING_LIMIT, type DirectorySource, type PackSourceRef } from '../../shared/pack-source'
+import { TRANSLATE_DEFAULT_BUDGET, TRANSLATE_MAX_BUDGET, type CodecProxy } from '../../shared/codec-types'
 export type { PackSourceRef } from '../../shared/pack-source'
 import type { Context, Fiber } from 'cordis'
 import type { Rpm, BuildChannel } from '../../shared/rpm'
@@ -43,6 +44,7 @@ import { copySourceInfo } from '../../shared/source-info'
 import { RegistryError, type LayerEntry, type Registry } from '../../shared/registry'
 import { pushBounded } from '../../shared/records'
 import { notify } from '../../shared/notify'
+import { abortable } from '../../shared/abortable'
 
 const ACTIVE = 2
 const FAILED = 3
@@ -69,6 +71,22 @@ export interface LoaderConfig {
 export type LoadOutcome =
   | { status: 'loaded'; id: string; kind: UnitManifest['kind']; notices: Notice[] }
   | { status: 'rejected'; id?: string; code: RejectCode }
+
+export interface OnlineSessionOptions {
+  jobId: string
+  codecName: string
+  codec: CodecProxy
+  outputBytes: number
+}
+
+export interface KernelOnlineSession {
+  readonly signal: AbortSignal
+  readonly closed: Promise<void>
+  readonly owner: Readonly<{ id: string; version: string }>
+  load(pack: { id: string; kind: string; source: DirectorySource }): Promise<LoadOutcome[]>
+  unload(id: string): Promise<void>
+  close(): Promise<void>
+}
 
 export interface UnitInfo {
   id: string
@@ -131,6 +149,17 @@ interface UnitRecord {
   deprecatedAudited?: Set<string>
   grant?: UnitPolicyGrant
   state?: GuardedUnitState
+  /** 内部会话所有权不经公开单元摘要暴露；撤销时按记录身份核对。 */
+  onlineOwner?: OnlineOwner
+}
+
+interface OnlineOwner { readonly signal: AbortSignal }
+interface OnlineLoadTicket {
+  readonly owner: OnlineOwner
+  readonly signal: AbortSignal
+  readonly id: string
+  readonly kind: string
+  listing?: ReadonlyMap<string, number>
 }
 
 /** 清单可声明的写边（用于装载后核验 performed 与 declared）。 */
@@ -145,6 +174,7 @@ export class Loader implements WriteAuthorizer {
   readonly #editorListeners = new Set<() => void>()
   readonly #byFiber = new Map<Fiber, UnitRecord>()
   readonly #pending = new Map<string, readonly string[]>()
+  readonly #pendingOnline = new Map<string, OnlineOwner>()
   /** 装载进行中收到卸载请求的稳定 ID：装载流程在下一个检查点以 LOADER_UNLOADED 结束（附录 D Q76）。 */
   readonly #cancelled = new Set<string>()
   readonly #report: ReportEntry[] = []
@@ -327,6 +357,137 @@ export class Loader implements WriteAuthorizer {
   // —— 装载与卸载（只交给 boot 与内置外壳，L11） ——
 
   async load(ref: PackSourceRef): Promise<LoadOutcome[]> {
+    return this.#load(ref)
+  }
+
+  /** 仅由内置控制面调用，所有权来自真实登记，不采信代理的自报身份字段。 */
+  async openOnlineSession(options: OnlineSessionOptions): Promise<KernelOnlineSession> {
+    const { jobId, codecName, codec, outputBytes } = options
+    const slot = this.config.ctx.root.get(CODEC_SLOT) as ImplSlot<CodecProxy> | undefined
+    const actual = slot?.get(codecName)
+    const registration = key({ kind: 'register', slot: CODEC_SLOT, name: codecName })
+    const record = [...this.#units.values()].find(r => r.performed.has(registration))
+    if (!actual || unwrapGuardedTarget(actual) !== unwrapGuardedTarget(codec) || !record?.unit || record.unit.state !== ACTIVE) {
+      throw new Error('在线会话的翻译器登记已失效，请重新准备作业')
+    }
+    if (!jobId || !Number.isSafeInteger(outputBytes)
+      || outputBytes < TRANSLATE_DEFAULT_BUDGET.outputBytes || outputBytes > TRANSLATE_MAX_BUDGET.outputBytes) {
+      throw new Error('在线会话的作业标识或输出预算不合法')
+    }
+    const controller = new AbortController()
+    const owner: OnlineOwner = { signal: controller.signal }
+    const inflight = new Set<Promise<LoadOutcome[]>>()
+    const tickets = new Map<OnlineLoadTicket, { controller: AbortController; loading?: Promise<LoadOutcome[]> }>()
+    const sources = new Map<DirectorySource, Promise<ReadonlyMap<string, number>>>()
+    let retainedBytes = 0
+    let stopping = false
+    let closing: Promise<void> | undefined
+    let resolveClosed!: () => void
+    let rejectClosed!: (reason: unknown) => void
+    const closed = new Promise<void>((resolve, reject) => { resolveClosed = resolve; rejectClosed = reject })
+    void closed.catch(() => undefined)
+    const closeOwned = (): Promise<void> => {
+      if (closing) return closing
+      stopping = true
+      closing = Promise.resolve().then(async () => {
+        for (const [id, pendingOwner] of this.#pendingOnline) if (pendingOwner === owner) this.#cancelled.add(id)
+        await Promise.allSettled([...inflight])
+        for (const [id, owned] of [...this.#units].reverse()) {
+          if (owned.onlineOwner === owner && this.#units.get(id) === owned) await this.unload(id)
+        }
+        sources.clear()
+        retainedBytes = 0
+      })
+      // 同步阻止发布、取消作业；清理在下一微任务执行，重入关闭复用同一 Promise。
+      controller.abort()
+      void closing.then(resolveClosed, rejectClosed)
+      return closing
+    }
+    const scope = record.unit.ctx.plugin({
+      name: 'online-translation:' + jobId,
+      apply(ctx: Context) { ctx.effect(() => closeOwned) },
+    })
+    try {
+      await scope
+      if (this.#units.get(record.info.id) !== record || record.unit.state !== ACTIVE || stopping) throw new Error('翻译器已卸载，在线会话未启动')
+    } catch (error) {
+      await closeOwned()
+      await scope.dispose()
+      throw error
+    }
+    const charge = (source: DirectorySource): Promise<ReadonlyMap<string, number>> => {
+      const prior = sources.get(source)
+      if (prior) return prior
+      const work = abortable(() => source.list(), owner.signal).then(files => {
+        if (owner.signal.aborted) throw new DOMException('在线会话已结束', 'AbortError')
+        if (files.length > LISTING_LIMIT) throw new PackError('GUARD_BUDGET_EXCEEDED', '在线产物文件数超过单包上限')
+        let bytes = 0
+        const listing = new Map<string, number>()
+        for (const file of files) {
+          if (!Number.isSafeInteger(file.size) || file.size < 0) throw new PackError('LOADER_MANIFEST_INVALID', '在线产物的文件大小不合法')
+          if (listing.has(file.path)) throw new PackError('LOADER_MANIFEST_INVALID', '在线产物的文件路径重复')
+          listing.set(file.path, file.size)
+          bytes += file.size
+        }
+        const next = retainedBytes + bytes
+        if (!Number.isSafeInteger(next) || next > outputBytes) throw new PackError('GUARD_BUDGET_EXCEEDED', '在线会话保留的产物超过输出预算')
+        retainedBytes = next
+        return listing
+      })
+      sources.set(source, work)
+      return work
+    }
+    return Object.freeze({
+      signal: owner.signal, closed,
+      owner: Object.freeze({ id: record.info.id, version: record.info.version }),
+      load: (pack: { id: string; kind: string; source: DirectorySource }): Promise<LoadOutcome[]> => {
+        const { id, kind, source } = pack
+        if (stopping) return Promise.resolve([this.#reject(id, 'LOADER_UNLOADED')])
+        // 票据先于任何来源读取建立；关闭后 inspect 的迟到结果不得进入准入。
+        const operation = new AbortController()
+        const abort = () => operation.abort()
+        owner.signal.addEventListener('abort', abort, { once: true })
+        if (owner.signal.aborted) operation.abort()
+        const ticket: OnlineLoadTicket = { owner, signal: operation.signal, id, kind }
+        const pending: { controller: AbortController; loading?: Promise<LoadOutcome[]> } = { controller: operation }
+        tickets.set(ticket, pending)
+        const loading = (async (): Promise<LoadOutcome[]> => {
+          try {
+            if (kind !== 'datapack' && kind !== 'resourcepack') return [this.#reject(id, 'LOADER_MANIFEST_INVALID')]
+            ticket.listing = await abortable(() => charge(source), operation.signal)
+            return await this.#load({ form: 'directory', source }, ticket)
+          } catch (error) {
+            return [this.#reject(id, operation.signal.aborted ? 'LOADER_UNLOADED' : error instanceof PackError ? error.code : 'LOADER_MANIFEST_INVALID')]
+          }
+        })()
+        pending.loading = loading
+        inflight.add(loading)
+        const finished = () => {
+          inflight.delete(loading)
+          tickets.delete(ticket)
+          owner.signal.removeEventListener('abort', abort)
+        }
+        void loading.then(finished, finished)
+        return loading
+      },
+      unload: async (id: string) => {
+        const owned = this.#units.get(id)
+        const cancelled: Promise<LoadOutcome[]>[] = []
+        for (const [ticket, pending] of tickets) if (ticket.id === id) {
+          pending.controller.abort()
+          if (pending.loading) cancelled.push(pending.loading)
+        }
+        if (this.#pendingOnline.get(id) === owner) this.#cancelled.add(id)
+        await Promise.allSettled(cancelled)
+        if (owned?.onlineOwner === owner && this.#units.get(id) === owned) await this.unload(id)
+      },
+      close: async () => { await closeOwned(); await scope.dispose() },
+    })
+  }
+
+  async #load(ref: PackSourceRef, ticket?: OnlineLoadTicket): Promise<LoadOutcome[]> {
+    const signal = ticket?.signal
+    if (signal?.aborted) return [this.#reject(ticket?.id, 'LOADER_UNLOADED')]
     let host: HostBackend | undefined
     try {
       host = this.config.host()
@@ -338,13 +499,24 @@ export class Loader implements WriteAuthorizer {
     if (!entry) return [this.#reject(undefined, 'LOADER_MANIFEST_INVALID')]
     let inspected: InspectResult
     try {
-      inspected = await inspect(await entry.open(ref.source))
+      inspected = await abortable(async () => inspect(await entry.open(ref.source)), signal)
     } catch (error) {
       // 读取器在打开阶段就判定的原因照实报出：压缩炸弹、文件数或目录数超限是 GUARD_BUDGET_EXCEEDED（TBD 15、Q77、Q79），
       // 不能一律当成清单不合法（复核审计报告 P2-05 核对时发现）
-      return [this.#reject(undefined, error instanceof PackError || error instanceof ZipError ? error.code : 'LOADER_MANIFEST_INVALID')]
+      return [this.#reject(ticket?.id, signal?.aborted ? 'LOADER_UNLOADED' : error instanceof PackError || error instanceof ZipError ? error.code : 'LOADER_MANIFEST_INVALID')]
     }
+    if (signal?.aborted) return [this.#reject(ticket?.id, 'LOADER_UNLOADED')]
     if (!inspected.ok) return [this.#reject(undefined, inspected.code)]
+    if (ticket && (inspected.kind !== 'unit' || inspected.unit.manifest.id !== ticket.id || inspected.unit.manifest.kind !== ticket.kind)) {
+      return [this.#reject(ticket.id, 'LOADER_MANIFEST_INVALID')]
+    }
+    if (ticket && inspected.kind === 'unit') {
+      // 初次列举用于封存前计量，inspect 的文件表来自真实读取；二者必须逐项相符。
+      const actual = Object.entries(inspected.unit.fileTable)
+      if (!ticket.listing || actual.length !== ticket.listing.size || actual.some(([path, file]) => ticket.listing!.get(path) !== file.size)) {
+        return [this.#reject(ticket.id, 'LOADER_MANIFEST_INVALID')]
+      }
+    }
     if (inspected.kind === 'bundle') {
       // 分发包：各子单元分别判定、分别装载（§9）
       const out: LoadOutcome[] = []
@@ -354,7 +526,7 @@ export class Loader implements WriteAuthorizer {
       }
       return out
     }
-    return [await this.#loadUnit(inspected.unit, host)]
+    return [await this.#loadUnit(inspected.unit, host, false, ticket)]
   }
 
   /**
@@ -452,19 +624,23 @@ export class Loader implements WriteAuthorizer {
     return taken
   }
 
-  async #loadUnit(unit: InspectedUnit, host: HostBackend, builtin = false): Promise<LoadOutcome> {
+  async #loadUnit(unit: InspectedUnit, host: HostBackend, builtin = false, ticket?: OnlineLoadTicket): Promise<LoadOutcome> {
     const m = unit.manifest
+    const signal = ticket?.signal
+    const onlineOwner = ticket?.owner
+    if (signal?.aborted) return this.#reject(m.id, 'LOADER_UNLOADED')
     // 同一稳定 ID 已装载或正在判定：版本求解失败（②）
     if (this.#units.has(m.id) || this.#pending.has(m.id)) return this.#reject(m.id, 'LOADER_VERSION_UNSATISFIED')
     if ((m.flagNamespaces ?? []).some((namespace) => this.#takenFlagNamespaces(m.id).has(namespace))) return this.#reject(m.id, 'LOADER_MANIFEST_INVALID')
     this.#pending.set(m.id, m.flagNamespaces ?? [])
+    if (onlineOwner) this.#pendingOnline.set(m.id, onlineOwner)
     this.#changed()
     try {
       let evaluation: GuardEvaluation
       try {
-        evaluation = await this.#judge(unit, host, builtin)
+        evaluation = await abortable(() => this.#judge(unit, host, builtin), signal)
       } catch {
-        return this.#reject(m.id, 'GUARD_INDETERMINATE')
+        return this.#reject(m.id, signal?.aborted ? 'LOADER_UNLOADED' : 'GUARD_INDETERMINATE')
       }
       let sourceInfo: Awaited<ReturnType<NonNullable<PackReader['sourceInfo']>>> | undefined
       if (evaluation.verdict.decision === 'pending') {
@@ -474,9 +650,9 @@ export class Loader implements WriteAuthorizer {
         const name = checkPublisherName(m.publisher)
         let answer: 'approved' | 'declined'
         try {
-          sourceInfo = await unit.reader.sourceInfo?.()
+          sourceInfo = await abortable(() => unit.reader.sourceInfo?.(), signal)
           const hostCaps = host.capabilities()
-          answer = await this.config.trust.decide({
+          answer = await abortable(() => this.config.trust.decide({
             codes: verdict.codes,
             unit: { id: m.id, version: m.version, name: m.name, kind: m.kind, signed: unit.signature.state === 'valid' },
             request: verdict.request,
@@ -488,25 +664,26 @@ export class Loader implements WriteAuthorizer {
             fileTable: unit.fileTable,
             ...(sourceInfo === undefined ? {} : { sourceInfo: copySourceInfo(sourceInfo) }),
             publisherSkeleton: name.ok ? name.skeleton : '',
-          })
+          }), signal)
         } catch {
-          return this.#reject(m.id, 'GUARD_INDETERMINATE')
+          return this.#reject(m.id, signal?.aborted ? 'LOADER_UNLOADED' : 'GUARD_INDETERMINATE')
         }
-        if (this.#cancelled.has(m.id)) return this.#reject(m.id, 'LOADER_UNLOADED')
+        if (this.#cancelled.has(m.id) || signal?.aborted) return this.#reject(m.id, 'LOADER_UNLOADED')
         if (answer !== 'approved') return this.#reject(m.id, 'LOADER_USER_DECLINED')
         try {
-          evaluation = await this.#judge(unit, host, builtin)
+          evaluation = await abortable(() => this.#judge(unit, host, builtin), signal)
         } catch {
-          return this.#reject(m.id, 'GUARD_INDETERMINATE')
+          return this.#reject(m.id, signal?.aborted ? 'LOADER_UNLOADED' : 'GUARD_INDETERMINATE')
         }
         // 用户已裁决却仍判为待裁决：参照不完整，fail-closed（G4）
-        if (evaluation.verdict.decision === 'pending') return this.#reject(m.id, 'GUARD_INDETERMINATE')
+        if (evaluation.verdict.decision === 'pending') return this.#reject(m.id, signal?.aborted ? 'LOADER_UNLOADED' : 'GUARD_INDETERMINATE')
       }
-      if (this.#cancelled.has(m.id)) return this.#reject(m.id, 'LOADER_UNLOADED')
+      if (this.#cancelled.has(m.id) || signal?.aborted) return this.#reject(m.id, 'LOADER_UNLOADED')
       if (evaluation.verdict.decision === 'reject') return this.#reject(m.id, evaluation.verdict.code)
-      return await this.#mount(unit, evaluation, host, sourceInfo)
+      return await this.#mount(unit, evaluation, host, sourceInfo, ticket)
     } finally {
       this.#pending.delete(m.id)
+      this.#pendingOnline.delete(m.id)
       this.#cancelled.delete(m.id)
       this.#changed()
     }
@@ -558,10 +735,12 @@ export class Loader implements WriteAuthorizer {
     evaluation: GuardEvaluation,
     host: HostBackend,
     sourceInfo?: Awaited<ReturnType<NonNullable<PackReader['sourceInfo']>>>,
+    ticket?: OnlineLoadTicket,
   ): Promise<LoadOutcome> {
     const verdict = evaluation.verdict as Extract<Verdict, { decision: 'allow' }>
     const grant = evaluation.grant!
     const m = unit.manifest
+    const onlineOwner = ticket?.owner
     const record: UnitRecord = {
       info: { id: m.id, version: m.version, name: m.name, publisher: m.publisher, kind: m.kind, signed: unit.signature.state === 'valid',
         ...(m.flagNamespaces ? { flagNamespaces: Object.freeze([...m.flagNamespaces]) } : {}),
@@ -576,6 +755,7 @@ export class Loader implements WriteAuthorizer {
       ]),
       performed: new Set(),
       grant,
+      ...(onlineOwner ? { onlineOwner } : {}),
     }
     const loaded = (): LoadOutcome => {
       notify(this.config.ctx, 'kernel:on-unit-loaded', this.#copyInfo(record.info))
@@ -601,6 +781,11 @@ export class Loader implements WriteAuthorizer {
           }
           registry.mountLayer(m.id, entries)
           mounted.push(name)
+          // 挂层会同步通知订阅者；重入关闭必须在发布单元前撤回刚挂上的层。
+          if (ticket?.signal.aborted || this.#cancelled.has(m.id)) {
+            for (const done of mounted.reverse()) this.#registry(done)?.removeLayer(m.id)
+            return this.#reject(m.id, 'LOADER_UNLOADED')
+          }
         } catch (error) {
           for (const done of mounted) this.#registry(done)?.removeLayer(m.id)
           if (!registry) return this.#reject(m.id, 'GUARD_INDETERMINATE')

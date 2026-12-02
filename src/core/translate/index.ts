@@ -5,20 +5,22 @@
 // 框架自身不识别任何游戏格式（§10）：格式名、识别特征与映射全部来自 translate:rules 条目与 codec 单元。
 import type { Context } from 'cordis'
 import contract from './contract'
-import { ImplSlot, MechanismSlot, type WriteAuthorizer } from '../../shared/slots'
+import { ImplSlot, MechanismSlot, SlotError, type WriteAuthorizer } from '../../shared/slots'
 import type { ImplSlotDecl, MechanismSlotDecl } from '../../shared/contract-decl'
 import { Registry } from '../../shared/registry'
 import { callableService } from '../../shared/callable'
-import type { CodecProxy } from '../../shared/codec-types'
+import type { CodecBudget, CodecProxy } from '../../shared/codec-types'
 import type { HostBackend, HostTier } from '../../shared/host-types'
 import { LISTING_LIMIT, ListingLimitError, type DirectorySource, type PackFile } from '../../shared/pack-source'
 import type { RandomAccess } from '../../shared/zip'
 import type { JsonValue } from '../../shared/jcs'
 import { detectRules, validateRule, type DetectResult, type TranslateRule } from './rules'
-import { runJob, type FailedPayload, type JobResult, type ProgressPayload, type TranslateInput, type TranslateJob } from './jobs'
+import { runJob, TranslateError, type FailedPayload, type JobDeps, type JobResult, type ProgressPayload, type TranslateInput, type TranslateJob } from './jobs'
 import { openZipArchive, type ArchiveSession } from './archive'
 import { writePackDirectory } from '../../shared/pack-output'
 import { notify } from '../../shared/notify'
+import { createMemoryOutput, memoryEmitter } from './memory'
+import { abortable } from '../../shared/abortable'
 
 export { contract }
 export type { DetectResult, TranslateRule } from './rules'
@@ -36,6 +38,25 @@ declare module 'cordis' {
 /** translate:emitter@1 条目（Q52）。 */
 export interface Emitter {
   emit(files: Record<string, Uint8Array>): Promise<DirectorySource>
+}
+
+/** 仅交 boot 与内置外壳，不能通过扩展服务取得。 */
+export interface PreparedOnlineTranslation {
+  readonly jobId: string
+  readonly codecName: string
+  readonly codec: CodecProxy
+  readonly budget: Readonly<CodecBudget>
+  run(signal: AbortSignal): Promise<JobResult>
+  /** 所有者会话 closed 后调用，先撤销使用再释放字节。 */
+  release(): void
+}
+
+export interface TranslateControl {
+  prepareOnline(job: TranslateJob): Promise<PreparedOnlineTranslation>
+}
+
+export interface TranslateConfig {
+  onControl?(control: TranslateControl): void
 }
 
 export type DetectService = (input: TranslateInput) => Promise<DetectResult[]>
@@ -59,10 +80,17 @@ const mechDecl = (name: string): MechanismSlotDecl => {
 export const name = 'translate'
 export const inject = ['kernel:loader', 'platform:host', 'host:backend@1']
 
-export function apply(ctx: Context): void {
+class EmitterSlot extends ImplSlot<Emitter> {
+  override select(name: string | undefined): void {
+    if (name === 'memory') throw new SlotError('内存写出器只绑定本次在线会话，不能全局选用')
+    super.select(name)
+  }
+}
+
+export function apply(ctx: Context, config: TranslateConfig = {}): void {
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
   const codecs = new ImplSlot<CodecProxy>(implDecl('translate:codec@1'), auth)
-  const emitters = new ImplSlot<Emitter>(implDecl('translate:emitter@1'), auth)
+  const emitters = new EmitterSlot(implDecl('translate:emitter@1'), auth)
   // 默认写出器：经宿主的 createPack() 写标准目录树；宿主不支持即明确报不支持（Q48／Q52）
   const host = (): HostBackend | undefined => {
     const tier = (ctx.get('platform:host') as PlatformHost | undefined)?.info().tier
@@ -77,6 +105,7 @@ export function apply(ctx: Context): void {
   })
   const builtinEmitter: Emitter = { emit: (files) => directoryEmitter(host()).emit(files) }
   emitters.registerBuiltin('directory', builtinEmitter)
+  emitters.registerBuiltin('memory', memoryEmitter)
 
   const resolveRule = new MechanismSlot<{ rule: TranslateRule; format: string; files: PackFile[] }, JsonValue>(mechDecl('translate:resolve-rule'), auth)
   const resolvePipeline = new MechanismSlot<{ format: string; candidates: string[] }, string | undefined>(mechDecl('translate:resolve-pipeline'), auth)
@@ -95,7 +124,7 @@ export function apply(ctx: Context): void {
     return detectRules(paths, rules.ids().map((id) => [id, rules.get(id)!]))
   }
   const held: { current?: object } = {}
-  const run: RunService = (job) => runJob({
+  const jobDeps = (): JobDeps => ({
     held,
     rule: (id) => rules.get(id),
     codecs: () => codecs.names().map((n) => [n, codecs.get(n)!]),
@@ -110,7 +139,84 @@ export function apply(ctx: Context): void {
     failed: (payload) => notify(ctx, 'translate:on-failed', Object.freeze(payload)),
     newId: () => crypto.randomUUID(),
     now: () => performance.now(),
-  }, job)
+  })
+  const run: RunService = (job) => runJob(jobDeps(), job)
+
+  const preparing = new Set<AbortController>()
+  ctx.effect(() => () => {
+    // 来源释放由 boot 等 Kernel 的 closed 后完成；这里仅终止本插件仍在进行的作业。
+    for (const controller of preparing) controller.abort()
+    preparing.clear()
+  })
+  const prepareOnline: TranslateControl['prepareOnline'] = (job) => {
+    const controller = new AbortController()
+    preparing.add(controller)
+    const forwardAbort = () => controller.abort()
+    job.signal?.addEventListener('abort', forwardAbort, { once: true })
+    if (job.signal?.aborted) controller.abort()
+    let budget: Readonly<CodecBudget> | undefined
+    const memory = createMemoryOutput(() => budget?.outputBytes ?? 0)
+    const localHeld: JobDeps['held'] = {}
+    let resume!: () => void
+    const gate = new Promise<void>((resolve) => { resume = resolve })
+    controller.signal.addEventListener('abort', resume, { once: true })
+    let started = false
+    let released = false
+    let ownerSignal: AbortSignal | undefined
+    const release = () => {
+      if (released) return
+      released = true
+      controller.abort()
+      resume()
+      localHeld.current = undefined
+      localHeld.latest = undefined
+      memory.release()
+    }
+    let ready!: (value: PreparedOnlineTranslation) => void
+    let rejectReady!: (reason: unknown) => void
+    const prepared = new Promise<PreparedOnlineTranslation>((resolve, reject) => { ready = resolve; rejectReady = reject })
+    const source = job.input.source
+    const list = source.list.bind(source)
+    const read = source.read.bind(source)
+    // 保留本次来源的方法与调用参数；目录清单和规则由 runJob 在暂停前完成快照。
+    const snapshot: TranslateJob = {
+      ...job, input: { ...job.input, source: { list: () => abortable(list, controller.signal), read } },
+      ...(job.budget ? { budget: { ...job.budget } } : {}), signal: controller.signal,
+    }
+    const result = runJob({
+      ...jobDeps(), held: localHeld, emitter: () => memory,
+      beforeRun: async (plan) => {
+        budget = plan.budget
+        if (controller.signal.aborted) throw new DOMException('翻译已取消', 'AbortError')
+        ready(Object.freeze({
+          ...plan,
+          run(signal: AbortSignal) {
+            if (released || started) return Promise.reject(new TranslateError('invalid', released ? '在线会话已结束' : '在线作业只能运行一次'))
+            started = true
+            ownerSignal = signal
+            signal.addEventListener('abort', forwardAbort, { once: true })
+            if (signal.aborted) controller.abort()
+            resume()
+            return result
+          },
+          release,
+        }))
+        await gate
+      },
+    }, snapshot)
+    // prepare 返回之前的失败和之后尚未被调用者等待的取消都有明确接收方。
+    void result.then(() => undefined, (error: unknown) => {
+      rejectReady(error)
+      if (!started) release()
+    }).finally(() => {
+      preparing.delete(controller)
+      job.signal?.removeEventListener('abort', forwardAbort)
+      ownerSignal?.removeEventListener('abort', forwardAbort)
+      controller.signal.removeEventListener('abort', resume)
+    })
+    return prepared
+  }
+  config.onControl?.(Object.freeze({ prepareOnline }))
   const archive: ArchiveService = (input, options = {}) => openZipArchive(input.source, options)
 
   ctx.provide('translate:detect', callableService((_caller, input: TranslateInput) => detect(input)))

@@ -11,16 +11,19 @@ import './events'
 import { judge, type GuardRule, type SigningListView } from './guard/judge'
 import type { RejectCode } from '../../shared/codes'
 import { sha256 } from '../../shared/hash'
-import { Loader, type LoadOutcome, type Observation, type PackSourceRef, type ReportEntry, type UnitInfo } from './loader'
+import { Loader, type KernelOnlineSession, type LoadOutcome, type Observation, type OnlineSessionOptions, type PackSourceRef, type ReportEntry, type UnitInfo } from './loader'
 import { builtinForm, directoryForm, zipForm, type PackReaderEntry } from './packs/reader'
 import { ImplSlot, type CallerCtx, type WriteRequest } from '../../shared/slots'
 
 export { contract }
+export type { KernelOnlineSession, OnlineSessionOptions } from './loader'
 
 /** 交给 boot 与内置外壳的控制面：装卸载、官方清单更新与只读报告。不注册进 ctx（L11、G5）。 */
 export type EditorExtensionControl = Pick<Loader, 'openEditor' | 'subscribeEditor'>
 
 export interface KernelControl extends EditorExtensionControl {
+  /** 在线产物仅由实际 codec 的子作用域持有，不向扩展开放。 */
+  openOnlineSession(options: OnlineSessionOptions): Promise<KernelOnlineSession>
   updateSigningList(input: unknown): Promise<boolean>
   load(ref: PackSourceRef): Promise<LoadOutcome[]>
   /** 内置包（附录 D Q42）：只由 boot 在根插件之后调用；与 RPM 登记不符即 GUARD_RPM_HASH_MISMATCH。 */
@@ -143,6 +146,7 @@ export async function apply(ctx: Context, config: KernelConfig): Promise<void> {
   }
 
   config.onControl({
+    openOnlineSession: (options) => l.openOnlineSession(options),
     openEditor: (ctx, roots) => l.openEditor(ctx, roots),
     subscribeEditor: listener => l.subscribeEditor(listener),
     updateSigningList: (input) => config.trust.updateSigningList(input),
