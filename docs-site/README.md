@@ -1,6 +1,6 @@
 # Weftale 文档站
 
-以 VitePress 构建的 **Weftale · 织叙** 文档站，正式文档入口为 <https://docs.cbnv.me/weftale/>，由中央 GitHub Pages 统一发布；现有独立 Pages 暂时保留为公开编译产物的移交通道。
+以 VitePress 构建的 **Weftale · 织叙** 文档站，正式文档入口为 <https://docs.cbnv.me/weftale/>，由中央 GitHub Pages 统一发布；项目 Pages 仅保留公开编译文档归档移交通道与正式文档入口链接。
 
 ## 本地开发与构建
 
@@ -20,11 +20,9 @@ pnpm --dir docs-site run docs:build --outDir /tmp/weftale-docs-preview
 
 ## 持续构建与发布
 
-`.github/workflows/docs-pages.yml` 在 PR 或推送到 `main` 涉及 `docs-site/**`、`repo-docs/**` 或工作流文件本身时触发，也支持手动运行。构建后，工作流核对产物根目录的 `index.html`，创建 `.nojekyll`，并在 `docs-site/public/CNAME` 存在时将它复制到产物根目录。
+`.github/workflows/docs-pages.yml` 复用统一只读文档构建流程，推送到 `main` 涉及文档、工程导读、许可或工作流时触发，也支持手动运行。PR、非 `main` 分支手动运行或勾选 `skip_deploy` 仅构建检查，不发布或通知中央站。
 
-PR 只运行构建检查。推送到 `main` 或在 `main` 上手动运行时，构建成功后会上传产物并部署到 GitHub Pages。手动运行时勾选 `skip_deploy`，或选择其他分支，只运行构建检查。
-
-正式发布另以 `/weftale/` 为基路径隔离构建公开文档快照，保留必要的许可通知。仅将已编译的归档与摘要清单移交到独立 Pages 的专用路径；部署完成后，独立任务以专用 App 短期令牌主动触发中央聚合并确认线上回执。中央不读取私有源码，PR 不发布快照、不使用通知凭据。改作 Demo 前须先迁移移交通道。
+正式发布仅构建一次 `/weftale/` 基路径的隔离公开快照，保留必要的许可通知。独立 Runner 重新校验归档后将其与清单和入口链接部署到现有 Pages，不再重复部署完整文档；原域名及固定移交路径不变。部署完成后，独立任务以原有专用 App 短期令牌主动触发中央聚合并确认线上回执。中央不读取私有源码。未来体验站与归档若共用 Pages，必须由单一发布流程合成产物，不能由独立工作流相互覆盖。
 
 ## 增量维护基线
 
