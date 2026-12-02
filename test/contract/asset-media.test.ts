@@ -66,21 +66,34 @@ describe('Asset 完整版', () => {
     const full = (await a.acquire('assets/demo/font/code.otf', { as: 'font' })).value as FontFace
     // family 按字体字节摘要：子集与原字体是不同的字节，名字也不同（Q57）
     expect(face.family).not.toBe(full.family)
+    const h = await a.acquire('assets/demo/font/han.otf', { as: 'font', variant: { subset: '你好' } })
+    const hanSub = h.value as FontFace
+    const hanFull = (await a.acquire('assets/demo/font/han.otf', { as: 'font' })).value as FontFace
+    expect(hanSub.status).toBe('loaded')
+    expect(hanSub.family).not.toBe(hanFull.family)
     document.fonts.add(face)
     document.fonts.add(full)
+    document.fonts.add(hanSub)
+    document.fonts.add(hanFull)
     const width = (text: string, family: string) => {
       const c = new OffscreenCanvas(10, 10).getContext('2d')!
       c.font = `40px ${family}`
       return c.measureText(text).width
     }
-    // 收录的 A、b 与原字体同宽；没收录的 C 交给回退字体（这里指定 serif）
-    expect(width('Ab', `"${face.family}"`)).toBeCloseTo(width('Ab', `"${full.family}"`), 3)
-    expect(width('CCCC', `"${face.family}", serif`)).toBeCloseTo(width('CCCC', 'serif'), 3)
-    const h = await a.acquire('assets/demo/font/han.otf', { as: 'font', variant: { subset: '你好' } })
-    expect((h.value as FontFace).status).toBe('loaded')
-    await expect(a.acquire('assets/demo/font/bad.otf', { as: 'font', variant: { subset: 'a' } })).rejects.toThrow(/sfnt/)
-    document.fonts.delete(face)
-    document.fonts.delete(full)
+    try {
+      // 收录的 A、b 与原字体同宽；没收录的 C 交给回退字体（这里指定 serif）
+      expect(width('Ab', `"${face.family}"`)).toBeCloseTo(width('Ab', `"${full.family}"`), 3)
+      expect(width('CCCC', `"${face.family}", serif`)).toBeCloseTo(width('CCCC', 'serif'), 3)
+      // CJK CID 子集字体裁剪后，收录汉字与原字体同宽，未收录汉字交给回退字体
+      expect(width('你好', `"${hanSub.family}"`)).toBeCloseTo(width('你好', `"${hanFull.family}"`), 3)
+      expect(width('测测', `"${hanSub.family}", serif`)).toBeCloseTo(width('测测', 'serif'), 3)
+      await expect(a.acquire('assets/demo/font/bad.otf', { as: 'font', variant: { subset: 'a' } })).rejects.toThrow(/sfnt/)
+    } finally {
+      document.fonts.delete(face)
+      document.fonts.delete(full)
+      document.fonts.delete(hanSub)
+      document.fonts.delete(hanFull)
+    }
   })
 
   it.skipIf(!browser)('hca-pcm（Q56／Q57）：.hca 在隔离环境里解码为 PCM，去掉前后静音、交付循环点；类型 56 缺 hcaKey 明确报错', async () => {

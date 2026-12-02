@@ -4,7 +4,7 @@
 //!
 //! 做法（Q57 F1）：保留原字形编号，用不到的字形清空——`glyf` 里长度为 0，`CFF ` 的 CharStrings 里只剩 `endchar`；
 //! 复合字形引用的部件一并保留；重建 `cmap`，只含要保留的字符，缺字交给浏览器的回退字体而不是显示成空白；
-//! `CFF ` 的全局与局部子程序（Subrs）不裁。其余表原样保留（字形编号不变，`hmtx`、`GSUB` 等仍然有效），只去掉失效的 `DSIG`。
+//! 统计保留字形可达的 `CFF ` 全局与局部子程序（Subrs），未用 FD 整池剔除、已用池中未达条目替换为 1 字节 `return`（遇动态运算保守保留全池），分别搬运私有 DICT 与 LocalSubrs，其余表原样保留（字形编号不变，`hmtx`、`GSUB` 等仍然有效），只去掉失效的 `DSIG`。
 //! WOFF／WOFF2／字体集合（TTC）与 `CFF2` 报不支持。依据 OpenType 规范自写，不引入第三方库。
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -428,19 +428,46 @@ fn set(entries: &mut [Entry], op: u16, values: &[usize]) {
     }
 }
 
-/// 私有 DICT 连同其局部子程序：按原相对位置整段搬运（Subrs 的偏移相对私有 DICT 起点，搬运后仍有效）。
-fn private_span(cff: &[u8], size: usize, offset: usize) -> Result<&[u8], String> {
+/// 私有 DICT 与其可选 LocalSubr INDEX（分开持有，避免多个 FD 紧邻排布时重复搬运 Subrs）。
+struct PrivateBlock<'a> {
+    entries: Vec<Entry>,
+    local_subrs: Option<Index<'a>>,
+}
+
+fn parse_private_block(cff: &[u8], size: usize, offset: usize) -> Result<PrivateBlock<'_>, String> {
     let dict = slice(cff, offset, size)?;
-    let mut end = size;
-    if let Some(e) = get(&parse_dict(dict)?, 19) {
+    let entries = parse_dict(dict)?;
+    let local_subrs = if let Some(e) = get(&entries, 19) {
         let raw = int_value(e.operands.first().ok_or("CFF Subrs 偏移缺失")?)?;
         let subrs = usize::try_from(raw).map_err(|_| "CFF Subrs 偏移无效")?;
         let subrs_at = offset.checked_add(subrs).ok_or("CFF Subrs 偏移越界")?;
-        let idx = read_index(cff, subrs_at)?;
-        let subrs_end = subrs.checked_add(idx.len).ok_or("CFF Subrs 长度越界")?;
-        end = end.max(subrs_end);
+        Some(read_index(cff, subrs_at)?)
+    } else {
+        None
+    };
+    Ok(PrivateBlock { entries, local_subrs })
+}
+
+fn serialize_private(mut block: PrivateBlock<'_>, kept_subrs: Option<&[bool]>) -> (usize, Vec<u8>) {
+    const RETURN: &[u8] = &[11];
+    if let (Some(subrs), Some(flags)) = (&block.local_subrs, kept_subrs) {
+        if flags.iter().any(|&used| used) && !subrs.items.is_empty() {
+            let items: Vec<&[u8]> = (0..subrs.items.len())
+                .map(|i| if flags.get(i).copied().unwrap_or(false) { subrs.items[i] } else { RETURN })
+                .collect();
+            let subrs_bytes = write_index(&items);
+            set(&mut block.entries, 19, &[0]);
+            let dict_len = write_dict(&block.entries).len();
+            set(&mut block.entries, 19, &[dict_len]);
+            let mut out = write_dict(&block.entries);
+            debug_assert_eq!(out.len(), dict_len);
+            out.extend_from_slice(&subrs_bytes);
+            return (dict_len, out);
+        }
     }
-    slice(cff, offset, end)
+    block.entries.retain(|e| e.op != 19);
+    let out = write_dict(&block.entries);
+    (out.len(), out)
 }
 
 fn charset_len(cff: &[u8], at: usize, glyphs: usize) -> Result<usize, String> {
@@ -508,6 +535,192 @@ fn fdselect_len(cff: &[u8], at: usize, glyphs: usize) -> Result<usize, String> {
     Ok(len)
 }
 
+fn fdselect_lookup(cff: &[u8], at: usize, glyphs: usize, gid: u16) -> Result<u8, String> {
+    if (gid as usize) >= glyphs {
+        return Err("CFF FDSelect 字形越界".into());
+    }
+    let format = *cff.get(at).ok_or("CFF FDSelect 不完整")?;
+    match format {
+        0 => cff
+            .get(at.checked_add(1).and_then(|v| v.checked_add(gid as usize)).ok_or("CFF FDSelect 越界")?)
+            .copied()
+            .ok_or_else(|| "CFF FDSelect 越界".to_string()),
+        3 => {
+            let n_ranges = be16(cff, at.checked_add(1).ok_or("CFF FDSelect 越界")?)? as usize;
+            if n_ranges == 0 {
+                return Err("CFF FDSelect 不完整".into());
+            }
+            let ranges_at = at.checked_add(3).ok_or("CFF FDSelect 越界")?;
+            let sentinel_at = ranges_at.checked_add(n_ranges.checked_mul(3).ok_or("CFF FDSelect 越界")?).ok_or("CFF FDSelect 越界")?;
+            let sentinel = be16(cff, sentinel_at)? as usize;
+            if (gid as usize) >= sentinel {
+                return Err("CFF FDSelect 越界".into());
+            }
+            let mut lo = 0usize;
+            let mut hi = n_ranges;
+            while lo < hi {
+                let mid = lo + (hi - lo) / 2;
+                let first = be16(cff, ranges_at + mid * 3)?;
+                if first <= gid {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            if lo == 0 {
+                return Err("CFF FDSelect 越界".into());
+            }
+            let idx = lo - 1;
+            let next_first = if idx + 1 < n_ranges {
+                be16(cff, ranges_at + (idx + 1) * 3)? as usize
+            } else {
+                sentinel
+            };
+            if (gid as usize) >= next_first {
+                return Err("CFF FDSelect 范围顺序不合法".into());
+            }
+            cff.get(ranges_at + idx * 3 + 2).copied().ok_or_else(|| "CFF FDSelect 越界".to_string())
+        }
+        _ => Err("CFF FDSelect 格式不支持".into()),
+    }
+}
+
+fn subr_bias(count: usize) -> i64 {
+    if count < 1240 { 107 } else if count < 33900 { 1131 } else { 32768 }
+}
+
+enum TraceStop {
+    Continue,
+    EndChar,
+}
+
+struct TraceState<'a> {
+    gsubrs: &'a Index<'a>,
+    local_subrs: &'a [Option<&'a Index<'a>>],
+    g_reached: Vec<bool>,
+    l_reached: Vec<Vec<bool>>,
+    g_fallback: bool,
+    l_fallback: Vec<bool>,
+    steps: usize,
+}
+
+fn trace_charstring(
+    state: &mut TraceState<'_>,
+    code: &[u8],
+    slot: Option<usize>,
+    stack: &mut Vec<Option<i32>>,
+    stem_count: &mut usize,
+    depth: usize,
+) -> Result<TraceStop, ()> {
+    const MAX_DEPTH: usize = 64;
+    const MAX_STEPS: usize = 500_000;
+    if depth > MAX_DEPTH {
+        return Err(());
+    }
+    let mut i = 0usize;
+    while i < code.len() {
+        state.steps += 1;
+        if state.steps > MAX_STEPS {
+            return Err(());
+        }
+        let b = code[i];
+        match b {
+            10 => {
+                // callsubr：用当前 slot 对应的 LocalSubr INDEX
+                let slot_idx = slot.ok_or(())?;
+                let local = state.local_subrs.get(slot_idx).and_then(|s| *s).ok_or(())?;
+                let arg = stack.pop().flatten().ok_or(())?;
+                let target = arg as i64 + subr_bias(local.items.len());
+                if target < 0 || (target as usize) >= local.items.len() {
+                    return Err(());
+                }
+                let t = target as usize;
+                state.l_reached[slot_idx][t] = true;
+                i += 1;
+                match trace_charstring(state, local.items[t], slot, stack, stem_count, depth + 1)? {
+                    TraceStop::Continue => {}
+                    TraceStop::EndChar => return Ok(TraceStop::EndChar),
+                }
+            }
+            29 => {
+                // callgsubr
+                let arg = stack.pop().flatten().ok_or(())?;
+                let target = arg as i64 + subr_bias(state.gsubrs.items.len());
+                if target < 0 || (target as usize) >= state.gsubrs.items.len() {
+                    return Err(());
+                }
+                let t = target as usize;
+                state.g_reached[t] = true;
+                i += 1;
+                match trace_charstring(state, state.gsubrs.items[t], slot, stack, stem_count, depth + 1)? {
+                    TraceStop::Continue => {}
+                    TraceStop::EndChar => return Ok(TraceStop::EndChar),
+                }
+            }
+            11 => return Ok(TraceStop::Continue),
+            14 => return Ok(TraceStop::EndChar),
+            1 | 3 | 18 | 23 => {
+                *stem_count = stem_count.saturating_add(stack.len() / 2);
+                stack.clear();
+                i += 1;
+            }
+            19 | 20 => {
+                *stem_count = stem_count.saturating_add(stack.len() / 2);
+                stack.clear();
+                let mask_bytes = stem_count.div_ceil(8);
+                i = i.checked_add(1).and_then(|v| v.checked_add(mask_bytes)).ok_or(())?;
+                if i > code.len() {
+                    return Err(());
+                }
+            }
+            4 | 5 | 6 | 7 | 8 | 21 | 22 | 24 | 25 | 26 | 27 | 30 | 31 => {
+                stack.clear();
+                i += 1;
+            }
+            12 => {
+                let op2 = *code.get(i + 1).ok_or(())?;
+                match op2 {
+                    0 | 34 | 35 | 36 | 37 => {
+                        stack.clear();
+                        i += 2;
+                    }
+                    // 含算术、布尔、存储与条件指令（如 12 9..30）时保守保留全池，避免推算误删
+                    _ => return Err(()),
+                }
+            }
+            28 => {
+                let b1 = *code.get(i + 1).ok_or(())?;
+                let b2 = *code.get(i + 2).ok_or(())?;
+                stack.push(Some(i16::from_be_bytes([b1, b2]) as i32));
+                i += 3;
+            }
+            32..=246 => {
+                stack.push(Some((b as i32) - 139));
+                i += 1;
+            }
+            247..=250 => {
+                let b1 = *code.get(i + 1).ok_or(())?;
+                stack.push(Some(((b as i32) - 247) * 256 + (b1 as i32) + 108));
+                i += 2;
+            }
+            251..=254 => {
+                let b1 = *code.get(i + 1).ok_or(())?;
+                stack.push(Some(-((b as i32) - 251) * 256 - (b1 as i32) - 108));
+                i += 2;
+            }
+            255 => {
+                if i + 4 >= code.len() {
+                    return Err(());
+                }
+                stack.push(None);
+                i += 5;
+            }
+            _ => return Err(()),
+        }
+    }
+    Ok(TraceStop::Continue)
+}
+
 fn subset_cff(cff: &[u8], keep: &BTreeSet<u16>) -> Result<Vec<u8>, String> {
     let hdr = *cff.get(2).ok_or("CFF 数据不完整")? as usize;
     let names = read_index(cff, hdr)?;
@@ -521,7 +734,6 @@ fn subset_cff(cff: &[u8], keep: &BTreeSet<u16>) -> Result<Vec<u8>, String> {
     let strings = read_index(cff, strings_at)?;
     let gsubrs_at = strings_at.checked_add(strings.len).ok_or("CFF 数据不完整")?;
     let gsubrs = read_index(cff, gsubrs_at)?;
-    let fixed_end = gsubrs_at.checked_add(gsubrs.len).ok_or("CFF 数据不完整")?;
 
     let offset_of = |entries: &[Entry], op: u16| -> Result<Option<usize>, String> {
         get(entries, op)
@@ -538,7 +750,7 @@ fn subset_cff(cff: &[u8], keep: &BTreeSet<u16>) -> Result<Vec<u8>, String> {
     let encoding = offset_of(&top, 16)?.filter(|&o| o > 1);
     let fdselect = offset_of(&top, 1237)?;
     let fdarray = offset_of(&top, 1236)?;
-    let private = get(&top, 18).map(|e| -> Result<(usize, usize), String> {
+    let private_meta = get(&top, 18).map(|e| -> Result<(usize, usize), String> {
         let size = usize::try_from(int_value(e.operands.first().ok_or("CFF Private 缺少大小")?)?)
             .map_err(|_| "CFF Private 大小无效".to_string())?;
         let off = usize::try_from(int_value(e.operands.get(1).ok_or("CFF Private 缺少偏移")?)?)
@@ -548,27 +760,113 @@ fn subset_cff(cff: &[u8], keep: &BTreeSet<u16>) -> Result<Vec<u8>, String> {
 
     // 清空用不到的字形：CharStrings 只剩 endchar
     const ENDCHAR: &[u8] = &[14];
+    const RETURN: &[u8] = &[11];
     let new_cs_items: Vec<&[u8]> = (0..glyphs).map(|g| if keep.contains(&(g as u16)) { charstrings.items[g] } else { ENDCHAR }).collect();
     let new_cs = write_index(&new_cs_items);
 
-    // 搬运的数据块：charset、Encoding、FDSelect、私有 DICT（含 Subrs）、FDArray 里各字典的私有 DICT
+    // 搬运的数据块：charset、Encoding、FDSelect、Top Private、FDArray 各字典及其 PrivateBlock
     let charset_bytes = charset.map(|o| charset_len(cff, o, glyphs).and_then(|n| slice(cff, o, n))).transpose()?;
     let encoding_bytes = encoding.map(|o| encoding_len(cff, o).and_then(|n| slice(cff, o, n))).transpose()?;
     let fdselect_bytes = fdselect.map(|o| fdselect_len(cff, o, glyphs).and_then(|n| slice(cff, o, n))).transpose()?;
-    let private_bytes = private.map(|(size, o)| private_span(cff, size, o)).transpose()?;
-    let mut fds: Vec<(Vec<Entry>, Option<(usize, &[u8])>)> = Vec::new();
+    let private_block = private_meta.map(|(size, o)| parse_private_block(cff, size, o)).transpose()?;
+    let mut fds: Vec<(Vec<Entry>, Option<PrivateBlock<'_>>)> = Vec::new();
     if let Some(o) = fdarray {
         for fd in read_index(cff, o)?.items {
             let entries = parse_dict(fd)?;
-            let p = get(&entries, 18).map(|e| -> Result<(usize, &[u8]), String> {
+            let p = get(&entries, 18).map(|e| -> Result<PrivateBlock<'_>, String> {
                 let size = usize::try_from(int_value(e.operands.first().ok_or("CFF Private 缺少大小")?)?)
                     .map_err(|_| "CFF Private 大小无效".to_string())?;
                 let off = usize::try_from(int_value(e.operands.get(1).ok_or("CFF Private 缺少偏移")?)?)
                     .map_err(|_| "CFF Private 偏移无效".to_string())?;
-                Ok((size, private_span(cff, size, off)?))
+                parse_private_block(cff, size, off)
             }).transpose()?;
             fds.push((entries, p));
         }
+    }
+
+    // 统计各保留字形可达的全局与局部子程序；任一保留字形遇动态算术或未知操作码时仅回落对应池为全保留
+    let is_cid = !fds.is_empty();
+    let local_refs: Vec<Option<&Index<'_>>> = if is_cid {
+        fds.iter().map(|(_, p)| p.as_ref().and_then(|b| b.local_subrs.as_ref())).collect()
+    } else {
+        vec![private_block.as_ref().and_then(|b| b.local_subrs.as_ref())]
+    };
+    let mut trace = TraceState {
+        gsubrs: &gsubrs,
+        local_subrs: &local_refs,
+        g_reached: vec![false; gsubrs.items.len()],
+        l_reached: local_refs.iter().map(|s| vec![false; s.map_or(0, |idx| idx.items.len())]).collect(),
+        g_fallback: false,
+        l_fallback: vec![false; local_refs.len()],
+        steps: 0,
+    };
+    if is_cid && fdselect.is_none() {
+        trace.g_fallback = true;
+        for f in &mut trace.l_fallback {
+            *f = true;
+        }
+    } else {
+        for &gid in keep {
+            let g_idx = gid as usize;
+            if g_idx >= glyphs {
+                continue;
+            }
+            let slot = if is_cid {
+                let fd = fdselect_lookup(cff, fdselect.unwrap(), glyphs, gid)? as usize;
+                if fd >= fds.len() {
+                    return Err("CFF FDSelect 索引越界".into());
+                }
+                Some(fd)
+            } else if private_block.is_some() {
+                Some(0)
+            } else {
+                None
+            };
+            trace.steps = 0;
+            let mut stack = Vec::new();
+            let mut stem_count = 0usize;
+            if trace_charstring(&mut trace, charstrings.items[g_idx], slot, &mut stack, &mut stem_count, 0).is_err() {
+                trace.g_fallback = true;
+                if let Some(s) = slot {
+                    trace.l_fallback[s] = true;
+                }
+            }
+        }
+    }
+
+    let new_gsubrs_items: Vec<&[u8]> = if trace.g_fallback {
+        gsubrs.items.clone()
+    } else if trace.g_reached.iter().any(|&used| used) {
+        (0..gsubrs.items.len())
+            .map(|i| if trace.g_reached[i] { gsubrs.items[i] } else { RETURN })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let new_gsubrs = write_index(&new_gsubrs_items);
+    let TraceState { l_reached, l_fallback, .. } = trace;
+
+    let serialized_private = private_block.map(|b| {
+        if is_cid {
+            serialize_private(b, None)
+        } else if l_fallback.first().copied().unwrap_or(false) {
+            let all = vec![true; b.local_subrs.as_ref().map_or(0, |s| s.items.len())];
+            serialize_private(b, Some(&all))
+        } else {
+            serialize_private(b, l_reached.first().map(Vec::as_slice))
+        }
+    });
+    let mut fd_serialized: Vec<Option<(usize, Vec<u8>)>> = Vec::with_capacity(fds.len());
+    for (idx, (_, p)) in fds.iter_mut().enumerate() {
+        let block = p.take();
+        fd_serialized.push(block.map(|b| {
+            if l_fallback[idx] {
+                let all = vec![true; b.local_subrs.as_ref().map_or(0, |s| s.items.len())];
+                serialize_private(b, Some(&all))
+            } else {
+                serialize_private(b, Some(&l_reached[idx]))
+            }
+        }));
     }
 
     // 先用占位值把会改写的偏移统一成 5 字节，再算布局；DICT 长度与偏移的具体值无关
@@ -577,11 +875,11 @@ fn subset_cff(cff: &[u8], keep: &BTreeSet<u16>) -> Result<Vec<u8>, String> {
             set(&mut top, op, &[0]);
         }
     }
-    if private.is_some() {
+    if serialized_private.is_some() {
         set(&mut top, 18, &[0, 0]);
     }
-    for (entries, p) in fds.iter_mut() {
-        if p.is_some() {
+    for ((entries, _), sp) in fds.iter_mut().zip(&fd_serialized) {
+        if sp.is_some() {
             set(entries, 18, &[0, 0]);
         }
     }
@@ -590,7 +888,7 @@ fn subset_cff(cff: &[u8], keep: &BTreeSet<u16>) -> Result<Vec<u8>, String> {
         .checked_add(names.len)
         .and_then(|v| v.checked_add(top_len))
         .and_then(|v| v.checked_add(strings.len))
-        .and_then(|v| v.checked_add(gsubrs.len))
+        .and_then(|v| v.checked_add(new_gsubrs.len()))
         .ok_or("CFF 重排后长度越界")?;
     let mut place = |len: usize| -> Result<usize, String> {
         let o = at;
@@ -604,8 +902,8 @@ fn subset_cff(cff: &[u8], keep: &BTreeSet<u16>) -> Result<Vec<u8>, String> {
     let cs_new_at = place(new_cs.len())?;
     let fd_dicts_len = write_index(&fds.iter().map(|(e, _)| write_dict(e)).collect::<Vec<_>>().iter().map(|v| v.as_slice()).collect::<Vec<_>>()).len();
     let fdarray_at = fdarray.map(|_| place(fd_dicts_len)).transpose()?;
-    let private_at = private_bytes.map(|b| place(b.len())).transpose()?;
-    let fd_private_at: Vec<Option<usize>> = fds.iter().map(|(_, p)| p.map(|(_, b)| place(b.len())).transpose()).collect::<Result<Vec<_>, _>>()?;
+    let private_at = serialized_private.as_ref().map(|(_, b)| place(b.len())).transpose()?;
+    let fd_private_at: Vec<Option<usize>> = fd_serialized.iter().map(|sp| sp.as_ref().map(|(_, b)| place(b.len())).transpose()).collect::<Result<Vec<_>, _>>()?;
 
     if let Some(o) = charset_at {
         set(&mut top, 15, &[o]);
@@ -620,12 +918,12 @@ fn subset_cff(cff: &[u8], keep: &BTreeSet<u16>) -> Result<Vec<u8>, String> {
     if let Some(o) = fdarray_at {
         set(&mut top, 1236, &[o]);
     }
-    if let (Some(o), Some((size, _))) = (private_at, private) {
-        set(&mut top, 18, &[size, o]);
+    if let (Some(o), Some((dict_len, _))) = (private_at, serialized_private.as_ref()) {
+        set(&mut top, 18, &[*dict_len, o]);
     }
-    for ((entries, p), o) in fds.iter_mut().zip(&fd_private_at) {
-        if let (Some((size, _)), Some(o)) = (p, o) {
-            set(entries, 18, &[*size, *o]);
+    for (((entries, _), sp), o) in fds.iter_mut().zip(&fd_serialized).zip(&fd_private_at) {
+        if let (Some((dict_len, _)), Some(o)) = (sp, o) {
+            set(entries, 18, &[*dict_len, *o]);
         }
     }
 
@@ -634,8 +932,8 @@ fn subset_cff(cff: &[u8], keep: &BTreeSet<u16>) -> Result<Vec<u8>, String> {
     let top_index = write_index(&[&write_dict(&top)]);
     debug_assert_eq!(top_index.len(), top_len);
     out.extend_from_slice(&top_index);
-    let fixed_len = fixed_end.checked_sub(strings_at).ok_or("CFF 数据不完整")?;
-    out.extend_from_slice(slice(cff, strings_at, fixed_len)?);
+    out.extend_from_slice(slice(cff, strings_at, strings.len)?);
+    out.extend_from_slice(&new_gsubrs);
     for b in [charset_bytes, encoding_bytes, fdselect_bytes].into_iter().flatten() {
         out.extend_from_slice(b);
     }
@@ -644,11 +942,11 @@ fn subset_cff(cff: &[u8], keep: &BTreeSet<u16>) -> Result<Vec<u8>, String> {
         let dicts: Vec<Vec<u8>> = fds.iter().map(|(e, _)| write_dict(e)).collect();
         out.extend_from_slice(&write_index(&dicts.iter().map(|v| v.as_slice()).collect::<Vec<_>>()));
     }
-    if let Some(b) = private_bytes {
+    if let Some((_, b)) = &serialized_private {
         out.extend_from_slice(b);
     }
-    for (_, p) in &fds {
-        if let Some((_, b)) = p {
+    for sp in &fd_serialized {
+        if let Some((_, b)) = sp {
             out.extend_from_slice(b);
         }
     }
@@ -904,14 +1202,15 @@ mod tests {
         bad_idx.extend_from_slice(&0xFFFF_FFFCu32.to_be_bytes());
         assert!(read_index(&bad_idx, 0).is_err());
 
-        // 4. private_span 负 Subrs 偏移（CFF 5 字节整数 -4）与 fdselect_len 超大范围计数
+        // 4. parse_private_block 负 Subrs 偏移（CFF 5 字节整数 -4）与 fdselect_len / fdselect_lookup 超大范围计数
         let mut neg_subrs = vec![29];
         neg_subrs.extend_from_slice(&(-4i32).to_be_bytes());
         neg_subrs.push(19);
         let mut buf = vec![0u8; 16];
         buf[8..8 + neg_subrs.len()].copy_from_slice(&neg_subrs);
-        assert!(private_span(&buf, neg_subrs.len(), 8).is_err());
+        assert!(parse_private_block(&buf, neg_subrs.len(), 8).is_err());
         assert!(fdselect_len(&[3, 0xFF, 0xFF], 0, 1).is_err());
+        assert!(fdselect_lookup(&[3, 0, 0], 0, 1, 0).is_err());
 
         // 5. subset_cff 负 CharStrings 偏移（op 17 = -1）
         let mut neg_top_dict = vec![29];
@@ -926,5 +1225,227 @@ mod tests {
         cff.extend_from_slice(&empty_idx); // String INDEX
         cff.extend_from_slice(&empty_idx); // Global Subr INDEX
         assert!(subset_cff(&cff, &BTreeSet::from([0u16])).is_err());
+    }
+
+    fn wrap_cff_in_sfnt(cff: Vec<u8>, map: BTreeMap<u32, u16>, glyphs: u16) -> Vec<u8> {
+        let mut head = vec![0u8; 54];
+        head[0..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
+        head[12..16].copy_from_slice(&0x5F0F_3CF5u32.to_be_bytes());
+        let mut maxp = 0x0000_5000u32.to_be_bytes().to_vec();
+        maxp.extend_from_slice(&glyphs.to_be_bytes());
+        let mut tables: BTreeMap<[u8; 4], Vec<u8>> = BTreeMap::new();
+        tables.insert(*b"CFF ", cff);
+        tables.insert(*b"cmap", build_cmap(&map));
+        tables.insert(*b"head", head);
+        tables.insert(*b"maxp", maxp);
+        let mut out = b"OTTO".to_vec();
+        out.extend_from_slice(&(tables.len() as u16).to_be_bytes());
+        out.extend_from_slice(&[0; 6]);
+        let mut offset = 12 + tables.len() * 16;
+        for (tag, t) in &tables {
+            out.extend_from_slice(tag);
+            out.extend_from_slice(&0u32.to_be_bytes());
+            out.extend_from_slice(&(offset as u32).to_be_bytes());
+            out.extend_from_slice(&(t.len() as u32).to_be_bytes());
+            offset += t.len().div_ceil(4) * 4;
+        }
+        for t in tables.values() {
+            out.extend_from_slice(t);
+            while out.len() % 4 != 0 {
+                out.push(0);
+            }
+        }
+        out
+    }
+
+    fn encode_t2_int(v: i32) -> Vec<u8> {
+        if (-107..=107).contains(&v) {
+            vec![(v + 139) as u8]
+        } else {
+            let mut b = vec![28];
+            b.extend_from_slice(&(v as i16).to_be_bytes());
+            b
+        }
+    }
+
+    #[test]
+    fn cid_subr_pruning_avoids_duplicate_spans_and_drops_unreached_subrs() {
+        // 构造双 FD、Private DICT 紧邻排布、随后顺序放置两个 LocalSubrs INDEX 的合成 CID CFF
+        let name_idx = write_index(&[b"SynCID"]);
+        let string_idx = write_index(&[]);
+        let g0 = [139u8, 139, 21, 11]; // rmoveto + return（区别于孤立 [11] 占位）
+        let g1 = [145u8, 145, 21, 11]; // 未达全局子程序
+        let gsubrs_idx = write_index(&[&g0, &g1]);
+
+        let charset = vec![0u8, 0, 1, 0, 2]; // format 0，GID 1..2 的 SID
+        let fdselect = vec![3u8, 0, 2, 0, 0, 0, 0, 2, 1, 0, 3]; // GID 0..1 -> FD 0, GID 2 -> FD 1
+
+        // GID 1：调 FD 0 的 LocalSubr[0] 定义 2 组 stem 并 hintmask，再调 LocalSubr[1] 间接调用 GSubr[0]
+        let mut cs1 = Vec::new();
+        cs1.extend_from_slice(&encode_t2_int(-107));
+        cs1.push(10); // callsubr(0)
+        cs1.extend_from_slice(&[19, 0xC0]); // hintmask（需要 1 字节掩码）
+        cs1.extend_from_slice(&encode_t2_int(-106));
+        cs1.push(10); // callsubr(1) -> callgsubr(0)
+        cs1.push(14); // endchar
+
+        let mut cs2 = Vec::new();
+        cs2.extend_from_slice(&encode_t2_int(-107));
+        cs2.push(10); // callsubr(0)
+        cs2.push(14);
+        let cs_idx = write_index(&[&[14u8], &cs1, &cs2]);
+
+        let l0_0 = vec![139u8, 140, 141, 142, 1, 11]; // hstem + return
+        let mut l0_1 = encode_t2_int(-107);
+        l0_1.extend_from_slice(&[29, 11]); // callgsubr(0) + return
+        let mut l0_2 = vec![140u8; 300];
+        l0_2.push(11); // 未达的大号 LocalSubr
+        let lsubrs0_idx = write_index(&[&l0_0, &l0_1, &l0_2]);
+
+        let mut l1_0 = vec![141u8; 500];
+        l1_0.push(11);
+        let lsubrs1_idx = write_index(&[&l1_0]);
+
+        let p_tpl = vec![Entry { op: 19, operands: vec![int5(0)] }];
+        let p_len = write_dict(&p_tpl).len();
+        let fd_tpl = vec![Entry { op: 18, operands: vec![int5(0), int5(0)] }];
+        let fd_idx_len = write_index(&[&write_dict(&fd_tpl), &write_dict(&fd_tpl)]).len();
+
+        let top_tpl = vec![
+            Entry { op: 15, operands: vec![int5(0)] },
+            Entry { op: 17, operands: vec![int5(0)] },
+            Entry { op: 1236, operands: vec![int5(0)] },
+            Entry { op: 1237, operands: vec![int5(0)] },
+        ];
+        let top_len = write_index(&[&write_dict(&top_tpl)]).len();
+
+        let charset_at = 4 + name_idx.len() + top_len + string_idx.len() + gsubrs_idx.len();
+        let fdsel_at = charset_at + charset.len();
+        let cs_at = fdsel_at + fdselect.len();
+        let fda_at = cs_at + cs_idx.len();
+        let p0_at = fda_at + fd_idx_len;
+        let p1_at = p0_at + p_len; // 两个 Private DICT 紧邻，模仿实际 CID 字体排布
+        let l0_at = p1_at + p_len;
+        let l1_at = l0_at + lsubrs0_idx.len();
+
+        let mut p0_dict = vec![Entry { op: 19, operands: vec![int5(l0_at - p0_at)] }];
+        let mut p1_dict = vec![Entry { op: 19, operands: vec![int5(l1_at - p1_at)] }];
+        let fd_entries = vec![
+            vec![Entry { op: 18, operands: vec![int5(p_len), int5(p0_at)] }],
+            vec![Entry { op: 18, operands: vec![int5(p_len), int5(p1_at)] }],
+        ];
+        let top_dict = vec![
+            Entry { op: 15, operands: vec![int5(charset_at)] },
+            Entry { op: 17, operands: vec![int5(cs_at)] },
+            Entry { op: 1236, operands: vec![int5(fda_at)] },
+            Entry { op: 1237, operands: vec![int5(fdsel_at)] },
+        ];
+        let fd_idx = write_index(&fd_entries.iter().map(|e| write_dict(e)).collect::<Vec<_>>().iter().map(|v| v.as_slice()).collect::<Vec<_>>());
+        let mut cff = vec![1u8, 0, 4, 1];
+        cff.extend_from_slice(&name_idx);
+        cff.extend_from_slice(&write_index(&[&write_dict(&top_dict)]));
+        cff.extend_from_slice(&string_idx);
+        cff.extend_from_slice(&gsubrs_idx);
+        cff.extend_from_slice(&charset);
+        cff.extend_from_slice(&fdselect);
+        cff.extend_from_slice(&cs_idx);
+        cff.extend_from_slice(&fd_idx);
+        cff.extend_from_slice(&write_dict(&mut p0_dict));
+        cff.extend_from_slice(&write_dict(&mut p1_dict));
+        cff.extend_from_slice(&lsubrs0_idx);
+        cff.extend_from_slice(&lsubrs1_idx);
+
+        let sfnt = wrap_cff_in_sfnt(cff, BTreeMap::from([(0x41u32, 1u16), (0x42u32, 2u16)]), 3);
+        let out = subset(&sfnt, &[0x41]).unwrap();
+        let parsed = Font::parse(&out).unwrap();
+        let sub_cff = parsed.table(b"CFF ").unwrap();
+        let n_idx = read_index(sub_cff, sub_cff[2] as usize).unwrap();
+        let t_idx = read_index(sub_cff, sub_cff[2] as usize + n_idx.len).unwrap();
+        let top_parsed = parse_dict(t_idx.items[0]).unwrap();
+        let s_idx = read_index(sub_cff, sub_cff[2] as usize + n_idx.len + t_idx.len).unwrap();
+        let g_idx = read_index(sub_cff, sub_cff[2] as usize + n_idx.len + t_idx.len + s_idx.len).unwrap();
+        assert_eq!(g_idx.items[0], &g0);
+        assert_eq!(g_idx.items[1], &[11u8]); // 未达全局子程序已替换为 return
+
+        let fda_parsed = read_index(sub_cff, int_value(&get(&top_parsed, 1236).unwrap().operands[0]).unwrap() as usize).unwrap();
+        let fd0_priv_entry = get(&parse_dict(fda_parsed.items[0]).unwrap(), 18).unwrap().operands.clone();
+        let fd0_priv = parse_private_block(sub_cff, int_value(&fd0_priv_entry[0]).unwrap() as usize, int_value(&fd0_priv_entry[1]).unwrap() as usize).unwrap();
+        let fd0_subrs = fd0_priv.local_subrs.unwrap();
+        assert_eq!(fd0_subrs.items[0], l0_0.as_slice());
+        assert_eq!(fd0_subrs.items[1], l0_1.as_slice());
+        assert_eq!(fd0_subrs.items[2], &[11u8]); // 大号未达局部子程序已裁剪
+
+        let fd1_priv_entry = get(&parse_dict(fda_parsed.items[1]).unwrap(), 18).unwrap().operands.clone();
+        let fd1_priv = parse_private_block(sub_cff, int_value(&fd1_priv_entry[0]).unwrap() as usize, int_value(&fd1_priv_entry[1]).unwrap() as usize).unwrap();
+        assert!(fd1_priv.local_subrs.is_none()); // 未用 FD 的 LocalSubrs 已整池剔除，也无重复搬运
+    }
+
+    #[test]
+    fn cff_dynamic_arithmetic_triggers_conservative_subr_fallback() {
+        let name_idx = write_index(&[b"SynDyn"]);
+        let string_idx = write_index(&[]);
+        let g0 = [139u8, 139, 21, 11];
+        let g1 = [142u8, 142, 21, 11];
+        let gsubrs_idx = write_index(&[&g0, &g1]);
+
+        let l0 = [140u8, 140, 21, 11];
+        let l1 = [143u8, 143, 21, 11];
+        let lsubrs_idx = write_index(&[&l0, &l1]);
+
+        // GID 1：利用 12 10 (add) 动态计算子程序号并 callsubr
+        let cs1 = vec![139u8 + 2 - 139, 139, 12, 10, 10, 14];
+        let cs_idx = write_index(&[&[14u8], &cs1]);
+
+        let p_tpl = vec![Entry { op: 19, operands: vec![int5(0)] }];
+        let p_len = write_dict(&p_tpl).len();
+        let top_tpl = vec![
+            Entry { op: 17, operands: vec![int5(0)] },
+            Entry { op: 18, operands: vec![int5(0), int5(0)] },
+        ];
+        let top_len = write_index(&[&write_dict(&top_tpl)]).len();
+        let cs_at = 4 + name_idx.len() + top_len + string_idx.len() + gsubrs_idx.len();
+        let p_at = cs_at + cs_idx.len();
+        let mut p_dict = vec![Entry { op: 19, operands: vec![int5(p_len)] }];
+        let top_dict = vec![
+            Entry { op: 17, operands: vec![int5(cs_at)] },
+            Entry { op: 18, operands: vec![int5(p_len), int5(p_at)] },
+        ];
+        let mut cff = vec![1u8, 0, 4, 1];
+        cff.extend_from_slice(&name_idx);
+        cff.extend_from_slice(&write_index(&[&write_dict(&top_dict)]));
+        cff.extend_from_slice(&string_idx);
+        cff.extend_from_slice(&gsubrs_idx);
+        cff.extend_from_slice(&cs_idx);
+        cff.extend_from_slice(&write_dict(&mut p_dict));
+        cff.extend_from_slice(&lsubrs_idx);
+
+        let sfnt = wrap_cff_in_sfnt(cff, BTreeMap::from([(0x41u32, 1u16)]), 2);
+        let out = subset(&sfnt, &[0x41]).unwrap();
+        let parsed = Font::parse(&out).unwrap();
+        let sub_cff = parsed.table(b"CFF ").unwrap();
+        let n_idx = read_index(sub_cff, sub_cff[2] as usize).unwrap();
+        let t_idx = read_index(sub_cff, sub_cff[2] as usize + n_idx.len).unwrap();
+        let top_parsed = parse_dict(t_idx.items[0]).unwrap();
+        let s_idx = read_index(sub_cff, sub_cff[2] as usize + n_idx.len + t_idx.len).unwrap();
+        let g_idx = read_index(sub_cff, sub_cff[2] as usize + n_idx.len + t_idx.len + s_idx.len).unwrap();
+        assert_eq!(g_idx.items, vec![&g0[..], &g1[..]]);
+
+        let priv_op = &get(&top_parsed, 18).unwrap().operands;
+        let priv_blk = parse_private_block(sub_cff, int_value(&priv_op[0]).unwrap() as usize, int_value(&priv_op[1]).unwrap() as usize).unwrap();
+        assert_eq!(priv_blk.local_subrs.unwrap().items, vec![&l0[..], &l1[..]]);
+    }
+
+    #[test]
+    fn source_han_sans_sc_22_chars_subset_is_small_and_valid() {
+        const HAN: &[u8] = include_bytes!("../../src/trust/fonts/SourceHanSansSC-Regular.otf");
+        let sample: Vec<u32> = "这是一段廿二字的测试台词文本用于验证裁剪效果".chars().map(|c| c as u32).collect();
+        assert_eq!(sample.len(), 22);
+        let out = subset(HAN, &sample).unwrap();
+        let font = Font::parse(&out).unwrap();
+        assert!(font.tables.contains_key(b"CFF "));
+        assert_eq!(checksum(&out), 0xB1B0_AFBA);
+        assert_eq!(lookup(&out, &sample).unwrap().len(), 22);
+        assert!(out.len() < 2 * 1024 * 1024, "22 字 CJK 子集应远小于 2 MiB，实际为 {} 字节", out.len());
+        eprintln!("[font-subset] SourceHanSansSC-Regular.otf 22 字子集实测 {} 字节（原 {} 字节）", out.len(), HAN.len());
     }
 }
