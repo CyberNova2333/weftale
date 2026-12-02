@@ -64,16 +64,16 @@ Android 系统重建页面后，新 WebView 会重新握手并接收物理返回
 
 ## Step 4: 装载内置包并移交外壳控制面
 
-全部根插件就绪后，系统对随产物分发的内置包同样执行装载控制流程（逐一验证清单与归档哈希）；任一内置包未能加载都会触发整条启动回滚。全部内置包就绪后，内核向内置外壳移交有限控制面（包含经私有钩子注入给内置外壳的 `SaveGcControl`、`SaveCloudControl` 与 `OnlineControl`）并切换为 `ready` 状态；随后 `afterFirstFrame()` 在首帧渲染完成后异步发出 `boot:settled`（设置 `dataset.advBootSettled = 'true'` 并触发 `shell.settle()`），按 BS2 先异步执行一次 `cloud.syncNow()` 再承接 `gc.scan()` 孤儿清理检查，并在玩家已配置在线线路时异步同步远程签名清单、检查热更新清单（只展示摘要、不静默下载大包）与静默刷新公开活动日程（仅当已登录时补充同步未读邮件数；离线或未配置线路时保持零网络请求），绝不阻塞启动首帧。此后如果选中了云传输实现，保存、删槽或恢复联网也会触发同步。网络请求在本地存档事务之外等待，玩家可以继续读写槽位。
+全部根插件就绪后，系统对随产物分发的内置包同样执行装载控制流程（逐一验证清单与归档哈希）；任一内置包未能加载都会触发整条启动回滚。全部内置包就绪后，内核向内置外壳移交有限控制面（包含经私有钩子注入给内置外壳的 `SaveGcControl`、`SaveCloudControl`、`SaveAutoQuickControl` 与 `OnlineControl`）并切换为 `ready` 状态；随后 `afterFirstFrame()` 在首帧渲染完成后异步发出 `boot:settled`（设置 `dataset.advBootSettled = 'true'` 并触发 `shell.settle()`），按 BS2 先异步执行一次 `cloud.syncNow()` 再承接 `gc.scan()` 孤儿清理检查，并在玩家已配置在线线路时异步同步远程签名清单、检查热更新清单（只展示摘要、不静默下载大包）与静默刷新公开活动日程（仅当已登录时补充同步未读邮件数；离线或未配置线路时保持零网络请求），绝不阻塞启动首帧。此后如果选中了云传输实现，保存、删槽或恢复联网也会触发同步（`auto-*` 自动槽仅留本机，不进云队列与默认导出）。网络请求在本地存档事务之外等待，玩家可以继续读写槽位。
 
 收到 `boot:settled` 后，Platform 从前台页面取一批动画帧来判定本次运行的画质。切到后台会丢弃未采完的样本。低档播放镜头震动时，画面停在当前镜头，剧本仍在原定时刻继续。玩家在系统中开启「减少动态效果」时，内置剧情和战斗舞台从下一绘制帧起抑制镜头抖动，剧本等待和战斗结算照常。判定线和返回值见 [Platform 接口说明](../../src/core/platform/README.md)中的「舞台画质档位」。
 
-进入短篇后，点击台词或按空格推进，点击选项或按回车确认。播放栏的「返回」与 Esc 共用剧情返回规则。打开存档再打开新周目预览，此时返回只关预览，原存档窗口继续显示。
+进入短篇后，点击台词或按空格推进，点击选项或按回车确认；工具条「快存」「快读」或键盘 `F5`/`F9` 在对话与选项界面均可经 `platform:on-ui-request`（`'quick-save'`／`'quick-load'`）写入或确认读取轮转快速槽（`quick-01`–`quick-06`）。进入场景与分支选择前，Save 会按独立设置「存储与清理」中的自动存档开关，在触发沿同步抓拍并通过状态指纹去重后写入本机轮转自动槽（`auto-01`–`auto-10`）；任何自动写错只记告警，不打断剧本推进。播放栏的「返回」与 Esc 共用剧情返回规则。打开存档弹窗可切换「手动」「自动」「快速」三个分页签（自动页签仅只读载入，快速页签可覆盖并参与云同步），再打开新周目预览时，返回只关预览，原存档窗口继续显示。
 
-自带短篇装载后，玩家可在存读档页选择已有槽位并打开「新周目」，从另一空槽回到首章。预览会读取原槽，确认后才创建目标槽和相应的同步记录。第三方存档插件的中断恢复契约与数据包规则示例见 [Save 接口说明](../../src/core/save/README.md#从存档开始新周目)。
+自带短篇装载后，玩家可在存读档页选择手动、自动或快速已有槽位作为原槽打开「新周目」，从另一手动空槽回到首章（自动槽与快速槽均不可作为继承目标槽）。预览会读取原槽，确认后才创建目标槽和相应的同步记录。第三方存档插件的中断恢复契约与数据包规则示例见 [Save 接口说明](../../src/core/save/README.md#从存档开始新周目)。
 
 
-对应实现（`src/boot/main.ts`、`src/core/kernel/loader.ts`、`src/core/save/index.ts`），定位 `control.loadBuiltin`、`shell.attach`、`setState`、`afterFirstFrame`、`SaveGcControl`、`SaveCloudControl`。
+对应实现（`src/boot/main.ts`、`src/core/kernel/loader.ts`、`src/core/save/index.ts`），定位 `control.loadBuiltin`、`shell.attach`、`setState`、`afterFirstFrame`、`SaveGcControl`、`SaveCloudControl`、`SaveAutoQuickControl`。
 
 ## Step 5: 失败或超时按逆序撤销全部资源
 

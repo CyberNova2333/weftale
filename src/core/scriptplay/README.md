@@ -42,7 +42,7 @@
 - VM、旗标、章节推进、内置指令集与四个机制插槽已实现，契约用例在 Node 与系统 Edge 中通过。
 - 内置对话框与选项只绘制到 `platform:host.surface()`，文本经 `text:view`，菜单请求经 `platform:on-ui-request`。
 - 已接入键盘、150 毫秒防连击、隐藏后只恢复、禁用选项提示、语言重绘与停止清理。
-- 工具条（agy Phase 2 设计稿 02，修订 03 放行）：AUTO、SKIP、LOG、存读档、隐藏、设置六个按钮。AUTO／SKIP 改 `autoplay:policy@1` 的模式并高亮当前模式，推进提示随之改为「自动推进中」「高速快进中」；LOG 与设置经 `platform:on-ui-request` 的 `history`／`settings` 请外壳开面板（Q65、Q69）。快捷键 A／S／L 对应自动、快进、历史；Esc 先停自动或快进，都没开时才请外壳开菜单。没有自动策略时 AUTO／SKIP 置灰。
+- 工具条（agy Phase 2 设计稿 02，修订 03 放行，Q125 扩展）：AUTO、SKIP、LOG、快存、快读、存读档、隐藏、设置八个按钮。AUTO／SKIP 改 `autoplay:policy@1` 的模式并高亮当前模式，推进提示随之改为「自动推进中」「高速快进中」；LOG 与设置经 `platform:on-ui-request` 的 `history`／`settings` 请外壳开面板（Q65、Q69）；「快存」（`dialog.tool.qsave`）与「快读」（`dialog.tool.qload`）以及对话／选项界面快捷键 `F5`/`F9` 经 `platform:on-ui-request` 发送 `'quick-save'`／`'quick-load'`。快捷键 A／S／L 对应自动、快进、历史；Esc 先停自动或快进，都没开时才请外壳开菜单。没有自动策略时 AUTO／SKIP 置灰。
 - 快进因未读停下的那一句：说话人旁标「★ 未读新台词」，对话框上方说明「遭遇未读新剧本 · 快进已自动停止」，推进即消失（设计稿 02 §3）。
 - 演出派发（Q56）：VM 逐条等待演出指令完成；执行者报错即留降级记录、照常推进；快进中 `ctx.fast` 为真。
 - 已读与快进（Q65）：台词的键为 `<剧本图>#<节点>#<指令位置>`，推进即经 Save 的 `progress:stats.markRead` 记为已读（没有 Save 时一律视为未读）。快进只跳已读：`fastUnread` 为假时遇到未读台词即以原因 `unread` 切回 `off`；遇到选项快进以原因 `choice` 切回 `off`，自动保持。`set` 的第二参数（原因）缺省 `user`，VM 自动停下时传 `unread`／`choice`。

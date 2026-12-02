@@ -35,7 +35,7 @@ import type { BuildChannel } from '../shared/rpm'
 import type { HostTier } from '../shared/host-types'
 import type { KernelControl } from '../core/kernel/index'
 import type { HotfixStatusSnapshot, OnlineControl } from '../core/online/index'
-import type { SaveCloudControl, SaveGcControl } from '../core/save/index'
+import type { SaveAutoQuickControl, SaveCloudControl, SaveGcControl } from '../core/save/index'
 import type { LoadOutcome, PackSourceRef } from '../core/kernel/loader'
 import { openGcModal } from './gc-modal'
 import { downloadSaveBundle, openConflictModal, openImportBundleModal, triggerCloudSync, type CloudUiDeps } from './cloud-modal'
@@ -74,6 +74,8 @@ export interface ShellAttach {
   gc?: SaveGcControl
   /** §28 云存档与跨端包互通控制面（仅 boot 传入，不进入 ctx）。 */
   cloud?: SaveCloudControl
+  /** Q125 自动与快速存档控制面（仅 boot 传入，不进入 ctx）。 */
+  autoQuick?: SaveAutoQuickControl
   /** §29 Phase 5 Online 线路、传输与账号封闭控制面（仅 boot 传入，不进入 ctx）。 */
   online?: OnlineControl
 }
@@ -723,6 +725,9 @@ export function mountShell(
     get cloud() {
       return attached?.cloud
     },
+    get autoQuick() {
+      return attached?.autoQuick
+    },
     syncCloud: () => {
       const ui = cloudUi()
       return ui ? triggerCloudSync(ui) : Promise.resolve()
@@ -1174,7 +1179,7 @@ export function mountShell(
         panel.setActive(true)
         attachCleanups.push(() => { panel.setActive(false); panel.remove() })
       }
-      playback = mountPlayback(a.context, surface, main, openModal, a.control, storyNavigation, cloudUi)
+      playback = mountPlayback(a.context, surface, main, openModal, a.control, storyNavigation, cloudUi, () => attached?.autoQuick)
       attachCleanups.push(() => { playback?.dispose(); playback = undefined })
       translateBoard = mountTranslateBoard({ context: a.context, control: a.control, tier: a.tier, picker: a.picker, openModal, addLog, startImport: (label, ref) => startImport(label, ref, a) })
       onlineInitPromise = undefined

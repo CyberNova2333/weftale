@@ -1,6 +1,6 @@
 # Weftale 源码证据
 
-这是调查台账：记录本指南中启动主链与核心机制解释所依赖的源码依据与核对边界，不能替代真实运行或双端验收日志。本次复核锚点为 `b2562a632a6d96bfe9029f76160e0fb35b7f3b56`（已提交 Save 云存档宿主契约、IndexedDB `DB_VERSION = 4` 离线同步队列、三路冲突裁决、跨端 `SaveBundle` 互导与云端孤儿删除传播）。
+这是调查台账：记录本指南中启动主链与核心机制解释所依赖的源码依据与核对边界，不能替代真实运行或双端验收日志。本次复核锚点为 `b491efb0`（含基于该提交的 Q125 自动／快速存档槽、IndexedDB `DB_VERSION = 5`、云同步／包导出隔离与外壳三分页签本地验证结果）。
 
 ## 两遍源码调查日志（Evidence Traversal Log）
 
@@ -18,7 +18,7 @@
 | 全启动共享 60 秒时限且按 LIFO 逆序清理，滞后登记立即撤销 | `src/boot/deadline.ts`（`BOOT_DEADLINE_MS`、`withDeadline`）及 `test/unit/boot-deadline.test.ts` | Confirmed | 仅约束启动交接链；就绪后各插件运行时另受生命周期管理 | [主流程](../walkthroughs/one-real-run.md)、[构建期 RPM 与 60 秒启动期限](../modules/rpm-and-boot.md) |
 | 单元装载拆为清单校验、逐文件取证、无状态三态裁决与裁剪挂载 | `src/core/kernel/{manifest,inspect,guard/judge,loader}.ts` | Confirmed | 代码单元缺失 `persistence` 或隔离插槽缺 `formats` 均直接拒绝 | [七步单元装载管线与三态 guard 裁决](../modules/loader-and-guard.md) |
 | 壳（5173）与信任页（5174）在浏览器和 Tauri 均保持独立源隔离，核心层禁止跨插件与宿主静态导入 | `vite.config.ts`、`src/boot/trust.ts`、`src/host/tauri/ipc.ts` 与 `test/unit/layering.test.ts` | Confirmed | 浏览器端同源策略、`hasTauri()` 双通道判定（兼容 `trust://localhost` 子源）与 `test/unit/layering.test.ts` 机械断言共同守卫 | [分层守卫、双端宿主与独立信任通道](../modules/host-and-trust.md) |
-| 首帧后非阻塞 `boot:settled` 调度与封闭 `SaveGcControl`／`SaveCloudControl` 交付 | `src/boot/main.ts`、`src/core/save/{data,gc,cloud,cloud-sync,storage,manager,index}.ts`、`test/contract/{save-gc,save-cloud}.test.ts` | Confirmed | 控制句柄经 `onGcControl` 与 `onCloudControl` 专供内置外壳，`save:orphans` 仍维持只读，BS2 先执行 `cloud.syncNow()` 再执行 `gc.scan()` | [一次真实主流程](../walkthroughs/one-real-run.md) |
+| 首帧后非阻塞 `boot:settled` 调度与封闭 `SaveGcControl`／`SaveCloudControl`／`SaveAutoQuickControl` 交付 | `src/boot/main.ts`、`src/core/save/{slots,data,gc,cloud,cloud-sync,storage,manager,index}.ts`、`test/contract/{save-gc,save-cloud,save-auto-quick}.test.ts`、`test/ui/save-auto-quick.test.ts` | Confirmed | 控制句柄经 `onGcControl`、`onCloudControl` 与 `onAutoQuickControl` 专供内置外壳，`save:slots` 保持 6 个方法且未改动 `src/core/save/contract.ts`，`save:orphans` 仍维持只读，BS2 先执行 `cloud.syncNow()` 再执行 `gc.scan()` | [一次真实主流程](../walkthroughs/one-real-run.md) |
 
 ## 反证与后续问题
 

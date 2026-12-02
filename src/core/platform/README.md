@@ -10,7 +10,7 @@
 | `input:route` | 服务 | 写边 `closed`，`resolve` 只读公开 | 按当前生效的 `input:scheme@1` 方案根据目标和输入信号判定推进、确认、返回或移动选项焦点；系统 Esc 与显式返回按钮点击始终保留 |
 | `perf:tier` | 服务 | 写边 `closed`，`current` 只读公开 | 返回本次运行的舞台画质档位 `unknown`、`standard` 或 `low` |
 | `a11y:reduced-motion` | 服务 | 写边 `closed`，`current` 只读公开 | 返回系统当前是否请求减少动态效果。缺少媒体查询能力时返回 `false` |
-| `platform:on-ui-request` | 通知 | — | `{ view: 'save' \| 'menu' \| 'history' \| 'settings' }` 请求外壳打开对应界面，不携带回调，返回值不影响剧本 |
+| `platform:on-ui-request` | 通知 | — | `{ view: 'save' \| 'menu' \| 'history' \| 'settings' \| 'quick-save' \| 'quick-load' }` 请求外壳打开对应界面或执行快速存读，不携带回调，返回值不影响剧本 |
 | `platform:resolve-asset-url` | 机制插槽 | `trusted` | 输入 `{ vpath, as, source }`，输出包内来源 `{ scheme: 'pack', unit, version, path }`；目标由 Asset 按本次解析快照核对 |
 | `platform:on-asset-url-change` | 通知 | — | 无载荷：上述插槽的钩子登记、撤销，或生效宿主后端切换时发出；Asset 收到即清空资源缓存 |
 | `host:backend@1` | 实现位 | `public` | `single`，默认 `builtin`，`onUnload: fallback`，`selectPolicy: never`；遵循「用户显式选择 ＞ 能力档位匹配 ＞ 内置默认」，不开放数据包场景声明；`select`／`restore` 仅属控制面，由外壳持久保存并在独立设置切换 |

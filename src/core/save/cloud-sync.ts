@@ -33,6 +33,7 @@ import {
   type SaveBackend,
   type SaveRecord,
 } from './data'
+import { isCloudSyncedSlot } from './slots'
 import type { CloudSlotCommit, SaveCloudStorage, SaveStorage } from './storage'
 
 export interface SyncRuntimeUnit {
@@ -356,7 +357,7 @@ async function applyCloudPull(deps: SyncHostDeps, pulled: Awaited<ReturnType<Sav
   let pulledCount = 0
 
   for (const existingSlot of await backend.impl.list()) {
-    if (stateMap.has(existingSlot)) continue
+    if (!isCloudSyncedSlot(existingSlot) || stateMap.has(existingSlot)) continue
     const existingRec = await backend.impl.read(existingSlot)
     if (!existingRec) continue
     const existingDigest = await computeSaveDigest(existingRec)
@@ -369,6 +370,7 @@ async function applyCloudPull(deps: SyncHostDeps, pulled: Awaited<ReturnType<Sav
 
   for (const rawSnap of pulled.slots) {
     const remote = copyRemoteSaveSnapshot(rawSnap)
+    if (!isCloudSyncedSlot(remote.slot)) continue
     if (conflictMap.has(remote.slot)) continue
     const localState = stateMap.get(remote.slot)
     const localRecord = await backend.impl.read(remote.slot)
@@ -648,7 +650,7 @@ export async function runBundleExport(
   const filter = options?.slots ? new Set(options.slots) : undefined
   const records: SaveRecord[] = []
   for (const slot of await backend.impl.list()) {
-    if (filter && !filter.has(slot)) continue
+    if (filter ? !filter.has(slot) : !isCloudSyncedSlot(slot)) continue
     const raw = await backend.impl.read(slot)
     if (raw) records.push(copySaveRecord(raw))
   }
@@ -660,7 +662,7 @@ export async function runBundleExport(
   })
   const queue = await deps.cloudStorage.queue()
   const tombstones = queue
-    .filter((q) => q.kind === 'orphan-tombstone' && q.tombstone && (!filter || filter.has(q.slot)))
+    .filter((q) => q.kind === 'orphan-tombstone' && q.tombstone && (filter ? filter.has(q.slot) : isCloudSyncedSlot(q.slot)))
     .map((q) => q.tombstone!)
   return encodeSaveBundle(records, {
     ...(deps.hostKind?.() ? { hostKind: deps.hostKind() } : {}),
@@ -705,11 +707,13 @@ export async function runBundleImport(
     if (!existingLocal || mode === 'overwrite') {
       const prov = rebuildProvenanceForRecord(rec, backend.name, loadedUnits, existingProv, bundle.provenances ?? [], now)
       slotCommits.push(await writeSlotToBackendAndBuildCommit(backend, rec, rec.slot, prov, false))
-      const mut = prepareSlotMutation(workingMeta, rec.slot, stateMap.get(rec.slot), rec, incomingDigest, now, false)
-      workingMeta = mut.meta
-      stateMap.set(rec.slot, mut.slotState)
-      slotStates.push(mut.slotState)
-      enqueue.push(mut.entry)
+      if (isCloudSyncedSlot(rec.slot)) {
+        const mut = prepareSlotMutation(workingMeta, rec.slot, stateMap.get(rec.slot), rec, incomingDigest, now, false)
+        workingMeta = mut.meta
+        stateMap.set(rec.slot, mut.slotState)
+        slotStates.push(mut.slotState)
+        enqueue.push(mut.entry)
+      }
       existingSlots.add(rec.slot)
       importedSlots.push(rec.slot)
       continue
@@ -721,7 +725,7 @@ export async function runBundleImport(
       continue
     }
 
-    if (mode === 'conflict') {
+    if (mode === 'conflict' && isCloudSyncedSlot(rec.slot)) {
       const localRev = stateMap.get(rec.slot)?.localRevision ?? 1
       const remoteSnap: RemoteSaveSnapshot = { slot: rec.slot, revision: localRev + 1, digest: incomingDigest, updatedAt: rec.savedAt, deleted: false, record: rec, deviceId: 'bundle-import' }
       const conflict: CloudConflictRecord = {
@@ -741,11 +745,13 @@ export async function runBundleImport(
     const copyDigest = await computeSaveDigest(copied)
     const prov = rebuildProvenanceForRecord(copied, backend.name, loadedUnits, existingProv, bundle.provenances ?? [], now)
     slotCommits.push(await writeSlotToBackendAndBuildCommit(backend, copied, copySlot, prov, false))
-    const mut = prepareSlotMutation(workingMeta, copySlot, undefined, copied, copyDigest, now, false)
-    workingMeta = mut.meta
+    if (isCloudSyncedSlot(copySlot)) {
+      const mut = prepareSlotMutation(workingMeta, copySlot, undefined, copied, copyDigest, now, false)
+      workingMeta = mut.meta
+      slotStates.push(mut.slotState)
+      enqueue.push(mut.entry)
+    }
     existingSlots.add(copySlot)
-    slotStates.push(mut.slotState)
-    enqueue.push(mut.entry)
     copySlots.push(copySlot)
   }
 

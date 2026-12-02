@@ -2,7 +2,7 @@
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 import { h, replace } from '../shared/dom'
 import { cycleLabel } from '../shared/save-state'
-import type { SaveSlotsService, SlotSummary } from '../core/save'
+import { isReservedInheritanceTarget, type SaveSlotsService, type SlotSummary } from '../core/save'
 import type { OpenModal } from './playback'
 
 /** 预览只读，点击最后的确认按钮才写入目标槽。 */
@@ -27,6 +27,7 @@ export async function openInheritanceModal(open: OpenModal, saves: SaveSlotsServ
     const dest = target.value.trim()
     const problems = [...plan.blocked]
     if (!dest || existing.includes(dest)) problems.push('请选择一个空槽位')
+    else if (isReservedInheritanceTarget(dest)) problems.push('新周目目标槽不能选择自动存档或快速存档槽，请选择手动空槽位')
     replace(info, h('p', {}, `${cycleLabel(plan.cycle)} · 从 ${plan.chapter} 开始`),
       h('p', {}, '保留本机设置和已读台词。'),
       h('p', {}, `从原槽带入：${plan.kept.join('、') || '无'}`),

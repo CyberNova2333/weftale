@@ -139,7 +139,7 @@ export const platformRoot = (host = testHost(), surface?: unknown, screens?: unk
   load: async () => platform, config: { host, surface, storyKeys, ...(screens ? { screens } : {}) },
 })
 
-export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; surface?: unknown; screens?: unknown; storyKeys?: () => StoryKeys; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode']; guardRules?: KernelConfig['guardRules']; builtinPacks?: RpmBuiltinPack[]; onAuthorControl?: (control: author.AuthorControl) => void; authorConfig?: Omit<author.AuthorConfig, 'onAuthorControl'>; onSaveGcControl?: (gc: save.SaveGcControl) => void; onSaveCloudControl?: (cloud: save.SaveCloudControl) => void; hostKind?: string; onlineConfig?: online.OnlinePluginConfig; scriptplay?: boolean; asset?: boolean; text?: boolean; save?: boolean; translate?: boolean; author?: boolean; audio?: boolean; stage?: boolean; battle?: boolean; extra?: boolean; explore?: boolean; growth?: boolean; collection?: boolean; online?: boolean } = {}): Promise<Harness> {
+export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; surface?: unknown; screens?: unknown; storyKeys?: () => StoryKeys; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode']; guardRules?: KernelConfig['guardRules']; builtinPacks?: RpmBuiltinPack[]; onAuthorControl?: (control: author.AuthorControl) => void; authorConfig?: Omit<author.AuthorConfig, 'onAuthorControl'>; onSaveGcControl?: (gc: save.SaveGcControl) => void; onSaveCloudControl?: (cloud: save.SaveCloudControl) => void; onSaveAutoQuickControl?: (autoQuick: save.SaveAutoQuickControl) => void; hostKind?: string; onlineConfig?: online.OnlinePluginConfig; scriptplay?: boolean; asset?: boolean; text?: boolean; save?: boolean; translate?: boolean; author?: boolean; audio?: boolean; stage?: boolean; battle?: boolean; extra?: boolean; explore?: boolean; growth?: boolean; collection?: boolean; online?: boolean } = {}): Promise<Harness> {
   const root = new Context()
   let store = options.store ?? emptyStore()
   let next: Answer = 'approved'
@@ -170,12 +170,13 @@ export async function startKernel(options: { channel?: BuildChannel; signingList
     roots: options.roots ?? [sampleRoot(), platformRoot(host, options.surface, options.screens, options.storyKeys), ...extra.map((id): RootModuleRef => ({
       id, contract: OPTIONAL_ROOTS[id].module.contract.contract, bytes: async () => OPTIONAL_ROOTS[id].bytes, load: async () => OPTIONAL_ROOTS[id].module,
       ...(id === 'author' ? { config: { rpm, ...(options.onAuthorControl ? { onAuthorControl: options.onAuthorControl } : {}), ...options.authorConfig } } : {}),
-      ...(id === 'save' && (options.onSaveGcControl || options.onSaveCloudControl || options.hostKind)
+      ...(id === 'save' && (options.onSaveGcControl || options.onSaveCloudControl || options.onSaveAutoQuickControl || options.hostKind)
         ? {
             config: {
               ...(options.hostKind ? { hostKind: options.hostKind } : {}),
               ...(options.onSaveGcControl ? { onGcControl: options.onSaveGcControl } : {}),
               ...(options.onSaveCloudControl ? { onCloudControl: options.onSaveCloudControl } : {}),
+              ...(options.onSaveAutoQuickControl ? { onAutoQuickControl: options.onSaveAutoQuickControl } : {}),
             },
           }
         : {}),

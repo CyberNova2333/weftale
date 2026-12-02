@@ -2,7 +2,18 @@
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 import type { Context } from 'cordis'
 import type { FlowEnd, VmService } from '../core/scriptplay/index'
-import type { SaveSlotsService, SlotSummary } from '../core/save/index'
+import {
+  AUTO_SLOTS,
+  isAutoSlot,
+  isQuickSlot,
+  MANUAL_SLOTS,
+  QUICK_SLOTS,
+  slotDisplayLabel,
+  slotKind,
+  type SaveAutoQuickControl,
+  type SaveSlotsService,
+  type SlotSummary,
+} from '../core/save/index'
 import type { I18nService, TextViewService } from '../core/text/index'
 import type { Registry } from '../shared/registry'
 import type { ScriptGraph } from '../shared/ir'
@@ -28,13 +39,23 @@ export interface StoryNavigation {
   leave(): void
 }
 
-export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElement, openModal: OpenModal, control: KernelControl, story: StoryNavigation, cloudUi?: () => CloudUiDeps | undefined) {
+export function mountPlayback(
+  ctx: Context,
+  stage: HTMLElement,
+  home: HTMLElement,
+  openModal: OpenModal,
+  control: KernelControl,
+  story: StoryNavigation,
+  cloudUi?: () => CloudUiDeps | undefined,
+  autoQuick?: () => SaveAutoQuickControl | undefined,
+) {
   const vm = ctx.get('script:vm') as VmService
   const saves = ctx.get('save:slots') as SaveSlotsService
   const graphs = ctx.get('script:graphs') as Registry<ScriptGraph>
   const text = ctx.get('text:view') as TextViewService
   const language = ctx.get('i18n:runtime') as I18nService
   let playing = false
+  let quickBusy = false
   let drawer: HTMLElement | undefined
   let drawerOpener: HTMLElement | undefined
   // 播放设置（Q58、Q65、Q67、Q69）：启动时按本地设置交给各服务，设置抽屉改动即保存
@@ -46,6 +67,28 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
   const transitionPill = h('div', { class: 'stage-transition-pill', role: 'status', hidden: true, 'data-skin': 'playback.transition' },
     h('span', { class: 'stage-spin', 'aria-hidden': 'true' }), '演出转场进行中 · 请稍候…')
   stage.append(transitionPill)
+  // 轻量状态提示（Q125：快存成功或无快存提示，不打断播放）
+  let toastTimer: ReturnType<typeof setTimeout> | undefined
+  const toastEl = h('div', { class: 'playback-toast', role: 'status', 'aria-live': 'polite', hidden: true, 'data-skin': 'playback.toast' })
+  stage.append(toastEl)
+  const hideToast = () => {
+    if (toastTimer !== undefined) {
+      clearTimeout(toastTimer)
+      toastTimer = undefined
+    }
+    toastEl.hidden = true
+    toastEl.textContent = ''
+  }
+  const showToast = (msg: string) => {
+    if (disposed || !playing) return
+    if (toastTimer !== undefined) clearTimeout(toastTimer)
+    toastEl.textContent = msg
+    toastEl.hidden = false
+    toastTimer = setTimeout(() => {
+      toastTimer = undefined
+      if (!disposed) toastEl.hidden = true
+    }, 2200)
+  }
   // 16:9 舞台底板：舞台根节点出现前也标出画面范围；不接收点击（点它与点播放区空白处一样推进）
   stage.prepend(h('div', { class: 'stage-backdrop', 'aria-hidden': 'true', 'data-skin': 'playback.backdrop' }))
   const mixer = () => ctx.get('audio:mixer') as MixerService | undefined
@@ -72,6 +115,7 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
       settingsDrawer.close()
       transitions = 0
       transitionPill.hidden = true
+      hideToast()
     }
     playing = active
     stage.hidden = !active
@@ -211,8 +255,81 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
     ])
   }
 
+  async function loadSlotAndResume(slot: string, isAborted: () => boolean = () => disposed, beforeResume?: () => void) {
+    leave()
+    await vm.stop()
+    if (isAborted()) return
+    await saves.load(slot)
+    if (isAborted()) return
+    beforeResume?.()
+    story.open({ resume: true })
+  }
+
+  async function handleQuickSave() {
+    if (disposed || !playing || quickBusy || !vm.snapshot()) return
+    const aq = autoQuick?.()
+    if (!aq) return void showToast('快速存档暂不可用')
+    quickBusy = true
+    try {
+      const summary = await aq.quickSave()
+      if (!disposed && playing) showToast(`已快速存档 · ${slotDisplayLabel(summary.slot)}`)
+    } catch (error) {
+      if (!disposed) showError(error)
+    } finally {
+      quickBusy = false
+    }
+  }
+
+  async function handleQuickLoad() {
+    if (disposed || !playing || quickBusy) return
+    const aq = autoQuick?.()
+    if (!aq) return void showToast('快速读取暂不可用')
+    quickBusy = true
+    let latest: SlotSummary | undefined
+    try {
+      latest = await aq.latestQuick()
+    } catch (error) {
+      quickBusy = false
+      if (!disposed) showError(error)
+      return
+    }
+    quickBusy = false
+    if (disposed || !playing) return
+    if (!latest) return void showToast('尚未创建快速存档')
+    const target = latest
+    const loadedUnits = new Set(control.units().map((unit) => unit.id))
+    const missing = target.units.filter((unit) => !loadedUnits.has(unit.id))
+    const detail = h('div', {},
+      h('p', {}, `将读取 ${slotDisplayLabel(target.slot)} · ${[time(target.savedAt), ...(target.cycle ? [cycleLabel(target.cycle)] : [])].join(' · ')}`),
+      h('p', {}, `进度位置：${positionText(target.position)}`),
+      h('p', { class: 'note' }, '当前未保存的播放进度将被丢弃。'),
+      missing.length > 0 && h('div', {},
+        h('p', { class: 'err' }, `存档使用的 ${missing.length} 个扩展单元当前未装载，缺少剧本时播放将停止：`),
+        h('ul', { class: 'missing-units' }, ...missing.map((unit) => h('li', {}, `名称未保存在此存档中 · ${unit.id} @ ${unit.version}`)))))
+    openModal('确认快速读取', detail, (dismiss) => [
+      h('button', { class: 'btn', type: 'button', 'data-skin': 'modal.button.cancel', onclick: dismiss }, '取消'),
+      h('button', {
+        class: 'btn primary',
+        type: 'button',
+        'data-skin': 'modal.button.load',
+        onclick: () => {
+          dismiss()
+          if (quickBusy || disposed) return
+          quickBusy = true
+          void loadSlotAndResume(target.slot)
+            .catch((error) => { if (!disposed) showError(error) })
+            .finally(() => { quickBusy = false })
+        },
+      }, missing.length ? '仍然读取' : '快速读取'),
+    ])
+  }
+
   function showSaves() {
+    type SaveTab = 'manual' | 'auto' | 'quick'
+    let activeTab: SaveTab = 'manual'
+    let latestSummaries: SlotSummary[] | undefined
     const list = h('div', { class: 'save-grid', 'data-skin': 'save.grid' }, h('p', { role: 'status' }, '正在读取存档…'))
+    const tabNote = h('p', { class: 'note save-tab-note', hidden: true })
     const cloudDeps = cloudUi?.()
     const syncBtn = cloudDeps
       ? h('button', {
@@ -247,14 +364,61 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
           onclick: () => openImportBundleModal(cloudDeps, () => void renderList()),
         }, '导入存档包…')
       : undefined
+    const switchTab = (tab: SaveTab) => {
+      if (activeTab === tab) return
+      activeTab = tab
+      updateTabs()
+      if (latestSummaries && !disposed && !modalClosed && body.isConnected) drawCards(latestSummaries)
+    }
+    const manualTab = h('button', {
+      class: 'btn save-tab active',
+      type: 'button',
+      role: 'tab',
+      'aria-selected': 'true',
+      'data-skin': 'save.tab.manual',
+      onclick: () => switchTab('manual'),
+    }, '手动 · 01—20') as HTMLButtonElement
+    const autoTab = h('button', {
+      class: 'btn save-tab',
+      type: 'button',
+      role: 'tab',
+      'aria-selected': 'false',
+      'data-skin': 'save.tab.auto',
+      onclick: () => switchTab('auto'),
+    }, '自动') as HTMLButtonElement
+    const quickTab = h('button', {
+      class: 'btn save-tab',
+      type: 'button',
+      role: 'tab',
+      'aria-selected': 'false',
+      'data-skin': 'save.tab.quick',
+      onclick: () => switchTab('quick'),
+    }, '快速') as HTMLButtonElement
+    const updateTabs = () => {
+      const pairs: ReadonlyArray<[SaveTab, HTMLButtonElement]> = [['manual', manualTab], ['auto', autoTab], ['quick', quickTab]]
+      for (const [tab, btn] of pairs) {
+        const selected = activeTab === tab
+        btn.classList.toggle('active', selected)
+        btn.setAttribute('aria-selected', String(selected))
+      }
+      if (activeTab === 'auto') {
+        tabNote.textContent = '自动存档由框架按场景与分支触发并本机轮转保留 10 槽，不参与云同步；仅支持读取与作为新周目起点，不能手动覆盖。'
+        tabNote.hidden = false
+      } else if (activeTab === 'quick') {
+        tabNote.textContent = '快速存档支持对话工具条或 F5/F9 快捷键，按 6 槽轮转覆盖并参与云同步。'
+        tabNote.hidden = false
+      } else {
+        tabNote.textContent = ''
+        tabNote.hidden = true
+      }
+    }
+    const tabGroup = h('div', { class: 'save-tab-group', role: 'tablist', 'aria-label': '存档分类' }, manualTab, autoTab, quickTab)
     const body = h('div', { class: 'save-screen', 'data-skin': 'save.frame' }, h('div', { class: 'save-tabs', 'data-skin': 'save.head' },
-      h('span', {}, '手动存档 · 01—20'),
-      h('button', { class: 'btn', disabled: true, 'data-skin': 'save.tab.auto' }, '自动 · 暂未提供'),
-      h('button', { class: 'btn', disabled: true, 'data-skin': 'save.tab.quick' }, '快速 · 暂未提供'),
+      tabGroup,
       syncBtn,
       conflictBtn,
       exportBtn,
-      importBtn), list)
+      importBtn), tabNote, list)
     let modalClosed = false
     let listGen = 0
     const close = openModal('存读档', body, undefined, { onClose: () => { modalClosed = true } })
@@ -265,13 +429,7 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
       if (busy || disposed || modalClosed) return
       busy = true
       try {
-        leave()
-        await vm.stop()
-        if (disposed || modalClosed) return
-        await saves.load(summary.slot)
-        if (disposed || modalClosed) return
-        close()
-        story.open({ resume: true })
+        await loadSlotAndResume(summary.slot, () => disposed || modalClosed, close)
       } catch (error) {
         if (!disposed && !modalClosed) showError(error)
       } finally { busy = false }
@@ -298,6 +456,7 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
       } finally { busy = false }
     }
     const chooseWrite = (slot: string, previous?: SlotSummary) => {
+      if (isAutoSlot(slot)) return
       if (!previous) return void write(slot)
       const current = vm.snapshot()
       if (!current) return
@@ -308,19 +467,14 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
         h('button', { class: 'btn primary', 'data-skin': 'modal.button.confirm', onclick: () => { dismiss(); void write(slot) } }, '覆盖存档'),
       ])
     }
-    async function renderList() {
-      const gen = ++listGen
-      const [summaries, status] = await Promise.all([saves.list(), cloudDeps?.cloud.status()])
-      if (disposed || modalClosed || !body.isConnected || gen !== listGen) return
-      if (syncBtn && status) syncBtn.textContent = status.queuedCount > 0 ? `云同步（待推 ${status.queuedCount}）` : '云同步'
-      if (conflictBtn && status) {
-        conflictBtn.disabled = status.conflictCount === 0
-        conflictBtn.textContent = status.conflictCount > 0 ? `解决冲突 (${status.conflictCount})` : '解决冲突'
-      }
+    function drawCards(summaries: SlotSummary[]) {
       const loaded = new Set(control.units().map((unit) => unit.id))
-      const standardSlots = Array.from({ length: 20 }, (_, index) => String(index + 1).padStart(2, '0'))
-      const standardSet = new Set(standardSlots)
-      const extraSlots = summaries.filter((item) => !standardSet.has(item.slot)).map((item) => item.slot).sort()
+      const summaryBySlot = new Map(summaries.map((item) => [item.slot, item]))
+      const autoCount = summaries.filter((item) => isAutoSlot(item.slot)).length
+      const quickCount = summaries.filter((item) => isQuickSlot(item.slot)).length
+      autoTab.textContent = `自动 (${autoCount}/${AUTO_SLOTS.length})`
+      quickTab.textContent = `快速 (${quickCount}/${QUICK_SLOTS.length})`
+      updateTabs()
       const renderCard = (slot: string, summary?: SlotSummary) => {
         const preview = h('div', { class: 'save-preview', 'data-skin': 'save.preview' })
         if (summary) {
@@ -331,13 +485,13 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
           else preview.textContent = instruction?.op === 'core:choice' ? '分支选择位置' : '当前位置没有台词预览'
         }
         const missing = summary?.units.filter((unit) => !loaded.has(unit.id)).length ?? 0
-        return h('article', { class: 'save-card', 'data-skin': summary ? 'save.card' : 'save.card.empty' }, h('h3', {}, `${slot} · ${summary ? '已有存档' : '空槽位'}`),
+        return h('article', { class: 'save-card', 'data-skin': summary ? 'save.card' : 'save.card.empty' }, h('h3', {}, `${slotDisplayLabel(slot)} · ${summary ? '已有存档' : '空槽位'}`),
           summary && h('p', { class: 'note' }, [time(summary.savedAt), ...(summary.cycle ? [cycleLabel(summary.cycle)] : [])].join(' · ')),
           summary && h('p', { class: 'save-position' }, positionText(summary.position)), preview,
           summary && h('p', { class: missing ? 'err' : 'note' }, missing ? `缺失 ${missing} 个单元` : `使用的 ${summary.units.length} 个单元均已装载`),
           h('div', { class: 'save-actions' },
-            // 只有剧情播放中才有可存的进度（主页上不能存）
-            h('button', { class: 'btn', disabled: !playing || !vm.snapshot(), 'data-skin': 'save.button.write', onclick: () => chooseWrite(slot, summary) }, summary ? '覆盖' : '保存'),
+            // 自动槽由框架自动维护，不渲染手动保存／覆盖按钮；快速槽与手动槽仅在剧情播放中允许写入
+            !isAutoSlot(slot) && h('button', { class: 'btn', disabled: !playing || !vm.snapshot(), 'data-skin': 'save.button.write', onclick: () => chooseWrite(slot, summary) }, summary ? '覆盖' : '保存'),
             summary && h('button', { class: 'btn', 'data-skin': 'save.button.inherit', onclick: () => {
               void openInheritanceModal(openModal, saves, slot, summaries.map(s => s.slot), (next, enter) => {
                 if (enter) void load(next)
@@ -350,10 +504,41 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
             } }, '新周目'),
             summary && h('button', { class: 'btn primary', 'data-skin': 'save.button.load', onclick: () => chooseLoad(summary) }, '读取')))
       }
-      replace(list,
-        ...standardSlots.map((slot) => renderCard(slot, summaries.find((item) => item.slot === slot))),
-        ...extraSlots.map((slot) => renderCard(slot, summaries.find((item) => item.slot === slot))))
+      let targetSlots: string[]
+      if (activeTab === 'auto') {
+        const occupied = summaries
+          .filter((item) => isAutoSlot(item.slot))
+          .sort((a, b) => b.savedAt - a.savedAt || (a.slot < b.slot ? -1 : a.slot > b.slot ? 1 : 0))
+          .map((item) => item.slot)
+        const occupiedSet = new Set(occupied)
+        targetSlots = [...occupied, ...AUTO_SLOTS.filter((slot) => !occupiedSet.has(slot))]
+      } else if (activeTab === 'quick') {
+        const occupied = summaries
+          .filter((item) => isQuickSlot(item.slot))
+          .sort((a, b) => b.savedAt - a.savedAt || (a.slot < b.slot ? -1 : a.slot > b.slot ? 1 : 0))
+          .map((item) => item.slot)
+        const occupiedSet = new Set(occupied)
+        targetSlots = [...occupied, ...QUICK_SLOTS.filter((slot) => !occupiedSet.has(slot))]
+      } else {
+        const standardSet = new Set<string>(MANUAL_SLOTS)
+        const extraManual = summaries.filter((item) => slotKind(item.slot) === 'manual' && !standardSet.has(item.slot)).map((item) => item.slot).sort()
+        targetSlots = [...MANUAL_SLOTS, ...extraManual]
+      }
+      replace(list, ...targetSlots.map((slot) => renderCard(slot, summaryBySlot.get(slot))))
     }
+    async function renderList() {
+      const gen = ++listGen
+      const [summaries, status] = await Promise.all([saves.list(), cloudDeps?.cloud.status()])
+      if (disposed || modalClosed || !body.isConnected || gen !== listGen) return
+      latestSummaries = summaries
+      if (syncBtn && status) syncBtn.textContent = status.queuedCount > 0 ? `云同步（待推 ${status.queuedCount}）` : '云同步'
+      if (conflictBtn && status) {
+        conflictBtn.disabled = status.conflictCount === 0
+        conflictBtn.textContent = status.conflictCount > 0 ? `解决冲突 (${status.conflictCount})` : '解决冲突'
+      }
+      drawCards(summaries)
+    }
+    updateTabs()
     void renderList().catch((error) => {
       if (!disposed && !modalClosed && body.isConnected) replace(list, h('p', { class: 'err' }, errorMessage(error)))
     })
@@ -365,6 +550,8 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
       else if (request.view === 'menu') showMenu()
       else if (request.view === 'history') showHistory()
       else if (request.view === 'settings') settingsDrawer.toggle()
+      else if (request.view === 'quick-save') void handleQuickSave()
+      else if (request.view === 'quick-load') void handleQuickLoad()
     }),
     ctx.on('stage:on-transition', (event) => {
       transitions = Math.max(0, transitions + (event.state === 'start' ? 1 : -1))
@@ -380,10 +567,12 @@ export function mountPlayback(ctx: Context, stage: HTMLElement, home: HTMLElemen
     disposed = true
     for (const id of unlockTimers) clearTimeout(id)
     unlockTimers.clear()
+    hideToast()
     closeDrawer()
     settingsDrawer.close()
     for (const type of unlockEvents) document.removeEventListener(type, recheckUnlock, true)
     for (const off of cleanups.splice(0)) off()
+    toastEl.remove()
     transitionPill.remove()
     stage.querySelector('.playback-bar')?.remove()
     stage.querySelector('.stage-backdrop')?.remove()

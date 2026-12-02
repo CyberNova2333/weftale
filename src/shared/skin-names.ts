@@ -88,8 +88,9 @@ const SUPPLEMENT: ReadonlyArray<readonly [string, SkinNameEntry]> = [
   ['modal.button.pick-zip', { kind: 'control', states: ['hover', 'pressed'], group: '二次确认模态窗' }], // 离线导入「选择 ZIP 文件…」
   ['modal.button.pick-directory', { kind: 'control', states: ['hover', 'pressed'], group: '二次确认模态窗' }], // 离线导入「选择目录…」
   ['import.pack.button', { kind: 'list', states: ['hover', 'pressed'], group: '离线导入' }], // 已保存的包逐项「装载」
-  ['save.tab.auto', { kind: 'control', states: ['disabled'], group: '存读档模态 (`save`)' }], // 「自动 · 暂未提供」
-  ['save.tab.quick', { kind: 'control', states: ['disabled'], group: '存读档模态 (`save`)' }], // 「快速 · 暂未提供」
+  ['save.tab.manual', { kind: 'control', states: ['hover', 'pressed', 'active'], group: '存读档模态 (`save`)' }], // 「手动 · 01—20」页签
+  ['save.tab.auto', { kind: 'control', states: ['hover', 'pressed', 'active'], group: '存读档模态 (`save`)' }], // 「自动」页签
+  ['save.tab.quick', { kind: 'control', states: ['hover', 'pressed', 'active'], group: '存读档模态 (`save`)' }], // 「快速」页签
   ['degrade.button.export', { kind: 'control', states: ['hover', 'pressed'], group: '降级记录看板' }], // 降级记录「导出清单」
   // 离线翻译看板（设计稿只列了框体、拖放区、步骤与产物等 8 个名字，其余控件按实现补上）
   ['translate.pills', { kind: 'container', states: [], group: '离线翻译看板' }], // 顶部胶囊行
@@ -358,6 +359,14 @@ const SUPPLEMENT: ReadonlyArray<readonly [string, SkinNameEntry]> = [
   ['collection.card.shop', { kind: 'list', states: [], group: '图鉴·任务·商店 (`core:gallery`／`core:quests`／`core:shop`)' }],
   ['collection.shop.prices', { kind: 'list', states: [], group: '图鉴·任务·商店 (`core:gallery`／`core:quests`／`core:shop`)' }],
   ['collection.shop.purchase', { kind: 'list', states: ['hover', 'pressed', 'disabled'], group: '图鉴·任务·商店 (`core:gallery`／`core:quests`／`core:shop`)' }],
+  // Q125 自动存档与快速存档槽（doc-v1.145.0）
+  ['dialog.tool.qsave', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '对话框与工具条' }], // 快存按钮
+  ['dialog.tool.qload', { kind: 'control', states: ['hover', 'pressed', 'disabled'], group: '对话框与工具条' }], // 快读按钮
+  ['playback.toast', { kind: 'element', states: [], group: '播放栏与演出' }], // 快存与快读轻量状态提示条
+  ['settings.autosave.body', { kind: 'container', states: [], group: '独立设置界面' }], // 存储与清理分组中的自动存档配置区
+  ['settings.autosave.toggle', { kind: 'control', states: ['checked', 'disabled'], group: '独立设置界面' }], // 自动存档总开关
+  ['settings.autosave.scene', { kind: 'control', states: ['checked', 'disabled'], group: '独立设置界面' }], // 进入场景或节点时自动存档开关
+  ['settings.autosave.choice', { kind: 'control', states: ['checked', 'disabled'], group: '独立设置界面' }], // 进入分支选择前自动存档开关
 ]
 
 export const SKIN_NAMES: ReadonlyMap<string, SkinNameEntry> = new Map<string, SkinNameEntry>([

@@ -9,7 +9,7 @@ import type { HostBackendCandidate, ScreenEntry } from '../core/platform/index'
 import type { HostTier } from '../shared/host-types'
 import type { OnlineControl } from '../core/online/index'
 import type { AccountSessionSummary, OnlineRouteSnapshot, OnlineVaultIsolation } from '../shared/online-types'
-import type { GcScanResult, SaveCloudControl, SaveGcControl } from '../core/save/index'
+import type { GcScanResult, SaveAutoQuickControl, SaveCloudControl, SaveGcControl } from '../core/save/index'
 import { h, replace } from '../shared/dom'
 import { formatBytes, formatTime } from '../shared/format'
 import { createStoryKeyboard, storyKeyboardSection } from './story-keyboard'
@@ -121,6 +121,8 @@ export interface SettingsScreenDeps {
   /** §20 孤儿清理封闭控制面及人工管理弹窗入口（仅内置外壳交入，扩展单元不可访问）。 */
   gc?: SaveGcControl
   openGc?(): void
+  /** Q125 自动与快速存档封闭控制面（仅内置外壳交入，扩展单元不可访问）。 */
+  autoQuick?: SaveAutoQuickControl
   /** §28 Phase 4 云存档控制面与跨端包互通入口（仅内置外壳交入）。 */
   cloud?: SaveCloudControl
   syncCloud?(): Promise<void>
@@ -391,12 +393,86 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
 
       const storageGroup = () => {
         const gc = deps.gc
+        const autoQuick = deps.autoQuick
         const section = h('section', { class: 'cs-group', 'data-skin': 'settings.group.storage', 'aria-label': '存储与清理' },
-          groupHead('storage', '孤儿数据标记与清理', '关闭仅停提示，仍继续记录孤儿标记', gc ? {
+          groupHead('storage', '自动存档与存储清理', '自动存档按场景与分支本机轮转 · 孤儿关闭仅停提示仍继续记录', (gc || autoQuick) ? {
             title: '确认恢复「存储与清理」默认设置',
-            body: '确定恢复为：开启自动提醒、30 天未认领阈值、64 MiB 空间阈值与 7 天提醒冷却吗？',
-            run: () => { void gc.resetConfig().then(() => { if (!disposed && root.isConnected) draw() }) },
+            body: gc && autoQuick
+              ? '确定将自动存档全部恢复开启，并将孤儿清理恢复为：开启自动提醒、30 天未认领阈值、64 MiB 空间阈值与 7 天提醒冷却吗？'
+              : autoQuick
+                ? '确定恢复开启自动存档总开关、进入新场景与分支选择前触发吗？'
+                : '确定恢复为：开启自动提醒、30 天未认领阈值、64 MiB 空间阈值与 7 天提醒冷却吗？',
+            run: () => {
+              void Promise.all([
+                gc ? gc.resetConfig() : Promise.resolve(),
+                autoQuick ? autoQuick.resetConfig() : Promise.resolve(),
+              ]).then(() => { if (!disposed && root.isConnected) draw() })
+            },
           } : undefined))
+
+        if (autoQuick) {
+          const autoBox = h('div', { class: 'cs-autosave-body', 'data-skin': 'settings.autosave.body' },
+            h('p', { class: 'note' }, '正在读取自动存档设置…'))
+          section.append(autoBox)
+          void autoQuick.config().then((cfg) => {
+            if (disposed || !section.isConnected) return
+            const masterToggle = h('input', {
+              type: 'checkbox',
+              id: 'cs-autosave-enabled',
+              class: 'cs-gc-check',
+              checked: cfg.enabled,
+              'data-skin': 'settings.autosave.toggle',
+              onchange: () => {
+                void autoQuick.setConfig({ enabled: masterToggle.checked }).then(() => {
+                  if (!disposed && root.isConnected) draw()
+                })
+              },
+            }) as HTMLInputElement
+            const sceneToggle = h('input', {
+              type: 'checkbox',
+              id: 'cs-autosave-scene',
+              class: 'cs-gc-check',
+              checked: cfg.onSceneEnter,
+              disabled: !cfg.enabled,
+              'data-skin': 'settings.autosave.scene',
+              onchange: () => {
+                void autoQuick.setConfig({ onSceneEnter: sceneToggle.checked }).then(() => {
+                  if (!disposed && root.isConnected) draw()
+                })
+              },
+            }) as HTMLInputElement
+            const choiceToggle = h('input', {
+              type: 'checkbox',
+              id: 'cs-autosave-choice',
+              class: 'cs-gc-check',
+              checked: cfg.onBeforeChoice,
+              disabled: !cfg.enabled,
+              'data-skin': 'settings.autosave.choice',
+              onchange: () => {
+                void autoQuick.setConfig({ onBeforeChoice: choiceToggle.checked }).then(() => {
+                  if (!disposed && root.isConnected) draw()
+                })
+              },
+            }) as HTMLInputElement
+            replace(autoBox,
+              h('div', { class: 'settings-row cs-row' },
+                h('label', { class: 'settings-label', for: 'cs-autosave-enabled' }, '开启自动存档'),
+                h('span', { class: 'settings-hint' }, '滚动保留 10 个本机自动存档槽（不入云同步 · 失败不打断剧情）'),
+                masterToggle),
+              h('div', { class: 'settings-row cs-row' },
+                h('label', { class: 'settings-label', for: 'cs-autosave-scene' }, '进入新场景／节点时自动存档'),
+                h('span', { class: 'settings-hint' }, '进入剧本节点时同步捕获画面与进度并异步写盘'),
+                sceneToggle),
+              h('div', { class: 'settings-row cs-row' },
+                h('label', { class: 'settings-label', for: 'cs-autosave-choice' }, '进入分支选择前自动存档'),
+                h('span', { class: 'settings-hint' }, '出现选项前保存当前状态（与节点入口同状态时自动去重）'),
+                choiceToggle))
+          }).catch(() => {
+            if (disposed || !section.isConnected) return
+            replace(autoBox, h('p', { class: 'note' }, '读取自动存档设置失败'))
+          })
+        }
+
         const body = h('div', { class: 'cs-gc-body' }, h('p', { class: 'note' }, gc ? '正在读取孤儿清理配置…' : '当前运行未挂载存档清理控制面'))
         section.append(body)
 

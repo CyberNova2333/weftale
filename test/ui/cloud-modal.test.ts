@@ -306,9 +306,17 @@ describe('§28 云同步与跨端存档包内置外壳 UI 与皮肤覆盖', () =
     )
     pb.showSaves()
     await vi.waitFor(() => expect(modalHost.textContent).toContain('01-sync-1'))
-    expect((modalHost.querySelector('[data-skin="save.tab.auto"]') as HTMLButtonElement).disabled).toBe(true)
-    expect((modalHost.querySelector('[data-skin="save.tab.quick"]') as HTMLButtonElement).disabled).toBe(true)
+    const autoTab = modalHost.querySelector('[data-skin="save.tab.auto"]') as HTMLButtonElement
+    const quickTab = modalHost.querySelector('[data-skin="save.tab.quick"]') as HTMLButtonElement
+    expect(autoTab.disabled).toBe(false)
+    expect(quickTab.disabled).toBe(false)
     expect((modalHost.querySelector('[data-skin="save.button.conflicts"]') as HTMLButtonElement).disabled).toBe(false)
+    expectCovered(modalHost)
+    autoTab.click()
+    expect(autoTab.classList.contains('active')).toBe(true)
+    expectCovered(modalHost)
+    quickTab.click()
+    expect(quickTab.classList.contains('active')).toBe(true)
     expectCovered(modalHost)
   })
 

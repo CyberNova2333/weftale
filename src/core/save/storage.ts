@@ -6,6 +6,7 @@ import type { InheritedWrite } from './data'
 import type { ReadMarkStore } from './progress'
 import { blockLocation, checkSlot, copyProvenance, copySaveRecord, type Provenance, type SaveBackend, type SaveRecord } from './data'
 import { copyGcConfig, type GcConfig } from './gc'
+import { copyAutoSaveConfig, type AutoSaveConfig } from './slots'
 import {
   copyCloudConflictRecord,
   copyCloudMeta,
@@ -77,6 +78,8 @@ export interface SaveStorage {
   remove(slot: string, backendName?: string): Promise<void>
   gcConfig(): Promise<GcConfig>
   saveGcConfig(config: GcConfig): Promise<void>
+  autoSaveConfig?(): Promise<AutoSaveConfig>
+  saveAutoSaveConfig?(config: AutoSaveConfig): Promise<void>
   removeProvenance(entries: readonly ProvenanceKey[]): Promise<void>
   commitSlotAndPurgeProvenance(data: SaveRecord, purge: readonly ProvenanceKey[]): Promise<void>
   writePublicBlock(record: Provenance, payload: Uint8Array | string): Promise<void>
@@ -85,16 +88,18 @@ export interface SaveStorage {
   readonly cloud?: SaveCloudStorage
 }
 
-/** 库版本 2 增加 progress，版本 3 增加 closed GC，版本 4 增加云同步元数据／离线队列／冲突／墓碑存储（Q123）。 */
-const DB_VERSION = 4
+/** 库版本 2 增加 progress，版本 3 增加 closed GC，版本 4 增加云同步元数据／离线队列／冲突／墓碑存储（Q123），版本 5 增加自动存档配置（Q125）。 */
+const DB_VERSION = 5
 const PROGRESS = 'progress'
 const GC_CONFIG = 'gcConfig'
+const AUTO_SAVE_CONFIG = 'autoSaveConfig'
 const PUBLIC_BLOCKS = 'publicBlocks'
 const SYNC_META = 'syncMeta'
 const SYNC_QUEUE = 'syncQueue'
 const SYNC_CONFLICTS = 'syncConflicts'
 const REMOTE_TOMBSTONES = 'remoteTombstones'
 const GC_CONFIG_KEY = 'default'
+const AUTO_SAVE_CONFIG_KEY = 'default'
 const SYNC_DEVICE_KEY = 'device'
 const SYNC_SLOT_PREFIX = 'slot:'
 
@@ -199,6 +204,7 @@ function openDatabase(databaseName: string): Promise<IDBDatabase> {
         'provenance',
         PROGRESS,
         GC_CONFIG,
+        AUTO_SAVE_CONFIG,
         PUBLIC_BLOCKS,
         SYNC_META,
         SYNC_QUEUE,
@@ -249,6 +255,7 @@ export function indexedDbReadMarks(databaseName = 'adv-save'): ReadMarkStore {
 export function indexedDbSaveStorage(databaseName = 'adv-save'): SaveStorage {
   const slots = 'slots'
   const provenance = 'provenance'
+  let memoryAutoSaveConfig = copyAutoSaveConfig(undefined)
   const open = () => openDatabase(databaseName)
 
   async function transaction<Result>(stores: string[], mode: IDBTransactionMode, operation: (tx: IDBTransaction, setResult: (value: Result) => void) => void): Promise<Result> {
@@ -537,6 +544,24 @@ export function indexedDbSaveStorage(databaseName = 'adv-save'): SaveStorage {
       const validated = copyGcConfig(config)
       await transaction<void>([GC_CONFIG], 'readwrite', (tx) => {
         tx.objectStore(GC_CONFIG).put(validated, GC_CONFIG_KEY)
+      })
+    },
+    async autoSaveConfig() {
+      if (typeof indexedDB === 'undefined') return copyAutoSaveConfig(memoryAutoSaveConfig)
+      const raw = await transaction<unknown>([AUTO_SAVE_CONFIG], 'readonly', (tx, done) => {
+        const request = tx.objectStore(AUTO_SAVE_CONFIG).get(AUTO_SAVE_CONFIG_KEY)
+        request.onsuccess = () => done(request.result)
+      })
+      return copyAutoSaveConfig(raw)
+    },
+    async saveAutoSaveConfig(config) {
+      const validated = copyAutoSaveConfig(config)
+      if (typeof indexedDB === 'undefined') {
+        memoryAutoSaveConfig = validated
+        return
+      }
+      await transaction<void>([AUTO_SAVE_CONFIG], 'readwrite', (tx) => {
+        tx.objectStore(AUTO_SAVE_CONFIG).put(validated, AUTO_SAVE_CONFIG_KEY)
       })
     },
     async removeProvenance(entries) {

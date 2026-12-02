@@ -4,6 +4,24 @@ import type { FlagValue } from '../../shared/ir'
 import { canonicalize } from '../../shared/jcs'
 import { copySaveState, type SaveState } from '../../shared/save-state'
 import { blockId, blockLocation, checkSlot, copySaveRecord, copyStageSnapshot, defaultProvenanceSummary, type Provenance, type SaveBackend, type SaveCodec, type SaveRecord, type StageSnapshotData } from './data'
+import {
+  AUTO_SLOTS,
+  autoSaveFingerprint,
+  copyAutoSaveConfig,
+  DEFAULT_AUTO_SAVE_CONFIG,
+  isCloudSyncedSlot,
+  isFixedAutoSlot,
+  isFixedQuickSlot,
+  isReservedAutoSlot,
+  isReservedInheritanceTarget,
+  patchAutoSaveConfig,
+  pickLatestQuickSlot,
+  pickNextRotatingSlot,
+  QUICK_SLOTS,
+  type AutoSaveConfig,
+  type AutoSaveConfigPatch,
+  type AutoSaveTrigger,
+} from './slots'
 import { planInheritance, type InheritanceCatalog, type InheritancePreview } from './inheritance'
 import type { CloudSlotCommit, InheritanceIntent, InheritanceStorage, SaveCloudStorage, SaveStorage } from './storage'
 import { createMemoryCloudStorage } from './storage'
@@ -54,6 +72,13 @@ export interface LoadResult { slot: string; missingUnits: SaveRecord['units'] }
 
 interface BackendEntry { name: string; impl: SaveBackend; storeId?: string }
 
+interface CapturedSnapshot {
+  readonly state: SaveState
+  readonly units: SaveUnit[]
+  readonly stage: StageSnapshotData | undefined
+  readonly at: number
+}
+
 function storageIdentity(entry: BackendEntry): string | undefined {
   const id = entry.impl.inheritanceId
   return typeof id === 'string' && id.trim() ? entry.storeId ?? id : undefined
@@ -87,6 +112,8 @@ export class SaveManager {
   #purgedFlagsFromRetained: Record<string, FlagValue> = {}
   #growthContext: GrowthRestore | undefined
   #growthService: GrowthSaveService | undefined
+  #autoConfig: AutoSaveConfig | undefined
+  #lastAutoFingerprint: string | undefined
   readonly #cloudStorage: SaveCloudStorage
 
   constructor(private readonly dependencies: SaveDependencies) {
@@ -128,52 +155,71 @@ export class SaveManager {
   }
 
   list(): Promise<SlotSummary[]> {
-    return this.#serial(async () => {
-      const { impl } = this.dependencies.backend()
-      const summaries: SlotSummary[] = []
-      for (const slot of await impl.list()) {
-        const data = await impl.read(slot)
-        if (data !== undefined) summaries.push(this.#summary(this.#read(slot, data)))
-      }
-      return summaries.sort((left, right) => right.savedAt - left.savedAt || (left.slot < right.slot ? -1 : left.slot > right.slot ? 1 : 0))
-    })
+    return this.#serial(() => this.#listUnserialized())
   }
 
-  save(slot: string): Promise<SlotSummary> {
-    checkSlot(slot)
-    return this.#serial(async () => {
-      const deps = this.dependencies
-      const backend = deps.backend()
-      const snapshot = deps.vm().snapshot()
-      if (!snapshot) throw new Error('尚未开始播放，不能保存进度')
-      const state = copySaveState(snapshot)
-      const units = deps.units()
-      const currentOwners = new Map(units.flatMap((unit) => (unit.flagNamespaces ?? []).map((namespace) => [namespace, unit] as const)))
-      const at = Date.now()
-      const keepUnits = new Map(units.map((unit) => [unit.id, { id: unit.id, version: unit.version }]))
-      for (const [name, original] of Object.entries(state.flags)) {
-        const namespace = name.slice(0, name.indexOf(':'))
-        const owner = currentOwners.get(namespace)
-        if (namespace !== 'core' && namespace !== 'sui' && !owner) {
-          if (this.#retained && Object.hasOwn(this.#retained.flags, name) && this.#retained.flags[name] === original) {
-            for (const unit of this.#retained.units) if (!keepUnits.has(unit.id)) keepUnits.set(unit.id, { ...unit })
-          } else if (Object.hasOwn(this.#purgedFlagsFromRetained, name) && this.#purgedFlagsFromRetained[name] === original) {
-            // 读档后若同一会话执行了孤儿块清理，VM 内仍残存的已清理命名空间旗标不再写盘也不阻断保存
-            delete state.flags[name]
-          } else {
-            throw new Error(`旗标命名空间没有已装载的所有者：${namespace}`)
-          }
+  async #listUnserialized(): Promise<SlotSummary[]> {
+    const { impl } = this.dependencies.backend()
+    const summaries: SlotSummary[] = []
+    for (const slot of await impl.list()) {
+      const data = await impl.read(slot)
+      if (data !== undefined) summaries.push(this.#summary(this.#read(slot, data)))
+    }
+    return summaries.sort((left, right) => right.savedAt - left.savedAt || (left.slot < right.slot ? -1 : left.slot > right.slot ? 1 : 0))
+  }
+
+  #captureSnapshotNow(): CapturedSnapshot | undefined {
+    const deps = this.dependencies
+    const snapshot = deps.vm().snapshot()
+    if (!snapshot) return undefined
+    const state = copySaveState(snapshot)
+    const units = deps.units().map((unit) => ({
+      ...unit,
+      ...(unit.flagNamespaces ? { flagNamespaces: [...unit.flagNamespaces] } : {}),
+    }))
+    const stageSvc = deps.stage?.()
+    const stage = stageSvc ? copyStageSnapshot(stageSvc.snapshot()) : undefined
+    return { state, units, stage, at: Date.now() }
+  }
+
+  async #commitSnapshot(slot: string, captured: CapturedSnapshot, options: { syncToCloud: boolean }): Promise<SlotSummary> {
+    const deps = this.dependencies
+    const backend = deps.backend()
+    const state = copySaveState(captured.state)
+    const units = captured.units
+    const at = captured.at
+    const currentOwners = new Map(units.flatMap((unit) => (unit.flagNamespaces ?? []).map((namespace) => [namespace, unit] as const)))
+    const keepUnits = new Map(units.map((unit) => [unit.id, { id: unit.id, version: unit.version }]))
+    for (const [name, original] of Object.entries(state.flags)) {
+      const namespace = name.slice(0, name.indexOf(':'))
+      const owner = currentOwners.get(namespace)
+      if (namespace !== 'core' && namespace !== 'sui' && !owner) {
+        if (this.#retained && Object.hasOwn(this.#retained.flags, name) && this.#retained.flags[name] === original) {
+          for (const unit of this.#retained.units) if (!keepUnits.has(unit.id)) keepUnits.set(unit.id, { ...unit })
+        } else if (Object.hasOwn(this.#purgedFlagsFromRetained, name) && this.#purgedFlagsFromRetained[name] === original) {
+          // 读档后若同一会话执行了孤儿块清理，VM 内仍残存的已清理命名空间旗标不再写盘也不阻断保存
+          delete state.flags[name]
         } else {
-          state.flags[name] = deps.resolveField({ name, value: original })
+          throw new Error(`旗标命名空间没有已装载的所有者：${namespace}`)
         }
+      } else {
+        state.flags[name] = deps.resolveField({ name, value: original })
       }
-      const stage = deps.stage?.()
-      const growth = this.syncGrowth()
-      if (!growth && this.#growthContext?.growth) throw new Error('养成依赖服务不可用，不能丢弃保护记录后保存')
-      const record = copySaveRecord({ format: 1, slot, savedAt: at, ...state, units: [...keepUnits.values()],
-        ...(growth ? { growth: growth.snapshot(structuredClone(state.flags)) } : {}), ...(stage ? { stage: copyStageSnapshot(stage.snapshot()) } : {}) })
-      this.#checkCodec(record)
-      const metadata = await this.#provenance(backend.name, record, units)
+    }
+    const growth = this.syncGrowth()
+    if (!growth && this.#growthContext?.growth) throw new Error('养成依赖服务不可用，不能丢弃保护记录后保存')
+    const record = copySaveRecord({
+      format: 1,
+      slot,
+      savedAt: at,
+      ...state,
+      units: [...keepUnits.values()],
+      ...(growth ? { growth: growth.snapshot(structuredClone(state.flags)) } : {}),
+      ...(captured.stage ? { stage: copyStageSnapshot(captured.stage) } : {}),
+    })
+    this.#checkCodec(record)
+    const metadata = await this.#provenance(backend.name, record, units)
+    if (options.syncToCloud) {
       const digest = await computeSaveDigest(record)
       const [meta, slotStates] = await Promise.all([this.#cloudStorage.meta(), this.#cloudStorage.slotStates()])
       const mut = prepareSlotMutation(meta, slot, slotStates.find((s) => s.slot === slot), record, digest, at, false)
@@ -194,11 +240,29 @@ export class SaveManager {
           slotCommits: [{ slot, backendName: backend.name, provenance: metadata }],
         })
       }
-      this.#growthContext = { growth: record.growth, flags: structuredClone(record.flags), units: structuredClone(record.units) }
-      const summary = this.#summary(record)
-      deps.emit('save:on-save', structuredClone(summary))
-      return summary
-    })
+    } else if (backend.name === 'indexeddb') {
+      await deps.storage.commit(record, metadata)
+    } else {
+      await deps.storage.record(metadata)
+      await backend.impl.write(slot, copySaveRecord(record))
+    }
+    this.#growthContext = { growth: record.growth, flags: structuredClone(record.flags), units: structuredClone(record.units) }
+    const summary = this.#summary(record)
+    deps.emit('save:on-save', structuredClone(summary))
+    return summary
+  }
+
+  save(slot: string): Promise<SlotSummary> {
+    checkSlot(slot)
+    if (isReservedAutoSlot(slot)) return Promise.reject(new Error('自动存档槽由框架自动维护，不能手动写入或覆盖'))
+    let captured: CapturedSnapshot | undefined
+    try {
+      captured = this.#captureSnapshotNow()
+    } catch (error) {
+      return Promise.reject(error)
+    }
+    if (!captured) return Promise.reject(new Error('尚未开始播放，不能保存进度'))
+    return this.#serial(() => this.#commitSnapshot(slot, captured, { syncToCloud: isCloudSyncedSlot(slot) }))
   }
 
   async #inheritancePlans(slot: string, ruleId?: string) {
@@ -268,7 +332,10 @@ export class SaveManager {
   inherit(slot: string, target: string, rule: string, token: string): Promise<SlotSummary> {
     checkSlot(slot)
     checkSlot(target)
-    if (target === slot) throw new Error('新周目须选择另一个空槽位')
+    if (isReservedInheritanceTarget(target)) {
+      return Promise.reject(new Error('新周目目标槽不能选择自动存档或快速存档槽，请选择手动空槽位'))
+    }
+    if (target === slot) return Promise.reject(new Error('新周目须选择另一个空槽位'))
     return this.#serial(async () => {
       const deps = this.dependencies
       const store = deps.storage.inheritance
@@ -359,50 +426,53 @@ export class SaveManager {
 
   load(slot: string): Promise<LoadResult> {
     checkSlot(slot)
-    return this.#serial(async () => {
-      const deps = this.dependencies
-      const backend = deps.backend()
-      const data = await backend.impl.read(slot)
-      if (data === undefined) throw new Error(`存档槽位不存在：${slot}`)
-      const record = this.#read(slot, data)
-      const growth = this.syncGrowth()
-      if (record.growth && !growth) throw new Error('养成依赖服务不可用，不能安全恢复该存档')
-      const units = deps.units()
-      const loaded = new Map(units.map((unit) => [unit.id, unit]))
-      const missingUnits = record.units.filter((unit) => !loaded.has(unit.id)).map((unit) => ({ ...unit }))
-      const metadata = (await deps.storage.records()).filter((entry) => {
-        const [name, savedSlot] = blockLocation(entry.blockId)
-        return name === backend.name && savedSlot === slot
-      })
-      const at = Date.now()
-      const claims = metadata.filter((entry) => loaded.has(entry.unitId)).map((entry) => {
-        const unit = loaded.get(entry.unitId)!
-        return {
-          ...entry,
-          schema: 2 as const,
-          unitName: unit.name?.trim() || entry.unitName || entry.unitId,
-          version: unit.version,
-          lastClaimedAt: Math.max(at, entry.lastClaimedAt),
-          cleanable: 'closed' as const,
-        }
-      })
-      await deps.storage.record(claims)
-      const vm = deps.vm()
-      await vm.stop()
-      await deps.resetSessions?.()
-      const context: GrowthRestore = { growth: record.growth, flags: structuredClone(record.flags), units: structuredClone(record.units) }
-      growth?.restore(context)
-      vm.restore(copySaveState(record))
-      this.#growthContext = structuredClone(context)
-      // 依快照还原舞台（Q61：依次调用 stage:bg.set、stage:cast.apply、stage:camera.apply，ms 一律 0）；还原失败不影响读档本身
-      const stage = record.stage ? deps.stage?.() : undefined
-      if (stage && record.stage) await stage.restore(copyStageSnapshot(record.stage)).catch((error) => console.warn('[save] 舞台还原失败', error))
-      this.#retained = { backendName: backend.name, slot, flags: { ...record.flags }, units: record.units, records: metadata }
-      this.#purgedFlagsFromRetained = {}
-      const result = { slot, missingUnits }
-      deps.emit('save:on-load', structuredClone(result))
-      return result
+    return this.#serial(() => this.#loadUnserialized(slot))
+  }
+
+  async #loadUnserialized(slot: string): Promise<LoadResult> {
+    const deps = this.dependencies
+    const backend = deps.backend()
+    const data = await backend.impl.read(slot)
+    if (data === undefined) throw new Error(`存档槽位不存在：${slot}`)
+    const record = this.#read(slot, data)
+    const growth = this.syncGrowth()
+    if (record.growth && !growth) throw new Error('养成依赖服务不可用，不能安全恢复该存档')
+    const units = deps.units()
+    const loaded = new Map(units.map((unit) => [unit.id, unit]))
+    const missingUnits = record.units.filter((unit) => !loaded.has(unit.id)).map((unit) => ({ ...unit }))
+    const metadata = (await deps.storage.records()).filter((entry) => {
+      const [name, savedSlot] = blockLocation(entry.blockId)
+      return name === backend.name && savedSlot === slot
     })
+    const at = Date.now()
+    const claims = metadata.filter((entry) => loaded.has(entry.unitId)).map((entry) => {
+      const unit = loaded.get(entry.unitId)!
+      return {
+        ...entry,
+        schema: 2 as const,
+        unitName: unit.name?.trim() || entry.unitName || entry.unitId,
+        version: unit.version,
+        lastClaimedAt: Math.max(at, entry.lastClaimedAt),
+        cleanable: 'closed' as const,
+      }
+    })
+    await deps.storage.record(claims)
+    const vm = deps.vm()
+    await vm.stop()
+    await deps.resetSessions?.()
+    const context: GrowthRestore = { growth: record.growth, flags: structuredClone(record.flags), units: structuredClone(record.units) }
+    growth?.restore(context)
+    vm.restore(copySaveState(record))
+    this.#growthContext = structuredClone(context)
+    // 依快照还原舞台（Q61：依次调用 stage:bg.set、stage:cast.apply、stage:camera.apply，ms 一律 0）；还原失败不影响读档本身
+    const stage = record.stage ? deps.stage?.() : undefined
+    if (stage && record.stage) await stage.restore(copyStageSnapshot(record.stage)).catch((error) => console.warn('[save] 舞台还原失败', error))
+    this.#retained = { backendName: backend.name, slot, flags: { ...record.flags }, units: record.units, records: metadata }
+    this.#purgedFlagsFromRetained = {}
+    this.#lastAutoFingerprint = autoSaveFingerprint(record)
+    const result = { slot, missingUnits }
+    deps.emit('save:on-load', structuredClone(result))
+    return result
   }
 
   remove(slot: string): Promise<void> {
@@ -410,6 +480,11 @@ export class SaveManager {
     return this.#serial(async () => {
       const deps = this.dependencies
       const backend = deps.backend()
+      if (!isCloudSyncedSlot(slot)) {
+        if (backend.name !== 'indexeddb') await backend.impl.remove(slot)
+        await deps.storage.remove(slot, backend.name)
+        return
+      }
       const at = Date.now()
       const [meta, slotStates] = await Promise.all([this.#cloudStorage.meta(), this.#cloudStorage.slotStates()])
       const mut = prepareSlotMutation(meta, slot, slotStates.find((s) => s.slot === slot), undefined, '', at, true)
@@ -626,15 +701,19 @@ export class SaveManager {
         })
       }
 
+      const cloudUpdatedSlots = updatedSlots.filter((item) => isCloudSyncedSlot(item.slot))
+      const cloudPurgedTargets = purgedClosedTargets.filter((item) => isCloudSyncedSlot(blockLocation(item.blockId)[1]))
       let tombBatch: ReturnType<typeof buildPurgeTombstonesAndQueue> | undefined
       const slotCommits: CloudSlotCommit[] = []
       if (purgedClosedTargets.length > 0) {
-        const [meta, slotStates, existingTombs] = await Promise.all([
-          this.#cloudStorage.meta(),
-          this.#cloudStorage.slotStates(),
-          this.#cloudStorage.tombstones(),
-        ])
-        tombBatch = buildPurgeTombstonesAndQueue(meta, slotStates, updatedSlots, purgedClosedTargets, existingTombs, now)
+        if (cloudPurgedTargets.length > 0) {
+          const [meta, slotStates, existingTombs] = await Promise.all([
+            this.#cloudStorage.meta(),
+            this.#cloudStorage.slotStates(),
+            this.#cloudStorage.tombstones(),
+          ])
+          tombBatch = buildPurgeTombstonesAndQueue(meta, slotStates, cloudUpdatedSlots, cloudPurgedTargets, existingTombs, now)
+        }
         for (const staged of stagedGroups) {
           slotCommits.push({
             slot: staged.group.slot,
@@ -658,9 +737,9 @@ export class SaveManager {
           await this.dependencies.storage.removePublicBlocks(publicTargets.map((item) => ({ unitId: item.unitId, blockId: item.blockId })))
           removedPublic = true
         }
-        // TBD 22／Q123：public 块仅本端销毁绝不跨端传播；仅 closed 孤儿块二次确认清理后以同一原子批次写回槽位、归属与墓碑
-        if (tombBatch) {
-          await this.#cloudStorage.applyBatch({ ...tombBatch, slotCommits })
+        // TBD 22／Q123／Q125：public 块仅本端销毁绝不跨端传播；closed 孤儿块仅同步槽（手动与快速）生成云端更新与墓碑，auto-* 仅本机写回
+        if (tombBatch || slotCommits.length > 0) {
+          await this.#cloudStorage.applyBatch({ ...(tombBatch ?? {}), slotCommits })
         }
       } catch (error) {
         for (let i = writtenExternal.length - 1; i >= 0; i--) {
@@ -791,6 +870,103 @@ export class SaveManager {
 
   importBundle(text: string, options?: { onCollision?: 'copy' | 'overwrite' | 'conflict' }, now = Date.now()): Promise<ImportBundleResult> {
     return this.#serial(() => runBundleImport(this.#syncHostDeps(), text, options, now))
+  }
+
+  async #readAutoSaveConfig(): Promise<AutoSaveConfig> {
+    if (this.dependencies.storage.autoSaveConfig) {
+      const cfg = copyAutoSaveConfig(await this.dependencies.storage.autoSaveConfig())
+      this.#autoConfig = cfg
+      return cfg
+    }
+    const cfg = copyAutoSaveConfig(this.#autoConfig)
+    this.#autoConfig = cfg
+    return cfg
+  }
+
+  async #writeAutoSaveConfig(next: AutoSaveConfig): Promise<AutoSaveConfig> {
+    const validated = copyAutoSaveConfig(next)
+    if (this.dependencies.storage.saveAutoSaveConfig) {
+      await this.dependencies.storage.saveAutoSaveConfig(validated)
+    }
+    this.#autoConfig = validated
+    return validated
+  }
+
+  autoSaveConfig(): Promise<AutoSaveConfig> {
+    return this.#serial(() => this.#readAutoSaveConfig())
+  }
+
+  setAutoSaveConfig(patch: AutoSaveConfigPatch): Promise<AutoSaveConfig> {
+    return this.#serial(async () => {
+      const current = await this.#readAutoSaveConfig()
+      const next = patchAutoSaveConfig(current, patch)
+      return this.#writeAutoSaveConfig(next)
+    })
+  }
+
+  resetAutoSaveConfig(): Promise<AutoSaveConfig> {
+    return this.#serial(() => this.#writeAutoSaveConfig(copyAutoSaveConfig(DEFAULT_AUTO_SAVE_CONFIG)))
+  }
+
+  latestQuick(): Promise<SlotSummary | undefined> {
+    return this.#serial(async () => pickLatestQuickSlot(await this.#listUnserialized()))
+  }
+
+  quickSave(): Promise<SlotSummary> {
+    let captured: CapturedSnapshot | undefined
+    try {
+      captured = this.#captureSnapshotNow()
+    } catch (error) {
+      return Promise.reject(error)
+    }
+    if (!captured) return Promise.reject(new Error('尚未开始播放，不能保存进度'))
+    return this.#serial(async () => {
+      const existingQuick = (await this.#listUnserialized()).filter((item) => isFixedQuickSlot(item.slot))
+      const target = pickNextRotatingSlot(QUICK_SLOTS, existingQuick)
+      return this.#commitSnapshot(target, captured, { syncToCloud: true })
+    })
+  }
+
+  quickLoad(): Promise<LoadResult> {
+    return this.#serial(async () => {
+      const latest = pickLatestQuickSlot(await this.#listUnserialized())
+      if (!latest) throw new Error('尚未创建快速存档')
+      return this.#loadUnserialized(latest.slot)
+    })
+  }
+
+  triggerAutoSave(reason: AutoSaveTrigger): Promise<SlotSummary | undefined> {
+    if (this.#autoConfig) {
+      if (!this.#autoConfig.enabled) return Promise.resolve(undefined)
+      if (reason === 'scene-enter' && !this.#autoConfig.onSceneEnter) return Promise.resolve(undefined)
+      if (reason === 'before-choice' && !this.#autoConfig.onBeforeChoice) return Promise.resolve(undefined)
+    }
+    let captured: CapturedSnapshot | undefined
+    try {
+      captured = this.#captureSnapshotNow()
+    } catch (error) {
+      return Promise.reject(error)
+    }
+    if (!captured) return Promise.resolve(undefined)
+    const fp = autoSaveFingerprint(captured.state)
+    if (fp === this.#lastAutoFingerprint) return Promise.resolve(undefined)
+    this.#lastAutoFingerprint = fp
+    return this.#serial(async () => {
+      try {
+        const cfg = await this.#readAutoSaveConfig()
+        const active = cfg.enabled && (reason === 'scene-enter' ? cfg.onSceneEnter : cfg.onBeforeChoice)
+        if (!active) {
+          if (this.#lastAutoFingerprint === fp) this.#lastAutoFingerprint = undefined
+          return undefined
+        }
+        const existingAuto = (await this.#listUnserialized()).filter((item) => isFixedAutoSlot(item.slot))
+        const target = pickNextRotatingSlot(AUTO_SLOTS, existingAuto)
+        return await this.#commitSnapshot(target, captured, { syncToCloud: false })
+      } catch (error) {
+        if (this.#lastAutoFingerprint === fp) this.#lastAutoFingerprint = undefined
+        throw error
+      }
+    })
   }
 
   #checkCodec(record: SaveRecord): void {

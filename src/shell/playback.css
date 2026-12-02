@@ -56,6 +56,14 @@
 .save-modal { width: min(1040px, calc(100vw - 40px)); max-width: none; max-height: min(640px, calc(100dvh - 40px)); }
 .save-screen { display: grid; gap: 16px; }
 .save-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.save-tab-group { display: flex; flex-wrap: wrap; gap: 6px; }
+.save-tab.active {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.save-tab-note { margin: 0; font-size: 12.5px; color: var(--fg-muted); }
 .save-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .save-card { padding: 16px; border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .save-card h3 { font-size: 14px; }
@@ -230,7 +238,24 @@ html.theme-dark {
   background: var(--transition-indicator-bg); border: 1px solid var(--transition-indicator-border); color: #fafafa;
   font-size: 12px; font-weight: 600; pointer-events: none; white-space: nowrap;
 }
-.stage-transition-pill[hidden], .stage-unlock[hidden] { display: none; }
+.stage-transition-pill[hidden], .stage-unlock[hidden], .playback-toast[hidden] { display: none; }
+.playback-toast {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--transition-indicator-border);
+  background: var(--transition-indicator-bg);
+  color: #fafafa;
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
+  white-space: nowrap;
+  box-shadow: var(--shadow-md);
+}
 .stage-spin { width: 14px; height: 14px; border: 2px solid rgba(250, 250, 250, 0.35); border-top-color: #fafafa; border-radius: 50%; animation: stage-spin 1s linear infinite; }
 @keyframes stage-spin { to { transform: rotate(360deg); } }
 .stage-unlock { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--unlock-capsule-border); background: var(--unlock-capsule-bg); color: var(--unlock-capsule-text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }

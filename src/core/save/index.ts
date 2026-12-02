@@ -15,6 +15,12 @@ import { indexedDbReadMarks, indexedDbSaveStorage } from './storage'
 import { ProgressStats } from './progress'
 import { notify } from '../../shared/notify'
 import type { GrowthSaveService } from '../../shared/growth-save'
+import {
+  isCloudSyncedSlot,
+  type AutoSaveConfig,
+  type AutoSaveConfigPatch,
+  type AutoSaveTrigger,
+} from './slots'
 import type {
   CloudConflictRecord,
   CloudConflictResolution,
@@ -47,6 +53,32 @@ export type {
   SyncQueueEntry,
 } from './cloud'
 export { encodeSaveBundle, decodeSaveBundle } from './cloud'
+export {
+  AUTO_SLOT_COUNT,
+  AUTO_SLOTS,
+  DEFAULT_AUTO_SAVE_CONFIG,
+  FIXED_AUTO_SLOT_RE,
+  FIXED_QUICK_SLOT_RE,
+  MANUAL_SLOT_COUNT,
+  MANUAL_SLOTS,
+  QUICK_SLOT_COUNT,
+  QUICK_SLOTS,
+  autoSaveFingerprint,
+  copyAutoSaveConfig,
+  isAutoSlot,
+  isCloudSyncedSlot,
+  isFixedAutoSlot,
+  isFixedQuickSlot,
+  isQuickSlot,
+  isReservedAutoSlot,
+  isReservedInheritanceTarget,
+  patchAutoSaveConfig,
+  pickLatestQuickSlot,
+  pickNextRotatingSlot,
+  slotDisplayLabel,
+  slotKind,
+} from './slots'
+export type { AutoSaveConfig, AutoSaveConfigPatch, AutoSaveTrigger, SlotKind } from './slots'
 
 export interface SaveSlotsService {
   previewInheritance(slot: string): Promise<InheritancePreview[]>
@@ -86,10 +118,22 @@ export interface SaveGcControl {
   readPublicBlock(unitId: string, scope: string, name: string): Promise<Uint8Array | string | undefined>
 }
 
+/** 只通过根控制初始化参数交给内置外壳的自动与快速存档封闭控制面（Q125，不进入 ctx）。 */
+export interface SaveAutoQuickControl {
+  config(): Promise<AutoSaveConfig>
+  setConfig(patch: AutoSaveConfigPatch): Promise<AutoSaveConfig>
+  resetConfig(): Promise<AutoSaveConfig>
+  quickSave(): Promise<SlotSummary>
+  quickLoad(): Promise<LoadResult>
+  latestQuick(): Promise<SlotSummary | undefined>
+  triggerAutoSave(reason: AutoSaveTrigger): Promise<SlotSummary | undefined>
+}
+
 export interface SavePluginConfig {
   hostKind?: string
   onGcControl?(control: SaveGcControl): void
   onCloudControl?(control: SaveCloudControl): void
+  onAutoQuickControl?(control: SaveAutoQuickControl): void
 }
 
 /** progress:stats（附录 D Q65）：已读集合。 */
@@ -309,14 +353,28 @@ export function apply(ctx: Context, config?: SavePluginConfig): void {
     load: (slot) => manager.load(slot),
     async save(slot) {
       const summary = await manager.save(slot)
-      scheduleSync()
+      if (isCloudSyncedSlot(slot)) scheduleSync()
       return summary
     },
     async remove(slot) {
       await manager.remove(slot)
-      scheduleSync()
+      if (isCloudSyncedSlot(slot)) scheduleSync()
     },
   } satisfies SaveSlotsService)
+  if (typeof indexedDB !== 'undefined') {
+    void manager.autoSaveConfig().catch((error: unknown) => console.warn('[save] 自动存档配置读取失败', error))
+  }
+  const runAutoSave = (reason: AutoSaveTrigger) => {
+    if (disposed) return
+    if (typeof indexedDB === 'undefined' && backends.current()?.name === 'indexeddb') return
+    void manager.triggerAutoSave(reason).catch((error: unknown) => {
+      console.warn('[save] 自动存档失败，继续播放', error)
+    })
+  }
+  ctx.on('script:on-scene-enter', () => { runAutoSave('scene-enter') })
+  ctx.on('script:on-command', (payload) => {
+    if ((payload as { op?: string } | undefined)?.op === 'core:choice') runAutoSave('before-choice')
+  })
   ctx.on('kernel:on-unit-unloaded', (unit) => {
     void manager.orphans().then((records) => {
       const affected = records.filter((record) => record.unitId === unit.id && record.orphan)
@@ -336,5 +394,18 @@ export function apply(ctx: Context, config?: SavePluginConfig): void {
   config?.onCloudControl?.({
     ...cloudService,
     dismissTombstone: (tombstoneId) => manager.dismissRemoteTombstone(tombstoneId),
+  })
+  config?.onAutoQuickControl?.({
+    config: () => manager.autoSaveConfig(),
+    setConfig: (patch) => manager.setAutoSaveConfig(patch),
+    resetConfig: () => manager.resetAutoSaveConfig(),
+    async quickSave() {
+      const summary = await manager.quickSave()
+      scheduleSync()
+      return summary
+    },
+    quickLoad: () => manager.quickLoad(),
+    latestQuick: () => manager.latestQuick(),
+    triggerAutoSave: (reason) => manager.triggerAutoSave(reason),
   })
 }

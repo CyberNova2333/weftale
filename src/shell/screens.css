@@ -677,6 +677,14 @@ html.theme-dark .home-btn:hover:not(:disabled) {
   min-height: 40px;
 }
 
+.cs-autosave-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
 .cs-gc-body { display: flex; flex-direction: column; gap: 12px; }
 .cs-cloud-body {
   display: flex;

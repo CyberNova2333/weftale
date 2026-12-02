@@ -63,22 +63,24 @@ describe.skipIf(typeof document === 'undefined')('内置播放渲染器', () => 
     const pending = harness.renderers.dialog.say({ text: '台词', voice: 'assets/demo/voice.ogg' }, harness.controller.signal).then(() => { finished = true })
     await ready()
     const buttons = [...harness.surface.querySelectorAll('button')]
-    // 工具条六个按钮（设计稿 02 + Phase 1 的存读档、隐藏）；没有自动策略时 AUTO／SKIP 置灰
-    expect(buttons.map((button) => button.textContent)).toEqual(['AUTO', 'SKIP', 'LOG', '存读档', '隐藏', '设置'])
+    // 工具条含六个基础按钮与 Q125 快存／快读按钮；没有自动策略时 AUTO／SKIP 置灰
+    expect(buttons.map((button) => button.textContent)).toEqual(['AUTO', 'SKIP', 'LOG', '快存', '快读', '存读档', '隐藏', '设置'])
     expect(buttons.filter((button) => button.disabled).map((button) => button.textContent)).toEqual(['AUTO', 'SKIP'])
     expect(harness.surface.textContent).toContain('音频暂未提供')
+    buttons.find((button) => button.textContent === '快存')!.click()
+    buttons.find((button) => button.textContent === '快读')!.click()
     buttons.find((button) => button.textContent === '存读档')!.click()
     buttons.find((button) => button.textContent === 'LOG')!.click()
     buttons.find((button) => button.textContent === '设置')!.click()
     key(harness.surface.querySelector('.adv-dialog-view')!, 'Escape')
     key(harness.surface.querySelector('.adv-dialog-view')!, 'l')
-    expect(requests).toEqual(['save', 'history', 'settings', 'menu', 'history'])
+    expect(requests).toEqual(['quick-save', 'quick-load', 'save', 'history', 'settings', 'menu', 'history'])
     buttons.find((button) => button.textContent === '隐藏')!.click()
     expect(harness.surface.querySelector<HTMLElement>('.adv-dialog-panel')!.hidden).toBe(true)
     // 隐藏时按 Esc 只恢复显示，不发菜单请求（设计稿 03 §3.2 第二级、Q84）
     key(harness.surface.querySelector<HTMLElement>('.adv-dialog-view')!, 'Escape')
     expect(harness.surface.querySelector<HTMLElement>('.adv-dialog-panel')!.hidden).toBe(false)
-    expect(requests).toEqual(['save', 'history', 'settings', 'menu', 'history'])
+    expect(requests).toEqual(['quick-save', 'quick-load', 'save', 'history', 'settings', 'menu', 'history'])
     buttons.find((button) => button.textContent === '隐藏')!.click()
     expect(harness.surface.querySelector<HTMLElement>('.adv-dialog-panel')!.hidden).toBe(true)
     await ready()

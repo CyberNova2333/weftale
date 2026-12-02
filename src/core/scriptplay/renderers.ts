@@ -271,18 +271,20 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
             restoreAt = Date.now() + 150
           }
           const hide = () => setHidden(!panel.hidden)
-          // 工具条（设计稿 02 §2；Phase 1 的存读档、隐藏保留）：AUTO／SKIP 改 autoplay:policy@1，LOG 与设置请外壳开面板（Q65、Q69）
+          // 工具条（设计稿 02 §2；Phase 1 的存读档、隐藏保留；Q125 新增快存／快读）：AUTO／SKIP 改 autoplay:policy@1，LOG、快存／快读、存读档与设置请外壳响应（Q65、Q69、Q125）
           const toggle = (mode: 'auto' | 'fast') => {
             const current = options.autoplay()
             if (!current) return
             current.set({ mode: current.get().mode === mode ? 'off' : mode })
           }
-          type Tool = 'auto' | 'fast' | 'log' | 'save' | 'hide' | 'settings'
+          type Tool = 'auto' | 'fast' | 'log' | 'qsave' | 'qload' | 'save' | 'hide' | 'settings'
           const tools = {} as Record<Tool, HTMLButtonElement>
           const actions: Array<[Tool, string, () => void]> = [
             ['auto', 'AUTO', () => toggle('auto')],
             ['fast', 'SKIP', () => toggle('fast')],
             ['log', 'LOG', () => notify(ctx, 'platform:on-ui-request', { view: 'history' })],
+            ['qsave', '快存', () => notify(ctx, 'platform:on-ui-request', { view: 'quick-save' })],
+            ['qload', '快读', () => notify(ctx, 'platform:on-ui-request', { view: 'quick-load' })],
             ['save', '存读档', () => notify(ctx, 'platform:on-ui-request', { view: 'save' })],
             ['hide', '隐藏', () => hide()],
             ['settings', '设置', () => notify(ctx, 'platform:on-ui-request', { view: 'settings' })],
@@ -360,6 +362,12 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
             } else if (action?.type === 'advance') {
               key.preventDefault()
               progress()
+            } else if (!key.ctrlKey && !key.metaKey && !key.altKey && !key.shiftKey && key.key === 'F5') {
+              key.preventDefault()
+              notify(ctx, 'platform:on-ui-request', { view: 'quick-save' })
+            } else if (!key.ctrlKey && !key.metaKey && !key.altKey && !key.shiftKey && key.key === 'F9') {
+              key.preventDefault()
+              notify(ctx, 'platform:on-ui-request', { view: 'quick-load' })
             } else if (!key.ctrlKey && !key.metaKey && !key.altKey && /^[asl]$/i.test(key.key)) {
               // A／S／L：自动、快进、历史（设计稿 05 §3）
               key.preventDefault()
@@ -470,6 +478,12 @@ export function builtinRenderers(ctx: Context, options: RendererOptions = { auto
               const current = enabled.indexOf(document.activeElement as HTMLButtonElement)
               const direction = action?.type === 'focus' ? action.direction : key.shiftKey ? -1 : 1
               enabled[(current + direction + enabled.length) % enabled.length]!.focus()
+            } else if (!key.ctrlKey && !key.metaKey && !key.altKey && !key.shiftKey && key.key === 'F5') {
+              key.preventDefault()
+              notify(ctx, 'platform:on-ui-request', { view: 'quick-save' })
+            } else if (!key.ctrlKey && !key.metaKey && !key.altKey && !key.shiftKey && key.key === 'F9') {
+              key.preventDefault()
+              notify(ctx, 'platform:on-ui-request', { view: 'quick-load' })
             }
           })
           view.listen(surface, STORY_INPUT_EVENT, (event) => {
