@@ -1,0 +1,38 @@
+name: 网页体验站公网验收
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages-live-verification
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.57.0-noble
+      options: --init --shm-size=1g
+    # 两个在线用例各允许完整的三十分钟准备期及诊断余量。
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: 复用已固定的浏览器工具链
+        run: python3 -m pip install --no-cache-dir --disable-pip-version-check --target "$RUNNER_TEMP/pydeps" 'playwright==1.57.0'
+      - name: 公网在线验收（不部署）
+        run: PYTHONPATH="$RUNNER_TEMP/pydeps" python3 test/research/pages-live/verify.py --engine '${{ matrix.engine }}' --report "$RUNNER_TEMP/live-report.json"
+      - name: 记录实际结果
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/live-report.json"; then
+            cat "$RUNNER_TEMP/live-report.json"
+            cat "$RUNNER_TEMP/live-report.json" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'NOT RUN: no actual report' >> "$GITHUB_STEP_SUMMARY"
+          fi
