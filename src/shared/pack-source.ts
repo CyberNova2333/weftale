@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 目录形态的包来源（设计文稿 TBD 17、附录 D Q48）：装载器读包与宿主写出产物共用同一形状。
-import type { FileSourceInfo, SourceInfo } from './source-info'
-import type { RandomAccess } from './zip'
+import type { FileSourceInfo, SourceInfo } from './source-info.ts'
+import type { RandomAccess } from './zip.ts'
 
 /**
  * 目录形态输入的文件数上限（设计文稿附录 D Q77，与 TBD 15 单元包预算的文件数相同）：各处枚举到

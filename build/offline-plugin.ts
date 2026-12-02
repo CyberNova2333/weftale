@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import type { Plugin } from 'vite'
-import type { WebOrigins } from './web-origins'
+import type { WebOrigins } from './web-origins.ts'
 
 const digest = (bytes: string | Buffer) => createHash('sha256').update(bytes)
 type Files = Record<string, string>

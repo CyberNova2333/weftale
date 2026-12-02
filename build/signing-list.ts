@@ -3,9 +3,9 @@
 // 构建期只读取开发者提供的公钥和已签名清单，绝不生成替代密钥。
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { decodeRootPublicKey, verifySigningList, type SignedSigningList } from '../src/shared/signing-list'
-import { toBase64 } from '../src/shared/bytes'
-import type { BuildChannel } from '../src/shared/rpm'
+import { decodeRootPublicKey, verifySigningList, type SignedSigningList } from '../src/shared/signing-list.ts'
+import { toBase64 } from '../src/shared/bytes.ts'
+import type { BuildChannel } from '../src/shared/rpm.ts'
 
 export async function readSigningConfig(directory: string, channel: BuildChannel): Promise<{ rootKey?: string; embedded?: SignedSigningList }> {
   const keyFile = join(directory, 'root.pub')

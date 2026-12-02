@@ -5,9 +5,9 @@ import { resolve } from 'node:path'
 import { defineConfig } from 'vitest/config'
 import type { BrowserProviderOption } from 'vitest/node'
 import { playwright } from '@vitest/browser-playwright'
-import { unicodeData } from '../../build/unicode-plugin'
-import { isolationPlugin } from '../../build/isolation-plugin'
-import { acgcoreWasm } from '../../build/acgcore-plugin'
+import { unicodeData } from '../../build/unicode-plugin.ts'
+import { isolationPlugin } from '../../build/isolation-plugin.ts'
+import { acgcoreWasm } from '../../build/acgcore-plugin.ts'
 
 const output = resolve('src-tauri/target/native-contract')
 mkdirSync(output, { recursive: true })

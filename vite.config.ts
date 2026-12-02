@@ -3,12 +3,12 @@
 import { defineConfig } from 'vitest/config'
 import { isIP } from 'node:net'
 import { playwright } from '@vitest/browser-playwright'
-import { unicodeData } from './build/unicode-plugin'
-import { rpmPlugin } from './build/rpm-plugin'
-import { offlinePlugin } from './build/offline-plugin'
-import { isolationPlugin } from './build/isolation-plugin'
-import { acgcoreWasm } from './build/acgcore-plugin'
-import { parseWebOrigins, shellCsp, trustCsp, type WebOrigins } from './build/web-origins'
+import { unicodeData } from './build/unicode-plugin.ts'
+import { rpmPlugin } from './build/rpm-plugin.ts'
+import { offlinePlugin } from './build/offline-plugin.ts'
+import { isolationPlugin } from './build/isolation-plugin.ts'
+import { acgcoreWasm } from './build/acgcore-plugin.ts'
+import { parseWebOrigins, shellCsp, trustCsp, type WebOrigins } from './build/web-origins.ts'
 
 // 开发期的两个源（设计文稿 TBD 16 I1：开发服务器的第二个端口作信任页的独立源）。生产子域仍待定。
 export const DEV_SHELL_ORIGIN = 'http://localhost:5173'

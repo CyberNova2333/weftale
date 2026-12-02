@@ -17,12 +17,12 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { findMarkers } from './scan-release.mjs'
 import { runnerImport, type Plugin, type ViteDevServer } from 'vite'
-import { validateContractDecl, type ContractDecl } from '../src/shared/contract-decl'
-import { canonicalize } from '../src/shared/jcs'
-import { createRpmBody, hashedRpmFields, type BuildChannel, type Rpm, type RpmBody, type RpmBuiltinPack } from '../src/shared/rpm'
-import { readSigningConfig } from './signing-list'
-import { builtinPackJson, readBuiltinPacks, type BuiltinPack } from './builtin-packs'
-import { IR_V1_SCHEMA } from '../src/shared/ir'
+import { validateContractDecl, type ContractDecl } from '../src/shared/contract-decl.ts'
+import { canonicalize } from '../src/shared/jcs.ts'
+import { createRpmBody, hashedRpmFields, type BuildChannel, type Rpm, type RpmBody, type RpmBuiltinPack } from '../src/shared/rpm.ts'
+import { readSigningConfig } from './signing-list.ts'
+import { builtinPackJson, readBuiltinPacks, type BuiltinPack } from './builtin-packs.ts'
+import { IR_V1_SCHEMA } from '../src/shared/ir.ts'
 
 export { MARKERS } from './scan-release.mjs'
 export const DEV_MARKER = '__ADV_DEV_ONLY_MOUNT__'
@@ -121,6 +121,15 @@ export function rpmPlugin(channel: BuildChannel, target: BuildTarget = 'runtime'
               preserveEntrySignatures: 'strict',
               output: {
                 entryFileNames: (chunk) => (chunk.name.startsWith('core/') ? `${chunk.name}.js` : 'assets/[name]-[hash].js'),
+                codeSplitting: {
+                  groups: [
+                    // 保住 Vite preload helper 独立小块，避免 Pixi 渲染组按依赖递归将其吸并进首屏预加载
+                    { name: 'preload-helper', test: /preload-helper/, priority: 20 },
+                    { name: 'pixi-rendering', test: /[\\/]node_modules[\\/]pixi\.js[\\/]lib[\\/]rendering[\\/]/, priority: 10 },
+                    { name: 'pixi-scene', test: /[\\/]node_modules[\\/]pixi\.js[\\/]lib[\\/]scene[\\/]/, priority: 5 },
+                    { name: 'pixi-core', test: /[\\/]node_modules[\\/]pixi\.js[\\/]/, priority: 1 },
+                  ],
+                },
               },
             },
           },

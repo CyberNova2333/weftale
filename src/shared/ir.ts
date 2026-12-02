@@ -3,7 +3,7 @@
 // 内部剧本 IR v1（设计文稿 §12、TBD 11，doc-v1.21.0；v1.1 为 core:cast 增加可选 params，附录 D Q68，doc-v1.57.0）。
 // IR_V1_SCHEMA 是唯一来源：发布的 ir-1.schema.json 由它序列化而来，校验器直接解释它（A13「同源」）；
 // schema 表达不了的跨字段约束（引用、标签、预算）在 validateIr 里补查。
-import { validateSchema, type Schema } from './json-schema'
+import { validateSchema, type Schema } from './json-schema.ts'
 
 export type SemanticColor = 'accent' | 'success' | 'warning' | 'danger' | 'neutral'
 export interface TextRun { text: string; bold?: true; color?: SemanticColor }

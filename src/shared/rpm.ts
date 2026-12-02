@@ -3,11 +3,11 @@
 // 根插件名单 RPM（设计文稿 §14.2，doc-v1.1.0 修订：slots[].kind 取 registry／mechanism，新增 services[]）。
 // RPM 由构建脚本扫描源码生成、内嵌于产物、运行期不可变；本模块只定义形状、校验形状、计算 manifestHash。
 
-import { canonicalize } from './jcs'
-import { isTaggedHash, sha256, type TaggedHash } from './hash'
-import { parseContract } from './contract'
-import type { ContractDecl } from './contract-decl'
-import type { MechanismPhase, ServiceAccessMode, ServiceMethodPolicy, ServiceWriteEdge } from './guard-types'
+import { canonicalize } from './jcs.ts'
+import { isTaggedHash, sha256, type TaggedHash } from './hash.ts'
+import { parseContract } from './contract.ts'
+import type { ContractDecl } from './contract-decl.ts'
+import type { MechanismPhase, ServiceAccessMode, ServiceMethodPolicy, ServiceWriteEdge } from './guard-types.ts'
 
 export type Policy = 'closed' | 'public' | 'trusted'
 export type BuildChannel = 'release' | 'debug'

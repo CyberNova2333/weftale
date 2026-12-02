@@ -4,9 +4,9 @@
 // 每个根插件在 src/core/<id>/contract.ts 里以纯字面量 defineContract({...}) 声明；构建插件据此生成 RPM（TBD 4），
 // 内核在运行期据此拒绝越出契约的 provide 与声明（防漂移）。
 
-import type { Policy } from './rpm'
-import type { MechanismPhase, ServiceAccessMode, ServiceMethodPolicy, ServiceWriteEdge } from './guard-types'
-import { parseContract } from './contract'
+import type { Policy } from './rpm.ts'
+import type { MechanismPhase, ServiceAccessMode, ServiceMethodPolicy, ServiceWriteEdge } from './guard-types.ts'
+import { parseContract } from './contract.ts'
 
 export interface ServiceMethodDecl {
   readonly name: string

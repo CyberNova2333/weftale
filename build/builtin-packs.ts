@@ -6,8 +6,8 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
-import { canonicalize } from '../src/shared/jcs'
-import { parseManifest } from '../src/core/kernel/manifest'
+import { canonicalize } from '../src/shared/jcs.ts'
+import { parseManifest } from '../src/core/kernel/manifest.ts'
 
 export interface BuiltinPack {
   id: string

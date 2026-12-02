@@ -3,9 +3,9 @@
 // 单元清单 pack.json 的解析与形状校验（设计文稿 TBD 7，doc-v1.4.0；装载管线 ① 解析清单、② 版本求解）。
 // 只做形状与取值范围的机械校验；语义判定（契约兼容、落点、policy、签名……）一律交给 guard。
 
-import { STABLE_ID, SEMVER } from '../../shared/pack-identity'
-import { isTaggedHash, type TaggedHash } from '../../shared/hash'
-import { isSafeRelativePath } from '../../shared/paths'
+import { STABLE_ID, SEMVER } from '../../shared/pack-identity.ts'
+import { isTaggedHash, type TaggedHash } from '../../shared/hash.ts'
+import { isSafeRelativePath } from '../../shared/paths.ts'
 
 export type DataKind = 'datapack' | 'resourcepack'
 export type CodeKind = 'plugin' | 'mod'

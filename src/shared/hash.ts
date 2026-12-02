@@ -3,7 +3,7 @@
 // SHA-256（设计文稿 TBD 4：哈希算法为 SHA-256）。
 // 对外一律写作 `sha256:<64 位小写十六进制>`，与 RPM 的 entryHash、manifestHash 同一写法。
 
-import { toBytes, toHex, type BytesLike } from './bytes'
+import { toBytes, toHex, type BytesLike } from './bytes.ts'
 
 export type TaggedHash = `sha256:${string}`
 
