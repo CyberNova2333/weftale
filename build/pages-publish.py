@@ -45,7 +45,9 @@ def load_json(path):
     return json.loads(path.read_text(encoding="utf8"))
 
 def read_lock(path):
-    lock = load_json(path)
+    return validate_lock(load_json(path))
+
+def validate_lock(lock):
     require(lock.get("schema") == 1 and lock.get("mode") in ("docs-only", "source-ready", "experience"), "审批模式不合格")
     for k in ("shell", "trust"):
         u = urllib.parse.urlsplit(lock.get(k, ""))
@@ -54,7 +56,8 @@ def read_lock(path):
     if lock["mode"] == "docs-only":
         require(set(lock) == {"schema","mode","shell","trust"}, "仅文档模式不得携带发布审批")
         return lock
-    require(set(lock) == {"schema","mode","shell","trust","commit","asset","sources"}, "正式审批字段不合格")
+    fields={"schema","mode","shell","trust","commit","asset","sources"}
+    require(set(lock)==fields or (lock["mode"]=="experience" and set(lock)==fields|{"pending"}), "正式审批字段不合格")
     require(bool(COMMIT.fullmatch(lock.get("commit",""))), "来源提交不合格")
     asset = lock["asset"]
     require(type(asset.get("id")) is int and asset["id"] > 0 and type(asset.get("bytes")) is int and 0 < asset["bytes"] <= LIMIT and bool(HEX.fullmatch(asset.get("sha256",""))), "固定私有工件审批不合格")
@@ -66,7 +69,24 @@ def read_lock(path):
         require(bool(COMMIT.fullmatch(c)) and c not in seen and bool(HEX.fullmatch(entry.get("sha256",""))) and type(entry.get("bytes")) is int and 0 < entry["bytes"] <= 100*1024*1024, "对应源码审批不合格")
         seen.add(c)
     require(lock["commit"] in seen, "缺少当前版本的获准对应源码")
+    if "pending" in lock:
+        pending=lock["pending"]
+        require(isinstance(pending,dict) and set(pending)=={"commit","asset","sources"}, "待发布审批字段不合格")
+        candidate=validate_lock(pending_lock(lock))
+        require(candidate["commit"]!=lock["commit"], "待发布版本须区别于当前版本")
+        require_sources_retained(lock["sources"],candidate["sources"])
     return lock
+
+def pending_lock(lock):
+    return {"schema":1,"mode":"experience","shell":lock["shell"],"trust":lock["trust"],**lock["pending"]}
+
+def require_sources_retained(previous,current):
+    available={e["commit"]:e for e in current}
+    require(all(available.get(e["commit"])==e for e in previous), "不得隐式删除或更改已发布对应源码")
+
+def sources_published(sources,prior):
+    available={e["commit"]:e for e in prior["sources"]}
+    return all(available.get(e["commit"])==e for e in sources)
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
@@ -154,17 +174,36 @@ def public_receipt(lock,composition,trust_hash):
     return {"schema":1,"mode":lock["mode"],"commit":lock["commit"],"packageSha256":lock["asset"]["sha256"],
             "retained":composition["retained"],"sources":lock["sources"],"trustReceiptSha256":trust_hash}
 
-def prepare(lock,docs,output,*,packet=None,fetch=fetch_public,repo=None,trust_output=None):
+def prepare(lock,docs,output,*,packet=None,pending_packet=None,fetch=fetch_public,repo=None,trust_output=None):
     require(not output.exists() and not output.is_symlink(),"发布目录必须不存在")
+    require(pending_packet is None or "pending" in lock,"没有待发布审批不得指定待发布工件")
     output.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".weftale-publish-",dir=output.parent) as td:
         staged=Path(td)/"main"
-        _prepare(lock,docs,staged,packet=packet,fetch=fetch,repo=repo,trust_output=trust_output)
+        _prepare(lock,docs,staged,packet=packet,pending_packet=pending_packet,fetch=fetch,repo=repo,trust_output=trust_output)
         require(sum(p.stat().st_size for p in staged.rglob("*") if p.is_file())<=900*1024*1024,"公开站点超过发布预算")
         require(not output.exists() and not output.is_symlink(),"发布目录已存在")
         staged.rename(output)
 
-def _prepare(lock,docs,output,*,packet=None,fetch=fetch_public,repo=None,trust_output=None):
+def stage_packet(lock,docs,temp,packet,repo):
+    temp.mkdir()
+    zip_path=packet or temp/"approved.zip"
+    if packet is None:
+        download_asset(lock,zip_path,repo)
+    unpack=temp/"packet";unpack.mkdir();extract_packet(zip_path,unpack,lock)
+    composed=temp/"composed"
+    subprocess.run(["node",str(Path(__file__).with_name("pages-compose.mjs")),"--current="+str(unpack),"--docs-stage="+str(docs),"--out="+str(composed)],check=True,stdout=subprocess.DEVNULL)
+    return unpack,composed,load_json(composed/"composition.json"),trust_receipt(composed/"trust",lock)
+
+def require_preserved_files(active,candidate):
+    # 名称保留不足以证明不可变：旧作用域内的每个文件须保持完全相同。
+    for side,folder in (("main","offline-app"),("trust","offline-trust")):
+        for p in (active/side/folder).rglob("*"):
+            if p.is_file():
+                q=candidate/p.relative_to(active)
+                require(regular(q) and digest(p)==digest(q),"待发布工件改变已发布作用域的字节")
+
+def _prepare(lock,docs,output,*,packet=None,pending_packet=None,fetch=fetch_public,repo=None,trust_output=None):
     prior=fetch(lock["shell"]+"/experience-release.json",missing=True)
     prior=json.loads(prior) if prior is not None else None
     if prior is not None:
@@ -174,31 +213,46 @@ def _prepare(lock,docs,output,*,packet=None,fetch=fetch_public,repo=None,trust_o
         shutil.copytree(docs,output)
         return
     with tempfile.TemporaryDirectory(prefix="weftale-approved-") as td:
-        temp=Path(td);zip_path=packet or temp/"approved.zip"
-        if packet is None:
-            download_asset(lock,zip_path,repo)
-        unpack=temp/"packet";unpack.mkdir();extract_packet(zip_path,unpack,lock)
-        composed=temp/"composed"
-        subprocess.run(["node",str(Path(__file__).with_name("pages-compose.mjs")),"--current="+str(unpack),"--docs-stage="+str(docs),"--out="+str(composed)],check=True,stdout=subprocess.DEVNULL)
-        comp=load_json(composed/"composition.json");trust_bytes=trust_receipt(composed/"trust",lock)
+        temp=Path(td)
+        unpack,composed,comp,trust_bytes=stage_packet(lock,docs,temp/"active",packet,repo)
         receipt=public_receipt(lock,comp,hashlib.sha256(trust_bytes).hexdigest())
+        source_lock,source_packet=lock,unpack
+        trust_site,output_trust=composed/"trust",trust_bytes
+        candidate_bytes=None
+        if "pending" in lock:
+            require(prior is not None and prior["mode"]=="experience" and prior["commit"]==lock["commit"] and prior["packageSha256"]==lock["asset"]["sha256"],"升级源码准备须保留线上当前体验")
+            candidate=pending_lock(lock)
+            pending_unpack,pending_composed,pending_comp,candidate_bytes=stage_packet(candidate,docs,temp/"pending",pending_packet,repo)
+            for side in ("main","trust"):
+                require(set(comp["retained"][side])<=set(pending_comp["retained"][side]),"待发布工件未完整保留当前版本")
+            require_preserved_files(composed,pending_composed)
+            active_files=json.loads(trust_bytes)["files"];candidate_files=json.loads(candidate_bytes)["files"]
+            require(all(candidate_files.get(name)==value for name,value in active_files.items()),"待发布信任源未完整保留当前文件")
+            require_sources_retained(lock["sources"],candidate["sources"])
+            source_lock,source_packet=candidate,pending_unpack
+            receipt["sources"]=candidate["sources"]
+            receipt["pending"]={"commit":candidate["commit"],"packageSha256":candidate["asset"]["sha256"],"trustReceiptSha256":hashlib.sha256(candidate_bytes).hexdigest()}
+            trust_site,output_trust=pending_composed/"trust",candidate_bytes
         if prior is not None:
             for side in ("main","trust"):
                 require(set(prior["retained"][side])<=set(receipt["retained"][side]),"不得隐式删除已发布版本")
-            current_sources={e["commit"]:e for e in receipt["sources"]}
-            require(all(current_sources.get(e["commit"])==e for e in prior["sources"]),"不得隐式删除或更改已发布对应源码")
+            require_sources_retained(prior["sources"],receipt["sources"])
             require(prior["mode"]!="experience" or lock["mode"]=="experience","已有体验不得退回源码准备状态")
-        if trust_output is not None:
-            require(not trust_output.exists(),"信任产物输出已存在")
-            shutil.copytree(composed/"trust",trust_output)
-            (trust_output/"release-receipt.json").write_bytes(trust_bytes)
-        # 首次公开先提供对应源码，再发布独立信任源，最后启用应用入口。
+        # 首发及升级都必须先公开源码；升级准备继续使用当前体验的全部主站字节。
         if lock["mode"]=="experience":
             require(prior is not None,"首次启用须先发布获准对应源码")
             if prior["mode"]=="source-ready":
                 require(prior["packageSha256"]==lock["asset"]["sha256"] and prior["commit"]==lock["commit"] and prior["sources"]==lock["sources"],"首发源码准备回执与当前批准工件不符")
+            if "pending" not in lock:
+                require(sources_published(lock["sources"],prior),"升级须先公开所有获准对应源码")
+                if "pending" in prior:
+                    require(prior["pending"]=={"commit":lock["commit"],"packageSha256":lock["asset"]["sha256"],"trustReceiptSha256":hashlib.sha256(trust_bytes).hexdigest()},"切换版本与公开待发布回执不符")
             actual=fetch(lock["trust"]+"/release-receipt.json")
-            require(actual==trust_bytes,"独立信任源未发布对应的批准工件")
+            if candidate_bytes is not None and actual==candidate_bytes:
+                require(sources_published(source_lock["sources"],prior),"待发布信任源上线前须先公开对应源码")
+                receipt["trustReceiptSha256"]=hashlib.sha256(actual).hexdigest()
+            else:
+                require(actual==trust_bytes,"独立信任源未发布对应的批准工件")
             for name,expected in json.loads(trust_bytes)["files"].items():
                 if name.endswith("/worker.js") or name.endswith("/bootstrap.html") or name.endswith("/bootstrap.js"):
                     data=fetch(lock["trust"]+"/"+name)
@@ -206,11 +260,15 @@ def _prepare(lock,docs,output,*,packet=None,fetch=fetch_public,repo=None,trust_o
             shutil.copytree(composed/"main",output)
         else:
             shutil.copytree(docs,output)
-        add_sources(output,unpack,lock)
+        add_sources(output,source_packet,source_lock)
         (output/"experience-release.json").write_bytes(json_bytes(receipt))
+        if trust_output is not None:
+            require(not trust_output.exists(),"信任产物输出已存在")
+            shutil.copytree(trust_site,trust_output)
+            (trust_output/"release-receipt.json").write_bytes(output_trust)
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--lock",type=Path,required=True);p.add_argument("--docs-stage",type=Path,required=True);p.add_argument("--out",type=Path,required=True);p.add_argument("--packet",type=Path);p.add_argument("--trust-out",type=Path);a=p.parse_args()
-    prepare(read_lock(a.lock),a.docs_stage,a.out,packet=a.packet,repo=os.environ.get("GITHUB_REPOSITORY"),trust_output=a.trust_out)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--lock",type=Path,required=True);p.add_argument("--docs-stage",type=Path,required=True);p.add_argument("--out",type=Path,required=True);p.add_argument("--packet",type=Path);p.add_argument("--pending-packet",type=Path);p.add_argument("--trust-out",type=Path);a=p.parse_args()
+    prepare(read_lock(a.lock),a.docs_stage,a.out,packet=a.packet,pending_packet=a.pending_packet,repo=os.environ.get("GITHUB_REPOSITORY"),trust_output=a.trust_out)
 if __name__=="__main__":
     main()
