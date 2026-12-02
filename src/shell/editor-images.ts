@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { AuthorControl } from '../core/author/index'
-import { checkMediaPath, mediaKindFromPath, type MediaAssetEntry } from '../core/author/media-pack'
+import { checkMediaPath, mediaKindFromPath, type MediaAssetEntry, type MediaWorkspace } from '../core/author/media-pack'
 import { h } from '../shared/dom'
-import type { PackFormat } from '../shared/pack-output'
+import type { PackFormat, PackIdentity } from '../shared/pack-output'
 import { button, record } from './editor-fields'
 import { createMediaImport } from './editor-media-import'
 import type { PackPicker } from './index'
@@ -315,6 +315,23 @@ export function createImagePanel(
   return {
     element,
     sources: () => workspace.sources(),
+    workspace: () => workspace,
+    replaceWorkspace(next: MediaWorkspace, identity?: PackIdentity) {
+      workspace = next
+      labels.clear()
+      if (identity) {
+        id.value = identity.id
+        name.value = identity.name
+        version.value = identity.version
+        publisher.value = identity.publisher
+      }
+      selectedPath = next.entries()[0]?.path ?? ''
+      generation++
+      importer?.clear()
+      release(download, 'href')
+      refreshEntries()
+      status.textContent = ''
+    },
     setBody(body?: unknown[]) {
       const previous = voiceTarget.value
       voiceTargets = sayTargets(body ?? [])

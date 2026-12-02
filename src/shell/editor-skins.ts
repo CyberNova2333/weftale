@@ -4,9 +4,9 @@
 // - 同源隔离 <iframe> 内独立挂载 createSkinEngine 实时预览（绝不污染主页面与安全关键 UI）；
 // - 导出与读回标准 bundle 分发包（units/assets + units/data）。
 import type { AuthorControl } from '../core/author/index'
-import { isListSkinTarget, type SkinTheme, type SkinTokenMode } from '../core/author/skin-pack'
+import { isListSkinTarget, type SkinTheme, type SkinTokenMode, type SkinWorkspace } from '../core/author/skin-pack'
 import { h } from '../shared/dom'
-import type { PackFormat } from '../shared/pack-output'
+import type { PackFormat, PackIdentity } from '../shared/pack-output'
 import { SKIN_ANCHORS, SKIN_STATES, SKIN_TOKEN_NAMES, type SkinAnchor, type SkinControl, type SkinSlice } from '../shared/skin'
 import { SKIN_NAMES } from '../shared/skin-names'
 import { button } from './editor-fields'
@@ -731,6 +731,22 @@ export function createSkinPanel(control: AuthorControl, picker?: PackPicker) {
   refreshLists()
   return {
     element,
+    workspace: () => workspace,
+    replaceWorkspace(next: SkinWorkspace | undefined, identity?: PackIdentity) {
+      workspace = next ?? control.createSkinWorkspace()
+      if (identity) {
+        bundleId.value = identity.id
+        bundleName.value = identity.name
+        bundleVersion.value = identity.version
+        bundlePublisher.value = identity.publisher
+      }
+      opGen++
+      importer?.clear()
+      releaseDownload()
+      refreshLists()
+      status.textContent = ''
+      void refreshPreview()
+    },
     releaseDownload,
     setActive(value: boolean) {
       if (active === value) return

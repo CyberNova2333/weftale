@@ -2,18 +2,22 @@
 import type { AuthorControl, Draft } from '../core/author/index'
 import type { BlockText, ResolveBlock } from '../core/author/node-view'
 import type { BlockTemplate } from '../core/author/blocks'
+import type { Chapter } from '../core/scriptplay/chapters'
 import { h } from '../shared/dom'
+import type { ScriptGraph } from '../shared/ir'
 import { button, extraParameter, field, record } from './editor-fields'
 import type { EditorPlayback } from '../boot/editor-playback'
 import type { PackPicker } from './index'
 import { createLanguagePanel } from './editor-languages'
 import { createImagePanel } from './editor-images'
+import { createProjectPanel, type ProjectPanel } from './editor-project'
 import { createSkinPanel } from './editor-skins'
 import { createWorkshopPanel } from './editor-workshop'
 import { createDatapackPanel } from './editor-export'
 import { createOpsPanel } from './editor-ops'
 import { createTelemetryPanel } from './editor-telemetry'
 import { createEditorPlayer } from './editor-player'
+import type { Catalog } from './editor-program'
 import './editor-draft.css'
 
 const initial = (): Draft => ({ ir: '1.1', id: 'draft:story', entry: 'start', nodes: { start: { body: [] } }, edges: [] })
@@ -30,7 +34,11 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
   let draft = control.snapshot()
   if (!draft) { draft = initial(); control.load(draft) }
   let graph: Draft = draft
-  const workshop = createWorkshopPanel(control)
+  const project = control.createProjectWorkspace()
+  let projectPanel: ProjectPanel | undefined
+  const workshop = createWorkshopPanel(control, async (input) => {
+    await projectPanel?.attachSignedPlugin(input)
+  })
   const exporter = createDatapackPanel(control)
   const opsPanel = createOpsPanel(control)
   const telemetryPanel = createTelemetryPanel(control)
@@ -80,7 +88,70 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
   }, () => player?.preview(), picker)
   const languages = createLanguagePanel(control, playback?.language() ?? 'und', () => commit(true), () => player?.preview(), picker)
   const skins = createSkinPanel(control, picker)
-  const player = playback && createEditorPlayer(control, playback, () => ({ graph, selected, media: images.sources(), languages: languages.source() }), showBlocks, refreshLibrary)
+  function projectCatalog(): Catalog {
+    const snap = project.snapshot()
+    const chMap = new Map<string, Chapter>()
+    for (const c of snap.chapters) {
+      const { id, ...rest } = c
+      chMap.set(id, rest)
+    }
+    return {
+      graph: (id) => (Object.hasOwn(snap.graphs, id) ? snap.graphs[id] as unknown as ScriptGraph : undefined),
+      chapters: () => chMap,
+    }
+  }
+  const player = playback && createEditorPlayer(
+    control,
+    playback,
+    () => ({
+      graph,
+      selected,
+      media: images.sources(),
+      languages: languages.source(),
+      catalog: projectCatalog(),
+      flagNamespaces: project.flagNamespaces(),
+    }),
+    showBlocks,
+    refreshLibrary,
+  )
+  projectPanel = createProjectPanel(control, project, {
+    picker,
+    sources: () => ({
+      media: images.workspace(),
+      languages: languages.workspace(),
+      skin: skins.workspace(),
+    }),
+    onSwitchGraph(nextDraft) {
+      graph = nextDraft
+      selected = typeof graph.entry === 'string' ? graph.entry : ''
+      code.removeAttribute('aria-invalid')
+      blocks.disabled = false
+      player?.setInvalid(false)
+      projectPanel?.setInvalid(false)
+      writeCode()
+      message.textContent = ''
+      render()
+    },
+    onChaptersChanged() {
+      player?.refreshEntries()
+    },
+    onApplyImportedBundle(bundle) {
+      images.replaceWorkspace(bundle.mediaWorkspace, bundle.identity)
+      languages.replaceWorkspace(bundle.languageWorkspace, bundle.identity)
+      skins.replaceWorkspace(bundle.skinWorkspace, bundle.identity)
+      const nextDraft = project.graph(bundle.activeGraphId) ?? control.snapshot() ?? initial()
+      graph = nextDraft
+      selected = typeof graph.entry === 'string' ? graph.entry : ''
+      code.removeAttribute('aria-invalid')
+      blocks.disabled = false
+      player?.setInvalid(false)
+      projectPanel?.setInvalid(false)
+      writeCode()
+      message.textContent = ''
+      render()
+      player?.refreshEntries()
+    },
+  })
   const cards: Array<(resolve?: ResolveBlock, report?: (message: string) => void) => void> = []
   function showBlocks(resolve?: ResolveBlock, report?: (message: string) => void) {
     for (const update of cards) update(resolve, report)
@@ -103,6 +174,8 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     writeCode()
     code.removeAttribute('aria-invalid')
     player?.setInvalid(false)
+    projectPanel?.setInvalid(false)
+    projectPanel?.refresh()
     blocks.disabled = false
     message.textContent = ''
     render()
@@ -157,11 +230,14 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
       languages.setBody()
       exporter.setDraft(graph, true)
       player?.setInvalid(true)
+      projectPanel?.setInvalid(true)
       blocks.disabled = true
       return
     }
     code.removeAttribute('aria-invalid')
     player?.setInvalid(false)
+    projectPanel?.setInvalid(false)
+    projectPanel?.refresh()
     blocks.disabled = false
     message.textContent = ''
     render()
@@ -363,7 +439,7 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
   render()
   show('split')
   const panel = h('details', { class: 'editor-workbench', open: true }, h('summary', {}, '剧情编辑器'),
-    h('div', { class: 'editor-bar' }, toolbar, message), h('div', { class: 'editor-content' }, layout, player?.element), images.element, languages.element, skins.element, exporter.element, workshop.element, opsPanel.element, telemetryPanel.element)
+    h('div', { class: 'editor-bar' }, toolbar, message), h('div', { class: 'editor-content' }, layout, player?.element), projectPanel.element, images.element, languages.element, skins.element, exporter.element, workshop.element, opsPanel.element, telemetryPanel.element)
   let attached = false
   const visibility = () => player?.setActive(attached && panel.open && !panel.hidden)
   panel.addEventListener('toggle', visibility)
@@ -373,7 +449,7 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     images.setActive(value)
     skins.setActive(value)
     workshop.setActive(value)
-    if (value) { opsPanel.refreshStatus(); void telemetryPanel.refresh() }
-    else { exporter.releaseDownload(); languages.releaseDownload(); skins.releaseDownload(); opsPanel.releaseDownload(); telemetryPanel.releaseDownload() }
+    if (value) { projectPanel?.refresh(); player?.refreshEntries(); opsPanel.refreshStatus(); void telemetryPanel.refresh() }
+    else { projectPanel?.releaseDownload(); exporter.releaseDownload(); languages.releaseDownload(); skins.releaseDownload(); opsPanel.releaseDownload(); telemetryPanel.releaseDownload() }
   } })
 }

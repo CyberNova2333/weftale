@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { AuthorControl } from '../core/author/index'
+import type { AttachedSignedPluginInput } from '../core/author/project-pack'
 import type { WorkshopSignature, WorkshopUnit } from '../core/author/workshop'
 import { commandSource, hintSource, readCommandSource, type WorkshopCommand, type WorkshopStep } from '../core/author/workshop-source'
+import { toBytes } from '../shared/bytes'
 import { h } from '../shared/dom'
 import { PACK_FILE_BYTES } from '../shared/pack-source'
 import type { PackFormat } from '../shared/pack-output'
@@ -12,7 +14,10 @@ const field = (label: string, node: HTMLElement) => h('label', { class: 'editor-
 const errorText = (e: unknown) => e instanceof Error ? e.message : String(e)
 const names = { say: '显示文字', flag: '设置旗标', edge: '沿连线跳转', end: '结束剧情' } as const
 
-export function createWorkshopPanel(control: AuthorControl) {
+export function createWorkshopPanel(
+  control: AuthorControl,
+  onAttachPlugin?: (input: AttachedSignedPluginInput) => Promise<void>,
+) {
   const id = input('扩展包 ID', '例如 studio.route'), name = input('扩展名称'), version = input('扩展版本', '例如 1.0.0')
   const publisher = input('扩展发布者'), ns = input('命令命名空间', '例如 studio'), command = input('命令名', '例如 route')
   const steps: WorkshopStep[] = []
@@ -162,11 +167,38 @@ export function createWorkshopPanel(control: AuthorControl) {
       } catch (error) { result.textContent = errorText(error) }
       finally { busy = fields.disabled = false }
     }
+    const attachBtn = unit.kind === 'plugin' && onAttachPlugin
+      ? button('加入整项目分发包', async () => {
+          if (busy) return
+          if (unsigned.checked) {
+            result.textContent = '整项目分发包只允许附带已签名命令插件，请取消勾选未签名测试包并填入作者 signature.json。'
+            return
+          }
+          if (!signature.value.trim()) {
+            result.textContent = '请先粘贴或选择作者 signature.json，再加入整项目分发包。'
+            return
+          }
+          busy = fields.disabled = true
+          result.textContent = '正在核验签名并加入项目…'
+          try {
+            await onAttachPlugin({
+              manifest: unit.manifest,
+              code: toBytes(unit.source),
+              signatureJson: signature.value,
+            })
+            result.textContent = '已加入整项目分发包：' + unit.id
+          } catch (error) {
+            result.textContent = errorText(error)
+          } finally {
+            busy = fields.disabled = false
+          }
+        })
+      : undefined
     return h('section', {}, h('strong', {}, unit.id + (unit.kind === 'plugin' ? ' · 命令插件（游戏与编辑器）' : ' · 节点提示 Mod（编辑器）')),
       field('待签清单', manifest), download(new Blob([unit.manifest], { type: 'application/json' }), unit.id + '.pack.json', '下载待签清单'),
       field('作者签名', signature), file, field('生成未签名测试包', unsigned),
       h('div', { class: 'editor-actions' }, button('导出扩展 ZIP', () => { void publish('zip') }),
-        button('导出扩展目录', () => { void publish('directory') }), link), result)
+        button('导出扩展目录', () => { void publish('directory') }), attachBtn, link), result)
   }
 
   async function generate() {

@@ -4,10 +4,24 @@ import type { EditorPlayback } from '../boot/editor-playback'
 import type { AuthorControl, Draft } from '../core/author/index'
 import { h } from '../shared/dom'
 import { button } from './editor-fields'
-import { nodeProgram, playtestProgram, type EditorProgram, type EditorImageSource, type EditorMediaSource, type EditorLanguages } from './editor-program'
+import type { Catalog, EditorProgram, EditorImageSource, EditorMediaSource, EditorLanguages } from './editor-program'
+import { nodeProgram, playtestProgram } from './editor-program'
 
-export function createEditorPlayer(control: AuthorControl, playback: EditorPlayback, selection: () => { graph: Draft; selected: string; image?: EditorImageSource; media?: ReadonlyMap<string, EditorMediaSource>; languages?: EditorLanguages },
-  showBlocks: (resolve?: ResolveBlock, report?: (message: string) => void) => void, refreshLibrary: () => void) {
+export function createEditorPlayer(
+  control: AuthorControl,
+  playback: EditorPlayback,
+  selection: () => {
+    graph: Draft
+    selected: string
+    image?: EditorImageSource
+    media?: ReadonlyMap<string, EditorMediaSource>
+    languages?: EditorLanguages
+    catalog?: Catalog
+    flagNamespaces?: readonly string[]
+  },
+  showBlocks: (resolve?: ResolveBlock, report?: (message: string) => void) => void,
+  refreshLibrary: () => void,
+) {
   const title = h('h3', {}, '节点预览')
   const status = h('output', { 'aria-live': 'polite' })
   const issues = h('ul', { class: 'editor-play-issues', 'aria-label': '播放提示' })
@@ -40,8 +54,12 @@ export function createEditorPlayer(control: AuthorControl, playback: EditorPlayb
       issues.append(h('li', {}, message))
     }
     try {
-      const { image, media, languages } = selection()
-      const program = { ...build(), image, media, languages }
+      const { image, media, languages, flagNamespaces } = selection()
+      const built = build()
+      const mergedNamespaces = flagNamespaces?.length || built.flagNamespaces?.length
+        ? [...new Set([...(built.flagNamespaces ?? []), ...(flagNamespaces ?? [])])]
+        : undefined
+      const program = { ...built, image, media, languages, ...(mergedNamespaces?.length ? { flagNamespaces: mergedNamespaces } : {}) }
       status.textContent = program.singleNode ? '当前节点 · ' + program.graph(program.start)!.entry : '正在试玩'
       const seed = crypto.getRandomValues(new Uint32Array(1))[0]!
       const result = await playback.play(program, surface, playing.signal, report, seed,
@@ -84,11 +102,26 @@ export function createEditorPlayer(control: AuthorControl, playback: EditorPlayb
     exit.hidden = !on
     replay.hidden = on
   }
+  function mergedCatalog(): Catalog {
+    const projectCatalog = selection().catalog
+    return {
+      graph: (id) => projectCatalog?.graph(id) ?? playback.graph(id),
+      chapters: () => {
+        const merged = new Map(playback.chapters())
+        if (projectCatalog) for (const [id, ch] of projectCatalog.chapters()) merged.set(id, ch)
+        return merged
+      },
+    }
+  }
   const replay = button('重播节点', preview)
   const start = button('完整试玩', () => {
     if (invalid || !active) return
     let program: EditorProgram
-    try { program = playtestProgram(control, playback, entry.value || undefined) }
+    try {
+      const { flagNamespaces } = selection()
+      program = playtestProgram(control, mergedCatalog(), entry.value || undefined)
+      if (flagNamespaces?.length) program = { ...program, flagNamespaces: [...flagNamespaces] }
+    }
     catch (e) {
       issues.replaceChildren(h('li', {}, e instanceof Error ? e.message : String(e)))
       return
@@ -106,7 +139,7 @@ export function createEditorPlayer(control: AuthorControl, playback: EditorPlayb
   function entries() {
     const last = entry.value
     entry.replaceChildren(h('option', { value: '' }, '当前剧图入口'),
-      ...[...playback.chapters().keys()].map(id => h('option', { value: id }, '章节 · ' + id)))
+      ...[...mergedCatalog().chapters().keys()].map(id => h('option', { value: id }, '章节 · ' + id)))
     if ([...entry.options].some(option => option.value === last)) entry.value = last
   }
   entry.addEventListener('focus', entries)
@@ -115,6 +148,7 @@ export function createEditorPlayer(control: AuthorControl, playback: EditorPlayb
   return {
     element,
     preview,
+    refreshEntries: entries,
     setInvalid(value: boolean) { invalid = value; start.disabled = value },
     setActive(value: boolean) {
       if (active === value) return

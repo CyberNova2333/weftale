@@ -38,8 +38,16 @@ export function editorPlayback(host: Context, fresh: () => Context, modules: Pla
     const ctx = fresh()
     const loader = host.get('kernel:loader') as { units(): { flagNamespaces?: readonly string[] }[] }
     const owners = [...loader.units()]
-    // 未装包的草稿可以试写本稿前缀下的旗标；已装载的剧图遵循数据包实际声明的所有权。
-    if (graphs.policyOf(program.start) === undefined) owners.push({ flagNamespaces: [program.namespace] })
+    // 未装包的草稿可试写本稿前缀及项目声明命名空间下的旗标；已装载的剧图遵循数据包实际声明的所有权。
+    const owned = new Set(owners.flatMap((u) => u.flagNamespaces ?? []))
+    const extra = new Set<string>()
+    for (const ns of program.flagNamespaces ?? []) {
+      if (!owned.has(ns)) extra.add(ns)
+    }
+    if (graphs.policyOf(program.start) === undefined && !owned.has(program.namespace)) {
+      extra.add(program.namespace)
+    }
+    if (extra.size) owners.push({ flagNamespaces: [...extra] })
     const roots = new Set<Fiber>()
     const replica = extensions.openEditor(ctx, roots)
     const acquire = host.get('asset:acquire') as (path: string, opts: AcquireOptions) => Promise<AssetHandle>

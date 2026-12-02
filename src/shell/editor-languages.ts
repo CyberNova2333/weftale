@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { AuthorControl } from '../core/author/index'
-import { checkTextKey } from '../core/author/language-pack'
+import { checkTextKey, type LanguageWorkspace } from '../core/author/language-pack'
 import { h } from '../shared/dom'
 import { isLanguageTag } from '../shared/language-tag'
-import type { PackFormat } from '../shared/pack-output'
+import type { PackFormat, PackIdentity } from '../shared/pack-output'
 import { button, record } from './editor-fields'
 import { createLanguageImport } from './editor-language-import'
 import type { PackPicker } from './index'
@@ -140,6 +140,23 @@ export function createLanguagePanel(control: AuthorControl, initialLanguage: str
     h('div', { class: 'editor-actions' }, zip, directory, download), status)
   return {
     element,
+    workspace: () => workspace,
+    replaceWorkspace(next: LanguageWorkspace, identity?: PackIdentity) {
+      workspace = next
+      if (identity) {
+        id.value = identity.id
+        name.value = identity.name
+        version.value = identity.version
+        publisher.value = identity.publisher
+      }
+      importer?.clear()
+      refreshEntries()
+      saved.selectedIndex = entries.length ? 1 : 0
+      loadEntry()
+      generation++
+      release()
+      status.textContent = ''
+    },
     source(): EditorLanguages {
       return { files: workspace.files(), language: () => language, subscribe(listener) {
         listeners.add(listener)

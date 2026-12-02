@@ -21,6 +21,7 @@ export interface EditorProgram extends PlaybackSource {
   start: string
   chapter?: string
   namespace: string
+  flagNamespaces?: readonly string[]
   image?: EditorImageSource
   media?: ReadonlyMap<string, EditorMediaSource>
   languages?: EditorLanguages
