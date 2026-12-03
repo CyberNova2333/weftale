@@ -23,14 +23,20 @@ self.addEventListener('message', event => {
 })
 async function offlineHome() {
   const cache = await caches.open(cacheName)
-  const links = []
+  let html = offlinePage.html
   for (const [role, label] of [['runtime', '运行时'], ['editor', '编辑器']]) {
     const hit = await cache.match(key(role))
-    if (!hit) continue
-    const path = await hit.text()
-    if (valid(path, role)) links.push('<li><a href="' + path + '">' + label + '</a></li>')
+    const path = hit ? await hit.text() : undefined
+    const prepared = valid(path, role)
+    const slot = role.toUpperCase()
+    // 只有严格限定的内容版本路径可以进入模板；缺少记录时不生成可打开的链接。
+    const action = prepared
+      ? '<a class="entry-button entry-button--primary" href="' + path + '">打开已准备的' + label + ' →</a>'
+      : '<span class="entry-unavailable">请联网完成首次准备</span>'
+    html = html.replace('{{' + slot + '_ACTION}}', action)
+      .replace('{{' + slot + '_STATUS}}', prepared ? '此浏览器已准备' : '尚无已准备记录')
   }
-  return new Response('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Weftale · 织叙</title><h1>Weftale · 织叙</h1><p>离线入口：已准备的版本</p><ul>' + links.join('') + '</ul><p>未准备或已失效的版本需要联网。</p></html>', { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' } })
+  return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': offlinePage.policy, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' } })
 }
 self.addEventListener('fetch', event => {
   const request = event.request, url = new URL(request.url)

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
 """发布编排回归：使用原创最小夹具，不含真实私有源码或网络部署。"""
+import base64
 import hashlib
 import importlib.util
 import json
@@ -8,19 +9,48 @@ import subprocess
 import tempfile
 import unittest
 import zipfile
+from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.parse import urljoin
 
 ROOT=Path(__file__).resolve().parents[2]
 SPEC=importlib.util.spec_from_file_location("publication",ROOT/"build/pages-publish.py")
 m=importlib.util.module_from_spec(SPEC);SPEC.loader.exec_module(m)
 COMMIT="a"*40
 ORIGINS={"shell":"https://app.example.test","trust":"https://trust.example.test"}
+# 已批准 9056a255 原始入口的固定公开字节；不依赖测试机上的历史发布目录。
+LEGACY_HOME='<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Weftale · 织叙</title><h1>Weftale · 织叙</h1><ul><li><a href="/offline-app/729c6f663ae2b4e90f1d27e06a81aef49cff69f5d4292a0bf067b8d2e136b513/bootstrap.html">运行时</a></li><li><a href="/offline-app/4d5e18affa51a29778503a1d6954e2906ca15b29f56744859fb5648ed3049161/bootstrap.html">编辑器</a></li><li><a href="https://docs.cbnv.me/weftale/">正式文档</a></li></ul></html>'
+
+class HtmlDocument(HTMLParser):
+    def __init__(self,text):
+        super().__init__(convert_charrefs=True)
+        self.tags=[];self.styles=[];self.style=None;self.scripts=[];self.script=None
+        self.feed(text);self.close()
+    def handle_starttag(self,tag,attrs):
+        self.tags.append((tag,dict(attrs)))
+        if tag=="style":self.style=[]
+        if tag=="script":self.script=[]
+    def handle_endtag(self,tag):
+        if tag=="style" and self.style is not None:
+            self.styles.append("".join(self.style));self.style=None
+        if tag=="script" and self.script is not None:
+            self.scripts.append("".join(self.script));self.script=None
+    def handle_data(self,data):
+        if self.style is not None:self.style.append(data)
+        if self.script is not None:self.script.append(data)
+    def elements(self,name):return [attrs for tag,attrs in self.tags if tag==name]
+
+def rendered_sources(sources,active_commit,docs_url=None):
+    return subprocess.run(["node",str(ROOT/"build/pages-ui.mjs"),"--sources"],
+        input=m.json_bytes({"sources":sources,"activeCommit":active_commit,"docsUrl":docs_url}),
+        stdout=subprocess.PIPE,check=True,timeout=30).stdout
+
 def put(root,name,text):
     p=root/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(text,encoding="utf8")
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
-def fixture(base,*,commit=COMMIT,label="初始夹具",previous=None):
+def fixture(base,*,commit=COMMIT,label="初始夹具",previous=None,docs_url=None,legacy=False):
     raw=base/"runtime";editor=base/"editor";id="b"*64
     for folder,role in [(raw,"runtime"),(editor,"editor")]:
         put(folder,"pages-build.json",json.dumps({"target":role,"origins":ORIGINS}))
@@ -35,7 +65,12 @@ def fixture(base,*,commit=COMMIT,label="初始夹具",previous=None):
     put(editor,"assets/editor.js","export const value = "+json.dumps(label)+";")
     put(editor,".vite/manifest.json",json.dumps({"editor.html":{"file":"assets/editor.js"}}))
     current=base/"current"
-    subprocess.run(["node","--input-type=module","-e","import {stagePages} from './build/pages-stage.mjs'; stagePages(JSON.parse(process.argv[1]))",json.dumps({"runtime":str(raw),"editor":str(editor),"output":str(current)})],cwd=ROOT,check=True)
+    options={"runtime":str(raw),"editor":str(editor),"output":str(current)}
+    if docs_url is not None:options["docsUrl"]=docs_url
+    subprocess.run(["node","--input-type=module","-e","import {stagePages} from './build/pages-stage.mjs'; stagePages(JSON.parse(process.argv[1]))",json.dumps(options)],cwd=ROOT,check=True)
+    if legacy:
+        versions=json.loads((current/"versions.json").read_bytes())
+        put(current,"main/index.html",'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Weftale · 织叙</title><h1>Weftale · 织叙</h1><ul><li><a href="'+versions["runtime"]["scope"]+'bootstrap.html">运行时</a></li><li><a href="'+versions["editor"]["scope"]+'bootstrap.html">编辑器</a></li></ul></html>')
     docs=base/"docs"
     put(docs,"index.html","<html><body>文档夹具</body></html>");put(docs,".nojekyll","")
     payload=b"approved documentation fixture"
@@ -68,8 +103,8 @@ def fixture(base,*,commit=COMMIT,label="初始夹具",previous=None):
 def file_bytes(root):
     return {p.relative_to(root).as_posix():p.read_bytes() for p in root.rglob("*") if p.is_file()}
 
-def upgrade_fixture(root):
-    docs,packet,source_lock=fixture(root/"old")
+def upgrade_fixture(root,*,legacy=False):
+    docs,packet,source_lock=fixture(root/"old",legacy=legacy)
     source_ready=root/"old-sources";trust=root/"old-trust"
     m.prepare(source_lock,docs,source_ready,packet=packet,fetch=lambda *a,**k:None,trust_output=trust)
     live={"main":source_ready,"trust":trust}
@@ -94,6 +129,100 @@ def alter_packet(source,target,change):
     return {"id":1,"sha256":sha(target),"bytes":target.stat().st_size}
 
 class Publication(unittest.TestCase):
+    def assert_source_page(self,path,sources,active_commit,docs_url=None):
+        text=path.read_text(encoding="utf8");document=HtmlDocument(text)
+        self.assertEqual(path.read_bytes(),rendered_sources(sources,active_commit,docs_url))
+        self.assertEqual([a.get("content") for a in document.elements("meta") if a.get("name")=="weftale-pages-ui"],["2"])
+        self.assertEqual(len(document.styles),1)
+        policies=[a["content"] for a in document.elements("meta") if a.get("http-equiv","").lower()=="content-security-policy"]
+        self.assertEqual(len(policies),1)
+        rules={parts[0]:parts[1:] for directive in policies[0].split(";") if (parts:=directive.split())}
+        digest=base64.b64encode(hashlib.sha256(document.styles[0].encode()).digest()).decode()
+        self.assertEqual(rules.get("style-src"),["'sha256-"+digest+"'"])
+        self.assertEqual(rules.get("default-src"),["'none'"])
+        self.assertNotIn("'unsafe-inline'",policies[0]);self.assertNotIn("@font-face",document.styles[0]);self.assertNotIn("@import",document.styles[0])
+        self.assertEqual(len(document.scripts),1)
+        script_hash=base64.b64encode(hashlib.sha256(document.scripts[0].encode()).digest()).decode()
+        self.assertEqual(rules.get("script-src"),["'sha256-"+script_hash+"'"])
+        self.assertFalse(any("src" in attrs for attrs in document.elements("script")))
+        self.assertFalse(any("style" in attrs or any(name.startswith("on") for name in attrs) for _,attrs in document.tags))
+        links=document.elements("a");hrefs=[urljoin(ORIGINS["shell"]+"/corresponding-source/",a.get("href","")) for a in links]
+        self.assertEqual({a.get("href") for a in links if "data-pages-docs" in a},set() if docs_url is None else {docs_url})
+        for source in sources:
+            commit=source["commit"]
+            self.assertEqual(hrefs.count(ORIGINS["shell"]+"/corresponding-source/"+commit+".zip"),1)
+            for notice in m.NOTICES:self.assertEqual(hrefs.count(ORIGINS["shell"]+"/corresponding-source/"+commit+"/"+notice),1)
+            self.assertIn(source["sha256"],text)
+
+    def test_shared_source_index_preserves_modern_home_and_license_bytes(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);docs_url="https://docs.example.test/weftale/?topic=license&from=entry"
+            docs,packet,lock=fixture(root,docs_url=docs_url)
+            ready=root/"source-ready";trust=root/"trust-ready"
+            m.prepare(lock,docs,ready,packet=packet,fetch=lambda *a,**k:None,trust_output=trust)
+            self.assert_source_page(ready/"corresponding-source/index.html",lock["sources"],COMMIT)
+            def fetch(url,**kwargs):
+                if url==ORIGINS["shell"]+"/experience-release.json":return (ready/"experience-release.json").read_bytes()
+                if url.startswith(ORIGINS["trust"]+"/"):return (trust/url[len(ORIGINS["trust"])+1:]).read_bytes()
+                raise AssertionError(url)
+            active=root/"active";m.prepare({**lock,"mode":"experience"},docs,active,packet=packet,fetch=fetch)
+            with zipfile.ZipFile(packet) as z:self.assertEqual((active/"index.html").read_bytes(),z.read("main/index.html"))
+            home=HtmlDocument((active/"index.html").read_text())
+            self.assertEqual([a.get("href") for a in home.elements("a") if "data-pages-source" in a],["/corresponding-source/"])
+            self.assert_source_page(active/"corresponding-source/index.html",lock["sources"],COMMIT,docs_url)
+            source_html=(active/"corresponding-source/index.html").read_text()
+            self.assertIn("topic=license&amp;from=entry",source_html);self.assertNotIn("&amp;amp;",source_html)
+            source=active/"corresponding-source"/(COMMIT+".zip")
+            self.assertEqual(sha(source),lock["sources"][0]["sha256"])
+            self.assertEqual(source.stat().st_size,lock["sources"][0]["bytes"])
+            with zipfile.ZipFile(source) as z:
+                for notice in m.NOTICES:self.assertEqual((active/"corresponding-source"/COMMIT/notice).read_bytes(),z.read(notice))
+
+    def test_legacy_published_home_matches_approved_bytes(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);site=root/"site";put(site,"index.html",LEGACY_HOME)
+            source=root/"sources"/(COMMIT+".zip");source.parent.mkdir()
+            with zipfile.ZipFile(source,"w") as z:
+                for notice in m.NOTICES:z.writestr(notice,b"legacy license\r\n")
+            lock={"commit":COMMIT,"sources":[{"commit":COMMIT,"bytes":source.stat().st_size,"sha256":sha(source)}]}
+            self.assertEqual(sha(site/"index.html"),"b88983c171a7e2ea67656701913dd1cbee93297408992e8d16fef6ea9868f011")
+            m.add_sources(site,root,lock)
+            self.assertEqual((site/"index.html").stat().st_size,513)
+            self.assertEqual(sha(site/"index.html"),"8c97f7bc657d16c08acb5d6ff20da3074711709031b4433f34d26df45428b2b0")
+            self.assert_source_page(site/"corresponding-source/index.html",lock["sources"],COMMIT)
+            for notice in m.NOTICES:self.assertEqual((site/"corresponding-source"/COMMIT/notice).read_bytes(),b"legacy license\r\n")
+
+    def test_legacy_pending_keeps_old_entry_until_activation(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);s=upgrade_fixture(root,legacy=True)
+            old=(s.main/"index.html").read_bytes();self.assertNotIn(b"weftale-pages-ui",old)
+            prepared=root/"prepared";trust=root/"next-trust"
+            m.prepare(s.pending,s.docs,prepared,packet=s.packet,pending_packet=s.next_packet,fetch=s.fetch,trust_output=trust)
+            self.assertEqual((prepared/"index.html").read_bytes(),old)
+            self.assert_source_page(prepared/"corresponding-source/index.html",s.next_lock["sources"],s.active["commit"])
+            s.live.update(main=prepared,trust=trust)
+            active=root/"active";m.prepare(s.next_lock,s.docs,active,packet=s.next_packet,fetch=s.fetch)
+            with zipfile.ZipFile(s.next_packet) as z:self.assertEqual((active/"index.html").read_bytes(),z.read("main/index.html"))
+            self.assertIn(b'weftale-pages-ui',(active/"index.html").read_bytes())
+            self.assert_source_page(active/"corresponding-source/index.html",s.next_lock["sources"],s.next_lock["commit"])
+            for name,data in file_bytes(s.main/"offline-app").items():self.assertEqual((active/"offline-app"/name).read_bytes(),data)
+
+    def test_marked_navigation_rejects_ambiguous_or_unsafe_metadata(self):
+        marker='<meta name="weftale-pages-ui" content="2">'
+        source='<a data-pages-source href="/corresponding-source/">源码</a>'
+        cases=(
+            (marker+marker+source,"样式标记"),
+            (marker.replace('content="2"','content="3"')+source,"样式标记"),
+            (marker+source+source,"源码导航"),
+            (marker+source.replace('/corresponding-source/','https://other.example.test/'),"源码导航"),
+            (marker+source+'<a data-pages-docs href="http://docs.example.test/">文档</a>',"无凭据 HTTPS"),
+            (marker+source+'<a data-pages-docs href="https://user:secret@docs.example.test/">文档</a>',"无凭据 HTTPS"),
+            (marker+source+'<a data-pages-docs href="https://docs.example.test/">文档</a><a data-pages-docs href="https://other.example.test/">文档</a>',"文档导航不一致"))
+        for text,reason in cases:
+            with self.subTest(reason=reason),self.assertRaisesRegex(ValueError,reason):m.source_navigation(text)
+        repeated=marker+source+'<a data-pages-docs href="https://docs.example.test/?a=1&amp;b=2">文档</a>'*2
+        self.assertEqual(m.source_navigation(repeated),(True,"https://docs.example.test/?a=1&b=2"))
+
     def test_source_first_then_trust_then_experience(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td);docs,packet,lock=fixture(root)
@@ -149,6 +278,7 @@ class Publication(unittest.TestCase):
                 self.assertEqual((prepared/name).read_bytes(),(s.main/name).read_bytes())
             self.assertEqual(file_bytes(prepared/"offline-app"),file_bytes(s.main/"offline-app"))
             self.assertEqual(receipt["sources"],s.next_lock["sources"])
+            self.assert_source_page(prepared/"corresponding-source/index.html",s.next_lock["sources"],s.active["commit"])
             for entry in s.next_lock["sources"]:
                 c=entry["commit"];source=prepared/"corresponding-source"/(c+".zip")
                 self.assertEqual(sha(source),entry["sha256"])
@@ -178,7 +308,10 @@ class Publication(unittest.TestCase):
             self.assertEqual(len(final["retained"]["main"]),4);self.assertEqual(len(final["retained"]["trust"]),2)
             self.assertNotEqual((activated/"index.html").read_bytes(),(s.main/"index.html").read_bytes())
             for name,data in file_bytes(s.main/"offline-app").items():self.assertEqual((activated/"offline-app"/name).read_bytes(),data)
-            self.assertEqual(file_bytes(activated/"corresponding-source"),file_bytes(prepared/"corresponding-source"))
+            prepared_sources=file_bytes(prepared/"corresponding-source");active_sources=file_bytes(activated/"corresponding-source")
+            self.assertNotEqual(prepared_sources.pop("index.html"),active_sources.pop("index.html"))
+            self.assertEqual(active_sources,prepared_sources)
+            self.assert_source_page(activated/"corresponding-source/index.html",s.next_lock["sources"],s.next_lock["commit"])
             s.live["main"]=activated;repeated=root/"repeated"
             m.prepare(s.next_lock,s.docs,repeated,packet=s.next_packet,fetch=s.fetch)
             self.assertEqual(file_bytes(repeated),file_bytes(activated))

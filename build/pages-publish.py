@@ -14,6 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 
 HEX = re.compile(r"[a-f0-9]{64}")
@@ -152,9 +153,35 @@ def trust_receipt(site,lock):
             files[name]=digest(p)
     return json_bytes({"schema":1,"commit":lock["commit"],"packageSha256":lock["asset"]["sha256"],"files":files})
 
-def add_sources(site,packet,lock):
+class EntryNavigation(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.markers=[];self.sources=[];self.docs=[]
+
+    def handle_starttag(self,tag,attrs):
+        attrs=dict(attrs)
+        if tag=="meta" and attrs.get("name")=="weftale-pages-ui":self.markers.append(attrs.get("content"))
+        if tag=="a" and "data-pages-source" in attrs:self.sources.append(attrs.get("href"))
+        if tag=="a" and "data-pages-docs" in attrs:self.docs.append(attrs.get("href"))
+
+def source_navigation(text):
+    navigation=EntryNavigation();navigation.feed(text);navigation.close()
+    if not navigation.markers:return False,None
+    require(navigation.markers==["2"],"入口样式标记不合格")
+    require(navigation.sources==["/corresponding-source/"],"入口对应源码导航不合格")
+    require(len(set(navigation.docs))<=1,"入口文档导航不一致")
+    docs_url=navigation.docs[0] if navigation.docs else None
+    if navigation.docs:
+        require(isinstance(docs_url,str) and docs_url,"入口文档导航不合格")
+        parsed=urllib.parse.urlsplit(docs_url)
+        require(parsed.scheme=="https" and parsed.hostname and parsed.username is None and parsed.password is None,"入口文档地址必须为无凭据 HTTPS")
+    return True,docs_url
+
+def add_sources(site,packet,lock,*,active_commit=None):
+    home=site/"index.html";text=home.read_text(encoding="utf8")
+    modern,docs_url=source_navigation(text)
+    require("</html>" in text,"入口格式不合格")
     target=site/"corresponding-source";target.mkdir()
-    links=[]
     for e in lock["sources"]:
         c=e["commit"];src=packet/"sources"/(c+".zip")
         shutil.copyfile(src,target/(c+".zip"))
@@ -163,12 +190,14 @@ def add_sources(site,packet,lock):
             for name in sorted(NOTICES):
                 info=z.getinfo(name);require(info.file_size<=2*1024*1024,"许可文件超出预算")
                 (folder/name).write_bytes(z.read(info))
-        links.append(f'<li><a href="/corresponding-source/{c}.zip">对应源代码 {c[:12]}</a> · <a href="/corresponding-source/{c}/LICENSE">许可</a></li>')
-    (target/"index.html").write_text('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>对应源代码</title><h1>已批准版本的对应源代码</h1><ul>'+''.join(links)+'</ul></html>',encoding="utf8")
-    home=site/"index.html";text=home.read_text(encoding="utf8")
-    link='<p><a href="/corresponding-source/">对应源代码与许可</a></p>'
-    require("</html>" in text,"入口格式不合格")
-    home.write_text(text.replace("</html>",link+"</html>",1),encoding="utf8")
+    rendered=subprocess.run(["node",str(Path(__file__).with_name("pages-ui.mjs")),"--sources"],
+        input=json_bytes({"sources":lock["sources"],"activeCommit":active_commit or lock["commit"],"docsUrl":docs_url}),
+        stdout=subprocess.PIPE,check=True,timeout=30)
+    (target/"index.html").write_bytes(rendered.stdout)
+    if not modern:
+        # 旧工件在源码准备阶段仍需生成与旧 publisher 完全相同的入口字节。
+        link='<p><a href="/corresponding-source/">对应源代码与许可</a></p>'
+        home.write_text(text.replace("</html>",link+"</html>",1),encoding="utf8")
 
 def public_receipt(lock,composition,trust_hash):
     return {"schema":1,"mode":lock["mode"],"commit":lock["commit"],"packageSha256":lock["asset"]["sha256"],
@@ -260,7 +289,7 @@ def _prepare(lock,docs,output,*,packet=None,pending_packet=None,fetch=fetch_publ
             shutil.copytree(composed/"main",output)
         else:
             shutil.copytree(docs,output)
-        add_sources(output,source_packet,source_lock)
+        add_sources(output,source_packet,source_lock,active_commit=receipt["commit"])
         (output/"experience-release.json").write_bytes(json_bytes(receipt))
         if trust_output is not None:
             require(not trust_output.exists(),"信任产物输出已存在")
