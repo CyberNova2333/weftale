@@ -72,6 +72,8 @@ export interface TargetRolls {
 
 /** 引擎在交给伤害插槽之前判定好的随机项（Q100）：真实结算为 0 或 1，推演为成立的概率。 */
 export interface AttackRolls {
+  /** 显式选用单精度暴击规则时，本击已取的伤害浮动原始字。推演不取字。 */
+  readonly varianceWord?: number
   /** 每个目标：暴击、无视防御、全属性有利、无视伤害削减。 */
   readonly targets: Readonly<Record<string, TargetRolls>>
   /** 多格目标的逐格判定，键为「单位标识:格号」（Q109）。 */

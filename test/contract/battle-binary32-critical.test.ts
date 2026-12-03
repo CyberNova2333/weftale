@@ -1,0 +1,96 @@
+// 通过同一战斗的两击验证浮动、暴击、防守的条件取样与扣次；用常量字覆盖随机流端点。
+import { describe, expect, it } from 'vitest'
+import { binary32Basic, validateBinary32BeforeRolls } from '../../src/core/battle/pack/binary32-basic'
+import { rollBinary32Critical } from '../../src/core/battle/pack/binary32-critical'
+import type { PackState } from '../../src/core/battle/pack/state'
+import type { DamageInput } from '../../src/core/battle/damage'
+import { criticalSpec } from '../helpers/binary32-critical'
+
+const midpoint = 2 ** 31
+const highest = 2 ** 32 - 1
+function pair(attack: number, defence: number, words: readonly number[], expected = false) {
+  const spec = criticalSpec(attack, defence)
+  const state = spec.data as unknown as PackState
+  const [actor, target] = [state.units[0]!, state.units[1]!]
+  const input: DamageInput = { frame: { data: spec.data, random: { algorithm: 'mulberry32', state: spec.seed } },
+    actor: actor.id, targets: [target.id], action: { kind: 'immediate', action: {} }, expected }
+  let cursor = 0
+  const take = () => {
+    if (cursor >= words.length) throw Error('本例的随机字已全部用完')
+    return words[cursor++]!
+  }
+  const current = { actor: actor.id, target: target.id, kind: 'gather' as const, position: 0, combo: 0, chain: -1,
+    relayDamage: 0, expected, hitCells: { [target.id]: [target.cell] } }
+  state.current = { ...current }
+  function hit() {
+    state.current = { ...current }
+    validateBinary32BeforeRolls(input)
+    const rolls = rollBinary32Critical(state, actor, target, expected, take)
+    state.current = { ...current, rolls }
+    const result = binary32Basic.resolve(input)
+    expect(result).not.toHaveProperty('random')
+    const amount = result.events[0]!.amount!
+    target.hp = Math.max(0, target.hp - Math.floor(amount))
+    const guard = target.statuses.find(s => s.key === 'crit-guard')
+    return { amount, cursor, times: guard?.times, weight: guard?.weight, hp: target.hp, crit: rolls.targets[target.id]!.crit }
+  }
+  return { hit, input, state, actor, target }
+}
+
+describe('单格暴击与一次性防守', () => {
+  it('首击用掉防守后第二击止于第五字。首击未挡时第六字决定结果', () => {
+    const play = (g: number, sixth: number) => {
+      const t = pair(1, g, [midpoint, 0, midpoint, midpoint, 0, sixth])
+      return [t.hit(), t.hit()]
+    }
+    const spent = play(0.501, 0)
+    expect(play(0.501, highest)).toEqual(spent)
+    expect(spent[0]).toMatchObject({ cursor: 3, times: 0, amount: 640 })
+    expect(spent[1]).toMatchObject({ cursor: 5, times: 0, amount: 1280, hp: 10080 })
+    const missed = play(0.5, highest)
+    expect(missed[0]).toMatchObject({ cursor: 3, times: 1, amount: 1280 })
+    expect(missed[1]).toMatchObject({ cursor: 6, times: 1, amount: 1280 })
+    expect(play(0.5, 0)[1]).toMatchObject({ cursor: 6, times: 0, amount: 640 })
+  })
+  it('相等落空、满概率仍抽取、最高端可取千分样本一千', () => {
+    expect(pair(0.5, 1, [0, midpoint]).hit()).toMatchObject({ cursor: 2, crit: 0, times: 1 })
+    expect(pair(1, 1, [0, highest]).hit()).toMatchObject({ cursor: 2, crit: 0, times: 1 })
+    expect(pair(1, 1, [0, 0, highest]).hit()).toMatchObject({ cursor: 3, crit: 1, times: 1 })
+    expect(pair(1, 0, [0, 0]).hit()).toMatchObject({ cursor: 2, crit: 1 })
+    expect(pair(0, 1, [0]).hit()).toMatchObject({ cursor: 1, crit: 0, times: 1 })
+  })
+  it('过期与耗尽的防守均跳过抽样，低 HP 保留请求伤害', () => {
+    const t = pair(1, 1, [midpoint, 0])
+    t.target.hp = 7
+    t.state.enemyTurn = t.target.statuses.find(s => s.key === 'crit-guard')!.expires
+    expect(t.hit()).toMatchObject({ hp: 0, cursor: 2, amount: 1280, times: 1 })
+  })
+  it('推演传递防守存续概率，第二击使用剩余权重，两击都不取真值', () => {
+    const t = pair(0.75, 0.5, [], true)
+    expect(t.hit()).toMatchObject({ cursor: 0, amount: 880, times: 1, weight: 0.625, hp: 11120 })
+    expect(t.hit()).toMatchObject({ cursor: 0, amount: 970, times: 1, weight: 0.390625, hp: 10150 })
+  })
+  it('直接调用须带本击准备值，空目标只校验而不计算', () => {
+    const t = pair(1, 1, [midpoint, 0, 0])
+    const before = structuredClone(t.state)
+    expect(binary32Basic.resolve({ ...t.input, targets: [] })).toEqual({ events: [] })
+    expect(t.state).toEqual(before)
+    t.hit()
+    const rolls = t.state.current!.rolls!
+    Reflect.deleteProperty(rolls, 'varianceWord')
+    expect(() => binary32Basic.resolve(t.input)).toThrow('浮动字')
+  })
+  it.each([
+    ['重复候选', (t: ReturnType<typeof pair>) => Object.assign(t.target, { passives: [...t.target.passives, { ...t.target.passives[0], id: 'another' }] }), '候选重复'],
+    ['非千分位', (t: ReturnType<typeof pair>) => Object.assign(t.actor.passives[0]!.effects[0]!, { chance: 0.3333 }), 'chance'],
+    ['额外被动', (t: ReturnType<typeof pair>) => Object.assign(t.actor.passives[0]!, { trigger: 'round-end' }), 'passives'],
+    ['多格', (t: ReturnType<typeof pair>) => Object.assign(t.target, { cells: [0, 1] }), '核心格'],
+    ['低尾', (t: ReturnType<typeof pair>) => { Object.assign(t.actor, { atk: 1 }); Object.assign(t.state.ruleset.damage, { variance: [0, 2] }) }, '低尾'],
+    ['伤害上限', (t: ReturnType<typeof pair>) => Object.assign(t.state.ruleset.damage, { max: 1024 }), '伤害上限'],
+  ] as const)('%s 在抽数前拒绝', (_name, change, message) => {
+    const t = pair(0.75, 0.5, [])
+    change(t)
+    expect(() => t.hit()).toThrow(message)
+    expect(t.target.statuses.find(s => s.key === 'crit-guard')?.times).toBe(1)
+  })
+})

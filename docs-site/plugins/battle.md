@@ -75,6 +75,8 @@ interface DamagePipeline {
 
 `binary32-basic` 是额外登记的内置条目，登记不会改变默认选择。框架控制面调用 `select('binary32-basic')` 后启用；`select('builtin')` 或 `select(undefined)` 恢复原实现。它随 Battle 根插件存在，不能像外部 Plugin 条目一样单独卸载。
 
+#### 无开战暴击或防守被动的编成
+
 | 支持范围 | 条件 |
 | --- | --- |
 | 战斗与单位 | 内置 `format: 1`，我方 1–5 名、敌方 1–9 名；全局 ID 唯一，每名只占 0–8 中一个核心格，同侧格不冲突、异侧同格合法。每名各有五张无方向的 `gather` 卡，发牌规则 `deal.hand >= 3` |
@@ -92,6 +94,14 @@ interface DamagePipeline {
 `before` 处理后的输入也必须满足支持范围。域外输入明确失败，由现有事务回滚，不会暗中切到 `builtin`；有 `replace` 接管时不会运行本实现。当前没有新增 Shell 选择界面或选择持久化，也不提供跨实现、跨版本的同 seed 轨迹保证。
 
 验证入口包括原有 `battle-binary32-basic.test.ts`、`battle-binary32-vectors.test.ts` 与 `battle-damage-stages.test.ts`；共享契约新增 `battle-binary32-roster.test.ts` 的完整编成域、`battle-binary32-roster-host.test.ts` 的实际宿主多回合／AUTO／重播与回滚，以及 `battle-targeting-current.test.ts` 的目标和格一致性。
+
+#### 单格普通攻击中的暴击与一次性防守
+
+双方各一名无属性单位、每名只占一个核心格时，开战被动可以为自己添加一条暴击（`crit`）和一条一次性暴击防守（`crit-guard`）。概率可省略，或写为能精确表示成整数千分位的正数。本击须使用系数为 1 的普通聚能卡，暴击倍率为 2，整个浮动区间内的伤害均须处于普通计算范围。
+
+每击先取伤害浮动值，再按攻击方的暴击概率取样。暴击成立且目标还有防守次数时，才取防守样本。挡住便按普通伤害结算并用掉一次，失败则把机会留给下一击。敌方 AI 和 AUTO 用浮动中点估算，并将本击结束后仍有防守的概率带入下一击。
+
+直接使用该公式时，`before` 可以调整域内攻防，改写已取的浮动值、目标或暴击判定会令整次行动回滚。安装 `replace` 后改用常规暴击预判，只调用替换公式。逐击与宿主契约分别见 `battle-binary32-critical.test.ts` 和 `battle-binary32-critical-host.test.ts`。
 
 ## 运行载荷
 

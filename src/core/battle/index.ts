@@ -135,10 +135,21 @@ export function apply(ctx: Context): void {
   let damageResolver: ReturnType<typeof createDamageResolver> | undefined
   const damage = new ImplSlot<DamagePipeline>(implDecl('battle:damage-pipeline@1'), auth, () => damageResolver?.changed())
   // 三个机制插槽的输入输出见 mechanisms.ts：输入给只读的 BattleFrame，输出只报顺序／目标／结算事件（Q94）
-  const resolveFormula = new MechanismSlot<FormulaInput, FormulaOutput>(mechDecl('battle:resolve-formula'), auth)
+  let formulaReplaced = false
+  let replacementRevision = 0
+  const resolveFormula: MechanismSlot<FormulaInput, FormulaOutput> = new MechanismSlot(mechDecl('battle:resolve-formula'), auth, () => {
+    if (formulaReplaced !== resolveFormula.replaced) {
+      formulaReplaced = resolveFormula.replaced
+      replacementRevision++
+    }
+  })
   const resolveTurnOrder = new MechanismSlot<TurnOrderInput, TurnOrderOutput>(mechDecl('battle:resolve-turn-order'), auth)
   const resolveTargeting = new MechanismSlot<TargetingInput, TargetingOutput>(mechDecl('battle:resolve-targeting'), auth)
-  const formulas = damageResolver = createDamageResolver(() => damage.current(), (input, impl) => resolveFormula.run(input, impl))
+  const formulas = damageResolver = createDamageResolver(() => damage.current(), (input, impl, checkInput) =>
+    resolveFormula.run(input, impl, checkInput && {
+      input(value) { checkInput(value); return value },
+      output(value) { return value },
+    }))
   damage.registerBuiltin('builtin', Object.freeze({ resolve: (input: import('./damage').DamageInput) => defaultFormula(input, input.expected) }))
   damage.registerBuiltin('binary32-basic', binary32Basic)
   const encounters = new Registry<Encounter>(registryDecl('battle:encounters'), auth, { validate: validateEncounter })
@@ -165,7 +176,14 @@ export function apply(ctx: Context): void {
       turnOrder: (input, impl) => resolveTurnOrder.run(input, impl as (i: TurnOrderInput) => TurnOrderOutput),
       targeting: (input, impl) => resolveTargeting.run(input, impl as (i: TargetingInput) => TargetingOutput),
       formula: (input, impl) => resolveFormula.run(input, impl as (i: FormulaInput) => FormulaOutput),
-      damage: (input, expected) => formulas.resolve(input, expected),
+      damage: formulas.resolve,
+      binary32Route: () => {
+        if (formulas.selected()?.impl !== binary32Basic) return undefined
+        const revision = replacementRevision
+        return { replaced: formulaReplaced, check() {
+          if (revision !== replacementRevision) throw new Error('伤害公式替换项在本击取样期间发生变更')
+        } }
+      },
     },
     ai: (input: AiInput, impl: Ai) => {
       const entry = ai.current()?.impl

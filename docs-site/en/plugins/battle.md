@@ -79,6 +79,8 @@ This rule serves both the default formula and selected implementations. A Mod ma
 
 `binary32-basic` is an additional built-in entry; registering it does not change the default selection. The framework control plane enables it with `select('binary32-basic')`. Calling `select('builtin')` or `select(undefined)` restores the original implementation. The entry lives with the Battle root plugin and cannot be individually unloaded like an external Plugin entry.
 
+#### Rosters without critical-hit or guard passives
+
 | Supported scope | Conditions |
 | --- | --- |
 | Battle and units | Built-in `format: 1`, 1–5 allies and 1–9 enemies; globally unique IDs and one core cell per unit in 0–8. Cells cannot overlap on the same side; opposing sides may use the same index. Five directionless `gather` cards per unit, with `deal.hand >= 3` |
@@ -96,6 +98,14 @@ A real, non-empty formula call consumes one random sample, or two when the low-r
 Inputs after `before` hooks must also satisfy the supported scope. Out-of-domain inputs fail explicitly and use the existing transaction rollback; they never silently switch to `builtin`. A `replace` hook bypasses this implementation. There is no new Shell selection UI or selection persistence, and no guarantee of identical trajectories for the same seed across implementations or versions.
 
 Validation retains `battle-binary32-basic.test.ts`, `battle-binary32-vectors.test.ts` and `battle-damage-stages.test.ts`. Shared contracts add full-roster validation in `battle-binary32-roster.test.ts`, actual host multi-turn/AUTO/replay and rollback checks in `battle-binary32-roster-host.test.ts`, and target/cell consistency in `battle-targeting-current.test.ts`.
+
+#### Critical hits and single-use guards in a single-cell attack
+
+With one neutral, single-cell unit on each side, a battle-start passive may grant its owner one critical-hit effect (`crit`) and one single-use critical guard (`crit-guard`). Omit the probability for a full chance or supply a positive probability exactly expressible in thousandths. The gather attack must have a coefficient of 1 and a critical multiplier of 2. Damage across the variance interval must stay within the ordinary damage range.
+
+Each hit draws for variance first. An attacker with a critical-hit effect then rolls for a critical hit. A successful critical roll triggers a guard draw only if the target still has a charge. Blocking spends the charge and applies ordinary damage. A failed block preserves the charge for the next hit. Enemy AI and AUTO use midpoint damage and carry the probability of the guard remaining into the next previewed hit.
+
+When this formula runs directly, a `before` hook can adjust supported attack and defence values. Changing the sampled word, target or critical result rolls back the entire action. A `replace` hook uses the standard critical and guard rolls and takes over the formula. The contract suites are `battle-binary32-critical.test.ts` and `battle-binary32-critical-host.test.ts`.
 
 ## Runtime Payloads
 

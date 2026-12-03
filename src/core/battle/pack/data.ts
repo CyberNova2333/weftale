@@ -305,7 +305,7 @@ function validateSkill(v: unknown, label: string): Problem {
   return undefined
 }
 
-function validatePassive(v: unknown, label: string): Problem {
+export function validatePassive(v: unknown, label: string): Problem {
   if (!isObject(v)) return `${label} 须为对象`
   const bad = only(v, ['id', 'name', 'trigger', 'effects'], label)
   if (bad) return bad

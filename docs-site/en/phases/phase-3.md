@@ -11,6 +11,8 @@ This document was translated by an AI language model. In case of any discrepanci
 
 2026-11-17: The Guard fine-grained policy tree and runtime Cordis AOP proxy (including `ask-on-use` async-method hybrid escalation) landed and passed dual-end and native-host verification (full regression 1411 passed, 101 skipped; Windows 11 WebView2 157 shared contracts 504 passed, 4 skipped, plus 25/10 host and pack-writer smoke checks; Linux native `src-tauri` 49 passed, Android 4-ABI compile checks and debug APK build passed). Consolidating all registered gameplay, shell UI/skinning, and shared exit criteria, **Phase 3 is now marked "Completed"**.
 
+The optional single-precision formula supports battle-start critical hits and a single-use guard in gather attacks with one unit on each side. Enemy AI and AUTO track the probability that the charge remains for the next hit. [Battle reference](/en/plugins/battle)
+
 2026-11-10: The damage implementation slot now has a built-in default and unload fallback inside the existing formula mechanism. Execution and AI/AUTO previews share the selected implementation; successful submissions retain formula provenance and results. Web and native contracts passed. See the [Battle reference](/en/plugins/battle).
 
 2026-11-10: Active skills can bind Growth levels to explicit cooldown/effect tables, resolved once at battle setup. Growth save metadata now writes schema 2, reads legacy saves and protects skill dependencies. Missing definitions block affected skills and battle setup. Shared contracts and actual process-restart checks passed on both hosts. See [Growth](/en/plugins/growth) and [Battle](/en/plugins/battle).

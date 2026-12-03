@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
-// 单目标、单格、无额外效果的普通攻击实现；完整编成先校验，仅在控制面显式选择后生效。
+// 单个敌对核心格的普通攻击实现。开战暴击与一次性防守使用本击预先取得的浮动字。
 import { nextRandom } from '../../../shared/random'
 import type { DamageInput, DamagePipeline } from '../damage'
 import { validateRuleset, type Ruleset } from './data'
+import { requireDomain, validateCriticalEffects } from './binary32-critical'
+import { roundAndApplyDamage } from './damage-stages'
 import {
   calculateBinary32Basic, sampleBinary32Basic, validateBinary32ScalarInput,
   type Binary32ScalarInput,
@@ -22,16 +24,18 @@ interface BasicUnit {
   readonly hp: number
   readonly atk: number
   readonly def: number
+  readonly hasPassives: boolean
 }
 type BasicCall = {
   readonly expected: boolean
   readonly randomState: number
-} & ({ readonly target: undefined } | { readonly target: string; readonly scalar: Binary32ScalarInput })
+} & ({ readonly target: undefined } | {
+  readonly target: string
+  readonly scalar: Binary32ScalarInput
+  readonly prepared?: { readonly word: number; readonly crit: number }
+})
 type BasicParameters = Omit<Binary32ScalarInput, 'atk' | 'def' | 'hp'>
 
-function requireDomain(ok: boolean, message: string): asserts ok {
-  if (!ok) throw new Error('binary32-basic：' + message)
-}
 function object(value: unknown, label: string): Value {
   requireDomain(value !== null && typeof value === 'object' && !Array.isArray(value), label + '须为对象')
   return value as Value
@@ -51,7 +55,7 @@ function emptyArray(value: unknown, label: string): void {
   requireDomain(array(value, label).length === 0, label + '须为空')
 }
 
-function readUnit(value: unknown, rules: Ruleset): BasicUnit {
+function readUnit(value: unknown, rules: Ruleset, expected: boolean): BasicUnit {
   const u = object(value, '单位')
   requireDomain(typeof u.id === 'string' && u.id.length > 0, '单位标识须为非空字符串')
   requireDomain(u.side === 'ally' || u.side === 'enemy', '单位阵营不合格')
@@ -70,7 +74,10 @@ function readUnit(value: unknown, rules: Ruleset): BasicUnit {
   integer(u.gauge, rules.relayGauge, '接力槽')
   requireDomain(u.stacks === 0 && u.relayDamage === 0, '不支持蓄势或接力加伤')
   requireDomain(u.finisher === undefined && u.avatar === undefined, '不支持特殊攻击定义')
-  for (const field of ['skills', 'passives', 'statuses', 'relayEffects']) emptyArray(u[field], field)
+  for (const field of ['skills', 'relayEffects']) emptyArray(u[field], u.id + '.' + field)
+  const passives = array(u.passives, u.id + '.passives')
+  const statuses = array(u.statuses, u.id + '.statuses')
+  if (passives.length || statuses.length) validateCriticalEffects(u.id, u.side, passives, statuses, expected, rules.status.settle === 'split')
   emptyObject(u.cardBonus, '卡型加成')
   emptyObject(u.cellDef, '逐格防御')
   const cards = array(u.cards, '行动卡')
@@ -79,7 +86,7 @@ function readUnit(value: unknown, rules: Ruleset): BasicUnit {
     const card = object(value, '行动卡')
     requireDomain(card.kind === 'gather' && card.direction === undefined, '只支持无方向的聚能卡')
   }
-  return { id: u.id, side: u.side, cell, hp, atk, def }
+  return { id: u.id, side: u.side, cell, hp, atk, def, hasPassives: passives.length > 0 }
 }
 
 /** 空目标也校验同一组规则参数，不为校验而制造对手的攻防或 HP。 */
@@ -100,7 +107,7 @@ function readParameters(rules: Ruleset, combo: number): BasicParameters {
 }
 
 /** 在取样之前校验支持域；空目标仍须验证完整基础域。 */
-function readCall(input: DamageInput): BasicCall {
+function readCall(input: DamageInput, preparing = false): BasicCall {
   const value = object(input, '输入')
   requireDomain(typeof value.expected === 'boolean', '须明确给出推演模式')
   const frame = object(value.frame, '战斗帧')
@@ -124,7 +131,12 @@ function readCall(input: DamageInput): BasicCall {
   }
   const members = array(state.units, '单位列表')
   requireDomain(members.length >= 2 && members.length <= 14, '完整编成须有 2–14 个单位')
-  const units = Array.from(members, member => readUnit(member, rules))
+  const units = Array.from(members, member => readUnit(member, rules, input.expected))
+  const critical = units.some(u => u.hasPassives)
+  if (critical) {
+    requireDomain(units.length === 2, '带暴击或防守被动时只支持双方各一名单位')
+    requireDomain(rules.status.crit.multiply === 2, '带暴击时暴击倍率须为二')
+  }
   const ids = new Set<string>()
   const cells = { ally: new Set<number>(), enemy: new Set<number>() }
   for (const unit of units) {
@@ -139,11 +151,13 @@ function readCall(input: DamageInput): BasicCall {
   requireDomain(actor !== undefined, '攻击方不在本场战斗中')
   const current = object(state.current, '当前攻击')
   requireDomain(current.actor === actor.id && current.kind === 'gather', '当前攻击须由指定单位使用聚能卡')
+  if (critical) requireDomain(current.expected === input.expected, '本击推演模式不一致')
   integer(current.position, 2, '出卡位置')
   const combo = integer(current.combo, 3, '组合')
   requireDomain(current.chain === -1 && current.relayDamage === 0, '不支持特殊连位或接力加伤')
   requireDomain(current.coefficient === undefined && current.direction === undefined && current.range === undefined, '不支持额外系数、方向或范围')
   const parameters = readParameters(rules, combo)
+  if (critical) requireDomain(parameters.cardCoefficient === 1, '带暴击时本击聚能系数须为一')
   const targets = array(value.targets, '目标列表')
   requireDomain(targets.length <= 1, '只支持零或一个目标')
   if (targets.length === 0) return { target: undefined, expected: value.expected, randomState }
@@ -156,21 +170,49 @@ function readCall(input: DamageInput): BasicCall {
   requireDomain(Object.keys(hitCells).length === 1 && Object.hasOwn(hitCells, opponent.id), '命中格须只含本次目标')
   const hit = array(hitCells[opponent.id], '目标命中格')
   requireDomain(hit.length === 1 && hit[0] === opponent.cell, '只支持单个核心格命中')
+  if (critical) {
+    // 两端值覆盖所有单精度浮动结果；用常量检查，不推进战斗随机状态。
+    const low = calculateBinary32Basic(scalar, [UINT32_MAX, UINT32_MAX])
+    const high = calculateBinary32Basic(scalar, [0, 0])
+    requireDomain(low.branch === 'ordinary' && high.branch === 'ordinary' && Math.fround(high.ordinary * 2) <= scalar.max,
+      '带暴击时浮动区间可能触发低尾重抽或伤害上限')
+    if (preparing) return { scalar, target: opponent.id, expected: input.expected, randomState }
+  }
   const rolls = object(current.rolls, '判定结果')
   const rollTargets = object(rolls.targets, '目标判定')
   requireDomain(Object.keys(rollTargets).length === 1 && Object.hasOwn(rollTargets, opponent.id), '判定须只含本次目标')
   const result = object(rollTargets[opponent.id], '目标判定结果')
-  const flags = ['crit', 'ignoreDef', 'variable', 'ignoreCut']
-  requireDomain(Object.keys(result).length === flags.length && flags.every(flag => result[flag] === 0), '只支持全部为零的确定判定')
+  requireDomain(Object.keys(result).length === 4 && ['ignoreDef', 'variable', 'ignoreCut'].every(flag => result[flag] === 0), '只支持暴击以外均为零的判定')
   emptyObject(rolls.linear, '线性状态判定')
   if (rolls.cells !== undefined) emptyObject(rolls.cells, '逐格判定')
+  if (critical) {
+    const crit = result.crit
+    requireDomain(typeof crit === 'number' && (value.expected ? crit >= 0 && crit <= 1 : crit === 0 || crit === 1), '暴击判定不合格')
+    if (value.expected) requireDomain(!Object.hasOwn(rolls, 'varianceWord'), '推演不得携带真实浮动字')
+    const word = value.expected ? MIDPOINT_WORD : integer(rolls.varianceWord, UINT32_MAX, '本击预取的浮动字')
+    return { scalar, target: opponent.id, expected: value.expected, randomState, prepared: { crit, word } }
+  }
+  requireDomain(result.crit === 0 && !Object.hasOwn(rolls, 'varianceWord'), '无暴击定义时只支持中性判定')
   return { scalar, target: opponent.id, expected: value.expected, randomState }
+}
+
+/** 在工作副本抽数及扣次以前校验支持域；before 调整数值后，公式入口还会重新校验。 */
+export function validateBinary32BeforeRolls(input: DamageInput): void {
+  readCall(input, true)
 }
 
 export const binary32Basic: DamagePipeline = Object.freeze({
   resolve(input: DamageInput) {
     const call = readCall(input)
     if (call.target === undefined) return { events: [] }
+    if (call.prepared) {
+      const { word, crit } = call.prepared
+      const normal = calculateBinary32Basic(call.scalar, [word])
+      const doubled = roundAndApplyDamage(Math.fround(normal.ordinary * 2), call.scalar.hp)
+      const amount = normal.requested + (doubled.requested - normal.requested) * crit
+      const tags = !call.expected && crit === 1 ? { tags: ['crit'] } : {}
+      return { events: [{ type: 'damage', target: call.target, amount, ...tags }] }
+    }
     let randomState = call.randomState
     const trace = call.expected
       ? calculateBinary32Basic(call.scalar, [MIDPOINT_WORD, MIDPOINT_WORD])

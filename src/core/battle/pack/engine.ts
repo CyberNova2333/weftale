@@ -42,7 +42,9 @@ export interface Slots {
   targeting(input: TargetingInput, impl: (input: TargetingInput) => unknown): unknown
   formula(input: FormulaInput, impl: (input: FormulaInput) => unknown): unknown
   /** 根插件接入当前伤害实现；单独运行规则包时仍使用内置公式。 */
-  damage?(input: FormulaInput, expected: boolean): DamageResolution
+  damage?(input: FormulaInput, expected: boolean, checkInput?: (value: FormulaInput) => void): DamageResolution
+  /** 在本击首次抽数前辨认已选的单精度条目，并核对替换项在这一击内的生命期。 */
+  binary32Route?(): { readonly replaced: boolean; check(): void } | undefined
 }
 
 /** AUTO 的一整组出卡；pass 只用于既有全员无法行动路径（Q111）。 */
