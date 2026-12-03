@@ -136,12 +136,13 @@ A `single` implementation position must declare a default entry if its unload be
 
 ### Registration, Name Collisions, and Revocation
 
-Registering an implementation position comprises four steps:
+Registering a standard implementation position comprises five steps:
 
 1. The unit declares `{ slot, name }` in its manifest `registers`; `translate:codec@1` registrations must also declare `formats`.
 2. The unit calls `register(name, impl)` on the implementation position via its service proxy.
-3. The loader verifies whether this registration was declared in the manifest; undeclared calls throw `SlotError` immediately.
-4. The registration is bound to the caller's effect context; uninstallation automatically removes the entry.
+3. The loader checks the current caller instance and manifest permission first. Undeclared calls throw `SlotError`; this check does not yet count as a registration.
+4. Occupancy and options are checked, and a cleanup handle is attached to the caller's effect before permission and occupancy are checked again.
+5. The entry is inserted and recorded as an actual registration, then change notifications run. Unloading or a failure during registration cleans up that exact entry.
 
 Duplicate names are rejected outright; "later registrations overwriting earlier ones" is strictly forbidden:
 
@@ -153,6 +154,10 @@ Duplicate names are rejected outright; "later registrations overwriting earlier 
 | Re-registering identical name after uninstallation | Permitted; previous entry was revoked with its scope |
 
 Calling `register` without prior declaration in the manifest raises a call-site error. Post-load verification additionally checks for "declared in manifest but never registered," unmounting the offending unit. This bidirectional audit turns `registers` into a binding promise rather than a passive suggestion.
+
+Standard implementation and mechanism slots do not count duplicate names, occupied slots, or getter/effect failures before insertion as completed registrations. Post-load verification tracks actions that actually occurred for that loaded instance; removing an entry does not turn this history into a count of current entries.
+
+Activation and removal audits for trusted mechanism hooks are paired by individual request. Multiple hooks for the same action keep separate records, and repeated cleanup cannot remove another hook's audit. If an entry became active before a notification failure or synchronous unload removed it, its actual ON/OFF pair remains. Cleanup covers framework-managed entries and audits; it does not roll back other side effects in listeners or arbitrary JavaScript.
 
 ### Unload Fallback
 

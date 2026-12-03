@@ -48,6 +48,16 @@
 - **混合模式按需异步提权（Hybrid Option 2）**：同步 API 永不阻塞或使用 `queueMicrotask` 延迟；**只有契约中显式声明 `async: true` 的方法允许设为 `'ask-on-use'`**（非 `async: true` 方法或服务级 `invokePolicy` 设为 `'ask-on-use'` 在 `validateContractDecl()` 阶段即被拒绝）。运行期首次调用时，Guard Proxy 悬停返回的 `Promise`、在同单元同动作节点上去重合并并发请求，经独立信任页 `trust.decide()` 请求用户确认（`request.consent.runtime = true`）；确认期间若单元被 `unload()`，兑现时安全中止且不触发真实执行；获批后将节点合并写入信任存储 `approvedActions` 并在内存升级生效，重装同 `archiveHash` 不再重复弹窗。
 - **细粒度审计留痕**：对 `trusted` 的 `hook` / `intercept` / isolate 域内 `provide` 与运行期按需提权生效，统一在 `guard:report` 写入携带 `target` 与规范化 `action` 节点的 `AUDIT_TRUSTED_WRITE_ON` / `AUDIT_TRUSTED_WRITE_OFF` 记录。
 
+## 标准槽位的实际登记与审计
+
+共享 `ImplSlot.register` 与 `MechanismSlot.hook` 先检查声明、权限及调用实例，再检查占用和读取注册选项。清理句柄先进入真实 Cordis effect，随后插入条目，才记录 `performed`／`runtimeWritten` 并通知变更。因此重名、replace 已占用或插入前异常不会虚增装载后核验的实际动作。
+
+内置授权器在 `authorize(caller, request, phase?)` 的 `check` 阶段只核验，在 `commit` 阶段记录实际插入。每次注册使用同一个冻结请求对象及同一授权器；记录绑定原装载实例，无法借同 ID 的后继实例重新使用。变更通知返回后再检查该实例是否已开始卸载。省略阶段的旧两参入口保留原单阶段行为；自定义授权器须显式处理阶段才能获得同样的记账语义。
+
+trusted hook 的内部审计标识逐请求唯一，公开 `guard:report` 字段保持。ON 通知前登记本次状态，OFF 只摘本次记录；通知中同步卸载、通知抛错和重复清理都不能误摘同动作的另一条 hook。弃用实现位提示也只在实际登记后发出。条目已生效后又被撤销，可以留下真实的 ON／OFF 配对，不把它说成从未发生。
+
+清理按条目身份移除，保证释放审计与移除通知均被尝试；清理的新异常不遮盖原注册失败。这里处理标准槽位及其生命周期，未把旧两参自定义写入、`intercept`／`guardedProvide` 或同 realm JavaScript 的所有副作用纳入通用事务。装载后核验仍检查本实例曾真实发生的动作，不改成当前驻留条目数量。
+
 ## 边界限制与卸载清理
 
 - **默认预算上限**：`DEFAULT_BUDGET` 限定单包默认归档体积不超过 1 GiB、文件数不超过 `LISTING_LIMIT`、单文件不超过 256 MiB、解压膨胀比不超过 100；单元可在 `pack.json` 声明更小预算，但不可超出默认上限。
@@ -72,7 +82,7 @@
 - 纯函数裁决入口：`src/core/kernel/guard/judge.ts`（`evaluateGuard`、`judge`、`DEFAULT_BUDGET`、`GuardInput`、`Verdict`）
 - Cordis 内核代理拦截层：`src/core/kernel/guard/proxy.ts`（`KernelGuard`、`createGuardedUnitState`、`resolveStateForContext`）
 - 装载生命周期编排：`src/core/kernel/loader.ts`（`LoaderConfig`、`LoadOutcome`、`ReportEntry`）
-- 自动化验证：`test/unit/guard-policy-tree.test.ts`、`test/contract/guard-lifecycle.test.ts`、`test/contract/guard-proxy-runtime.test.ts`、`test/contract/guard.test.ts`、`test/contract/manifest.test.ts`、`test/unit/rpm.test.ts`、`test/unit/layering.test.ts`
+- 自动化验证：`test/contract/slot-write-accounting.test.ts`、`test/contract/deprecated-slot.test.ts`、`test/unit/guard-policy-tree.test.ts`、`test/contract/guard-lifecycle.test.ts`、`test/contract/guard-proxy-runtime.test.ts`、`test/contract/guard.test.ts`、`test/contract/manifest.test.ts`、`test/unit/rpm.test.ts`、`test/unit/layering.test.ts`
 
 ## 继续阅读
 

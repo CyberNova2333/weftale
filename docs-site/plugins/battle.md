@@ -65,25 +65,33 @@ interface DamagePipeline {
 
 `guard:report` 继续记录 trusted 写边的生效与摘除，公式结果留在战斗快照；两者分别反映准入和计算事实。相关实现见 `src/core/battle/damage.ts`，共用契约见 `test/contract/battle-damage.test.ts`。
 
+### 同组攻击中的目标重定向
+
+内置盘策略在每击调用目标机制前重新检查存活的敌对候选。原目标已被前击击倒时，改选核心格最小的存活候选，并清除属于旧目标的显式格；机制 before 收到已更新的 `current.target`，本击从新目标核心格计算命中。原目标仍有效时保留显式格并严格校验，没有候选时沿现有空目标或结束规则处理。
+
+该规则同时用于默认公式与可选实现。Mod 返回的目标仍可为合法子集或空集，返回顺序不会改变几何原点；已有有效目标的多格覆盖规则保持。
+
 ### binary32-basic：受限的单精度实现
 
 `binary32-basic` 是额外登记的内置条目，登记不会改变默认选择。框架控制面调用 `select('binary32-basic')` 后启用；`select('builtin')` 或 `select(undefined)` 恢复原实现。它随 Battle 根插件存在，不能像外部 Plugin 条目一样单独卸载。
 
 | 支持范围 | 条件 |
 | --- | --- |
-| 战斗与单位 | 内置 `format: 1`，一名我方对一名敌方，每个单位只占核心单格；各有五张无方向的 `gather` 卡，发牌规则 `deal.hand >= 3` |
-| 属性与效果 | 攻防、HP 与最大 HP 为非负 int32，双方为 `none` 属性；无秘技或化身定义、技能、被动、状态、卡加成、接力加伤或效果、蓄势及逐格防御；正常 MP、gauge 累积允许 |
-| 当前攻击 | 普通 `gather`，有效出卡位置与 combo、`chain = -1`、零接力加伤；非空目标只能是对方核心格，四项判定均为零，无线性或逐格状态判定 |
+| 战斗与单位 | 内置 `format: 1`，我方 1–5 名、敌方 1–9 名；全局 ID 唯一，每名只占 0–8 中一个核心格，同侧格不冲突、异侧同格合法。每名各有五张无方向的 `gather` 卡，发牌规则 `deal.hand >= 3` |
+| 属性与效果 | 攻防、HP 与最大 HP 为非负 int32，所有单位为 `none` 属性；无秘技或化身定义、技能、被动、状态、卡加成、接力加伤或效果、蓄势及逐格防御；正常 MP、gauge 累积允许 |
+| 当前攻击 | 普通 `gather`，有效出卡位置与 combo、`chain = -1`、零接力加伤；每次非空公式只计算一个实际敌对目标的核心格，actor／target 按 ID 绑定，四项判定均为零，无线性或逐格状态判定 |
+
+编成人数、身份、占位及支持域校验覆盖整个单位列表，包括已倒下和本击不参与者；列表重排不改变实际攻防绑定。正常 MP、gauge 增长和无附加伤害／效果的角色转交继续允许。同时多目标、多格与额外效果仍不在此条目的支持范围。
 
 规则还须满足受限数值条件：`baseMin >= 1`、`max >= baseMin`，二者是可被 binary32 精确表示的非负 int32；`theoreticalMin = baseMin / 2`。浮动区间在 `[0, 2]` 内以 1 为中心对称，gather 四项系数均为有限的 `0–100`，无属性及普通攻击场景加成为缺省或 1，相关状态区间包含中性值。完整边界与逐步运算说明见 `src/core/battle/README.md` 及 `pack/binary32-basic.ts`、`pack/binary32-scalar.ts`。
 
 计算在指定步骤舍入到 binary32，先应用浮动，再乘卡系数，随后处理上限与一次低值替换，最后转为最近整数，半值远离零。伤害事件保留请求整数；实际扣血和伤害统计按被移除的 HP 计，不把致死超额计入统计。
 
-真实、非空的公式调用消耗一个随机样本；进入低值替换分支时消耗第二个。浮动半宽为零也按所走分支消耗样本。该计数只指公式阶段，不包含发牌等既有阶段。`expected: true` 使用固定中点样本并完整执行舍入链，是中点估计，不是严格数学期望；它不推进真实随机状态，输出完全省略 `random`。合法空目标在完成基础域与数值校验后返回零事件、零随机样本。
+真实、非空的公式调用消耗一个随机样本；进入低值替换分支时消耗第二个。浮动半宽为零也按所走分支消耗样本。该计数只指公式阶段，不包含发牌等既有阶段。`expected: true` 使用固定中点样本并完整执行舍入链，是中点估计，不是严格数学期望；它不推进真实随机状态，输出完全省略 `random`。合法空目标在完成完整编成、当前攻击及数值参数校验后返回零事件、零随机样本；不伪造对手属性，也不执行浮动、伤害或整数化计算。
 
 `before` 处理后的输入也必须满足支持范围。域外输入明确失败，由现有事务回滚，不会暗中切到 `builtin`；有 `replace` 接管时不会运行本实现。当前没有新增 Shell 选择界面或选择持久化，也不提供跨实现、跨版本的同 seed 轨迹保证。
 
-验证入口为 `test/unit/battle-binary32-basic.test.ts`、`test/contract/battle-binary32-basic.test.ts` 和 `test/contract/battle-binary32-vectors.test.ts`，分别定位逐步计算与域拒绝、真实框架选择及回滚、共用逐步向量对照；整数化与 HP 子链另见 `battle-damage-stages.test.ts`。
+验证入口包括原有 `battle-binary32-basic.test.ts`、`battle-binary32-vectors.test.ts` 与 `battle-damage-stages.test.ts`；共享契约新增 `battle-binary32-roster.test.ts` 的完整编成域、`battle-binary32-roster-host.test.ts` 的实际宿主多回合／AUTO／重播与回滚，以及 `battle-targeting-current.test.ts` 的目标和格一致性。
 
 ## 运行载荷
 

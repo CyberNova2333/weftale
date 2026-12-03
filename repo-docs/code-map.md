@@ -53,6 +53,7 @@
 | 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
 | --- | --- | --- | --- |
 | `src/shared/rpm.ts` | RPM 形状防篡改校验与 JCS+SHA-256 哈希同算实现 | `isRpmShape / computeManifestHash / hashedRpmFields` | `build/rpm-plugin.ts`、`src/boot/main.ts` |
+| `src/shared/slots.ts`、`src/core/kernel/{loader,guard/proxy}.ts` | 标准槽位先校验再按实际插入记账；清理按请求与条目身份配对，覆盖异常和同步卸载 | `ImplSlot.register / MechanismSlot.hook / WriteAuthorizer` | `test/contract/slot-write-accounting.test.ts`、`test/contract/deprecated-slot.test.ts` |
 
 相关验证：`test/unit/rpm.test.ts`、`test/unit/layering.test.ts`。
 
@@ -72,7 +73,8 @@
 | `src/core/kernel/loader.ts` | 编排七步单元装载、作用域注入、数据挂载、非拒绝弃用实现位审计（`AUDIT_DEPRECATED_SLOT`）与卸载回滚 | `LoaderConfig / LoadOutcome / ReportEntry` | Kernel 内部、外壳有限控制面与 `test/contract/deprecated-slot.test.ts` |
 | `src/core/asset/{variant-rules,pipeline,index}.ts` | 校验自动变体旁文件，在解析阶段冻结规则与环境，维护候选依赖及缓存失效 | `parseVariantRules / matchingVariants / AssetPipeline` | `test/unit/asset-variants.test.ts`、`test/contract/asset-variants.test.ts` |
 | `src/core/translate/{memory,jobs,index}.ts`、`src/core/kernel/loader.ts`、`src/shell/translate.ts` | 在选定 codec 的实际作用域下管理内存产物会话，经普通目录读取与准入逐包装卸；关闭后释放来源 | `TranslateControl / PreparedOnlineTranslation / KernelOnlineSession / createMemoryOutput` | `src/boot/main.ts` 协调封闭控制面；`test/contract/translate-online.test.ts` 与 `test/ui/translate-board.test.ts` |
-| `src/core/battle/index.ts`、`src/core/battle/pack/{binary32-basic,binary32-scalar,damage-stages}.ts` | 显式选择受限的 binary32 伤害条目，逐步舍入并计算请求伤害与 HP 子链；保留默认 builtin，域外明确失败 | `binary32Basic / sampleBinary32Basic / roundAndApplyDamage` | `test/unit/battle-binary32-basic.test.ts`、`test/contract/battle-binary32-basic.test.ts` 与 `test/contract/battle-binary32-vectors.test.ts` |
+| `src/core/battle/index.ts`、`src/core/battle/pack/{binary32-basic,binary32-scalar,damage-stages}.ts` | 显式选择受限的 binary32 伤害条目；多单位编成逐击只算一个敌对核心格，按实际身份绑定攻防，空目标完整校验后不计算；保留默认 builtin 与逐步标量数值 | `binary32Basic / sampleBinary32Basic / roundAndApplyDamage` | `test/contract/battle-binary32-{basic,roster,roster-host,vectors}.test.ts`、`test/unit/battle-binary32-basic.test.ts` |
+| `src/core/battle/pack/{strike,defaults}.ts` | 每击在目标机制前重定向失效目标并清旧格；有效目标显式格、多格覆盖和 Mod 子集原点保持 | `targetStep / defaultTargeting` | `test/contract/battle-targeting-current.test.ts`、`test/contract/battle-binary32-roster-host.test.ts` |
 | `src/core/*/contract.ts` | 声明 16 个已实现大插件（`runtime` 15、`editor` 16）的服务方法、阶段策略与插槽 | 各根插件契约导出 | `build/rpm-plugin.ts` 与 `Kernel` |
 
 相关专题：[七步单元装载管线与三态 guard 裁决](modules/loader-and-guard.md)；相关验证：`pnpm run test:node -- rpm`、`pnpm run test:node -- layering`。

@@ -22,9 +22,15 @@
 
 `battle:damage-pipeline@1`（public、single、fallback）默认 `builtin`，条目为同步 `resolve(DamageInput): FormulaOutput`。输入沿用公式输入并增加 `expected`；实现只拿只读副本。每次 host 提交固定生效实现，下一次重新读取；切走再切回也拒绝，无关登记不打断。选择仍仅经框架控制面，获选的外部 Plugin 条目卸载后下一次计算回落。
 
-公式机制按 before → 当前实现或 replace → after 执行；replace 不运行被替代实现。实现返回值先校验，再交给 after 一个可修改的隔离副本，兼容原地后处理；最终输出再按原始目标校验；期望推演中两处都禁止 random。缺方法、异步、不可克隆或坏输出明确失败，不回落掩盖错误。`builtin` 的数值与攻击阶段保持原规则。
+公式机制按 before → 当前实现或 replace → after 执行；replace 不运行被替代实现。实现返回值先校验，再交给 after 一个可修改的隔离副本，兼容原地后处理；最终输出再按原始目标校验；期望推演中两处都禁止 random。缺方法、异步、不可克隆或坏输出明确失败，不回落掩盖错误。`builtin` 的数学公式保持原规则；同组攻击中失效目标的每击重定向见下文。
 
 `PackState.log` 的 `formula` 记录包含实际来源、调用前输入摘要、最终事件及公式阶段随机前后状态，只在真实成功提交中保留；推演不追加、失败回滚、界面不显示。trusted 写边审计仍在 `guard:report`，不混用两类记录。条目与校验见 [damage.ts](damage.ts)，默认公式见 [defaults.ts](pack/defaults.ts)，消费与记录见 [strike.ts](pack/strike.ts)。
+
+### 每击目标与命中格
+
+内置盘策略在每击调用目标机制前重新取得存活的敌对候选。原目标已被前击击倒时，选核心格最小的存活候选，更新 `current.target` 并清除旧 `targetCell`；目标机制的 before 因此看到已归一的快照，本击从新目标核心格计算覆盖。原目标仍有效时保留显式格，坏格仍拒绝；没有候选时沿既有空目标或结束规则处理。
+
+机制返回的目标仍是候选子集，不能用返回列表的第一项替换几何原点。有效目标的多格覆盖与原逐格结算不变。这项修复同时适用于 `builtin` 与选中的伤害实现，避免目标已切换但仍沿旧格空算或报错。
 
 ### binary32-basic 的支持域与数值链
 
@@ -34,12 +40,14 @@
 
 | 输入部分 | 接纳条件 |
 | --- | --- |
-| 战斗与单位 | 内置 `PackState.format = 1`；恰有一名我方和一名敌方，ID 不同，每方只有核心单格。双方各五张无方向 `gather` 卡，`ruleset.deal.hand >= 3`；不要求行动中的剩余手牌仍有三张 |
+| 战斗与单位 | 内置 `PackState.format = 1`；我方 1–5 名、敌方 1–9 名，ID 非空且全局唯一。每名 cell 为 0–8、cells 恰为 [cell]，同侧核心格不冲突、异侧同格合法。每名各五张无方向 `gather` 卡，`ruleset.deal.hand >= 3`；不要求行动中的剩余手牌仍有三张 |
 | 已形成属性 | 攻击、防御、HP、最大 HP 均为非负 int32，HP 不超过最大 HP。`0 <= mp10 <= mpCap10 <= 100000`，gauge 为 `0..ruleset.relayGauge` 的整数；正常 MP、gauge 累积不因此被拒绝 |
-| 排除效果 | 双方 `element = 'none'`；秘技及化身定义缺省，技能、被动、状态、接力效果为空，卡加成及逐格防御表为空，蓄势与接力加伤为零 |
-| 当前攻击 | `current.actor` 与攻击方一致、`kind = 'gather'`；position 为 `0..2`、combo 为 `0..3` 的整数，`chain = -1`、`relayDamage = 0`，额外 coefficient、direction、range 缺省 |
-| 非空目标 | 仅对方唯一单位，`current.target` 一致，targetCell 缺省或核心格；hitCells 仅含对方核心格。rolls.targets 仅含该目标，crit、ignoreDef、variable、ignoreCut 四项均为零，linear 为空，cells 缺省或为空 |
-| 空目标与模式 | 空目标仍校验基础域及数值规则，但不要求非空目标专用的 current.target、hitCells 或 rolls 数据。`input.expected` 是模式依据；随机描述仍须为合法的 mulberry32 与 uint32 状态 |
+| 排除效果 | 所有单位 `element = 'none'`；秘技及化身定义缺省，技能、被动、状态、接力效果为空，卡加成及逐格防御表为空，蓄势与接力加伤为零 |
+| 当前攻击 | actor 按 ID 唯一解析到单位列表，`current.actor` 与其一致、`kind = 'gather'`；position 为 `0..2`、combo 为 `0..3` 的整数，`chain = -1`、`relayDamage = 0`，额外 coefficient、direction、range 缺省 |
+| 非空目标 | 恰有一个可解析的敌对单位，按实际目标的防御和 HP 计算，`current.target` 与其一致；targetCell 缺省或该核心格，hitCells 仅含该核心格。rolls.targets 仅含该目标，crit、ignoreDef、variable、ignoreCut 四项均为零，linear 为空，cells 缺省或为空 |
+| 空目标与模式 | 空目标仍完整校验编成、actor、当前普通攻击与数值规则，但不要求非空目标专用的 current.target、hitCells 或 rolls 数据；不伪造对手属性，不执行浮动、伤害或整数化计算。`input.expected` 是模式依据；随机描述仍须为合法的 mulberry32 与 uint32 状态 |
+
+单位数量、身份、占位与支持域检查包含已倒下和本击不参与的所有成员，数组顺序不影响 actor／target 绑定。HP 为零的保留成员合法，实际行动仍由宿主过滤。正常 MP、gauge 累积，以及零附加伤害、空效果的既有角色转交继续允许；同时多目标、多格或额外效果仍在本条目支持域外。
 
 规则首先通过既有 `validateRuleset`，并满足以下限制：
 
@@ -53,7 +61,7 @@
 
 真实非空调用按所走分支消耗一个或两个 mulberry32 样本，r 为零也消耗。计数只包括公式阶段，不包括发牌或其他既有阶段。`expected: true` 用固定字 `0x80000000` 走同一舍入链，必要时第二个样本仍用该字；这是中点估计，不是严格数学期望。推演与合法空目标完全省略 `random`，不推进真实随机状态；合法空目标还返回空事件列表。
 
-实现入口为 [binary32-basic.ts](pack/binary32-basic.ts)，逐步标量与轨迹为 [binary32-scalar.ts](pack/binary32-scalar.ts)，整数化及 HP 子链为 [damage-stages.ts](pack/damage-stages.ts)。验证入口包括 `test/unit/battle-binary32-basic.test.ts`、`test/contract/battle-binary32-basic.test.ts`、`test/contract/battle-binary32-vectors.test.ts` 及 unit/contract 下的 `battle-damage-stages.test.ts`；各入口覆盖的范围不能替代实际运行结果或扩展为完整战斗兼容结论。
+实现入口为 [binary32-basic.ts](pack/binary32-basic.ts)，逐步标量与轨迹为 [binary32-scalar.ts](pack/binary32-scalar.ts)，整数化及 HP 子链为 [damage-stages.ts](pack/damage-stages.ts)。验证入口包括原有 `battle-binary32-basic`、`battle-binary32-vectors` 与 `battle-damage-stages` 的 unit／contract 用例；`test/contract/battle-binary32-roster.test.ts` 检查完整编成域和空目标参数，`battle-binary32-roster-host.test.ts` 检查真实宿主中的多单位手动／AUTO、重播与回滚，`battle-targeting-current.test.ts` 检查每击目标、显式格和机制子集。各入口覆盖的范围不能替代实际运行结果或扩展为完整战斗兼容结论。
 
 ### 奖励与结算进度
 

@@ -69,25 +69,33 @@ The latest successful submission's `PackState.log` includes `t: 'formula'` recor
 
 `guard:report` continues to record trusted write activation and removal; formula results belong to the battle snapshot. Implementation: `src/core/battle/damage.ts`. Shared contracts: `test/contract/battle-damage.test.ts`.
 
+### Retargeting within an attack group
+
+Before invoking the targeting mechanism for each hit, the built-in policy checks the living opposing candidates again. If an earlier hit defeated the original target, it selects the living candidate with the lowest core-cell index and clears the old target's explicit cell. Before hooks receive the updated `current.target`, and coverage starts from the new target's core cell. A still-valid target retains its explicit cell and strict validation. With no candidates, the existing empty-target or battle-ending rules apply.
+
+This rule serves both the default formula and selected implementations. A Mod may still return a valid subset or no targets; its output order does not change the geometric origin. Existing multi-cell coverage for valid targets is preserved.
+
 ### binary32-basic: a restricted single-precision implementation
 
 `binary32-basic` is an additional built-in entry; registering it does not change the default selection. The framework control plane enables it with `select('binary32-basic')`. Calling `select('builtin')` or `select(undefined)` restores the original implementation. The entry lives with the Battle root plugin and cannot be individually unloaded like an external Plugin entry.
 
 | Supported scope | Conditions |
 | --- | --- |
-| Battle and units | Built-in `format: 1`, one ally and one enemy, each occupying only its core cell; five directionless `gather` cards per unit, with `deal.hand >= 3` |
-| Attributes and effects | Nonnegative int32 attack, defense, HP and maximum HP; both units use element `none`. No finisher or avatar definitions, skills, passives, statuses, card bonuses, relay damage or effects, stacks, or per-cell defense. Normal MP and gauge accumulation is allowed |
-| Current attack | Ordinary `gather`, valid position and combo, `chain = -1`, and zero relay damage. A non-empty target must be the opponent's core cell; all four roll flags are zero, with no linear or per-cell status rolls |
+| Battle and units | Built-in `format: 1`, 1–5 allies and 1–9 enemies; globally unique IDs and one core cell per unit in 0–8. Cells cannot overlap on the same side; opposing sides may use the same index. Five directionless `gather` cards per unit, with `deal.hand >= 3` |
+| Attributes and effects | Nonnegative int32 attack, defense, HP and maximum HP; all units use element `none`. No finisher or avatar definitions, skills, passives, statuses, card bonuses, relay damage or effects, stacks, or per-cell defense. Normal MP and gauge accumulation is allowed |
+| Current attack | Ordinary `gather`, valid position and combo, `chain = -1`, and zero relay damage. Each non-empty formula call handles one actual opposing target's core cell, binding actor and target by ID; all four roll flags are zero, with no linear or per-cell status rolls |
+
+Roster counts, identity, occupied cells and supported-domain checks cover every unit, including defeated and uninvolved members. Reordering the list does not change which attack and defense values are used. Normal MP and gauge growth, and existing actor handoffs with no additional damage or effects, remain allowed. Simultaneous multiple targets, multi-cell units and additional effects remain outside this implementation's scope.
 
 The rules must also meet restricted numeric conditions: `baseMin >= 1` and `max >= baseMin`, both nonnegative int32 values exactly representable in binary32; `theoreticalMin = baseMin / 2`. The variance interval lies within `[0, 2]` and is symmetric around 1. All four gather coefficients are finite values in `0–100`; the element-none and ordinary-attack modifiers are absent or 1, and relevant status intervals contain their neutral values. See `src/core/battle/README.md`, `pack/binary32-basic.ts` and `pack/binary32-scalar.ts` for the complete bounds and arithmetic steps.
 
 Calculation rounds to binary32 at specified steps, applies variance before the card coefficient, handles the upper cap and a single low-result replacement, then rounds to the nearest integer with ties away from zero. Damage events retain the requested integer; HP removal and damage statistics count only HP actually removed, excluding overkill.
 
-A real, non-empty formula call consumes one random sample, or two when the low-result replacement branch runs. A zero variance half-width still consumes samples according to the branch taken. This count covers only the formula stage, excluding existing stages such as dealing. `expected: true` uses fixed midpoint samples through the full rounding chain: it is a midpoint estimate, not an exact mathematical expectation. It does not advance the real random state and omits `random` entirely. A valid empty target set returns no events and consumes no samples after basic-domain and numeric validation.
+A real, non-empty formula call consumes one random sample, or two when the low-result replacement branch runs. A zero variance half-width still consumes samples according to the branch taken. This count covers only the formula stage, excluding existing stages such as dealing. `expected: true` uses fixed midpoint samples through the full rounding chain: it is a midpoint estimate, not an exact mathematical expectation. It does not advance the real random state and omits `random` entirely. A valid empty target set returns no events and consumes no samples after validating the full roster, current attack and numeric parameters. It invents no opposing attributes and performs no variance, damage or integer-conversion calculation.
 
 Inputs after `before` hooks must also satisfy the supported scope. Out-of-domain inputs fail explicitly and use the existing transaction rollback; they never silently switch to `builtin`. A `replace` hook bypasses this implementation. There is no new Shell selection UI or selection persistence, and no guarantee of identical trajectories for the same seed across implementations or versions.
 
-Validation entry points are `test/unit/battle-binary32-basic.test.ts`, `test/contract/battle-binary32-basic.test.ts` and `test/contract/battle-binary32-vectors.test.ts` for staged arithmetic and domain rejection, framework selection and rollback, and shared step-by-step vector comparisons respectively. Integer conversion and HP application are covered separately by `battle-damage-stages.test.ts`.
+Validation retains `battle-binary32-basic.test.ts`, `battle-binary32-vectors.test.ts` and `battle-damage-stages.test.ts`. Shared contracts add full-roster validation in `battle-binary32-roster.test.ts`, actual host multi-turn/AUTO/replay and rollback checks in `battle-binary32-roster-host.test.ts`, and target/cell consistency in `battle-targeting-current.test.ts`.
 
 ## Runtime Payloads
 
