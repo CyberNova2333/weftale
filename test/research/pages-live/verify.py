@@ -59,7 +59,7 @@ def run(engine,records,save):
         context=browser.new_context()
         context.set_default_timeout(10000)
         try:
-            for role,label,entry in [("runtime","运行时","index.html"),("editor","编辑器","editor.html")]:
+            for role,label,entry in [("runtime","进入运行时","index.html"),("editor","打开编辑器","editor.html")]:
                 page=context.new_page();responses=[];failures=Counter();errors=[];start=time.monotonic()
                 def observe(response):
                     if response.url.startswith((SHELL+"/",TRUST+"/")):
@@ -71,7 +71,10 @@ def run(engine,records,save):
                 try:
                     response=page.goto(SHELL+"/",wait_until="domcontentloaded",timeout=30000)
                     assert response and response.status==200,"主站入口不可读"
-                    link=page.get_by_role("link",name=label,exact=True);path=link.get_attribute("href")
+                    # 首页主视觉与入口卡片使用相同文案；从主视觉的唯一可见入口实际点击。
+                    link=page.locator(".entry-hero").get_by_role("link",name=label,exact=True)
+                    assert link.count()==1 and link.is_visible(),"首页主入口缺失或不唯一"
+                    path=link.get_attribute("href")
                     expected_path="/offline-app/"+EXPECTED_SCOPES[role]+"/bootstrap.html"
                     assert path==expected_path,"入口没有指向本次批准的新版本"
                     row["checks"].append("exact-current-entry")
