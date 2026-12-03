@@ -423,12 +423,15 @@ def zip_files(files, output, comment=b""):
         archive.comment = comment
 
 def output_values(**values):
+    lines = []
+    for name, value in values.items():
+        require(re.fullmatch(r"[a-z_][a-z0-9_]*", name)
+                and "\n" not in str(value) and "\r" not in str(value), "输出字段不合格")
+        lines.append(name + "=" + str(value) + "\n")
     path = os.environ.get("GITHUB_OUTPUT")
     if path:
         with open(path, "a", encoding="utf8") as stream:
-            for name, value in values.items():
-                require(re.fullmatch(r"[a-z_]+", name) and "\n" not in str(value), "输出字段不合格")
-                stream.write(name + "=" + str(value) + "\n")
+            stream.writelines(lines)
     print(json.dumps(values, ensure_ascii=False), flush=True)
 
 def inspect(work, resume=False):

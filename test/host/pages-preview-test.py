@@ -88,6 +88,79 @@ def receipt_for(plan, phase, *, ready=False):
 def asset_metadata(spec, name):
     return {"id": spec["id"], "size": spec["bytes"], "digest": "sha256:" + spec["sha256"], "state": "uploaded", "name": name}
 
+class OutputValues(unittest.TestCase):
+    """直接检查真实输出函数，避免发布夹具的输出 Mock 掩盖环境文件回归。"""
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="weftale-preview-output-")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+
+    def assert_rejected_without_write(self, values):
+        previous = b"already=preserved\n"
+        for exists in (False, True):
+            output = self.root / ("existing-output" if exists else "missing-output")
+            if exists:
+                output.write_bytes(previous)
+            else:
+                self.assertFalse(output.exists())
+            captured = io.StringIO()
+            with self.subTest(existing_output=exists), \
+                    patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}), \
+                    contextlib.redirect_stdout(captured), \
+                    self.assertRaisesRegex(ValueError, "输出字段不合格"):
+                M.output_values(**values)
+            if exists:
+                self.assertEqual(output.read_bytes(), previous)
+            else:
+                self.assertFalse(output.exists())
+            self.assertEqual(captured.getvalue(), "")
+
+    def test_accepts_package_sha256_and_package_bytes_in_real_output_file(self):
+        output = self.root / "github-output"
+        output.write_bytes(b"already=preserved\n")
+        digest = "c" * 64
+        captured = io.StringIO()
+        with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}), contextlib.redirect_stdout(captured):
+            M.output_values(package_sha256=digest, package_bytes=321, _artifact2="ready")
+        self.assertEqual(output.read_bytes(),
+                         ("already=preserved\npackage_sha256=" + digest +
+                          "\npackage_bytes=321\n_artifact2=ready\n").encode("utf8"))
+        self.assertEqual(json.loads(captured.getvalue()),
+                         {"package_sha256": digest, "package_bytes": 321, "_artifact2": "ready"})
+
+    def test_invalid_field_does_not_leave_partial_output(self):
+        for name in ("", "2package", "Package_sha256", "package-sha256", "package sha256",
+                     "package=sha256", "package\nsha256", "package\rsha256", "字段"):
+            with self.subTest(name=name):
+                self.assert_rejected_without_write({"package_bytes": 321, name: "rejected"})
+
+    def test_cr_and_lf_values_do_not_leave_partial_output(self):
+        for value in ("ready\ninjected=1", "ready\rinjected=1", "ready\r\ninjected=1"):
+            with self.subTest(value=value):
+                self.assert_rejected_without_write({"package_bytes": 321, "package_sha256": value})
+
+    def test_missing_or_empty_output_still_validates_fields_and_values(self):
+        for configured in (None, ""):
+            for invalid in ({"package-sha256": "rejected"}, {"package_sha256": "x\ny"},
+                            {"package_sha256": "x\ry"}):
+                captured = io.StringIO()
+                with self.subTest(configured=configured, invalid=invalid), patch.dict(os.environ), \
+                        contextlib.redirect_stdout(captured):
+                    os.environ.pop("GITHUB_OUTPUT", None)
+                    if configured is not None:
+                        os.environ["GITHUB_OUTPUT"] = configured
+                    with self.assertRaisesRegex(ValueError, "输出字段不合格"):
+                        M.output_values(package_bytes=321, **invalid)
+                self.assertEqual(captured.getvalue(), "")
+
+    def test_missing_output_prints_valid_values(self):
+        captured = io.StringIO()
+        with patch.dict(os.environ), contextlib.redirect_stdout(captured):
+            os.environ.pop("GITHUB_OUTPUT", None)
+            M.output_values(package_sha256="c" * 64, package_bytes=321)
+        self.assertEqual(json.loads(captured.getvalue()),
+                         {"package_sha256": "c" * 64, "package_bytes": 321})
+
 class Preview(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
