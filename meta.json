@@ -7,7 +7,7 @@
     "zh": "Weftale · 织叙 — 基于网页与 Tauri 2 的视觉小说（ADV）框架",
     "en": "Weftale · Web & Tauri 2 Visual Novel (ADV) Framework"
   },
-  "visibility": "upcoming",
+  "visibility": "public",
   "status": "active",
   "category": "media-engine",
   "featured": true,
@@ -86,11 +86,11 @@
     "pnpm test"
   ],
   "roadmap": {
-    "stage": "整理中 · 待公开",
-    "stageEn": "Upcoming · Cleaning Up",
+    "stage": "开发中 · 公开预览",
+    "stageEn": "In development · Public preview",
     "milestone": {
-      "zh": "核心插件、扩展检查与文档站已基本写完，正在做公开前的代码与资源整理。",
-      "en": "Core plugins, extension checks, and docs are in place; finishing repository cleanup before public release."
+      "zh": "源码仓库与体验预览已公开，核心功能和文档持续开发、验证与完善。",
+      "en": "The source repository and preview are public; core features and documentation remain under active development, validation, and refinement."
     }
   },
   "additionalTermsConsent": {

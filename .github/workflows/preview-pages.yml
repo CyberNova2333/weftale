@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       skip_deploy:
-        description: '仅检查和构建私有候选，不上传 Release、不部署、不触发信任站'
+        description: '仅检查和构建固定候选，不上传 Release、不部署、不触发信任站'
         type: boolean
         default: false
       resume_pending:

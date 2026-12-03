@@ -16,7 +16,7 @@ EXPECTED_SCOPES={}
 SHELL=TRUST=""
 
 def load_expectations(lock_path,versions_path):
-    """只接受已验证私有计划/固定工件导出的期望，不从公网回执推导期望。"""
+    """只接受已验证发布计划/固定工件导出的期望，不从公网回执推导期望。"""
     def read(path):
         assert path.is_file() and not path.is_symlink() and path.stat().st_size<=256*1024,"期望文件须为有界普通文件"
         value=json.loads(path.read_text(encoding="utf8"))
@@ -163,7 +163,7 @@ def run(engine,records,save):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine",choices=["chromium","firefox","webkit"],required=True)
-    parser.add_argument("--lock",type=Path,required=True,help="已验证私有计划/固定工件导出的当前期望锁")
+    parser.add_argument("--lock",type=Path,required=True,help="已验证发布计划/固定工件导出的当前期望锁")
     parser.add_argument("--versions",type=Path,required=True,help="同一批准工件的精确 versions.json")
     parser.add_argument("--report",type=Path,required=True);args=parser.parse_args()
     records=[];report={"engine":args.engine,"prepare_seconds":PREPARE_SECONDS,"scope":"仅在线；编辑器复用本次浏览器上下文，不代表离线或完整进程重启验收", "records":records}

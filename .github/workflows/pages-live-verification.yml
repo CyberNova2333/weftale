@@ -26,7 +26,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: 从固定私有计划或正式工件读取期望
+      - name: 从固定发布计划或正式工件读取期望
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 build/pages-preview.py live-config --work "$RUNNER_TEMP/live-config"

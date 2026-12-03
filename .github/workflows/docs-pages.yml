@@ -27,7 +27,7 @@ on:
         type: boolean
         default: false
       prepare_experience:
-        description: '仅生成私有双源体验发布候选（不部署、不通知中央站）'
+        description: '仅生成双源体验发布候选（不部署、不通知中央站）'
         required: false
         type: boolean
         default: false
@@ -127,7 +127,7 @@ jobs:
         run: |
           echo "name=private-docs-preview-guard-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           echo "pages_name=docs-pages-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-      - name: 保存私有文档部署守卫
+      - name: 保存文档部署守卫
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ steps.guard_name.outputs.name }}
@@ -140,7 +140,7 @@ jobs:
           path: unified-pages
 
   experience_candidate:
-    name: 构建私有双源体验发布候选（不部署）
+    name: 构建双源体验发布候选（不部署）
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.prepare_experience && !inputs.skip_deploy
     needs: build
     runs-on: ubuntu-latest
@@ -190,7 +190,7 @@ jobs:
         with:
           name: verified-documentation-snapshot
           path: central-snapshot
-      - name: 组装双源发布候选（仅本次私有构建）
+      - name: 组装双源发布候选（仅构建验证）
         run: |
           set -eu
           python3 central-publisher/scripts/pages_transfer.py stage --folder central-snapshot --site central-transfer-pages --transfer-only
@@ -234,7 +234,7 @@ jobs:
         with:
           name: ${{ needs.stage.outputs.guard_artifact }}
           path: ${{ runner.temp }}/preview
-      - name: 核对私有来源历史与发布序号
+      - name: 核对文档来源历史与发布序号
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 central-publisher/scripts/pages_transfer.py guard

@@ -249,7 +249,7 @@ class Preview(unittest.TestCase):
         self.stack.enter_context(patch.dict(os.environ, {"GITHUB_REPOSITORY": REPOSITORY, "GITHUB_SHA": CANDIDATE,
                                                         "GITHUB_OUTPUT": ""}))
         self.stack.enter_context(patch.object(M, "public", side_effect=self.public))
-        self.stack.enter_context(patch.object(M, "private_file", side_effect=self.private))
+        self.stack.enter_context(patch.object(M, "release_file", side_effect=self.release_file))
         self.stack.enter_context(patch.object(M, "api", side_effect=self.api))
         self.stack.enter_context(patch.object(M, "release", side_effect=lambda *a, **k: self.release_info))
         self.stack.enter_context(patch.object(M.PUB, "read_lock", return_value=copy.deepcopy(self.fixture.base_lock)))
@@ -285,7 +285,7 @@ class Preview(unittest.TestCase):
         response.headers = {"Content-Length": str(len(data)), "Content-Encoding": "identity"}
         return response
 
-    def private(self, spec, output, **kwargs):
+    def release_file(self, spec, output, **kwargs):
         M.asset(spec)
         source = self.assets[spec["id"]]
         self.assertEqual(M.description(source, spec["id"]), spec)
@@ -630,7 +630,7 @@ class Preview(unittest.TestCase):
         self.assertFalse((output / "preview-release.json").exists())
         self.assertEqual(raw(output / "index.html"), raw(self.fixture.base_main / "index.html"))
 
-    def test_live_config_uses_private_expectations_and_rejects_pending(self):
+    def test_live_config_uses_fixed_expectations_and_rejects_pending(self):
         self.published("pending")
         with self.assertRaises(ValueError):
             M.live_config(self.work)

@@ -127,7 +127,7 @@ Update the walkthrough for input/output or boundary changes and the code map for
 
 - **项目名称**：Weftale · 织叙 — 基于网页与 Tauri 2 的视觉小说（ADV）框架
 - **项目简介**：用 Cordis 做插件管理的视觉小说（ADV）开发框架，同一套前端代码可以直接在浏览器里跑，也可以用 Tauri 2 打包成桌面或移动端应用。
-- **公开状态**：整理中 (upcoming) · 分类：`media-engine` · 主语言：`TypeScript`
+- **公开状态**：已公开 (public) · 项目阶段：持续开发 · 分类：`media-engine` · 主语言：`TypeScript`
 - **元数据说明**：仓库根目录的 [`meta.json`](meta.json) 供个人主页（[`cybernova-homepage`](https://github.com/CyberNova2333/cybernova-homepage)）读取项目简介、功能说明、技术栈和常用命令。修改项目主要功能、技术栈或文档站链接时请同步更新 `meta.json`。
 
 ## 文档维护与发布边界 / Documentation publication boundary

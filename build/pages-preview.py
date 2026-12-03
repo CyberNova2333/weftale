@@ -146,23 +146,23 @@ def public_file(url, expected, output, timeout=300):
         signal.signal(signal.SIGALRM, previous_handler)
     return output
 
-def private_file(spec, output, *, name=None):
+def release_file(spec, output, *, name=None):
     asset(spec)
     if output.exists():
         require(output.is_file() and not output.is_symlink() and output.stat().st_size == spec["bytes"]
                 and sha_file(output) == spec["sha256"], "缓存工件与固定身份不符")
         return output
     meta = api(f"repos/{repository()}/releases/assets/{spec['id']}")
-    require(meta["size"] == spec["bytes"] and meta.get("state") == "uploaded", "私有工件元数据不符")
+    require(meta["size"] == spec["bytes"] and meta.get("state") == "uploaded", "固定工件元数据不符")
     if name:
-        require(meta["name"] == name, "私有工件名称不符")
-    require(meta.get("digest") in (None, "sha256:" + spec["sha256"]), "私有工件服务端摘要不符")
+        require(meta["name"] == name, "固定工件名称不符")
+    require(meta.get("digest") in (None, "sha256:" + spec["sha256"]), "固定工件服务端摘要不符")
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("xb") as stream:
         subprocess.run(["gh", "api", "-H", "Accept: application/octet-stream",
                         f"repos/{repository()}/releases/assets/{spec['id']}"],
                        stdout=stream, check=True, timeout=240)
-    require(output.stat().st_size == spec["bytes"] and sha_file(output) == spec["sha256"], "私有工件字节不符")
+    require(output.stat().st_size == spec["bytes"] and sha_file(output) == spec["sha256"], "固定工件字节不符")
     return output
 
 def description(path, identity):
@@ -180,7 +180,7 @@ def release(commit, *, create=False):
         value = api(f"repos/{repo}/releases", method="POST", payload={
             "tag_name": tag, "target_commitish": commit,
             "name": "网页预览 " + commit[:12],
-            "body": "固定来源的私有预览工件。完整计划最后上传；公开切换以实际双源回执为准。",
+            "body": "固定来源的预览工件。完整计划最后上传；站点切换以实际双源回执为准。",
             "draft": False, "prerelease": True, "make_latest": "false",
         })
     if value is not None:
@@ -214,7 +214,7 @@ def upload(commit, path, name):
         spec = metadata_asset(existing)
         require(spec["bytes"] == path.stat().st_size and spec["sha256"] == sha_file(path), "上传后工件不符")
     with tempfile.TemporaryDirectory(prefix="preview-readback-") as folder:
-        private_file(spec, Path(folder) / name, name=name)
+        release_file(spec, Path(folder) / name, name=name)
     return spec
 
 def validate_versions(value, lock):
@@ -303,7 +303,7 @@ def verified_commit(commit):
 
 def load_plan(ref, work, expected_commit=None):
     asset(ref, SMALL)
-    path = private_file(ref, work / ("plan-" + ref["sha256"] + ".json"), name=PLAN_NAME)
+    path = release_file(ref, work / ("plan-" + ref["sha256"] + ".json"), name=PLAN_NAME)
     plan = validate_plan(decoded(path.read_bytes()))
     require(expected_commit is None or plan["commit"] == expected_commit, "计划来源与公开状态不符")
     verified_commit(plan["commit"])
@@ -348,7 +348,7 @@ def package(lock, work, name):
     if not cache.exists() and uploaded.is_file() and not uploaded.is_symlink():
         if uploaded.stat().st_size == lock["asset"]["bytes"] and sha_file(uploaded) == lock["asset"]["sha256"]:
             os.link(uploaded, cache)
-    path = private_file(lock["asset"], cache)
+    path = release_file(lock["asset"], cache)
     dest = work / name
     if not dest.exists():
         dest.mkdir()
@@ -506,7 +506,7 @@ def make_plan(work):
         plan = load_plan(ctx["planRef"], work, ctx["candidateCommit"])
         return plan, ctx["planRef"]
     if ctx["action"] == "package":
-        private_file(ctx["packageRef"], work / PACKAGE_NAME, name=PACKAGE_NAME)
+        release_file(ctx["packageRef"], work / PACKAGE_NAME, name=PACKAGE_NAME)
     path = work / PACKAGE_NAME
     require(path.is_file() and path.stat().st_size <= PUB.LIMIT, "缺少固定预览包")
     with zipfile.ZipFile(path) as z:
@@ -564,7 +564,7 @@ def make_plan(work):
     trust_zip = work / TRUST_NAME
     existing_trust = find_asset(release(lock["commit"]), TRUST_NAME)
     if existing_trust and not trust_zip.exists():
-        private_file(metadata_asset(existing_trust), trust_zip, name=TRUST_NAME)
+        release_file(metadata_asset(existing_trust), trust_zip, name=TRUST_NAME)
     if trust_zip.exists():
         with zipfile.ZipFile(trust_zip) as archive:
             entries = archive.infolist()
@@ -597,7 +597,7 @@ def stage(plan, ref, phase, docs, work, output):
         base_path, _ = package(plan["base"], work, "base")
         renderer.prepare(lock, docs, output, packet=base_path, pending_packet=candidate_path,
                          fetch=public, repo=repository())
-        trust_zip = private_file(plan["trustArchive"], work / TRUST_NAME, name=TRUST_NAME)
+        trust_zip = release_file(plan["trustArchive"], work / TRUST_NAME, name=TRUST_NAME)
         target = output / "preview-candidate" / (plan["trustArchive"]["sha256"] + ".zip")
         target.parent.mkdir()
         shutil.copyfile(trust_zip, target)

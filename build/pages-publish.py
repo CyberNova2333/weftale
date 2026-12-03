@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
-"""统一发布的审批入口。只使用本仓私有 Release 工件；不自行导出或批准源码。"""
+"""统一发布的审批入口。只使用本仓经批准的固定 Release 工件；不自行导出或批准源码。"""
 import argparse
 import hashlib
 import json
@@ -61,7 +61,7 @@ def validate_lock(lock):
     require(set(lock)==fields or (lock["mode"]=="experience" and set(lock)==fields|{"pending"}), "正式审批字段不合格")
     require(bool(COMMIT.fullmatch(lock.get("commit",""))), "来源提交不合格")
     asset = lock["asset"]
-    require(type(asset.get("id")) is int and asset["id"] > 0 and type(asset.get("bytes")) is int and 0 < asset["bytes"] <= LIMIT and bool(HEX.fullmatch(asset.get("sha256",""))), "固定私有工件审批不合格")
+    require(type(asset.get("id")) is int and asset["id"] > 0 and type(asset.get("bytes")) is int and 0 < asset["bytes"] <= LIMIT and bool(HEX.fullmatch(asset.get("sha256",""))), "固定工件审批不合格")
     sources = lock["sources"]
     require(isinstance(sources,list) and 1 <= len(sources) <= 30, "对应源码审批为空")
     seen=set()
