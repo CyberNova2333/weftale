@@ -70,6 +70,14 @@ describe('单格暴击与一次性防守', () => {
     expect(t.hit()).toMatchObject({ cursor: 0, amount: 880, times: 1, weight: 0.625, hp: 11120 })
     expect(t.hit()).toMatchObject({ cursor: 0, amount: 970, times: 1, weight: 0.390625, hp: 10150 })
   })
+  it('试算先分别结算两条伤害路径，再按未挡住的暴击概率加权', () => {
+    const t = pair(1, 0.5, [], true)
+    Object.assign(t.state.ruleset.damage, { baseMin: 128, theoreticalMin: 64, variance: [1, 1] })
+    Object.assign(t.state.ruleset.cardBase, { gather: Array(4).fill(0.1875) })
+    Object.assign(t.actor, { atk: 256 })
+    expect(t.hit()).toMatchObject({ amount: 80, cursor: 0, weight: 0.5 })
+    expect(t.hit()).toMatchObject({ amount: 88, cursor: 0, weight: 0.25 })
+  })
   it('直接调用须带本击准备值，空目标只校验而不计算', () => {
     const t = pair(1, 1, [midpoint, 0, 0])
     const before = structuredClone(t.state)
@@ -85,7 +93,7 @@ describe('单格暴击与一次性防守', () => {
     ['非千分位', (t: ReturnType<typeof pair>) => Object.assign(t.actor.passives[0]!.effects[0]!, { chance: 0.3333 }), 'chance'],
     ['额外被动', (t: ReturnType<typeof pair>) => Object.assign(t.actor.passives[0]!, { trigger: 'round-end' }), 'passives'],
     ['多格', (t: ReturnType<typeof pair>) => Object.assign(t.target, { cells: [0, 1] }), '核心格'],
-    ['低尾', (t: ReturnType<typeof pair>) => { Object.assign(t.actor, { atk: 1 }); Object.assign(t.state.ruleset.damage, { variance: [0, 2] }) }, '低尾'],
+    ['增强系数', (t: ReturnType<typeof pair>) => Object.assign(t.state.ruleset.cardBase, { gather: Array(4).fill(1.125) }), '系数'],
     ['伤害上限', (t: ReturnType<typeof pair>) => Object.assign(t.state.ruleset.damage, { max: 1024 }), '伤害上限'],
   ] as const)('%s 在抽数前拒绝', (_name, change, message) => {
     const t = pair(0.75, 0.5, [])

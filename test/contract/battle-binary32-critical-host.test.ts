@@ -137,6 +137,7 @@ it('真实 after 交回的随机状态从下一击起生效，推演交回随机
 
 const second = "i.actor==='a0' && !i.frame.data.current.expected && i.frame.data.current.position===1"
 it.each([
+  ['随机游标', ['before'], `slot.hook('before', i=>{if(${second}) i.frame.random.state = 7; return i})`],
   ['浮动字', ['before'], `slot.hook('before', i=>{if(${second}) i.frame.data.current.rolls.varianceWord++; return i})`],
   ['暴击判定', ['before'], `slot.hook('before', i=>{if(${second}) i.frame.data.current.rolls.targets.e0.crit=0; return i})`],
   ['模式', ['before'], `slot.hook('before', i=>{if(${second}) i.frame.data.current.expected=true; return i})`],
@@ -166,7 +167,10 @@ it.each([
   expect(t.frame()).toEqual(normal)
 })
 
-it('敌方与 AUTO 推演使用中点和存续权重。候选顺序、缓存命中和重复预览不影响正式帧', async () => {
+it.each([
+  { path: '普通伤害', low: false, first: 880, second: 970 },
+  { path: '低伤重抽', low: true, first: 76, second: 80.5 },
+])('敌方与 AUTO 按存续权重试算$path，重复预览和交换候选顺序后正式帧一致', async row => {
   const t = await fixture()
   t.slot.select('binary32-basic')
   type Observation = { side: string; position: number; amount: number; hp: number; weight?: number }
@@ -197,15 +201,19 @@ it('敌方与 AUTO 推演使用中点和存续权重。候选顺序、缓存命�
     return input.side === 'ally' ? inspect(input.options, input.preview) : inspect(input.options, input.preview)
   }
   await installTestAi()
-  const spec = criticalSpec(0.75, 0.5, { automatic: true, guardBothSides: true })
+  const makeSpec = (automatic: boolean) => {
+    const spec = criticalSpec(0.75, 0.5, { automatic, guardBothSides: true })
+    return row.low ? setLowDamage(spec, 0.1875) : spec
+  }
+  const spec = makeSpec(true)
   const action = { kind: 'turn' as const, actions: [AUTO] }
   const forward = await t.play(spec, action)
   reverse = true
   expect(await t.play(spec, action)).toEqual(forward)
-  expect(observations).toContainEqual({ side: 'a0', position: 0, amount: 880, hp: 12000, weight: 0.625 })
-  expect(observations).toContainEqual({ side: 'a0', position: 1, amount: 970, hp: 11120, weight: 0.390625 })
-  expect(observations).toContainEqual({ side: 'e0', position: 0, amount: 880, hp: 12000, weight: 0.625 })
-  const manual = await t.play(criticalSpec(0.75, 0.5, { guardBothSides: true }))
+  expect(observations).toContainEqual({ side: 'a0', position: 0, amount: row.first, hp: 12000, weight: 0.625 })
+  expect(observations).toContainEqual({ side: 'a0', position: 1, amount: row.second, hp: 12000 - row.first, weight: 0.390625 })
+  expect(observations).toContainEqual({ side: 'e0', position: 0, amount: row.first, hp: 12000, weight: 0.625 })
+  const manual = await t.play(makeSpec(false))
   // 两次提交的控制模式配置不同，核对玩家真正执行的逐击记录、单位与随机状态。
   const results = (frame: typeof manual) => {
     const data = frame.data as unknown as PackState
@@ -367,4 +375,82 @@ it('两名我方守方也各自保留次数，敌方单步预览只改候选目�
   expect(enemyPreviews).toBeGreaterThan(0)
   expect(defender(data, 'a0')).toMatchObject({ hp: 12000, remaining: 1 })
   expect(data.log.filter(v => v.t === 'formula').filter(v => v.input.actor === 'e0').map(v => v.events[0]!.target)).toEqual(['a1'])
+})
+
+function setLowDamage(spec: ReturnType<typeof criticalSpec>, coefficient: number) {
+  const state = spec.data as unknown as PackState
+  Object.assign(state.ruleset.damage, { baseMin: 128, theoreticalMin: 64, variance: [1, 1] })
+  Object.assign(state.ruleset.cardBase, { gather: Array(4).fill(coefficient) })
+  for (const unit of state.units) Object.assign(unit, { atk: 256 })
+  return { ...spec, seed: 16 }
+}
+
+const lowSpec = (coefficient: number, defence: number) => setLowDamage(criticalSpec(1, defence), coefficient)
+
+it.each([
+  { label: '挡住后略低', blocked: true, coefficient: 0.25 - 2 ** -26, redraw: true },
+  { label: '挡住后恰等', blocked: true, coefficient: 0.25, redraw: false },
+  { label: '挡住后略高', blocked: true, coefficient: 0.25 + 2 ** -25, redraw: false },
+  { label: '暴击后略低', blocked: false, coefficient: 0.125 - 2 ** -27, redraw: true },
+  { label: '暴击后恰等', blocked: false, coefficient: 0.125, redraw: false },
+  { label: '暴击后略高', blocked: false, coefficient: 0.125 + 2 ** -26, redraw: false },
+])('$label 时核对第二击的起点和防守次数', async ({ blocked, coefficient, redraw }) => {
+  const t = await fixture()
+  t.slot.select('binary32-basic')
+  const spec = lowSpec(coefficient, blocked ? 1 : 0.001)
+  const charges: number[] = []
+  await loadMod('demo.redraw-observe', ['after'], `
+    slot.hook('after', (o,i) => { globalThis.__weftaleCriticalObserve(i); return o })
+  `)
+  globals.__weftaleCriticalObserve = (input: FormulaInput) => {
+    const data = input.frame.data as unknown as PackState
+    if (input.actor === 'a0' && !data.current!.expected) charges.push(defender(data, 'e0').remaining)
+  }
+  const played = await t.play(spec)
+  const events = (played.data as unknown as PackState).log.filter(x => x.t === 'formula').filter(x => x.input.actor === 'a0')
+  const first = 3 + Number(redraw)
+  const secondPrepared = first + (blocked ? 2 : 3)
+  expect(events.slice(0, 2).map(x => x.random)).toEqual([
+    { before: step(spec.seed, 3), after: step(spec.seed, first) },
+    { before: step(spec.seed, secondPrepared), after: step(spec.seed, secondPrepared + Number(!blocked && redraw)) },
+  ])
+  expect(events.slice(0, 2).map(x => x.events[0]!.amount)).toEqual([64, blocked ? 128 : 64])
+  expect(charges.slice(0, 2)).toEqual(blocked ? [0, 0] : [1, 1])
+})
+
+it('before 改低首击伤害会补抽，换成替换公式后由该公式交回随机状态', async () => {
+  const t = await fixture()
+  t.slot.select('binary32-basic')
+  const spec = lowSpec(0.25, 1)
+  await loadMod('demo.redraw-before', ['before'], `
+    slot.hook('before', i => { if (i.actor === 'a0') i.frame.data.units.find(u => u.id === i.actor).atk = 192; return i })
+  `)
+  const read = (data: unknown) => (data as PackState).log.find(x => x.t === 'formula')
+  expect(read((await t.play(spec)).data)).toMatchObject({ events: [{ amount: 64 }], random: { before: step(16, 3), after: step(16, 4) } })
+  await loadMod('demo.redraw-replace', ['replace'], `
+    slot.hook('replace', i => ({events:[{type:'damage',target:i.targets[0],amount:7}]}))
+  `)
+  const replaced = read((await t.play(spec)).data)!
+  expect(replaced).toMatchObject({ events: [{ amount: 7 }], source: { kind: 'replace' } })
+  if (replaced.t !== 'formula') throw Error('应有公式记录')
+  expect(replaced.random.before).toBe(replaced.random.after)
+})
+
+it('首击补抽后第二击失败，重试从原随机数和防守余量开始', async () => {
+  const t = await fixture()
+  t.slot.select('binary32-basic')
+  const spec = lowSpec(0, 1)
+  const baseline = await t.play(spec)
+  await loadMod('demo.redraw-retry', ['after'], `
+    slot.hook('after', (o,i) => { if (i.frame.data.current.position === 1) globalThis.__weftaleCriticalObserve(); return o })
+  `)
+  let abort = true
+  globals.__weftaleCriticalObserve = () => { if (abort) throw Error('中断本例的第二击') }
+  await t.host.start(spec)
+  const before = t.frame()
+  await expect(t.host.dispatch(turn)).rejects.toThrow('中断本例的第二击')
+  expect(t.frame()).toEqual(before)
+  abort = false
+  await t.host.dispatch(turn)
+  expect(t.frame()).toEqual(baseline)
 })

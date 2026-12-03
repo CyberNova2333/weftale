@@ -19,6 +19,8 @@ export function checkBinary32Preparation(original: FormulaInput, adjusted: Formu
   const state = adjusted?.frame?.data as unknown as PackState | undefined
   requireDomain((state?.units?.some(u => u.passives?.length > 0) ?? false) === hasPassives, 'before 不得改变本击的暴击取样路径')
   if (!hasPassives) return
+  requireDomain(adjusted.frame?.random?.algorithm === original.frame.random.algorithm &&
+    adjusted.frame.random.state === original.frame.random.state, 'before 改写了本击的随机游标')
   const prior = (original.frame.data as unknown as PackState).current!
   const next = state?.current
   requireDomain(next != null && adjusted.actor === original.actor && next.actor === prior.actor &&

@@ -5,7 +5,6 @@ import { nextRandom } from '../../../shared/random'
 import type { DamageInput, DamagePipeline } from '../damage'
 import { validateRuleset, type Ruleset } from './data'
 import { requireDomain, validateCriticalEffects } from './binary32-critical'
-import { roundAndApplyDamage } from './damage-stages'
 import {
   calculateBinary32Basic, sampleBinary32Basic, validateBinary32ScalarInput,
   type Binary32ScalarInput,
@@ -157,7 +156,7 @@ function readCall(input: DamageInput, preparing = false): BasicCall {
   requireDomain(current.chain === -1 && current.relayDamage === 0, '不支持特殊连位或接力加伤')
   requireDomain(current.coefficient === undefined && current.direction === undefined && current.range === undefined, '不支持额外系数、方向或范围')
   const parameters = readParameters(rules, combo)
-  if (critical) requireDomain(parameters.cardCoefficient === 1, '带暴击时本击聚能系数须为一')
+  if (critical) requireDomain(parameters.cardCoefficient <= 1, '带暴击时本击聚能系数须在零到一之间')
   const targets = array(value.targets, '目标列表')
   requireDomain(targets.length <= 1, '只支持零或一个目标')
   if (targets.length === 0) return { target: undefined, expected: value.expected, randomState }
@@ -171,11 +170,9 @@ function readCall(input: DamageInput, preparing = false): BasicCall {
   const hit = array(hitCells[opponent.id], '目标命中格')
   requireDomain(hit.length === 1 && hit[0] === opponent.cell, '只支持单个核心格命中')
   if (critical) {
-    // 两端值覆盖所有单精度浮动结果；用常量检查，不推进战斗随机状态。
-    const low = calculateBinary32Basic(scalar, [UINT32_MAX, UINT32_MAX])
+    // 随机字为零时取得最大浮动。即使暴击也不可越过本批支持的伤害上限。
     const high = calculateBinary32Basic(scalar, [0, 0])
-    requireDomain(low.branch === 'ordinary' && high.branch === 'ordinary' && Math.fround(high.ordinary * 2) <= scalar.max,
-      '带暴击时浮动区间可能触发低尾重抽或伤害上限')
+    requireDomain(Math.fround(high.ordinary * 2) <= scalar.max, '带暴击时浮动区间可能超过伤害上限')
     if (preparing) return { scalar, target: opponent.id, expected: input.expected, randomState }
   }
   const rolls = object(current.rolls, '判定结果')
@@ -205,24 +202,22 @@ export const binary32Basic: DamagePipeline = Object.freeze({
   resolve(input: DamageInput) {
     const call = readCall(input)
     if (call.target === undefined) return { events: [] }
-    if (call.prepared) {
-      const { word, crit } = call.prepared
-      const normal = calculateBinary32Basic(call.scalar, [word])
-      const doubled = roundAndApplyDamage(Math.fround(normal.ordinary * 2), call.scalar.hp)
-      const amount = normal.requested + (doubled.requested - normal.requested) * crit
-      const tags = !call.expected && crit === 1 ? { tags: ['crit'] } : {}
-      return { events: [{ type: 'damage', target: call.target, amount, ...tags }] }
+    let nextState: number | undefined
+    const takeWord = () => {
+      if (call.expected) return MIDPOINT_WORD
+      const next = nextRandom(nextState ?? call.randomState)
+      nextState = next.state
+      return next.value * WORD_RANGE
     }
-    let randomState = call.randomState
-    const trace = call.expected
-      ? calculateBinary32Basic(call.scalar, [MIDPOINT_WORD, MIDPOINT_WORD])
-      : sampleBinary32Basic(call.scalar, () => {
-        const next = nextRandom(randomState)
-        randomState = next.state
-        return next.value * WORD_RANGE
-      })
-    const events = [{ type: 'damage', target: call.target, amount: trace.requested }]
-    // 中点估计没有消费真实随机流，完全省略 random，不能返回原状态充当未消费。
-    return call.expected ? { events } : { events, random: { algorithm: 'mulberry32' as const, state: randomState } }
+    const { scalar, prepared } = call
+    const amountFor = (critical: boolean) =>
+      sampleBinary32Basic(scalar, takeWord, prepared && { word: prepared.word, critical }).requested
+    const crit = prepared?.crit ?? 0
+    let amount = amountFor(crit === 1)
+    // 试算分开处理低伤边界和整数化，再按未被挡住的暴击概率加权。
+    if (crit > 0 && crit < 1) amount += (amountFor(true) - amount) * crit
+    const tags = !call.expected && crit === 1 ? { tags: ['crit'] } : {}
+    const events = [{ type: 'damage', target: call.target, amount, ...tags }]
+    return nextState === undefined ? { events } : { events, random: { algorithm: 'mulberry32' as const, state: nextState } }
   },
 })

@@ -74,7 +74,11 @@ export function validateBinary32ScalarInput(input: Binary32ScalarInput): void {
 }
 
 /** 仅供本插件内部适配使用的惰性取样；每条已声明分支只取一或两个随机字。 */
-export function sampleBinary32Basic(input: Binary32ScalarInput, takeWord: () => number): Binary32ScalarTrace {
+export function sampleBinary32Basic(
+  input: Binary32ScalarInput,
+  takeWord: () => number,
+  prepared?: { readonly word: number; readonly critical: boolean },
+): Binary32ScalarTrace {
   validateBinary32ScalarInput(input)
   requireValue(typeof takeWord === 'function', '取样器须为同步函数')
   const atk32 = f32(input.atk)
@@ -90,8 +94,7 @@ export function sampleBinary32Basic(input: Binary32ScalarInput, takeWord: () => 
   const base = Math.max(input.baseMin, raw)
   const lower = input.baseMin / 2
   const samples: Binary32Sample[] = []
-  const sample = (): Binary32Sample => {
-    const word = takeWord()
+  const sample = (word: number): Binary32Sample => {
     requireValue(uint32(word), '随机字须为 uint32 整数')
     // 高端随机字转换后可成为 2^32；此后不转回整数，归一化值允许等于 1。
     const word32 = f32(word)
@@ -102,16 +105,16 @@ export function sampleBinary32Basic(input: Binary32ScalarInput, takeWord: () => 
     samples.push(result)
     return result
   }
-  const varied = f32(base * sample().factor)
+  const varied = f32(base * sample(prepared?.word ?? takeWord()).factor)
   const ordinary = f32(varied * cardCoefficient32)
-  let damage = ordinary
+  let damage = prepared?.critical ? f32(ordinary * 2) : ordinary
   let branch: Binary32ScalarTrace['branch'] = 'ordinary'
-  if (ordinary > input.max) {
+  if (damage > input.max) {
     damage = input.max
     branch = 'cap'
-  } else if (ordinary < lower) {
-    // 只替换一次整个结果；不再乘卡型系数、不循环取样、不追加上限修正。
-    damage = f32(lower * sample().factor)
+  } else if (damage < lower) {
+    // 防守与暴击已计入比较值。补抽只按阈值和新浮动计算一次。
+    damage = f32(lower * sample(takeWord()).factor)
     branch = 'low-tail'
   }
   const application = roundAndApplyDamage(damage, input.hp)
