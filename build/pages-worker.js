@@ -3,6 +3,7 @@
 const scope = self.registration.scope
 if (self.location.origin !== release.origin || scope !== new URL(release.scope, release.origin).href) throw Error('版本作用域不符')
 const entries = new Map(Object.entries(release.files).map(([name, value]) => [new URL(name, scope).href, value]))
+const resourceNames = new Map(Object.keys(release.files).map(name => [new URL(name, scope).href, name]))
 const cacheName = 'weftale-pages:' + scope
 const partsName = cacheName + ':parts'
 const marker = new URL('__weftale-prepared__', scope).href
@@ -12,6 +13,22 @@ const verified = async (bytes, meta) => bytes.byteLength === meta.size && await 
 const partUrl = meta => new URL('payload/' + meta.hash + '.txt', scope).href
 const totalBytes = [...entries.values()].reduce((n, meta) => n + meta.size, 0)
 let preparing
+let lastProgress = { verified: 0, total: totalBytes, files: 0, totalFiles: entries.size, ready: false, phase: 'store' }
+// 只公开受控类别与当前清单内的相对文件名；不把异常原文或任意 URL 传入页面。
+function problem(stage, url, kind) {
+  const name = resourceNames.get(url) ?? ''
+  return { stage, kind, resource: name.length <= 240 ? name : '' }
+}
+function failure(stage, url, kind) {
+  return Object.assign(Error('资源准备失败'), { preparationError: problem(stage, url, kind) })
+}
+function explain(error, stage, url) {
+  return error?.preparationError ?? problem(stage, url, error?.name === 'QuotaExceededError' ? 'quota' : stage === 'download' ? 'network' : 'storage')
+}
+async function during(stage, url, fn) {
+  try { return await fn() }
+  catch (error) { throw Object.assign(Error('资源准备失败'), { preparationError: explain(error, stage, url) }) }
+}
 async function ready() {
   if (!await caches.has(cacheName)) return false
   const cache = await caches.open(cacheName)
@@ -20,7 +37,7 @@ async function ready() {
   return (await (await cache.match(marker))?.text()) === release.version
 }
 // 下载边界以实际响应体进展为准，不以单个大文件的总时长假装网络停滞。
-async function download(url, meta, raw = false) {
+async function download(url, meta, raw = false, resource = url) {
   const controller = new AbortController()
   let idle
   const resetIdle = () => { clearTimeout(idle); idle = setTimeout(() => controller.abort(), 30_000) }
@@ -38,21 +55,25 @@ async function download(url, meta, raw = false) {
         const { done, value } = await reader.read()
         if (done) break
         if (!value.byteLength) continue
-        if (offset + value.byteLength > length) throw Error('载荷超出登记长度')
+        if (offset + value.byteLength > length) throw failure('verify', resource, 'integrity')
         encoded.set(value, offset)
         offset += value.byteLength
         resetIdle()
       }
     } finally { reader.releaseLock() }
-    if (offset !== length) throw Error('载荷长度不符')
+    if (offset !== length) throw failure('verify', resource, 'integrity')
     let bytes = encoded
     if (!raw) {
-      const decoded = atob(new TextDecoder('utf-8', { fatal: true }).decode(encoded))
-      bytes = new Uint8Array(decoded.length)
-      for (let i = 0; i < decoded.length; i++) bytes[i] = decoded.charCodeAt(i)
+      try {
+        const decoded = atob(new TextDecoder('utf-8', { fatal: true }).decode(encoded))
+        bytes = new Uint8Array(decoded.length)
+        for (let i = 0; i < decoded.length; i++) bytes[i] = decoded.charCodeAt(i)
+      } catch { throw failure('verify', resource, 'integrity') }
     }
-    if (!await verified(bytes, meta)) throw Error('载荷摘要不符')
+    if (!await verified(bytes, meta)) throw failure('verify', resource, 'integrity')
     return bytes
+  } catch (error) {
+    throw Object.assign(Error('资源准备失败'), { preparationError: explain(error, 'download', resource) })
   } finally {
     clearTimeout(idle)
     clearTimeout(deadline)
@@ -74,12 +95,32 @@ async function assemble(cache, parts, url, meta) {
   let offset = 0
   for (const part of meta.chunks) {
     const data = await readVerified(parts, partUrl(part), part)
-    if (!data || offset + data.byteLength > bytes.length) throw Error('分块未就绪')
+    if (!data || offset + data.byteLength > bytes.length) throw failure('assemble', url, 'integrity')
     bytes.set(data, offset)
     offset += data.byteLength
   }
-  if (offset !== bytes.length || !await verified(bytes, meta)) throw Error('完整文件摘要不符')
-  await cache.put(url, new Response(bytes))
+  if (offset !== bytes.length || !await verified(bytes, meta)) throw failure('verify', url, 'integrity')
+  await during('store', url, () => cache.put(url, new Response(bytes)))
+}
+// 只在批次边界回收，避免与正在组装的文件争用共享分块。重启遗留副本必须先重验完整字节。
+async function reclaimParts(cache, parts, full, partial, committed = new Set()) {
+  const candidates = new Map()
+  for (const [url, meta] of entries) {
+    if (!full.has(url) || !meta.chunks?.some(part => partial.has(partUrl(part)))) continue
+    if (!committed.has(url) && !await during('verify', url, () => readVerified(cache, url, meta))) {
+      full.delete(url)
+      continue
+    }
+    for (const part of meta.chunks) candidates.set(partUrl(part), url)
+  }
+  const needed = new Set()
+  for (const [url, meta] of entries) if (!full.has(url)) {
+    for (const part of meta.chunks ?? []) needed.add(partUrl(part))
+  }
+  for (const [key, url] of candidates) if (partial.has(key) && !needed.has(key)) {
+    await during('cleanup', url, () => parts.delete(key))
+    partial.delete(key)
+  }
 }
 async function state(cache, parts) {
   const full = new Set((await cache.keys()).map(k => k.url))
@@ -89,7 +130,10 @@ async function state(cache, parts) {
     if (full.has(url)) { bytes += meta.size; files++; continue }
     for (const part of meta.chunks ?? []) if (partial.has(partUrl(part))) bytes += part.size
   }
-  return { verified: bytes, total: totalBytes, files, totalFiles: entries.size, ready: await ready() }
+  const prepared = await ready()
+  lastProgress = { verified: bytes, total: totalBytes, files, totalFiles: entries.size, ready: prepared,
+    phase: prepared ? 'ready' : files === entries.size ? 'verify' : bytes === totalBytes ? 'assemble' : 'download' }
+  return lastProgress
 }
 // 同一版本仅执行一个批次。不同页面可复用该批次，失败保留已校验文件与分块。
 async function prepareBatch() {
@@ -98,42 +142,59 @@ async function prepareBatch() {
   if (await ready()) {
     let valid = true
     for (const [url, meta] of entries) if (!await readVerified(cache, url, meta)) valid = false
-    if (valid) return state(cache, parts)
+    if (valid) {
+      await during('cleanup', undefined, () => caches.delete(partsName))
+      return state(cache, parts)
+    }
   }
   await cache.delete(marker)
   const full = new Set((await cache.keys()).map(k => k.url))
   const partial = new Set((await parts.keys()).map(k => k.url))
-  const jobs = [], scheduled = new Set()
+  await reclaimParts(cache, parts, full, partial)
+  const jobs = [], scheduled = new Set(), committed = new Set()
   const add = (key, fn) => {
     if (!scheduled.has(key) && jobs.length < 4) { scheduled.add(key); jobs.push(fn) }
   }
   for (const [url, meta] of entries) {
     if (full.has(url)) continue
     if (!meta.chunks) {
-      add(url, async () => cache.put(url, new Response(await download(meta.raw ? url : partUrl(meta), meta, meta.raw))))
+      add(url, async () => {
+        const bytes = await download(meta.raw ? url : partUrl(meta), meta, meta.raw, url)
+        await during('store', url, () => cache.put(url, new Response(bytes)))
+      })
     } else {
       const missing = meta.chunks.filter(part => !partial.has(partUrl(part)))
-      if (!missing.length) add(url, () => assemble(cache, parts, url, meta))
+      if (!missing.length) add(url, async () => {
+        await during('assemble', url, () => assemble(cache, parts, url, meta))
+        committed.add(url)
+      })
       else for (const part of missing) {
         const key = partUrl(part)
-        add(key, async () => parts.put(key, new Response(await download(key, part))))
+        add(key, async () => {
+          const bytes = await download(key, part, false, url)
+          await during('store', url, () => parts.put(key, new Response(bytes)))
+        })
       }
     }
     if (jobs.length >= 4) break
   }
   const results = await Promise.allSettled(jobs.map(fn => fn()))
+  await reclaimParts(cache, parts, new Set((await cache.keys()).map(k => k.url)), new Set((await parts.keys()).map(k => k.url)), committed)
   const progress = await state(cache, parts)
   if (progress.files === entries.size) {
     // 完整批次提交前重验所有最终字节；部分缓存或陈旧条目不能成为就绪凭据。
-    for (const [url, meta] of entries) if (!await readVerified(cache, url, meta)) return { ...await state(cache, parts), failed: true }
+    for (const [url, meta] of entries) if (!await during('verify', url, () => readVerified(cache, url, meta))) {
+      return { ...await state(cache, parts), failed: true, error: problem('verify', url, 'integrity') }
+    }
     for (const key of await cache.keys()) if (!entries.has(key.url)) await cache.delete(key)
-    await cache.put(marker, new Response(release.version))
+    await during('store', undefined, () => cache.put(marker, new Response(release.version)))
     if (await ready()) {
-      await caches.delete(partsName)
-      return { verified: totalBytes, total: totalBytes, files: entries.size, totalFiles: entries.size, ready: true }
+      await during('cleanup', undefined, () => caches.delete(partsName))
+      return state(cache, parts)
     }
   }
-  return { ...await state(cache, parts), failed: results.some(x => x.status === 'rejected') }
+  const rejected = results.find(x => x.status === 'rejected')
+  return { ...await state(cache, parts), failed: !!rejected, ...(rejected ? { error: explain(rejected.reason, 'store') } : {}) }
 }
 self.addEventListener('message', event => {
   const port = event.ports[0]
@@ -144,7 +205,10 @@ self.addEventListener('message', event => {
   }
   if (event.data !== 'offline-prepare' || event.source?.url !== bootstrapUrl) return
   preparing ??= prepareBatch().finally(() => { preparing = undefined })
-  event.waitUntil(preparing.then(progress => port.postMessage(progress), () => port.postMessage({ failed: true })))
+  event.waitUntil(preparing.then(progress => port.postMessage(progress), error => {
+    const detail = explain(error, 'store')
+    port.postMessage({ ...lastProgress, ready: false, phase: detail.stage, failed: true, error: detail })
+  }))
 })
 const denied = () => new Response('Unavailable', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' } })
 self.addEventListener('fetch', event => {

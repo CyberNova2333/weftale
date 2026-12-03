@@ -8,6 +8,9 @@ const IDLE_MS = 120_000
 const TOTAL_MS = 30 * 60_000
 const BATCH_MS = 115_000
 const statusRows = new Map()
+const lastErrors = new Map()
+const phaseLabels = { download: '下载并校验分块', assemble: '校验并组装完整文件', verify: '复核完整文件', store: '写入版本缓存', cleanup: '回收重复分块', ready: '准备完成' }
+const errorLabels = { network: '下载暂时失败', integrity: '资源完整性校验未通过', storage: '浏览器存储操作失败', quota: '浏览器报告存储空间不足' }
 const lifetime = new AbortController()
 const mib = n => (n / (1024 * 1024)).toFixed(2) + ' MiB'
 function showProgress(side, progress) {
@@ -15,17 +18,34 @@ function showProgress(side, progress) {
   if (!row) {
     const label = document.createElement('p')
     const bar = document.createElement('progress')
+    const detail = document.createElement('p')
+    detail.hidden = true
+    detail.setAttribute('role', 'status')
+    detail.setAttribute('data-preparation-detail', '')
     bar.max = 1; bar.value = 0
     bar.setAttribute('aria-label', side === 'trust' ? '信任源准备进度' : '应用准备进度')
-    document.body.append(label, bar)
-    row = { label, bar }; statusRows.set(side, row)
+    document.body.append(label, bar, detail)
+    row = { label, bar, detail }; statusRows.set(side, row)
   }
-  row.label.textContent = (side === 'trust' ? '信任源' : '应用') + '：已校验 ' + mib(progress.verified) + ' / ' + mib(progress.total) + '，文件 ' + progress.files + ' / ' + progress.totalFiles + (progress.failed ? '，正在重试' : '')
+  const phase = progress.error?.stage ?? progress.phase ?? (progress.ready ? 'ready' : progress.verified === progress.total ? 'assemble' : 'download')
+  row.label.textContent = (side === 'trust' ? '信任源' : '应用') + '：已校验 ' + mib(progress.verified) + ' / ' + mib(progress.total) + '，文件 ' + progress.files + ' / ' + progress.totalFiles + '，' + phaseLabels[phase] + (progress.failed && progress.error?.kind !== 'quota' ? '，正在重试' : '')
+  row.detail.hidden = !progress.error
+  if (progress.error) {
+    const error = progress.error
+    lastErrors.set(side, error)
+    row.detail.textContent = errorLabels[error.kind] + '；阶段：' + phaseLabels[error.stage] + (error.resource ? '；资源：' + error.resource : '') + '。'
+  } else lastErrors.delete(side)
   row.bar.max = Math.max(1, progress.total)
   row.bar.value = progress.verified
 }
 function validProgress(p) {
-  return !!p && Number.isSafeInteger(p.verified) && Number.isSafeInteger(p.total) && p.total > 0 && p.total <= 900 * 1024 * 1024 && p.verified >= 0 && p.verified <= p.total && Number.isSafeInteger(p.files) && Number.isSafeInteger(p.totalFiles) && p.files >= 0 && p.files <= p.totalFiles && p.totalFiles <= 20000 && typeof p.ready === 'boolean' && (!p.ready || (p.verified === p.total && p.files === p.totalFiles))
+  if (!p || (p.failed !== undefined && typeof p.failed !== 'boolean') || (p.ready && p.failed)) return false
+  if (p.phase !== undefined && (typeof p.phase !== 'string' || !Object.hasOwn(phaseLabels, p.phase) || (p.phase === 'ready' && !p.ready))) return false
+  if (p.error !== undefined) {
+    const error = p.error
+    if (!p.failed || !error || typeof error.stage !== 'string' || error.stage === 'ready' || !Object.hasOwn(phaseLabels, error.stage) || typeof error.kind !== 'string' || !Object.hasOwn(errorLabels, error.kind) || typeof error.resource !== 'string' || error.resource.length > 240 || /[\\\u0000-\u001f\u007f:?#]/u.test(error.resource) || error.resource.startsWith('/') || error.resource.split('/').some(part => part === '.' || part === '..')) return false
+  }
+  return Number.isSafeInteger(p.verified) && Number.isSafeInteger(p.total) && p.total > 0 && p.total <= 900 * 1024 * 1024 && p.verified >= 0 && p.verified <= p.total && Number.isSafeInteger(p.files) && Number.isSafeInteger(p.totalFiles) && p.files >= 0 && p.files <= p.totalFiles && p.totalFiles > 0 && p.totalFiles <= 20000 && typeof p.ready === 'boolean' && (!p.ready || (p.verified === p.total && p.files === p.totalFiles))
 }
 function relay(type, extra = {}) {
   if (release.role === 'trust' && window.parent !== window) window.parent.postMessage({ type, version: release.version, ...extra }, release.shellOrigin)
@@ -34,7 +54,9 @@ function fail() {
   lifetime.abort()
   root.dataset.pagesState = 'unavailable'
   const notice = document.createElement('p')
-  notice.textContent = '当前版本尚未准备好。已校验的资源会尽量保留，请检查网络或可用存储空间后重试。'
+  notice.textContent = [...lastErrors.values()].some(error => error.kind === 'quota')
+    ? '浏览器无法为当前版本分配足够的存储空间。请释放设备空间或检查此站点的存储权限，然后重新准备。已校验且可恢复的资源会保留。'
+    : '当前版本尚未准备好。已校验的资源会尽量保留，请按上方提示检查网络或可用存储空间后重试。'
   const retry = document.createElement('button')
   retry.type = 'button'
   retry.textContent = '重新准备'
@@ -75,6 +97,7 @@ async function prepare() {
         showProgress(release.role === 'trust' ? 'trust' : 'app', progress)
         relay('weftale-pages-progress', { progress })
         if (progress.ready && registration.active?.scriptURL === script && registration.active.state === 'activated') return
+        if (progress.error?.kind === 'quota') throw Error('版本存储空间不足')
         if (progress.failed) await sleep(800)
       } else await sleep(500)
     } else await sleep(150)

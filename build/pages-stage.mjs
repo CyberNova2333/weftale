@@ -82,8 +82,9 @@ function presentBootstrap() {
     for(const bar of [...document.body.children].filter(node=>node.localName==='progress')) {
       const slot=slots.get(bar.getAttribute('aria-label'))
       if(!slot)continue
-      const label=bar.previousElementSibling
+      const label=bar.previousElementSibling,detail=bar.nextElementSibling
       if(label?.localName==='p')slot.querySelector('[data-progress-detail]').append(label)
+      if(detail?.localName==='p'&&detail.hasAttribute('data-preparation-detail'))slot.querySelector('[data-progress-detail]').append(detail)
       slot.querySelector('[data-progress-track]').append(bar)
       slot.dataset.hasProgress='true'
       bars.set(bar,slot.querySelector('[data-progress-value]'))
