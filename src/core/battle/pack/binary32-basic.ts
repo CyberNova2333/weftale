@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
-// 单人、单格、无额外效果的普通攻击实现；仅在控制面显式选择后生效。
+// 单目标、单格、无额外效果的普通攻击实现；完整编成先校验，仅在控制面显式选择后生效。
 import { nextRandom } from '../../../shared/random'
 import type { DamageInput, DamagePipeline } from '../damage'
 import { validateRuleset, type Ruleset } from './data'
@@ -23,12 +23,11 @@ interface BasicUnit {
   readonly atk: number
   readonly def: number
 }
-interface BasicCall {
-  readonly scalar: Binary32ScalarInput
-  readonly target: string | undefined
+type BasicCall = {
   readonly expected: boolean
   readonly randomState: number
-}
+} & ({ readonly target: undefined } | { readonly target: string; readonly scalar: Binary32ScalarInput })
+type BasicParameters = Omit<Binary32ScalarInput, 'atk' | 'def' | 'hp'>
 
 function requireDomain(ok: boolean, message: string): asserts ok {
   if (!ok) throw new Error('binary32-basic：' + message)
@@ -83,6 +82,23 @@ function readUnit(value: unknown, rules: Ruleset): BasicUnit {
   return { id: u.id, side: u.side, cell, hp, atk, def }
 }
 
+/** 空目标也校验同一组规则参数，不为校验而制造对手的攻防或 HP。 */
+function readParameters(rules: Ruleset, combo: number): BasicParameters {
+  const { defDivisor, baseMin, theoreticalMin, max, variance } = rules.damage
+  requireDomain(Number.isFinite(defDivisor) && defDivisor >= 0.01 && defDivisor <= 1000, '防御除数不在合法范围')
+  integer(baseMin, INT32_MAX, '基础下限')
+  requireDomain(baseMin >= 1 && Math.fround(baseMin) === baseMin, '基础下限须为正的精确 binary32 整数')
+  integer(max, INT32_MAX, '上限')
+  requireDomain(Math.fround(max) === max && max >= baseMin, '上限须为不小于基础下限的精确 binary32 int32 整数')
+  requireDomain(theoreticalMin === baseMin / 2, '理论下限须严格等于基础下限的一半')
+  requireDomain(Array.isArray(variance) && variance.length === 2, '浮动区间须有两个端点')
+  const [lo, hi] = variance
+  requireDomain(Number.isFinite(lo) && Number.isFinite(hi) && lo >= 0 && lo <= 1 && hi >= 1 && hi <= 2 && lo + hi === 2 && lo === 2 - hi, '浮动区间须在合法范围内精确关于 1 对称')
+  const cardCoefficient = rules.cardBase.gather[combo]!
+  requireDomain(Number.isFinite(cardCoefficient) && cardCoefficient >= 0 && cardCoefficient <= 100, '卡型系数不在合法范围')
+  return { defDivisor, baseMin, theoreticalMin, max, variance, cardCoefficient }
+}
+
 /** 在取样之前校验支持域；空目标仍须验证完整基础域。 */
 function readCall(input: DamageInput): BasicCall {
   const value = object(input, '输入')
@@ -107,30 +123,34 @@ function readCall(input: DamageInput): BasicCall {
     requireDomain(interval[0] <= 1 && interval[1] >= 1, '无效果系数的区间须包含一')
   }
   const members = array(state.units, '单位列表')
-  requireDomain(members.length === 2, '只支持双方各一个单位')
+  requireDomain(members.length >= 2 && members.length <= 14, '完整编成须有 2–14 个单位')
   const units = Array.from(members, member => readUnit(member, rules))
-  requireDomain(units[0]!.id !== units[1]!.id && units[0]!.side !== units[1]!.side, '双方单位标识和阵营须各不相同')
+  const ids = new Set<string>()
+  const cells = { ally: new Set<number>(), enemy: new Set<number>() }
+  for (const unit of units) {
+    requireDomain(!ids.has(unit.id), '单位标识须全局唯一')
+    requireDomain(!cells[unit.side].has(unit.cell), '同侧单位核心格不得重叠')
+    ids.add(unit.id)
+    cells[unit.side].add(unit.cell)
+  }
+  requireDomain(cells.ally.size >= 1 && cells.ally.size <= 5 && cells.enemy.size >= 1 && cells.enemy.size <= 9, '我方须为 1–5 人，敌方须为 1–9 人')
   requireDomain(typeof value.actor === 'string', '攻击方标识须为字符串')
   const actor = units.find(unit => unit.id === value.actor)
   requireDomain(actor !== undefined, '攻击方不在本场战斗中')
-  const opponent = units.find(unit => unit.side !== actor.side)!
   const current = object(state.current, '当前攻击')
   requireDomain(current.actor === actor.id && current.kind === 'gather', '当前攻击须由指定单位使用聚能卡')
   integer(current.position, 2, '出卡位置')
   const combo = integer(current.combo, 3, '组合')
   requireDomain(current.chain === -1 && current.relayDamage === 0, '不支持特殊连位或接力加伤')
   requireDomain(current.coefficient === undefined && current.direction === undefined && current.range === undefined, '不支持额外系数、方向或范围')
-  const scalar: Binary32ScalarInput = {
-    atk: actor.atk, def: opponent.def, hp: opponent.hp,
-    defDivisor: rules.damage.defDivisor, baseMin: rules.damage.baseMin,
-    theoreticalMin: rules.damage.theoreticalMin, max: rules.damage.max,
-    variance: rules.damage.variance, cardCoefficient: rules.cardBase.gather[combo]!,
-  }
-  validateBinary32ScalarInput(scalar)
+  const parameters = readParameters(rules, combo)
   const targets = array(value.targets, '目标列表')
   requireDomain(targets.length <= 1, '只支持零或一个目标')
-  if (targets.length === 0) return { scalar, target: undefined, expected: value.expected, randomState }
-  requireDomain(targets[0] === opponent.id && current.target === opponent.id, '目标须为对方唯一单位')
+  if (targets.length === 0) return { target: undefined, expected: value.expected, randomState }
+  const opponent = units.find(unit => unit.id === targets[0])
+  requireDomain(opponent !== undefined && opponent.side !== actor.side && current.target === opponent.id, '目标须为当前攻击指定的敌对单位')
+  const scalar: Binary32ScalarInput = { ...parameters, atk: actor.atk, def: opponent.def, hp: opponent.hp }
+  validateBinary32ScalarInput(scalar)
   requireDomain(current.targetCell === undefined || current.targetCell === opponent.cell, '目标格须为对方核心格')
   const hitCells = object(current.hitCells, '命中格')
   requireDomain(Object.keys(hitCells).length === 1 && Object.hasOwn(hitCells, opponent.id), '命中格须只含本次目标')

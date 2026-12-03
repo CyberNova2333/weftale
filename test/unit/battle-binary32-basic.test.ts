@@ -90,7 +90,7 @@ type Fixture = ReturnType<typeof basicDamageInput>
 type RejectCase = [string, (t: Fixture) => void]
 const rejectCases: RejectCase[] = [
   ['其他状态格式', t => Object.assign(t.state, { format: 2 })],
-  ['额外单位', t => t.state.units.push(structuredClone(t.state.units[0]!))],
+  ['重复单位标识', t => t.state.units.push(structuredClone(t.state.units[0]!))],
   ['多格单位', t => Object.assign(t.state.units[1]!, { cells: [3, 4] })],
   ['逐格防御', t => Object.assign(t.state.units[1]!, { cellDef: { '4': 1 } })],
   ['空卡组', t => Object.assign(t.state.units[0]!, { cards: [] })],
