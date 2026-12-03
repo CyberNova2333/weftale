@@ -109,6 +109,24 @@ describe('TBD 20：deprecated 实现位保留窗口与非拒绝审计', () => {
 
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const keys = await newKeyPair()
+    const failedFiles = await makeUnit({
+      ...baseManifest, id: 'demo.legacy-failed', kind: 'plugin', entry: 'code/index.js',
+      targets: ['legacy@1'], budget: {}, registers: [{ slot: 'legacy:view@1', name: 'failed-ext' }],
+    }, {
+      'code/index.js': `
+        export const inject = ['legacy:view@1']
+        export function apply(ctx) {
+          try {
+            ctx['legacy:view@1'].register('failed-ext', {}, { get tiers() { throw new Error('选项读取失败') } })
+          } catch {}
+        }
+      `,
+    }, keys)
+    expect(await control.load({ form: 'builtin', source: { files: failedFiles } }))
+      .toMatchObject([{ status: 'rejected', id: 'demo.legacy-failed', code: 'LOADER_POST_CHECK_FAILED' }])
+    expect(control.report().filter(r => r.code === 'AUDIT_DEPRECATED_SLOT')).toEqual([])
+    expect(warnSpy).not.toHaveBeenCalled()
+
     const unitFiles = await makeUnit({
       ...baseManifest,
       id: 'demo.legacy-consumer',
@@ -137,7 +155,8 @@ describe('TBD 20：deprecated 实现位保留窗口与非拒绝审计', () => {
     expect(v1Slot.current()?.impl('ok')).toBe('ext:ok')
 
     const report = control.report()
-    expect(report.filter((r) => !r.code.startsWith('AUDIT_'))).toEqual([])
+    expect(report.filter((r) => !r.code.startsWith('AUDIT_')))
+      .toMatchObject([{ unitId: 'demo.legacy-failed', code: 'LOADER_POST_CHECK_FAILED' }])
     const deprecatedAudit = report.filter((r) => r.code === 'AUDIT_DEPRECATED_SLOT')
     expect(deprecatedAudit).toHaveLength(1)
     expect(deprecatedAudit[0]).toMatchObject({

@@ -46,6 +46,7 @@ import { pushBounded } from '../../shared/records'
 import { notify } from '../../shared/notify'
 import { abortable } from '../../shared/abortable'
 
+const LOADING = 1
 const ACTIVE = 2
 const FAILED = 3
 const DISPOSED = 4
@@ -168,6 +169,19 @@ type DeclaredWrite = Exclude<WriteRequest, { kind: 'registry' | 'select' }> | { 
 const key = (r: DeclaredWrite) =>
   r.kind === 'register' ? `register:${r.slot}#${r.name}` : r.kind === 'hook' ? `hook:${r.slot}@${r.phase}` : `${r.kind}:${r.service}`
 
+interface LoaderSlotWrite {
+  owner: Loader
+  caller: CallerCtx
+  record: UnitRecord | 'framework'
+  state?: GuardedUnitState
+  fiber: Fiber
+  request: Readonly<Extract<WriteRequest, { kind: 'register' | 'hook' }>>
+  phase: 'checked' | 'committing' | 'committed' | 'released'
+}
+
+// 不重新归属旧请求；模块内弱键也能识别另一装载器试图复用的请求。
+const loaderSlotWrites = new WeakMap<WriteRequest, LoaderSlotWrite>()
+
 export class Loader implements WriteAuthorizer {
   readonly #units = new Map<string, UnitRecord>()
   readonly #editorUnits = new Map<string, InspectedUnit>()
@@ -255,7 +269,7 @@ export class Loader implements WriteAuthorizer {
     const units = [...this.#editorUnits.values()]
     let closed = false
     return {
-      authorize: (caller: CallerCtx, req: WriteRequest) => replica.authorize(caller, req),
+      authorize: (caller: CallerCtx, req: WriteRequest, phase?: 'check' | 'commit') => replica.authorize(caller, req, phase),
       released: (caller: CallerCtx, req: WriteRequest) => replica.released(caller, req),
       load: async () => {
         for (const unit of units) {
@@ -282,14 +296,16 @@ export class Loader implements WriteAuthorizer {
 
   // —— 写边授权（统一交 KernelGuard 与 UnitPolicyGrant 核对） ——
 
-  authorize(caller: CallerCtx, request: WriteRequest): string | void {
+  authorize(caller: CallerCtx, request: WriteRequest, phase?: 'check' | 'commit'): string | void {
+    if (phase !== undefined) return this.#authorizeSlotWrite(caller, request, phase)
+    if (loaderSlotWrites.has(request)) throw new SlotError('两阶段写边请求不能改用旧授权路径')
     // 代用户选择属控制面：外壳与 boot 经根上下文调用（L11）
     if (request.kind === 'select' && (caller as unknown as Context)?.fiber === this.config.ctx.root.fiber) return
     const record = this.#recordOf(caller as unknown as Context)
     if (record === 'framework') return
     if (!record) throw new SlotError('写边调用方不属于框架本体或任何已装载单元')
     if (record.state) {
-      this.#guard.authorize(caller, request, (k) => record.performed.add(k), record.state)
+      this.#guard.authorize(caller, request, undefined, (k) => record.performed.add(k), record.state)
       if (request.kind === 'register') {
         this.#auditDeprecatedSlot(record, request.slot)
         return record.info.id
@@ -300,8 +316,70 @@ export class Loader implements WriteAuthorizer {
     if (request.kind === 'select') throw new SlotError(`单元 ${record.info.id} 不得代用户选择实现位 ${request.slot} 的实现；选择只经设置界面`)
   }
 
+  #assertSlotWriteLive(caller: CallerCtx, entry: LoaderSlotWrite): void {
+    const fiber = unwrapGuardedTarget((caller as unknown as Context)?.fiber)
+    const owner = unwrapGuardedTarget(this.config.ctx.fiber)
+    if (entry.owner !== this || entry.caller !== caller || entry.phase === 'released'
+      || fiber !== entry.fiber || !fiber || fiber.uid === null || (fiber.state !== LOADING && fiber.state !== ACTIVE)
+      || owner.uid === null || (owner.state !== LOADING && owner.state !== ACTIVE)
+      || this.#recordOf(caller as unknown as Context) !== entry.record
+      || (entry.record !== 'framework'
+        && (this.#units.get(entry.record.info.id) !== entry.record || entry.record.state !== entry.state))) {
+      throw new SlotError('写边请求的原装载实例已失活或不匹配')
+    }
+  }
+
+  #authorizeSlotWrite(caller: CallerCtx, request: WriteRequest, phase: 'check' | 'commit'): string | void {
+    if ((phase !== 'check' && phase !== 'commit') || (request.kind !== 'register' && request.kind !== 'hook')) {
+      throw new SlotError('两阶段授权只用于标准槽位登记')
+    }
+    let entry = loaderSlotWrites.get(request)
+    if (!entry) {
+      if (phase !== 'check') throw new SlotError('写边提交缺少同一授权器的前置校验')
+      const record = this.#recordOf(caller as unknown as Context)
+      if (!record) throw new SlotError('写边调用方不属于框架本体或任何已装载单元')
+      const fiber = unwrapGuardedTarget((caller as unknown as Context).fiber)
+      if (!fiber || (record !== 'framework' && !record.state)) throw new SlotError('写边调用方缺少有效的装载实例')
+      entry = {
+        owner: this, caller, record, fiber, request: Object.freeze({ ...request }), phase: 'checked',
+        ...(record !== 'framework' && record.state ? { state: record.state } : {}),
+      }
+      this.#assertSlotWriteLive(caller, entry)
+      if (entry.state) this.#guard.authorize(caller, request, 'check', undefined, entry.state)
+      loaderSlotWrites.set(request, entry)
+      return request.kind === 'register' && record !== 'framework' ? record.info.id : undefined
+    }
+    this.#assertSlotWriteLive(caller, entry)
+    const original = entry.request
+    if (request.kind !== original.kind || request.slot !== original.slot
+      || (request.kind === 'register' && original.kind === 'register' && request.name !== original.name)
+      || (request.kind === 'hook' && original.kind === 'hook' && request.phase !== original.phase)) {
+      throw new SlotError('写边请求在校验后发生变化')
+    }
+    if (phase === 'commit') {
+      if (entry.phase !== 'checked') throw new SlotError('同一写边请求只能提交一次')
+      entry.phase = 'committing'
+    }
+    if (entry.record !== 'framework' && entry.state) {
+      const record = entry.record
+      this.#guard.authorize(caller, request, phase, (k) => record.performed.add(k), entry.state)
+      if (phase === 'commit' && original.kind === 'register') this.#auditDeprecatedSlot(record, original.slot)
+    }
+    this.#assertSlotWriteLive(caller, entry)
+    if (phase === 'commit') entry.phase = 'committed'
+    return original.kind === 'register' && entry.record !== 'framework' ? entry.record.info.id : undefined
+  }
+
   /** hook 撤销（Q98）：记一条摘除。卸载时调用方已解除登记，由 unload 统一补记。 */
   released(caller: CallerCtx, request: WriteRequest): void {
+    const entry = loaderSlotWrites.get(request)
+    if (entry) {
+      if (entry.owner !== this || entry.caller !== caller) throw new SlotError('写边释放与原授权器或调用方不匹配')
+      if (entry.phase === 'released') return
+      entry.phase = 'released'
+      if (entry.state) this.#guard.released(caller, request, entry.state)
+      return
+    }
     if (request.kind !== 'hook') return
     const record = this.#recordOf(caller as unknown as Context)
     if (!record || record === 'framework') return

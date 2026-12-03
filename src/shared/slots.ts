@@ -30,9 +30,9 @@ export type WriteRequest =
   /** registry 写入（附录 D Q43）：单元无从声明这类写边；可携带命名空间与覆盖标志供策略审计。 */
   | { kind: 'registry'; registry: string; namespace?: string; isOverride?: boolean }
 
-/** 由装载器实现：核对调用方是否在清单里声明过该写边；未声明即抛错，并记下已发生的写边供装载后核验。 */
+/** 标准槽位先 check，插入后 commit；省略阶段保留旧单阶段授权，不能据此推断写入已成功。 */
 export interface WriteAuthorizer {
-  authorize(caller: CallerCtx, request: WriteRequest): string | void
+  authorize(caller: CallerCtx, request: WriteRequest, phase?: 'check' | 'commit'): string | void
   /** 已生效的写边被摘除（如 hook 撤销）：装载器据此记审计（附录 D Q98）。 */
   released?(caller: CallerCtx, request: WriteRequest): void
 }
@@ -41,6 +41,68 @@ export class SlotError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'SlotError'
+  }
+}
+
+/** 先登记清理，再发布条目与通知；闭包仅留在共享槽位内部，不交给授权服务。 */
+function installSlotWrite(
+  caller: CallerCtx,
+  authorizer: WriteAuthorizer | undefined,
+  request: WriteRequest,
+  prepare: () => { insert(): void; remove(): boolean },
+  changed: (active: boolean, owner: string | void) => void,
+  label: string,
+): () => void {
+  const owner = authorizer?.authorize(caller, request, 'check')
+  let write: ReturnType<typeof prepare> | undefined
+  let closed = false
+  let entered = false
+  let effectRelease: unknown
+  const cleanup = () => {
+    if (closed) return
+    closed = true
+    const removed = write?.remove() ?? false
+    let failed = false
+    let failure: unknown
+    try {
+      authorizer?.released?.(caller, request)
+    } catch (error) {
+      failed = true
+      failure = error
+    }
+    try {
+      if (removed) changed(false, undefined)
+    } catch (error) {
+      if (!failed) { failed = true; failure = error }
+    }
+    if (failed) throw failure
+  }
+  const release = () => {
+    try {
+      if (typeof effectRelease === 'function') effectRelease()
+    } finally {
+      cleanup()
+    }
+  }
+  try {
+    write = prepare()
+    effectRelease = caller.effect(() => { entered = true; return cleanup }, label)
+    if (!entered || closed || typeof effectRelease !== 'function') {
+      throw new SlotError('写边清理未在调用方同步登记')
+    }
+    authorizer?.authorize(caller, request, 'check')
+    if (closed) throw new SlotError('写边登记已被撤销')
+    write.insert()
+    authorizer?.authorize(caller, request, 'commit')
+    if (closed) throw new SlotError('写边登记已被撤销')
+    changed(true, owner)
+    // 通知可能只启动了卸载、尚未执行 effect；不能仅检查本地 closed。
+    authorizer?.authorize(caller, request, 'check')
+    if (closed) throw new SlotError('写边登记已被撤销')
+    return release
+  } catch (error) {
+    try { release() } catch { /* 已尝试本条目释放，保留注册的原失败。 */ }
+    throw error
   }
 }
 
@@ -95,21 +157,26 @@ export class ImplSlot<T> {
     const caller = this.ctx
     const self = own(this)
     if (!caller) throw new SlotError('只能经服务代理调用 register')
-    const owner = self.#authorizer()?.authorize(caller, { kind: 'register', slot: self.name, name })
-    // 同名即顶替在用实现，那是 Mod 行为（L5）；这里一律拒绝
-    if (self.#entries.has(name)) throw new SlotError(`实现位 ${this.name} 已有实现 ${name}`)
-    const entry: ImplEntry<T> = { impl, builtin: false, seq: seqCounter++, ...(options.tiers ? { tiers: options.tiers } : {}) }
-    const dispose = caller.effect(() => {
-      self.#entries.set(name, entry)
-      self.#changed({ name, owner })
-      return () => {
-        if (self.#entries.get(name) !== entry) return
-        self.#entries.delete(name)
-        if (self.#userPick === name) self.#userPick = undefined
-        self.#changed()
+    const request: WriteRequest = Object.freeze({ kind: 'register', slot: self.name, name })
+    const authorizer = self.#authorizer()
+    return installSlotWrite(caller, authorizer, request, () => {
+      // 同名会顶替在用实现，这里继续拒绝；读取选项后还需防止同步重入占位。
+      if (self.#entries.has(name)) throw new SlotError(`实现位 ${self.name} 已有实现 ${name}`)
+      const tiers = options.tiers
+      const entry: ImplEntry<T> = { impl, builtin: false, seq: seqCounter++, ...(tiers ? { tiers } : {}) }
+      return {
+        insert() {
+          if (self.#entries.has(name)) throw new SlotError(`实现位 ${self.name} 已有实现 ${name}`)
+          self.#entries.set(name, entry)
+        },
+        remove() {
+          if (self.#entries.get(name) !== entry) return false
+          self.#entries.delete(name)
+          if (self.#userPick === name) self.#userPick = undefined
+          return true
+        },
       }
-    }, `slot:${self.name}#${name}`)
-    return () => void (dispose as () => unknown)()
+    }, (active, owner) => active ? self.#changed({ name, owner }) : self.#changed(), `slot:${self.name}#${name}`)
   }
 
   names(): string[] {
@@ -203,23 +270,27 @@ export class MechanismSlot<I, O> {
     const caller = this.ctx
     const self = own(this)
     if (!caller) throw new SlotError('只能经服务代理调用 hook')
-    self.#authorizer()?.authorize(caller, { kind: 'hook', slot: self.name, phase })
-    if (phase === 'replace' && self.#replace) throw new SlotError(`机制插槽 ${this.name} 的替换位已被占用`)
-    const entry = { fn, seq: seqCounter++ } as HookEntry<never>
-    const dispose = caller.effect(() => {
-      if (phase === 'before') self.#before.push(entry)
-      else if (phase === 'after') self.#after.push(entry)
-      else self.#replace = entry
-      self.#changed()
-      return () => {
-        if (phase === 'before') removeFrom(self.#before, entry)
-        else if (phase === 'after') removeFrom(self.#after, entry)
-        else if (self.#replace === entry) self.#replace = undefined
-        self.#changed()
-        self.#authorizer()?.released?.(caller, { kind: 'hook', slot: self.name, phase })
+    const request: WriteRequest = Object.freeze({ kind: 'hook', slot: self.name, phase })
+    const authorizer = self.#authorizer()
+    return installSlotWrite(caller, authorizer, request, () => {
+      if (phase === 'replace' && self.#replace) throw new SlotError(`机制插槽 ${self.name} 的替换位已被占用`)
+      const entry = { fn, seq: seqCounter++ } as HookEntry<never>
+      return {
+        insert() {
+          if (phase === 'replace' && self.#replace) throw new SlotError(`机制插槽 ${self.name} 的替换位已被占用`)
+          if (phase === 'before') self.#before.push(entry)
+          else if (phase === 'after') self.#after.push(entry)
+          else self.#replace = entry
+        },
+        remove() {
+          if (phase === 'before') return removeFrom(self.#before, entry)
+          if (phase === 'after') return removeFrom(self.#after, entry)
+          if (self.#replace !== entry) return false
+          self.#replace = undefined
+          return true
+        },
       }
-    }, `hook:${self.name}@${phase}`)
-    return () => void (dispose as () => unknown)()
+    }, () => self.#changed(), `hook:${self.name}@${phase}`)
   }
 
   /** 所属大插件执行本机制：默认实现 impl 只在无 @replace 时使用。 */
@@ -240,7 +311,9 @@ export class MechanismSlot<I, O> {
   }
 }
 
-function removeFrom<T>(list: T[], item: T): void {
+function removeFrom<T>(list: T[], item: T): boolean {
   const i = list.indexOf(item)
-  if (i >= 0) list.splice(i, 1)
+  if (i < 0) return false
+  list.splice(i, 1)
+  return true
 }

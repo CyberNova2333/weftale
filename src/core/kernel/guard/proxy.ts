@@ -958,6 +958,23 @@ export function createGuardedUnitState(opts: CreateUnitStateOptions): GuardedUni
   }
 }
 
+type SlotWriteRequest = Extract<WriteRequest, { kind: 'register' | 'hook' }>
+
+interface GuardSlotWrite {
+  owner: KernelGuard
+  caller: CallerCtx
+  state: GuardedUnitState
+  request: Readonly<SlotWriteRequest>
+  phase: 'checked' | 'committing' | 'committed' | 'released'
+  audit: 'none' | 'on' | 'off'
+  auditKey: string
+  auditAction?: string
+}
+
+// 请求属于首次校验它的核心实例；弱键终态避免重复释放重新落入旧按动作配对的分支。
+const guardSlotWrites = new WeakMap<WriteRequest, GuardSlotWrite>()
+let slotWriteSequence = 0
+
 export class KernelGuard implements WriteAuthorizer {
   readonly #byUnit = new Map<string, GuardedUnitState>()
   readonly #byFiber = new WeakMap<object, GuardedUnitState>()
@@ -1829,9 +1846,15 @@ export class KernelGuard implements WriteAuthorizer {
   authorize(
     caller: CallerCtx,
     request: WriteRequest,
+    phase?: 'check' | 'commit',
     onPerformed?: (key: string) => void,
     fallbackState?: GuardedUnitState,
   ): void {
+    if (phase !== undefined) {
+      this.#authorizeSlotWrite(caller, request, phase, onPerformed, fallbackState)
+      return
+    }
+    if (guardSlotWrites.has(request)) throw new SlotError('两阶段写边请求不能改用旧授权路径')
     const state = this.resolveStateForContext(caller) ?? fallbackState
     if (!state) {
       throw new SlotError('写边调用方缺少有效的单元权限状态')
@@ -1882,7 +1905,90 @@ export class KernelGuard implements WriteAuthorizer {
     }
   }
 
+  #assertSlotWriteLive(caller: CallerCtx, entry: GuardSlotWrite, fallbackState?: GuardedUnitState): void {
+    const state = this.resolveStateForContext(caller) ?? fallbackState
+    if (entry.owner !== this || entry.caller !== caller || entry.phase === 'released'
+      || state !== entry.state || (fallbackState !== undefined && fallbackState !== entry.state)
+      || this.#byUnit.get(entry.state.unitId) !== entry.state || !this.#unitAvailable(entry.state)) {
+      throw new SlotError('写边请求的原单元实例已失活或不匹配')
+    }
+  }
+
+  #checkSlotPermission(state: GuardedUnitState, request: SlotWriteRequest) {
+    const actionReq: PermissionActionRequest = request.kind === 'register'
+      ? { kind: 'impl.register', target: request.slot }
+      : { kind: mechanismActionKind(request.phase), target: request.slot, phase: request.phase }
+    const k = request.kind === 'register'
+      ? `register:${request.slot}#${request.name}`
+      : `hook:${request.slot}@${request.phase}`
+    this.assertWriteAction(state, actionReq, () => request.kind === 'register'
+      ? state.manifest.registers.some((r) => r.slot === request.slot && r.name === request.name)
+      : state.manifest.writes.hooks.some((h) => h.slot === request.slot && h.phase === request.phase),
+    `单元 ${state.unitId} 未在清单中声明该写边：${k}`)
+    const action = formatActionNode(actionReq)
+    const written: RuntimeWrittenRecord = { kind: request.kind === 'register' ? 'impl' : 'mechanism', target: request.slot, action }
+    return { key: k, action, written }
+  }
+
+  #authorizeSlotWrite(
+    caller: CallerCtx,
+    request: WriteRequest,
+    phase: 'check' | 'commit',
+    onPerformed?: (key: string) => void,
+    fallbackState?: GuardedUnitState,
+  ): void {
+    if ((phase !== 'check' && phase !== 'commit') || (request.kind !== 'register' && request.kind !== 'hook')) {
+      throw new SlotError('两阶段授权只用于标准槽位登记')
+    }
+    let entry = guardSlotWrites.get(request)
+    if (!entry) {
+      if (phase !== 'check') throw new SlotError('写边提交缺少同一授权器的前置校验')
+      const state = this.resolveStateForContext(caller) ?? fallbackState
+      if (!state) throw new SlotError('写边调用方缺少有效的单元权限状态')
+      entry = {
+        owner: this, caller, state, request: Object.freeze({ ...request }),
+        phase: 'checked', audit: 'none', auditKey: `slot-write:${++slotWriteSequence}`,
+      }
+      this.#assertSlotWriteLive(caller, entry, fallbackState)
+      this.#checkSlotPermission(state, request)
+      guardSlotWrites.set(request, entry)
+      return
+    }
+    this.#assertSlotWriteLive(caller, entry, fallbackState)
+    const original = entry.request
+    if (request.kind !== original.kind || request.slot !== original.slot
+      || (request.kind === 'register' && original.kind === 'register' && request.name !== original.name)
+      || (request.kind === 'hook' && original.kind === 'hook' && request.phase !== original.phase)) {
+      throw new SlotError('写边请求在校验后发生变化')
+    }
+    const permitted = this.#checkSlotPermission(entry.state, original)
+    if (phase === 'check') return
+    if (entry.phase !== 'checked') throw new SlotError('同一写边请求只能提交一次')
+    entry.phase = 'committing'
+    entry.state.runtimeWritten.push(permitted.written)
+    onPerformed?.(permitted.key)
+    this.#assertSlotWriteLive(caller, entry, fallbackState)
+    if (original.kind === 'hook' && entry.state.grant.trustedActionNodes.includes(permitted.action)) {
+      // 必须在通知前登记：ON 接收器可能同步卸载，或在写报告后抛错。
+      entry.audit = 'on'
+      entry.auditAction = permitted.action
+      entry.state.onAudit('AUDIT_TRUSTED_WRITE_ON', original.slot, permitted.action, entry.auditKey)
+    }
+    this.#assertSlotWriteLive(caller, entry, fallbackState)
+    entry.phase = 'committed'
+  }
+
   released(caller: CallerCtx, request: WriteRequest, fallbackState?: GuardedUnitState): void {
+    const entry = guardSlotWrites.get(request)
+    if (entry) {
+      if (entry.owner !== this || entry.caller !== caller) throw new SlotError('写边释放与原授权器或调用方不匹配')
+      if (entry.phase === 'released') return
+      entry.phase = 'released'
+      if (entry.audit !== 'on') return
+      entry.audit = 'off'
+      entry.state.onAudit('AUDIT_TRUSTED_WRITE_OFF', entry.request.slot, entry.auditAction, entry.auditKey)
+      return
+    }
     if (request.kind !== 'hook') return
     const state = this.resolveStateForContext(caller) ?? fallbackState
     if (!state) return

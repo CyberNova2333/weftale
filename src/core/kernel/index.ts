@@ -77,7 +77,7 @@ export class StartupRejected extends Error {
 export interface LoaderService {
   units(): UnitInfo[]
   pending(): string[]
-  authorize(caller: CallerCtx, request: WriteRequest): string | void
+  authorize(caller: CallerCtx, request: WriteRequest, phase?: 'check' | 'commit'): string | void
   /** 已生效的写边被摘除：记审计（附录 D Q98）。 */
   released(caller: CallerCtx, request: WriteRequest): void
 }
@@ -121,7 +121,7 @@ export async function apply(ctx: Context, config: KernelConfig): Promise<void> {
   const service: LoaderService = {
     units: () => l.units(),
     pending: () => l.pending(),
-    authorize: (caller, request) => l.authorize(caller, request),
+    authorize: (caller, request, phase) => l.authorize(caller, request, phase),
     released: (caller, request) => l.released(caller, request),
   }
   ctx.provide('kernel:loader', service)
