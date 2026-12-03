@@ -37,6 +37,7 @@ import { createRewards, validateReward, type RewardEntry, type RewardGrant, type
 import { resolveGrowthUnits, validateGrowthLink, type GrowthLink, type GrowthReader, type GrowthSkillReader } from './pack/growth'
 import { createDamageResolver, type DamagePipeline } from './damage'
 import { defaultFormula } from './pack/defaults'
+import { binary32Basic } from './pack/binary32-basic'
 
 export { contract }
 export type { BattleAction, BattleData, BattleFrame, BattleResult, BattleSnapshot, BattleSpec, Encounter, BattleSequence, SequencePlan, SequenceContext }
@@ -139,6 +140,7 @@ export function apply(ctx: Context): void {
   const resolveTargeting = new MechanismSlot<TargetingInput, TargetingOutput>(mechDecl('battle:resolve-targeting'), auth)
   const formulas = damageResolver = createDamageResolver(() => damage.current(), (input, impl) => resolveFormula.run(input, impl))
   damage.registerBuiltin('builtin', Object.freeze({ resolve: (input: import('./damage').DamageInput) => defaultFormula(input, input.expected) }))
+  damage.registerBuiltin('binary32-basic', binary32Basic)
   const encounters = new Registry<Encounter>(registryDecl('battle:encounters'), auth, { validate: validateEncounter })
   const sequences = new Registry<BattleSequence>(registryDecl('battle:sequences'), auth, { validate: validateSequence })
   const units = new Registry<UnitData>(registryDecl('battle:units'), auth, { validate: validateUnit })
