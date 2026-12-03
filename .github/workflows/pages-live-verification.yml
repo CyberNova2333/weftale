@@ -14,8 +14,35 @@ concurrency:
   group: pages-live-verification
   cancel-in-progress: false
 jobs:
+  prepare:
+    name: 读取已批准的当前验收期望
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: 从固定私有计划或正式工件读取期望
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 build/pages-preview.py live-config --work "$RUNNER_TEMP/live-config"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: public-live-expectations
+          path: |
+            ${{ runner.temp }}/live-config/expected-lock.json
+            ${{ runner.temp }}/live-config/expected-versions.json
+          if-no-files-found: error
+          retention-days: 1
+          # 重跑只替换本次运行的验收输入，不改变不可变 Release 资产。
+          overwrite: true
   verify:
     if: github.ref == 'refs/heads/main'
+    needs: prepare
     runs-on: ubuntu-24.04
     container:
       image: mcr.microsoft.com/playwright/python:v1.57.0-noble
@@ -29,11 +56,16 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: public-live-expectations
+          path: ${{ runner.temp }}/live-config
       - name: 复用已固定的浏览器工具链
         run: python3 -m pip install --no-cache-dir --disable-pip-version-check --target "$RUNNER_TEMP/pydeps" 'playwright==1.57.0'
       - name: 公网在线验收（不部署）
-        run: PYTHONPATH="$RUNNER_TEMP/pydeps" python3 test/research/pages-live/verify.py --engine '${{ matrix.engine }}' --report "$RUNNER_TEMP/live-report.json"
+        run: PYTHONPATH="$RUNNER_TEMP/pydeps" python3 test/research/pages-live/verify.py --engine '${{ matrix.engine }}' --lock "$RUNNER_TEMP/live-config/expected-lock.json" --versions "$RUNNER_TEMP/live-config/expected-versions.json" --report "$RUNNER_TEMP/live-report.json"
       - name: 记录实际结果
         if: always()
         run: |

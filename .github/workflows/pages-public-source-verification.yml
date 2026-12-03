@@ -2,275 +2,34 @@ name: 公开对应源码只读校验
 
 on:
   workflow_dispatch:
-    inputs:
-      release_phase:
-        description: '校验已启用版本，或切换前已公开源码的待发布版本'
-        type: choice
-        required: true
-        default: current
-        options:
-          - current
-          - pending
 
 permissions:
   contents: read
 
 jobs:
   verify:
-    name: 校验公开回执、完整源码与许可
+    name: 校验实际公开状态、完整源码与许可
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
     steps:
-      - name: 检出本次明确批准清单
+      - name: 检出本次固定版本的公开校验工具
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: 流式核对全部获准源码归档
+      - name: 核对全部公开源码归档与四份许可
         timeout-minutes: 14
         env:
-          VERIFY_RELEASE_PHASE: ${{ inputs.release_phase }}
-        run: |
-          python3 - <<'PY'
-          import hashlib
-          import json
-          import os
-          import re
-          import signal
-          import tempfile
-          import time
-          import urllib.request
-          import urllib.parse
-          import zipfile
-          from datetime import datetime, timezone
-          from html.parser import HTMLParser
-          from pathlib import Path
-
-          ORIGIN = "https://weftale.cbnv.me"
-          TRUST_ORIGIN = "https://trust-weftale.cbnv.me"
-          CURRENT = "b9ba88935c74db667436a70cb8a8675c26e461e1"
-          PACKAGE = "1a69465798e16458107c0dbce7ff41041a865b0974a425a0f0109752133674e4"
-          TRUST_RECEIPT = "3e870d0c3f6aaf07b3db4c1b9ec4dfbf4c70dfca9e4b162ed8d20c039bd5a5d9"
-          PRIOR = "9056a255ecb4621e7d1df94e5a0e189ca45b8f88"
-          PRIOR_PACKAGE = "276a7ab230ec3cafcad342fb7c86b7d1c3669d1bd821e12b06626bc0d92358ba"
-          SOURCES = [
-              {
-                  "commit": "6f7e9f60b431ac4d8e625d6bd6c8dd93b27471e4",
-                  "sha256": "32cafa95525cd5c12afd5a740f59eabb91a898cfb377576fb1a86f29eda8bcee",
-                  "bytes": 30775515
-              },
-              {
-                  "commit": "144a1d869dd12574a31fde13754706594aa9e4ec",
-                  "sha256": "324720f7cab92e1da790df42fb7547ea9fde959873982974eeba5e3674c145bc",
-                  "bytes": 30778823
-              },
-              {
-                  "commit": "9056a255ecb4621e7d1df94e5a0e189ca45b8f88",
-                  "sha256": "762963473c99d5a5ce5def3b5082cc2c1ad1ddda3405704fb3ea2a398a1dcfd5",
-                  "bytes": 30783107
-              },
-              {
-                  "bytes": 30870241,
-                  "commit": "b9ba88935c74db667436a70cb8a8675c26e461e1",
-                  "sha256": "14c32c8bed892c569360baf9b2253428b321a54fd5ee17b024f0836a33acd3e3"
-              }
-          ]
-          NOTICES = ["LICENSE", "LICENSE-ADDITIONAL_TERMS-zh-CN.md",
-                     "LICENSE-ADDITIONAL_TERMS-en.md", "ASSETS_LICENSES.md"]
-          started = time.monotonic()
-          overall_deadline = started + 13 * 60
-          report_path = Path("verification-results/public-source-report.json")
-          report_path.parent.mkdir()
-          report = {
-              "schema": 1, "status": "running",
-              "started_utc": datetime.now(timezone.utc).isoformat(),
-              "phase": os.environ["VERIFY_RELEASE_PHASE"],
-              "expected_commit": CURRENT, "expected_package_sha256": PACKAGE,
-              "downloads": [], "sources": [],
-          }
-
-          def save():
-              report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
-
-          def require(condition, message):
-              if not condition:
-                  raise ValueError(message)
-
-          class NoRedirect(urllib.request.HTTPRedirectHandler):
-              def redirect_request(self, *args, **kwargs):
-                  return None
-
-          opener = urllib.request.build_opener(NoRedirect)
-
-          def timed_out(signum, frame):
-              raise TimeoutError("公开文件超过有界校验时间")
-
-          signal.signal(signal.SIGALRM, timed_out)
-
-          def fetch(path, limit, *, expected_bytes=None, sink=None, collect=False, timeout=300):
-              require(path.startswith("/") and not path.startswith("//") and
-                      not any(char in path for char in ("?", "#", "\\", "\r", "\n")),
-                      "公开路径不合格")
-              address = ORIGIN + path
-              remaining = overall_deadline - time.monotonic()
-              require(remaining > 0, "整体校验超过十三分钟预算")
-              row = {"path": path, "status": "running", "bytes": 0}
-              report["downloads"].append(row)
-              checksum = hashlib.sha256()
-              chunks = []
-              count = 0
-              download_started = time.monotonic()
-              next_log = download_started + 15
-              signal.setitimer(signal.ITIMER_REAL, min(timeout, remaining))
-              try:
-                  request = urllib.request.Request(address, headers={
-                      "Accept-Encoding": "identity", "Cache-Control": "no-cache",
-                      "User-Agent": "Weftale-public-source-verification",
-                  })
-                  with opener.open(request, timeout=30) as response:
-                      require(response.status == 200 and response.url == address,
-                              "公开文件状态或最终地址不符")
-                      require(response.headers.get("Content-Encoding", "identity").lower() == "identity",
-                              "公开文件不应改变传输编码")
-                      length = response.headers.get("Content-Length")
-                      if length is not None:
-                          require(bool(re.fullmatch(r"[0-9]+", length)), "响应长度格式不合格")
-                          declared = int(length)
-                          require(declared <= limit, "响应长度超过校验上限")
-                          require(expected_bytes is None or declared == expected_bytes,
-                                  "响应长度与获准源码不符")
-                      row["http_status"] = response.status
-                      while True:
-                          chunk = response.read(65536)
-                          if not chunk:
-                              break
-                          count += len(chunk)
-                          require(count <= limit, "实际文件超过校验上限")
-                          checksum.update(chunk)
-                          if sink is not None:
-                              sink.write(chunk)
-                          if collect:
-                              chunks.append(chunk)
-                          row["bytes"] = count
-                          if time.monotonic() >= next_log:
-                              print(json.dumps({"progress": path, "bytes": count,
-                                                "seconds": round(time.monotonic() - download_started, 1)},
-                                               ensure_ascii=False), flush=True)
-                              save()
-                              next_log = time.monotonic() + 15
-                  require(count > 0, "公开文件为空")
-                  require(expected_bytes is None or count == expected_bytes, "实际源码长度不符")
-                  row.update(status="PASS", sha256=checksum.hexdigest())
-                  return b"".join(chunks) if collect else row
-              except Exception as error:
-                  row.update(status="FAIL", reason=type(error).__name__, detail=str(error)[:500])
-                  raise
-              finally:
-                  signal.setitimer(signal.ITIMER_REAL, 0)
-                  row["bytes"] = count
-                  row["seconds"] = round(time.monotonic() - download_started, 2)
-                  save()
-
-          class Links(HTMLParser):
-              def __init__(self):
-                  super().__init__()
-                  self.hrefs = set()
-              def handle_starttag(self, tag, attrs):
-                  if tag == "a":
-                      self.hrefs.update(value for key, value in attrs if key == "href" and value)
-
-          save()
-          try:
-              phase = report["phase"]
-              require(phase in ("current", "pending"), "校验阶段不合格")
-              lock = json.loads(Path("build/pages-release-lock.json").read_text())
-              require(lock.get("schema") == 1 and lock.get("mode") == "experience" and
-                      lock.get("shell") == ORIGIN and lock.get("trust") == TRUST_ORIGIN,
-                      "仓库批准清单的模式或双源不符")
-              # 仓库允许已推进到最终锁；公开回执仍按显式选择的阶段独立校验。
-              candidates = [lock, lock.get("pending", {})]
-              approved = next((candidate for candidate in candidates
-                               if candidate.get("commit") == CURRENT), None)
-              require(approved is not None and approved.get("asset", {}).get("sha256") == PACKAGE and
-                      approved.get("asset", {}).get("bytes") == 270257685 and
-                      approved.get("sources") == SOURCES, "缺少本次全部精确源码归档的批准锁")
-              receipt_bytes = fetch("/experience-release.json", 256 * 1024, collect=True, timeout=30)
-              receipt = json.loads(receipt_bytes)
-              require(receipt.get("schema") == 1 and receipt.get("mode") == "experience",
-                      "公开体验回执模式不符")
-              require(receipt.get("sources") == SOURCES, "公开回执的获准源码范围不符")
-              if phase == "current":
-                  require(receipt.get("commit") == CURRENT and receipt.get("packageSha256") == PACKAGE and
-                          receipt.get("trustReceiptSha256") == TRUST_RECEIPT and "pending" not in receipt,
-                          "正式当前版本尚未匹配本次批准版本")
-              else:
-                  require(receipt.get("commit") == PRIOR and receipt.get("packageSha256") == PRIOR_PACKAGE,
-                          "待发布阶段没有保留已知旧版本")
-                  require(receipt.get("pending") == {
-                      "commit": CURRENT, "packageSha256": PACKAGE,
-                      "trustReceiptSha256": TRUST_RECEIPT,
-                  }, "公开待发布回执与本次批准版本不符")
-              report["receipt"] = {
-                  "sha256": hashlib.sha256(receipt_bytes).hexdigest(),
-                  "active_commit": receipt["commit"], "phase": phase,
-                  "target_commit": CURRENT, "target_package_sha256": PACKAGE,
-              }
-              index = fetch("/corresponding-source/", 256 * 1024, collect=True, timeout=30)
-              links = Links()
-              links.feed(index.decode("utf-8"))
-              # 相对与绝对链接统一解析；下载仍限定在批准的本站精确路径。
-              linked_urls = {urllib.parse.urljoin(ORIGIN + "/corresponding-source/", href) for href in links.hrefs}
-              for source in receipt["sources"]:
-                  commit = source["commit"]
-                  require(bool(re.fullmatch(r"[a-f0-9]{40}", commit)), "源码提交标识不合格")
-                  path = "/corresponding-source/" + commit + ".zip"
-                  license_path = "/corresponding-source/" + commit + "/LICENSE"
-                  require(ORIGIN + path in linked_urls and ORIGIN + license_path in linked_urls,
-                          "公开源码索引缺少归档或许可链接")
-                  result = {"commit": commit, "status": "running", "licenses": []}
-                  report["sources"].append(result)
-                  with tempfile.TemporaryFile() as archive:
-                      download = fetch(path, source["bytes"], expected_bytes=source["bytes"], sink=archive)
-                      require(download["sha256"] == source["sha256"], "公开完整源码摘要不符")
-                      result.update(bytes=download["bytes"], sha256=download["sha256"])
-                      archive.seek(0)
-                      with zipfile.ZipFile(archive) as package:
-                          names = package.namelist()
-                          require(len(names) == len(set(names)), "源码归档存在重复路径")
-                          for notice in NOTICES:
-                              info = package.getinfo(notice)
-                              require(not info.is_dir() and 0 < info.file_size <= 2 * 1024 * 1024,
-                                      "归档许可大小不合格")
-                              expected = package.read(info)
-                              public = fetch("/corresponding-source/" + commit + "/" + notice,
-                                             2 * 1024 * 1024, expected_bytes=len(expected),
-                                             collect=True, timeout=30)
-                              require(public == expected, "公开许可与对应源码内的许可不一致")
-                              result["licenses"].append({
-                                  "name": notice, "bytes": len(public),
-                                  "sha256": hashlib.sha256(public).hexdigest(), "status": "PASS",
-                              })
-                  result["status"] = "PASS"
-                  print(json.dumps(result, ensure_ascii=False), flush=True)
-                  save()
-              report["status"] = "PASS"
-          except Exception as error:
-              report.update(status="FAIL", reason=type(error).__name__, detail=str(error)[:1000])
-              raise
-          finally:
-              report["finished_utc"] = datetime.now(timezone.utc).isoformat()
-              report["seconds"] = round(time.monotonic() - started, 2)
-              save()
-              print(json.dumps({"status": report["status"], "seconds": report["seconds"]},
-                               ensure_ascii=False), flush=True)
-          PY
+          GH_TOKEN: ${{ github.token }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python3 build/pages-preview.py verify-source --work "$RUNNER_TEMP/preview"
       - name: 保存私有验证报告
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: private-public-source-verification-${{ inputs.release_phase }}
-          path: verification-results/public-source-report.json
+          name: private-public-source-verification
+          path: ${{ runner.temp }}/preview/public-source-report.json
           if-no-files-found: error
           retention-days: 7

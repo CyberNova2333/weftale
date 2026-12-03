@@ -13,6 +13,7 @@ on:
       - .github/workflows/docs-pages.yml
       - build/pages-release-lock.json
       - build/pages-publish.py
+      - build/pages-preview.py
   pull_request:
     paths:
       - docs-site/**
@@ -88,12 +89,19 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      guard_artifact: ${{ steps.guard_name.outputs.name }}
+      pages_artifact: ${{ steps.guard_name.outputs.pages_name }}
     steps:
       - name: 检出本次批准清单与组装工具
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: 准备固定版本的页面渲染环境
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
       - name: 检出固定版本的中央文档工具
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -109,12 +117,26 @@ jobs:
         run: python3 central-publisher/scripts/pages_transfer.py stage --folder central-snapshot --site central-transfer-pages --transfer-only
       - name: 验证发布状态转换
         run: PYTHONDONTWRITEBYTECODE=1 python3 test/host/pages-publish-test.py
-      - name: 组装明确批准的统一 Pages 站点
+      - name: 保留公开体验并组装文档移交站点
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 build/pages-publish.py --lock build/pages-release-lock.json --docs-stage central-transfer-pages --out unified-pages
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python3 build/pages-preview.py docs-stage --work "$RUNNER_TEMP/preview" --docs-stage central-transfer-pages --out unified-pages
+      - name: 登记本次文档部署守卫
+        id: guard_name
+        run: |
+          echo "name=private-docs-preview-guard-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "pages_name=docs-pages-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: 保存私有文档部署守卫
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.guard_name.outputs.name }}
+          path: ${{ runner.temp }}/preview/docs-guard.json
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
+          name: ${{ steps.guard_name.outputs.pages_name }}
           path: unified-pages
 
   experience_candidate:
@@ -195,6 +217,11 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: 检出本次固定版本的预览守卫
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: 检出固定版本的中央文档工具
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -202,13 +229,25 @@ jobs:
           ref: c85c8a3d7559428dd28537e411e776325b72a2bf
           path: central-publisher
           persist-credentials: false
+      - name: 读取本次文档部署守卫
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ needs.stage.outputs.guard_artifact }}
+          path: ${{ runner.temp }}/preview
       - name: 核对私有来源历史与发布序号
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 central-publisher/scripts/pages_transfer.py guard
+      - name: 临部署复核公开预览状态
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python3 build/pages-preview.py guard --work "$RUNNER_TEMP/preview" --expected "$RUNNER_TEMP/preview/docs-guard.json"
       - name: 部署到 GitHub Pages
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
+        with:
+          artifact_name: ${{ needs.stage.outputs.pages_artifact }}
 
 
   notify:

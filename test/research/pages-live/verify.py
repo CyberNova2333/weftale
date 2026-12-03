@@ -6,20 +6,57 @@ import os
 import re
 import time
 import urllib.request
+import urllib.parse
 from collections import Counter
 from pathlib import Path
 
-ROOT=Path(__file__).resolve().parents[3]
-EXPECTED_COMMIT="b9ba88935c74db667436a70cb8a8675c26e461e1"
-# 来自本次已批准的 versions.json；不能以仍保留的旧作用域代替当前版本。
-EXPECTED_SCOPES={
-    "runtime":"cca832794590324cb4b993877d80f34d5e8aa5a238e0603b8f196fa4183e4391",
-    "editor":"48a4ad533caf5512e68227af3b40cb2f4e2ad6187265313cea2e66752f8d95e5",
-    "trust":"e6ec33d2a45df917b8835b19cac94e4306d00781d64c45286f61394af21b03d4",
-}
 PREPARE_SECONDS=1900
 LOCK={}
+EXPECTED_SCOPES={}
 SHELL=TRUST=""
+
+def load_expectations(lock_path,versions_path):
+    """只接受已验证私有计划/固定工件导出的期望，不从公网回执推导期望。"""
+    def read(path):
+        assert path.is_file() and not path.is_symlink() and path.stat().st_size<=256*1024,"期望文件须为有界普通文件"
+        value=json.loads(path.read_text(encoding="utf8"))
+        assert isinstance(value,dict),"期望文件须为对象"
+        return value
+    def positive(value,limit):
+        return type(value) is int and 0<value<=limit
+    def hex_value(value,length):
+        return isinstance(value,str) and re.fullmatch("[a-f0-9]{"+str(length)+"}",value) is not None
+    lock=read(lock_path);versions=read(versions_path)
+    assert set(lock)=={"schema","mode","shell","trust","commit","asset","sources"},"须传入无 pending 的完整当前批准清单"
+    assert type(lock["schema"]) is int and lock["schema"]==1 and lock["mode"]=="experience","须使用已经完成切换的当前批准清单"
+    assert hex_value(lock["commit"],40),"当前批准提交格式不符"
+    for key in ("shell","trust"):
+        assert isinstance(lock[key],str),"双源配置不符"
+        origin=urllib.parse.urlsplit(lock[key])
+        assert origin.scheme=="https" and origin.hostname and origin.netloc==origin.hostname and not any((origin.username,origin.password,origin.path,origin.query,origin.fragment)),"双源须为无凭据的独立 HTTPS 纯源"
+    assert lock["shell"]!=lock["trust"],"双源不得相同"
+    asset=lock["asset"]
+    assert isinstance(asset,dict) and set(asset)=={"id","sha256","bytes"},"期望工件字段不符"
+    assert type(asset["id"]) is int and asset["id"]>0 and positive(asset["bytes"],1800*1024*1024) and hex_value(asset["sha256"],64),"期望工件身份不符"
+    sources=lock["sources"]
+    assert isinstance(sources,list) and 1<=len(sources)<=30,"完整对应源码清单不合格"
+    commits=set()
+    for source in sources:
+        assert isinstance(source,dict) and set(source)=={"commit","sha256","bytes"},"对应源码条目字段不符"
+        assert hex_value(source["commit"],40) and source["commit"] not in commits and hex_value(source["sha256"],64) and positive(source["bytes"],100*1024*1024),"对应源码条目不合格或重复"
+        commits.add(source["commit"])
+    assert lock["commit"] in commits,"完整源码清单缺少当前批准提交"
+    assert set(versions)=={"buildId","origins","runtime","editor","trust"},"版本文件字段不符"
+    assert versions["origins"]=={"shell":lock["shell"],"trust":lock["trust"]},"版本文件与批准双源不符"
+    build=versions["buildId"]
+    match=re.fullmatch(r"[0-9]{4}\.[0-9]{2}\.[0-9]{2}-([a-f0-9]{7,40})",build) if isinstance(build,str) else None
+    assert match and lock["commit"].startswith(match[1]),"buildId 没有绑定当前批准提交或不是干净 release 构建"
+    for role,entry,folder in (("runtime","index.html","offline-app"),("editor","editor.html","offline-app"),("trust","trust.html","offline-trust")):
+        version=versions[role]
+        assert isinstance(version,dict) and set(version)=={"version","scope","entry","files"},"角色版本字段不符："+role
+        assert hex_value(version["version"],64) and positive(version["files"],20000),"角色版本身份不符："+role
+        assert version["scope"]=="/"+folder+"/"+version["version"]+"/" and version["entry"]==entry,"角色 scope 或 entry 与版本不符："+role
+    return lock,versions
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
@@ -126,18 +163,18 @@ def run(engine,records,save):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine",choices=["chromium","firefox","webkit"],required=True)
+    parser.add_argument("--lock",type=Path,required=True,help="已验证私有计划/固定工件导出的当前期望锁")
+    parser.add_argument("--versions",type=Path,required=True,help="同一批准工件的精确 versions.json")
     parser.add_argument("--report",type=Path,required=True);args=parser.parse_args()
-    records=[];report={"engine":args.engine,"expected_commit":EXPECTED_COMMIT,"expected_scopes":EXPECTED_SCOPES,"prepare_seconds":PREPARE_SECONDS,"scope":"仅在线；编辑器复用本次浏览器上下文，不代表离线或完整进程重启验收", "records":records}
+    records=[];report={"engine":args.engine,"prepare_seconds":PREPARE_SECONDS,"scope":"仅在线；编辑器复用本次浏览器上下文，不代表离线或完整进程重启验收", "records":records}
     def save():
         args.report.parent.mkdir(parents=True,exist_ok=True)
         temp=args.report.with_suffix(".tmp");temp.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n");temp.replace(args.report)
     try:
-        LOCK=json.loads((ROOT/"build/pages-release-lock.json").read_text())
-        assert LOCK["mode"]=="experience" and "pending" not in LOCK,"须使用已经完成切换的当前批准清单"
-        assert LOCK["commit"]==EXPECTED_COMMIT,"当前清单与已批准验收版本不符"
+        LOCK,versions=load_expectations(args.lock,args.versions)
         SHELL=LOCK["shell"];TRUST=LOCK["trust"]
-        assert SHELL.startswith("https://") and TRUST.startswith("https://") and SHELL!=TRUST,"双源配置不符"
-        assert all(re.fullmatch("[a-f0-9]{64}",value) for value in EXPECTED_SCOPES.values())
+        EXPECTED_SCOPES={role:versions[role]["version"] for role in ("runtime","editor","trust")}
+        report.update(expected_commit=LOCK["commit"],expected_scopes=EXPECTED_SCOPES,expected_lock=LOCK,expected_versions=versions)
         save();run(args.engine,records,save)
     except Exception as error:
         records.append({"case":"verification-environment","status":"FAIL","reason":type(error).__name__,"detail":str(error)[:8192]})
