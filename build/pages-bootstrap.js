@@ -3,7 +3,6 @@
 const root = document.documentElement
 const scope = new URL('./', location.href).href
 const script = new URL('worker.js', scope).href
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const IDLE_MS = 120_000
 const TOTAL_MS = 30 * 60_000
 const BATCH_MS = 115_000
@@ -12,6 +11,41 @@ const lastErrors = new Map()
 const phaseLabels = { download: '下载并校验分块', assemble: '校验并组装完整文件', verify: '复核完整文件', store: '写入版本缓存', cleanup: '回收重复分块', ready: '准备完成' }
 const errorLabels = { network: '下载暂时失败', integrity: '资源完整性校验未通过', storage: '浏览器存储操作失败', quota: '浏览器报告存储空间不足' }
 const lifetime = new AbortController()
+const withinTime = deadline => !lifetime.signal.aborted && Date.now() < deadline
+// 仅停止本流程的等待；浏览器原生注册没有可撤回接口，迟到结果不再驱动后续操作。
+function beforeDeadline(operation, deadline) {
+  return new Promise((resolve, reject) => {
+    let settled = false, timer
+    const finish = (ok, value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      lifetime.signal.removeEventListener('abort', cancelled)
+      if (ok) resolve(value); else reject(value)
+    }
+    const cancelled = () => finish(false, Error('准备已结束'))
+    if (!withinTime(deadline)) return cancelled()
+    timer = setTimeout(cancelled, Math.max(0, deadline - Date.now()))
+    lifetime.signal.addEventListener('abort', cancelled, { once: true })
+    try {
+      Promise.resolve(operation()).then(value => {
+        if (withinTime(deadline)) finish(true, value)
+        else cancelled()
+      }, error => finish(false, error))
+    } catch (error) { finish(false, error) }
+  })
+}
+const sleep = ms => new Promise((resolve, reject) => {
+  const finish = error => {
+    clearTimeout(timer)
+    lifetime.signal.removeEventListener('abort', cancelled)
+    if (error) reject(error); else resolve()
+  }
+  const cancelled = () => finish(Error('准备已结束'))
+  const timer = setTimeout(() => finish(), ms)
+  lifetime.signal.addEventListener('abort', cancelled, { once: true })
+  if (lifetime.signal.aborted) cancelled()
+})
 const mib = n => (n / (1024 * 1024)).toFixed(2) + ' MiB'
 function showProgress(side, progress) {
   let row = statusRows.get(side)
@@ -67,9 +101,16 @@ function fail() {
 async function batch(worker, timeout) {
   return new Promise(resolve => {
     const ch = new MessageChannel()
-    const finish = value => { clearTimeout(timer); ch.port1.close(); resolve(value) }
-    const timer = setTimeout(() => finish(null), timeout)
+    const finish = value => {
+      clearTimeout(timer); ch.port1.close()
+      lifetime.signal.removeEventListener('abort', cancelled)
+      resolve(value)
+    }
+    const cancelled = () => finish(null)
+    const timer = setTimeout(cancelled, timeout)
     ch.port1.onmessage = event => finish(event.data)
+    lifetime.signal.addEventListener('abort', cancelled, { once: true })
+    if (lifetime.signal.aborted) return cancelled()
     try { worker.postMessage('offline-prepare', [ch.port2]) } catch { finish(null) }
   })
 }
@@ -78,14 +119,15 @@ async function prepare() {
   const sw = navigator.serviceWorker
   const started = Date.now(), deadline = started + TOTAL_MS
   let lastProgress = started, bestBytes = -1, bestFiles = -1, total, totalFiles
-  let registration = await sw.getRegistration(scope)
-  if (!registration || registration.scope !== scope) registration = await sw.register(script, { scope, updateViaCache: 'none' })
+  const currentDeadline = () => Math.min(deadline, lastProgress + IDLE_MS)
+  let registration = await beforeDeadline(() => sw.getRegistration(scope), currentDeadline())
+  if (!registration || registration.scope !== scope) registration = await beforeDeadline(() => sw.register(script, { scope, updateViaCache: 'none' }), currentDeadline())
   if (registration.scope !== scope) throw Error('作用域不符')
-  while (!lifetime.signal.aborted && Date.now() < deadline && Date.now() - lastProgress < IDLE_MS) {
+  while (withinTime(currentDeadline())) {
     const worker = registration.active
     if (worker?.state === 'activated' && worker.scriptURL === script) {
       const progress = await batch(worker, Math.max(1, Math.min(BATCH_MS, deadline - Date.now(), lastProgress + IDLE_MS - Date.now())))
-      if (lifetime.signal.aborted) throw Error('准备已结束')
+      if (!withinTime(currentDeadline())) throw Error('准备已结束')
       if (validProgress(progress)) {
         if (total !== undefined && (total !== progress.total || totalFiles !== progress.totalFiles)) throw Error('版本进度不符')
         total = progress.total; totalFiles = progress.totalFiles
@@ -98,9 +140,9 @@ async function prepare() {
         relay('weftale-pages-progress', { progress })
         if (progress.ready && registration.active?.scriptURL === script && registration.active.state === 'activated') return
         if (progress.error?.kind === 'quota') throw Error('版本存储空间不足')
-        if (progress.failed) await sleep(800)
-      } else await sleep(500)
-    } else await sleep(150)
+        if (progress.failed) await sleep(Math.max(0, Math.min(800, currentDeadline() - Date.now())))
+      } else await sleep(Math.max(0, Math.min(500, currentDeadline() - Date.now())))
+    } else await sleep(Math.max(0, Math.min(150, currentDeadline() - Date.now())))
   }
   throw Error('版本未就绪')
 }
@@ -110,26 +152,34 @@ async function rememberLauncher() {
   const sw = navigator.serviceWorker
   const script = new URL('/launcher-worker.js', location.origin).href
   const scope = new URL('/', location.origin).href
+  const deadline = Date.now() + 8000
   try {
-    let reg = await sw.getRegistration(scope)
-    if (!reg || reg.scope !== scope) reg = await sw.register(script, { scope, updateViaCache: 'none' })
-    if (reg.scope !== scope) return
+    let reg = await beforeDeadline(() => sw.getRegistration(scope), deadline)
+    if (!reg || reg.scope !== scope) reg = await beforeDeadline(() => sw.register(script, { scope, updateViaCache: 'none' }), deadline)
+    if (reg.scope !== scope || !withinTime(deadline)) return
     // 请求检查入口呈现的新版本；遵循正常生命周期，不强制接管或清除任何版本数据。
     if (reg.active?.scriptURL === script) void reg.update().catch(() => {})
-    const deadline = Date.now() + 8000
-    while (Date.now() < deadline) {
+    while (withinTime(deadline)) {
       const active = reg.active
       if (active?.state === 'activated' && active.scriptURL === script) {
         const ok = await new Promise(resolve => {
           const ch = new MessageChannel()
-          const finish = value => { clearTimeout(timer); ch.port1.close(); resolve(value) }
-          const timer = setTimeout(() => finish(false), 1500)
-          ch.port1.onmessage = e => finish(e.data === true)
+          const finish = value => {
+            clearTimeout(timer); ch.port1.close()
+            lifetime.signal.removeEventListener('abort', cancelled)
+            resolve(value)
+          }
+          const cancelled = () => finish(false)
+          const timer = setTimeout(cancelled, Math.max(0, Math.min(1500, deadline - Date.now())))
+          ch.port1.onmessage = e => finish(withinTime(deadline) && e.data === true)
+          lifetime.signal.addEventListener('abort', cancelled, { once: true })
+          if (!withinTime(deadline)) return cancelled()
           try { active.postMessage({ type: 'weftale-launcher-prepared', role: release.role, path: new URL(release.entry, release.origin + release.scope).pathname }, [ch.port2]) } catch { finish(false) }
         })
         if (ok) return
       }
-      await sleep(100)
+      if (!withinTime(deadline)) return
+      await sleep(Math.max(0, Math.min(100, deadline - Date.now())))
     }
   } catch { /* 版本本身已准备；首页不可用不改变版本的准入。 */ }
 }
@@ -145,6 +195,7 @@ async function prepareTrust() {
       const cancelled = () => stop(Error('准备已结束'))
       const receive = event => {
         if (event.origin !== release.trustOrigin || event.source !== frame.contentWindow || event.data?.version !== release.trustVersion) return
+        if (!withinTime(Math.min(deadline, lastProgress + IDLE_MS))) return stop(Error('信任版本未就绪'))
         if (event.data.type === 'weftale-pages-progress' && validProgress(event.data.progress)) {
           const p = event.data.progress
           if (total !== undefined && (total !== p.total || totalFiles !== p.totalFiles)) return stop(Error('信任版本进度不符'))
@@ -179,6 +230,7 @@ async function prepareTrust() {
     }
     await Promise.all([prepare(), prepareTrust()])
     await rememberLauncher()
+    if (lifetime.signal.aborted) throw Error('准备已结束')
     root.dataset.pagesState = 'ready'
     location.replace(new URL(release.entry, scope).href)
   } catch { fail() }
