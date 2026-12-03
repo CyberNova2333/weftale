@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { withBase } from 'vitepress'
 import type {
   ApiCatalogSpec,
   ApiItemSpec,
@@ -308,7 +309,7 @@ onUnmounted(() => {
 
           <a
             v-if="activeItem.relatedLink"
-            :href="activeItem.relatedLink"
+            :href="withBase(activeItem.relatedLink)"
             class="apifox-related-link"
           >
             {{ activeItem.relatedLabel || spec.labels.deepDocs }} ↗
