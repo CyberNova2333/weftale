@@ -7,7 +7,7 @@
 // - 混合模式按需提权：仅当契约方法显式声明 async: true 且 policy === 'ask-on-use' 时，悬停返回的 Promise、
 //   聚合并发请求并唤醒独立信任页 trust.decide()；同步 API 永不挂起、不用 queueMicrotask 延后。
 
-import type { Context } from 'cordis'
+import type { Context, Fiber } from 'cordis'
 import type { AuditCode } from '../../../shared/codes'
 import type {
   ActionKind,
@@ -27,6 +27,13 @@ import {
   mechanismActionKind,
   serviceInvokeActionKind,
 } from './policy-tree'
+
+// 与 Cordis FiberState 对应；核心层只引入类型，不再引入一份运行时。
+const FIBER_LOADING = 1
+const FIBER_ACTIVE = 2
+const FIBER_FAILED = 3
+const FIBER_DISPOSED = 4
+const FIBER_UNLOADING = 5
 
 const ORIGINAL = Symbol.for('cordis.original')
 const ISOLATE = Symbol.for('cordis.isolate')
@@ -960,6 +967,9 @@ export class KernelGuard implements WriteAuthorizer {
   readonly #contextIsolateMaps = new WeakMap<object, Record<string, symbol>>()
   #root: Context | undefined
   #rootFiber: object | undefined
+  #ownerFiber: Fiber | undefined
+  #ownerDisposed = false
+  readonly #unitFibers = new WeakMap<GuardedUnitState, Fiber>()
   #origIntercept: Context['intercept'] | undefined
   readonly #unitMeta = new WeakMap<GuardedUnitState, {
     baseIsolates: Readonly<Record<string, symbol | undefined>>
@@ -973,15 +983,53 @@ export class KernelGuard implements WriteAuthorizer {
   readonly #storeProxyCache = new WeakMap<GuardedUnitState, object>()
 
   registerUnit(state: GuardedUnitState): void {
+    if (!this.#ownerAvailable()) {
+      this.unregisterUnit(state)
+      return
+    }
     this.#byUnit.set(state.unitId, state)
   }
 
-  unregisterUnit(unitId: string): void {
-    const state = this.#byUnit.get(unitId)
-    if (state) {
-      state.active = false
-      this.#byUnit.delete(unitId)
+  unregisterUnit(state: GuardedUnitState): void {
+    // 释放旧实例时不得误撤销同 ID 的后继实例；旧包装始终持有自己的失活状态。
+    state.active = false
+    state.approvedActions.clear()
+    state.inflightEscalations.clear()
+    this.#proxyCache.delete(state)
+    this.#storeProxyCache.delete(state)
+    if (this.#byUnit.get(state.unitId) === state) this.#byUnit.delete(state.unitId)
+  }
+
+  #ownerAvailable(): boolean {
+    if (this.#ownerDisposed) return false
+    const fiber = this.#ownerFiber
+    if (!fiber) return true
+    if (fiber.uid === null || fiber.state === FIBER_UNLOADING || fiber.state === FIBER_FAILED || fiber.state === FIBER_DISPOSED) {
+      this.#ownerDisposed = true
+      return false
     }
+    return fiber.state === FIBER_LOADING || fiber.state === FIBER_ACTIVE
+  }
+
+  #closeOwner(): void {
+    this.#ownerDisposed = true
+    for (const state of this.#byUnit.values()) this.unregisterUnit(state)
+  }
+
+  #unitAvailable(state: GuardedUnitState): boolean {
+    if (!state.active) return false
+    if (!this.#ownerAvailable()) {
+      this.unregisterUnit(state)
+      return false
+    }
+    const fiber = this.#unitFibers.get(state)
+    if (!fiber) return true
+    if (fiber.uid === null || fiber.state === FIBER_FAILED || fiber.state === FIBER_DISPOSED) {
+      this.unregisterUnit(state)
+      return false
+    }
+    // 依赖变化也会进入回收与暂挂；暂拒新调用，但不撤销可恢复实例的批准。
+    return fiber.state === FIBER_LOADING || fiber.state === FIBER_ACTIVE
   }
 
   getUnit(unitId: string): GuardedUnitState | undefined {
@@ -1185,14 +1233,30 @@ export class KernelGuard implements WriteAuthorizer {
   }
 
   /** 在 root 上安装 Cordis `internal/get`、`internal/listener` 与原型级安全拦截器（对所有扩展单元上下文生效）。 */
-  installGetHook(root: Context): () => void {
+  installGetHook(root: Context, owner: Context = root): () => void {
     const guard = this
     this.#root = root
     this.#rootFiber = root.fiber as unknown as object
+    this.#ownerFiber = unwrapGuardedTarget(owner.fiber)
     this.#origIntercept = root.intercept
     rootGuards.set(root as unknown as object, this)
 
     const releaseProto = acquirePrototypeGuards(root)
+    const onLifecycle = (fiber: Fiber) => {
+      const raw = unwrapGuardedTarget(fiber)
+      if (raw === this.#ownerFiber) {
+        if (!this.#ownerAvailable()) this.#closeOwner()
+        return
+      }
+      const state = this.#byFiber.get(raw)
+      if (state && this.#unitFibers.get(state) === raw
+        && (raw.uid === null || raw.state === FIBER_FAILED || raw.state === FIBER_DISPOSED)) {
+        this.unregisterUnit(state)
+      }
+    }
+    // 通知用于尽早清缓存；方法入口仍直接核对真实 Fiber，不能依赖监听器顺序。
+    const offOwnerPlugin = root.on('internal/plugin', onLifecycle, { global: true, prepend: true })
+    const offOwnerStatus = root.on('internal/status', onLifecycle, { global: true, prepend: true })
     const offGetHook = root.on('internal/get', ((callerCtx: unknown, prop: string | symbol, _error: unknown, next: () => unknown) => {
       const state = typeof prop === 'string' ? this.resolveStateForContext(callerCtx) : undefined
       let value: unknown
@@ -1255,6 +1319,10 @@ export class KernelGuard implements WriteAuthorizer {
     }
 
     return () => {
+      // 父作用域开始撤销时，先终止方法调用许可，再恢复内部钩子。
+      this.#closeOwner()
+      offOwnerPlugin()
+      offOwnerStatus()
       offListenerHook()
       offGetHook()
       for (let i = ownRestorers.length - 1; i >= 0; i--) ownRestorers[i]!()
@@ -1749,6 +1817,8 @@ export class KernelGuard implements WriteAuthorizer {
     state: GuardedUnitState,
     options: { onPerformed?: (record: RuntimeWrittenRecord, auditKey: string) => void } = {},
   ): Context {
+    const fiber = unwrapGuardedTarget(ctx.fiber)
+    if (fiber !== this.#rootFiber) this.#unitFibers.set(state, fiber)
     this.hardenUnitContext(ctx, base, state, options)
     const unitCtx: Context = ctx.extend({})
     this.hardenUnitContext(unitCtx, base, state, options)
@@ -1998,6 +2068,11 @@ export class KernelGuard implements WriteAuthorizer {
     syncOnly = false,
   ): unknown {
     if (!rule) return exec()
+    if (!this.#unitAvailable(state)) {
+      const error = new SlotError(`单元已失活或暂不可用，不能调用 ${serviceName}#${methodName}：${state.unitId}`)
+      if (rule.async === true && !syncOnly) return Promise.reject(error)
+      throw error
+    }
     const kind: ActionKind = serviceInvokeActionKind(rule.mode)
     const req: PermissionActionRequest = {
       kind,
@@ -2030,8 +2105,8 @@ export class KernelGuard implements WriteAuthorizer {
     }
 
     return (async () => {
-      if (!state.active) {
-        throw new SlotError(`单元在等待权限确认前已卸载：${state.unitId}`)
+      if (!this.#unitAvailable(state)) {
+        throw new SlotError(`单元在等待权限确认前已卸载或暂不可用：${state.unitId}`)
       }
       if (state.approvedActions.has(node)) return exec()
       if (!state.escalateRuntime) {
@@ -2054,14 +2129,16 @@ export class KernelGuard implements WriteAuthorizer {
       }
 
       const approved = await inflight
-      if (!state.active) {
-        throw new SlotError(`单元在等待权限确认期间已卸载：${state.unitId}`)
+      if (!this.#unitAvailable(state)) {
+        throw new SlotError(`单元在等待权限确认期间已卸载或暂不可用：${state.unitId}`)
       }
       if (!approved) {
         throw new SlotError(`用户拒绝了单元 ${state.unitId} 调用 ${serviceName}#${methodName}`)
       }
       state.approvedActions.add(node)
       state.onAudit('AUDIT_TRUSTED_WRITE_ON', serviceName, node, node)
+      // 审计通知可同步触发所属实例的撤销，进入方法体前仍以原实例为准。
+      if (!this.#unitAvailable(state)) throw new SlotError(`单元在权限确认后已失活或暂不可用：${state.unitId}`)
       return exec()
     })()
   }

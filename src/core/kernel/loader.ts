@@ -186,7 +186,7 @@ export class Loader implements WriteAuthorizer {
   constructor(private readonly config: LoaderConfig, private readonly editorEntries = new WeakSet<object>()) {
     this.#pipeline = createGuardPipeline(config.guardRules)
     // 统一在 Kernel 作用域注册 Cordis internal/get 代理拦截器
-    config.ctx.effect(() => this.#guard.installGetHook(config.ctx.root), 'kernel:guard-get')
+    config.ctx.effect(() => this.#guard.installGetHook(config.ctx.root, config.ctx), 'kernel:guard-get')
     // 观测：直接挂在根上、却既非根插件也非单元作用域的子树（ctx.plugin 绕过装载器的痕迹）
     config.ctx.effect(() => config.ctx.root.on('internal/plugin', (fiber: Fiber) => {
       if (fiber.uid === null || fiber.parent?.fiber !== config.ctx.root.fiber) return
@@ -567,7 +567,7 @@ export class Loader implements WriteAuthorizer {
     const editorChanged = this.#editorUnits.delete(id)
     record.disposeWatcher?.()
     record.disposeWatcher = undefined
-    this.#guard.unregisterUnit(id)
+    if (record.state) this.#guard.unregisterUnit(record.state)
     for (const [f, r] of this.#byFiber) if (r === record) this.#byFiber.delete(f)
     if (record.disposeGuard) await record.disposeGuard()
     // 单元作用域撤下即摘除它的全部写边与运行期提权审计：仍记着的逐条记摘除（Q98）
@@ -940,6 +940,8 @@ export class Loader implements WriteAuthorizer {
     this.#units.set(m.id, record)
     // Kernel 卸载时先撤 unitScope 再撤 capScope，释放全部依赖后再触发未加壳 caps 清理且同步回收延迟监听
     record.disposeGuard = this.config.ctx.effect(() => async () => {
+      // 父作用域回收也会到达这里；按本次实例撤销，随后只运行已有释放闭包。
+      this.#guard.unregisterUnit(state)
       record.disposeWatcher?.()
       record.disposeWatcher = undefined
       await scope.dispose()
