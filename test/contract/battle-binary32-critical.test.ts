@@ -78,6 +78,13 @@ describe('单格暴击与一次性防守', () => {
     expect(t.hit()).toMatchObject({ amount: 80, cursor: 0, weight: 0.5 })
     expect(t.hit()).toMatchObject({ amount: 88, cursor: 0, weight: 0.25 })
   })
+  it('目标 HP 低于已封顶的请求伤害时，只扣到零并保留防守余量', () => {
+    const t = pair(1, 0.5, [midpoint, 0, highest])
+    Object.assign(t.state.ruleset.damage, { max: 800 })
+    t.target.hp = 7
+    expect(t.hit()).toMatchObject({ amount: 800, hp: 0, times: 1, crit: 1, cursor: 3 })
+  })
+
   it('直接调用须带本击准备值，空目标只校验而不计算', () => {
     const t = pair(1, 1, [midpoint, 0, 0])
     const before = structuredClone(t.state)
@@ -94,7 +101,7 @@ describe('单格暴击与一次性防守', () => {
     ['额外被动', (t: ReturnType<typeof pair>) => Object.assign(t.actor.passives[0]!, { trigger: 'round-end' }), 'passives'],
     ['多格', (t: ReturnType<typeof pair>) => Object.assign(t.target, { cells: [0, 1] }), '核心格'],
     ['增强系数', (t: ReturnType<typeof pair>) => Object.assign(t.state.ruleset.cardBase, { gather: Array(4).fill(1.125) }), '系数'],
-    ['伤害上限', (t: ReturnType<typeof pair>) => Object.assign(t.state.ruleset.damage, { max: 1024 }), '伤害上限'],
+    ['上限低于基础下限', (t: ReturnType<typeof pair>) => Object.assign(t.state.ruleset.damage, { max: 63 }), '上限须'],
   ] as const)('%s 在抽数前拒绝', (_name, change, message) => {
     const t = pair(0.75, 0.5, [])
     change(t)

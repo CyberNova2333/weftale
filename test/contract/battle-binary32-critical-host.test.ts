@@ -92,9 +92,10 @@ it('替换公式使用常规预判，卸载后恢复；域内的 before 与 afte
   expect(traces.map(x => x.random)).toEqual([2, 3].map(n => ({ before: step(spec.seed, n), after: step(spec.seed, n) })))
   // 未执行的实现不校验其专有域。
   const altered = criticalSpec()
-  Object.assign((altered.data as unknown as PackState).ruleset.damage, { max: 900 })
+  Object.assign((altered.data as unknown as PackState).ruleset.damage, { max: 63 })
   await t.play(altered)
   await harness.control.unload('demo.critical-replace')
+  await expect(t.play(altered)).rejects.toThrow('上限须')
   expect(await t.play(spec)).toEqual(original)
   await loadMod('demo.critical-around', ['before', 'after'], `
     slot.hook('before', i => { i.frame.data.units.find(u => u.id === i.actor).atk *= 2; return i })
@@ -142,7 +143,7 @@ it.each([
   ['暴击判定', ['before'], `slot.hook('before', i=>{if(${second}) i.frame.data.current.rolls.targets.e0.crit=0; return i})`],
   ['模式', ['before'], `slot.hook('before', i=>{if(${second}) i.frame.data.current.expected=true; return i})`],
   ['目标', ['before'], `slot.hook('before', i=>{if(${second}) i.targets=[]; return i})`],
-  ['伤害上限', ['before'], `slot.hook('before', i=>{if(${second}) i.frame.data.units[0].atk=4096; return i})`],
+  ['上限须', ['before'], `slot.hook('before', i=>{if(${second}) i.frame.data.ruleset.damage.max=1; return i})`],
   ['夹具中断', ['after'], `slot.hook('after', (o,i)=>{if(${second}) throw Error('夹具中断'); return o})`],
   ['目标', ['after'], `slot.hook('after', (o,i)=>{if(${second}) o.events[0].target='outside'; return o})`],
   ['发生变更', ['before', 'replace'], `globalThis.__weftaleCriticalRelease=slot.hook('replace',()=>({events:[]})); slot.hook('before', i=>{if(${second}) { const off=slot.hook('replace',()=>({events:[]})); off() } return i})`],
@@ -168,8 +169,9 @@ it.each([
 })
 
 it.each([
-  { path: '普通伤害', low: false, first: 880, second: 970 },
-  { path: '低伤重抽', low: true, first: 76, second: 80.5 },
+  { path: '普通伤害', first: 880, second: 970 },
+  { path: '暴击封顶', first: 700, second: 722.5 },
+  { path: '低伤重抽', first: 76, second: 80.5 },
 ])('敌方与 AUTO 按存续权重试算$path，重复预览和交换候选顺序后正式帧一致', async row => {
   const t = await fixture()
   t.slot.select('binary32-basic')
@@ -203,7 +205,9 @@ it.each([
   await installTestAi()
   const makeSpec = (automatic: boolean) => {
     const spec = criticalSpec(0.75, 0.5, { automatic, guardBothSides: true })
-    return row.low ? setLowDamage(spec, 0.1875) : spec
+    if (row.path === '低伤重抽') return setLowDamage(spec, 0.1875)
+    if (row.path === '暴击封顶') Object.assign((spec.data as unknown as PackState).ruleset.damage, { max: 800 })
+    return spec
   }
   const spec = makeSpec(true)
   const action = { kind: 'turn' as const, actions: [AUTO] }
@@ -436,10 +440,11 @@ it('before 改低首击伤害会补抽，换成替换公式后由该公式交回
   expect(replaced.random.before).toBe(replaced.random.after)
 })
 
-it('首击补抽后第二击失败，重试从原随机数和防守余量开始', async () => {
+it.each(['补抽', '封顶'])('首击%s后第二击失败，重试从原随机数和防守余量开始', async path => {
   const t = await fixture()
   t.slot.select('binary32-basic')
-  const spec = lowSpec(0, 1)
+  const spec = path === '补抽' ? lowSpec(0, 1) : criticalSpec(1, 1)
+  if (path === '封顶') Object.assign((spec.data as unknown as PackState).ruleset.damage, { max: 512 })
   const baseline = await t.play(spec)
   await loadMod('demo.redraw-retry', ['after'], `
     slot.hook('after', (o,i) => { if (i.frame.data.current.position === 1) globalThis.__weftaleCriticalObserve(); return o })
@@ -453,4 +458,51 @@ it('首击补抽后第二击失败，重试从原随机数和防守余量开始'
   abort = false
   await t.host.dispatch(turn)
   expect(t.frame()).toEqual(baseline)
+})
+
+it.each([
+  { edge: '低于', compared: 511, blocked: true },
+  { edge: '等于', compared: 512, blocked: true },
+  { edge: '超过', compared: 513, blocked: true },
+  { edge: '低于', compared: 511, blocked: false },
+  { edge: '等于', compared: 512, blocked: false },
+  { edge: '超过', compared: 513, blocked: false },
+])('首击$edge上限且防守为 $blocked 时，第二击接续原随机序列', async ({ compared, blocked }) => {
+  const t = await fixture()
+  t.slot.select('binary32-basic')
+  const spec = criticalSpec(1, blocked ? 1 : 0.001)
+  const state = spec.data as unknown as PackState
+  Object.assign(state.units.find(u => u.id === 'a0')!, { atk: 1024 })
+  Object.assign(state.ruleset.damage, { max: 512, variance: [1, 1] })
+  Object.assign(state.ruleset.cardBase, { gather: Array(4).fill(compared / (blocked ? 1024 : 2048)) })
+  const charges: number[] = []
+  globals.__weftaleCriticalObserve = (input: FormulaInput) => {
+    const data = input.frame.data as unknown as PackState
+    if (input.actor === 'a0' && !data.current!.expected) charges.push(defender(data, 'e0').remaining)
+  }
+  await loadMod('demo.ceiling-observe', ['after'], "slot.hook('after',(o,i)=>{globalThis.__weftaleCriticalObserve(i);return o})")
+  const frame = await t.play({ ...spec, seed: 16 })
+  const records = (frame.data as unknown as PackState).log.filter(x => x.t === 'formula').filter(x => x.input.actor === 'a0').slice(0, 2)
+  const firstAmount = Math.min(compared, 512)
+  expect(records.map(x => x.events[0]!.amount)).toEqual([firstAmount, blocked ? 512 : firstAmount])
+  expect(records.map(x => x.events[0]!.tags ?? [])).toEqual([blocked ? [] : ['crit'], ['crit']])
+  expect(charges.slice(0, 2)).toEqual(blocked ? [0, 0] : [1, 1])
+  // 首击用三字，封顶不再取样。第二击仍从第四字开始，已耗尽的防守不再取防守字。
+  expect(records.map(x => x.random)).toEqual([3, blocked ? 5 : 6].map(n => ({ before: step(16, n), after: step(16, n) })))
+})
+
+it('before 提高攻击后按上限结算，替换公式可独立给出伤害', async () => {
+  const t = await fixture()
+  t.slot.select('binary32-basic')
+  const spec = criticalSpec(1, 1)
+  const data = spec.data as unknown as PackState
+  Object.assign(data.ruleset.damage, { max: 900, variance: [1, 1] })
+  await loadMod('demo.ceiling-before', ['before'], "slot.hook('before', i => { if (i.actor === 'a0') i.frame.data.units.find(u => u.id === i.actor).atk *= 2; return i })")
+  const first = async () => {
+    const frame = await t.play(spec)
+    return (frame.data as unknown as PackState).log.find(x => x.t === 'formula')
+  }
+  expect(await first()).toMatchObject({ events: [{ amount: 900 }], random: { before: step(spec.seed, 3), after: step(spec.seed, 3) } })
+  await loadMod('demo.ceiling-replace', ['replace'], "slot.hook('replace', i => ({ events: [{ type: 'damage', target: i.targets[0], amount: 901 }] }))")
+  expect(await first()).toMatchObject({ events: [{ amount: 901 }], source: { kind: 'replace' } })
 })

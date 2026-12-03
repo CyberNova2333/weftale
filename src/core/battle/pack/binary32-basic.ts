@@ -6,7 +6,7 @@ import type { DamageInput, DamagePipeline } from '../damage'
 import { validateRuleset, type Ruleset } from './data'
 import { requireDomain, validateCriticalEffects } from './binary32-critical'
 import {
-  calculateBinary32Basic, sampleBinary32Basic, validateBinary32ScalarInput,
+  sampleBinary32Basic, validateBinary32ScalarInput,
   type Binary32ScalarInput,
 } from './binary32-scalar'
 
@@ -169,12 +169,7 @@ function readCall(input: DamageInput, preparing = false): BasicCall {
   requireDomain(Object.keys(hitCells).length === 1 && Object.hasOwn(hitCells, opponent.id), '命中格须只含本次目标')
   const hit = array(hitCells[opponent.id], '目标命中格')
   requireDomain(hit.length === 1 && hit[0] === opponent.cell, '只支持单个核心格命中')
-  if (critical) {
-    // 随机字为零时取得最大浮动。即使暴击也不可越过本批支持的伤害上限。
-    const high = calculateBinary32Basic(scalar, [0, 0])
-    requireDomain(Math.fround(high.ordinary * 2) <= scalar.max, '带暴击时浮动区间可能超过伤害上限')
-    if (preparing) return { scalar, target: opponent.id, expected: input.expected, randomState }
-  }
+  if (critical && preparing) return { scalar, target: opponent.id, expected: input.expected, randomState }
   const rolls = object(current.rolls, '判定结果')
   const rollTargets = object(rolls.targets, '目标判定')
   requireDomain(Object.keys(rollTargets).length === 1 && Object.hasOwn(rollTargets, opponent.id), '判定须只含本次目标')
