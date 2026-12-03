@@ -42,6 +42,7 @@ jobs:
           import tempfile
           import time
           import urllib.request
+          import urllib.parse
           import zipfile
           from datetime import datetime, timezone
           from html.parser import HTMLParser
@@ -49,21 +50,32 @@ jobs:
 
           ORIGIN = "https://weftale.cbnv.me"
           TRUST_ORIGIN = "https://trust-weftale.cbnv.me"
-          CURRENT = "9056a255ecb4621e7d1df94e5a0e189ca45b8f88"
-          PACKAGE = "276a7ab230ec3cafcad342fb7c86b7d1c3669d1bd821e12b06626bc0d92358ba"
-          TRUST_RECEIPT = "bf4e89219db034f0beeb5cd928253cc7bd05f5eba9019f651e836f0033fff6ce"
-          PRIOR = "144a1d869dd12574a31fde13754706594aa9e4ec"
-          PRIOR_PACKAGE = "7c7a5e7990eb66c715b3bc7fe5bae65a91219aa5ebff95cbe0912acaa83cb23d"
+          CURRENT = "b9ba88935c74db667436a70cb8a8675c26e461e1"
+          PACKAGE = "1a69465798e16458107c0dbce7ff41041a865b0974a425a0f0109752133674e4"
+          TRUST_RECEIPT = "3e870d0c3f6aaf07b3db4c1b9ec4dfbf4c70dfca9e4b162ed8d20c039bd5a5d9"
+          PRIOR = "9056a255ecb4621e7d1df94e5a0e189ca45b8f88"
+          PRIOR_PACKAGE = "276a7ab230ec3cafcad342fb7c86b7d1c3669d1bd821e12b06626bc0d92358ba"
           SOURCES = [
-              {"commit": "6f7e9f60b431ac4d8e625d6bd6c8dd93b27471e4",
-               "sha256": "32cafa95525cd5c12afd5a740f59eabb91a898cfb377576fb1a86f29eda8bcee",
-               "bytes": 30775515},
-              {"commit": "144a1d869dd12574a31fde13754706594aa9e4ec",
-               "sha256": "324720f7cab92e1da790df42fb7547ea9fde959873982974eeba5e3674c145bc",
-               "bytes": 30778823},
-              {"commit": "9056a255ecb4621e7d1df94e5a0e189ca45b8f88",
-               "sha256": "762963473c99d5a5ce5def3b5082cc2c1ad1ddda3405704fb3ea2a398a1dcfd5",
-               "bytes": 30783107},
+              {
+                  "commit": "6f7e9f60b431ac4d8e625d6bd6c8dd93b27471e4",
+                  "sha256": "32cafa95525cd5c12afd5a740f59eabb91a898cfb377576fb1a86f29eda8bcee",
+                  "bytes": 30775515
+              },
+              {
+                  "commit": "144a1d869dd12574a31fde13754706594aa9e4ec",
+                  "sha256": "324720f7cab92e1da790df42fb7547ea9fde959873982974eeba5e3674c145bc",
+                  "bytes": 30778823
+              },
+              {
+                  "commit": "9056a255ecb4621e7d1df94e5a0e189ca45b8f88",
+                  "sha256": "762963473c99d5a5ce5def3b5082cc2c1ad1ddda3405704fb3ea2a398a1dcfd5",
+                  "bytes": 30783107
+              },
+              {
+                  "bytes": 30870241,
+                  "commit": "b9ba88935c74db667436a70cb8a8675c26e461e1",
+                  "sha256": "14c32c8bed892c569360baf9b2253428b321a54fd5ee17b024f0836a33acd3e3"
+              }
           ]
           NOTICES = ["LICENSE", "LICENSE-ADDITIONAL_TERMS-zh-CN.md",
                      "LICENSE-ADDITIONAL_TERMS-en.md", "ASSETS_LICENSES.md"]
@@ -182,7 +194,7 @@ jobs:
               approved = next((candidate for candidate in candidates
                                if candidate.get("commit") == CURRENT), None)
               require(approved is not None and approved.get("asset", {}).get("sha256") == PACKAGE and
-                      approved.get("asset", {}).get("bytes") == 202204994 and
+                      approved.get("asset", {}).get("bytes") == 270257685 and
                       approved.get("sources") == SOURCES, "缺少本次全部精确源码归档的批准锁")
               receipt_bytes = fetch("/experience-release.json", 256 * 1024, collect=True, timeout=30)
               receipt = json.loads(receipt_bytes)
@@ -208,12 +220,14 @@ jobs:
               index = fetch("/corresponding-source/", 256 * 1024, collect=True, timeout=30)
               links = Links()
               links.feed(index.decode("utf-8"))
+              # 相对与绝对链接统一解析；下载仍限定在批准的本站精确路径。
+              linked_urls = {urllib.parse.urljoin(ORIGIN + "/corresponding-source/", href) for href in links.hrefs}
               for source in receipt["sources"]:
                   commit = source["commit"]
                   require(bool(re.fullmatch(r"[a-f0-9]{40}", commit)), "源码提交标识不合格")
                   path = "/corresponding-source/" + commit + ".zip"
                   license_path = "/corresponding-source/" + commit + "/LICENSE"
-                  require(path in links.hrefs and license_path in links.hrefs,
+                  require(ORIGIN + path in linked_urls and ORIGIN + license_path in linked_urls,
                           "公开源码索引缺少归档或许可链接")
                   result = {"commit": commit, "status": "running", "licenses": []}
                   report["sources"].append(result)

@@ -10,12 +10,12 @@ from collections import Counter
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[3]
-EXPECTED_COMMIT="9056a255ecb4621e7d1df94e5a0e189ca45b8f88"
+EXPECTED_COMMIT="b9ba88935c74db667436a70cb8a8675c26e461e1"
 # 来自本次已批准的 versions.json；不能以仍保留的旧作用域代替当前版本。
 EXPECTED_SCOPES={
-    "runtime":"729c6f663ae2b4e90f1d27e06a81aef49cff69f5d4292a0bf067b8d2e136b513",
-    "editor":"4d5e18affa51a29778503a1d6954e2906ca15b29f56744859fb5648ed3049161",
-    "trust":"aaa25acd8a7b67abf7cd88e0c64597d055d069c532fcbcc64551a24fa0cf7687",
+    "runtime":"cca832794590324cb4b993877d80f34d5e8aa5a238e0603b8f196fa4183e4391",
+    "editor":"48a4ad533caf5512e68227af3b40cb2f4e2ad6187265313cea2e66752f8d95e5",
+    "trust":"e6ec33d2a45df917b8835b19cac94e4306d00781d64c45286f61394af21b03d4",
 }
 PREPARE_SECONDS=1900
 LOCK={}
@@ -59,7 +59,7 @@ def run(engine,records,save):
         context=browser.new_context()
         context.set_default_timeout(10000)
         try:
-            for role,label,entry in [("runtime","运行时","index.html"),("editor","编辑器","editor.html")]:
+            for role,label,entry in [("runtime","进入运行时","index.html"),("editor","打开编辑器","editor.html")]:
                 page=context.new_page();responses=[];failures=Counter();errors=[];start=time.monotonic()
                 def observe(response):
                     if response.url.startswith((SHELL+"/",TRUST+"/")):
@@ -71,7 +71,10 @@ def run(engine,records,save):
                 try:
                     response=page.goto(SHELL+"/",wait_until="domcontentloaded",timeout=30000)
                     assert response and response.status==200,"主站入口不可读"
-                    link=page.get_by_role("link",name=label,exact=True);path=link.get_attribute("href")
+                    # 首页主视觉与入口卡片使用相同文案；从主视觉的唯一可见入口实际点击。
+                    link=page.locator(".entry-hero").get_by_role("link",name=label,exact=True)
+                    assert link.count()==1 and link.is_visible(),"首页主入口缺失或不唯一"
+                    path=link.get_attribute("href")
                     expected_path="/offline-app/"+EXPECTED_SCOPES[role]+"/bootstrap.html"
                     assert path==expected_path,"入口没有指向本次批准的新版本"
                     row["checks"].append("exact-current-entry")

@@ -91,6 +91,8 @@ async function rememberLauncher() {
     let reg = await sw.getRegistration(scope)
     if (!reg || reg.scope !== scope) reg = await sw.register(script, { scope, updateViaCache: 'none' })
     if (reg.scope !== scope) return
+    // 请求检查入口呈现的新版本；遵循正常生命周期，不强制接管或清除任何版本数据。
+    if (reg.active?.scriptURL === script) void reg.update().catch(() => {})
     const deadline = Date.now() + 8000
     while (Date.now() < deadline) {
       const active = reg.active

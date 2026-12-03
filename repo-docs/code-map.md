@@ -5,6 +5,7 @@
 | 路径 | 职责 | 关键代码 | 与主流程的关系 |
 | --- | --- | --- | --- |
 | `build/offline-plugin.ts`、`build/offline-worker.js`、`src/host/web/offline.ts` | 生成两源的版本目录、原子缓存发布文件并核对可用版本 | `prepareOfflineWorker` | 外壳就绪后后台准备，断网重开时提供配套文件 |
+| `build/pages-ui.mjs` | 共用文档主题、品牌与显示设置，生成主站首页、两类初始化页、离线首页与源码索引 | `renderHomePage / renderBootstrapPage / renderOfflinePage / renderSourcePage` | `build/pages-stage.mjs` 与 `build/pages-publish.py` 调用；根启动器使用生成的离线模板 |
 | `src/boot/` | 外壳挂载、唯一宿主环境判定、60 秒总时限与信任页入口 | `src/boot/main.ts` | 应用主入口与事务回滚统筹 |
 | `src/shared/`、`build/web-origins.ts` | 提供跨层共享的 RPM 结构（含弃用实现位元数据）、JCS+SHA-256、契约兼容、安全路径校验与网页 release 回环源拒收 | `src/shared/rpm.ts`、`parseWebOrigins`、`validateDeprecatedSlotTargets` | 构建期（含 `build/rpm-plugin.ts`）与运行期共用纯工具 |
 | `src/core/` | 内核七步装载/三态裁决与 16 个已实现大插件契约实现 | `src/core/kernel/loader.ts` | 受控挂载在 Cordis 根上下文的核心与业务插件 |
