@@ -77,7 +77,9 @@ jobs:
         run: |
           set -eu
           pnpm run typecheck
-          pnpm test --maxWorkers=2
+          # 墙钟性能门槛先独立执行；后续仅排除这一个已执行的 unit 文件，保留同名双端契约。
+          pnpm exec vitest run --project node test/unit/battle-auto.test.ts --maxWorkers=1 --no-file-parallelism
+          pnpm test --maxWorkers=2 --exclude test/unit/battle-auto.test.ts
           python3 test/host/pages-publish-test.py
           python3 test/host/pages-source-test.py
           python3 test/host/pages-preview-test.py
