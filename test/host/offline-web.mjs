@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
-// node test/host/offline-web.mjs <旧版目录> <新版目录>。两版的外壳源与信任源分别用 https://localhost:42441 和 https://localhost:42442。
+// node test/host/offline-web.mjs <旧版目录> <新版目录> --shell-origin=https://… --trust-origin=https://…
+// 使用与两个 release 构建一致的显式源；浏览器进程内把域名解析到本机，不改系统 DNS 或证书。
 // 每次冷启动都退出浏览器进程，复用同一份临时用户数据。
 import assert from 'node:assert/strict'
 import { localStoryFiles, verifyOfflinePack } from './offline-pack.mjs'
@@ -9,38 +10,91 @@ import { createHash, X509Certificate } from 'node:crypto'
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { createServer } from 'node:https'
 import { createRequire } from 'node:module'
+import { isIP } from 'node:net'
 import { tmpdir } from 'node:os'
-import { extname, join, resolve } from 'node:path'
+import { extname, join, resolve, sep } from 'node:path'
+import { parseArgs } from 'node:util'
+import { parseWebOrigins, shellCsp, trustCsp } from '../../build/web-origins.ts'
 const require = createRequire(import.meta.url)
 const { chromium } = createRequire(require.resolve('@vitest/browser-playwright'))('playwright')
 
-const releases = process.argv.slice(2).map(path => resolve(path))
-assert.equal(releases.length, 2, '请给出两个不同版本的网页发布目录')
-const rootWorker = dir => readdirSync(dir).find(name => /^offline-[a-f0-9]{64}\.js$/.test(name))
-assert.notEqual(rootWorker(releases[0]), rootWorker(releases[1]), '两个外壳版本应当不同')
-const temp = mkdtempSync(join(tmpdir(), 'weftale-offline-'))
-const cert = join(temp, 'cert.pem')
-const key = join(temp, 'key.pem')
-execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=localhost',
-  '-addext', 'subjectAltName=DNS:localhost', '-out', cert, '-keyout', key], { stdio: 'ignore' })
-const tls = { cert: readFileSync(cert), key: readFileSync(key) }
-const spki = new X509Certificate(tls.cert).publicKey.export({ type: 'spki', format: 'der' })
-const pin = createHash('sha256').update(spki).digest('base64')
+const { values, positionals } = parseArgs({
+  options: { 'shell-origin': { type: 'string' }, 'trust-origin': { type: 'string' } },
+  allowPositionals: true,
+})
+assert.equal(positionals.length, 2, '请给出两个不同版本的网页发布目录')
+const releases = positionals.map(path => resolve(path))
+const origins = parseWebOrigins(values['shell-origin'], values['trust-origin'])
+const sites = [new URL(origins.shell), new URL(origins.trust)]
+for (const site of sites) assert.equal(isIP(site.hostname.replace(/^\[|\]$/g, '')), 0, '断网验收须使用可在浏览器内解析的测试域名')
+const site = origins.shell + '/game/'
+
+function releaseManifest(dir, worker, origin) {
+  const line = readFileSync(join(dir, worker), 'utf8').split('\n', 1)[0]
+  assert.ok(line.startsWith('const release = '), `离线清单格式不符：${worker}`)
+  const manifest = JSON.parse(line.slice('const release = '.length))
+  assert.equal(manifest.origin, origin, `离线清单的源与验收参数不符：${worker}`)
+  assert.ok(manifest.files && Object.keys(manifest.files).length, `离线清单为空：${worker}`)
+  for (const [name, expected] of Object.entries(manifest.files)) {
+    const file = resolve(dir, name)
+    assert.ok(file.startsWith(resolve(dir) + sep), `离线清单路径超出发布目录：${name}`)
+    const actual = 'sha256-' + createHash('sha256').update(readFileSync(file)).digest('base64')
+    assert.equal(actual, expected, `离线清单字节不符：${name}`)
+  }
+  return manifest
+}
+
+const versions = releases.map(dir => {
+  const workers = readdirSync(dir).filter(name => /^offline-[a-f0-9]{64}\.js$/.test(name))
+  assert.equal(workers.length, 1, `发布目录须有且只有一个外壳离线清单：${dir}`)
+  const worker = workers[0]
+  const revision = worker.slice('offline-'.length, -'.js'.length)
+  const shell = releaseManifest(dir, worker, origins.shell)
+  assert.equal(shell.entry, 'index.html', '外壳离线入口不符')
+  assert.ok(shell.files['index.html'], '外壳清单缺少入口')
+  const html = readFileSync(join(dir, 'index.html'), 'utf8')
+  assert.ok(html.includes(`href="./offline-app/${revision}/"`), '入口与外壳离线版本不符')
+  const trustId = html.match(/data-offline-trust="([a-f0-9]{64})"/)?.[1]
+  assert.ok(trustId, '入口缺少信任页离线版本')
+  const trustDir = join(dir, 'offline-trust', trustId)
+  const trust = releaseManifest(trustDir, 'worker.js', origins.trust)
+  assert.ok(trust.files['trust.html'], '信任清单缺少入口')
+  assert.equal(readFileSync(join(dir, 'web-shell.csp'), 'utf8').trim(), shellCsp(origins), '外壳 CSP 与验收源不符')
+  assert.equal(readFileSync(join(dir, 'web-trust.csp'), 'utf8').trim(), trustCsp(origins), '信任页 CSP 与验收源不符')
+  const rpmPath = `offline-app/${revision}/rpm.json`
+  assert.ok(shell.files[rpmPath], '外壳清单缺少 RPM')
+  const rpm = JSON.parse(readFileSync(join(dir, rpmPath), 'utf8'))
+  assert.equal(rpm.buildChannel, 'release', '断网验收须使用 release 产物')
+  assert.ok(!rpm.buildId.endsWith('-dirty'), '断网验收须使用已提交的发布版本')
+  return { worker, buildId: rpm.buildId, shellFiles: Object.keys(shell.files).length, trustFiles: Object.keys(trust.files).length }
+})
+assert.notEqual(versions[0].worker, versions[1].worker, '两个外壳版本应当不同')
+console.log(JSON.stringify({ origins, versions }))
+
+let temp
+let tls
+let pin
+let context
 let current = releases[0]
 let offline = false
 let fault = 'trust'
 const mime = { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.otf': 'font/otf', '.png': 'image/png' }
 const servers = []
-function serve(port, trust) {
+function serve(port) {
   const server = createServer(tls, (req, res) => {
     if (offline) { req.socket.destroy(); return }
-    const url = new URL(req.url, 'https://localhost')
+    const source = sites.find(candidate => candidate.host === req.headers.host && Number(candidate.port || 443) === port)
+    if (!source || !req.url?.startsWith('/')) { res.writeHead(404).end(); return }
+    const trust = source.origin === origins.trust
+    const url = new URL(req.url, source.origin)
     const path = url.pathname.replace(trust ? /^\// : /^\/game\//, '') || 'index.html'
     if ((trust && !path.startsWith('offline-trust/')) || (!trust && !url.pathname.startsWith('/game/'))) {
       res.writeHead(404).end(); return
     }
     try {
-      const bytes = readFileSync(join(current, path))
+      const file = resolve(current, path)
+      if (!file.startsWith(current + sep)) { res.writeHead(404).end(); return }
+      const bytes = readFileSync(file)
       const policy = path.endsWith('/codec-sandbox.html') ? 'codec-sandbox.csp' : trust ? 'web-trust.csp' : 'web-shell.csp'
       res.setHeader('Content-Security-Policy', readFileSync(join(current, policy), 'utf8').trim())
       res.setHeader('Content-Type', mime[extname(path)] ?? 'application/octet-stream')
@@ -54,10 +108,12 @@ function serve(port, trust) {
   servers.push(server)
   return new Promise((ok, fail) => server.once('error', fail).listen(port, '127.0.0.1', ok))
 }
-let context
-const site = 'https://localhost:42441/game/'
 const boot = async () => {
-  context = await chromium.launchPersistentContext(join(temp, 'profile'), { channel: 'msedge', args: ['--ignore-certificate-errors-spki-list=' + pin] })
+  const mapping = [...new Set(sites.map(source => source.hostname))].map(host => `MAP ${host} 127.0.0.1`).join(', ')
+  context = await chromium.launchPersistentContext(join(temp, 'profile'), {
+    channel: 'msedge',
+    args: ['--ignore-certificate-errors-spki-list=' + pin, '--host-resolver-rules=' + mapping, '--no-proxy-server'],
+  })
   const app = context.pages()[0]
   app.setDefaultTimeout(20_000)
   app.on('pageerror', error => console.error(error.message))
@@ -68,7 +124,16 @@ const boot = async () => {
 const status = (app, text) => app.waitForFunction(text => document.querySelector('[data-skin="shell.meta.value.offline"]')?.textContent.includes(text), text)
 const stop = async () => { await context.close(); context = undefined }
 try {
-  await Promise.all([serve(42441, false), serve(42442, true)])
+  temp = mkdtempSync(join(tmpdir(), 'weftale-offline-'))
+  const cert = join(temp, 'cert.pem')
+  const key = join(temp, 'key.pem')
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=weftale-offline-test',
+    '-addext', 'subjectAltName=' + [...new Set(sites.map(source => 'DNS:' + source.hostname))].join(','),
+    '-out', cert, '-keyout', key], { stdio: 'ignore' })
+  tls = { cert: readFileSync(cert), key: readFileSync(key) }
+  const spki = new X509Certificate(tls.cert).publicKey.export({ type: 'spki', format: 'der' })
+  pin = createHash('sha256').update(spki).digest('base64')
+  await Promise.all([...new Set(sites.map(source => Number(source.port || 443)))].map(serve))
   let app = await boot()
   await status(app, '尚未准备好')
   assert.equal(await app.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length), 0)
@@ -165,7 +230,10 @@ try {
   assert.equal(await app.evaluate(() => document.baseURI), second)
   console.log('联网重试后，新版可独立断网启动')
 } finally {
-  await context?.close()
-  for (const server of servers) server.close()
-  rmSync(temp, { recursive: true, force: true })
+  await context?.close().catch(() => {})
+  await Promise.all(servers.map(server => new Promise(done => {
+    server.close(done)
+    server.closeAllConnections()
+  })))
+  if (temp) rmSync(temp, { recursive: true, force: true })
 }
