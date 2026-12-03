@@ -81,6 +81,17 @@ Built-in write and export methods (`mode: 'write'`, `policy: 'closed'`, invoked 
 - `validate()` is invoked explicitly by callers; visual previews do not trigger validation automatically.
 - Validation failures return error codes and details; formal export failures throw errors with codes.
 
+### Using the Block Workspace
+
+The workbench opens in Blocks mode. Wide screens show the categorized library, current node script, and live node preview in three areas. Narrow screens place them vertically in the same order. Split and Code modes edit the same IR JSON document.
+
+- Drag a template to the beginning, between instructions, or the end of the script and release on a highlighted slot. Drag an existing block by its handle to reorder it. Clicking a template adds it before the node's end instruction so the new content remains reachable.
+- Focus a template or handle and press Space or Enter to pick it up. Use the arrow keys to choose a slot, Home / End for the beginning or end, and Enter or Space to place it. Escape cancels; leaving with Tab also cancels. Touch input uses the same slots and placement flow.
+- A drag only shows the proposed position until a valid placement is confirmed. Releasing outside the script, cancelling the pointer, switching views, or leaving the page does not commit the drag. Form editing and text selection remain available.
+- Conditions can nest `all`, `any`, `not`, and `flag` using the existing IR representation. Invalid JSON stays intact in the code editor and temporarily blocks visual writes until corrected.
+
+Node previews continue to use the production playback implementation and update after block edits. Full playtests and formal exports retain their existing validation gates. Block connections edit this framework's instruction sequence without introducing another project format or virtual machine.
+
 ### Draft Saving vs. Formal Export
 
 | Method | Validates? | Output | Purpose |

@@ -6,6 +6,7 @@ import type { Chapter } from '../core/scriptplay/chapters'
 import { h } from '../shared/dom'
 import type { ScriptGraph } from '../shared/ir'
 import { button, extraParameter, field, record } from './editor-fields'
+import { createBlockPlacement } from './editor-block-placement'
 import type { EditorPlayback } from '../boot/editor-playback'
 import type { PackPicker } from './index'
 import { createLanguagePanel } from './editor-languages'
@@ -157,18 +158,35 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     for (const update of cards) update(resolve, report)
   }
   let palette = control.inspectBlockPalette()
-  let dragging: number | undefined
   const code = h('textarea', { class: 'editor-source', 'aria-label': '剧本代码（IR JSON）', spellcheck: 'false', wrap: 'off' })
   const message = h('output', { 'aria-live': 'polite' })
   const nodeSelect = h('select', { 'aria-label': '当前节点' })
   const newName = h('input', { 'aria-label': '新节点名称', placeholder: '新节点名称' })
   const library = h('div', { class: 'editor-library' })
-  const stack = h('div', { class: 'editor-stack' })
+  const stack = h('div', { class: 'editor-stack', role: 'group', 'aria-label': '当前节点脚本' })
+  const stackCount = h('span', { class: 'editor-stack-count' })
+  const placementStatus = h('output', { class: 'editor-placement-status', 'aria-live': 'polite' })
   const edges = h('div', { class: 'editor-edges' })
   const setStart = button('设为剧图入口', () => { graph.entry = selected; commit(true) })
   const blocks = h('fieldset', { class: 'editor-blocks', 'aria-label': '积木工作区' },
     h('div', { class: 'editor-nodebar' }, h('label', {}, '节点 ', nodeSelect), setStart, newName, button('新建节点', addNode)),
-    library, stack, edges)
+    h('div', { class: 'editor-block-grid' },
+      h('section', { class: 'editor-palette', 'aria-label': '积木库' }, h('header', {}, h('h3', {}, '积木库')),
+        h('p', { class: 'editor-palette-help' }, '拖入脚本，或点击快速添加。键盘按空格选中，再用方向键选择插槽。'), library),
+      h('section', { class: 'editor-stack-canvas' }, h('header', {}, h('h3', {}, '当前节点脚本'), stackCount),
+        stack, placementStatus, edges)))
+  type BlockTransfer = { body: unknown[]; title: string } &
+    ({ kind: 'copy'; template: BlockTemplate } | { kind: 'move'; index: number })
+  const placement = createBlockPlacement<BlockTransfer>({
+    stack, status: placementStatus,
+    valid: item => activeBody() === item.body && (item.kind === 'copy' || item.index >= 0 && item.index < item.body.length),
+    count: () => activeBody()?.length ?? 0,
+    title: item => item.title,
+    initial: item => item.kind === 'move' ? item.index : insertionBoundary(item.body),
+    unchanged: (item, boundary) => item.kind === 'move' && (boundary === item.index || boundary === item.index + 1),
+    place: (item, boundary) => item.kind === 'copy' ? insert(item.body, item.template, boundary)
+      : move(item.body, item.index, boundary > item.index ? boundary - 1 : boundary),
+  })
   const restore = button('读回当前草稿', () => {
     graph = control.snapshot()!
     writeCode()
@@ -189,6 +207,7 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     toolbar.append(tab)
   }
   function show(mode: string) {
+    placement.cancel()
     blocks.hidden = mode === 'code'
     source.hidden = mode === 'blocks'
     layout.dataset.mode = mode
@@ -198,12 +217,14 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
   }
   function writeCode() { code.value = JSON.stringify(graph, null, 2) }
   function commit(redraw = false) {
+    placement.cancel()
+    if (blocks.disabled) return false
     try { control.load(graph) }
     catch (e) {
       graph = control.snapshot()!
       render()
       message.textContent = e instanceof Error ? e.message : '无法更新草稿。'
-      return
+      return false
     }
     writeCode()
     message.textContent = ''
@@ -215,8 +236,10 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
       languages.setBody(body)
       player?.preview()
     }
+    return true
   }
   function acceptCode() {
+    placement.cancel()
     try {
       const next: unknown = JSON.parse(code.value)
       control.load(next)
@@ -263,19 +286,22 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     newName.value = ''
     commit(true)
   }
-  function move(body: unknown[], from: number, to: number) {
-    if (from === to || to < 0 || to >= body.length) return
+  function move(body: unknown[], from: number, to: number): number | undefined {
+    if (activeBody() !== body || !Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from >= body.length || to < 0 || to >= body.length) return
+    if (from === to) return to
     body.splice(to, 0, ...body.splice(from, 1))
-    commit(true)
+    if (!commit(true)) return
     stack.querySelectorAll<HTMLElement>('.editor-handle')[to]?.focus()
+    return to
   }
   function card(body: unknown[], i: number, item: unknown): HTMLElement {
     const ins = record(item) ? item : undefined
     const op = typeof ins?.op === 'string' ? ins.op : ''
     const template = palette.find(t => t.instruction.op === op)
-    const grip = h('button', { type: 'button', draggable: 'true', class: 'editor-handle', 'aria-label': '拖动积木', title: '拖动重排' }, '⠿')
-    grip.addEventListener('dragstart', e => { dragging = i; e.dataTransfer?.setData('text/plain', String(i)) })
-    grip.addEventListener('dragend', () => { dragging = undefined })
+    const grip = h('button', { type: 'button', class: 'editor-handle', 'data-group': template?.group ?? '我的积木',
+      'aria-label': '移动第 ' + (i + 1) + ' 条积木：' + blockTitle(ins, template, op),
+      title: '拖动重排，或按空格选中后用方向键移动，Enter 放置，Esc 取消' }, '⠿')
+    placement.bind(grip, () => ({ kind: 'move', body, index: i, title: blockTitle(ins, template, op) }))
     const heading = h('strong', {}, blockTitle(ins, template, op))
     const hints = new Map<string, HTMLElement>()
     cards.push((resolve, report) => {
@@ -296,20 +322,12 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
         hint.hidden = !text
       }
     })
-    const row = h('article', { class: 'editor-block', 'data-group': template?.group ?? '我的积木' },
+    const row = h('article', { class: 'editor-block', 'data-index': i, 'data-group': template?.group ?? '我的积木' },
       h('header', {}, grip, heading,
         h('div', { class: 'editor-actions' },
           button('上移', () => move(body, i, i - 1), i === 0), button('下移', () => move(body, i, i + 1), i + 1 === body.length),
           button('复制', () => { body.splice(i + 1, 0, structuredClone(item)); commit(true) }),
           button('删除', () => { body.splice(i, 1); commit(true) }))))
-    row.addEventListener('dragover', e => { if (dragging !== undefined) e.preventDefault() })
-    row.addEventListener('drop', e => {
-      if (dragging === undefined) return
-      e.preventDefault()
-      const from = dragging
-      dragging = undefined
-      move(body, from, i)
-    })
     if (!ins) return row
     const attrs = h('details', { class: 'editor-advanced' }, h('summary', {}, '指令属性'))
     if (Object.hasOwn(ins, 'label')) row.append(field('label', ins.label, v => { ins.label = v }, commit))
@@ -357,15 +375,20 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
       edges.append(row)
     })
   }
-  function insert(body: unknown[], t: BlockTemplate) {
+  function insertionBoundary(body: unknown[]) {
+    const tail = body.at(-1)
+    return record(tail) && tail.op === 'core:end' ? body.length - 1 : body.length
+  }
+  function insert(body: unknown[], t: BlockTemplate, at = insertionBoundary(body)): number | undefined {
+    if (activeBody() !== body || !Number.isInteger(at) || at < 0 || at > body.length) return
     const ins = structuredClone(t.instruction)
     if (ins.label) {
       const taken = new Set(body.map(v => record(v) ? v.label : undefined))
       let n = 2
       while (taken.has(ins.label)) ins.label = 'label' + n++
     }
-    body.push(ins)
-    commit(true)
+    body.splice(at, 0, ins)
+    if (commit(true)) return at
   }
   function drawLibrary(body?: unknown[]) {
     library.replaceChildren()
@@ -374,8 +397,13 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
       const drawer = h('details', { 'data-group': group }, h('summary', {}, group))
       const tray = h('div', { class: 'editor-tools' })
       const entries = h('div', { class: 'editor-tools' })
-      const refresh = () => entries.replaceChildren(...palette.filter(t => t.group === group)
-        .map(t => button(t.title, () => { if (body) insert(body, t) }, !body)))
+      const refresh = () => entries.replaceChildren(...palette.filter(t => t.group === group).map(t => {
+        const tile = h('button', { type: 'button', class: 'editor-template', 'data-group': group, disabled: !body,
+          title: '拖到脚本插槽，或按空格选中后用方向键放置' }, t.title)
+        placement.bind(tile, () => body ? { kind: 'copy', body, template: t, title: t.title } : undefined,
+          item => { if (item.kind === 'copy') insert(item.body, item.template) })
+        return tile
+      }))
       refresh()
       tray.append(entries)
       if (group === '我的积木') {
@@ -408,13 +436,14 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     }
   }
   function refreshLibrary() {
+    placement.cancel()
     const node = record(graph.nodes) ? graph.nodes[selected] : undefined
     drawLibrary(record(node) && Array.isArray(node.body) ? node.body : undefined)
   }
   const openGroups = new Set<string>(['对话与选项'])
   function render() {
     exporter.setDraft(graph, false)
-    dragging = undefined
+    placement.cancel()
     const nodes = record(graph.nodes) ? graph.nodes : {}
     const ids = Object.keys(nodes)
     if (!Object.hasOwn(nodes, selected)) selected = typeof graph.entry === 'string' && ids.includes(graph.entry) ? graph.entry : ids[0] ?? ''
@@ -428,8 +457,14 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     languages.setBody(body)
     drawLibrary(body)
     cards.length = 0
-    stack.replaceChildren(...(body?.map((ins, i) => card(body, i, ins)) ?? []))
-    if (!body?.length) stack.append(h('p', {}, body ? '从上方选择积木，加入当前节点。' : '新建节点，或在代码中补全节点的 body 数组。'))
+    stackCount.textContent = (body?.length ?? 0) + ' 条积木'
+    stack.dataset.empty = String(!body?.length)
+    stack.replaceChildren()
+    if (body) {
+      body.forEach((ins, i) => stack.append(placement.slot(i), card(body, i, ins)))
+      stack.append(placement.slot(body.length))
+    }
+    if (!body?.length) stack.append(h('p', { class: 'editor-stack-empty' }, body ? '把左侧积木拖到这里，拼出故事的第一步。也可以点击积木快速添加。' : '新建节点，或在代码中补全节点的 body 数组。'))
     renderEdges()
     player?.preview()
   }
@@ -437,11 +472,14 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
   nodeSelect.addEventListener('change', () => { selected = nodeSelect.value; render() })
   writeCode()
   render()
-  show('split')
+  show('blocks')
   const panel = h('details', { class: 'editor-workbench', open: true }, h('summary', {}, '剧情编辑器'),
     h('div', { class: 'editor-bar' }, toolbar, message), h('div', { class: 'editor-content' }, layout, player?.element), projectPanel.element, images.element, languages.element, skins.element, exporter.element, workshop.element, opsPanel.element, telemetryPanel.element)
   let attached = false
-  const visibility = () => player?.setActive(attached && panel.open && !panel.hidden)
+  const visibility = () => {
+    if (!panel.open || panel.hidden) placement.cancel()
+    player?.setActive(attached && panel.open && !panel.hidden)
+  }
   panel.addEventListener('toggle', visibility)
   return Object.assign(panel, { setActive(value: boolean) {
     attached = value
@@ -450,6 +488,6 @@ export function createEditorDraftPanel(control: AuthorControl, playback?: Editor
     skins.setActive(value)
     workshop.setActive(value)
     if (value) { projectPanel?.refresh(); player?.refreshEntries(); opsPanel.refreshStatus(); void telemetryPanel.refresh() }
-    else { projectPanel?.releaseDownload(); exporter.releaseDownload(); languages.releaseDownload(); skins.releaseDownload(); opsPanel.releaseDownload(); telemetryPanel.releaseDownload() }
+    else { placement.cancel(); projectPanel?.releaseDownload(); exporter.releaseDownload(); languages.releaseDownload(); skins.releaseDownload(); opsPanel.releaseDownload(); telemetryPanel.releaseDownload() }
   } })
 }

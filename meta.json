@@ -15,6 +15,12 @@
   "repository": "https://github.com/CyberNova2333/weftale",
   "homepage": "https://weftale.cbnv.me",
   "docsUrl": "https://docs.cbnv.me/weftale/",
+  "demoUrl": "https://weftale.cbnv.me/",
+  "demoMode": "native",
+  "demoLabel": {
+    "zh": "网页预览：编辑器与运行时",
+    "en": "Web preview: editor and runtime"
+  },
   "license": "AGPL-3.0-only",
   "primaryLanguage": "TypeScript",
   "techStack": [
@@ -39,7 +45,7 @@
   "highlights": {
     "zh": [
       "各个功能模块拆分为 16 个根插件，通过 Cordis 插件内核通信，启动时校验根插件清单哈希",
-      "剧情编辑器同步积木与 IR JSON，支持多图多章节整项目编排、跨图连线与章节拓扑校验、全项目同构试玩与可附带已签名命令插件的整项目标准 bundle（ZIP 或目录）导出读回（单图章节仍可单独导出）；积木可显示扩展提供的标题和参数提示",
+      "剧情编辑器以分类积木库、可吸附脚本栈与实时预览分区，支持鼠标／触控／键盘放置、递归条件编辑并同步 IR JSON，支持多图多章节整项目编排、跨图连线与章节拓扑校验、全项目同构试玩与可附带已签名命令插件的整项目标准 bundle（ZIP 或目录）导出读回（单图章节仍可单独导出）；积木可显示扩展提供的标题和参数提示",
       "媒体资源工作区可管理多张 PNG 图片与多段音频，为节点设置开场背景、立绘、背景音乐、音效与台词语音，并支持将资源包以 ZIP 或目录导出、读回续改",
       "多语言文本工作区可为台词和选项填写译文、在节点预览与试玩中切换语言，并将语言包以 ZIP 或目录导出、读回续改",
       "皮肤资源包工作区可编辑设计变量（tokens）、PNG 贴图、九宫格切片与控件级样式定位（遵守控件样式约束与安全界面隔离），在同源隔离 iframe 中实时预览并导出／读回标准 bundle（ZIP 或目录）续改",
@@ -57,7 +63,7 @@
     ],
     "en": [
       "16 root plugins communicating through the Cordis kernel with manifest hash checks on startup",
-      "The story editor keeps blocks and IR JSON in sync, manages multi-graph/multi-chapter projects with cross-graph link and chapter topology validation, runs single-graph or whole-project isomorphic playtests with trusted extension commands and hints, and exports/re-imports whole-project standard bundles (with optional signed command plugins) alongside single-chapter packages",
+      "The story editor combines a categorized block library, snapping script slots, and live preview, supports mouse, touch, keyboard placement and nested conditions, keeps the same IR JSON in sync, manages multi-graph/multi-chapter projects with cross-graph link and chapter topology validation, runs single-graph or whole-project isomorphic playtests with trusted extension commands and hints, and exports/re-imports whole-project standard bundles (with optional signed command plugins) alongside single-chapter packages",
       "Manage multiple PNG images and audio tracks in the media workspace for backgrounds, portraits, BGM, sound effects, and voice lines, with ZIP/directory resource pack export and reopen editing",
       "Translate dialogue and choices, switch languages during node previews and playtests, and reopen exported ZIP or directory language packs for further editing",
       "Author control-level skin bundles in the skin workspace (tokens, PNG textures, 9-slice rules, and per-control styling/placement with control styling constraints and security-critical UI isolation), preview changes live inside a same-origin isolated iframe, and export or reopen standard bundles as ZIP or directory",

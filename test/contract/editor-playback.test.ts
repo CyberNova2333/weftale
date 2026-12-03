@@ -88,6 +88,7 @@ describe.skipIf(typeof document === 'undefined')('编辑器独立舞台', () => 
     await wait(() => expect(textAt(panel)).toBe('乙'))
     expect(document.activeElement).toBe(area)
     const code = panel.querySelector<HTMLTextAreaElement>('.editor-source')!
+    click(panel, '并排')
     code.focus()
     emitInput(code, JSON.stringify(graph()).replace('甲', '丙'))
     await wait(() => expect(textAt(panel)).toBe('丙'))
