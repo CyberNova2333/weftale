@@ -45,6 +45,15 @@ async function loadMod(id: string, phases: Phase[], body: string) {
   expect(results, JSON.stringify(results)).toMatchObject([{ status: 'loaded' }])
 }
 
+async function installTestAi() {
+  const files = await makeUnit({ ...baseManifest, id: 'demo.critical-ai', kind: 'plugin', entry: 'code/index.js', budget: {},
+    registers: [{ slot: 'battle:ai@1', name: 'observe' }] }, {
+    'code/index.js': "export function apply(ctx){ctx['battle:ai@1'].register('observe',{decide(i){return globalThis.__weftaleCriticalChoose(i)}})}",
+  })
+  expect(await harness.control.load({ form: 'builtin', source: { files } })).toMatchObject([{ status: 'loaded' }])
+  ;(harness.root.get('battle:ai@1') as ImplSlot<BattleAi>).select('observe')
+}
+
 const step = (seed: number, n: number) => (seed + n * 0x6d2b79f5) >>> 0
 it('未选择、显式选择、切回与清除选择在各自的顺序取样，整帧可重放', async () => {
   const t = await fixture()
@@ -187,12 +196,7 @@ it('敌方与 AUTO 推演使用中点和存续权重。候选顺序、缓存命�
     }
     return input.side === 'ally' ? inspect(input.options, input.preview) : inspect(input.options, input.preview)
   }
-  const files = await makeUnit({ ...baseManifest, id: 'demo.critical-ai', kind: 'plugin', entry: 'code/index.js', budget: {},
-    registers: [{ slot: 'battle:ai@1', name: 'observe' }] }, {
-    'code/index.js': "export function apply(ctx){ctx['battle:ai@1'].register('observe',{decide(i){return globalThis.__weftaleCriticalChoose(i)}})}",
-  })
-  expect(await harness.control.load({ form: 'builtin', source: { files } })).toMatchObject([{ status: 'loaded' }])
-  ;(harness.root.get('battle:ai@1') as ImplSlot<BattleAi>).select('observe')
+  await installTestAi()
   const spec = criticalSpec(0.75, 0.5, { automatic: true, guardBothSides: true })
   const action = { kind: 'turn' as const, actions: [AUTO] }
   const forward = await t.play(spec, action)
@@ -208,4 +212,159 @@ it('敌方与 AUTO 推演使用中点和存续权重。候选顺序、缓存命�
     return [data.units, data.log.filter(x => x.t === 'formula'), frame.random]
   }
   expect(results(manual)).toEqual(results(forward))
+})
+
+const switchTurn = (ids: readonly string[]) => ({
+  kind: 'turn' as const, actions: ids.map((target, hand) => ({ hand, target })),
+})
+const alternating = ['e0', 'e1', 'e0']
+function switchSpec(guard: number, secondGuard: number, opts: { mirror?: boolean; automatic?: boolean; attack?: number } = {}) {
+  const spec = criticalSpec(opts.attack ?? 1, guard, {
+    automatic: opts.automatic, guardBothSides: opts.mirror,
+    second: { side: opts.mirror ? 'ally' : 'enemy', guard: secondGuard },
+  })
+  const data = spec.data as unknown as PackState
+  Object.assign(data.ruleset.damage, { variance: [1, 1] })
+  data.units.reverse()
+  return { ...spec, seed: 16 }
+}
+
+function defender(state: PackState, id: string) {
+  const unit = state.units.find(value => value.id === id)!
+  const status = unit.statuses.find(value => value.key === 'crit-guard')
+  return { hp: unit.hp, remaining: status?.times ?? 0, weight: status?.weight ?? (status?.times ?? 0) }
+}
+
+it.each([
+  { rate: 0.8, damage: [640, 640, 1280], charges: [[0, 1], [0, 0], [0, 0]], hp: [[11360, 12000], [11360, 11360], [10080, 11360]], words: [3, 6, 8] },
+  { rate: 0.5, damage: [1280, 640, 640], charges: [[1, 1], [1, 0], [0, 0]], hp: [[10720, 12000], [10720, 11360], [10080, 11360]], words: [3, 6, 9] },
+])('换目标再打回时逐击核对实际扣血、两份防守与随机位置，甲防守率 $rate', async row => {
+  const t = await fixture()
+  t.slot.select('binary32-basic')
+  const spec = switchSpec(row.rate, 0.25)
+  const observations: unknown[] = []
+  globals.__weftaleCriticalObserve = (input: FormulaInput, output: FormulaOutput) => {
+    const state = input.frame.data as unknown as PackState
+    if (input.actor !== 'a0' || state.current!.expected) return
+    const event = output.events[0]!
+    const units = ['e0', 'e1'].map(id => defender(state, id))
+    observations.push({
+      target: event.target, amount: event.amount, remaining: units.map(u => u.remaining),
+      hp: units.map((u, i) => u.hp - (event.target === 'e' + i ? event.amount! : 0)),
+      random: input.frame.random.state,
+    })
+  }
+  await loadMod('demo.target-guard-read', ['after'], "slot.hook('after',(o,i)=>{globalThis.__weftaleCriticalObserve(i,o);return o})")
+  const run = async () => {
+    observations.length = 0
+    const frame = await t.play(spec, switchTurn(alternating))
+    expect(observations).toEqual(alternating.map((target, i) => ({
+      target, amount: row.damage[i], remaining: row.charges[i], hp: row.hp[i], random: step(spec.seed, row.words[i]!),
+    })))
+    const final = frame.data as unknown as PackState
+    expect(['e0', 'e1'].map(id => defender(final, id).hp)).toEqual(row.hp[2])
+    const traces = final.log.filter(v => v.t === 'formula').filter(v => v.input.actor === 'a0')
+    expect(traces.map(v => [v.input.targets, v.events[0]!.target, v.random.after])).toEqual(
+      alternating.map((id, i) => [[id], id, step(spec.seed, row.words[i]!)]))
+    return frame
+  }
+  expect(await run()).toEqual(await run())
+})
+
+it('旧目标倒下后新核心格只用自己的防守，低 HP 按实际余量扣除', async () => {
+  const t = await fixture()
+  t.slot.select('binary32-basic')
+  const spec = switchSpec(0.8, 0.25)
+  const data = spec.data as unknown as PackState
+  data.units.find(u => u.id === 'e0')!.hp = 7
+  const act = { kind: 'turn' as const, actions: [0, 1, 2].map(hand => ({ hand, target: 'e0', targetCell: 4 })) }
+  const frame = await t.play(spec, act)
+  const result = frame.data as unknown as PackState
+  const hits = result.log.filter(v => v.t === 'formula').filter(v => v.input.actor === 'a0')
+  expect(hits.map(v => [v.events[0]!.target, v.events[0]!.amount, v.random.after])).toEqual([
+    ['e0', 640, step(16, 3)], ['e1', 640, step(16, 6)], ['e1', 1280, step(16, 8)],
+  ])
+  expect(defender(result, 'e0')).toMatchObject({ hp: 0, remaining: 0 })
+  expect(defender(result, 'e1')).toMatchObject({ hp: 10080, remaining: 0 })
+})
+
+it('换回原目标的第三击失败会撤销前两击的扣血与两人的防守，重试结果一致', async () => {
+  const t = await fixture()
+  t.slot.select('binary32-basic')
+  const spec = switchSpec(0.8, 0.25)
+  const act = switchTurn(alternating)
+  const normal = await t.play(spec, act)
+  await loadMod('demo.target-guard-stop', ['after'], "slot.hook('after',(o,i)=>{const c=i.frame.data.current;if(!c.expected && i.actor==='a0' && c.position===2)throw Error('第三击中断');return o})")
+  let notices = 0
+  harness.root.on('battle:on-action', () => { notices++ })
+  harness.root.on('battle:on-turn', () => { notices++ })
+  await t.host.start(spec)
+  const before = t.frame()
+  await expect(t.host.dispatch(act)).rejects.toThrow('第三击中断')
+  expect(t.frame()).toEqual(before)
+  expect(notices).toBe(0)
+  await harness.control.unload('demo.target-guard-stop')
+  await t.host.dispatch(act)
+  expect(t.frame()).toEqual(normal)
+})
+
+it('AUTO 按目标保存试算权重，交换候选顺序、重复预览后实际结果仍与手动一致', async () => {
+  const t = await fixture()
+  t.slot.select('binary32-basic')
+  let reverse = false, previews = 0
+  globals.__weftaleCriticalChoose = (i: AiInput) => {
+    if (i.side === 'enemy') return { action: i.options[0] }
+    const before = t.frame()
+    const patterns = [alternating, ['e1', 'e0', 'e1']]
+    const plans = patterns.map(ids => i.options.find(o => o.picks.every((p, k) => 'hand' in p && p.hand === k && p.target === ids[k]))!)
+    const positions = reverse ? [1, 0] : [0, 1]
+    for (const index of positions) {
+      const sample = i.preview(plans[index]!)
+      expect(i.preview(plans[index]!)).toEqual(sample)
+      expect(sample.log.some(l => l.t === 'formula')).toBe(false)
+      const a = defender(sample, 'e0'), b = defender(sample, 'e1')
+      expect([a.remaining, b.remaining]).toEqual([1, 1])
+      expect([a.weight, b.weight]).toEqual(index === 0 ? [0.390625, 0.8125] : [0.625, 0.66015625])
+      if (index === 0) expect([a.hp, b.hp]).toEqual([10150, 11000])
+      previews++
+    }
+    expect(t.frame()).toEqual(before)
+    return { action: plans[0] }
+  }
+  await installTestAi()
+  const first = await t.play(switchSpec(0.5, 0.25, { automatic: true, attack: 0.75 }), { kind: 'turn', actions: [AUTO] })
+  reverse = true
+  expect(await t.play(switchSpec(0.5, 0.25, { automatic: true, attack: 0.75 }), { kind: 'turn', actions: [AUTO] })).toEqual(first)
+  expect(previews).toBe(4)
+  const manual = await t.play(switchSpec(0.5, 0.25, { attack: 0.75 }), switchTurn(alternating))
+  const actual = (frame: typeof manual) => {
+    const state = frame.data as unknown as PackState
+    return [state.units, frame.random, state.log.filter(l => l.t === 'formula')]
+  }
+  expect(actual(manual)).toEqual(actual(first))
+})
+
+it('两名我方守方也各自保留次数，敌方单步预览只改候选目标', async () => {
+  const t = await fixture()
+  t.slot.select('binary32-basic')
+  let enemyPreviews = 0
+  globals.__weftaleCriticalChoose = (i: AiInput) => {
+    if (i.side !== 'enemy') throw Error('本例的玩家手动出牌')
+    const before = t.frame()
+    const moves = ['a0', 'a1'].map(id => i.options.find(m => 'card' in m && m.target === id)!)
+    for (const [k, move] of moves.entries()) {
+      const sample = i.preview(move)
+      expect(i.preview(move)).toEqual(sample)
+      expect(['a0', 'a1'].map(id => defender(sample, id).weight)).toEqual(k === 0 ? [0.625, 1] : [1, 0.8125])
+      enemyPreviews++
+    }
+    expect(t.frame()).toEqual(before)
+    return { action: moves[1] }
+  }
+  await installTestAi()
+  const frame = await t.play(switchSpec(0.5, 0.25, { mirror: true, attack: 0.75 }))
+  const data = frame.data as unknown as PackState
+  expect(enemyPreviews).toBeGreaterThan(0)
+  expect(defender(data, 'a0')).toMatchObject({ hp: 12000, remaining: 1 })
+  expect(data.log.filter(v => v.t === 'formula').filter(v => v.input.actor === 'e0').map(v => v.events[0]!.target)).toEqual(['a1'])
 })

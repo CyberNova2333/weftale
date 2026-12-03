@@ -94,3 +94,43 @@ describe('单格暴击与一次性防守', () => {
     expect(t.target.statuses.find(s => s.key === 'crit-guard')?.times).toBe(1)
   })
 })
+
+describe('三名单位各自的防守输入', () => {
+  function lineup(sides: readonly ('ally' | 'enemy')[]) {
+    const t = pair(1, 1, [midpoint, 0, 0])
+    for (const [i, side] of sides.entries()) {
+      const base = side === 'ally' ? t.actor : t.target
+      t.state.units.push({ ...structuredClone(base), id: base.id + '-' + i, cell: i, cells: [i] })
+    }
+    return t
+  }
+
+  it.each([['enemy', 'enemy'], ['ally', 'enemy'], ['ally', 'ally']] as const)(
+    '已有双方各一名时再增加 %s 与 %s 会在取样前拒绝', (a, b) => {
+      const t = lineup([a, b])
+      const before = structuredClone(t.state)
+      expect(() => t.hit()).toThrow('一对二或二对一')
+      expect(t.state).toEqual(before)
+    })
+
+  it('空目标不扣任何人的次数也不取样，旁观成员仍须通过校验', () => {
+    const t = lineup(['enemy'])
+    const before = structuredClone(t.state)
+    const empty = { ...t.input, targets: [] }
+    expect(binary32Basic.resolve(empty)).toEqual({ events: [] })
+    expect(t.state).toEqual(before)
+    const bystander = t.state.units[2]!
+    bystander.hp = 0
+    Object.assign(bystander.passives[0]!, { trigger: 'round-end' })
+    const invalid = structuredClone(t.state)
+    expect(() => validateBinary32BeforeRolls(empty)).toThrow(bystander.id + '.passives')
+    expect(t.state).toEqual(invalid)
+  })
+
+  it('同一击声明两名守方会拒绝，各人的 HP 和防守次数保持原值', () => {
+    const t = lineup(['enemy'])
+    const before = structuredClone(t.state)
+    expect(() => validateBinary32BeforeRolls({ ...t.input, targets: [t.target.id, t.state.units[2]!.id] })).toThrow('目标')
+    expect(t.state).toEqual(before)
+  })
+})
