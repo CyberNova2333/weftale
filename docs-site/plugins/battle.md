@@ -39,7 +39,7 @@ Battle 提供战斗生命周期、状态快照、规则管线与机制校验。�
 
 ## 可选择的伤害计算
 
-`battle:damage-pipeline@1` 是 public、single 实现位，默认 `builtin`，卸载后回落。外部 Plugin 登记条目后，由用户通过实现位控制面选择；插件不能代用户选择或同名顶替内置条目。
+`battle:damage-pipeline@1` 是 public、single 实现位，默认 `builtin`，获选的外部 Plugin 条目卸载后回落。外部 Plugin 登记条目后，由用户通过实现位控制面选择；插件不能代用户选择或同名顶替内置条目。
 
 ```ts
 interface DamageInput extends FormulaInput {
@@ -50,7 +50,7 @@ interface DamagePipeline {
 }
 ```
 
-`resolve` 同步接收隔离的只读副本，返回既有 `events` 与可选 `random`。内置实现沿用原伤害规则和数值；自定义盘策略决定是否使用此接口，数据形状由策略与实现共同约定。
+`resolve` 同步接收隔离的只读副本，返回既有 `events` 与可选 `random`。`builtin` 沿用原伤害规则和数值；自定义盘策略决定是否使用此接口，数据形状由策略与实现共同约定。
 
 一次行动提交内，我方攻击、敌方攻击、反击、追击及 AI／AUTO 推演使用同一获选实现。提交结束后释放引用，下一次重新读取选择。中途切换后又切回来也会拒绝本次提交；未获选条目的无关登记不影响计算。
 
@@ -59,11 +59,31 @@ interface DamagePipeline {
 - `expected: true` 表示期望推演。实现输出及最终机制输出都不得包含 `random`，即使状态值未变化也拒绝；规则项保存模式，不能通过改写输入中的提示字段把推演变成真实结算。
 - 缺方法、异步返回、异常、稀疏事件数组、不可克隆数据、坏目标或随机状态都拒绝计算。实现返回值先校验再经过 after，坏实现不能靠 after 修补。after 收到独立的可修改副本，兼容原地调整事件的已有写法；修改后再做最终校验。
 - 最终事件仍按原始目标范围校验。任一失败回滚整次行动，包括状态、随机、统计和本次日志，不产生成功通知。
-- 攻击公式覆盖普通卡、秘技、化身技、反击、追击；毒系、自伤、屏障及其他攻击阶段保持各自现有职责。
+- `builtin` 的攻击公式覆盖普通卡、秘技、化身技、反击、追击；毒系、自伤、屏障及其他攻击阶段保持各自现有职责。
 
 最近一次成功提交的 `PackState.log` 增加 `t: 'formula'` 记录：`slot`、实际 `source`、原始输入摘要 `input`、最终 `events` 和公式阶段 `random: { before, after }`。source 为 `{ kind: 'implementation', name }` 或 `{ kind: 'replace' }`；replace 路径不会虚构实现或 Mod 名称。推演不追加记录，界面不显示这些诊断字段。它不构成独立的重放存档。
 
 `guard:report` 继续记录 trusted 写边的生效与摘除，公式结果留在战斗快照；两者分别反映准入和计算事实。相关实现见 `src/core/battle/damage.ts`，共用契约见 `test/contract/battle-damage.test.ts`。
+
+### binary32-basic：受限的单精度实现
+
+`binary32-basic` 是额外登记的内置条目，登记不会改变默认选择。框架控制面调用 `select('binary32-basic')` 后启用；`select('builtin')` 或 `select(undefined)` 恢复原实现。它随 Battle 根插件存在，不能像外部 Plugin 条目一样单独卸载。
+
+| 支持范围 | 条件 |
+| --- | --- |
+| 战斗与单位 | 内置 `format: 1`，一名我方对一名敌方，每个单位只占核心单格；各有五张无方向的 `gather` 卡，发牌规则 `deal.hand >= 3` |
+| 属性与效果 | 攻防、HP 与最大 HP 为非负 int32，双方为 `none` 属性；无秘技或化身定义、技能、被动、状态、卡加成、接力加伤或效果、蓄势及逐格防御；正常 MP、gauge 累积允许 |
+| 当前攻击 | 普通 `gather`，有效出卡位置与 combo、`chain = -1`、零接力加伤；非空目标只能是对方核心格，四项判定均为零，无线性或逐格状态判定 |
+
+规则还须满足受限数值条件：`baseMin >= 1`、`max >= baseMin`，二者是可被 binary32 精确表示的非负 int32；`theoreticalMin = baseMin / 2`。浮动区间在 `[0, 2]` 内以 1 为中心对称，gather 四项系数均为有限的 `0–100`，无属性及普通攻击场景加成为缺省或 1，相关状态区间包含中性值。完整边界与逐步运算说明见 `src/core/battle/README.md` 及 `pack/binary32-basic.ts`、`pack/binary32-scalar.ts`。
+
+计算在指定步骤舍入到 binary32，先应用浮动，再乘卡系数，随后处理上限与一次低值替换，最后转为最近整数，半值远离零。伤害事件保留请求整数；实际扣血和伤害统计按被移除的 HP 计，不把致死超额计入统计。
+
+真实、非空的公式调用消耗一个随机样本；进入低值替换分支时消耗第二个。浮动半宽为零也按所走分支消耗样本。该计数只指公式阶段，不包含发牌等既有阶段。`expected: true` 使用固定中点样本并完整执行舍入链，是中点估计，不是严格数学期望；它不推进真实随机状态，输出完全省略 `random`。合法空目标在完成基础域与数值校验后返回零事件、零随机样本。
+
+`before` 处理后的输入也必须满足支持范围。域外输入明确失败，由现有事务回滚，不会暗中切到 `builtin`；有 `replace` 接管时不会运行本实现。当前没有新增 Shell 选择界面或选择持久化，也不提供跨实现、跨版本的同 seed 轨迹保证。
+
+验证入口为 `test/unit/battle-binary32-basic.test.ts`、`test/contract/battle-binary32-basic.test.ts` 和 `test/contract/battle-binary32-vectors.test.ts`，分别定位逐步计算与域拒绝、真实框架选择及回滚、共用逐步向量对照；整数化与 HP 子链另见 `battle-damage-stages.test.ts`。
 
 ## 运行载荷
 

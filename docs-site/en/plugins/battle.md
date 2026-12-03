@@ -43,7 +43,7 @@ Mechanism payloads were originally registered against code baseline `9caf58c`; t
 
 ## Selecting a damage implementation
 
-`battle:damage-pipeline@1` is a public, single implementation slot with `builtin` as its default and fallback. A Plugin registers an entry; the user selects it through the existing implementation controls. Plugins cannot select on the user's behalf or replace the built-in entry by registering the same name.
+`battle:damage-pipeline@1` is a public, single implementation slot with `builtin` as its default and the fallback when a selected external Plugin entry is unloaded. A Plugin registers an entry; the user selects it through the existing implementation controls. Plugins cannot select on the user's behalf or replace the built-in entry by registering the same name.
 
 ```ts
 interface DamageInput extends FormulaInput {
@@ -54,20 +54,40 @@ interface DamagePipeline {
 }
 ```
 
-`resolve` synchronously receives an isolated read-only copy and returns the existing `events` and optional `random` fields. The built-in entry preserves the existing formula and values. Custom disc policies decide whether to use this interface and agree on their data format with the implementation.
+`resolve` synchronously receives an isolated read-only copy and returns the existing `events` and optional `random` fields. `builtin` preserves the existing formula and values. Custom disc policies decide whether to use this interface and agree on their data format with the implementation.
 
 Each action submission uses one selected implementation for allied and enemy attacks, counters, follow-up attacks, and AI/AUTO previews. The reference is released after the submission; the next submission reads the selection again. Switching away and back during execution rejects the submission. Registering unrelated, unselected entries does not interrupt it.
 
-The mechanism wraps the implementation: `before → selected damage implementation → after`. With a replace hook, it becomes `before → replace → after`; the displaced implementation is not executed. For example, selecting A, loading a formula replace Mod, unloading the Mod, then unloading A produces the sequence A → Mod → A → builtin.
+The mechanism wraps the implementation: `before → selected damage implementation → after`. With a replace hook, it becomes `before → replace → after`; the displaced implementation is not executed. For example, selecting an external Plugin entry A, loading a formula replace Mod, unloading the Mod, then unloading A's Plugin produces the sequence A → Mod → A → builtin.
 
 - `expected: true` requests an expectation preview. Neither the implementation nor the final mechanism output may contain `random`, even with an unchanged state. Changing a hint inside frame data cannot override the caller's mode.
 - Missing methods, asynchronous results, exceptions, sparse event arrays, non-cloneable data, invalid targets and invalid random states reject calculation. Implementation output is validated before after hooks, so an after hook cannot repair an invalid implementation result. After hooks receive an independent mutable copy, preserving existing in-place event adjustments before final validation.
 - Final events are checked against the original target set. Any failure rolls back the whole action, including state, randomness, statistics and logs, without success notifications.
-- Attack formulas cover ordinary cards, finishers, avatars, counters and follow-up attacks. Poison, self-damage, barriers and the other attack stages retain their existing responsibilities.
+- `builtin` attack formulas cover ordinary cards, finishers, avatars, counters and follow-up attacks. Poison, self-damage, barriers and the other attack stages retain their existing responsibilities.
 
 The latest successful submission's `PackState.log` includes `t: 'formula'` records containing `slot`, actual `source`, the original input summary `input`, final `events`, and formula-stage `random: { before, after }`. The source is either `{ kind: 'implementation', name }` or `{ kind: 'replace' }`; replacement does not invent an implementation or Mod name. Previews do not append records, and the screen does not display diagnostic fields. These records are not standalone replay saves.
 
 `guard:report` continues to record trusted write activation and removal; formula results belong to the battle snapshot. Implementation: `src/core/battle/damage.ts`. Shared contracts: `test/contract/battle-damage.test.ts`.
+
+### binary32-basic: a restricted single-precision implementation
+
+`binary32-basic` is an additional built-in entry; registering it does not change the default selection. The framework control plane enables it with `select('binary32-basic')`. Calling `select('builtin')` or `select(undefined)` restores the original implementation. The entry lives with the Battle root plugin and cannot be individually unloaded like an external Plugin entry.
+
+| Supported scope | Conditions |
+| --- | --- |
+| Battle and units | Built-in `format: 1`, one ally and one enemy, each occupying only its core cell; five directionless `gather` cards per unit, with `deal.hand >= 3` |
+| Attributes and effects | Nonnegative int32 attack, defense, HP and maximum HP; both units use element `none`. No finisher or avatar definitions, skills, passives, statuses, card bonuses, relay damage or effects, stacks, or per-cell defense. Normal MP and gauge accumulation is allowed |
+| Current attack | Ordinary `gather`, valid position and combo, `chain = -1`, and zero relay damage. A non-empty target must be the opponent's core cell; all four roll flags are zero, with no linear or per-cell status rolls |
+
+The rules must also meet restricted numeric conditions: `baseMin >= 1` and `max >= baseMin`, both nonnegative int32 values exactly representable in binary32; `theoreticalMin = baseMin / 2`. The variance interval lies within `[0, 2]` and is symmetric around 1. All four gather coefficients are finite values in `0–100`; the element-none and ordinary-attack modifiers are absent or 1, and relevant status intervals contain their neutral values. See `src/core/battle/README.md`, `pack/binary32-basic.ts` and `pack/binary32-scalar.ts` for the complete bounds and arithmetic steps.
+
+Calculation rounds to binary32 at specified steps, applies variance before the card coefficient, handles the upper cap and a single low-result replacement, then rounds to the nearest integer with ties away from zero. Damage events retain the requested integer; HP removal and damage statistics count only HP actually removed, excluding overkill.
+
+A real, non-empty formula call consumes one random sample, or two when the low-result replacement branch runs. A zero variance half-width still consumes samples according to the branch taken. This count covers only the formula stage, excluding existing stages such as dealing. `expected: true` uses fixed midpoint samples through the full rounding chain: it is a midpoint estimate, not an exact mathematical expectation. It does not advance the real random state and omits `random` entirely. A valid empty target set returns no events and consumes no samples after basic-domain and numeric validation.
+
+Inputs after `before` hooks must also satisfy the supported scope. Out-of-domain inputs fail explicitly and use the existing transaction rollback; they never silently switch to `builtin`. A `replace` hook bypasses this implementation. There is no new Shell selection UI or selection persistence, and no guarantee of identical trajectories for the same seed across implementations or versions.
+
+Validation entry points are `test/unit/battle-binary32-basic.test.ts`, `test/contract/battle-binary32-basic.test.ts` and `test/contract/battle-binary32-vectors.test.ts` for staged arithmetic and domain rejection, framework selection and rollback, and shared step-by-step vector comparisons respectively. Integer conversion and HP application are covered separately by `battle-damage-stages.test.ts`.
 
 ## Runtime Payloads
 

@@ -20,11 +20,40 @@
 
 ### 伤害实现与公式记录
 
-`battle:damage-pipeline@1`（public、single、fallback）默认 `builtin`，条目为同步 `resolve(DamageInput): FormulaOutput`。输入沿用公式输入并增加 `expected`；实现只拿只读副本。每次 host 提交固定生效实现，下一次重新读取；切走再切回也拒绝，无关登记不打断。选择仍仅经框架控制面，卸载后下一次计算回落。
+`battle:damage-pipeline@1`（public、single、fallback）默认 `builtin`，条目为同步 `resolve(DamageInput): FormulaOutput`。输入沿用公式输入并增加 `expected`；实现只拿只读副本。每次 host 提交固定生效实现，下一次重新读取；切走再切回也拒绝，无关登记不打断。选择仍仅经框架控制面，获选的外部 Plugin 条目卸载后下一次计算回落。
 
-公式机制按 before → 当前实现或 replace → after 执行；replace 不运行被替代实现。实现返回值先校验，再交给 after 一个可修改的隔离副本，兼容原地后处理；最终输出再按原始目标校验；期望推演中两处都禁止 random。缺方法、异步、不可克隆或坏输出明确失败，不回落掩盖错误。内置数值与攻击阶段保持原规则。
+公式机制按 before → 当前实现或 replace → after 执行；replace 不运行被替代实现。实现返回值先校验，再交给 after 一个可修改的隔离副本，兼容原地后处理；最终输出再按原始目标校验；期望推演中两处都禁止 random。缺方法、异步、不可克隆或坏输出明确失败，不回落掩盖错误。`builtin` 的数值与攻击阶段保持原规则。
 
 `PackState.log` 的 `formula` 记录包含实际来源、调用前输入摘要、最终事件及公式阶段随机前后状态，只在真实成功提交中保留；推演不追加、失败回滚、界面不显示。trusted 写边审计仍在 `guard:report`，不混用两类记录。条目与校验见 [damage.ts](damage.ts)，默认公式见 [defaults.ts](pack/defaults.ts)，消费与记录见 [strike.ts](pack/strike.ts)。
+
+### binary32-basic 的支持域与数值链
+
+`binary32-basic` 是 `battle:damage-pipeline@1` 的非默认内置条目。根初始化只登记，不代用户选择；框架控制面通过 `select('binary32-basic')` 启用，`select('builtin')` 或 `select(undefined)` 恢复 `builtin`。条目随 Battle 根插件存在，不能单独卸载。没有新增 Shell 选择界面、数据包自动选择、选择持久化或存档协议；不保证跨实现、跨版本的同 seed 轨迹相同。
+
+实现检查 `before` 处理后的输入，域外直接失败，不调用 `builtin` 兜底。`replace` 接管时不执行本实现；实现输出、`after`、最终校验与整次提交回滚仍由既有公式机制管理。
+
+| 输入部分 | 接纳条件 |
+| --- | --- |
+| 战斗与单位 | 内置 `PackState.format = 1`；恰有一名我方和一名敌方，ID 不同，每方只有核心单格。双方各五张无方向 `gather` 卡，`ruleset.deal.hand >= 3`；不要求行动中的剩余手牌仍有三张 |
+| 已形成属性 | 攻击、防御、HP、最大 HP 均为非负 int32，HP 不超过最大 HP。`0 <= mp10 <= mpCap10 <= 100000`，gauge 为 `0..ruleset.relayGauge` 的整数；正常 MP、gauge 累积不因此被拒绝 |
+| 排除效果 | 双方 `element = 'none'`；秘技及化身定义缺省，技能、被动、状态、接力效果为空，卡加成及逐格防御表为空，蓄势与接力加伤为零 |
+| 当前攻击 | `current.actor` 与攻击方一致、`kind = 'gather'`；position 为 `0..2`、combo 为 `0..3` 的整数，`chain = -1`、`relayDamage = 0`，额外 coefficient、direction、range 缺省 |
+| 非空目标 | 仅对方唯一单位，`current.target` 一致，targetCell 缺省或核心格；hitCells 仅含对方核心格。rolls.targets 仅含该目标，crit、ignoreDef、variable、ignoreCut 四项均为零，linear 为空，cells 缺省或为空 |
+| 空目标与模式 | 空目标仍校验基础域及数值规则，但不要求非空目标专用的 current.target、hitCells 或 rolls 数据。`input.expected` 是模式依据；随机描述仍须为合法的 mulberry32 与 uint32 状态 |
+
+规则首先通过既有 `validateRuleset`，并满足以下限制：
+
+- `damage.defDivisor` 有限且在 `0.01..1000`；`baseMin >= 1`，`max >= baseMin`，二者均为可被 binary32 精确表示的非负 int32；`theoreticalMin === baseMin / 2`。
+- `variance = [lo, hi]` 有限，`0 <= lo <= 1 <= hi <= 2`，并同时满足 `lo + hi === 2` 与 `lo === 2 - hi`。输入不要求精确可表示为 binary32；`r = f32((hi - lo) / 2)` 中的减法、除法先按 binary64 执行，再舍入一次。
+- gather 四个下标都须有有限的 `0..100` 系数，不能含缺位；按当前 combo 取值并舍入到 binary32。`element.none` 与 `modifiers.damage.card` 只能缺省或为 1。`status.cap` 包含 0，cardWeak、elementWeak、general 区间包含 1。
+
+`f32` 表示 `Math.fround`。纯数值层依次将攻防转换为 binary32，将 `1 / defDivisor` 的 binary64 结果舍入为防御乘数，分别舍入防御乘积和攻防差，再应用 baseMin 下限。随机 uint32 先转换为 binary32，再乘 `2^-32` 并舍入；最高端的字允许变成 1，不回绕为零。浮动因子按 `f32(f32(1 + r) - f32(unit * f32(2 * r)))` 计算，先将 base 与因子相乘并舍入，再乘已舍入的卡系数并舍入；不合并为融合乘加。
+
+结果超过 max 时先截断；否则，仅在严格低于 `baseMin / 2` 时另取一次样本，以 `f32((baseMin / 2) * factor2)` 替换。低值分支不循环，不再乘卡系数，也不追加上限截断。整数化子链只接收有限、非负且已是精确 binary32 的值，转为最近整数，半值远离零；整数结果须落在非负 int32 内，所有结果中的零统一为正零。事件记录请求伤害，实际扣血及伤害统计由战斗引擎按实际移除 HP 计算。
+
+真实非空调用按所走分支消耗一个或两个 mulberry32 样本，r 为零也消耗。计数只包括公式阶段，不包括发牌或其他既有阶段。`expected: true` 用固定字 `0x80000000` 走同一舍入链，必要时第二个样本仍用该字；这是中点估计，不是严格数学期望。推演与合法空目标完全省略 `random`，不推进真实随机状态；合法空目标还返回空事件列表。
+
+实现入口为 [binary32-basic.ts](pack/binary32-basic.ts)，逐步标量与轨迹为 [binary32-scalar.ts](pack/binary32-scalar.ts)，整数化及 HP 子链为 [damage-stages.ts](pack/damage-stages.ts)。验证入口包括 `test/unit/battle-binary32-basic.test.ts`、`test/contract/battle-binary32-basic.test.ts`、`test/contract/battle-binary32-vectors.test.ts` 及 unit/contract 下的 `battle-damage-stages.test.ts`；各入口覆盖的范围不能替代实际运行结果或扩展为完整战斗兼容结论。
 
 ### 奖励与结算进度
 

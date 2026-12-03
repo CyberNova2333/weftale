@@ -72,6 +72,7 @@
 | `src/core/kernel/loader.ts` | 编排七步单元装载、作用域注入、数据挂载、非拒绝弃用实现位审计（`AUDIT_DEPRECATED_SLOT`）与卸载回滚 | `LoaderConfig / LoadOutcome / ReportEntry` | Kernel 内部、外壳有限控制面与 `test/contract/deprecated-slot.test.ts` |
 | `src/core/asset/{variant-rules,pipeline,index}.ts` | 校验自动变体旁文件，在解析阶段冻结规则与环境，维护候选依赖及缓存失效 | `parseVariantRules / matchingVariants / AssetPipeline` | `test/unit/asset-variants.test.ts`、`test/contract/asset-variants.test.ts` |
 | `src/core/translate/{memory,jobs,index}.ts`、`src/core/kernel/loader.ts`、`src/shell/translate.ts` | 在选定 codec 的实际作用域下管理内存产物会话，经普通目录读取与准入逐包装卸；关闭后释放来源 | `TranslateControl / PreparedOnlineTranslation / KernelOnlineSession / createMemoryOutput` | `src/boot/main.ts` 协调封闭控制面；`test/contract/translate-online.test.ts` 与 `test/ui/translate-board.test.ts` |
+| `src/core/battle/index.ts`、`src/core/battle/pack/{binary32-basic,binary32-scalar,damage-stages}.ts` | 显式选择受限的 binary32 伤害条目，逐步舍入并计算请求伤害与 HP 子链；保留默认 builtin，域外明确失败 | `binary32Basic / sampleBinary32Basic / roundAndApplyDamage` | `test/unit/battle-binary32-basic.test.ts`、`test/contract/battle-binary32-basic.test.ts` 与 `test/contract/battle-binary32-vectors.test.ts` |
 | `src/core/*/contract.ts` | 声明 16 个已实现大插件（`runtime` 15、`editor` 16）的服务方法、阶段策略与插槽 | 各根插件契约导出 | `build/rpm-plugin.ts` 与 `Kernel` |
 
 相关专题：[七步单元装载管线与三态 guard 裁决](modules/loader-and-guard.md)；相关验证：`pnpm run test:node -- rpm`、`pnpm run test:node -- layering`。
