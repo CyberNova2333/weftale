@@ -61,7 +61,17 @@
 - 宿主原生与网页适配器：`src/host/tauri/`、`src/host/web/`、`src/trust/`
 - 自动化验证：`pnpm run test:node -- layering`、`pnpm run test:node -- web-origins`、`pnpm run test:tauri`（Windows／Android CDP）与 `pnpm run test:tauri:linux`（Linux WebKitGTK `test/host/linux-webdriver.mjs`）
 
-网页冷启动专项使用独立浏览器资料目录和两个本机 HTTPS 站点，分别监听 42441（外壳）和 42442（信任页）。将两个使用这组来源配置构建的不同版本目录传给 `node test/host/offline-web.mjs <旧版目录> <新版目录>`。Linux 原生专项用 `test/host/linux-webdriver.mjs --mode offline`，在只有回环网络的环境中运行，反复退出和启动同一个应用以验证读档。
+网页冷启动专项接受两个干净提交构建的不同 release 目录，以及与产物一致的 `--shell-origin` 和 `--trust-origin`。例如，两版都用 `https://shell.weftale.test:42441` 与 `https://trust.weftale.test:42442` 构建，再运行：
+
+```sh
+node test/host/offline-web.mjs <旧版目录> <新版目录> \
+  --shell-origin=https://shell.weftale.test:42441 \
+  --trust-origin=https://trust.weftale.test:42442
+```
+
+脚本先逐文件核对两版离线清单摘要、构建渠道、部署来源与实际 CSP，再用独立浏览器资料目录、仅在该浏览器进程内生效的域名映射和临时证书公钥指纹连接本机 HTTPS 服务。它不修改系统 DNS、证书信任或 release 的非回环来源校验。两个站点同时停止响应后，脚本反复退出并重新启动整个浏览器进程，验证完整缓存、缺包保档、读档分支、新版准备失败回退和重新联网升级；测试结束清理浏览器、服务和临时目录。
+
+Linux 原生专项用 `test/host/linux-webdriver.mjs --mode offline`，在只有回环网络的环境中运行，反复退出和启动同一个应用以验证读档。
 
 ## 继续阅读
 

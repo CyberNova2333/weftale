@@ -51,7 +51,10 @@
 ## 边界限制与卸载清理
 
 - **默认预算上限**：`DEFAULT_BUDGET` 限定单包默认归档体积不超过 1 GiB、文件数不超过 `LISTING_LIMIT`、单文件不超过 256 MiB、解压膨胀比不超过 100；单元可在 `pack.json` 声明更小预算，但不可超出默认上限。
-- **双读一致性保护**：数据包与资源包只读打开时，已核验的 `dataReader` 在每次按文件读取时复核 SHA-256；卸载单元时，装载器先注销 `KernelGuard` 活跃标记以中止挂起中的运行期提权，随后撤除 `scope` 与各 `Registry` 图层并补齐审计摘除。
+- **双读一致性保护**：数据包与资源包只读打开时，已核验的 `dataReader` 在每次按文件读取时复核 SHA-256。
+- **受控方法按装载实例撤销**：显式卸载、装载失败清理或所属 Kernel 作用域开始回收时，先撤销原实例的受控方法调用许可。显式卸载继续执行既有的 `scope`、`Registry` 图层及审计摘除流程。已有方法策略的同步入口与构造调用抛出 `SlotError`；声明异步的方法返回拒绝的 `Promise`。公开方法、装载期批准和本次运行批准都遵循该边界，等待确认后仍检查原实例。同 ID 的新实例不会恢复旧引用，旧清理也不会撤销后继实例。普通依赖暂停时暂拒新调用，恢复后继续使用同一实例的既有批准。
+
+撤销释放该实例的临时批准、等待记录与代理缓存，持久信任记录不变。此前已取得或登记的直接释放闭包继续执行；已经开始的操作沿用原完成或取消语义。清理回调重新调用受控方法仍属于新调用，因此需要预先保留释放句柄或直接 disposer。没有方法策略的旧服务维持原兼容行为。这些检查只维护既有受控入口，不改变同 realm 的信任边界。
 
 ## 本次翻译会话的准入与释放
 
@@ -69,7 +72,7 @@
 - 纯函数裁决入口：`src/core/kernel/guard/judge.ts`（`evaluateGuard`、`judge`、`DEFAULT_BUDGET`、`GuardInput`、`Verdict`）
 - Cordis 内核代理拦截层：`src/core/kernel/guard/proxy.ts`（`KernelGuard`、`createGuardedUnitState`、`resolveStateForContext`）
 - 装载生命周期编排：`src/core/kernel/loader.ts`（`LoaderConfig`、`LoadOutcome`、`ReportEntry`）
-- 自动化验证：`test/unit/guard-policy-tree.test.ts`、`test/contract/guard-proxy-runtime.test.ts`、`test/contract/guard.test.ts`、`test/contract/manifest.test.ts`、`test/unit/rpm.test.ts`、`test/unit/layering.test.ts`
+- 自动化验证：`test/unit/guard-policy-tree.test.ts`、`test/contract/guard-lifecycle.test.ts`、`test/contract/guard-proxy-runtime.test.ts`、`test/contract/guard.test.ts`、`test/contract/manifest.test.ts`、`test/unit/rpm.test.ts`、`test/unit/layering.test.ts`
 
 ## 继续阅读
 
