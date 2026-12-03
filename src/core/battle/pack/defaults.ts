@@ -47,7 +47,7 @@ export function defaultTargeting(input: TargetingInput): { targets: string[] } {
   const candidates = input.candidates.map((id) => unitOf(state, id)!).sort((a, b) => a.cell - b.cell)
   if (candidates.length === 0) return { targets: [] }
   const picked = candidates.find((u) => u.id === current.target) ?? candidates[0]!
-  const origin = current.targetCell ?? picked.cell
+  const origin = picked.id === current.target ? current.targetCell ?? picked.cell : picked.cell
   if (!picked.cells.includes(origin)) throw new Error('目标格不属于该单位的占位')
   return { targets: candidates.filter((u) => coveredCells(current, u, origin).length > 0).map((u) => u.id) }
 }

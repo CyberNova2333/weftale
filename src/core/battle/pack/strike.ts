@@ -220,16 +220,20 @@ const provokeStep: Step = (e, s) => {
 /** 第 2 步 目标：经目标插槽；记一条 act。 */
 const targetStep: Step = (e, s) => {
   const attacker = unit(e, s.actor)
+  const opponents = sideOf(e.state, opposite(attacker.side))
+  if (opponents.length > 0 && !opponents.some((u) => u.id === s.target)) {
+    s.target = opponents.reduce((first, u) => u.cell < first.cell ? u : first).id
+    s.targetCell = undefined
+  }
   e.state.current = currentOf(e, s)
-  const opponents = sideOf(e.state, opposite(attacker.side)).map((u) => u.id)
-  const input: TargetingInput = { frame: expectedFrame(e), action: { kind: 'immediate', action: { actor: s.actor } }, actor: s.actor, candidates: opponents }
+  const input: TargetingInput = { frame: expectedFrame(e), action: { kind: 'immediate', action: { actor: s.actor } }, actor: s.actor, candidates: opponents.map((u) => u.id) }
   const chosen = readTargets(input, e.slots.targeting(input, defaultTargeting))
   adopt(e, chosen.random)
   s.targets = [...chosen.targets]
   s.hit = Object.fromEntries(s.targets.map((id) => [id, 1]))
   s.damaged = [...s.targets]
   const picked = unitOf(e.state, s.target)
-  const origin = s.targetCell ?? picked?.cell ?? (s.targets.length > 0 ? unit(e, s.targets[0]!).cell : undefined)
+  const origin = s.targetCell ?? picked?.cell
   if (origin === undefined || (picked && !picked.cells.includes(origin))) throw new Error('目标格不属于该单位的占位')
   s.hitCells = Object.fromEntries(s.targets.map((id) => [id, coveredCells(e.state.current, unit(e, id), origin)]))
   e.state.current = currentOf(e, s)
