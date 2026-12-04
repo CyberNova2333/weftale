@@ -311,10 +311,12 @@ it('旧目标倒下后新核心格只用自己的防守，低 HP 按实际余量
   expect(defender(result, 'e1')).toMatchObject({ hp: 10080, remaining: 0 })
 })
 
+const eightUnitRosters = [{ allies: 3, enemies: 5 }, { allies: 4, enemies: 4 }, { allies: 5, enemies: 3 }]
+
 const guardRosters = [
   { allies: 5, enemies: 1 }, { allies: 4, enemies: 2 }, { allies: 2, enemies: 4 }, { allies: 1, enemies: 5 },
   { allies: 1, enemies: 6 }, { allies: 2, enemies: 5 }, { allies: 3, enemies: 4 }, { allies: 4, enemies: 3 }, { allies: 5, enemies: 2 },
-  { allies: 4, enemies: 4 },
+  ...eightUnitRosters,
 ]
 
 function rosterSpec({ allies, enemies }: { allies: number; enemies: number }, automatic = false) {
@@ -406,7 +408,7 @@ it.each(guardRosters)('$allies 对 $enemies 时，双方试算顺序不影响正
 
 const enemyRosters = [
   { allies: 4, enemies: 3 }, { allies: 1, enemies: 6 }, { allies: 2, enemies: 5 }, { allies: 5, enemies: 2 },
-  { allies: 4, enemies: 4 },
+  ...eightUnitRosters,
 ]
 
 it.each(enemyRosters.flatMap(roster => [0, 1].map(remaining => ({ ...roster, remaining }))))(

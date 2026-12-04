@@ -155,14 +155,15 @@ describe('多名单位各自的防守输入', () => {
     expect(observers).toEqual(before)
   })
 
-  it('四对四双方轮流打首位、末位、首位，共用随机位置并分别消耗防守', () => {
-    const members = ([0, 8, 5] as const).flatMap(cell =>
-      (['ally', 'enemy'] as const).map(side => ({ side, cell, guard: 0.5 })))
+  it.each([3, 4, 5])('八人中我方有 %i 人时，双方轮流换目标并分别消耗防守', allies => {
+    const enemies = 8 - allies
+    const members = (['ally', 'enemy'] as const).flatMap(side =>
+      [0, 8, 5, 6].slice(0, (side === 'ally' ? allies : enemies) - 1).map(cell => ({ side, cell, guard: 0.5 })))
     const spec = criticalSpec(1, 0.5, { members, guardBothSides: true })
     const state = spec.data as unknown as PackState
     Object.assign(state.ruleset.damage, { variance: [1, 1] })
     const words = [midpoint, 0, 0, midpoint, 0, midpoint, midpoint, 0, 0, midpoint, 0, 0, midpoint, 0, midpoint, 0, 0]
-    const targets = ['e0', 'a0', 'e3', 'a3', 'e0', 'a0']
+    const targets = ['e0', 'a0', 'e' + (enemies - 1), 'a' + (allies - 1), 'e0', 'a0']
     const damage = [640, 1280, 640, 640, 1280, 640]
     const ends = [3, 6, 9, 12, 14, 17]
     const remaining = [0, 1, 0, 0, 0, 0]
@@ -189,8 +190,8 @@ describe('多名单位各自的防守输入', () => {
     }
   })
 
-  it('四对四的空目标仍校验第八名倒下成员，保留全场状态', () => {
-    const t = lineup(['ally', 'enemy', 'ally', 'enemy', 'ally', 'enemy'])
+  it.each([3, 4, 5])('八人中我方有 %i 人时，空目标也校验第八名倒下成员', allies => {
+    const t = lineup(Array.from({ length: 6 }, (_, i) => i < allies - 1 ? 'ally' : 'enemy'))
     const observer = t.state.units[7]!
     observer.hp = 0
     const before = structuredClone(t.state)
@@ -203,17 +204,17 @@ describe('多名单位各自的防守输入', () => {
     expect(t.state).toEqual(invalid)
   })
 
-  it.each([2, 4, 5, 6])('八人的其他分队在取样前拒绝，六名旁观者中有 %i 名敌人', enemies => {
+  it.each([5, 6])('八人的其他分队在取样前拒绝，六名旁观者中有 %i 名敌人', enemies => {
     const t = lineup(Array.from({ length: 6 }, (_, i) => i < enemies ? 'enemy' : 'ally'))
     const before = structuredClone(t.state)
-    expect(() => t.hit()).toThrow('双方各四名')
+    expect(() => t.hit()).toThrow('八人须分为三对五、四对四或五对三')
     expect(t.state).toEqual(before)
   })
 
-  it.each([3, 4])('九人中一侧有四人时仍在抽数前拒绝，七名旁观者中有 %i 名敌人', enemies => {
+  it.each([3, 4, 5])('九人编成在抽数前拒绝，七名旁观者中有 %i 名敌人', enemies => {
     const t = lineup(Array.from({ length: 7 }, (_, i) => i < enemies ? 'enemy' : 'ally'))
     const before = structuredClone(t.state)
-    expect(() => t.hit()).toThrow('双方各四名')
+    expect(() => t.hit()).toThrow('八人须分为三对五、四对四或五对三')
     expect(t.state).toEqual(before)
   })
 

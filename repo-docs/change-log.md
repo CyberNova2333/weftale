@@ -3,6 +3,7 @@
 | Timestamp | Request | Actions | Verification | Result |
 | --- | --- | --- | --- | --- |
 | 2026-12-04 Asia/Shanghai | 为三个 Web 发行入口补全第三方许可 | Synced through 7e5558151954。随包和对应源码附实际依赖的版权与许可原文，中英文文档 FAQ 对齐 CC BY-SA 4.0。 | Vite 检查实际打包的 npm 模块和版本，发布组装比对三个入口的告知，回归覆盖缺文、错版和篡改。 | 通知可随应用离线读取。 |
+| 2026-12-04 Asia/Shanghai | 八人三对五与五对三的单目标防守 | Synced through 7e555815。五人一侧的每名守方各自保留防守次数。换边继续从下一随机数取值。 | Node 和系统 Edge 各通过 169 项共享契约及 192 项本地样本对照。Windows、Android 模拟器和 macOS 原生专项各通过 361 项，Linux 原生端通过 477 项。独立全量回归通过 2,731 项，201 项按既有条件跳过。 | 八人的一对七、二对六及九人以上的带效果编成、多目标与多格攻击待核对。 |
 | 2026-12-04 Asia/Shanghai | 八人四对四的单目标防守 | Synced through 9a3278a5。双方轮流出手时接续同一列随机数，每击只可能扣除实际守方的防守次数。 | Node 和系统 Edge 各通过 154 项共享契约及 94 项本地样本对照。Windows、Android 模拟器和 macOS 原生专项各通过 248 项，Linux 原生端通过 364 项。独立全量回归通过 2,701 项，201 项按既有条件跳过。 | 其他八人分队、九人及以上的带效果编成、多目标与多格攻击待核对。 |
 | 2026-12-04 Asia/Shanghai | 七人编成的五种分队方式 | Synced through d5f59091。一对六、二对五和五对二都可按首位、末位、首位换目标。敌方连续攻击唯一守方时，每手读取该人的剩余防守。 | Node 和系统 Edge 各通过 145 项共享契约及 240 项本地对照。Windows WebView2、Android 模拟器 System WebView 和 macOS WKWebView 各通过 385 项，Linux WebKitGTK 通过 501 项。独立全量回归通过 2,676 项，201 项按原条件跳过。 | 八人及以上的带效果编成和同一击的多目标攻击待核对。 |
 | 2026-12-04 Asia/Shanghai | 三对四与四对三的单目标防守 | Synced through d5f59091。在原六人中加入一名旁观者，原成员的扣血与取数相同。新增成员受击时用自己的防守次数。 | Node 和系统 Edge 各通过 121 项共享契约及 100 项本地对照。Windows WebView2、Android 模拟器 System WebView 和 macOS WKWebView 各通过 221 项，Linux WebKitGTK 通过 337 项。独立全量回归通过 2,628 项，201 项按原条件跳过。 | 七人的其他分队、八人及以上的带效果编成及多目标攻击待核对。 |
