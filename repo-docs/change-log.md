@@ -2,6 +2,7 @@
 
 | Timestamp | Request | Actions | Verification | Result |
 | --- | --- | --- | --- | --- |
+| 2026-12-04 Asia/Shanghai | 六人编成的五种分队方式 | Synced through d5f59091。守方有多人可换目标，只有一人时连续命中仍逐击读取该单位的防守次数。 | Node 和系统 Edge 各通过 108 项共享契约及 238 项本地样本对照。Windows WebView2、Android 模拟器 System WebView 和 macOS WKWebView 各通过 346 项，Linux WebKitGTK 通过 462 项。独立全量回归通过 2,602 项，201 项按原条件跳过。 | 七人及以上的带效果编成、多目标与多格攻击待核对。 |
 | 2026-12-04 Asia/Shanghai | 三对三编成的单目标防守 | Synced through d5f59091。双方各三人时，依次攻击甲、乙、甲会分别读取甲和乙的防守余量。 | Node 和系统 Edge 各通过 89 项共享契约和 64 项本地样本对照。Windows WebView2、Android 模拟器 System WebView 和 macOS WKWebView 各通过 153 项，Linux WebKitGTK 通过 269 项。独立全量回归通过 2,564 项，201 项按既有条件跳过。 | 六人编成的其他阵营分配、七人以上的带效果编成和多目标攻击待核对。 |
 | 2026-12-04 Asia/Shanghai | 客户端清单根轮换 | Synced through d5f59091。升级的信任页核验先前缓存，内嵌与在线清单使用新根；发布工具默认 ML-DSA-65，离线托底使用 SLH-DSA-SHA2-192s。 | 回归用例覆盖正式新旧清单、旧缓存、篡改和旧根在线更新。 |
 | 2026-12-04 Asia/Shanghai | 五人编成中的单目标防守 | Synced through 3e8f0539。五名单位可分别占据两个阵营。第二击改选原先旁观的单位时，按它自己的防守余量结算。 | Node 和系统 Edge 各通过 80 项共享契约、88 项本地样本对照。Windows WebView2、Android 模拟器 System WebView 和 macOS WKWebView 各通过 168 项，Linux WebKitGTK 通过 284 项。独立全量回归通过 2,546 项，201 项按既有条件跳过。 | 六人及以上的带效果编成、多目标和多格攻击待核对。 |

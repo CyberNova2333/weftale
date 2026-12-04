@@ -311,11 +311,104 @@ it('旧目标倒下后新核心格只用自己的防守，低 HP 按实际余量
   expect(defender(result, 'e1')).toMatchObject({ hp: 10080, remaining: 0 })
 })
 
-it.each([3, 6] as const)('%i 人编成换回原目标的第三击失败时撤销前两击的扣血与防守，重试结果一致', async count => {
+const sixUnitEnemyCounts = [1, 2, 4, 5] as const
+
+function sixUnitSpec(enemyCount: number, automatic = false) {
+  const members = [0, 8, 2, 6].map((cell, i) => ({
+    side: i < enemyCount - 1 ? 'enemy' as const : 'ally' as const,
+    cell, guard: 1,
+  }))
+  const spec = criticalSpec(1, 1, { members, guardBothSides: true, automatic })
+  const data = spec.data as unknown as PackState
+  Object.assign(data.ruleset.damage, { variance: [1, 1] })
+  data.hand = [0, 1, 2].map(card => ({ owner: 'a0', card }))
+  return { ...spec, seed: 16 }
+}
+
+function sixUnitTargets(enemyCount: number) {
+  return ['e0', 'e' + (enemyCount - 1), 'e0']
+}
+
+it.each(sixUnitEnemyCounts.flatMap(enemies => [1, 0].map(remaining => ({ enemies, remaining }))))(
+  '六人中有 $enemies 名敌人，第二击目标起始有 $remaining 次防守时逐击核对全体状态', async ({ enemies, remaining }) => {
+    const t = await fixture()
+    t.slot.select('binary32-basic')
+    const spec = sixUnitSpec(enemies)
+    const state = spec.data as unknown as PackState
+    const targets = sixUnitTargets(enemies)
+    const second = state.units.find(u => u.id === targets[1])!
+    const guard = second.statuses.findIndex(s => s.key === 'crit-guard')
+    second.statuses[guard] = { ...second.statuses[guard]!, times: remaining }
+    // 第一击挡住，第二击面对已耗尽的目标时，后两击各取两个随机数。
+    let damage = [640, 1280, 1280]
+    let words = [3, 5, 7]
+    if (enemies === 1 && remaining === 0) {
+      damage = [1280, 1280, 1280]
+      words = [2, 4, 6]
+    } else if (enemies > 1 && remaining === 1) {
+      damage = [640, 640, 1280]
+      words = [3, 6, 8]
+    }
+    const expected = new Map(state.units.map(u => [u.id, { hp: u.hp, remaining: defender(state, u.id).remaining }]))
+    let hit = 0
+    globals.__weftaleCriticalObserve = (input: FormulaInput, output: FormulaOutput) => {
+      const current = input.frame.data as unknown as PackState
+      if (input.actor !== 'a0' || current.current!.expected) return
+      const target = targets[hit]!
+      const victim = expected.get(target)!
+      const ev = output.events[0]!
+      expect([ev.target, ev.amount, input.frame.random.state]).toEqual([target, damage[hit], step(spec.seed, words[hit]!)])
+      victim.remaining = 0
+      for (const [id, unit] of expected) expect(defender(current, id)).toMatchObject(unit)
+      victim.hp -= damage[hit]!
+      hit++
+    }
+    await loadMod('demo.six-unit-turn', ['after'], "slot.hook('after',(o,i)=>{globalThis.__weftaleCriticalObserve(i,o);return o})")
+    const frame = await t.play(spec, switchTurn(targets))
+    expect(hit).toBe(3)
+    const end = frame.data as unknown as PackState
+    for (const u of end.units.filter(u => u.side === 'enemy')) expect(u.hp).toBe(expected.get(u.id)!.hp)
+  })
+
+it.each(sixUnitEnemyCounts)('六人中有 %i 名敌人时，双方试算顺序不影响正式行动', async enemies => {
   const t = await fixture()
   t.slot.select('binary32-basic')
-  const spec = switchSpec(0.8, 0.25, { count })
-  const act = switchTurn(alternating)
+  let reverse = false
+  const seen = new Set<string>()
+  globals.__weftaleCriticalChoose = (i: AiInput) => {
+    const before = t.frame()
+    function choose<T>(options: readonly T[], preview: (v: T) => PackState) {
+      const picks = [options[0]!, options[options.length - 1]!]
+      if (reverse) picks.reverse()
+      for (const pick of picks) {
+        const sample = preview(pick)
+        expect(preview(pick)).toEqual(sample)
+        expect(sample.units).toHaveLength(6)
+      }
+      expect(t.frame()).toEqual(before)
+      seen.add(i.side)
+      return { action: options[0]! }
+    }
+    return i.side === 'ally' ? choose(i.options, i.preview) : choose(i.options, i.preview)
+  }
+  await installTestAi()
+  const action = { kind: 'turn' as const, actions: [AUTO] }
+  const spec = sixUnitSpec(enemies, true)
+  const first = await t.play(spec, action)
+  reverse = true
+  expect(await t.play(spec, action)).toEqual(first)
+  expect([...seen].sort()).toEqual(['ally', 'enemy'])
+})
+
+it.each([
+  { name: '三人', make: () => switchSpec(0.8, 0.25), targets: alternating },
+  { name: '三对三', make: () => switchSpec(0.8, 0.25, { count: 6 }), targets: alternating },
+  ...sixUnitEnemyCounts.map(enemies => ({ name: (6 - enemies) + '对' + enemies, make: () => sixUnitSpec(enemies), targets: sixUnitTargets(enemies) })),
+])('$name 第三击失败时撤销前两击的扣血与防守，重试结果一致', async ({ make, targets }) => {
+  const t = await fixture()
+  t.slot.select('binary32-basic')
+  const spec = make()
+  const act = switchTurn(targets)
   const normal = await t.play(spec, act)
   await loadMod('demo.target-guard-stop', ['after'], "slot.hook('after',(o,i)=>{const c=i.frame.data.current;if(!c.expected && i.actor==='a0' && c.position===2)throw Error('第三击中断');return o})")
   let notices = 0
