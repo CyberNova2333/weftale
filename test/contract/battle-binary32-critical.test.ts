@@ -155,10 +155,65 @@ describe('多名单位各自的防守输入', () => {
     expect(observers).toEqual(before)
   })
 
-  it.each([2, 3, 4, 5, 6])('八人编成在取样前拒绝，六名旁观者中有 %i 名敌人', enemies => {
+  it('四对四双方轮流打首位、末位、首位，共用随机位置并分别消耗防守', () => {
+    const members = ([0, 8, 5] as const).flatMap(cell =>
+      (['ally', 'enemy'] as const).map(side => ({ side, cell, guard: 0.5 })))
+    const spec = criticalSpec(1, 0.5, { members, guardBothSides: true })
+    const state = spec.data as unknown as PackState
+    Object.assign(state.ruleset.damage, { variance: [1, 1] })
+    const words = [midpoint, 0, 0, midpoint, 0, midpoint, midpoint, 0, 0, midpoint, 0, 0, midpoint, 0, midpoint, 0, 0]
+    const targets = ['e0', 'a0', 'e3', 'a3', 'e0', 'a0']
+    const damage = [640, 1280, 640, 640, 1280, 640]
+    const ends = [3, 6, 9, 12, 14, 17]
+    const remaining = [0, 1, 0, 0, 0, 0]
+    const expected = new Map(state.units.map(u => [u.id, { hp: u.hp, times: 1 }]))
+    let cursor = 0
+    for (const [hit, id] of targets.entries()) {
+      const target = state.units.find(u => u.id === id)!
+      const actor = state.units.find(u => u.id === (target.side === 'enemy' ? 'a1' : 'e1'))!
+      state.current = { actor: actor.id, target: id, kind: 'gather', position: Math.floor(hit / 2), combo: 0,
+        chain: -1, relayDamage: 0, expected: false, hitCells: { [id]: [target.cell] } }
+      const input: DamageInput = { actor: actor.id, targets: [id], expected: false, action: { kind: 'immediate', action: {} },
+        frame: { data: spec.data, random: { algorithm: 'mulberry32', state: spec.seed } } }
+      validateBinary32BeforeRolls(input)
+      const rolls = rollBinary32Critical(state, actor, target, false, () => words[cursor++]!)
+      state.current = { ...state.current, rolls }
+      const event = binary32Basic.resolve(input).events[0]!
+      expect([event.target, event.amount, cursor]).toEqual([id, damage[hit], ends[hit]])
+      target.hp -= event.amount!
+      const prior = expected.get(id)!
+      expected.set(id, { hp: prior.hp - damage[hit]!, times: remaining[hit]! })
+      for (const unit of state.units) {
+        expect({ hp: unit.hp, times: unit.statuses.find(s => s.key === 'crit-guard')?.times }).toEqual(expected.get(unit.id))
+      }
+    }
+  })
+
+  it('四对四的空目标仍校验第八名倒下成员，保留全场状态', () => {
+    const t = lineup(['ally', 'enemy', 'ally', 'enemy', 'ally', 'enemy'])
+    const observer = t.state.units[7]!
+    observer.hp = 0
+    const before = structuredClone(t.state)
+    const input = { ...t.input, targets: [] }
+    expect(binary32Basic.resolve(input)).toEqual({ events: [] })
+    expect(t.state).toEqual(before)
+    Object.assign(observer.passives[0]!, { trigger: 'round-end' })
+    const invalid = structuredClone(t.state)
+    expect(() => validateBinary32BeforeRolls(input)).toThrow(observer.id + '.passives')
+    expect(t.state).toEqual(invalid)
+  })
+
+  it.each([2, 4, 5, 6])('八人的其他分队在取样前拒绝，六名旁观者中有 %i 名敌人', enemies => {
     const t = lineup(Array.from({ length: 6 }, (_, i) => i < enemies ? 'enemy' : 'ally'))
     const before = structuredClone(t.state)
-    expect(() => t.hit()).toThrow('至多七名单位')
+    expect(() => t.hit()).toThrow('双方各四名')
+    expect(t.state).toEqual(before)
+  })
+
+  it.each([3, 4])('九人中一侧有四人时仍在抽数前拒绝，七名旁观者中有 %i 名敌人', enemies => {
+    const t = lineup(Array.from({ length: 7 }, (_, i) => i < enemies ? 'enemy' : 'ally'))
+    const before = structuredClone(t.state)
+    expect(() => t.hit()).toThrow('双方各四名')
     expect(t.state).toEqual(before)
   })
 

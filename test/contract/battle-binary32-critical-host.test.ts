@@ -314,10 +314,11 @@ it('旧目标倒下后新核心格只用自己的防守，低 HP 按实际余量
 const guardRosters = [
   { allies: 5, enemies: 1 }, { allies: 4, enemies: 2 }, { allies: 2, enemies: 4 }, { allies: 1, enemies: 5 },
   { allies: 1, enemies: 6 }, { allies: 2, enemies: 5 }, { allies: 3, enemies: 4 }, { allies: 4, enemies: 3 }, { allies: 5, enemies: 2 },
+  { allies: 4, enemies: 4 },
 ]
 
 function rosterSpec({ allies, enemies }: { allies: number; enemies: number }, automatic = false) {
-  const cells = [0, 8, 2, 6, 5].slice(0, allies + enemies - 2)
+  const cells = [0, 8, 2, 6, 5, 1].slice(0, allies + enemies - 2)
   // 保留三对三的四个旁观者，在原有两种七人分队中把新增成员放在格 5。
   const enemyCells = (cells.length === 5 ? [0, 8, 5, 2, 6] : cells).slice(0, enemies - 1)
   const members = cells.map(cell => ({ side: enemyCells.includes(cell) ? 'enemy' as const : 'ally' as const, cell, guard: 1 }))
@@ -405,6 +406,7 @@ it.each(guardRosters)('$allies 对 $enemies 时，双方试算顺序不影响正
 
 const enemyRosters = [
   { allies: 4, enemies: 3 }, { allies: 1, enemies: 6 }, { allies: 2, enemies: 5 }, { allies: 5, enemies: 2 },
+  { allies: 4, enemies: 4 },
 ]
 
 it.each(enemyRosters.flatMap(roster => [0, 1].map(remaining => ({ ...roster, remaining }))))(
