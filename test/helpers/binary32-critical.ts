@@ -8,7 +8,7 @@ import { BASIC_ENCOUNTER, BASIC_RULESET, BASIC_UNITS } from './binary32-basic'
 interface CriticalOptions {
   automatic?: boolean
   guardBothSides?: boolean
-  second?: { side: 'ally' | 'enemy'; guard: number }
+  members?: readonly { side: 'ally' | 'enemy'; cell: number; guard: number }[]
 }
 
 export function criticalSpec(attack = 0.75, guard = 0.5, options: CriticalOptions = {}) {
@@ -26,10 +26,11 @@ export function criticalSpec(attack = 0.75, guard = 0.5, options: CriticalOption
   }
   units[ally.unit] = make(BASIC_UNITS[ally.unit]!, options.guardBothSides ? guard : 0)
   units[enemy.unit] = make(BASIC_UNITS[enemy.unit]!, guard)
-  if (options.second) {
-    const side = options.second.side === 'ally' ? allies : enemies
-    units['test:second-guard'] = make(BASIC_UNITS[side[0]!.unit]!, options.second.guard)
-    side.push({ unit: 'test:second-guard', cell: 1 })
+  for (const member of options.members ?? []) {
+    const side = member.side === 'ally' ? allies : enemies
+    const id = 'test:guard-' + member.side + '-' + member.cell
+    units[id] = make(BASIC_UNITS[side[0]!.unit]!, member.guard)
+    side.push({ unit: id, cell: member.cell })
   }
   return setupBattle({ ...BASIC_ENCOUNTER, allies, enemies, ...(options.automatic ? { allyControl: 'auto' } : {}) }, 137, {
     lookup: { unit: id => units[id], ruleset: () => ({ ...rules, deal: { ...rules.deal, hand: 3 },

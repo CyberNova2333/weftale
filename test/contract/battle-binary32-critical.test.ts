@@ -110,7 +110,7 @@ describe('单格暴击与一次性防守', () => {
   })
 })
 
-describe('三名单位各自的防守输入', () => {
+describe('多名单位各自的防守输入', () => {
   function lineup(sides: readonly ('ally' | 'enemy')[]) {
     const t = pair(1, 1, [midpoint, 0, 0])
     for (const [i, side] of sides.entries()) {
@@ -121,20 +121,29 @@ describe('三名单位各自的防守输入', () => {
   }
 
   it.each([['enemy', 'enemy'], ['ally', 'enemy'], ['ally', 'ally']] as const)(
-    '已有双方各一名时再增加 %s 与 %s 会在取样前拒绝', (a, b) => {
+    '已有双方各一名时再增加 %s 与 %s，只有本击目标消耗防守', (a, b) => {
       const t = lineup([a, b])
+      const observers = t.state.units.slice(2)
+      const before = structuredClone(observers)
+      expect(t.hit()).toMatchObject({ amount: 640, cursor: 3, times: 0 })
+      expect(observers).toEqual(before)
+    })
+
+  it.each([['ally', 'ally', 'ally'], ['ally', 'ally', 'enemy'], ['ally', 'enemy', 'enemy'], ['enemy', 'enemy', 'enemy']] as const)(
+    '第五人加入后在取样前拒绝，三名旁观者属于 %s、%s、%s', (a, b, c) => {
+      const t = lineup([a, b, c])
       const before = structuredClone(t.state)
-      expect(() => t.hit()).toThrow('一对二或二对一')
+      expect(() => t.hit()).toThrow('至多四名单位')
       expect(t.state).toEqual(before)
     })
 
   it('空目标不扣任何人的次数也不取样，旁观成员仍须通过校验', () => {
-    const t = lineup(['enemy'])
+    const t = lineup(['ally', 'enemy'])
     const before = structuredClone(t.state)
     const empty = { ...t.input, targets: [] }
     expect(binary32Basic.resolve(empty)).toEqual({ events: [] })
     expect(t.state).toEqual(before)
-    const bystander = t.state.units[2]!
+    const bystander = t.state.units[3]!
     bystander.hp = 0
     Object.assign(bystander.passives[0]!, { trigger: 'round-end' })
     const invalid = structuredClone(t.state)
@@ -143,9 +152,9 @@ describe('三名单位各自的防守输入', () => {
   })
 
   it('同一击声明两名守方会拒绝，各人的 HP 和防守次数保持原值', () => {
-    const t = lineup(['enemy'])
+    const t = lineup(['ally', 'enemy'])
     const before = structuredClone(t.state)
-    expect(() => validateBinary32BeforeRolls({ ...t.input, targets: [t.target.id, t.state.units[2]!.id] })).toThrow('目标')
+    expect(() => validateBinary32BeforeRolls({ ...t.input, targets: [t.target.id, t.state.units[3]!.id] })).toThrow('目标')
     expect(t.state).toEqual(before)
   })
 })
