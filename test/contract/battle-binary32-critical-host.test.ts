@@ -230,18 +230,24 @@ const switchTurn = (ids: readonly string[]) => ({
   kind: 'turn' as const, actions: ids.map((target, hand) => ({ hand, target })),
 })
 const alternating = ['e0', 'e1', 'e0']
-function switchSpec(guard: number, secondGuard: number, opts: { mirror?: boolean; automatic?: boolean; attack?: number; count?: 3 | 4 | 5 } = {}) {
+function switchSpec(guard: number, secondGuard: number, opts: { mirror?: boolean; automatic?: boolean; attack?: number; count?: 3 | 4 | 5 | 6 } = {}) {
   const side = opts.mirror ? 'ally' : 'enemy'
   const members = [{ side, cell: 1, guard: secondGuard }] satisfies { side: 'ally' | 'enemy'; cell: number; guard: number }[]
   const count = opts.count ?? 3
   if (count >= 4) members.push({ side, cell: 8, guard: 1 })
   if (count === 5) members.push({ side, cell: 6, guard: 1 })
+  if (count === 6) {
+    const opposite = opts.mirror ? 'enemy' : 'ally'
+    members.push({ side: opposite, cell: 0, guard: 1 }, { side: opposite, cell: 8, guard: 1 })
+  }
   const spec = criticalSpec(opts.attack ?? 1, guard, {
     automatic: opts.automatic, guardBothSides: opts.mirror,
     members,
   })
   const data = spec.data as unknown as PackState
   Object.assign(data.ruleset.damage, { variance: [1, 1] })
+  // 六人时固定三张手牌属于同一攻击者，单独观察换目标产生的差异。
+  if (count === 6) data.hand = [0, 1, 2].map(card => ({ owner: 'a0', card }))
   data.units.reverse()
   return { ...spec, seed: 16 }
 }
@@ -305,10 +311,10 @@ it('旧目标倒下后新核心格只用自己的防守，低 HP 按实际余量
   expect(defender(result, 'e1')).toMatchObject({ hp: 10080, remaining: 0 })
 })
 
-it('换回原目标的第三击失败会撤销前两击的扣血与两人的防守，重试结果一致', async () => {
+it.each([3, 6] as const)('%i 人编成换回原目标的第三击失败时撤销前两击的扣血与防守，重试结果一致', async count => {
   const t = await fixture()
   t.slot.select('binary32-basic')
-  const spec = switchSpec(0.8, 0.25)
+  const spec = switchSpec(0.8, 0.25, { count })
   const act = switchTurn(alternating)
   const normal = await t.play(spec, act)
   await loadMod('demo.target-guard-stop', ['after'], "slot.hook('after',(o,i)=>{const c=i.frame.data.current;if(!c.expected && i.actor==='a0' && c.position===2)throw Error('第三击中断');return o})")
@@ -325,7 +331,7 @@ it('换回原目标的第三击失败会撤销前两击的扣血与两人的防�
   expect(t.frame()).toEqual(normal)
 })
 
-it.each([3, 4, 5] as const)('AUTO 按目标保存试算权重，交换候选顺序后与手动一致，双方共 %i 人', async count => {
+it.each([3, 4, 5, 6] as const)('AUTO 按目标保存试算权重，交换候选顺序后与手动一致，双方共 %i 人', async count => {
   const t = await fixture()
   t.slot.select('binary32-basic')
   let reverse = false, previews = 0
@@ -342,8 +348,9 @@ it.each([3, 4, 5] as const)('AUTO 按目标保存试算权重，交换候选顺�
       const a = defender(sample, 'e0'), b = defender(sample, 'e1')
       expect([a.remaining, b.remaining]).toEqual([1, 1])
       expect([a.weight, b.weight]).toEqual(index === 0 ? [0.390625, 0.8125] : [0.625, 0.66015625])
-      for (let i = 2; i < count - 1; i++) {
-        expect(defender(sample, 'e' + i)).toEqual({ hp: 12000, remaining: 1, weight: 1 })
+      const input = i.frame.data as unknown as PackState
+      for (const unit of input.units.filter(u => u.side === 'enemy' && u.id !== 'e0' && u.id !== 'e1')) {
+        expect(defender(sample, unit.id)).toEqual(defender(input, unit.id))
       }
       if (index === 0) expect([a.hp, b.hp]).toEqual([10150, 11000])
       previews++
@@ -364,20 +371,22 @@ it.each([3, 4, 5] as const)('AUTO 按目标保存试算权重，交换候选顺�
   expect(actual(manual)).toEqual(actual(first))
 })
 
-it.each([3, 4, 5] as const)('我方守方各自保留次数，敌方预览只改候选目标，双方共 %i 人', async count => {
+it.each([3, 4, 5, 6] as const)('我方守方各自保留次数，敌方预览只改候选目标，双方共 %i 人', async count => {
   const t = await fixture()
   t.slot.select('binary32-basic')
   let enemyPreviews = 0
   globals.__weftaleCriticalChoose = (i: AiInput) => {
     if (i.side !== 'enemy') throw Error('本例的玩家手动出牌')
+    if (i.actor !== 'e0') return { action: i.options.find(move => 'card' in move && move.target === 'a2')! }
     const before = t.frame()
     const moves = ['a0', 'a1'].map(id => i.options.find(m => 'card' in m && m.target === id)!)
     for (const [k, move] of moves.entries()) {
       const sample = i.preview(move)
       expect(i.preview(move)).toEqual(sample)
       expect(['a0', 'a1'].map(id => defender(sample, id).weight)).toEqual(k === 0 ? [0.625, 1] : [1, 0.8125])
-      for (let i = 2; i < count - 1; i++) {
-        expect(defender(sample, 'a' + i)).toEqual({ hp: 12000, remaining: 1, weight: 1 })
+      const input = i.frame.data as unknown as PackState
+      for (const unit of input.units.filter(u => u.side === 'ally' && u.id !== 'a0' && u.id !== 'a1')) {
+        expect(defender(sample, unit.id)).toEqual(defender(input, unit.id))
       }
       enemyPreviews++
     }
@@ -456,7 +465,8 @@ it.each([
   { path: '封顶', make: () => criticalSpec(1, 1) },
   { path: '四人封顶', make: () => switchSpec(1, 1, { count: 4 }) },
   { path: '五人封顶', make: () => switchSpec(1, 1, { count: 5 }) },
-])('首击$path后第二击失败，重试从原随机数和防守余量开始', async ({ path, make }) => {
+  { path: '三对三封顶', make: () => switchSpec(1, 1, { count: 6 }) },
+])('首击走「$path」后第二击失败，重试从原随机数和防守余量开始', async ({ path, make }) => {
   const t = await fixture()
   t.slot.select('binary32-basic')
   const spec = make()
@@ -527,6 +537,7 @@ it.each([
   { sides: ['enemy', 'enemy'] }, { sides: ['ally', 'enemy'] }, { sides: ['ally', 'ally'] },
   { sides: ['enemy', 'enemy', 'enemy'] }, { sides: ['ally', 'enemy', 'enemy'] },
   { sides: ['ally', 'ally', 'enemy'] }, { sides: ['ally', 'ally', 'ally'] },
+  { sides: ['ally', 'enemy', 'ally', 'enemy'] },
 ] as const)(
   '旁观者阵营为 $sides 时，换站位和防守余量后三击仍从相同位置取数', async ({ sides }) => {
     const t = await fixture()
@@ -535,7 +546,7 @@ it.each([
       "slot.hook('after',(o,i)=>{globalThis.__weftaleCriticalObserve(i,o);return o})")
     for (const variant of ['初始', '移位且耗尽', '旁观者已倒下']) {
       const spent = variant === '移位且耗尽'
-      const cells = spent ? [8, 0, 5] : [0, 8, 2]
+      const cells = spent ? [8, 0, 5, 3] : [0, 8, 2, 6]
       const members = sides.map((side, i) => ({ side, cell: cells[i]!, guard: 1 }))
       const spec = criticalSpec(1, 1, { members })
       const state = spec.data as unknown as PackState
@@ -588,4 +599,33 @@ it.each([1, 0])('第二击改打第五名单位时只检查它剩下的 %i 次�
   ])
   expect(defender(result, 'e3')).toMatchObject({ hp: remaining ? 11360 : 10720, remaining: 0 })
   for (const id of ['e1', 'e2']) expect(defender(result, id)).toMatchObject({ hp: 12000, remaining: 1 })
+})
+
+it.each([1, 0])('三对三依次打甲、乙、甲时，乙的 %i 次防守决定第三击取数位置', async remaining => {
+  const t = await fixture()
+  t.slot.select('binary32-basic')
+  const spec = switchSpec(1, 1, { count: 6 })
+  const state = spec.data as unknown as PackState
+  const second = state.units.find(u => u.id === 'e1')!
+  const i = second.statuses.findIndex(s => s.key === 'crit-guard')
+  second.statuses[i] = { ...second.statuses[i]!, times: remaining }
+  const observed: unknown[] = []
+  globals.__weftaleCriticalObserve = (input: FormulaInput, output: FormulaOutput) => {
+    const frame = input.frame.data as unknown as PackState
+    if (input.actor !== 'a0' || frame.current!.expected) return
+    for (const id of ['a1', 'a2', 'e2']) expect(defender(frame, id)).toMatchObject({ hp: 12000, remaining: 1 })
+    expect(defender(frame, 'a0')).toMatchObject({ hp: 12000, remaining: 0 })
+    const event = output.events[0]!
+    observed.push([event.target, event.amount, defender(frame, 'e0').remaining, defender(frame, 'e1').remaining, input.frame.random.state])
+  }
+  await loadMod('demo.three-on-three', ['after'], "slot.hook('after',(o,i)=>{globalThis.__weftaleCriticalObserve(i,o);return o})")
+  const final = await t.play(spec, switchTurn(alternating))
+  expect(observed).toEqual([
+    ['e0', 640, 0, remaining, step(spec.seed, 3)],
+    ['e1', remaining ? 640 : 1280, 0, 0, step(spec.seed, remaining ? 6 : 5)],
+    ['e0', 1280, 0, 0, step(spec.seed, remaining ? 8 : 7)],
+  ])
+  const result = final.data as unknown as PackState
+  expect(defender(result, 'e0').hp).toBe(10080)
+  expect(defender(result, 'e1').hp).toBe(remaining ? 11360 : 10720)
 })

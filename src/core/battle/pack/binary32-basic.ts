@@ -132,10 +132,6 @@ function readCall(input: DamageInput, preparing = false): BasicCall {
   requireDomain(members.length >= 2 && members.length <= 14, '完整编成须有 2–14 个单位')
   const units = Array.from(members, member => readUnit(member, rules, input.expected))
   const critical = units.some(u => u.hasPassives)
-  if (critical) {
-    requireDomain(units.length <= 5, '带暴击或防守被动时整场至多五名单位')
-    requireDomain(rules.status.crit.multiply === 2, '带暴击时暴击倍率须为二')
-  }
   const ids = new Set<string>()
   const cells = { ally: new Set<number>(), enemy: new Set<number>() }
   for (const unit of units) {
@@ -145,6 +141,11 @@ function readCall(input: DamageInput, preparing = false): BasicCall {
     cells[unit.side].add(unit.cell)
   }
   requireDomain(cells.ally.size >= 1 && cells.ally.size <= 5 && cells.enemy.size >= 1 && cells.enemy.size <= 9, '我方须为 1–5 人，敌方须为 1–9 人')
+  if (critical) {
+    const threeOnThree = cells.ally.size === 3 && cells.enemy.size === 3
+    requireDomain(units.length <= 5 || threeOnThree, '带暴击或防守被动时支持二至五名单位或六人三对三')
+    requireDomain(rules.status.crit.multiply === 2, '带暴击时暴击倍率须为二')
+  }
   requireDomain(typeof value.actor === 'string', '攻击方标识须为字符串')
   const actor = units.find(unit => unit.id === value.actor)
   requireDomain(actor !== undefined, '攻击方不在本场战斗中')
