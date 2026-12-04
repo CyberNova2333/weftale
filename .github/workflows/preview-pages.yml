@@ -77,9 +77,13 @@ jobs:
         run: |
           set -eu
           pnpm run typecheck
-          # 墙钟性能门槛先独立执行；后续仅排除这一个已执行的 unit 文件，保留同名双端契约。
+          # 墙钟性能门槛先独立执行，保持原有候选与耗时断言。
           pnpm exec vitest run --project node test/unit/battle-auto.test.ts --maxWorkers=1 --no-file-parallelism
-          pnpm test --maxWorkers=2 --exclude test/unit/battle-auto.test.ts
+          # 多回合 AUTO 重播的真实宿主契约分别顺序验证两端，保持原期限和完整断言。
+          pnpm exec vitest run --project node test/contract/battle-binary32-roster-host.test.ts --maxWorkers=1 --no-file-parallelism
+          pnpm exec vitest run --project web test/contract/battle-binary32-roster-host.test.ts --maxWorkers=1 --no-file-parallelism
+          # 仅排除上述已成功执行的精确文件，同名 AUTO 契约仍由全量覆盖。
+          pnpm test --maxWorkers=2 --exclude test/unit/battle-auto.test.ts --exclude test/contract/battle-binary32-roster-host.test.ts
           python3 test/host/pages-publish-test.py
           python3 test/host/pages-source-test.py
           python3 test/host/pages-preview-test.py
