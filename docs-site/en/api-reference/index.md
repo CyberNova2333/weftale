@@ -27,9 +27,9 @@ Coordinates mechanism hooks (`before`/`after`/`replace`), registries, and revoca
 
 Isolates external format detection and decoding inside Web Workers and offline-compiled `acgcore` WASM without exposing the main realm.
 
-### Package Manifest & Ed25519 Signature (`pack.json`) {#schema-pack-manifest}
+### Package Manifest & Publisher Signature (`pack.json` / `signature.json`) {#schema-pack-manifest}
 
-Allows strictly single-file bundled ESM entries, prohibits data/resource mixing or `assets/sui/` overrides, and checks deterministic JCS archive hashes.
+Code units have one bundled ESM entry. For clients with post-quantum verification, sign the entire JCS-canonicalized `pack.json` using `ml-dsa-65` for daily publication or `slh-dsa-sha2-192s` for offline fallback. [Signature file and publishing commands](/en/reference/manifest#signature-file).
 
 ### 7-Step Loader Pipeline & Stateless Guard Judge (`judge`) {#guard-judge-pipeline}
 

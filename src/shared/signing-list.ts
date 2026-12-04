@@ -2,7 +2,9 @@
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 官方签名清单：只核验事实，不写信任存储、不替用户作个人信任裁决（TBD 18，doc-v1.9.0）。
 import { fromBase64, toBase64 } from './bytes.ts'
-import { publicKeyFingerprint, verifyEd25519 } from './ed25519.ts'
+import { publicKeyFingerprint } from './ed25519.ts'
+import { verifySignature } from './signature.ts'
+import { acceptsPublicKeySize, isSignatureAlgorithm, signatureProfiles, type SignatureAlgorithm } from './signature-profile.ts'
 import type { SigningListView } from './guard-types.ts'
 import type { TaggedHash } from './hash.ts'
 import { canonicalize } from './jcs.ts'
@@ -18,7 +20,7 @@ export interface SigningListBody {
 
 export interface SignedSigningList {
   list: SigningListBody
-  alg: 'ed25519'
+  alg: SignatureAlgorithm
   signature: string
 }
 
@@ -35,13 +37,19 @@ function base64Bytes(value: string, length: number): Uint8Array {
   return bytes
 }
 
-/** 根公钥文件是原始 32 字节公钥的标准 Base64；允许文本文件末尾的换行。 */
+/** 根公钥文件是已登记算法的原始公钥的标准 Base64；允许文本文件末尾的换行。 */
+function decodePublicKey(encoded: string): Uint8Array {
+  const raw = fromBase64(encoded)
+  if (toBase64(raw) !== encoded || !acceptsPublicKeySize(raw.length)) throw new TypeError('公钥格式或长度不正确')
+  return raw
+}
+
 export function decodeRootPublicKey(text: string): Uint8Array {
-  return base64Bytes(text.trim(), 32)
+  return decodePublicKey(text.trim())
 }
 
 function isEnvelope(value: unknown): value is SignedSigningList {
-  if (!object(value) || !keys(value, ['list', 'alg', 'signature']) || value.alg !== 'ed25519' || typeof value.signature !== 'string') return false
+  if (!object(value) || !keys(value, ['list', 'alg', 'signature']) || !isSignatureAlgorithm(value.alg) || typeof value.signature !== 'string') return false
   const list = value.list
   if (!object(list) || !keys(list, ['format', 'seq', 'issuedAt', 'expiresAt', 'publishers', 'revoked'])) return false
   if (list.format !== 1 || typeof list.seq !== 'number' || !Number.isSafeInteger(list.seq) || list.seq <= 0) return false
@@ -62,10 +70,10 @@ export async function verifySigningList(input: unknown, rootKey: Uint8Array): Pr
   const copy: unknown = structuredClone(input)
   const root = rootKey.slice()
   if (!isEnvelope(copy)) throw new TypeError('签名清单格式不正确')
-  const signature = base64Bytes(copy.signature, 64)
-  if (!await verifyEd25519(root, signature, canonicalize(copy.list))) throw new Error('签名清单根签名核验失败')
+  const signature = base64Bytes(copy.signature, signatureProfiles[copy.alg].signature)
+  if (!await verifySignature(copy.alg, root, signature, canonicalize(copy.list))) throw new Error('签名清单根签名核验失败')
   for (const publisher of copy.list.publishers) {
-    const bytes = base64Bytes(publisher.publicKey, 32)
+    const bytes = decodePublicKey(publisher.publicKey)
     if (await publicKeyFingerprint(bytes) !== publisher.fingerprint) throw new Error('签名清单发布者公钥与指纹不符')
   }
   return copy

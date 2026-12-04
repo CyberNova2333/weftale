@@ -153,7 +153,7 @@ Verified readers clone bytes and compare them against private hash snapshots pri
 
 ## Trust and Capabilities
 
-- Official lists are signed with Ed25519 and enforce monotonically increasing sequence counters; lists with valid root signatures and higher sequence numbers are automatically accepted and persisted, with re-verification on reboot.
+- Official lists are signed by the framework root key and enforce monotonically increasing sequence counters; lists with valid root signatures and higher sequence numbers are automatically accepted and persisted, with re-verification on reboot.
 - Revocation rejects new loads only, allowing currently loaded units to continue executing; higher-sequence lists can restore keys.
 - Expired lists retain cached entries while surfacing warning notices; user approval still requires explicit action within the trust UI.
 - Capabilities are evaluated against unit manifest declarations and host capabilities: missing required capabilities trigger rejection, missing optional capabilities produce degradation notices, and approved capabilities are provided exclusively within that unit's scope.
@@ -165,7 +165,7 @@ A load operation fixes its host backend at invocation; switching hosts or revoki
 
 **Completed**:
 
-- RPM generation and boot validation; directory, ZIP, and built-in package formats; guard admission and reason codes; Ed25519 signed lists and trust adjudication; capability injection.
+- RPM generation and boot validation; directory, ZIP, and built-in package formats; guard admission and reason codes; root-signed lists and trust adjudication; capability injection.
 - Web and Tauri hosts; built-in shell and trust settings page.
 - Data pack integration into content registries; asset packs providing verified reads via `kernel:unit-files`; Asset maintaining source stacks.
 - Isolated codec proxy registration, path and budget validation, artifact collation, and writing.

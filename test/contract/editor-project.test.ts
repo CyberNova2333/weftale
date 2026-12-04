@@ -14,7 +14,7 @@ import type { SkinEntry } from '../../src/shared/skin'
 import { bytesAccess, crc32 } from '../../src/shared/zip'
 import { startKernel, type Harness } from '../helpers/kernel-harness'
 import { outputStore } from '../helpers/pack-writer'
-import { newKeyPair } from '../helpers/packs'
+import { newPublisherKey } from '../helpers/test-keys'
 import { wav } from '../helpers/wav'
 
 const hosts: Harness[] = []
@@ -108,7 +108,7 @@ describe('整项目多图多章节 bundle 导出与游戏侧契约', () => {
     const editor = await startKernel({ host: store.host, author: true, onAuthorControl: (c) => { control = c } })
     hosts.push(editor)
 
-    const keys = await newKeyPair()
+    const keys = await newPublisherKey()
     const pubFp = await sha256(keys.raw)
 
     const project = control.createProjectWorkspace()
@@ -180,7 +180,7 @@ describe('整项目多图多章节 bundle 导出与游戏侧契约', () => {
     await project.attachSignedPlugin({
       manifest: pluginUnit!.manifest,
       code: toBytes(pluginUnit!.source),
-      signatureJson: JSON.stringify({ alg: 'ed25519', publicKey: toBase64(keys.raw), signature: toBase64(sigBytes) }),
+      signatureJson: JSON.stringify({ alg: 'ml-dsa-65', publicKey: toBase64(keys.raw), signature: toBase64(sigBytes) }),
     })
 
     const identity = { id: 'studio.full-project', version: '1.0.0', name: '全项目分发包', publisher: 'Studio' }

@@ -21,7 +21,7 @@ Author 承载创作与后台能力。当前在内置编辑器工作台中已落�
 负责：
 
 - 以内部剧本 IR 为文档的草稿模型，支持「积木」「并排」「代码」同步与节点、边、入口编辑；
-- 多图多章节整项目工作区编排（跨图连线核验、`after`/`before` 章节顺序与成环/锚点检查、`requires`、`flagNamespaces`）、聚合媒体／多语言／控件皮肤资源、可选附带 Ed25519 签名命令插件，以及按 `units/assets` → `units/plugins/<id>` → `units/data` 导出与跨会话读回标准 `bundle`；
+- 多图多章节整项目工作区编排（跨图连线核验、`after`/`before` 章节顺序与成环/锚点检查、`requires`、`flagNamespaces`）、聚合媒体／多语言／控件皮肤资源、可选附带发布者签名的命令插件，以及按 `units/assets` → `units/plugins/<id>` → `units/data` 导出与跨会话读回标准 `bundle`；
 - 由调用方显式发起的 IR v1 校验、单节点预览与单章／全项目同构试玩；
 - 草稿保存与正式输出的区分，以及单章数据包与扩展工坊输出；
 - 仅进编辑器构建的运营配置控制台（`ops:console`）与默认关闭的零 PII 匿名埋点接口（`telemetry:sink`）；
@@ -110,7 +110,7 @@ Author 承载创作与后台能力。当前在内置编辑器工作台中已落�
 内置编辑器通过 `AuthorControl` 提供多图多章节整项目工作区（`createProjectWorkspace` 与 `readProjectBundle`），不向外部扩展开放写入接口：
 
 - **多图与章节校验**：核对每张剧图的 IR v1 合法性与跨图连线目标存在性，核对章节的 `entry` 引用、`after`/`before` 排序无缺锚点、无重复锚点、无环路以及合法的 `requires` 条件，并合并媒体（PNG／音频）、多语言文本表与可选控件级皮肤（皮肤在同源隔离 `<iframe>` 中实时预览）。
-- **可选签名命令插件与紧凑产出**：可附带已在扩展工坊通过 Ed25519 验签的命令小插件；显式拒绝任何 `kind === 'mod'`、带写边或挂接 `editor:resolve-node` 钩子的扩展。导出标准 `kind: "bundle"` ZIP 或目录按 `units/assets` → `units/plugins/<id>` → `units/data` 紧凑顺序组织，可直接由游戏 `KernelControl.load()` 一次装载，也可跨会话读回继续编辑或启动全项目同构试玩。
+- **可选签名命令插件与紧凑产出**：可附带已在扩展工坊通过发布者签名核验的命令小插件；显式拒绝任何 `kind === 'mod'`、带写边或挂接 `editor:resolve-node` 钩子的扩展。导出标准 `kind: "bundle"` ZIP 或目录按 `units/assets` → `units/plugins/<id>` → `units/data` 紧凑顺序组织，可直接由游戏 `KernelControl.load()` 一次装载，也可跨会话读回继续编辑或启动全项目同构试玩。
 
 ### 构建目标
 

@@ -29,7 +29,7 @@ import { apiSpecZh } from '../.vitepress/data/api-spec'
 
 ### 单元清单与签名规范 (`pack.json` / `signature.json`) {#schema-pack-manifest}
 
-限制根目录仅含 `pack.json`、`signature.json` 与 `data/`、`assets/`、`code/`，拒绝 `assets/sui/` 覆写及混合数据与资源。
+限制根目录仅含 `pack.json`、`signature.json` 与 `data/`、`assets/`、`code/`，拒绝 `assets/sui/` 覆写及混合数据与资源。面向支持后量子验签的客户端发布时，用 `ml-dsa-65` 签署 JCS 规范化的完整 `pack.json`。离线托底可用 `slh-dsa-sha2-192s`。[签名文件与发布命令](/reference/manifest#签名文件)。
 
 ### 七段装载管线与无状态 guard judge (`judge`) {#guard-judge-pipeline}
 

@@ -65,7 +65,7 @@
 | --- | --- | --- | --- |
 | `src/core/kernel/index.ts` | Kernel 根插件入口，校验其余根插件并对外注册受控服务（支持注入扩展 `guardRules`） | `KernelControl / RootModuleRef / KernelConfig` | `src/boot/main.ts` |
 | `src/core/kernel/manifest.ts` | 对 `pack.json` 进行形状、持久化级别、可选 `invokes` 与特定实现位格式校检 | `parseManifest / CONTENT_ROOTS / CODEC_SLOT` | `src/core/kernel/inspect.ts` |
-| `src/core/kernel/inspect.ts` | 读取 ZIP/目录内容、逐文件校验哈希与 Ed25519 签名并提取事实 | `inspect / InspectedUnit` | `src/core/kernel/loader.ts` |
+| `src/core/kernel/inspect.ts` | 读取 ZIP/目录内容、逐文件校验哈希与发布者签名并提取事实 | `inspect / InspectedUnit` | `src/core/kernel/loader.ts` |
 | `src/core/kernel/guard/policy-tree.ts` | 策略节点树匹配求值与不可变 `UnitPolicyGrant` 编译 | `compileUnitGrant / evaluatePermissionTree` | `src/core/kernel/guard/judge.ts`、`src/core/kernel/guard/proxy.ts` |
 | `src/core/kernel/guard/rules.ts` | 拆分 `GuardRule[]` 可组合规则管线，消除硬编码列表并支持拓展规则 | `BUILTIN_GUARD_RULES / createGuardPipeline` | `src/core/kernel/guard/judge.ts` |
 | `src/core/kernel/guard/judge.ts` | 无状态 `fail-closed` 判定纯函数，输出三态 `Verdict` 与 `UnitPolicyGrant` | `evaluateGuard / judge / DEFAULT_BUDGET / Verdict` | `src/core/kernel/loader.ts`、`src/core/kernel/index.ts` |

@@ -182,16 +182,32 @@ data/<域>/<registry 名>/<命名空间>/<局部名>.json
 
 ```json
 {
-  "alg": "ed25519",
-  "publicKey": "<Base64 编码的公钥字节>",
-  "signature": "<Base64 编码的签名>"
+  "alg": "ml-dsa-65",
+  "publicKey": "<1952 字节原始公钥的 Base64>",
+  "signature": "<3309 字节签名的 Base64>"
 }
 ```
+
+此格式适用于支持后量子验签的客户端。仅支持 Ed25519 的旧版本须先通过受信渠道升级，才能装载新签名。历史 Ed25519 包保留验签兼容。
+
+| 用途 | `alg` | 原始公钥字节数 | 原始签名字节数 |
+| :--- | :--- | ---: | ---: |
+| 日常发布 | `ml-dsa-65` | 1952 | 3309 |
+| 离线托底 | `slh-dsa-sha2-192s` | 48 | 16224 |
+
+在支持所选算法的 Node.js 环境中，从源码仓库根目录运行以下命令（已验证 Node.js 26.14）。首次生成发布者私钥时指定仓库外的新路径，并保存好该密钥，后续发布复用同一密钥。使用口令保护私钥时，在生成和签名时提供同一个 `ADV_ROOT_KEY_PASSPHRASE` 环境变量。离线托底密钥在生成命令上加 `--alg slh-dsa-sha2-192s`，并使用另一个私钥路径。
+
+```sh
+node tools/root-keys.mjs publisher-keygen --private ../publisher.key
+node tools/root-keys.mjs sign-pack --private ../publisher.key --manifest unit/pack.json --out unit/signature.json
+```
+
+将 `unit/` 换成待签单元目录。签名命令根据私钥选择算法，并要求输出文件为新文件。
 
 | 规则 | 说明 |
 | :--- | :--- |
 | 字段 | 只允许这三个字段；多字段或少字段都按签名无效处理 |
-| 覆盖对象 | 对 `pack.json` 的 JCS 规范化字节签名；`pack.json` 内的 `files` 表再覆盖各内容文件 |
+| 覆盖对象 | 对解析后的完整 `pack.json` 做 RFC 8785 JCS 规范化，签署所得 UTF-8 字节。清单中的 `files` 表绑定各内容文件的 SHA-256 摘要 |
 | 状态 | 签名存在但核验失败报 `GUARD_SIGNATURE_INVALID`，不得当成「未签名」 |
 | 适用 | release 构建下代码单元必须签名；数据包与资源包不要求签名 |
 | 未签名单元 | 首次装载须用户批准；归档 hash 变化须重新批准，并展示逐文件变化 |

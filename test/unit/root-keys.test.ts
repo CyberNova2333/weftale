@@ -15,7 +15,7 @@ describe('根密钥工具', () => {
     expect(canonicalize(sample)).toBe(jcs(sample))
   })
   it('签发的清单通过框架验签；续签序号递增并能登记发布者与撤销', async () => {
-    const root = generateKeyPairSync('ed25519')
+    const root = generateKeyPairSync('ml-dsa-65')
     const rootPub = decodeRootPublicKey(`${toBase64(rawPublicKey(root.publicKey))}\n`)
     const first = signList(nextList(undefined, { now: 1_700_000_000_000, days: 30 }), root.privateKey)
     expect(first.list.seq).toBe(1)
@@ -23,7 +23,7 @@ describe('根密钥工具', () => {
     await expect(verifySigningList(first, rootPub)).resolves.toBeTruthy()
     expect(verifyList(first, root.privateKey)).toBe(true)
 
-    const publisher = generateKeyPairSync('ed25519')
+    const publisher = generateKeyPairSync('ml-dsa-65')
     const pubB64 = toBase64(rawPublicKey(publisher.publicKey))
     const second = signList(nextList(first.list, { now: 1_700_000_100_000, days: 30, addPublishers: [{ name: 'Official', publicKey: pubB64 }] }), root.privateKey)
     const verified = await verifySigningList(second, rootPub)
@@ -35,11 +35,20 @@ describe('根密钥工具', () => {
     expect((await verifySigningList(third, rootPub)).list.revoked[0]!.fingerprint).toBe(fp)
   })
   it('被改动的旧清单不能续签；有效天数与公钥格式必须合法', () => {
-    const root = generateKeyPairSync('ed25519')
+    const root = generateKeyPairSync('ml-dsa-65')
     const signed = signList(nextList(undefined, { now: 0, days: 1 }), root.privateKey)
     expect(verifyList({ ...signed, list: { ...signed.list, seq: 9 } }, root.privateKey)).toBe(false)
     expect(() => nextList(undefined, { now: 0, days: 0 })).toThrow()
     expect(() => nextList(undefined, { now: 0, days: 1, addPublishers: [{ name: 'x', publicKey: 'AAAA' }] })).toThrow()
+  })
+  it('离线托底根可跨实现核验，拒绝算法错配和使用历史根创建签名', async () => {
+    const key = generateKeyPairSync('slh-dsa-sha2-192s')
+    const list = signList(nextList(undefined, { now: 0, days: 1 }), key.privateKey)
+    expect(list.alg).toBe('slh-dsa-sha2-192s')
+    await expect(verifySigningList(list, rawPublicKey(key.publicKey))).resolves.toEqual(list)
+    await expect(verifySigningList({ ...list, alg: 'ml-dsa-65' }, rawPublicKey(key.publicKey))).rejects.toThrow()
+    const legacy = generateKeyPairSync('ed25519')
+    expect(() => signList(list.list, legacy.privateKey)).toThrow('轮换')
   })
   it('私钥路径不得位于仓库内', () => {
     expect(() => assertOutsideRepo(resolve(ROOT, 'keys/root.key'), ROOT)).toThrow()

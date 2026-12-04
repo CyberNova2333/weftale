@@ -1,6 +1,13 @@
 // 只供测试构造签名，不进入应用产物。支持原生 Ed25519 的环境优先用独立的 WebCrypto 实现。
 import { getPublicKeyAsync, signAsync, utils } from '@noble/ed25519'
 
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js'
+
+export async function newPublisherKey(): Promise<TestKeyPair> {
+  const { secretKey, publicKey } = ml_dsa65.keygen()
+  return { raw: publicKey, sign: async message => ml_dsa65.sign(message, secretKey) }
+}
+
 export interface TestKeyPair {
   raw: Uint8Array
   sign(message: Uint8Array): Promise<Uint8Array>

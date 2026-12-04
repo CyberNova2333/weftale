@@ -4,7 +4,8 @@
 // 只产出事实（清单、内容、签名状态、归档 hash、文件表），是否放行由 guard 判定。
 
 import { fromBase64, utf8Decode } from '../../shared/bytes'
-import { verifyEd25519, publicKeyFingerprint } from '../../shared/ed25519'
+import { verifySignature } from '../../shared/signature'
+import { publicKeyFingerprint } from '../../shared/ed25519'
 import { sha256, type TaggedHash } from '../../shared/hash'
 import { canonicalize } from '../../shared/jcs'
 import { isSecureUiPath } from '../../shared/paths'
@@ -104,9 +105,9 @@ async function inspectInner(reader: PackReader, nested: boolean): Promise<Inspec
     signature.state = 'invalid'
     try {
       const s = JSON.parse(utf8Decode(signatureBytes!)) as Record<string, unknown>
-      if (s.alg === 'ed25519' && typeof s.publicKey === 'string' && typeof s.signature === 'string' && Object.keys(s).length === 3) {
+      if (typeof s.publicKey === 'string' && typeof s.signature === 'string' && Object.keys(s).length === 3) {
         const publicKey = fromBase64(s.publicKey)
-        if (await verifyEd25519(publicKey, fromBase64(s.signature), canonicalize(raw))) {
+        if (await verifySignature(s.alg, publicKey, fromBase64(s.signature), canonicalize(raw))) {
           // 签名覆盖 pack.json（含 files 表）；文件与表不符说明已被动过（§16.2：核验失败）
           if (consistent) {
             signature.state = 'valid'

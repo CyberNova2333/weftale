@@ -146,7 +146,7 @@ export function rpmPlugin(channel: BuildChannel, target: BuildTarget = 'runtime'
       // 构建时先放占位符，generateBundle 回填；开发服务器即时按当前源码算
       const hash = server ? (await devRpm()).manifestHash : HASH_PLACEHOLDER
       return `export const MANIFEST_HASH = ${JSON.stringify(hash)}\nexport const BUILD_ID = ${JSON.stringify(id)}\n`
-        + `export const SIGNING_ROOT_KEY = ${JSON.stringify(signing.rootKey)}\nexport const EMBEDDED_SIGNING_LIST = ${JSON.stringify(signing.embedded)}\n`
+        + `export const SIGNING_ROOT_KEY = ${JSON.stringify(signing.rootKey)}\nexport const PREVIOUS_SIGNING_ROOT_KEY = ${JSON.stringify(signing.previousRootKey)}\nexport const EMBEDDED_SIGNING_LIST = ${JSON.stringify(signing.embedded)}\n`
     },
     configureServer(s) {
       server = s

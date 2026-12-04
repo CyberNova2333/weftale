@@ -125,7 +125,7 @@ description: Online 大插件（online@1）的职责边界、宿主持有凭据�
   - **归档层二次守卫**（`assertHotfixArchiveSafe`）：下载完成并落盘后，逐条检查 ZIP 内部路径与所有 `pack.json`，拒绝任何含 `rpm.json`、`src/core/`、`src/boot/`、`src/trust/`、`src/shell/`、`src-tauri/` 等路径或大插件／内置包 ID 的归档；验证通过后统一走内核标准七步装载与 Guard 裁决；需要用户授权的情况进入独立信任页，release 模式的未签名代码包直接拒绝，已受信任的签名也不免除其他准入检查。向信任卡片透传来源地址（`url`）与可用时的证书主体（`tlsSubject`；环境未提供时如实省略，不猜值）。
   - **同 ID 无缝升级**：当更新目标单元已装载时，先卸载旧版本再装载新包，全程不修改运行时 RPM 摘要。
 - **远程签名清单同步与启动后静默检查**：
-  - `syncSigningList()` 向 `GET /v1/trust/signing-list` 拉取带框架根 Ed25519 签名的官方发布者清单，并交由独立信任页验签与原子覆写；仅严格大于当前已存序号 `seq` 的合法清单会被自动接受，篡改签名或 `seq` 回滚一律拒绝；新撤销的发布者密钥仅阻断后续新装载，不影响已装载单元。
+  - `syncSigningList()` 向 `GET /v1/trust/signing-list` 拉取带框架根签名的官方发布者清单，并交由独立信任页验签与原子覆写；仅严格大于当前已存序号 `seq` 的合法清单会被自动接受，篡改签名或 `seq` 回滚一律拒绝；新撤销的发布者密钥仅阻断后续新装载，不影响已装载单元。
   - 应用首帧渲染后（`boot:settled`），仅当玩家已配置在线线路时才异步同步签名清单并检查热更新清单（只展示待更新摘要，**不静默下载大包**）；未配置在线线路时保持零网络请求；已配置线路但网络不可用时，请求可能失败，单机流程仍可继续。
 
 ## 集中错误码
@@ -279,6 +279,8 @@ description: Online 大插件（online@1）的职责边界、宿主持有凭据�
 
 ### 10. `online.signing-list` — 同步官方发布者签名清单
 
+以下示例适用于内嵌后量子根公钥的构建。根签名覆盖 `list` 的 JCS 规范化 UTF-8 字节。
+
 - **方法与路径**：`GET /v1/trust/signing-list`（公开非鉴权，不附会话令牌，幂等：是，最多自动重试 2 次）
 - **HTTP 示例**：
   ```http
@@ -295,12 +297,12 @@ description: Online 大插件（online@1）的职责边界、宿主持有凭据�
       "issuedAt": 1764000000,
       "expiresAt": 1795536000,
       "publishers": [
-        { "name": "示例发布者", "publicKey": "<base64-ed25519>", "fingerprint": "sha256:..." }
+        { "name": "示例发布者", "publicKey": "<发布者原始公钥的 Base64>", "fingerprint": "sha256:..." }
       ],
       "revoked": []
     },
-    "alg": "ed25519",
-    "signature": "<base64-root-signature>"
+    "alg": "slh-dsa-sha2-192s",
+    "signature": "<16224 字节根签名的 Base64>"
   }
   ```
 - **TypeScript 调用示例**：

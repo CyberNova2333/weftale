@@ -12,7 +12,7 @@ import { indexedDbOnlineVaultStore } from '../host/web/online-vault'
 import { tauriTrustStorage } from '../host/tauri/trust-store'
 import { tauriTrustOnlineVault } from '../host/tauri/online-vault'
 import { hasTauri, tauriOrigin } from '../host/tauri/ipc'
-import { EMBEDDED_SIGNING_LIST, SIGNING_ROOT_KEY } from 'virtual:adv-build'
+import { EMBEDDED_SIGNING_LIST, PREVIOUS_SIGNING_ROOT_KEY, SIGNING_ROOT_KEY } from 'virtual:adv-build'
 import { decodeRootPublicKey } from '../shared/signing-list'
 
 declare const __ADV_SHELL_ORIGIN__: string
@@ -36,6 +36,7 @@ async function start() {
       ? tauriTrustOnlineVault()
       : createIsolatedOnlineVault({ store: indexedDbOnlineVaultStore(), allowLoopbackHttp }),
     rootKey: SIGNING_ROOT_KEY === undefined ? undefined : decodeRootPublicKey(SIGNING_ROOT_KEY),
+    previousRootKey: PREVIOUS_SIGNING_ROOT_KEY === undefined ? undefined : decodeRootPublicKey(PREVIOUS_SIGNING_ROOT_KEY),
     embeddedSigningList: EMBEDDED_SIGNING_LIST,
     onDecision: (pending) => ui.decision(pending),
     onTheme: (theme) => ui.theme(theme),

@@ -35,6 +35,23 @@ function memory() {
 }
 
 describe('官方清单接受更新与持久化', () => {
+  it('轮换后承接已保存的旧根快照，在线拒收旧根，阻止越过较高旧序号', async () => {
+    const legacy = await signed(3, true)
+    const { newPublisherKey } = await import('../helpers/test-keys')
+    const key = await newPublisherKey()
+    const list = { ...legacy.list, seq: 4 }
+    const baseline = { list, alg: 'ml-dsa-65', signature: toBase64(await key.sign(toBytes(canonicalize(list)))) }
+    const storage = memory(), initial = await storage.load()
+    await storage.save({ ...initial, signingList: legacy }, initial)
+    const oldRaw = await rawPublicKey(await root)
+    const access = signingListAccess(storage, key.raw, baseline, () => 150, oldRaw)
+    expect((await access.signingList()).revoked).toHaveLength(1)
+    await expect(access.updateSigningList(await signed(5))).rejects.toThrow()
+    const saved = await storage.load()
+    await storage.save({ ...saved, signingList: await signed(5) }, saved)
+    await expect(access.signingList()).rejects.toThrow('序号')
+  })
+
   it('拒绝回滚及重复序号，重启继续用新清单，保留个人信任记录', async () => {
     const storage = memory()
     const previous = await storage.load()

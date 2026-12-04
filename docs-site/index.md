@@ -34,7 +34,7 @@ features:
   - title: 网页与 Tauri 同构
     details: 核心层只依赖标准浏览器能力并受静态分层测试守卫；宿主差异集中在 src/host/ 与 src-tauri/，运行环境只在启动时判断一次。
   - title: 独立源信任边界
-    details: Ed25519 签名清单、单调序号防回滚、独立源信任页（开发默认 5174 / 外壳 5173）与 TOFU 裁决；扩展代码与用户信任存储物理隔离。
+    details: 根密钥签名清单、单调序号防回滚、独立源信任页（开发默认 5174 / 外壳 5173）与 TOFU 裁决；扩展代码与用户信任存储物理隔离。
 ---
 
 ## 架构全景、能力边界与信任边界
@@ -56,7 +56,7 @@ features:
 ::: warning 核心信任边界（Guard ≠ 通用代码沙箱）
 Weftale 严格区分**同 Realm 声明准入约束**与**跨源/跨线程硬隔离边界**，拒绝用「通过准入检查」冒充代码沙箱：
 
-- **同 Realm 边界（Kernel / 大插件 / 小插件 / Mod）**：除隔离运行的翻译器外，已获准挂载的代码单元运行在**同一个 JavaScript realm** 内。RPM、三态 `judge`、slot 白名单与写边裁剪负责机械核验「声明了什么、是否越权写边」，但**不提供同 realm 内的内存或原型链沙箱**；因此 `release` 构建强制代码单元具备有效 Ed25519 签名。详见[架构总览 · 同 realm 的实际边界](/architecture/#同-realm-的实际边界)。
+- **同 Realm 边界（Kernel / 大插件 / 小插件 / Mod）**：除隔离运行的翻译器外，已获准挂载的代码单元运行在**同一个 JavaScript realm** 内。RPM、三态 `judge`、slot 白名单与写边裁剪负责机械核验「声明了什么、是否越权写边」，但**不提供同 realm 内的内存或原型链沙箱**；因此 `release` 构建强制代码单元具备有效发布者签名。详见[架构总览 · 同 realm 的实际边界](/architecture/#同-realm-的实际边界)。
 - **独立源信任页与 TOFU 存储边界（Shell `5173` vs Trust `5174` / Tauri 独立源）**：信任裁决界面与发布者密钥/同意记录运行在独立源（浏览器跨源 IndexedDB 隔离 / Tauri 独立自定义协议源与握手建表），主界面与任何已挂载扩展均无法直接读写或静默篡改信任存储。详见[信任边界与签名](/concepts/trust)与[双端宿主与信任源隔离](/repo-guide/modules/host-and-trust)。
 - **不可信输入隔离运行边界（不透明源 iframe + 专用 Worker + `acgcore` WASM）**：`translate:codec@1` 运行于 `sandbox="allow-scripts"`（无 `allow-same-origin`、CSP 禁网）的不透明源 iframe 与专用 Worker 中，**拿不到任何能力对象或文件句柄**，只能请求主页面按获准快照代读，并受墙钟（默认 30 分钟）、输入（1 GiB）、输出（1 GiB）三项预算硬约束。详见[隔离运行与沙箱边界](/architecture/isolation)。
 - **构建期 RPM 焊死与宿主 Capability 边界**：60 秒启动期内完成 `rpm.json`（JCS + SHA-256）与根插件 `entryHash` 校验；Tauri 原生宿主启动握手核对 `buildId` 与 `manifestHash`，失配即关闭全部原生路由，`release` 构建不注册 9437 调试通道。详见[根插件名单（RPM）](/architecture/rpm)与[装载管线与 guard](/architecture/loader-guard)。

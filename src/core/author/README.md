@@ -77,7 +77,7 @@ view => view.op === 'sample:route'
 
 勾选「生成配套节点提示」可以填写积木标题和各参数的提示。点「生成待签单元」，命令插件用于编辑器和玩家游戏，ID 以 `.hints` 结尾的配套 Mod 只在编辑器安装。每个单元分别提供一个 ESM 入口和一份待签清单。
 
-发布时，用作者自己的 Ed25519 签名工具签署下载清单的完整 UTF-8 字节。也可从「待签清单」文本框复制原文，按 UTF-8 保存，保留原文的空白和文件结尾。工坊已经将清单规范化，清单中的哈希绑定当前源码。每份签名文件包含 `alg: "ed25519"`、Base64 编码的 32 字节公钥 `publicKey` 和 64 字节签名 `signature`。导入对应的签名文件或粘贴其 JSON，选择 ZIP 或目录，工坊会先核验签名。改动后的单元须按新清单签名。在调试渠道试用时，可显式选择「生成未签名测试包」。游戏与编辑器均按原有装载规则向使用者请求批准。
+工坊导出的清单可在持钥人的机器上签署。用 `node tools/root-keys.mjs publisher-keygen --private <仓库外路径>` 生成日常 ML-DSA-65 密钥，命令只显示公钥。要生成离线托底密钥，显式加 `--alg slh-dsa-sha2-192s`。设置 `ADV_ROOT_KEY_PASSPHRASE` 可加密保存私钥。运行 `node tools/root-keys.mjs sign-pack --private <私钥路径> --manifest pack.json --out signature.json`，再将生成的签名文件导入工坊。工具按私钥确定算法，并对清单的规范化 UTF-8 字节签名。改动清单后需重新签名。已有 Ed25519 签名包仍可读取，调试渠道可显式生成未签名测试包。
 
 ## 运营后台（`ops:console`）
 
@@ -399,7 +399,7 @@ view => view.op === 'sample:route'
 多图多章节项目工作区定义于 [project-pack.ts](project-pack.ts)，仅通过 `AuthorControl.createProjectWorkspace()` 与 `AuthorControl.readProjectBundle(ref, signal?)` 暴露给内置创作工作台（不经 `editor:doc` 写方法暴露，只进 `dist-editor/`、`dist/` 零夹带）：
 
 - **多图多章节编排与静态校验**：管理多张剧图与章节序列（`chapters` 的 `after`/`before` 相对排序与缺失锚点／成环校验、`requires` 章节解锁条件、`entry` 入口图引用核验与跨图 `next` 目标连线校验）及项目声明的 `flagNamespaces`。
-- **资产与已签名命令插件聚合导出**：按 `units/assets` → `units/plugins/<id>` → `units/data` 紧凑次序生成标准 `kind: "bundle"` ZIP 或目录包（主包 ID 上限 `112` 字符以预留子单元后缀空间），汇聚媒体资源（PNG／音频）、多语言文本表与可选控件级皮肤（`ui:skins`），并支持附带已通过 `verifyWorkshopSignature` 验签的 Ed25519 扩展命令小插件；明确拒绝附带任何写边或 `editor:resolve-node` 钩子的 `mod` 单元。导出结果可在未改动正式运行时经 `KernelControl.load()` 一次装载。
+- **资产与已签名命令插件聚合导出**：按 `units/assets` → `units/plugins/<id>` → `units/data` 紧凑次序生成标准 `kind: "bundle"` ZIP 或目录包（主包 ID 上限 `112` 字符以预留子单元后缀空间），汇聚媒体资源（PNG／音频）、多语言文本表与可选控件级皮肤（`ui:skins`），并支持附带已通过 `verifyWorkshopSignature` 验签的扩展命令小插件；明确拒绝附带任何写边或 `editor:resolve-node` 钩子的 `mod` 单元。导出结果可在未改动正式运行时经 `KernelControl.load()` 一次装载。
 - **整项目跨会话读回与全项目试玩**：`readProjectBundle()` 使用独立哈希快照、安全路径规则与 `AbortSignal` 校验整包清单、子单元摘要与可选签名插件，支持还原多图草稿、章节、旗标命名空间与资产继续编辑；内置工作台（`src/shell/editor-project.ts`）支持工作区一键切换、`editor:doc` 只读查询与汇总全项目图、章节与命名空间的全项目同构试玩。
 
 ## 现状

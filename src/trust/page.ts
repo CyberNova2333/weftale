@@ -46,6 +46,7 @@ export interface TrustPageOptions {
   /** 宿主持有凭据保险库处理器（§18 Online、§32.2 #6，doc-v1.129.0）。 */
   onlineVault?: TrustOnlineVaultHandler
   now?: () => number
+  previousRootKey?: Uint8Array
   rootKey?: Uint8Array
   embeddedSigningList?: unknown
 }
@@ -54,7 +55,7 @@ export function serveTrustPage(options: TrustPageOptions): void {
   let connected = false
   // 一次批准的读改写不可与另一批准交错，否则后保存的旧快照会覆盖先前记录。
   let writes = Promise.resolve()
-  const signing = signingListAccess(options.storage, options.rootKey, options.embeddedSigningList)
+  const signing = signingListAccess(options.storage, options.rootKey, options.embeddedSigningList, undefined, options.previousRootKey)
   /** 串行化的比较后保存：update 基于最新快照计算新数据，冲突即重读重算。 */
   const serialWrite = (update: (previous: TrustStoreData) => TrustStoreData): Promise<void> => {
     const write = writes.then(async () => {

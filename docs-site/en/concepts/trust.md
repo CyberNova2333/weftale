@@ -13,7 +13,7 @@ Because the framework admits third-party extensions and external inputs, it enfo
 
 | Trust Boundary | Isolation & Guard Mechanism | Stops Already-Mounted Code from Acting Maliciously? |
 | :--- | :--- | :--- |
-| **1. Same-Realm Declarative Boundary** (Kernel / Large & Small Plugins / Mods) | Build-sealed RPM hashes, stateless 3-state `judge`, slot allowlists, scoped `ctx`, LIFO rollback | **Not a code sandbox**; admitted code shares one JS realm, so `release` builds mandate Ed25519 signatures |
+| **1. Same-Realm Declarative Boundary** (Kernel / Large & Small Plugins / Mods) | Build-sealed RPM hashes, stateless 3-state `judge`, slot allowlists, scoped `ctx`, LIFO rollback | **Not a code sandbox**; admitted code shares one JS realm, so `release` builds require valid publisher signatures for code units |
 | **2. Isolated Trust Store Boundary** (Shell `5173` vs Trust `5174` / Tauri Custom Origin) | Browser cross-origin IndexedDB isolation; Tauri dedicated custom protocol origin & handshake | **Yes**; shell and extensions cannot read or silently mutate TOFU records, official manifests, or user consent |
 | **3. Untrusted Input Isolation Boundary** (`translate:codec@1`) | `sandbox="allow-scripts"` opaque-origin iframe + dedicated Worker + `acgcore` WASM + 3 budgets | **Isolates shell DOM, storage, network & host handles**; main thread proxies reads against an approved snapshot |
 | **4. Host Capability Gate Boundary** (`src/host/web` & `src/host/tauri`) | Grants capabilities per manifest & explicit user consent; Tauri disables native routes on hash mismatch | **Blocks unauthorized host access**; unsupported host capabilities fail closed without silent fallback |
@@ -44,7 +44,7 @@ Consequently, three layers of defense surround signatures: code units in release
 | Stage | Rule |
 | :--- | :--- |
 | Root Public Key | Embedded into artifacts at build time, immutable across updates; neither framework nor manifest holds private keys |
-| Manifest Signature | The official manifest is signed with Ed25519 using the root key; signature verification failure causes manifest rejection |
+| Manifest Signature | The official manifest is signed by the root key pinned in the build; signature verification failure causes manifest rejection |
 | Publisher Public Key | The manifest records publisher names, public keys, and fingerprints; key/fingerprint mismatches invalidate the manifest |
 | Unit Signature | Extension units carry their publisher's public key; framework verifies signature and checks fingerprint against official manifest or local records |
 
@@ -77,7 +77,7 @@ Supplementary rules:
 
 | Attribute | Requirement |
 | :--- | :--- |
-| Algorithm | Ed25519 |
+| Algorithm | Builds that embed the post-quantum root key verify new lists using `slh-dsa-sha2-192s` |
 | Root Public Key | Embedded at build time; updating the manifest cannot replace the root key |
 | Sequence Number | Monotonically increasing; manifests with sequence numbers less than or equal to current are rejected |
 | Rollback Protection | Baselined on accepted manifest sequence number; older manifests cannot overwrite newer ones |

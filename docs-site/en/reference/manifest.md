@@ -186,16 +186,32 @@ File modification timestamps, ownership attributes, and repacking utilities do n
 
 ```json
 {
-  "alg": "ed25519",
-  "publicKey": "<Base64-encoded public key bytes>",
-  "signature": "<Base64-encoded signature bytes>"
+  "alg": "ml-dsa-65",
+  "publicKey": "<Base64 of 1952 raw public key bytes>",
+  "signature": "<Base64 of 3309 signature bytes>"
 }
 ```
+
+This format targets clients with post-quantum verification. Clients that only support Ed25519 need a trusted upgrade before loading newly signed packages. Historical Ed25519 packages can still be verified.
+
+| Use | `alg` | Raw public key bytes | Raw signature bytes |
+| :--- | :--- | ---: | ---: |
+| Daily publication | `ml-dsa-65` | 1952 | 3309 |
+| Offline fallback | `slh-dsa-sha2-192s` | 48 | 16224 |
+
+Run these commands from the source repository root with a Node.js build that supports the selected algorithm (verified with Node.js 26.14). Generate the publisher key once at a new path outside the repository and keep it for subsequent releases. To encrypt the key, supply the same `ADV_ROOT_KEY_PASSPHRASE` environment variable for generation and signing. To create an offline fallback key, add `--alg slh-dsa-sha2-192s` to the generation command and choose a separate key path.
+
+```sh
+node tools/root-keys.mjs publisher-keygen --private ../publisher.key
+node tools/root-keys.mjs sign-pack --private ../publisher.key --manifest unit/pack.json --out unit/signature.json
+```
+
+Replace `unit/` with your unit directory. The signing command selects the algorithm from the private key and requires a new output file.
 
 | Rule | Description |
 | :--- | :--- |
 | Fields | Allows strictly these three fields; extra or missing fields treat signature as invalid |
-| Signing Target | Signs JCS-normalized UTF-8 bytes of `pack.json`; `pack.json`'s internal `files` table in turn verifies all content files |
+| Signing Target | Sign the UTF-8 bytes of the entire parsed `pack.json` after RFC 8785 JCS canonicalization. Its `files` table binds each content file by SHA-256 |
 | State | Present signature failing verification emits `GUARD_SIGNATURE_INVALID`, never conflated with "unsigned" |
 | Scope | Release builds mandate signatures on code units; data and asset packs do not require signatures |
 | Unsigned Units | Initial load requires explicit user approval; archive hash changes require re-approval displaying per-file diffs |

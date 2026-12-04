@@ -94,6 +94,7 @@
 | --- | --- | --- | --- | --- |
 | `C-01` | Unicode License v3 全文与版权声明 | `build/unicode/LICENSE.unicode.txt`、`build/unicode/README.md` | 随数据文件及由其生成的发行产物保留版权与许可原文 | 同目录完整保留 `LICENSE.unicode.txt` |
 | `C-02` | MIT 版权与许可全文 | `public/licenses/noble-ed25519.txt` | 随构建产物保留 `/licenses/noble-ed25519.txt` | 置于 `public/licenses/` 随构建输出 |
+| 签名库 | `@noble/post-quantum` 及其 noble 依赖的 MIT 版权与许可全文 | `public/licenses/noble-post-quantum.txt` | 随构建产物分发 | 原样保留各包的许可证 |
 | `C-03` | MIT 版权与许可声明 | `public/licenses/animejs-MIT.txt`、`docs-site/.vitepress/theme/vendor/animejs/LICENSE.md` | 随源代码及静态站点分发保留原版权声明与 MIT 许可全文 | 随仓提供完整 `LICENSE.md` / `animejs-MIT.txt` 文本文件 |
 | `C-04` | 各组件随包许可文件与汇总说明 | `docs-site/project/license.md` 及各发布产物随附第三方声明 | 分发编译产物时保留适用第三方版权与许可文本（MPL-2.0 文件改动须按原条款公开） | 锁文件固定版本，发版打包时随附声明 |
 

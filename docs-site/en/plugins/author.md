@@ -25,7 +25,7 @@ Author carries authoring tools and backend operations capabilities. The built-in
 **Responsible for**:
 
 - Draft document models built on internal script IR with synchronized Blocks / Split / IR JSON views and graph mutations;
-- Multi-graph and multi-chapter project workspace orchestration (cross-graph edge verification, `after`/`before` ordering with cycle/anchor checks, `requires` guards, `flagNamespaces`), aggregated media/language/skin assets, optional Ed25519-signed command plugin attachment, and compact `units/assets` → `units/plugins/<id>` → `units/data` standard `bundle` export and read-back;
+- Multi-graph and multi-chapter project workspace orchestration (cross-graph edge verification, `after`/`before` ordering with cycle/anchor checks, `requires` guards, `flagNamespaces`), aggregated media/language/skin assets, optional publisher-signed command plugin attachment, and compact `units/assets` → `units/plugins/<id>` → `units/data` standard `bundle` export and read-back;
 - Caller-triggered IR v1 validation, node preview, and single-chapter or whole-project isomorphic playtest;
 - Decoupling interim draft saves from validated formal exports and single-chapter datapack outputs;
 - Editor-only operations config console (`ops:console`) and default-disabled zero-PII anonymous telemetry (`telemetry:sink`);
@@ -114,7 +114,7 @@ These represent distinct operations and cannot substitute for one another. `expo
 The built-in editor uses `AuthorControl` to expose the whole-project workspace (`createProjectWorkspace` and `readProjectBundle`) without opening bundle write endpoints to extensions:
 
 - **Graph & Chapter Checks**: Verifies IR v1 validity and cross-graph transition targets across all project graphs, checks chapter `entry` references, validates `after`/`before` topology (no missing anchors, duplicate ordering conflicts, or cycles) and `requires` conditions, and aggregates PNG/audio media, language tables, and optional control-level skins (live-previewed inside an isolated same-origin `<iframe>`).
-- **Signed Command Plugin Attachment & Compact Layout**: Optionally embeds Ed25519-signed workshop command plugins verified via `verifyWorkshopSignature`; strictly rejects `mod` units, write edges, or `editor:resolve-node` hooks. Exported standard `kind: "bundle"` ZIP or directory packages follow the compact `units/assets` → `units/plugins/<id>` → `units/data` order, load in one call through `KernelControl.load()`, and can be re-imported across sessions for further editing or whole-project isomorphic playtesting.
+- **Signed Command Plugin Attachment & Compact Layout**: Optionally embeds publisher-signed workshop command plugins verified via `verifyWorkshopSignature`; strictly rejects `mod` units, write edges, or `editor:resolve-node` hooks. Exported standard `kind: "bundle"` ZIP or directory packages follow the compact `units/assets` → `units/plugins/<id>` → `units/data` order, load in one call through `KernelControl.load()`, and can be re-imported across sessions for further editing or whole-project isomorphic playtesting.
 
 ### Build Targets
 

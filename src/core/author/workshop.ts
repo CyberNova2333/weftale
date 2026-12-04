@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { fromBase64, toBytes } from '../../shared/bytes'
-import { verifyEd25519 } from '../../shared/ed25519'
+import { verifySignature } from '../../shared/signature'
 import { sha256 } from '../../shared/hash'
 import { canonicalize } from '../../shared/jcs'
 import { PACK_FILE_BYTES } from '../../shared/pack-source'
@@ -18,15 +18,15 @@ export interface WorkshopDraft {
 
 const entry = 'code/index.js'
 
-export async function verifyWorkshopSignature(json: string, manifest: string) {
+export async function verifyWorkshopSignature(json: string, manifest: string, newPublication = false) {
   try {
     const value = JSON.parse(json)
-    if (value && value.alg === 'ed25519' && typeof value.publicKey === 'string' && typeof value.signature === 'string'
-      && Object.keys(value).length === 3 && await verifyEd25519(fromBase64(value.publicKey), fromBase64(value.signature), manifest)) {
+    if (value && !(newPublication && value.alg === 'ed25519') && typeof value.publicKey === 'string' && typeof value.signature === 'string'
+      && Object.keys(value).length === 3 && await verifySignature(value.alg, fromBase64(value.publicKey), fromBase64(value.signature), manifest)) {
       return toBytes(canonicalize(value))
     }
   } catch { /* 无效的外部签名文件与错配签名都不能用于发布。 */ }
-  throw new Error('signature.json 与这份待签清单不匹配，请核对单元并重新签名。')
+  throw new Error('signature.json 与这份待签清单不匹配，请核对待签清单。新发布请使用 ML-DSA-65，离线托底可使用 SLH-DSA-SHA2-192s。')
 }
 
 async function prepareUnit(identity: PackIdentity, source: string, kind: 'plugin' | 'mod', namespace: string, host?: HostBackend) {
@@ -46,7 +46,7 @@ async function prepareUnit(identity: PackIdentity, source: string, kind: 'plugin
     id: identity.id, kind, manifest, source,
     async publish(format: PackFormat, signature: WorkshopSignature) {
       const files: Record<string, Uint8Array> = { 'pack.json': pack, [entry]: code }
-      if (signature?.mode === 'signed') files['signature.json'] = await verifyWorkshopSignature(signature.json, manifest)
+      if (signature?.mode === 'signed') files['signature.json'] = await verifyWorkshopSignature(signature.json, manifest, true)
       else if (signature?.mode !== 'unsigned-test') throw new Error('请选择作者签名或显式选择未签名测试包。')
       return publishPack(files, filename, format, host)
     },

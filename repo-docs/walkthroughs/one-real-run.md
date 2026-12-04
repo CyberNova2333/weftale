@@ -27,6 +27,8 @@
 
 ## Step 1: 先挂外壳，再校清单
 
+升级到携带新清单根的客户端时，信任页以新根核验内嵌清单，使用上一把根公钥核验升级前缓存的较低序号清单。后续在线清单须通过新根验签。[清单轮换](../modules/loader-and-guard.md)
+
 外壳最先挂载到页面上，因此即使后续任何校验失败，用户界面也能稳定展示明确的原因码。启动过程读取内嵌于构建产物的根插件名单（RPM），用纯数据结构校验器逐字段检查形状、核验构建渠道，并对除 `manifestHash` 外的主体计算 JCS + SHA-256，要求与 `rpm.manifestHash` 完全一致后再核对 Kernel 入口字节。
 
 对应实现（`src/boot/main.ts`、`src/shared/rpm.ts`），定位 `bootSteps`、`isRpmShape`、`computeManifestHash`、`BootRefused`；机制拆解见[构建期 RPM 与 60 秒启动期限](../modules/rpm-and-boot.md)。

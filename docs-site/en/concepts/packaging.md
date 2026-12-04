@@ -171,9 +171,9 @@ Code units must also declare `persistence` and `budget`. The former specifies wh
 | `files` Table | All content files excluding `pack.json` and `signature.json` | Cryptographically binds every content file to the manifest |
 | Archive Hash | Paths and SHA-256 digest table of all files (including `pack.json` and `signature.json`) | Uniquely identifies the whole package; file timestamps and compression settings excluded |
 
-`signature.json` resides at the unit root with the structure `{ alg, publicKey, signature }`, using algorithm `ed25519`. The verification pipeline enforces their cryptographic relationship:
+`signature.json` resides at the unit root with the structure `{ alg, publicKey, signature }`, using `ml-dsa-65` for daily publication or `slh-dsa-sha2-192s` for offline fallback. The verification pipeline enforces their cryptographic relationship:
 
-1. Verifies the signature of `pack.json` in `signature.json` using the public key;
+1. Verifies the signature over the JCS-canonicalized UTF-8 bytes of the entire `pack.json` using the public key;
 2. Verifies that `files` comprehensively covers all content files, and each digest matches actual file bytes;
 3. A unit is evaluated as "signature valid" if and only if the signature verifies and the file table matches exhaustively.
 

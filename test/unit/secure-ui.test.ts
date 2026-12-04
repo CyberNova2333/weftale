@@ -43,7 +43,7 @@ describe('安全关键 UI 不经资源管线（SUI1–SUI3）', () => {
     const bad = files.filter((f) => f.startsWith('src/core/') || f.startsWith('src/shell/') || /pack-(source|picker)/.test(f))
     expect(bad).toEqual([])
     // 仓库外只允许固定版本的兼容验签实现与构建期内嵌常量；样式只允许信任页自带的内置样式表
-    expect(external).toEqual(['@noble/ed25519', 'src/trust/trust.css', 'virtual:adv-build'])
+    expect(external).toEqual(['@noble/ed25519', '@noble/post-quantum/ml-dsa.js', '@noble/post-quantum/slh-dsa.js', 'src/trust/trust.css', 'virtual:adv-build'])
   })
 
   it('信任页样式表只引用登记过哈希的内置字体，不引用外部资源', () => {

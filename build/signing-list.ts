@@ -7,7 +7,7 @@ import { decodeRootPublicKey, verifySigningList, type SignedSigningList } from '
 import { toBase64 } from '../src/shared/bytes.ts'
 import type { BuildChannel } from '../src/shared/rpm.ts'
 
-export async function readSigningConfig(directory: string, channel: BuildChannel): Promise<{ rootKey?: string; embedded?: SignedSigningList }> {
+export async function readSigningConfig(directory: string, channel: BuildChannel): Promise<{ rootKey?: string; previousRootKey?: string; embedded?: SignedSigningList }> {
   const keyFile = join(directory, 'root.pub')
   const listFile = join(directory, 'signing-list.json')
   if (!existsSync(keyFile) && !existsSync(listFile) && channel === 'debug') return {}
@@ -16,7 +16,9 @@ export async function readSigningConfig(directory: string, channel: BuildChannel
   try {
     const root = decodeRootPublicKey(readFileSync(keyFile, 'utf8'))
     const embedded = await verifySigningList(JSON.parse(readFileSync(listFile, 'utf8')), root)
-    return { rootKey: toBase64(root), embedded }
+    const priorFile = join(directory, 'previous-root.pub')
+    const previousRootKey = existsSync(priorFile) ? toBase64(decodeRootPublicKey(readFileSync(priorFile, 'utf8'))) : undefined
+    return { rootKey: toBase64(root), ...(previousRootKey && { previousRootKey }), embedded }
   } catch (error) {
     throw new Error('发布未就绪：根公钥或内嵌签名清单核验失败', { cause: error })
   }

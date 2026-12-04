@@ -167,9 +167,9 @@ plugin-example/
 | `files` 表 | 除 `pack.json`、`signature.json` 外的全部内容文件 | 把每个内容文件绑定到清单 |
 | 归档 hash | 全部文件（含 `pack.json` 与 `signature.json`）的路径与摘要表 | 标识整包；文件时间与重打包方式不参与 |
 
-`signature.json` 位于单元根部，形状为 `{ alg, publicKey, signature }`，算法为 `ed25519`。验签顺序决定了三者的关系：
+`signature.json` 位于单元根部，形状为 `{ alg, publicKey, signature }`，日常发布使用 `ml-dsa-65`，离线托底使用 `slh-dsa-sha2-192s`。验签顺序决定了三者的关系：
 
-1. 用公钥验证 `signature.json` 对 `pack.json` 的签名；
+1. 用公钥验证 `signature.json` 对完整 `pack.json` 的 JCS 规范化 UTF-8 字节的签名；
 2. 检查 `files` 表是否覆盖全部内容文件，且每个摘要与文件实际内容一致；
 3. 只有签名有效且文件表完全一致，才判定为「签名有效」。
 

@@ -9,7 +9,7 @@ export interface ListBody {
   publishers: Array<{ name: string; publicKey: string; fingerprint: string }>
   revoked: Array<{ fingerprint: string; revokedAt: number; reason: string }>
 }
-export interface SignedList { list: ListBody; alg: 'ed25519'; signature: string }
+export interface SignedList { list: ListBody; alg: import('../src/shared/signature-profile.ts').SignatureAlgorithm; signature: string }
 
 export declare function canonicalize(value: unknown): string
 export declare function rawPublicKey(keyObject: KeyObject): Uint8Array

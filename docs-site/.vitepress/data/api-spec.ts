@@ -332,7 +332,7 @@ pnpm run dev:editor`,
       kind: 'SCHEMA',
       title: '单元清单与签名规范 (pack.json / signature.json)',
       signature: 'format: 1 · kind: datapack | resourcepack | plugin | mod | bundle',
-      auth: 'Ed25519 + JCS Archive SHA-256',
+      auth: 'ML-DSA-65 / SLH-DSA-SHA2-192s',
       stability: '清单强约束',
       summary:
         '定义外部扩展单元唯一合法目录根（仅允许 pack.json、signature.json 与 data/、assets/、code/），禁止数据与资源混在同一单元内，并对档案体积、文件数与保留命名空间设置硬天花板。',
@@ -340,6 +340,7 @@ pnpm run dev:editor`,
       relatedLabel: '查看 pack.json 完整字段参考',
       capabilities: [
         '支持目录树、store/deflate ZIP 与 builtin 内嵌包三种物理形态走完全一致的读取契约',
+        '日常用 ml-dsa-65（公钥 1952 字节，签名 3309 字节）。离线托底用 slh-dsa-sha2-192s（48、16224 字节）。对完整 pack.json 做 RFC 8785 JCS 规范化后签署 UTF-8 字节，两字段均用 Base64 编码',
         'archiveHash 对所有文件「相对路径 -> sha256」映射执行 JCS 规范化哈希，重打包不改变未签名批准状态',
       ],
       limitations: [
@@ -398,9 +399,9 @@ pnpm run dev:editor`,
           label: 'signature.json 规范',
           lang: 'json',
           code: `{
-  "alg": "ed25519",
-  "publicKey": "<Base64 编码的 Ed25519 公钥>",
-  "signature": "<Base64 编码签名>"
+  "alg": "ml-dsa-65",
+  "publicKey": "<1952 字节原始公钥的 Base64>",
+  "signature": "<3309 字节签名的 Base64>"
 }`,
         },
       ],
@@ -863,9 +864,9 @@ pnpm run dev:editor   # 16 editor root plugins incl. author@1`,
       id: 'schema-pack-manifest',
       group: 'guard',
       kind: 'SCHEMA',
-      title: 'Package Manifest & Ed25519 Signature',
+      title: 'Package Manifest & Publisher Signature',
       signature: 'format: 1 · kind: datapack | resourcepack | plugin | mod | bundle',
-      auth: 'Ed25519 + JCS Archive SHA-256',
+      auth: 'ML-DSA-65 / SLH-DSA-SHA2-192s',
       stability: 'Core Format Spec',
       summary:
         'Restricts units to pack.json, signature.json, data/, assets/, and code/, enforcing separate datapack/assetpack packaging and hard size/count budgets.',
@@ -873,7 +874,8 @@ pnpm run dev:editor   # 16 editor root plugins incl. author@1`,
       relatedLabel: 'Open full manifest reference',
       capabilities: [
         'Supports directory trees, store/deflate ZIPs, and builtin tables under identical read contracts',
-        'Computes deterministic JCS SHA-256 archive hashes independent of timestamps or repacking',
+        'Sign the UTF-8 bytes of the entire RFC 8785 JCS-canonicalized pack.json. Use ml-dsa-65 for daily signing (1952-byte public key, 3309-byte signature) or slh-dsa-sha2-192s for offline fallback (48 and 16224 bytes). Base64-encode both fields',
+        'Computes archiveHash from the JCS map of all file paths to SHA-256 digests, independent of timestamps or repacking',
       ],
       limitations: [
         'Code units allow strictly one bundled single-file ESM entry under code/ with no relative sibling imports',
@@ -904,7 +906,11 @@ pnpm run dev:editor   # 16 editor root plugins incl. author@1`,
         {
           label: 'signature.json',
           lang: 'json',
-          code: `{ "alg": "ed25519", "publicKey": "<Base64 Ed25519 key>", "signature": "<Base64 sig>" }`,
+          code: `{
+  "alg": "ml-dsa-65",
+  "publicKey": "<Base64 of 1952 raw public key bytes>",
+  "signature": "<Base64 of 3309 signature bytes>"
+}`,
         },
       ],
     },
@@ -926,7 +932,7 @@ pnpm run dev:editor   # 16 editor root plugins incl. author@1`,
       ],
       limitations: [
         'Release builds reject unsigned code units unconditionally (GUARD_UNSIGNED_IN_RELEASE)',
-        'judge is absent from per-frame rendering, file reads, and service calls; service methods still enforce their own invocation policies. Publisher identity uses Ed25519 key fingerprints, not display names',
+        'judge is absent from per-frame rendering, file reads, and service calls; service methods still enforce their own invocation policies. Publisher identity uses the SHA-256 fingerprint of the raw public key',
       ],
       params: [
         {
@@ -1056,7 +1062,7 @@ pnpm run test:node`,
         {
           status: 'GUARD_PUBLISHER_REVOKED',
           tone: 'err',
-          summary: 'Rejects subsequent admissions signed by a revoked Ed25519 fingerprint; already loaded units are not automatically unmounted',
+          summary: 'Rejects subsequent admissions signed by a publisher whose key fingerprint is revoked; already loaded units are not automatically unmounted',
         },
       ],
       examples: [

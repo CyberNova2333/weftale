@@ -57,6 +57,7 @@
     "docs-site/public/brand/icon-32.png",
     "editor.html",
     "index.html",
+    "keys/previous-root.pub",
     "keys/root.pub",
     "keys/signing-list.json",
     "package.json",

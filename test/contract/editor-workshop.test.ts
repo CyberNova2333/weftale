@@ -15,7 +15,7 @@ import { nodeProgram, playtestProgram } from '../../src/shell/editor-program'
 import { bytesAccess } from '../../src/shared/zip'
 import { toBase64, toBytes } from '../../src/shared/bytes'
 import type { PackOutput } from '../../src/shared/pack-output'
-import { newKeyPair, type TestKeyPair } from '../helpers/test-keys'
+import { newPublisherKey, type TestKeyPair } from '../helpers/test-keys'
 import { startKernel, type Harness } from '../helpers/kernel-harness'
 import { outputStore } from '../helpers/pack-writer'
 
@@ -30,7 +30,7 @@ const draft = (): WorkshopDraft => ({
 })
 const asInput = (out: PackOutput) => out.format === 'zip' ? { form: out.format, source: bytesAccess(out.bytes) } : { form: out.format, source: out.source }
 async function sign(unit: WorkshopUnit, keys: TestKeyPair) {
-  return { mode: 'signed' as const, json: JSON.stringify({ alg: 'ed25519', publicKey: toBase64(keys.raw),
+  return { mode: 'signed' as const, json: JSON.stringify({ alg: 'ml-dsa-65', publicKey: toBase64(keys.raw),
     signature: toBase64(await keys.sign(toBytes(unit.manifest))) }) }
 }
 const testOnly = { mode: 'unsigned-test' as const }
@@ -50,7 +50,7 @@ describe('我的积木扩展工坊', () => {
   it('准备两个独立清单，仅命令时只生成玩家插件；错签、改稿和异步失败均保留已发布内容', async () => {
     const store = outputStore(), original = draft(), copy = structuredClone(original)
     const [plugin, mod] = await prepareWorkshop(original, store.host)
-    const key = await newKeyPair(), proof = await sign(plugin!, key)
+    const key = await newPublisherKey(), proof = await sign(plugin!, key)
     expect(JSON.parse(mod!.manifest)).toMatchObject({ kind: 'mod', targets: ['author@1'], persistence: 'none' })
     await expect(mod!.publish('directory', proof)).rejects.toThrow('不匹配')
     expect(store.host.createPack).not.toHaveBeenCalled()
@@ -72,12 +72,12 @@ describe('我的积木扩展工坊', () => {
     const h = await startKernel({ scriptplay: true }); hosts.push(h)
     expect(await h.control.load(asInput(await plugin!.publish('zip', testOnly)))).toMatchObject([{ code: 'GUARD_UNSIGNED_IN_RELEASE' }])
     h.answer('declined')
-    expect(await h.control.load(asInput(await plugin!.publish('zip', await sign(plugin!, await newKeyPair()))))).toMatchObject([{ status: 'rejected' }])
+    expect(await h.control.load(asInput(await plugin!.publish('zip', await sign(plugin!, await newPublisherKey()))))).toMatchObject([{ status: 'rejected' }])
     expect(h.control.units().map(u => u.id)).not.toContain(plugin!.id)
   })
 
   it.skipIf(typeof document === 'undefined').each(['zip', 'directory'] as const)('%s 实际扩展在编辑器与独立游戏执行同一命令，提示只影响对应积木且卸载可恢复', async format => {
-    const store = outputStore(), keys = await newKeyPair()
+    const store = outputStore(), keys = await newPublisherKey()
     let control!: author.AuthorControl
     const host = await startKernel({ host: store.host, author: true, scriptplay: true, text: true, stage: true, audio: true,
       onAuthorControl: c => { control = c } }); hosts.push(host)

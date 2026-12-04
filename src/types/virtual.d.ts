@@ -15,6 +15,7 @@ declare module 'virtual:adv-build' {
   /** 本产物 RPM 的 manifestHash；构建时以占位符编译、生成 RPM 后回填。 */
   export const MANIFEST_HASH: `sha256:${string}`
   export const BUILD_ID: string
+  export const PREVIOUS_SIGNING_ROOT_KEY: string | undefined
   export const SIGNING_ROOT_KEY: string | undefined
   export const EMBEDDED_SIGNING_LIST: unknown
 }

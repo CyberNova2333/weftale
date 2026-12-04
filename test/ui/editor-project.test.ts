@@ -16,7 +16,7 @@ import type { ScriptGraph } from '../../src/shared/ir'
 import { bytesAccess } from '../../src/shared/zip'
 import { startKernel, type Harness } from '../helpers/kernel-harness'
 import { outputStore } from '../helpers/pack-writer'
-import { newKeyPair } from '../helpers/packs'
+import { newPublisherKey } from '../helpers/test-keys'
 
 const hosts: Harness[] = []
 const cleanup: (() => void)[] = []
@@ -256,9 +256,9 @@ describe.skipIf(typeof document === 'undefined')('编辑器整项目工作台与
     unsignedBox.checked = false
     unsignedBox.dispatchEvent(new Event('change'))
     const manifest = workshopEl.querySelector<HTMLTextAreaElement>('[aria-label="demo.ui.cmd 待签清单"]')!.value
-    const keys = await newKeyPair()
+    const keys = await newPublisherKey()
     const sig = await keys.sign(toBytes(manifest))
-    fillInput(workshopEl, 'demo.ui.cmd 签名', JSON.stringify({ alg: 'ed25519', publicKey: toBase64(keys.raw), signature: toBase64(sig) }))
+    fillInput(workshopEl, 'demo.ui.cmd 签名', JSON.stringify({ alg: 'ml-dsa-65', publicKey: toBase64(keys.raw), signature: toBase64(sig) }))
     clickButton(workshopEl, '加入整项目分发包')
     await wait(() => expect(projectEl.querySelector('[aria-label="已附带签名插件"]')?.textContent).toContain('demo.ui.cmd'))
 

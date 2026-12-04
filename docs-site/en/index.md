@@ -34,7 +34,7 @@ features:
   - title: Web & Tauri Isomorphism
     details: Core layers depend only on browser capabilities enforced by layering tests; host differences live in src/host/ and src-tauri/, checked once at startup.
   - title: Isolated Trust Boundary
-    details: Ed25519 signed manifests, monotonic anti-rollback sequences, an isolated trust page origin (5174 vs 5173 shell), and TOFU user arbitration.
+    details: Root-signed publisher lists, monotonic anti-rollback sequences, an isolated trust page origin (5174 vs 5173 shell), and TOFU user arbitration.
 ---
 
 ::: warning AI Translation Notice
@@ -60,7 +60,7 @@ This page is translated from the authoritative Chinese documentation. In case of
 ::: warning Core Trust Boundaries (Guard ≠ General Code Sandbox)
 Weftale strictly separates **same-realm declarative admission checks** from **cross-origin / cross-worker hard isolation boundaries**:
 
-- **Same-Realm Boundary (Kernel / Large Plugins / Small Plugins / Mods)**: Except for isolated translators/codecs, admitted code units execute in the **same JavaScript realm**. RPM, the stateless `judge`, slot allowlists, and write-edge pruning enforce declarative contracts and post-load checks, **not a memory or prototype sandbox**—which is why `release` builds require valid Ed25519 signatures for code units. See [Architecture Overview · Same-Realm Boundaries](/en/architecture/#practical-realities-of-same-realm-execution).
+- **Same-Realm Boundary (Kernel / Large Plugins / Small Plugins / Mods)**: Except for isolated translators/codecs, admitted code units execute in the **same JavaScript realm**. RPM, the stateless `judge`, slot allowlists, and write-edge pruning enforce declarative contracts and post-load checks, **not a memory or prototype sandbox**—which is why `release` builds require valid publisher signatures for code units. See [Architecture Overview · Same-Realm Boundaries](/en/architecture/#practical-realities-of-same-realm-execution).
 - **Isolated Trust Origin & TOFU Storage Boundary (Shell `5173` vs Trust `5174` / Tauri Custom Origin)**: The trust UI and publisher key/consent records run on a separate origin (browser cross-origin IndexedDB isolation / Tauri dedicated custom protocol origin with handshake verification) so the shell and extensions cannot read or silently mutate the trust store. See [Trust Boundaries & Signatures](/en/concepts/trust).
 - **Untrusted Input Isolation Boundary (Opaque-Origin iframe + Dedicated Worker + `acgcore` WASM)**: `translate:codec@1` runs inside a `sandbox="allow-scripts"` iframe (no `allow-same-origin`, network blocked by CSP) and dedicated Worker with **zero capability objects or file handles**; the main page proxies reads against an approved snapshot under strict wall-clock (30m default), input (1 GiB), and output (1 GiB) budgets. See [Isolated Execution](/en/architecture/isolation).
 - **Build-Sealed RPM & Host Capability Boundary**: `rpm.json` (JCS + SHA-256) and root plugin `entryHash` digests are verified within the 60s boot deadline; Tauri verifies `buildId` and `manifestHash` on handshake (disabling all native routes on mismatch) and strips port `9437` debug routes in `release` builds. See [Root Plugin Manifest (RPM)](/en/architecture/rpm) and [Loading Pipeline & Guard](/en/architecture/loader-guard).

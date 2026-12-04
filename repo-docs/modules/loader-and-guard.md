@@ -10,7 +10,7 @@
 包来源（PackReader）
   └─> ① parseManifest (pack.json 形状校验，支持可选 writes.invokes)
         └─> ② 版本与目标兼容检查 (format=1 / ir / targets)
-              └─> ③ inspect (逐文件 SHA-256、Ed25519 验签、archiveHash、dataWrites 取证)
+              └─> ③ inspect (逐文件 SHA-256、按封装算法验签、archiveHash、dataWrites 取证)
                     └─> ④ evaluateGuard (Rule Pipeline + PolicyTree 纯函数裁决，生成 UnitPolicyGrant)
                           ├─> reject  ──> 记录 guard:report，广播 kernel:on-unit-rejected
                           ├─> pending ──> 挂起并交由独立信任页请用户裁决，重读信任快照后再判
@@ -47,6 +47,12 @@
 - **全局与派生上下文双通道拦截**：通过根上下文 `internal/get` 瀑布钩子、全局 `internal/listener` 拦截器与扩展单元上下文包装层（拦截 `get`、`intercept`、`provide`、`emit`、`fiber`、`registry` 与不可配置元属性读取，将预授 `caps:*` 作用域与加壳作用域拆分隔离，并经 `KernelGuard` 私有 `#byContext` / `#byFiber` WeakMap 与 `resolveStateForContext` 映射至派生上下文及子 Fiber），同时约束实现位、机制插槽各阶段（如 `@before` 放行而未声明 `@replace` 抛出 `SlotError`）、服务控制符号描述符、`registry` 运行期直写以及带策略声明的服务方法（含 `callableService` 与构造拦截）。
 - **混合模式按需异步提权（Hybrid Option 2）**：同步 API 永不阻塞或使用 `queueMicrotask` 延迟；**只有契约中显式声明 `async: true` 的方法允许设为 `'ask-on-use'`**（非 `async: true` 方法或服务级 `invokePolicy` 设为 `'ask-on-use'` 在 `validateContractDecl()` 阶段即被拒绝）。运行期首次调用时，Guard Proxy 悬停返回的 `Promise`、在同单元同动作节点上去重合并并发请求，经独立信任页 `trust.decide()` 请求用户确认（`request.consent.runtime = true`）；确认期间若单元被 `unload()`，兑现时安全中止且不触发真实执行；获批后将节点合并写入信任存储 `approvedActions` 并在内存升级生效，重装同 `archiveHash` 不再重复弹窗。
 - **细粒度审计留痕**：对 `trusted` 的 `hook` / `intercept` / isolate 域内 `provide` 与运行期按需提权生效，统一在 `guard:report` 写入携带 `target` 与规范化 `action` 节点的 `AUDIT_TRUSTED_WRITE_ON` / `AUDIT_TRUSTED_WRITE_OFF` 记录。
+
+### 发布密钥与旧根迁移
+
+工坊默认接受 ML-DSA-65 新签名，也接受显式选择的 SLH-DSA-SHA2-192s 托底签名。旧包可继续通过 Ed25519 验签。持钥人使用 Node 26 的 `tools/root-keys.mjs` 在仓库外保管私钥，扩展发布步骤见 `src/core/author/README.md`。
+
+根轮换前请将最新已发布且验签通过的清单作为本地基线。运行 `node tools/root-keys.mjs prepare-rotation --private <新私钥路径> --days <有效天数> --out <新的暂存目录>`。工具保留发布者与撤销记录、递增序号，并输出新根、旧根和新签名清单。持钥人核对指纹后，将三个公开文件一同放入下一版本的 `keys/` 并重新构建；旧版客户端仍绑定原根。升级后的客户端只用上一个根核对已持久化的历史快照，在线更新必须通过新根验签。若本机快照序号已追平或超过轮换基线，客户端报错，须先核实最新有效清单再交付更高序号版本。
 
 ## 标准槽位的实际登记与审计
 

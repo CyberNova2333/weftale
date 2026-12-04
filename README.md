@@ -34,7 +34,7 @@ Weftale 是一个基于 **Cordis 4** 插件内核、在现代浏览器与 **Taur
 | :--- | :--- | :--- |
 | 大插件与阶段覆盖 | 全部 `16` 个 `contract.ts` 大插件已落地（`runtime` 15 个、`editor` 含 `Author` 16 个），含完整 Save 孤儿 GC、云存档契约／离线同步队列／跨端存档包互导、10 个本地自动槽与 6 个快速槽、周目继承、Phase 6 `Author` 创作工作室与 Phase 5 `Online` 全部四批能力（账号认证、热更新与禁改 RPM 硬守卫、活动／邮箱／社交、扭蛋与宿主持有凭据支付），60 秒内完成 RPM JCS + SHA-256 核验 | 内置 `Online` 仅提供开放协议与隔离客户端，不附带运营后端或私钥；第三方**不可新增大插件** |
 | 宿主权限 (`caps:*`) | 双端开放 `caps:raw-bytes`（T3）与 `caps:fs-read`（T2），隔离翻译与字节读写由主 realm 代理并二次校验 | `caps:net-fetch` **当前不可用**；宿主**绝不交出原生能力句柄**（`createCap` 直接报错） |
-| 准入与信任边界 | 四档单元经 7 步装载、Ed25519 签名 + `judge` 无状态三态裁决与独立源（`5174` / Tauri 独立源）授权 | `release` 通道无条件拒收未签名代码单元；严禁皮肤或扩展触碰 `assets/sui/` 安全关键界面 |
+| 准入与信任边界 | 四档单元经 7 步装载、ML-DSA-65／SLH-DSA 签名（兼容旧 Ed25519）+ `judge` 无状态三态裁决与独立源（`5174` / Tauri 独立源）授权 | `release` 通道无条件拒收未签名代码单元；严禁皮肤或扩展触碰 `assets/sui/` 安全关键界面 |
 | 内容与迁移策略 | 隔离 Worker + `acgcore` 转译外部源为中立 IR v1，内置原创示例「一封晚到的信」 | 仓库**不含**任何第三方剧本/音画素材，也不附带旧版数据目录自动迁移脚本 |
 
 ```mermaid
@@ -103,7 +103,7 @@ pnpm run dev
 **文档的独立授权：** 由 CyberNova 原创并享有相应许可权、纳入官方文档站的文档内容，在保留原有效许可的同时，另行依据 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 授权，通过 [统一文档站](https://docs.cbnv.me/weftale/) 集中发布。此项非排他性授权不扩展至软件代码、第三方材料或单独授权资产，不撤销或限制既有许可；授权范围与贡献要求见 [ASSETS_LICENSES.md](ASSETS_LICENSES.md) 和 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 - 框架代码与 Weftale 原创标识按 **[GNU Affero General Public License v3.0](LICENSE)** 分发；完整许可明细与安全漏洞披露约定见[许可协议](docs-site/project/license.md)、[贡献规范](CONTRIBUTING.md)与[安全政策](SECURITY.md)。
-- 底层生态与前端组件致谢：[Cordis](https://github.com/cordisjs/cordis)、[Tauri](https://tauri.app/)、[PixiJS](https://pixijs.com/)、`@noble/ed25519`、`miniz_oxide`、`Anime.js` 及随站分发的开源字体（IBM Plex Sans、JetBrains Mono）。
+- 底层生态与前端组件致谢：[Cordis](https://github.com/cordisjs/cordis)、[Tauri](https://tauri.app/)、[PixiJS](https://pixijs.com/)、`@noble/ed25519`、`@noble/post-quantum`、`miniz_oxide`、`Anime.js` 及随站分发的开源字体（IBM Plex Sans、JetBrains Mono）。
 - 本项目为独立开源框架，与任何商业视觉小说或游戏作品无从属关系。
 
 - **附加条款与资产规则**：本项目依据 GNU AGPLv3 第 7 条适用 [`LICENSE-ADDITIONAL_TERMS-zh-CN.md`](LICENSE-ADDITIONAL_TERMS-zh-CN.md)（英文参考译文：[`LICENSE-ADDITIONAL_TERMS-en.md`](LICENSE-ADDITIONAL_TERMS-en.md)，以简体中文完整版正文为准），对来源陈述、修改标识、禁止冒充、扩展模块有条件附加许可及项目标识边界作出补充说明；工程落地参考见 [`IMPLEMENTATION-GUIDE.zh-en.md`](IMPLEMENTATION-GUIDE.zh-en.md)，人员署名、AI 辅助工具、上游/第三方代码及独立美术字体与标识资产综合清单见 [`ASSETS_LICENSES.md`](ASSETS_LICENSES.md)。附加要求与第 9.5–9.6 款附加许可豁免均分别核实相应版权持有人有效授权，未取得该等授权的第三方或上游材料仍受其原有有效许可约束。
