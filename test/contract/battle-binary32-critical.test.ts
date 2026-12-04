@@ -130,20 +130,28 @@ describe('多名单位各自的防守输入', () => {
     })
 
   it.each([['ally', 'ally', 'ally'], ['ally', 'ally', 'enemy'], ['ally', 'enemy', 'enemy'], ['enemy', 'enemy', 'enemy']] as const)(
-    '第五人加入后在取样前拒绝，三名旁观者属于 %s、%s、%s', (a, b, c) => {
+    '三名旁观者属于 %s、%s、%s 时只消耗目标的防守', (a, b, c) => {
       const t = lineup([a, b, c])
-      const before = structuredClone(t.state)
-      expect(() => t.hit()).toThrow('至多四名单位')
-      expect(t.state).toEqual(before)
+      const others = t.state.units.slice(2)
+      const before = structuredClone(others)
+      expect(t.hit()).toMatchObject({ amount: 640, cursor: 3, times: 0 })
+      expect(others).toEqual(before)
     })
 
+  it.each([0, 1, 2, 3, 4])('第六人加入后在取样前拒绝，四名旁观者中有 %i 名敌人', enemies => {
+    const t = lineup(Array.from({ length: 4 }, (_, i) => i < enemies ? 'enemy' : 'ally'))
+    const before = structuredClone(t.state)
+    expect(() => t.hit()).toThrow('至多五名单位')
+    expect(t.state).toEqual(before)
+  })
+
   it('空目标不扣任何人的次数也不取样，旁观成员仍须通过校验', () => {
-    const t = lineup(['ally', 'enemy'])
+    const t = lineup(['ally', 'enemy', 'enemy'])
     const before = structuredClone(t.state)
     const empty = { ...t.input, targets: [] }
     expect(binary32Basic.resolve(empty)).toEqual({ events: [] })
     expect(t.state).toEqual(before)
-    const bystander = t.state.units[3]!
+    const bystander = t.state.units[4]!
     bystander.hp = 0
     Object.assign(bystander.passives[0]!, { trigger: 'round-end' })
     const invalid = structuredClone(t.state)
@@ -152,9 +160,9 @@ describe('多名单位各自的防守输入', () => {
   })
 
   it('同一击声明两名守方会拒绝，各人的 HP 和防守次数保持原值', () => {
-    const t = lineup(['ally', 'enemy'])
+    const t = lineup(['ally', 'enemy', 'enemy'])
     const before = structuredClone(t.state)
-    expect(() => validateBinary32BeforeRolls({ ...t.input, targets: [t.target.id, t.state.units[3]!.id] })).toThrow('目标')
+    expect(() => validateBinary32BeforeRolls({ ...t.input, targets: [t.target.id, t.state.units[4]!.id] })).toThrow('目标')
     expect(t.state).toEqual(before)
   })
 })

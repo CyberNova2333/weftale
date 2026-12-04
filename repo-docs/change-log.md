@@ -2,6 +2,7 @@
 
 | Timestamp | Request | Actions | Verification | Result |
 | --- | --- | --- | --- | --- |
+| 2026-12-04 Asia/Shanghai | 五人编成中的单目标防守 | Synced through 3e8f0539。五名单位可分别占据两个阵营。第二击改选原先旁观的单位时，按它自己的防守余量结算。 | Node 和系统 Edge 各通过 80 项共享契约、88 项本地样本对照。Windows WebView2、Android 模拟器 System WebView 和 macOS WKWebView 各通过 168 项，Linux WebKitGTK 通过 284 项。独立全量回归通过 2,546 项，201 项按既有条件跳过。 | 六人及以上的带效果编成、多目标和多格攻击待核对。 |
 | 2026-12-03 Asia/Shanghai | 四人编成中的单目标防守 | Synced through 3e8f0539。四名单位可分配在两个阵营，选定目标后只使用本击攻守双方的效果。 | Node 和系统 Edge 各通过 66 项共享契约及 60 项本地样本对照。Windows WebView2、Android 模拟器 System WebView 和 macOS WKWebView 各通过 126 项，Linux WebKitGTK 通过 242 项。独立全量回归通过 2,518 项，201 项按既有条件跳过。 | 五人以上的带效果编成、同击多目标与特殊攻击仍待核对。 |
 | 2026-12-03 Asia/Shanghai | 普通暴击遇到伤害上限 | Synced through e96c0feb。先确定实际暴击和防守，再比较伤害上限。封顶时保留下一击的随机数，试算分别封顶后再加权。 | Node 和系统 Edge 各通过 56 项共享契约与 30 项本机对照。Windows WebView2、Android 模拟器 System WebView 和 macOS WKWebView 各通过 86 项，Linux WebKitGTK 通过 202 项。独立全量回归通过 2,498 项，201 项按既有条件跳过。 | 更大编成、多格命中与特殊攻击另行核对。 |
 | 2026-12-03 Asia/Shanghai | 暴击与低伤害重抽 | Synced through 4daea5ca。带开战暴击或防守的普通聚能攻击先判定有效暴击，单精度伤害严格低于基础下限的一半时再取一个浮动字。等于阈值时直接结算。试算分别处理两条伤害路径。 | Node 和系统 Edge 各通过 46 项共享契约及 28 项本机对照。Windows WebView2、Android 模拟器 System WebView、macOS WKWebView 各通过同一组 74 项，Linux WebKitGTK 通过 190 项。本批独立全量回归通过 2,478 项，201 项按既有条件跳过。 | 伤害上限叠加、额外效果与特殊攻击另行核对。 |

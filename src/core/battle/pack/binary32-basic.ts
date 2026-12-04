@@ -133,7 +133,7 @@ function readCall(input: DamageInput, preparing = false): BasicCall {
   const units = Array.from(members, member => readUnit(member, rules, input.expected))
   const critical = units.some(u => u.hasPassives)
   if (critical) {
-    requireDomain(units.length <= 4, '带暴击或防守被动时整场至多四名单位')
+    requireDomain(units.length <= 5, '带暴击或防守被动时整场至多五名单位')
     requireDomain(rules.status.crit.multiply === 2, '带暴击时暴击倍率须为二')
   }
   const ids = new Set<string>()
