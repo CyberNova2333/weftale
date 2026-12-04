@@ -2,6 +2,7 @@
 
 | Timestamp | Request | Actions | Verification | Result |
 | --- | --- | --- | --- | --- |
+| 2026-12-04 Asia/Shanghai | 七人编成的五种分队方式 | Synced through d5f59091。一对六、二对五和五对二都可按首位、末位、首位换目标。敌方连续攻击唯一守方时，每手读取该人的剩余防守。 | Node 和系统 Edge 各通过 145 项共享契约及 240 项本地对照。Windows WebView2、Android 模拟器 System WebView 和 macOS WKWebView 各通过 385 项，Linux WebKitGTK 通过 501 项。独立全量回归通过 2,676 项，201 项按原条件跳过。 | 八人及以上的带效果编成和同一击的多目标攻击待核对。 |
 | 2026-12-04 Asia/Shanghai | 三对四与四对三的单目标防守 | Synced through d5f59091。在原六人中加入一名旁观者，原成员的扣血与取数相同。新增成员受击时用自己的防守次数。 | Node 和系统 Edge 各通过 121 项共享契约及 100 项本地对照。Windows WebView2、Android 模拟器 System WebView 和 macOS WKWebView 各通过 221 项，Linux WebKitGTK 通过 337 项。独立全量回归通过 2,628 项，201 项按原条件跳过。 | 七人的其他分队、八人及以上的带效果编成及多目标攻击待核对。 |
 | 2026-12-04 Asia/Shanghai | 六人编成的五种分队方式 | Synced through d5f59091。守方有多人可换目标，只有一人时连续命中仍逐击读取该单位的防守次数。 | Node 和系统 Edge 各通过 108 项共享契约及 238 项本地样本对照。Windows WebView2、Android 模拟器 System WebView 和 macOS WKWebView 各通过 346 项，Linux WebKitGTK 通过 462 项。独立全量回归通过 2,602 项，201 项按原条件跳过。 | 七人及以上的带效果编成、多目标与多格攻击待核对。 |
 | 2026-12-04 Asia/Shanghai | 三对三编成的单目标防守 | Synced through d5f59091。双方各三人时，依次攻击甲、乙、甲会分别读取甲和乙的防守余量。 | Node 和系统 Edge 各通过 89 项共享契约和 64 项本地样本对照。Windows WebView2、Android 模拟器 System WebView 和 macOS WKWebView 各通过 153 项，Linux WebKitGTK 通过 269 项。独立全量回归通过 2,564 项，201 项按既有条件跳过。 | 六人编成的其他阵营分配、七人以上的带效果编成和多目标攻击待核对。 |

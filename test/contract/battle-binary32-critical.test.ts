@@ -147,7 +147,7 @@ describe('多名单位各自的防守输入', () => {
     expect(others).toEqual(before)
   })
 
-  it.each([2, 3])('七人编成中五名旁观者有 %i 名敌人时只消耗目标的防守', enemies => {
+  it.each([1, 2, 3, 4, 5])('七人编成中五名旁观者有 %i 名敌人时只消耗目标的防守', enemies => {
     const t = lineup(Array.from({ length: 5 }, (_, i) => i < enemies ? 'enemy' : 'ally'))
     const observers = t.state.units.slice(2)
     const before = structuredClone(observers)
@@ -155,18 +155,22 @@ describe('多名单位各自的防守输入', () => {
     expect(observers).toEqual(before)
   })
 
-  it.each([
-    { others: 5, enemies: 1 }, { others: 5, enemies: 4 }, { others: 5, enemies: 5 },
-    { others: 6, enemies: 2 }, { others: 6, enemies: 3 }, { others: 6, enemies: 4 },
-  ])('域外编成在取样前拒绝，$others 名旁观者中有 $enemies 名敌人', ({ others, enemies }) => {
-    const t = lineup(Array.from({ length: others }, (_, i) => i < enemies ? 'enemy' : 'ally'))
+  it.each([2, 3, 4, 5, 6])('八人编成在取样前拒绝，六名旁观者中有 %i 名敌人', enemies => {
+    const t = lineup(Array.from({ length: 6 }, (_, i) => i < enemies ? 'enemy' : 'ally'))
     const before = structuredClone(t.state)
-    expect(() => t.hit()).toThrow('三对四或四对三')
+    expect(() => t.hit()).toThrow('至多七名单位')
     expect(t.state).toEqual(before)
   })
 
-  it('空目标不扣任何人的次数也不取样，旁观成员仍须通过校验', () => {
-    const t = lineup(['enemy', 'enemy', 'ally', 'ally', 'enemy'])
+  it('七人编成仍要求我方至多五人', () => {
+    const t = lineup(['ally', 'ally', 'ally', 'ally', 'ally'])
+    const before = structuredClone(t.state)
+    expect(() => t.hit()).toThrow('我方须为 1–5 人')
+    expect(t.state).toEqual(before)
+  })
+
+  it.each([1, 3, 4, 5])('五名旁观者中有 %i 名敌人时，空目标不扣次数也不取样，仍校验旁观者', enemies => {
+    const t = lineup(Array.from({ length: 5 }, (_, i) => i < enemies ? 'enemy' : 'ally'))
     const before = structuredClone(t.state)
     const empty = { ...t.input, targets: [] }
     expect(binary32Basic.resolve(empty)).toEqual({ events: [] })

@@ -313,18 +313,14 @@ it('旧目标倒下后新核心格只用自己的防守，低 HP 按实际余量
 
 const guardRosters = [
   { allies: 5, enemies: 1 }, { allies: 4, enemies: 2 }, { allies: 2, enemies: 4 }, { allies: 1, enemies: 5 },
-  { allies: 3, enemies: 4 }, { allies: 4, enemies: 3 },
+  { allies: 1, enemies: 6 }, { allies: 2, enemies: 5 }, { allies: 3, enemies: 4 }, { allies: 4, enemies: 3 }, { allies: 5, enemies: 2 },
 ]
 
 function rosterSpec({ allies, enemies }: { allies: number; enemies: number }, automatic = false) {
-  const seven = allies + enemies === 7
-  const enemyObservers = seven ? 2 : enemies - 1
-  const members = [0, 8, 2, 6].map((cell, i) => ({
-    side: i < enemyObservers ? 'enemy' as const : 'ally' as const,
-    cell, guard: 1,
-  }))
-  // 七人样本沿用原六人的阵营和站位，只在第七人的一侧增加成员。
-  if (seven) members.push({ side: enemies === 4 ? 'enemy' : 'ally', cell: 5, guard: 1 })
+  const cells = [0, 8, 2, 6, 5].slice(0, allies + enemies - 2)
+  // 保留三对三的四个旁观者，在原有两种七人分队中把新增成员放在格 5。
+  const enemyCells = (cells.length === 5 ? [0, 8, 5, 2, 6] : cells).slice(0, enemies - 1)
+  const members = cells.map(cell => ({ side: enemyCells.includes(cell) ? 'enemy' as const : 'ally' as const, cell, guard: 1 }))
   const spec = criticalSpec(1, 1, { members, guardBothSides: true, automatic })
   const data = spec.data as unknown as PackState
   Object.assign(data.ruleset.damage, { variance: [1, 1] })
@@ -407,44 +403,54 @@ it.each(guardRosters)('$allies 对 $enemies 时，双方试算顺序不影响正
   expect([...seen].sort()).toEqual(['ally', 'enemy'])
 })
 
-it.each([0, 1])('四对三的新增我方成员有 %i 次防守时，敌方命中按该成员取数', async remaining => {
-  const t = await fixture()
-  t.slot.select('binary32-basic')
-  const spec = rosterSpec({ allies: 4, enemies: 3 })
-  const state = spec.data as unknown as PackState
-  const newcomer = state.units.find(u => u.id === 'a3')!
-  const index = newcomer.statuses.findIndex(s => s.key === 'crit-guard')
-  newcomer.statuses[index] = { ...newcomer.statuses[index]!, times: remaining }
-  let start: number | undefined
-  let hits = 0
-  globals.__weftaleCriticalChoose = (i: AiInput) => {
-    if (i.side !== 'enemy') throw Error('本例用手动出牌')
-    const target = i.actor === 'e0' ? 'a3' : 'a0'
-    const move = i.options.find(m => 'card' in m && m.target === target)!
-    if (i.actor === 'e0') {
+const enemyRosters = [
+  { allies: 4, enemies: 3 }, { allies: 1, enemies: 6 }, { allies: 2, enemies: 5 }, { allies: 5, enemies: 2 },
+]
+
+it.each(enemyRosters.flatMap(roster => [0, 1].map(remaining => ({ ...roster, remaining }))))(
+  '$allies 对 $enemies，我方末位开场有 $remaining 次防守时逐手核对敌方命中', async ({ allies, enemies, remaining }) => {
+    const t = await fixture()
+    t.slot.select('binary32-basic')
+    const spec = rosterSpec({ allies, enemies })
+    const state = spec.data as unknown as PackState
+    const target = 'a' + (allies - 1)
+    const unit = state.units.find(u => u.id === target)!
+    const index = unit.statuses.findIndex(s => s.key === 'crit-guard')
+    unit.statuses[index] = { ...unit.statuses[index]!, times: remaining }
+    let hp = unit.hp
+    let guard = remaining
+    let start: number | undefined
+    const actors: string[] = []
+    globals.__weftaleCriticalChoose = (i: AiInput) => {
+      if (i.side !== 'enemy') throw Error('本例用手动出牌')
+      const move = i.options.find(m => 'card' in m && m.card === 0 && m.target === target)!
       start = i.frame.random.state
-      expect(defender(i.frame.data as unknown as PackState, target)).toMatchObject({ hp: 12000, remaining })
+      expect(defender(i.frame.data as unknown as PackState, target)).toMatchObject({ hp, remaining: guard })
       const before = t.frame()
       expect(i.preview(move)).toEqual(i.preview(move))
       expect(t.frame()).toEqual(before)
+      return { action: move }
     }
-    return { action: move }
-  }
-  await installTestAi()
-  globals.__weftaleCriticalObserve = (i: FormulaInput, out: FormulaOutput) => {
-    const data = i.frame.data as unknown as PackState
-    if (i.actor !== 'e0' || data.current!.expected) return
-    expect(start).toBeDefined()
-    expect(out.events[0]).toMatchObject({ target: 'a3', amount: remaining ? 640 : 1280 })
-    expect(defender(data, 'a3')).toMatchObject({ remaining: 0 })
-    expect(i.frame.random.state).toBe(step(start!, remaining ? 3 : 2))
-    hits++
-  }
-  await loadMod('demo.new-ally-guard', ['after'], "slot.hook('after',(o,i)=>{globalThis.__weftaleCriticalObserve(i,o);return o})")
-  const result = await t.play(spec, switchTurn(alternating))
-  expect(hits).toBe(1)
-  expect(defender(result.data as unknown as PackState, 'a3')).toMatchObject({ hp: remaining ? 11360 : 10720, remaining: 0 })
-})
+    await installTestAi()
+    globals.__weftaleCriticalObserve = (i: FormulaInput, out: FormulaOutput) => {
+      const data = i.frame.data as unknown as PackState
+      if (!i.actor.startsWith('e') || data.current!.expected) return
+      expect(start).toBeDefined()
+      const amount = guard ? 640 : 1280
+      expect(out.events[0]).toMatchObject({ target, amount })
+      expect(i.frame.random.state).toBe(step(start!, guard ? 3 : 2))
+      expect(defender(data, target)).toMatchObject({ hp, remaining: 0 })
+      hp -= amount
+      guard = 0
+      actors.push(i.actor)
+      start = undefined
+    }
+    await loadMod('demo.ally-guard', ['after'], "slot.hook('after',(o,i)=>{globalThis.__weftaleCriticalObserve(i,o);return o})")
+    const result = await t.play(spec, switchTurn(outerTargets(enemies)))
+    expect([...actors].sort()).toEqual(state.units.filter(u => u.side === 'enemy').map(u => u.id).sort())
+    expect(defender(result.data as unknown as PackState, target)).toMatchObject({ hp, remaining: 0 })
+  })
+
 
 it.each([
   { name: '三人', make: () => switchSpec(0.8, 0.25), targets: alternating },
