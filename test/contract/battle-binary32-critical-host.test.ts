@@ -311,13 +311,20 @@ it('旧目标倒下后新核心格只用自己的防守，低 HP 按实际余量
   expect(defender(result, 'e1')).toMatchObject({ hp: 10080, remaining: 0 })
 })
 
-const sixUnitEnemyCounts = [1, 2, 4, 5] as const
+const guardRosters = [
+  { allies: 5, enemies: 1 }, { allies: 4, enemies: 2 }, { allies: 2, enemies: 4 }, { allies: 1, enemies: 5 },
+  { allies: 3, enemies: 4 }, { allies: 4, enemies: 3 },
+]
 
-function sixUnitSpec(enemyCount: number, automatic = false) {
+function rosterSpec({ allies, enemies }: { allies: number; enemies: number }, automatic = false) {
+  const seven = allies + enemies === 7
+  const enemyObservers = seven ? 2 : enemies - 1
   const members = [0, 8, 2, 6].map((cell, i) => ({
-    side: i < enemyCount - 1 ? 'enemy' as const : 'ally' as const,
+    side: i < enemyObservers ? 'enemy' as const : 'ally' as const,
     cell, guard: 1,
   }))
+  // 七人样本沿用原六人的阵营和站位，只在第七人的一侧增加成员。
+  if (seven) members.push({ side: enemies === 4 ? 'enemy' : 'ally', cell: 5, guard: 1 })
   const spec = criticalSpec(1, 1, { members, guardBothSides: true, automatic })
   const data = spec.data as unknown as PackState
   Object.assign(data.ruleset.damage, { variance: [1, 1] })
@@ -325,17 +332,17 @@ function sixUnitSpec(enemyCount: number, automatic = false) {
   return { ...spec, seed: 16 }
 }
 
-function sixUnitTargets(enemyCount: number) {
+function outerTargets(enemyCount: number) {
   return ['e0', 'e' + (enemyCount - 1), 'e0']
 }
 
-it.each(sixUnitEnemyCounts.flatMap(enemies => [1, 0].map(remaining => ({ enemies, remaining }))))(
-  '六人中有 $enemies 名敌人，第二击目标起始有 $remaining 次防守时逐击核对全体状态', async ({ enemies, remaining }) => {
+it.each(guardRosters.flatMap(roster => [1, 0].map(remaining => ({ ...roster, remaining }))))(
+  '$allies 对 $enemies，第二击目标起始有 $remaining 次防守时逐击核对全体状态', async ({ allies, enemies, remaining }) => {
     const t = await fixture()
     t.slot.select('binary32-basic')
-    const spec = sixUnitSpec(enemies)
+    const spec = rosterSpec({ allies, enemies })
     const state = spec.data as unknown as PackState
-    const targets = sixUnitTargets(enemies)
+    const targets = outerTargets(enemies)
     const second = state.units.find(u => u.id === targets[1])!
     const guard = second.statuses.findIndex(s => s.key === 'crit-guard')
     second.statuses[guard] = { ...second.statuses[guard]!, times: remaining }
@@ -370,7 +377,7 @@ it.each(sixUnitEnemyCounts.flatMap(enemies => [1, 0].map(remaining => ({ enemies
     for (const u of end.units.filter(u => u.side === 'enemy')) expect(u.hp).toBe(expected.get(u.id)!.hp)
   })
 
-it.each(sixUnitEnemyCounts)('六人中有 %i 名敌人时，双方试算顺序不影响正式行动', async enemies => {
+it.each(guardRosters)('$allies 对 $enemies 时，双方试算顺序不影响正式行动', async ({ allies, enemies }) => {
   const t = await fixture()
   t.slot.select('binary32-basic')
   let reverse = false
@@ -383,7 +390,7 @@ it.each(sixUnitEnemyCounts)('六人中有 %i 名敌人时，双方试算顺序�
       for (const pick of picks) {
         const sample = preview(pick)
         expect(preview(pick)).toEqual(sample)
-        expect(sample.units).toHaveLength(6)
+        expect(sample.units).toHaveLength(allies + enemies)
       }
       expect(t.frame()).toEqual(before)
       seen.add(i.side)
@@ -393,17 +400,56 @@ it.each(sixUnitEnemyCounts)('六人中有 %i 名敌人时，双方试算顺序�
   }
   await installTestAi()
   const action = { kind: 'turn' as const, actions: [AUTO] }
-  const spec = sixUnitSpec(enemies, true)
+  const spec = rosterSpec({ allies, enemies }, true)
   const first = await t.play(spec, action)
   reverse = true
   expect(await t.play(spec, action)).toEqual(first)
   expect([...seen].sort()).toEqual(['ally', 'enemy'])
 })
 
+it.each([0, 1])('四对三的新增我方成员有 %i 次防守时，敌方命中按该成员取数', async remaining => {
+  const t = await fixture()
+  t.slot.select('binary32-basic')
+  const spec = rosterSpec({ allies: 4, enemies: 3 })
+  const state = spec.data as unknown as PackState
+  const newcomer = state.units.find(u => u.id === 'a3')!
+  const index = newcomer.statuses.findIndex(s => s.key === 'crit-guard')
+  newcomer.statuses[index] = { ...newcomer.statuses[index]!, times: remaining }
+  let start: number | undefined
+  let hits = 0
+  globals.__weftaleCriticalChoose = (i: AiInput) => {
+    if (i.side !== 'enemy') throw Error('本例用手动出牌')
+    const target = i.actor === 'e0' ? 'a3' : 'a0'
+    const move = i.options.find(m => 'card' in m && m.target === target)!
+    if (i.actor === 'e0') {
+      start = i.frame.random.state
+      expect(defender(i.frame.data as unknown as PackState, target)).toMatchObject({ hp: 12000, remaining })
+      const before = t.frame()
+      expect(i.preview(move)).toEqual(i.preview(move))
+      expect(t.frame()).toEqual(before)
+    }
+    return { action: move }
+  }
+  await installTestAi()
+  globals.__weftaleCriticalObserve = (i: FormulaInput, out: FormulaOutput) => {
+    const data = i.frame.data as unknown as PackState
+    if (i.actor !== 'e0' || data.current!.expected) return
+    expect(start).toBeDefined()
+    expect(out.events[0]).toMatchObject({ target: 'a3', amount: remaining ? 640 : 1280 })
+    expect(defender(data, 'a3')).toMatchObject({ remaining: 0 })
+    expect(i.frame.random.state).toBe(step(start!, remaining ? 3 : 2))
+    hits++
+  }
+  await loadMod('demo.new-ally-guard', ['after'], "slot.hook('after',(o,i)=>{globalThis.__weftaleCriticalObserve(i,o);return o})")
+  const result = await t.play(spec, switchTurn(alternating))
+  expect(hits).toBe(1)
+  expect(defender(result.data as unknown as PackState, 'a3')).toMatchObject({ hp: remaining ? 11360 : 10720, remaining: 0 })
+})
+
 it.each([
   { name: '三人', make: () => switchSpec(0.8, 0.25), targets: alternating },
   { name: '三对三', make: () => switchSpec(0.8, 0.25, { count: 6 }), targets: alternating },
-  ...sixUnitEnemyCounts.map(enemies => ({ name: (6 - enemies) + '对' + enemies, make: () => sixUnitSpec(enemies), targets: sixUnitTargets(enemies) })),
+  ...guardRosters.map(roster => ({ name: roster.allies + '对' + roster.enemies, make: () => rosterSpec(roster), targets: outerTargets(roster.enemies) })),
 ])('$name 第三击失败时撤销前两击的扣血与防守，重试结果一致', async ({ make, targets }) => {
   const t = await fixture()
   t.slot.select('binary32-basic')

@@ -142,7 +142,8 @@ function readCall(input: DamageInput, preparing = false): BasicCall {
   }
   requireDomain(cells.ally.size >= 1 && cells.ally.size <= 5 && cells.enemy.size >= 1 && cells.enemy.size <= 9, '我方须为 1–5 人，敌方须为 1–9 人')
   if (critical) {
-    requireDomain(units.length <= 6, '带暴击或防守被动时整场至多六名单位')
+    const sevenWithThreeOnOneSide = units.length === 7 && (cells.ally.size === 3 || cells.enemy.size === 3)
+    requireDomain(units.length <= 6 || sevenWithThreeOnOneSide, '带暴击或防守被动时支持二至六人，七人须为三对四或四对三')
     requireDomain(rules.status.crit.multiply === 2, '带暴击时暴击倍率须为二')
   }
   requireDomain(typeof value.actor === 'string', '攻击方标识须为字符串')
