@@ -39,10 +39,11 @@ Weftale · 织叙的原创标识与应用图标随项目以 **AGPLv3** 授权，
 
 | 组件 | 用途 | 许可 | 许可原文位置 |
 | :--- | :--- | :--- | :--- |
-| [Cordis](https://cordis.moe/) | 插件内核与生命周期 | MIT | 随组件分发 |
+| [Cordis](https://cordis.moe/) | 插件内核与生命周期 | MIT | [运行时第三方许可](https://github.com/CyberNova2333/weftale/blob/main/public/licenses/runtime-dependencies.txt) |
 | [Tauri](https://tauri.app/) | 桌面与移动端宿主 | MIT／Apache-2.0 | 随组件分发 |
-| [PixiJS](https://pixijs.com/) | Stage 的 Pixi 合成器，按需载入 | MIT | 随组件分发 |
-| [@noble/ed25519](https://github.com/paulmillr/noble-ed25519) | 两端统一的 Ed25519 验签 | MIT | `public/licenses/noble-ed25519.txt` |
+| [PixiJS](https://pixijs.com/) | Stage 的 Pixi 合成器，按需载入 | MIT | [运行时第三方许可](https://github.com/CyberNova2333/weftale/blob/main/public/licenses/runtime-dependencies.txt) |
+| [@noble/ed25519](https://github.com/paulmillr/noble-ed25519) | 旧清单与历史签名验签 | MIT | `public/licenses/noble-ed25519.txt` |
+| @noble/post-quantum | 新清单根与日常签名验签 | MIT | `public/licenses/noble-post-quantum.txt` |
 | [miniz_oxide](https://github.com/Frommi/miniz_oxide) | `acgcore` 中的 deflate 解压 | MIT／Apache-2.0／Zlib | 随组件分发 |
 | 思源黑体 SC、Source Code Pro | 信任页内置字体 | SIL Open Font License 1.1 | `src/trust/fonts/` |
 | Unicode confusables 18.0.0 | 发布者名称的易混字符检查 | Unicode License | `build/unicode/` |
@@ -71,7 +72,7 @@ Weftale · 织叙的原创标识与应用图标随项目以 **AGPLv3** 授权，
 | 修改后必须开源吗？ | 只在向外分发或通过网络提供交互访问时触发 AGPLv3 的源码提供义务；纯本地内部自用不触发。 |
 | 可以只分发二进制吗？ | 不可以；须同时提供对应的完整源码。 |
 | 插件或 Mod 必须用 AGPLv3 吗？ | 取决于它是否构成框架的衍生作品；独立作品与聚合分发的情形不同，请咨询法律专业人士。 |
-| 本站文档适用什么许可？ | 本站文档未单独声明许可；引用时注明来源与页面路径，整页转载或商业使用前请先联系维护者确认。 |
+| 本站文档适用什么许可？ | 已获权利人明确授权、纳入官方文档站的原创正文另以 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 授权。你可以复制、改编和商业使用。请注明作者和来源、链接许可并标明修改；分发改编作品时使用相同或兼容许可。代码示例、主题、第三方材料、字体及标识分别遵循各自许可。 |
 | 第三方组件的许可在哪里看？ | 以「第三方组件」表中列出的位置为准；构建产物中随附的声明同样有效。 |
 
 许可与品牌使用若有疑问，先在本页确认；仍不清楚时通过[反馈渠道](/project/feedback)提问。参与代码贡献的署名与许可要求见[参与贡献](/project/contributing)。

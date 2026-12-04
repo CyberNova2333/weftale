@@ -103,6 +103,7 @@ Documentation separates user/extender guides (`docs-site/`) from source-grounded
 **Separate documentation licensing:** Original documentation content included in the official documentation site for which CyberNova holds the necessary rights is additionally licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), for publication through the [central documentation site](https://docs.cbnv.me/weftale/). This non-exclusive grant does not extend to software code, third-party materials, or separately licensed assets and does not revoke or restrict any existing license. See [ASSETS_LICENSES.md](ASSETS_LICENSES.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for scope and contribution requirements.
 
 - Framework source code and original Weftale branding are licensed under **[GNU Affero General Public License v3.0](LICENSE)**; full license notices and disclosure rules live in [License Notice](docs-site/en/project/license.md), [Contributing](CONTRIBUTING.md), and [Security Policy](SECURITY.md).
+- [Runtime third-party notices](public/licenses/runtime-dependencies.txt) accompany the runtime, editor and trust page.
 - Core ecosystem acknowledgements: [Cordis](https://github.com/cordisjs/cordis), [Tauri](https://tauri.app/), [PixiJS](https://pixijs.com/), `@noble/ed25519`, `@noble/post-quantum`, `miniz_oxide`, `Anime.js`, and bundled open fonts (IBM Plex Sans & JetBrains Mono).
 - Independent open-source framework with no affiliation to any commercial game or title.
 

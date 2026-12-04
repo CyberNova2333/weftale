@@ -43,10 +43,11 @@ The following external software components are used within the framework, each g
 
 | Component | Purpose | License | License File Location |
 | :--- | :--- | :--- | :--- |
-| [Cordis](https://cordis.moe/) | Plugin kernel & lifecycle orchestration | MIT | Bundled with package |
+| [Cordis](https://cordis.moe/) | Plugin kernel & lifecycle orchestration | MIT | [Runtime third-party notices](https://github.com/CyberNova2333/weftale/blob/main/public/licenses/runtime-dependencies.txt) |
 | [Tauri](https://tauri.app/) | Desktop and mobile host runtime | MIT / Apache-2.0 | Bundled with package |
-| [PixiJS](https://pixijs.com/) | Stage Pixi compositor, loaded on demand | MIT | Bundled with package |
-| [@noble/ed25519](https://github.com/paulmillr/noble-ed25519) | Isomorphic Ed25519 signature verification | MIT | `public/licenses/noble-ed25519.txt` |
+| [PixiJS](https://pixijs.com/) | Stage Pixi compositor, loaded on demand | MIT | [Runtime third-party notices](https://github.com/CyberNova2333/weftale/blob/main/public/licenses/runtime-dependencies.txt) |
+| [@noble/ed25519](https://github.com/paulmillr/noble-ed25519) | Verification of historical signatures and lists | MIT | `public/licenses/noble-ed25519.txt` |
+| @noble/post-quantum | Verification of current list roots and signing keys | MIT | `public/licenses/noble-post-quantum.txt` |
 | [miniz_oxide](https://github.com/Frommi/miniz_oxide) | Deflate decompression within `acgcore` | MIT / Apache-2.0 / Zlib | Bundled with crate |
 | Source Han Sans SC, Source Code Pro | Built-in trust page typography | SIL Open Font License 1.1 | `src/trust/fonts/` |
 | Unicode confusables 18.0.0 | Publisher name confusable character validation | Unicode License | `build/unicode/` |
@@ -75,7 +76,7 @@ If copyrighted content accidentally enters the repository, notify maintainers im
 | Must I open-source my modifications? | AGPLv3 source distribution obligations are triggered upon external distribution or network interaction; strictly local private use does not trigger disclosure requirements. |
 | Can I distribute pre-built binaries only? | No; you must provide corresponding complete source code alongside binaries. |
 | Must Plugins or Mods use AGPLv3? | Depends on whether the extension constitutes a derivative work under copyright law; independent works aggregate differently from tightly coupled derivatives. Consult legal counsel for specific determinations. |
-| What license governs this documentation site? | Documentation prose does not declare an independent standalone license; cite sources and page paths when referencing; contact maintainers prior to full mirroring or commercial reuse. |
+| What license governs this documentation site? | Original prose expressly licensed by its rights holders for the official documentation site is also available under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). You may share, adapt and commercially reuse it. Credit the author and source, link the license and indicate changes. Share adaptations under the same or a compatible license. Code examples, themes, third-party materials, fonts and marks retain their respective terms. |
 | Where can I inspect third-party licenses? | Refer to the locations listed in the "Third-Party Components" table above; notices bundled within build artifacts carry equal legal effect. |
 
 If you have questions regarding licensing or brand asset usage, review this page first; if uncertainties persist, inquire via [Feedback Channels](/en/project/feedback). Authorship and signing requirements for contributing code are detailed in [Contributing](/en/project/contributing).

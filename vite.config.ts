@@ -3,6 +3,7 @@
 import { defineConfig } from 'vitest/config'
 import { isIP } from 'node:net'
 import { playwright } from '@vitest/browser-playwright'
+import { noticeReport, runtimeNotices } from './build/runtime-notices.ts'
 import { unicodeData } from './build/unicode-plugin.ts'
 import { rpmPlugin } from './build/rpm-plugin.ts'
 import { offlinePlugin } from './build/offline-plugin.ts'
@@ -66,8 +67,8 @@ export default defineConfig(({ mode }) => {
   return {
     // 网页发布用相对基址，可部署到子路径（Q83）
     ...(web ? { base: './' } : {}),
-    ...(pages ? { build: { manifest: true } } : {}),
-    plugins: [unicodeData(), isolationPlugin(), acgcoreWasm(), ...(isTest ? [] : [rpmPlugin(channel, target)]), ...(web ? [webCspFiles(web), ...(target === 'runtime' ? [offlinePlugin(web)] : [])] : [])],
+    build: { manifest: pages, license: { fileName: noticeReport } },
+    plugins: [runtimeNotices(), unicodeData(), isolationPlugin(), acgcoreWasm(), ...(isTest ? [] : [rpmPlugin(channel, target)]), ...(web ? [webCspFiles(web), ...(target === 'runtime' ? [offlinePlugin(web)] : [])] : [])],
     define: isTest ? {} : {
       __ADV_EDITOR__: JSON.stringify(target === 'editor'),
       __ADV_WEB_PAGES__: JSON.stringify(pages),

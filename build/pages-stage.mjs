@@ -159,13 +159,18 @@ export function stagePages({runtime,editor,output:dest,docsUrl}) {
   list(runtime);list(editor)
   require(scanPaths([runtime,editor]).length===0,'发布产物扫描失败')
   let docsHref;if(docsUrl){const u=new URL(docsUrl);require(u.protocol==='https:'&&!u.username&&!u.password,'文档链接必须使用 HTTPS');docsHref=u.href}
-  const origins=rm.origins, main=join(dest,'main'),trust=join(dest,'trust');mkdirSync(main,{recursive:true});mkdirSync(trust,{recursive:true})
   const trustDirs=readdirSync(join(runtime,'offline-trust'));require(trustDirs.length===1&&/^[a-f0-9]{64}$/.test(trustDirs[0]),'信任页构建目录不合格')
-  const trustSource=join(runtime,'offline-trust',trustDirs[0]),tf=new Map();addFiles(tf,trustSource,list(trustSource).filter(n=>n!=='worker.js'))
-  const tr=createScope(trust,'trust',tf,origins,'trust.html',{entry:policyOf(runtime,'web-trust.csp')})
   const appDirs=readdirSync(join(runtime,'offline-app'));require(appDirs.length===1&&/^[a-f0-9]{64}$/.test(appDirs[0]),'运行时构建目录不合格')
-  const appSource=join(runtime,'offline-app',appDirs[0]),rf=new Map();addFiles(rf,appSource,list(appSource));rf.set('index.html',entryHtml(get(runtime,'index.html'),tr.version))
-  if(existsSync(join(runtime,'licenses')))addFiles(rf,runtime,list(runtime).filter(n=>n.startsWith('licenses/')))
+  const trustSource=join(runtime,'offline-trust',trustDirs[0]),appSource=join(runtime,'offline-app',appDirs[0])
+  const notice='licenses/runtime-dependencies.txt', noticeBytes=get(runtime,notice)
+  for(const dir of [appSource,trustSource,editor]) {
+    require(existsSync(join(dir,notice))&&get(dir,notice).equals(noticeBytes),'三个发行入口必须附相同的第三方许可')
+  }
+  const origins=rm.origins, main=join(dest,'main'),trust=join(dest,'trust');mkdirSync(main,{recursive:true});mkdirSync(trust,{recursive:true})
+  const tf=new Map();addFiles(tf,trustSource,list(trustSource).filter(n=>n!=='worker.js'))
+  const tr=createScope(trust,'trust',tf,origins,'trust.html',{entry:policyOf(runtime,'web-trust.csp')})
+  const rf=new Map();addFiles(rf,appSource,list(appSource));rf.set('index.html',entryHtml(get(runtime,'index.html'),tr.version))
+  if(existsSync(join(runtime,'licenses')))addFiles(rf,runtime,list(runtime).filter(n=>n.startsWith('licenses/')&&!rf.has(n)))
   const app=createScope(main,'runtime',rf,origins,'index.html',{entry:policyOf(runtime,'web-shell.csp'),codec:policyOf(runtime,'codec-sandbox.csp')},tr.version,docsHref)
   const ef=new Map();addFiles(ef,editor,editorFiles(editor));ef.set('editor.html',entryHtml(get(editor,'editor.html'),tr.version))
   const ed=createScope(main,'editor',ef,origins,'editor.html',{entry:policyOf(editor,'web-shell.csp'),codec:policyOf(editor,'codec-sandbox.csp')},tr.version,docsHref)

@@ -96,7 +96,7 @@
 | `C-02` | MIT 版权与许可全文 | `public/licenses/noble-ed25519.txt` | 随构建产物保留 `/licenses/noble-ed25519.txt` | 置于 `public/licenses/` 随构建输出 |
 | 签名库 | `@noble/post-quantum` 及其 noble 依赖的 MIT 版权与许可全文 | `public/licenses/noble-post-quantum.txt` | 随构建产物分发 | 原样保留各包的许可证 |
 | `C-03` | MIT 版权与许可声明 | `public/licenses/animejs-MIT.txt`、`docs-site/.vitepress/theme/vendor/animejs/LICENSE.md` | 随源代码及静态站点分发保留原版权声明与 MIT 许可全文 | 随仓提供完整 `LICENSE.md` / `animejs-MIT.txt` 文本文件 |
-| `C-04` | 各组件随包许可文件与汇总说明 | `docs-site/project/license.md` 及各发布产物随附第三方声明 | 分发编译产物时保留适用第三方版权与许可文本（MPL-2.0 文件改动须按原条款公开） | 锁文件固定版本，发版打包时随附声明 |
+| `C-04` | 各组件随包许可文件与汇总说明 | `docs-site/project/license.md` 及[运行时第三方许可](public/licenses/runtime-dependencies.txt) | 分发编译产物时保留适用第三方版权与许可文本（MPL-2.0 文件改动须按原条款公开） | 发行构建按实际打包的 npm 名称、版本和原文核验；运行端、编辑器、信任页与对应源码交付同一份告知 |
 
 ## 四、独立美术、字体与项目标识资产 (Independent Artwork, Fonts & Project Identifier Assets)
 

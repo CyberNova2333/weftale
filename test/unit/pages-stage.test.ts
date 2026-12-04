@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { stagePages, type PagesScope } from '../../build/pages-stage.mjs'
 import { composePages } from '../../build/pages-compose.mjs'
 const id = 'a'.repeat(64)
+const notice = 'licenses/runtime-dependencies.txt'
 const origins = { shell: 'https://app.example.test', trust: 'https://trust.example.test' }
 const shellPolicy = "default-src 'self'; script-src 'self' blob:; frame-src 'self' " + origins.trust
 const trustPolicy = "default-src 'self'; script-src 'self'; frame-ancestors " + origins.shell
@@ -19,6 +20,7 @@ function fixtures(root: string) {
     put(dir, 'rpm.json', JSON.stringify({ buildChannel: 'release', buildId: 'fixture', manifestHash: 'sha256:fixture' }))
     put(dir, 'web-shell.csp', shellPolicy); put(dir, 'web-trust.csp', trustPolicy); put(dir, 'codec-sandbox.csp', codecPolicy)
   }
+  for (const dir of [runtime, editor, join(runtime,'offline-app',id), join(runtime,'offline-trust',id)]) put(dir,notice,'third-party license fixture')
   put(runtime, 'index.html', '<html><head><base href="./offline-app/'+id+'/" data-offline-trust="'+id+'"></head><body></body></html>')
   put(runtime, 'offline-app/'+id+'/assets/main.js', 'export const value = 1;')
   put(runtime, 'offline-app/'+id+'/rpm.json', '{}')
@@ -61,6 +63,7 @@ describe('裸静态发布组装', () => {
       expect(existsSync(join(output,'main','launcher-worker.js'))).toBe(true)
       expect(existsSync(join(output,'trust','launcher-worker.js'))).toBe(false)
       const runtime=inspect(join(output,'main'),result.runtime),editor=inspect(join(output,'main'),result.editor),trust=inspect(join(output,'trust'),result.trust)
+      for (const files of [runtime, editor, trust]) expect(files[notice]?.hash).toBe(createHash('sha256').update('third-party license fixture').digest('hex'))
       expect(runtime['index.html']?.policy).toBe(shellPolicy)
       expect(runtime['codec-sandbox.html']?.policy).toBe(codecPolicy)
       expect(editor['editor.html']?.document).toBe('document')
@@ -74,6 +77,8 @@ describe('裸静态发布组装', () => {
       expect(next.runtime.version).not.toBe(result.runtime.version)
       expect(next.editor.version).not.toBe(result.editor.version)
       expect(() => stagePages({...f,output})).toThrow('输出目录必须不存在')
+      put(f.runtime,'offline-trust/'+id+'/'+notice,'changed license fixture')
+      expect(() => stagePages({...f,output:join(root,'bad-notice')})).toThrow('三个发行入口必须附相同的第三方许可')
     } finally { rmSync(root,{recursive:true,force:true}) }
   })
   it('引导文档进入应用内容标识，样式受精确策略授权且不改变信任版本', () => {

@@ -58,6 +58,8 @@ def fixture(base,*,commit=COMMIT,label="初始夹具",previous=None,docs_url=Non
         put(folder,"web-shell.csp","default-src 'self'; script-src 'self'; frame-src "+ORIGINS["trust"])
         put(folder,"web-trust.csp","default-src 'self'; frame-ancestors "+ORIGINS["shell"])
         put(folder,"codec-sandbox.csp","default-src 'none'")
+    for folder in [raw,editor,raw/"offline-app"/id,raw/"offline-trust"/id]:
+        put(folder,"licenses/runtime-dependencies.txt","third-party license fixture")
     put(raw,"index.html",f"<html><head></head><body>{label}</body></html>")
     put(raw,"offline-app/"+id+"/rpm.json","{}")
     put(raw,"offline-trust/"+id+"/trust.html",f"<html><head></head><body>{label}</body></html>")

@@ -40,6 +40,7 @@
     "build/pages-ui.mjs",
     "build/pages-worker.js",
     "build/rpm-plugin.ts",
+    "build/runtime-notices.ts",
     "build/scan-release.d.mts",
     "build/scan-release.mjs",
     "build/signing-list.ts",
