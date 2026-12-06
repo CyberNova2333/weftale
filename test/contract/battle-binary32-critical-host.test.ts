@@ -313,19 +313,29 @@ it('旧目标倒下后新核心格只用自己的防守，低 HP 按实际余量
 
 const eightUnitRosters = [{ allies: 1, enemies: 7 }, { allies: 2, enemies: 6 }, { allies: 3, enemies: 5 }, { allies: 4, enemies: 4 }, { allies: 5, enemies: 3 }]
 const nineUnitRosters = [{ allies: 1, enemies: 8 }, { allies: 2, enemies: 7 }, { allies: 3, enemies: 6 }, { allies: 4, enemies: 5 }, { allies: 5, enemies: 4 }]
+const tenUnitRosters = [{ allies: 1, enemies: 9 }, { allies: 2, enemies: 8 }, { allies: 3, enemies: 7 }, { allies: 4, enemies: 6 }, { allies: 5, enemies: 5 }]
 
 const guardRosters = [
   { allies: 5, enemies: 1 }, { allies: 4, enemies: 2 }, { allies: 2, enemies: 4 }, { allies: 1, enemies: 5 },
   { allies: 1, enemies: 6 }, { allies: 2, enemies: 5 }, { allies: 3, enemies: 4 }, { allies: 4, enemies: 3 }, { allies: 5, enemies: 2 },
   ...eightUnitRosters,
   ...nineUnitRosters,
+  ...tenUnitRosters,
 ]
 
 function rosterSpec({ allies, enemies }: { allies: number; enemies: number }, automatic = false) {
-  const cells = [0, 8, 2, 6, 5, 1, 3, 7].slice(0, allies + enemies - 2)
-  // 保留三对三的四个旁观者，在原有两种七人分队中把新增成员放在格 5。
-  const enemyCells = (cells.length === 5 ? [0, 8, 5, 2, 6] : cells).slice(0, enemies - 1)
-  const members = cells.map(cell => ({ side: enemyCells.includes(cell) ? 'enemy' as const : 'ally' as const, cell, guard: 1 }))
+  const pool = [0, 8, 2, 6, 5, 1, 3, 7]
+  const members = allies + enemies <= 10
+    ? (() => {
+        const cells = pool.slice(0, allies + enemies - 2)
+        // 保留三对三的四个旁观者，在原有两种七人分队中把新增成员放在格 5。
+        const enemyCells = (cells.length === 5 ? [0, 8, 5, 2, 6] : cells).slice(0, enemies - 1)
+        return cells.map(cell => ({ side: enemyCells.includes(cell) ? 'enemy' as const : 'ally' as const, cell, guard: 1 }))
+      })()
+    : [
+        ...pool.slice(0, allies - 1).map(cell => ({ side: 'ally' as const, cell, guard: 1 })),
+        ...pool.slice(0, enemies - 1).map(cell => ({ side: 'enemy' as const, cell, guard: 1 })),
+      ]
   const spec = criticalSpec(1, 1, { members, guardBothSides: true, automatic })
   const data = spec.data as unknown as PackState
   Object.assign(data.ruleset.damage, { variance: [1, 1] })
@@ -412,10 +422,11 @@ const enemyRosters = [
   { allies: 4, enemies: 3 }, { allies: 1, enemies: 6 }, { allies: 2, enemies: 5 }, { allies: 5, enemies: 2 },
   ...eightUnitRosters,
   ...nineUnitRosters,
+  ...tenUnitRosters,
 ]
 
-it.each([{ allies: 1, enemies: 9 }, { allies: 5, enemies: 5 }])(
-  '十人 $allies 对 $enemies 带暴击或防守时，在取数前拒绝提交并保持快照和零通知', async roster => {
+it.each([{ allies: 2, enemies: 9 }, { allies: 5, enemies: 6 }])(
+  '十一人 $allies 对 $enemies 带暴击或防守时，在取数前拒绝提交并保持快照和零通知', async roster => {
     const t = await fixture()
     t.slot.select('binary32-basic')
     const spec = rosterSpec(roster)
@@ -424,7 +435,7 @@ it.each([{ allies: 1, enemies: 9 }, { allies: 5, enemies: 5 }])(
     harness.root.on('battle:on-turn', () => { notices++ })
     await t.host.start(spec)
     const before = t.frame()
-    await expect(t.host.dispatch(switchTurn(outerTargets(roster.enemies)))).rejects.toThrow('带暴击或防守被动时，整场至多九名单位')
+    await expect(t.host.dispatch(switchTurn(outerTargets(roster.enemies)))).rejects.toThrow('带暴击或防守被动时，整场至多十名单位')
     expect(t.frame()).toEqual(before)
     expect(notices).toBe(0)
   })
