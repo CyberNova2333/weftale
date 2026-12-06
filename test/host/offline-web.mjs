@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
-// node test/host/offline-web.mjs <旧版目录> <新版目录> --shell-origin=https://… --trust-origin=https://…
+// node test/host/offline-web.mjs <旧版目录> <新版目录> --shell-origin=https://… --trust-origin=https://… [--openssl=/路径/openssl]
 // 使用与两个 release 构建一致的显式源；浏览器进程内把域名解析到本机，不改系统 DNS 或证书。
 // 每次冷启动都退出浏览器进程，复用同一份临时用户数据。
 import assert from 'node:assert/strict'
@@ -13,13 +13,14 @@ import { createRequire } from 'node:module'
 import { isIP } from 'node:net'
 import { tmpdir } from 'node:os'
 import { extname, join, resolve, sep } from 'node:path'
+import { createSecureContext } from 'node:tls'
 import { parseArgs } from 'node:util'
 import { parseWebOrigins, shellCsp, trustCsp } from '../../build/web-origins.ts'
 const require = createRequire(import.meta.url)
 const { chromium } = createRequire(require.resolve('@vitest/browser-playwright'))('playwright')
 
 const { values, positionals } = parseArgs({
-  options: { 'shell-origin': { type: 'string' }, 'trust-origin': { type: 'string' } },
+  options: { 'shell-origin': { type: 'string' }, 'trust-origin': { type: 'string' }, openssl: { type: 'string', default: 'openssl' } },
   allowPositionals: true,
 })
 assert.equal(positionals.length, 2, '请给出两个不同版本的网页发布目录')
@@ -127,10 +128,19 @@ try {
   temp = mkdtempSync(join(tmpdir(), 'weftale-offline-'))
   const cert = join(temp, 'cert.pem')
   const key = join(temp, 'key.pem')
-  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=weftale-offline-test',
-    '-addext', 'subjectAltName=' + [...new Set(sites.map(source => 'DNS:' + source.hostname))].join(','),
-    '-out', cert, '-keyout', key], { stdio: 'ignore' })
-  tls = { cert: readFileSync(cert), key: readFileSync(key) }
+  try {
+    execFileSync(values.openssl, ['req', '-x509', '-newkey', 'ML-DSA-65', '-noenc', '-days', '1', '-subj', '/CN=weftale-offline-test',
+      '-addext', 'subjectAltName=' + [...new Set(sites.map(source => 'DNS:' + source.hostname))].join(','),
+      '-out', cert, '-keyout', key], { stdio: ['ignore', 'ignore', 'pipe'] })
+  } catch (cause) {
+    throw new Error('生成 ML-DSA-65 测试证书失败。请用 --openssl 指向支持 ML-DSA-65 的 OpenSSL 3.5 或更新版本。', { cause })
+  }
+  tls = { cert: readFileSync(cert), key: readFileSync(key), minVersion: 'TLSv1.3', ecdhCurve: 'X25519MLKEM768', sigalgs: 'mldsa65' }
+  try {
+    createSecureContext(tls)
+  } catch (cause) {
+    throw new Error(`当前 Node.js（OpenSSL ${process.versions.openssl}）无法配置 X25519MLKEM768 与 ML-DSA-65，请使用支持两者的运行时。`, { cause })
+  }
   const spki = new X509Certificate(tls.cert).publicKey.export({ type: 'spki', format: 'der' })
   pin = createHash('sha256').update(spki).digest('base64')
   await Promise.all([...new Set(sites.map(source => Number(source.port || 443)))].map(serve))
