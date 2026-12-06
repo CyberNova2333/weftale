@@ -11,7 +11,31 @@ This document was translated by an AI language model. In case of any discrepanci
 
 This page records only publicly verifiable modifications: documentation content, implementation states, merged bug fixes, and completed test results. The project does not currently publish semantic version tags, ordering records by date; internal tracking numbers, commit hashes, or private audit logs are omitted.
 
+## 2026-12-06
+
+### Battle `binary32-basic` 1v7 & 2v6 Closure, Post-Quantum Offline Test Certificates & Documentation Sync
+
+- Completed all legal 2-to-8-unit formations under `Battle`'s opt-in single-precision formula (`binary32-basic`) for opening critical-hit and one-shot critical-guard passives (adding `1v7` and `2v6` within the 1–5 ally / 1–9 enemy cap), covering alternating turns, sole-defender multi-hit guarding, defeated empty-target validation, and out-of-bounds atomic rollback. Formations of 9+ units with passives, multi-target hits, and multi-cell hits remain outside scope.
+- Verified in an isolated clean worktree: `pnpm run typecheck` passed; full Node/browser regression passed `2,771 passed / 201 skipped` (311 passed / 11 skipped files, 0 failed); focused dual-host contracts passed 188 checks each on Node and system Edge alongside 245 per-hit reference checks each; native runs passed 549 checks on Linux WebKitGTK and 433 checks each on Windows 11 WebView2, Android 14 emulator System WebView, and macOS 15.8.3 WKWebView (all 0 skipped, 0 failed).
+- Updated guardrail signing workflows for hybrid keys and migrated `test/host/offline-web.mjs` temporary offline servers to `ML-DSA-65` certificates and `TLSv1.3 + X25519MLKEM768`, passing all 6/6 real-browser cold-start offline flows.
+- Corrected 8 interactive architectural diagrams alongside their bilingual guide pages and `meta.json`, completed incremental bilingual review across the full documentation site with two-viewport Playwright verification, and advanced the review baseline.
+
+## 2026-12-04
+
+### Post-Quantum Signing-List Root Rotation, Third-Party Notices Across 3 Web Entry Points & 4–8 Unit Battle Progression
+
+- Rotated the official signing-list trust root and migrated signing to post-quantum algorithms (bundling SLH-DSA list v2 while preserving prior-root transition snapshots); workshop and root tooling default to `ML-DSA-65` with offline fallback `SLH-DSA-SHA2-192s` and refuse new Ed25519 signatures (historical Ed25519 read-only verification retained); added runtime dependency `@noble/post-quantum`.
+- Added accurate bundled npm third-party copyright and license notices across all three web release entry points (runtime, editor, and isolated trust page) plus exported source bundles, and aligned bilingual CC BY-SA 4.0 documentation licensing notices.
+- Incrementally expanded `binary32-basic` single-target critical/guard formations across 4–7 unit splits and 8-unit `4v4`, `3v5`, and `5v3` encounters with dual-host and 4-platform native verification; sequential multi-turn/replayed AUTO contract execution passed full regression at `2,733 passed / 201 skipped`.
+- Unified public static-hosting entry templates, chunk cleanup, preparation failure stage reporting, and existing query/registration timeout budgets for dual-origin web previews.
+
 ## 2026-12-03
+
+### Controlled-Method Instance Lifecycle, Snapping Block Workspace & Initial `binary32-basic` Damage Path
+
+- Bound controlled service authorizations in `Kernel` to their loading instance and scope (re-checked on entry, after adjudication, and post-audit so uninstall revokes stale access without breaking same-ID successors), and upgraded standard `register`/`hook` calls to check/commit pairing with exact slot-write accounting (`1,960 → 2,386 passed` in Node+browser, `755 → 911 passed` in Linux WebKitGTK, and 6/6 dual-origin offline web acceptance).
+- Completed `Author`'s categorized block library, snapping script slot workspace, and live node preview supporting mouse, touch (4/4 passing at 390px browser viewport), keyboard placement, and recursive conditions on the same IR (`2,186 passed / 201 skipped` in Node+browser, `818 / 17` in Linux).
+- Landed `Battle`'s opt-in single-precision formula `binary32-basic` covering passive-free rosters (1–5 allies vs. 1–9 enemies), per-hit defeated-target normalization, and 1v1/1v2/2v1 critical hits, one-shot guards, retargeting, low-damage redraws, and damage-cap clamping across dual hosts and all 4 native WebViews.
 
 ### Automatic Variants and Current-Session Translation
 

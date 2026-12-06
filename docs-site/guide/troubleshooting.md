@@ -211,7 +211,7 @@ pnpm run docs:build
 pnpm run docs:preview
 ```
 
-产物在 `.vitepress/dist/`。静态域名配置见 `docs-site/public/CNAME`（`weftale.cbnv.me`），由 Pages 工作流发布；也可将该目录单独托管到任意静态站点服务。
+产物在 `.vitepress/dist/`。正式文档站入口发布在 <https://docs.cbnv.me/weftale/>；项目 Pages（`docs-site/public/CNAME` 配置为 `weftale.cbnv.me`）承担公开网页预览与编译文档归档移交；也可将该目录单独托管到任意静态站点服务。
 
 ## 信任页与音频
 

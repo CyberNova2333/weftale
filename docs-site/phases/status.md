@@ -5,6 +5,10 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 # 当前状态与测试
 
+2026-12-06，显式单精度战斗公式 `binary32-basic` 闭合二至八人（我方 1–5 人、敌方 1–9 人范围内全部合法分队）的单目标暴击与一次性防守，独立干净工作区类型检查与全量回归通过 2,771 项（201 项按平台条件跳过，0 失败），Node 与系统 Edge 聚焦共用契约各通过 188 项、逐击对照各通过 245 项，四端原生 WebView 专项分别在 Linux WebKitGTK 通过 549 项、Windows 11 WebView2／Android 14 模拟器 System WebView／macOS 15.8.3 WKWebView 各通过 433 项（九人及以上带效果编成、多目标与多格攻击仍不在支持范围）。同日完成离线断网测试证书与 TLS 1.3 后量子迁移（`ML-DSA-65` + `X25519MLKEM768` 在真实浏览器通过 6/6 离线冷启动与回退／升级验证），以及交互式架构图、双语说明页与文档站审校基线同步。
+
+2026-12-04，官方签名清单信任根完成向后量子签名迁移（内嵌第 2 版 SLH-DSA 清单，默认 `ML-DSA-65`、离线根托底 `SLH-DSA-SHA2-192s` 并拒签新建 Ed25519、保留历史 Ed25519 兼容验签），三个 Web 发行入口（运行时、编辑器、独立信任页）补全实际打包 npm 依赖的第三方许可告知，`Author` 补齐分类可吸附积木工作区，双源网页预览与顺序多回合 AUTO 契约回归通过（2,733 passed / 201 skipped）。
+
 2026-12-03，自动资源变体与本次翻译内存会话完成实现及网页／Linux 原生验证。类型检查通过；Node＋浏览器全量 284 个文件通过、11 个跳过，1,920 项通过、194 项按平台跳过。重新构建的 Linux Tauri WebKitGTK 运行 103 个契约文件，101 个通过、2 个跳过；736 项通过、17 项按平台跳过，0 失败、0 未处理异常。新增自动变体 3 项、在线翻译 17 项均在网页与该原生宿主执行通过。看板浏览器 UI 16 项通过，并核对桌面和手机视口的布局、键盘与会话清理。该批没有重新验证 Windows、macOS、Android 或 iOS 物理设备；旧平台记录保持其原范围。用例入口：`test/contract/asset-variants.test.ts`、`test/contract/translate-online.test.ts`、`test/ui/translate-board.test.ts`。
 
 2026-12-02，整项目多图多章节导出读回、网页 release 回环源护栏、弃用实现位 N-1 窗口非拒绝审计、Collection 任务可选静态奖励、`DB_VERSION = 5` 自动／快速存档槽、全玩法控件级皮肤覆盖，以及 **Phase 6（`Author` 全部四批创作与运营工坊）** 已完成已列浏览器与原生宿主范围的验收。静态托管版本作用域 Service Worker 隔离方案另在无害回环夹具上通过三引擎（Chromium／Firefox／WebKit）本地容器与 GitHub Actions 复验；该实验不包含原生宿主，也不替代完整应用冷启动与生产 HTTPS 验收。
@@ -48,7 +52,7 @@ macOS 完整契约复验为 536 项通过、2 项失败、12 项跳过。Pixi �
 
 本页回答三个问题：现在处于什么状态、依据是什么、还有哪些环境没有验证。状态不是主观进度百分比，而是由**契约测试与出口条件**共同判定的结果。
 
-当前 Guard 细粒度策略、Phase 3 玩法（含后续补充的 Collection 任务可选静态奖励）／界面／存档交界、Phase 4 推进项（Save 完整孤儿 GC、云存档宿主契约／离线同步队列／三路冲突裁决／跨端 `SaveBundle` 互导／云端孤儿删除传播、`DB_VERSION = 5` 自动／快速存档槽、全玩法控件级皮肤、宿主后端持久化、六项剧情多指手势与 `input:scheme@1`、Linux W3C WebDriver 自动化与多端原生验证，以及静态托管版本作用域 SW 三引擎无害夹具可行性验证）、Phase 5（`Online` 四批收口）与 Phase 6（`Author` 四批创作与运营工坊收口、网页 release 回环源护栏与弃用实现位 `AUDIT_DEPRECATED_SLOT`）的接口和状态已核对至 2026-12-02。每行测试记录分别标明代码范围与实跑环境；旧日期条目不能覆盖后续新增代码；维护方式见[关于本站](/project/about)。
+当前 Guard 细粒度策略、Phase 3 玩法（含后续补充的 Collection 任务可选静态奖励）／界面／存档交界、Phase 4 推进项（Save 完整孤儿 GC、云存档宿主契约／离线同步队列／三路冲突裁决／跨端 `SaveBundle` 互导／云端孤儿删除传播、`DB_VERSION = 5` 自动／快速存档槽、全玩法控件级皮肤、宿主后端持久化、六项剧情多指手势与 `input:scheme@1`、Linux W3C WebDriver 自动化与多端原生验证，以及静态托管版本作用域 SW 三引擎无害夹具可行性验证）、Phase 5（`Online` 四批收口）与 Phase 6（`Author` 四批创作与运营工坊收口、可吸附积木工作区、后量子工坊签名、网页 release 回环源护栏与弃用实现位 `AUDIT_DEPRECATED_SLOT`）的接口和状态已核对至 2026-12-06（同步纳入单精度战斗二至八人全部合法分队收口、官方签名清单后量子根轮换、三个 Web 发行入口第三方许可告知与后量子离线浏览器验证）。每行测试记录分别标明代码范围与实跑环境；旧日期条目不能覆盖后续新增代码；维护方式见[关于本站](/project/about)。
 
 ## 「已完成」的定义
 
@@ -71,7 +75,7 @@ macOS 完整契约复验为 536 项通过、2 项失败、12 项跳过。Pixi �
 | Phase 3 玩法与内容 | 已完成 | Battle（S5、AUTO、序列、策略替换、奖励领取、伤害实现与养成数值交界）、Explore（地图、会话内道具与剧情导航）、Growth（等级、觉醒、装备、技能强化与跨重启缺定义保护）、Collection（图鉴、任务与购买事务）、Extra（`gameplay:module@1` 受控生命周期）与 Platform（导航栈、主页／设置／剧情界面与默认皮肤）全部交付与通用出口已核验；双端回归 1411 项通过，Windows WebView2 157 共用契约 504 项与 MuMu Android 15／WebView 110 共用契约 499 项通过 | [Phase 3](/phases/phase-3) |
 | Phase 4 进度进阶与平台适配 | 实现中 | 已落地 Save 完整孤儿 GC（`boot:settled`、`schema: 2` 归属、`public` 块存储、应用内确认模态与「存储与清理」配置）、云存档宿主契约与同步（`save:cloud`／`save:cloud@1`、IndexedDB `DB_VERSION = 5` 在云同步仓库上新增 `'autoSaveConfig'`）、轮转 10 自动槽（`auto-01`–`auto-10`）与 6 快速槽（`quick-01`–`quick-06`、`F5`/`F9`／工具栏快存快读）、全玩法控件级皮肤覆盖（`core:battle`/`explore`/`growth`/`gallery`/`quests`/`shop` 等）、宿主后端 `host:backend@1` 本机持久化与独立设置「宿主与平台」切换、剧情输入 `input:route`（含六项多指手势）与第三方输入方案 `input:scheme@1`、Linux WebDriver 自动化与多端原生回归；内置舞台按画质档位和系统「减少动态效果」偏好播放震动，应用级离线启动与续玩已通过网页及四端原生验收。静态托管版本作用域 SW 已通过三引擎无害夹具可行性验证。剩余实体手柄、Android 真机人手触控、macOS 历史 Pixi WebGL 复验与 iOS 设备验收待完成 | [Phase 4–6](/phases/phase-4-6) |
 | Phase 5 在线与运营 | 已完成 | 第 1 批底座／`account:auth`／`net:transport@1`，第 2 批分发热更新（`update:hotfix`、远程签名清单同步与禁改大插件／RPM 双重硬守卫），第 3 批活动日程／邮箱／社交（`liveops:*`／`social:*`、受限代理 `host.online.authed`），与第 4 批扭蛋及支付（`gacha:pools`、`gacha:draw`、`gacha:resolve-pool`、`gacha:rng@1`、`payment:catalog`、`payment:orders`、`payment:provider@1`、`host.online.payment.*` Rust 本地回环／独立源 HMAC-SHA256 回调核验与顶栏「扭蛋」「商城」弹窗，全链路绝不改动单机 Save）已全部通过网页与四个原生宿主（Linux WebKitGTK、Android 14 模拟器、Windows 11 WebView2、macOS 15.8.3 WKWebView）24/24 共享契约与宿主冒烟；Phase 5 全部出口逐项闭合 | [Phase 4–6](/phases/phase-4-6) |
-| Phase 6 创作与后台 | 已完成 | `Author` 全部四批（积木／代码双向编辑、节点预览与全图／全项目同构试玩、扩展命令与节点钩子隔离、「我的积木」Ed25519 签名工坊、多图与音频／多语言／控件级皮肤资源包工作区、`ops:console`、`telemetry:sink` 及多图多章节整项目 `bundle` 导出读回与只读项目查询）已全部通过浏览器及 Linux／Windows 11／Android 14／macOS 15.8.3 原生验收；仅进 `dist-editor/`、`dist/` 保持零夹带，`editor:view@1` 与 `telemetry:sink-impl@1` 按设计保留可选空缺 | [Phase 4–6](/phases/phase-4-6) |
+| Phase 6 创作与后台 | 已完成 | `Author` 全部四批（分类可吸附积木与代码双向编辑、节点预览与全图／全项目同构试玩、扩展命令与节点钩子隔离、「我的积木」后量子签名工坊〔默认 ML-DSA-65、离线托底 SLH-DSA-SHA2-192s，保留历史 Ed25519 验签〕、多图与音频／多语言／控件级皮肤资源包工作区、`ops:console`、`telemetry:sink` 及多图多章节整项目 `bundle` 导出读回与只读项目查询）已全部通过浏览器及 Linux／Windows 11／Android 14／macOS 15.8.3 原生验收；仅进 `dist-editor/`、`dist/` 保持零夹带，`editor:view@1` 与 `telemetry:sink-impl@1` 按设计保留可选空缺 | [Phase 4–6](/phases/phase-4-6) |
 
 ## 测试记录
 
@@ -79,6 +83,9 @@ macOS 完整契约复验为 536 项通过、2 项失败、12 项跳过。Pixi �
 
 | 日期 | 环境与范围 | 既有结果 | 来源 |
 | :--- | :--- | :--- | :--- |
+| 2026-12-06 | `Battle` 单精度公式 `binary32-basic` 八人一对七与二对六（闭合二至八人全部合法分队单目标暴击与一次性防守）；Node、系统 Edge、Linux WebKitGTK、Windows 11 WebView2、Android 14 模拟器、macOS 15.8.3 WKWebView | 独立干净工作区验证：`pnpm run typecheck` 通过；独立全量回归 311 文件通过／11 跳过（`2,771 passed \| 201 skipped`，0 失败）；聚焦共用契约在 Node 与系统 Edge 各通过 188 项、逐击对照各通过 245 项（0 跳过、0 失败）；Linux WebKitGTK 原生专项通过 549 项，Windows 11 WebView2、Android 14 模拟器 System WebView 与 macOS 15.8.3 WKWebView 原生专项各通过 433 项（均 0 跳过、0 失败） | `src/core/battle/binary32-basic.ts`、`battle-binary32-critical*.test.ts` |
+| 2026-12-06 | 后量子离线测试证书与双源网页断网冷启动验收；两个干净发布构建、独立 Chromium/Edge 用户目录与自建 OpenSSL 后量子环境 | `test/host/offline-web.mjs` 迁移至 `ML-DSA-65` 临时证书与 `TLSv1.3 + X25519MLKEM768` 密钥交换，在系统 Edge 完成 6/6 断网冷启动、信任页批准、缺包恢复、断网读档与版本回退／升级全部流程 | `test/host/offline-web.mjs`、`guardrails/policy/check.py` |
+| 2026-12-04 | 官方签名清单信任根向后量子轮换、三个 Web 发行入口第三方许可告知、以及四至七人分队和八人 `4v4`/`3v5`/`5v3` 单目标暴击分批验收；Node、Edge 与四端原生宿主 | 官方第 2 版 SLH-DSA 清单与 `ML-DSA-65` 签发／旧清单兼容回归通过；三入口实际打包依赖告知通过发布组装校验；顺序多回合 AUTO 回归达 `2,733 passed \| 201 skipped`（0 失败），各批单精度战斗在 Linux／Windows 11／Android 14／macOS 分批实测全绿 | `src/shared/signing-list.ts`、`src/core/battle/binary32-basic.ts`、`build/pages-publish.py` |
 | 2026-12-03 | 受控方法的装载实例生命周期；Node、真实 Edge、Linux Tauri WebKitGTK 与 Windows 11 WebView2 | 类型检查通过；合并后的 Node＋网页回归 1960 项通过／194 项环境跳过。以 `319c197c` 重建原生 Runtime：Linux 完整契约 755 项通过／17 项环境跳过，Windows 四文件专项 55 项通过／0 跳过，两者均 0 失败、0 未处理异常。新增生命周期 19 项在 Node、Edge 和上述两个原生宿主分别通过；原生专项另覆盖自动变体与翻译内存会话。同 realm 隔离限制不变，未扩张为其他设备验收。 | [生命周期契约](https://github.com/CyberNova2333/weftale/blob/319c197c89415a0ba24ee75f8a3898b0e6eedfb5/test/contract/guard-lifecycle.test.ts) |
 | 2026-12-03 | 双源网页 release 断网验收；干净的 `beb17284` 与 `319c197c` 构建、独立浏览器用户目录和原创测试包 | 两版源、CSP、完整离线清单及发布产物扫描通过；六组实际浏览器流程通过，覆盖准备中断、双源断网后整个浏览器重启、离线确认与缺包补回、存档冷启续玩、新版失败回退旧版，以及联网重试后冷启新版。此结果仅为网页断网专项。 | [离线验收器](https://github.com/CyberNova2333/weftale/blob/55b38c2699e5bfcf37276fdb5585b40511145ace/test/host/offline-web.mjs) |
 | 2026-12-02 | 静态托管不可变版本作用域 Service Worker 可行性实验；固定容器 `mcr.microsoft.com/playwright/python:v1.57.0-noble` 与 GitHub Actions（Run 46874465800）三引擎矩阵 | 本机 Docker 容器与 GitHub Actions 云端工作流均实跑全绿：`chromium 143.0.7499.4` 12/12、`firefox 144.0.2` 12/12、`webkit 26.0` 12/12 PASS，强制核验 `X-Content-Type-Options: nosniff`、防 `unsafe-eval` CSP／`frame-ancestors`、跨版本隔离、双源不可达与禁用 SW 显式拒入；Node 单元测试 `947 passed \| 188 skipped`（151 文件，0 失败）与类型检查通过。注：仅验证无害回环夹具，未覆盖完整应用冷启动与全局吊销 | `test/research/sw-scoped-feasibility/scope_probe.py`、`.github/workflows/sw-scoped-feasibility.yml` |

@@ -215,7 +215,7 @@ pnpm run docs:build
 pnpm run docs:preview
 ```
 
-Artifacts reside in `.vitepress/dist/`. Custom domain configuration lives in `docs-site/public/CNAME` (`weftale.cbnv.me`) for static Pages deployment, or you can host the built directory on any static server.
+Artifacts reside in `.vitepress/dist/`. The official documentation site is served at <https://docs.cbnv.me/weftale/>; project Pages (`docs-site/public/CNAME` set to `weftale.cbnv.me`) hosts the public web preview and compiled documentation handoff, or you can host the built directory on any static server.
 
 ## Trust Page and Audio
 

@@ -157,7 +157,7 @@ Foundational interfaces currently landed include: Save slots, flag ownership, an
 
 | Deliverable | Key Interface or Artifact | Status |
 | :--- | :--- | :---: |
-| Scenario Authoring Studio | `editor:doc`, `editor:view@1` | Completed (bidirectional blocks/JSON editor, node preview, full-graph & project-wide isomorphic playtest, isolated extension commands/hooks, Ed25519 command workshop, multi-graph/chapter `bundle` export/re-import, and read-only project queries; `editor:view@1` stays optional/vacant by design) |
+| Scenario Authoring Studio | `editor:doc`, `editor:view@1` | Completed (bidirectional categorized snapping blocks/JSON workspace, node preview, full-graph & project-wide isomorphic playtest, isolated extension commands/hooks, post-quantum command workshop [ML-DSA-65 default, SLH-DSA-SHA2-192s fallback, historical Ed25519 verification retained], multi-graph/chapter `bundle` export/re-import, and read-only project queries; `editor:view@1` stays optional/vacant by design) |
 | Asset, Skin & Localization Workbenches | Media workspace, language pack workspace, skin resource pack workspace | Completed (multi-image & WAV/OGG/MP3/M4A/FLAC/WebM bindings, multi-language re-import with hierarchical fallback, isolated iframe skin live preview & two-unit `bundle` export/re-import) |
 | Operations Console | `ops:console` | Completed (6 Online-v1 payload validators/templates/exporters, 8 `/v1/ops/*` endpoints, centralized error registry & controlled `OpsTransport` publishing, rejecting secrets locally) |
 | Telemetry & Analytics | `telemetry:sink`, `telemetry:sink-impl@1` | Completed (off by default, zero-PII allowlist, 7-day TTL & audit logging; `telemetry:sink-impl@1` explicit opt-in vacant by design) |

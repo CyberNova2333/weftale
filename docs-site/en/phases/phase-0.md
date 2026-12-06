@@ -44,7 +44,7 @@ Phase 0 establishes the minimal closed loop answering "what can be loaded, what 
 | RPM Generator & Boot Validator | Kernel | `rpm.json`, `manifestHash`, entry point hash verification | Completed |
 | Loader | Kernel | `kernel:loader`, `kernel:unit-files`, `kernel:pack-reader@1` | Completed |
 | Guard Admission & Audit | Kernel | `guard:report`, classification and write edge adjudication, reason codes | Completed |
-| Signature Verification & Trust Store Host Binding | Kernel | Ed25519 signature checks, sequence counter rollback prevention, host-side trust store | Completed |
+| Signature Verification & Trust Store Host Binding | Kernel | Post-quantum signature verification (ML-DSA-65 / SLH-DSA-SHA2-192s, retaining historical Ed25519 verification), root rotation, sequence counter rollback prevention, host-side trust store | Completed |
 | Capability Injection & Degradation | Kernel, Platform | `caps:*`, `platform:host`, per-unit pruned `ctx` | Completed |
 | Host Abstraction Dual-Skeleton | Platform | `host:backend@1`, Web and Tauri runtime implementations | Completed |
 | Application Shell | Platform | Built-in shell, isolated-origin trust page, static download modal | Completed |

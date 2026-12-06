@@ -19,7 +19,7 @@ description: Weftale 的 Phase 0–6 路线图：目标、覆盖大插件、实�
 | **Phase 3** | 玩法与内容：从可读到可玩，提供导航与皮肤容器 | Battle、Explore、Growth、Collection、Extra、Platform | 已完成 | 战斗可完整打完并按结算结果幂等领取奖励；第三方小插件落在 `gameplay:module@1`；Mod 可替换伤害公式并通过审计；地图、养成、图鉴商店与导航皮肤双端契约通过 | [Phase 3](/phases/phase-3) |
 | **Phase 4** | 进度进阶与平台适配 | Save、Platform | 实现中 | 已落地完整孤儿 GC（`boot:settled` 触发、用户配置与可关闭防打扰）、云存档宿主契约／离线同步队列／三路冲突裁决／跨端 `SaveBundle` 互导／云端孤儿删除传播、`DB_VERSION = 5` 自动与快速存档槽（`auto-01`–`auto-10`、`quick-01`–`quick-06`）、`host:backend@1` 本机持久化、剧情输入 `input:route`（含六项多指手势）与 `input:scheme@1`、全玩法控件级皮肤覆盖、Linux WebDriver 自动化与 Android／Windows／macOS 原生闭环；内置舞台按画质档位和系统「减少动态效果」偏好播放震动；应用级离线模式已通过网页及四端原生验收。实体手柄、移动物理真机触控、macOS 历史 Pixi WebGL 复验与 iOS 设备验收待完成 | [Phase 4–6](/phases/phase-4-6) |
 | **Phase 5** | 在线与运营 | Online | 已完成 | 全部四批 `online@1` 底座、开放 REST/JSON v1 协议（36 端点／32 错误码）、17 条 `Callers::TrustFrame` 限定 `host.online.*` 路由、`account:auth`、`update:hotfix`（禁改大插件／RPM 硬约束与远程签名清单同步）、`liveops:*`、`social:*`、`gacha:*`（含 `gacha:resolve-pool`、`gacha:rng@1`）、`payment:*`（`payment:provider@1` 与 Rust 回环／独立源 HMAC-SHA256 回调核验、绝不改动单机 Save）及顶栏／设置界面已通过网页与四端原生 24/24 共享契约 | [Phase 4–6](/phases/phase-4-6) |
-| **Phase 6** | 创作与后台 | Author | 已完成 | 全部四批创作与运营工坊（积木与代码双向编辑、节点预览与全图／全项目同构试玩、扩展命令与节点钩子隔离、「我的积木」Ed25519 签名工坊、多图与音视频／多语言／控件级皮肤资源包工作区、`ops:console`、`telemetry:sink` 及多图多章节整项目 `bundle` 导出读回）已通过浏览器及四端原生验收；Author 严格只随 `editor` 构建分发，产包无需修改运行时代码即可加载 | [Phase 4–6](/phases/phase-4-6) |
+| **Phase 6** | 创作与后台 | Author | 已完成 | 全部四批创作与运营工坊（分类可吸附积木与代码双向编辑工作区、节点预览与全图／全项目同构试玩、扩展命令与节点钩子隔离、「我的积木」后量子签名工坊〔默认 ML-DSA-65、离线托底 SLH-DSA-SHA2-192s，兼容历史 Ed25519 验签〕、多图与音视频／多语言／控件级皮肤资源包工作区、`ops:console`、`telemetry:sink` 及多图多章节整项目 `bundle` 导出读回）已通过浏览器及四端原生验收；Author 严格只随 `editor` 构建分发，产包无需修改运行时代码即可加载 | [Phase 4–6](/phases/phase-4-6) |
 
 ## 依赖顺序
 

@@ -437,8 +437,8 @@
   | `list.issuedAt` / `list.expiresAt` | `number` | 签发与过期时间戳（UTC 秒） |
   | `list.publishers` | `Array<{ name, publicKey, fingerprint }>` | 官方登记发布者公钥与 SHA-256 指纹表 |
   | `list.revoked` | `Array<{ fingerprint, revokedAt, reason }>` | 已撤销公钥指纹列表（撤销仅阻断后续新装载，不影响已装载单元） |
-  | `alg` | `'ed25519'` | 签名算法 |
-  | `signature` | `string` | 对应框架根公钥的 Base64 Ed25519 签名 |
+  | `alg` | `'ml-dsa-65' \| 'slh-dsa-sha2-192s' \| 'ed25519'` | 签名算法（当前默认 `'ml-dsa-65'`，离线根托底 `'slh-dsa-sha2-192s'`；`'ed25519'` 仅保留用于历史清单兼容验签） |
+  | `signature` | `string` | 对应框架根公钥的 Base64 签名（编码与字节长度匹配所声明的 `alg`） |
 
 - 错误码：`PROTOCOL_VERSION_UNSUPPORTED`、`RATE_LIMITED`、`ONLINE_OFFLINE`、`ONLINE_TIMEOUT`、`ONLINE_SERVER_ERROR`、`ONLINE_NOT_FOUND`
 - 完整调用示例：

@@ -40,7 +40,7 @@ Phase 0 建立的是「什么东西可以被装进来、装进来之后能拿到
 | RPM 生成器与启动校验器 | Kernel | `rpm.json`、`manifestHash`、入口哈希核对 | 已完成 |
 | 装载器 | Kernel | `kernel:loader`、`kernel:unit-files`、`kernel:pack-reader@1` | 已完成 |
 | guard 准入与审计 | Kernel | `guard:report`、分类与写边判定、原因码 | 已完成 |
-| 签名核验与信任存储宿主绑定 | Kernel | Ed25519 验签、清单序号防回滚、宿主侧信任存储 | 已完成 |
+| 签名核验与信任存储宿主绑定 | Kernel | 后量子验签（ML-DSA-65／SLH-DSA-SHA2-192s，保留历史 Ed25519 验签）、根轮换与清单序号防回滚、宿主侧信任存储 | 已完成 |
 | 能力注入与缺省降级 | Kernel、Platform | `caps:*`、`platform:host`、按单元裁剪的 `ctx` | 已完成 |
 | 宿主抽象双端骨架 | Platform | `host:backend@1`、网页与 Tauri 两条实现 | 已完成 |
 | 应用外壳 | Platform | 内置外壳、独立源信任页、下载浮层静态形态 | 已完成 |

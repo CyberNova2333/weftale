@@ -1,118 +1,88 @@
 {
   "schemaVersion": 1,
-  "reviewedThrough": "43863b8e8b715d70c307fea5fb11b839bb05dfc4",
-  "previousDocumentationCommit": "6b6bf6de531ef86ca971856aa66909073753a9e3",
-  "reviewedAt": "2026-12-02T14:23:01.445068+00:00",
+  "reviewedThrough": "32848bba87ad2c2764a1215565badd4edcff4cc3",
+  "previousDocumentationCommit": "3452eeebd2586767ca52aa6fabbe53d425c2359f",
+  "previousReviewedThrough": "43863b8e8b715d70c307fea5fb11b839bb05dfc4",
+  "reviewedAt": "2026-12-06T12:29:49+00:00",
   "scope": "committed",
-  "reviewMethod": "current-source-reconciliation",
-  "snapshotCommitCount": 396,
-  "replacesUnavailableBaseline": "19b32c8533853419bac0b76ee0ff686ceff75fa6",
+  "reviewMethod": "incremental-commit-review",
+  "reviewedCommitCount": 63,
   "reviewCoverage": {
     "siteRoutePages": 132,
-    "fullTextRoutePages": 128,
-    "currentAndHistoricalSectionsRoutePages": 4,
-    "rootReadmes": 2,
     "owningRepoDocs": 10,
     "interactiveDiagrams": 13,
-    "apiCatalogItemsPerLocale": 8,
+    "updatedDocsPagesPerLocale": 7,
+    "otherUpdatedDocsFiles": [
+      "src/core/online/README.md",
+      "meta.json"
+    ],
     "notes": [
-      "旧基线对象不可用；按冻结源码、测试与当前页面重建内容核对，不代表逐条审计全部历史提交。",
-      "四份中英阶段状态和项目更新长页分层核对当前摘要、新增记录与历史记录；历史验收没有冒充本轮复跑。",
-      "工程导读的十个包装路由已计入站点路由总数；十份 owning 正文另计。",
-      "后续发布编排提交已安全整合，维护 README 单独核对当前固定版本发布流程；未将新体验发布行为混入冻结业务语义。"
+      "逐条核对 reviewedThrough 上一终点至本次业务基线之间的 63 个已提交变更，涵盖单精度战斗二至八人全部合法分队闭合、官方签名清单后量子信任根轮换、Web 三发行入口第三方许可、Author 可吸附积木工作区、受控方法装载生命周期与双源网页预览流程。",
+      "全量静态与 Playwright 实测均在以 32848bba 为底、仅叠入本轮 docs 改动的独立洁净 worktree 中执行，未受工作区内其他并行未提交改动影响。",
+      "src/core/online/README.md 已同步为 ml-dsa-65 默认／slh-dsa-sha2-192s 托底／历史 ed25519 兼容结构。",
+      "工作区中 repo-docs/（含 repo-docs/change-log.md）存在并行扩展商店未提交改动，本轮完整保留未触碰，待并行改动合入后再补记导读变更行。"
     ]
   },
   "validation": {
     "docsBuild": "passed",
+    "baseChecked": "/weftale/",
     "htmlPages": 132,
-    "internalLinks": 13118,
-    "contentLinksChecked": 3283,
-    "linkScope": "rendered main content; shared navigation tested interactively",
+    "totalHtmlFiles": 146,
+    "internalLinks": 13168,
+    "contentLinksChecked": 3429,
+    "linkScope": "rendered main content across compiled /weftale/ HTML pages",
     "internalLinksAndAnchors": "passed",
     "privateMaterialExclusion": "passed",
-    "markdownLinks": 1780,
+    "markdownLinks": 1793,
     "markdownFilesEnumerated": 134,
     "includedMarkdownSources": 9,
     "markdownContentCheck": "passed",
-    "includeGateRegressionCases": 10,
     "repoDocs": {
       "errors": 0,
       "warnings": 7
     },
     "playwright": {
-      "browser": "Chromium 143.0.7499.4",
+      "browser": "Chromium 159.0.8154.6",
       "base": "/",
-      "checksPassed": 28,
-      "checksFailed": 0,
-      "pageErrors": 0,
-      "consoleErrors": 0,
-      "failedResources": 0,
       "viewportWidths": [
         1440,
         390
       ],
-      "changedPagesChecked": 14,
-      "changedPageChecks": "passed",
-      "interactionChecksPassed": 10,
-      "normalHttpCache": [
-        {
-          "context": "1440 zh-CN",
-          "servedFromCache": 261
-        },
-        {
-          "context": "1440 en-US",
-          "servedFromCache": 174
-        },
-        {
-          "context": "390 zh-CN",
-          "servedFromCache": 132
-        },
-        {
-          "context": "390 en-US",
-          "servedFromCache": 97
-        }
-      ],
+      "contexts": 4,
+      "routesPerLocale": 10,
+      "checksPassed": 40,
+      "checksFailed": 0,
+      "interactionChecksPassed": 4,
+      "interactionChecksFailed": 0,
+      "pageErrors": 0,
+      "consoleErrors": 0,
+      "failedResources": 0,
       "expectedResourceEventKinds": [
-        "JavaScript-disabled CSP blocks for script preload requests",
-        "document navigation cancellation when replacing a diagram iframe"
+        "document navigation cancellation when replacing a diagram iframe (6 aborts)"
       ],
-      "supplementalChecks": {
-        "checksPassed": 29,
-        "checksFailed": 0,
-        "pageErrors": 0,
-        "consoleErrors": 0,
-        "failedResources": 0,
-        "diagramPages": 13,
-        "diagramLayoutsMeasured": 10,
-        "apiExamplesPerLocale": 8,
-        "clipboard": "passed",
-        "scope": [
-          "源码导读语言入口、无脚本入口和新标签导航",
-          "普通锚点与英文单页路由偏好",
-          "双语 API 示例、筛选、复制和正文跳转",
-          "交互图语义节点、资源及双视口文字布局"
-        ]
-      }
-    },
-    "projectRegression": {
-      "integrationHead": "3dfc07c40d6acd292e545e89eaf07bbe8408efc5",
-      "typecheck": "passed",
-      "testFilesPassed": 277,
-      "testFilesSkipped": 11,
-      "testsPassed": 1834,
-      "testsSkipped": 192,
-      "testsFailed": 0,
-      "pagesPublicationTestsPassed": 2,
-      "nativeHardwareRerun": false
+      "scope": [
+        "双语首页、changelog、status、phase-0/3/4-6、phases 总览、about、troubleshooting 与 plugins/battle（10 组中英路由 × 2 视口 × 对应语言上下文 = 40 项路由校验）",
+        "深浅色主题切换、中英语言切换、交互图 iframe 加载与 390px 移动端导航抽屉 4 项交互"
+      ]
     },
     "compiledHtmlPrivacyCheck": {
       "htmlFiles": 146,
       "matches": 0
     },
-    "themeLocalization": {
-      "uiMessagesPerLocale": 15,
-      "componentRenderCasesPassed": 4,
-      "reactiveLocaleSwitch": "passed"
+    "projectRegression": {
+      "integrationHead": "32848bba87ad2c2764a1215565badd4edcff4cc3",
+      "typecheck": "passed",
+      "testFilesPassed": 311,
+      "testFilesSkipped": 11,
+      "testsPassed": 2771,
+      "testsSkipped": 201,
+      "testsFailed": 0,
+      "nativeBattleContracts": {
+        "linuxWebkitgtk": 549,
+        "windows11Webview2": 433,
+        "android14EmulatorSystemWebview": 433,
+        "macos1583Wkwebview": 433
+      }
     }
   }
 }
