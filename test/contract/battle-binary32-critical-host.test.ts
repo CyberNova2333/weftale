@@ -311,7 +311,7 @@ it('旧目标倒下后新核心格只用自己的防守，低 HP 按实际余量
   expect(defender(result, 'e1')).toMatchObject({ hp: 10080, remaining: 0 })
 })
 
-const eightUnitRosters = [{ allies: 3, enemies: 5 }, { allies: 4, enemies: 4 }, { allies: 5, enemies: 3 }]
+const eightUnitRosters = [{ allies: 1, enemies: 7 }, { allies: 2, enemies: 6 }, { allies: 3, enemies: 5 }, { allies: 4, enemies: 4 }, { allies: 5, enemies: 3 }]
 
 const guardRosters = [
   { allies: 5, enemies: 1 }, { allies: 4, enemies: 2 }, { allies: 2, enemies: 4 }, { allies: 1, enemies: 5 },
@@ -320,7 +320,7 @@ const guardRosters = [
 ]
 
 function rosterSpec({ allies, enemies }: { allies: number; enemies: number }, automatic = false) {
-  const cells = [0, 8, 2, 6, 5, 1].slice(0, allies + enemies - 2)
+  const cells = [0, 8, 2, 6, 5, 1, 3].slice(0, allies + enemies - 2)
   // 保留三对三的四个旁观者，在原有两种七人分队中把新增成员放在格 5。
   const enemyCells = (cells.length === 5 ? [0, 8, 5, 2, 6] : cells).slice(0, enemies - 1)
   const members = cells.map(cell => ({ side: enemyCells.includes(cell) ? 'enemy' as const : 'ally' as const, cell, guard: 1 }))
@@ -410,6 +410,21 @@ const enemyRosters = [
   { allies: 4, enemies: 3 }, { allies: 1, enemies: 6 }, { allies: 2, enemies: 5 }, { allies: 5, enemies: 2 },
   ...eightUnitRosters,
 ]
+
+it.each([{ allies: 1, enemies: 8 }, { allies: 4, enemies: 5 }])(
+  '九人 $allies 对 $enemies 带暴击或防守时，在取数前拒绝提交并保持快照和零通知', async roster => {
+    const t = await fixture()
+    t.slot.select('binary32-basic')
+    const spec = rosterSpec(roster)
+    let notices = 0
+    harness.root.on('battle:on-action', () => { notices++ })
+    harness.root.on('battle:on-turn', () => { notices++ })
+    await t.host.start(spec)
+    const before = t.frame()
+    await expect(t.host.dispatch(switchTurn(outerTargets(roster.enemies)))).rejects.toThrow('带暴击或防守被动时，整场至多八名单位')
+    expect(t.frame()).toEqual(before)
+    expect(notices).toBe(0)
+  })
 
 it.each(enemyRosters.flatMap(roster => [0, 1].map(remaining => ({ ...roster, remaining }))))(
   '$allies 对 $enemies，我方末位开场有 $remaining 次防守时逐手核对敌方命中', async ({ allies, enemies, remaining }) => {
