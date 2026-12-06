@@ -31,6 +31,8 @@ guard 是装载器的一部分，是装载流程中的一个**阶段**，不是�
   new-tab-label="在新窗口全屏打开 ↗"
 />
 
+图示摘取分类和写边分支：分类以 `pack.json` 的 `kind`、`entry` 与 `data/`、`assets/`、`code/` 布局交叉核验，不扫描 JS／TS／WASM 语法。代码入口须为单文件打包后 ESM；签名、预算、能力及其他准入规则仍需通过。
+
 下表按判定职责分层；`judge` 是一个纯函数，函数内部各项检查的先后顺序以 `src/core/kernel/guard/judge.ts` 为准。
 
 | 阶段 | 做什么 | 主要代码 | 失败码 |

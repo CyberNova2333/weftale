@@ -61,7 +61,7 @@ Public read-only methods (`mode: 'read'`, `policy: 'public'`):
 - `saveDraft()`: Outputs raw draft JSON text verbatim.
 - `checkIrCompatibility(ir)`: Checks script IR or pack manifest IR compatibility ranges, throwing on unsupported targets.
 - `projectSnapshot()`: Returns a read-only project snapshot containing `activeGraphId`, cloned `graphs`, ordered `chapters`, and `flagNamespaces`.
-- `listGraphs()`: Returns cloned entries and IDs for all graphs in the current project.
+- `listGraphs()`: Returns a sorted array of graph IDs (`string[]`) for the current project; use `projectSnapshot().graphs` for cloned graphs.
 - `listChapters()`: Returns cloned chapter definitions (`id`, `title`, `entry`, `after`/`before`, `requires`).
 
 Built-in write and export methods (`mode: 'write'`, `policy: 'closed'`, invoked only by the built-in shell via `AuthorControl`):

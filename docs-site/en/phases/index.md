@@ -34,6 +34,8 @@ Status strictly follows four values: **Completed / Testing / In Progress / Plann
   new-tab-label="Open Fullscreen ↗"
 />
 
+Phase 5 completion covers framework protocols, host bridges, and client workflows. Real online operation still requires compatible servers and payment providers; missing required capabilities fail explicitly. Phase 6 Author ships only in the separate `editor` build. Completion markers do not claim pending hardware acceptance or production-service integration is finished.
+
 Dependencies represent **functional prerequisites**, not serialization barriers to parallel work. For instance, Phase 2 presentation interfaces can be stabilized near the end of Phase 1; however, no interface appears in public documentation until it is registered and implemented within its owning phase.
 
 ## Common Exit Criteria

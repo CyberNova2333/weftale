@@ -94,12 +94,12 @@ Iron rules:
 | --- | --- | --- |
 | Claimed | Unit is in active load set; touching data refreshes last claimed timestamp | Transitions to claimed upon mount, preserving attribution even if untouched |
 | Orphan | Unit stable ID is absent from active load set | Status changes only; data preserved |
-| GC Candidate | Orphan + declared `public` + threshold exceeded | Requires explicit user confirmation; never purged automatically |
+| Cleanup checklist item | Every orphan data block | Thresholds affect prompts, ordering, and defaults; deletion still requires explicit selection and secondary confirmation |
 | Purged | Deleted by framework upon user confirmation | Equivalent to "this data never existed" |
 
 Two critical nuances:
 
-- **Timers baseline against the last claim timestamp, not the unmount timestamp**. Units frequently mounted and unmounted refresh timestamps upon every claim, preventing accidental cleanup; only units absent for extended periods accumulate toward candidacy.
+- **Timers baseline against the last claim timestamp, not the unmount timestamp**. Actual data access refreshes the timestamp; mounting and unmounting alone do not. Age and size thresholds affect prompts, ordering, and default selection of public blocks; users can manually select other orphans.
 - **Mounting alone does not refresh claim timestamps**. Mounting transitions state to claimed, but only active data access refreshes `lastClaimedAt`; attribution marks are never deleted. This prevents losing attribution when mounted and immediately unmounted, while avoiding false "still active" classifications for idle units.
 
 In the current implementation, `save:orphans.list()` computes `orphan` based on whether the unit's stable ID exists in the active set; `lastClaimedAt` updates during save, load, and `readPublicBlock` operations. The complete state machine and threshold evaluation live in `src/core/save/gc.ts` and `src/core/save/manager.ts` (`scanGc`, `skipGcBatch`, `purgeOrphans`).
@@ -150,7 +150,7 @@ Additionally:
 
 - The trust store is permanently immune to GC, excluded from effect management, and unmanaged by hot reload; see [Trust & Signatures](/en/concepts/trust).
 - Purging targets the orphan pool only; "cleanup" cannot be weaponized to delete data actively used by others.
-- Orphaned `public` blocks are default-checked; orphaned `closed` flag blocks stored in save slots for unloaded units are **never auto-cleaned or default-checked**, and are stripped only if the user **explicitly checks them and confirms the secondary confirmation dialog** in the in-app modal or Settings Storage & Cleanup manual scan (removing only that unloaded unit's namespaced flags, `record.units` entry, and orphaned `growth` metadata while keeping slot containers, `core:`/`sui:`, and other units intact).
+- Only orphaned `public` blocks that meet an age or size threshold are default-checked; orphaned `closed` flag blocks stored in save slots for unloaded units are **never auto-cleaned or default-checked**, and are stripped only if the user **explicitly checks them and confirms the secondary confirmation dialog** in the in-app modal or Settings Storage & Cleanup manual scan (removing only that unloaded unit's namespaced flags, `record.units` entry, and orphaned `growth` metadata while keeping slot containers, `core:`/`sui:`, and other units intact).
 - Closed `SaveGcControl` handles are injected privately into the built-in shell via `config.onGcControl`, omitted from ordinary `ctx` services, and expose zero mechanism slots; `save:orphans` remains read-only (`list()`), preventing extensions from registering, scanning, or purging orphan data.
 
 ## Cleanability Declarations
@@ -202,7 +202,7 @@ GC prompts **must not use host-native message boxes**; they are implemented as a
 | `save:on-orphan-detected` notification | Completed | Broadcasts affected attribution records upon unit unmount |
 | Missing unit notices during load | Completed | Retains flags and state while notifying user of missing units |
 | Post-`boot:settled` scanning | Completed | `afterFirstFrame()` asynchronously emits `boot:settled` after first frame and invokes `shell.settle()` |
-| GC prompt & itemized checklist UI | Completed | Displays name, ID, last claim time, byte size, neutral summary, and classification; `public` default-checked, `closed` never auto-cleaned |
+| GC prompt & itemized checklist UI | Completed | Displays name, ID, last claim time, byte size, neutral summary, and classification; qualifying `public` blocks default-checked, `closed` never auto-cleaned |
 | User configuration & thresholds | Completed | Enabled by default (`30d / 64 MiB / 7d` cooldown across `0`/`7`/`30` days) plus `core:settings` Storage & Cleanup panel |
 | Purging orphan data | Completed | `purgeOrphans` enforces GC1–GC6 fail-closed cleanup of `'publicBlocks'` and explicit opt-in secondary-confirmed stripping of unloaded units' `closed` slot flag blocks |
 | `save:on-gc-completed` event | Completed | Emits cleanup outcome summary upon each successful `purgeOrphans` execution |

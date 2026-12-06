@@ -22,6 +22,8 @@ Related pages: [ScriptPlay Large Plugin](/en/plugins/scriptplay), [Script IR v1 
   new-tab-label="Open in Fullscreen ↗"
 />
 
+The example edges are `start → hall` (`demo:met` is true) and `hall → start` (unconditional). Both endpoints name nodes shown in the graph. IR validation rejects edges pointing to missing nodes in the current graph.
+
 | Layer | Responsibility | Primary Consumer |
 | :--- | :--- | :--- |
 | **Node Graph** | Topology of scenes, chapters, and routes; edges carry conditions, weights, and single-use flags | Author (authoring), ScriptPlay (progression) |

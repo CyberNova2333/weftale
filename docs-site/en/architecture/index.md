@@ -31,6 +31,8 @@ Host differences do not lie across this main spine; rather, they are detected by
   new-tab-label="Open in Fullscreen ↗"
 />
 
+Assembly starts in `src/boot`: it selects the host, loads Kernel, and injects host capabilities into root-plugin configuration. `src/core` and `src/shared` do not call back into boot.
+
 There are 16 Large Plugins by design; currently **all 16 have concrete `contract.ts` implementations**: Kernel, Asset, ScriptPlay, Stage, Audio, Text, Save, Translate, Explore, Collection, Extra, Online, and Author are completed (Author's optional third-party view and telemetry receiver slots remain vacant by design), while Platform, Battle, and Growth remain in progress. Among them, Author enters the RPM for the `editor` target only (16 root plugins), while the `runtime` target registers the other 15 (including Online). For individual contracts, see [Large Plugins Summary](/en/plugins/), and for boot/loader internals see the [Engineering Source Guide](/repo-guide/).
 
 ## Layer Responsibilities

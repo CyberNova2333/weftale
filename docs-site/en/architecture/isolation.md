@@ -24,6 +24,8 @@ Related pages: [Translation Layer](/en/concepts/translation), [Translate Large P
   new-tab-label="Open in Fullscreen ↗"
 />
 
+The final node is the third-party translator ESM export `decode()`; Rust WASM is not a mandatory next step. Built-in HCA/font processing and ZIP archive processing use separate task workers. They share isolation infrastructure, not one translator execution chain.
+
 | Component | Permitted | Prohibited |
 | :--- | :--- | :--- |
 | iframe | Execute scripts, spawn Worker, communicate via MessageChannel | Same-origin access, reading parent DOM, accessing parent storage; networking forbidden via bootstrap CSP |

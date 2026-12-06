@@ -90,6 +90,8 @@ Additional constraints:
   new-tab-label="Open in Fullscreen ↗"
 />
 
+Budget checks run twice: once for fetched file bytes and again for the decoded or generated resource. Built-in limits are 256 MiB and 512 MiB respectively. Translation outputs pass ordinary datapack/resource-pack admission; only admitted resource packs enter the source stack.
+
 | Stage | Responsibility | Implementation Position | Mechanism Slot |
 | --- | --- | --- | --- |
 | ① Resolve | VPath → candidate sources; variant resolution, aliases, in-package redirects | `asset:resolver@1` | `asset:resolve-path`, `asset:resolve-source-order` |

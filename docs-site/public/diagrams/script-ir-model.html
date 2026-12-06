@@ -5336,7 +5336,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
          data-preset-badge-editorial-plate="ARCHIFY / PLATE 04">
       <svg viewBox="0 0 852 596" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-tree-ui="" data-tree-direction="down" data-reader-fit="intrinsic-height" data-reader-min-text="7.5">
         <title id="archify-diagram-title">Weftale 剧本 IR 两层混合模型</title>
-        <desc id="archify-diagram-description">节点拓扑图 + 节点内线性指令流</desc>
+        <desc id="archify-diagram-description">节点拓扑图与节点内线性指令流。结构示例只使用已列出的 start 与 hall 节点；边的本图目标必须存在，条件由 VM 求值。</desc>
         <!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
@@ -5502,15 +5502,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <text data-node-label="" x="533" class="t-primary tree-label" font-size="13" font-weight="560" text-anchor="middle"><tspan x="533" y="318.5">边: start -&gt; hall</tspan></text>
           <text data-detail="context" x="533" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="533" y="337.5">条件：demo:met 为 true</tspan></text>
         </g>
-        <g id="node-edge_2" data-node-id="edge_2" data-node-label="边: start -&gt; stay" tabindex="0" role="button" aria-label="Focus 边: start -&gt; stay, 未满足时隐藏/禁用, Leaf" aria-pressed="false" data-node-kind="external" data-node-sublabel="未满足时隐藏/禁用" data-node-context="Leaf" data-tree-depth="2" data-tree-ancestors="edges graph" class="tree-hue-database">
-          <title>边: start -&gt; stay · 未满足时隐藏/禁用 · Leaf</title>
+        <g id="node-edge_2" data-node-id="edge_2" data-node-label="边: hall -&gt; start" tabindex="0" role="button" aria-label="Focus 边: hall -&gt; start, 无条件返回起点, Leaf" aria-pressed="false" data-node-kind="external" data-node-sublabel="无条件返回起点" data-node-context="Leaf" data-tree-depth="2" data-tree-ancestors="edges graph" class="tree-hue-database">
+          <title>边: hall -&gt; start · 无条件返回起点 · Leaf</title>
 
           <rect x="649" y="294" width="171" height="59" rx="10" class="c-mask"/>
           <rect x="649" y="294" width="171" height="59" rx="10" class="c-external tree-leaf" data-animate="node" style="--step:2" stroke-width="1"/>
 
           <circle cx="734.5" cy="294" r="2.6" class="tree-socket" stroke-width="1.4"/>
-          <text data-node-label="" x="734.5" class="t-primary tree-label" font-size="13" font-weight="560" text-anchor="middle"><tspan x="734.5" y="318.5">边: start -&gt; stay</tspan></text>
-          <text data-detail="context" x="734.5" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="734.5" y="337.5">未满足时隐藏/禁用</tspan></text>
+          <text data-node-label="" x="734.5" class="t-primary tree-label" font-size="13" font-weight="560" text-anchor="middle"><tspan x="734.5" y="318.5">边: hall -&gt; start</tspan></text>
+          <text data-detail="context" x="734.5" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="734.5" y="337.5">无条件返回起点</tspan></text>
         </g>
 
         <!-- Branch toggles -->

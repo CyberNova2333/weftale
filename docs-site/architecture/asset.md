@@ -86,6 +86,8 @@ assets/main/skin/tokens.json
   new-tab-label="在新窗口全屏打开 ↗"
 />
 
+图中的预算分两次核验：读取后检查文件体积，解码或生成后再检查交付资源体积，内置上限分别为 256 MiB 与 512 MiB。翻译产物按普通数据包／资源包准入，其中获准装载的资源包才进入来源栈。
+
 | 段 | 职责 | 实现位 | 机制插槽 |
 | --- | --- | --- | --- |
 | ① 解析 | VPath → 候选来源；变体候选、别名、包内重定向 | `asset:resolver@1` | `asset:resolve-path`、`asset:resolve-source-order` |

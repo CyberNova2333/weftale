@@ -35,6 +35,8 @@ This establishes core invariants: never polls or stalls render loops; policy eng
   new-tab-label="Open in Fullscreen ↗"
 />
 
+The diagram selects classification and write-edge branches. Classification cross-checks `kind` and `entry` in `pack.json` against the `data/`, `assets/`, and `code/` layout; it does not scan JS/TS/WASM syntax. A code entry must be a single bundled ESM file. Signature, budget, capability, and other admission rules still apply.
+
 The table below organizes phases by responsibility; `judge` is a pure function whose step sequence is codified in `src/core/kernel/guard/judge.ts`.
 
 | Stage | Responsibility | Primary Code | Failure Code |

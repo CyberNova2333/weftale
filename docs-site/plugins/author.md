@@ -57,7 +57,7 @@ Author 承载创作与后台能力。当前在内置编辑器工作台中已落�
 - `saveDraft()`：原样输出当前草稿文本。
 - `checkIrCompatibility(ir)`：校验剧本版本或包清单兼容范围，不兼容时抛出错误。
 - `projectSnapshot()`：返回当前整项目只读快照，包含当前激活剧图 ID（`activeGraphId`）、全部剧图拷贝（`graphs`）、章节编排（`chapters`）与项目声明的旗标命名空间（`flagNamespaces`）。
-- `listGraphs()`：返回当前项目中全部剧图的 ID 列表与副本摘要。
+- `listGraphs()`：返回当前项目中按 ID 排序的字符串数组（`string[]`）；剧图副本见 `projectSnapshot().graphs`。
 - `listChapters()`：返回当前项目中全部章节的定义副本（含 `id`、`title`、`entry`、`after`/`before`、`requires`）。
 
 编辑与导出方法（`mode: 'write'`、`policy: 'closed'`，经 `AuthorControl` 仅限内置编辑器调用）：

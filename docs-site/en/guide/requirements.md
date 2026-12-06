@@ -141,7 +141,7 @@ The repository hosts only framework source code and original samples. Never comm
 | "5174 is a second application window" | It is an isolated-origin trust page embedded by the shell via iframe |
 | "System Edge is strictly required to run the framework" | No; it is merely the default browser for the test configuration |
 | "`debug` and `release` artifacts can be mixed" | No; the host checks the channel and rejects mismatched handshakes |
-| "The repository should include sample media assets" | No; built-in samples are pure script data packs without images or audio |
+| "Built-in samples contain only script data" | Built-in samples include original framework story data and the `framework.battle` graphics resource pack; third-party work content is not distributed with the repository |
 
 ## Next Steps
 

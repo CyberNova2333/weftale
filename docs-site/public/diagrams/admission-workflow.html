@@ -5436,19 +5436,19 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <text data-detail="context" x="118" y="131" class="t-muted" font-size="8" text-anchor="middle">ZIP / 目录</text>
         </g>
 
-        <g id="node-exec_check" data-node-id="exec_check" data-node-label="包含可执行代码?" tabindex="0" role="button" aria-label="Focus 包含可执行代码?, JS/TS/WASM 检查, Guard 静态核验 › 读取与分析" aria-pressed="false" data-node-kind="backend" data-node-sublabel="JS/TS/WASM 检查" data-node-context="Guard 静态核验 › 读取与分析">
-          <title>包含可执行代码? · JS/TS/WASM 检查 · Guard 静态核验 › 读取与分析</title>
+        <g id="node-exec_check" data-node-id="exec_check" data-node-label="清单声明代码单元?" tabindex="0" role="button" aria-label="Focus 清单声明代码单元?, kind / entry / code/ 核验, Guard 静态核验 › 读取与分析" aria-pressed="false" data-node-kind="backend" data-node-sublabel="kind / entry / code/ 核验" data-node-context="Guard 静态核验 › 读取与分析">
+          <title>清单声明代码单元? · kind / entry / code/ 核验 · Guard 静态核验 › 读取与分析</title>
           <rect x="168" y="217" width="140" height="52" rx="8" class="c-mask"/>
           <rect x="168" y="217" width="140" height="52" rx="8" class="c-backend" data-animate="node" style="--step:1" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(174 223) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="238" y="238" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">包含可执行代码?</text>
-          <text data-detail="context" x="238" y="255" class="t-muted" font-size="8" text-anchor="middle">JS/TS/WASM 检查</text>
+          <text data-node-label="" data-detail-anchor="" x="238" y="238" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">清单声明代码单元?</text>
+          <text data-detail="context" x="238" y="255" class="t-muted" font-size="8" text-anchor="middle">kind / entry / code/ 核验</text>
         </g>
 
-        <g id="node-write_check" data-node-id="write_check" data-node-label="清单声明写边?" tabindex="0" role="button" aria-label="Focus 清单声明写边?, hook / intercept, 权限与写边策略 › 能力核验" aria-pressed="false" data-node-kind="security" data-node-sublabel="hook / intercept" data-node-context="权限与写边策略 › 能力核验">
-          <title>清单声明写边? · hook / intercept · 权限与写边策略 › 能力核验</title>
+        <g id="node-write_check" data-node-id="write_check" data-node-label="清单声明写边?" tabindex="0" role="button" aria-label="Focus 清单声明写边?, hook / intercept 等, 权限与写边策略 › 能力核验" aria-pressed="false" data-node-kind="security" data-node-sublabel="hook / intercept 等" data-node-context="权限与写边策略 › 能力核验">
+          <title>清单声明写边? · hook / intercept 等 · 权限与写边策略 › 能力核验</title>
           <rect x="288" y="341" width="140" height="52" rx="8" class="c-mask"/>
           <rect x="288" y="341" width="140" height="52" rx="8" class="c-security" data-animate="node" style="--step:2" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(294 347) scale(0.6875)">
@@ -5456,7 +5456,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="358" y="362" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">清单声明写边?</text>
-          <text data-detail="context" x="358" y="379" class="t-muted" font-size="8" text-anchor="middle">hook / intercept</text>
+          <text data-detail="context" x="358" y="379" class="t-muted" font-size="8" text-anchor="middle">hook / intercept 等</text>
         </g>
 
         <g id="node-policy_check" data-node-id="policy_check" data-node-label="目标 Policy 检查" tabindex="0" role="button" aria-label="Focus 目标 Policy 检查, closed/public/trusted, 权限与写边策略 › 能力核验" aria-pressed="false" data-node-kind="security" data-node-sublabel="closed/public/trusted" data-node-context="权限与写边策略 › 能力核验">
@@ -5799,6 +5799,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <ul>
           <li>纯数据包不声明代码写边；非内置未签名包仍须按归档摘要批准，其他准入检查照常执行</li>
           <li>代码单元的写边须声明 targets 并通过 policy 检查；服务调用另按方法级 policy 校验</li>
+          <li>分类依据 pack.json 的 kind、entry 和 data/、assets/、code/ 文件布局交叉核验，不扫描 JS／TS／WASM 语法；代码入口须为单文件打包后 ESM</li>
+          <li>分类写边包括 hook、intercept 与 isolate-provide；方法调用另按方法级策略授权。图只摘取分类与写边分支，签名、预算、能力等检查仍适用</li>
         </ul>
       </div>
     </div>

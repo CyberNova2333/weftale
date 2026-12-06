@@ -27,6 +27,8 @@ Weftale 的架构可以压缩成一句话：**构建期焊死的根骨架，加�
   new-tab-label="在新窗口全屏打开 ↗"
 />
 
+图中装配方向从 `src/boot` 指向核心：启动层识别宿主、载入 Kernel，并通过配置向根插件注入宿主能力；`src/core` 与 `src/shared` 不反向调用启动层。
+
 设计上共 16 个大插件；当前 **16 个均已落地** `src/core/<id>/contract.ts`：Kernel、Asset、ScriptPlay、Stage、Audio、Text、Save、Translate、Explore、Collection、Extra、Online、Author 为已完成（Author 第三方扩展视图与埋点接收实现位保持默认空缺），Platform、Battle、Growth 为实现中。其中 Author 只进入 `editor` 目标的 RPM（共 16 个根插件），`runtime` 目标登记其余 15 个（含 Online）。逐个契约见[大插件总表](/plugins/)，核心启动与装载源码拆解见[源码导读总览](/repo-guide/)。
 
 ## 各层职责

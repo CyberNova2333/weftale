@@ -70,6 +70,8 @@ Weftale 的功能面由 **16 个大插件**承担。大插件的集合在构建�
   new-tab-label="在新窗口全屏打开 ↗"
 />
 
+图中 Translate 的产物由用户选择后交给 Kernel 准入；Asset 随后读取其中已装载的资源包。ScriptPlay → Save 表示场景进入事件：Save 监听该事件触发自动存档，并向 `script:vm` 获取快照。
+
 主要调用及产物流向如下（服务调用经 Cordis 解耦，图中虚线表示待装载产物）：
 
 - **Kernel ──→ Platform**：读取 `host:backend@1`，固定本次装载后端；

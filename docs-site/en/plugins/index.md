@@ -74,6 +74,8 @@ Large plugins never `import` each other directly; they communicate solely via Co
   new-tab-label="Open Fullscreen in New Window ↗"
 />
 
+Translate output reaches Kernel admission after user selection; Asset then reads admitted resource packs. The ScriptPlay → Save arrow denotes the scene-enter event: Save listens for it to trigger auto-save and obtains snapshots from `script:vm`.
+
 The main service calls and output flow are shown below. Service calls use Cordis; the dashed diagram edge denotes outputs awaiting loading:
 
 - **Kernel ──→ Platform**: Reads `host:backend@1`, fixing the loader backend for the current run;
