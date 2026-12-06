@@ -13,6 +13,12 @@ This page records only publicly verifiable modifications: documentation content,
 
 ## 2026-12-06
 
+### Battle `binary32-basic` 9-Unit Single-Target Critical & Guard Expansion
+
+- Expanded `Battle`'s opt-in single-precision formula (`binary32-basic`) for opening critical-hit and one-shot critical-guard passives to cover all legal 2-to-9-unit formations (adding 9-unit `5v4`, `4v5`, `3v6`, `2v7`, and `1v8` within the 1–5 ally / 1–9 enemy cap), covering alternating turns, full-roster and sole-defender multi-hit guarding, defeated ninth-member empty-target validation, threshold boundaries, reversed rosters, and out-of-bounds atomic rollback. Formations of 10+ units with passives, multi-target hits, and multi-cell hits remain outside scope.
+- Verified in an isolated clean worktree: `pnpm run typecheck` passed; full Node/browser regression passed `2,853 passed / 201 skipped` (311 passed / 11 skipped files, 0 failed); focused dual-host contracts passed 229 checks each on Node and system Edge (458 combined) alongside 563 per-hit reference checks each (1,126 combined); native runs passed 908 checks on Linux WebKitGTK and 792 checks each on Windows 11 WebView2, Android 14 emulator System WebView, and macOS 15.8.3 WKWebView (all 0 skipped, 0 failed).
+- Also corrected the `src/core/battle/pack/binary32-basic.ts` path reference in historical rows of the bilingual status pages.
+
 ### Battle `binary32-basic` 1v7 & 2v6 Closure, Post-Quantum Offline Test Certificates & Documentation Sync
 
 - Completed all legal 2-to-8-unit formations under `Battle`'s opt-in single-precision formula (`binary32-basic`) for opening critical-hit and one-shot critical-guard passives (adding `1v7` and `2v6` within the 1–5 ally / 1–9 enemy cap), covering alternating turns, sole-defender multi-hit guarding, defeated empty-target validation, and out-of-bounds atomic rollback. Formations of 9+ units with passives, multi-target hits, and multi-cell hits remain outside scope.
