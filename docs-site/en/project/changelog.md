@@ -11,6 +11,13 @@ This document was translated by an AI language model. In case of any discrepanci
 
 This page records only publicly verifiable modifications: documentation content, implementation states, merged bug fixes, and completed test results. The project does not currently publish semantic version tags, ordering records by date; internal tracking numbers, commit hashes, or private audit logs are omitted.
 
+## 2026-12-07
+
+### Battle `binary32-basic` 11-to-14-Unit Closure (All Legal 2–14 Unit Single-Target Critical & Guard Formations)
+
+- Expanded `Battle`'s opt-in single-precision formula (`binary32-basic`) for opening critical-hit and one-shot critical-guard passives across all remaining legal formations (`5v6`, `4v7`, `3v8`, `2v9`, `5v7`, `4v8`, `3v9`, `5v8`, `4v9`, and `5v9`), closing all 45 legal rosters within the 1–5 ally / 1–9 enemy cap and covering alternating turns, full-roster defenders, full-grid enemy bystander cell swaps, defeated last-member empty-target validation, and pre-roll rejection with atomic rollback for 6-ally and 15-unit encounters. Multi-target hits and multi-cell hits remain outside scope.
+- Verified in an isolated clean worktree: `pnpm run typecheck` passed; full Node/browser regression passed `3,095 passed / 201 skipped` (311 passed / 11 skipped files, 0 failed); focused dual-host contracts passed 350 checks each on Node and system Edge (700 combined) alongside 1,194 per-hit reference checks each (2,388 combined); native runs passed 1,660 checks on Linux WebKitGTK and 1,544 checks each on Windows 11 WebView2, Android 14 emulator System WebView, and macOS 15.8.3 WKWebView (all 0 skipped, 0 failed).
+
 ## 2026-12-06
 
 ### Battle `binary32-basic` 10-Unit Single-Target Critical & Guard Expansion

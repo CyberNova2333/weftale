@@ -445,10 +445,73 @@ describe('多名单位各自的防守输入', () => {
     expect(t.state).toEqual(before)
   })
 
-  it.each([5, 6, 7, 8])('十一人编成在抽数前拒绝，九名旁观者中有 %i 名敌人', enemies => {
-    const t = lineup(Array.from({ length: 9 }, (_, i) => i < enemies ? 'enemy' : 'ally'))
+  const elevenToFourteen = [
+    { allies: 5, enemies: 6 }, { allies: 4, enemies: 7 }, { allies: 3, enemies: 8 }, { allies: 2, enemies: 9 },
+    { allies: 5, enemies: 7 }, { allies: 4, enemies: 8 }, { allies: 3, enemies: 9 },
+    { allies: 5, enemies: 8 }, { allies: 4, enemies: 9 },
+    { allies: 5, enemies: 9 },
+  ] as const
+
+  it.each(elevenToFourteen)('$allies 对 $enemies（共十一至十四人）时，双方轮流换目标并分别消耗防守', ({ allies, enemies }) => {
+    const pool = [0, 8, 5, 6, 2, 1, 7, 3]
+    const members = (['ally', 'enemy'] as const).flatMap(side =>
+      pool.slice(0, (side === 'ally' ? allies : enemies) - 1).map(cell => ({ side, cell, guard: 0.5 })))
+    const spec = criticalSpec(1, 0.5, { members, guardBothSides: true })
+    const state = spec.data as unknown as PackState
+    Object.assign(state.ruleset.damage, { variance: [1, 1] })
+    const words = [midpoint, 0, 0, midpoint, 0, midpoint, midpoint, 0, 0, midpoint, 0, 0, midpoint, 0, midpoint, 0, 0]
+    const targets = ['e0', 'a0', 'e' + (enemies - 1), 'a' + (allies - 1), 'e0', 'a0']
+    const damage = [640, 1280, 640, 640, 1280, 640]
+    const ends = [3, 6, 9, 12, 14, 17]
+    const remaining = [0, 1, 0, 0, 0, 0]
+    const expected = new Map(state.units.map(u => [u.id, { hp: u.hp, times: 1 }]))
+    let cursor = 0
+    for (const [hit, id] of targets.entries()) {
+      const target = state.units.find(u => u.id === id)!
+      const actor = state.units.find(u => u.id === (target.side === 'enemy' ? 'a1' : 'e1'))!
+      state.current = { actor: actor.id, target: id, kind: 'gather', position: Math.floor(hit / 2), combo: 0,
+        chain: -1, relayDamage: 0, expected: false, hitCells: { [id]: [target.cell] } }
+      const input: DamageInput = { actor: actor.id, targets: [id], expected: false, action: { kind: 'immediate', action: {} },
+        frame: { data: spec.data, random: { algorithm: 'mulberry32', state: spec.seed } } }
+      validateBinary32BeforeRolls(input)
+      const rolls = rollBinary32Critical(state, actor, target, false, () => words[cursor++]!)
+      state.current = { ...state.current, rolls }
+      const event = binary32Basic.resolve(input).events[0]!
+      expect([event.target, event.amount, cursor]).toEqual([id, damage[hit], ends[hit]])
+      target.hp -= event.amount!
+      const prior = expected.get(id)!
+      expected.set(id, { hp: prior.hp - damage[hit]!, times: remaining[hit]! })
+      for (const unit of state.units) {
+        expect({ hp: unit.hp, times: unit.statuses.find(s => s.key === 'crit-guard')?.times }).toEqual(expected.get(unit.id))
+      }
+    }
+  })
+
+  it.each(elevenToFourteen)('$allies 对 $enemies 时，空目标也校验末位倒下成员', ({ allies, enemies }) => {
+    const t = lineup(Array.from({ length: allies + enemies - 2 }, (_, i) => i < allies - 1 ? 'ally' : 'enemy'))
+    const observer = t.state.units[allies + enemies - 1]!
+    observer.hp = 0
     const before = structuredClone(t.state)
-    expect(() => t.hit()).toThrow('带暴击或防守被动时，整场至多十名单位')
+    const input = { ...t.input, targets: [] }
+    expect(binary32Basic.resolve(input)).toEqual({ events: [] })
+    expect(t.state).toEqual(before)
+    Object.assign(observer.passives[0]!, { trigger: 'round-end' })
+    const invalid = structuredClone(t.state)
+    expect(() => validateBinary32BeforeRolls(input)).toThrow(observer.id + '.passives')
+    expect(t.state).toEqual(invalid)
+  })
+
+  it.each([5, 6, 7, 8])('十一至十四人中我方六人对敌方 %i 人时在取样前拒绝', enemies => {
+    const t = lineup(Array.from({ length: 5 + enemies - 1 }, (_, i) => i < 5 ? 'ally' : 'enemy'))
+    const before = structuredClone(t.state)
+    expect(() => t.hit()).toThrow('我方须为 1–5 人')
+    expect(t.state).toEqual(before)
+  })
+
+  it('十五人编成（我方六人对敌方九人）在取样前拒绝', () => {
+    const t = lineup(Array.from({ length: 13 }, (_, i) => i < 5 ? 'ally' : 'enemy'))
+    const before = structuredClone(t.state)
+    expect(() => t.hit()).toThrow('完整编成须有 2–14 个单位')
     expect(t.state).toEqual(before)
   })
 

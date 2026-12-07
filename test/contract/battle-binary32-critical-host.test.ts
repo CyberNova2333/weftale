@@ -314,6 +314,12 @@ it('旧目标倒下后新核心格只用自己的防守，低 HP 按实际余量
 const eightUnitRosters = [{ allies: 1, enemies: 7 }, { allies: 2, enemies: 6 }, { allies: 3, enemies: 5 }, { allies: 4, enemies: 4 }, { allies: 5, enemies: 3 }]
 const nineUnitRosters = [{ allies: 1, enemies: 8 }, { allies: 2, enemies: 7 }, { allies: 3, enemies: 6 }, { allies: 4, enemies: 5 }, { allies: 5, enemies: 4 }]
 const tenUnitRosters = [{ allies: 1, enemies: 9 }, { allies: 2, enemies: 8 }, { allies: 3, enemies: 7 }, { allies: 4, enemies: 6 }, { allies: 5, enemies: 5 }]
+const elevenToFourteenRosters = [
+  { allies: 5, enemies: 6 }, { allies: 4, enemies: 7 }, { allies: 3, enemies: 8 }, { allies: 2, enemies: 9 },
+  { allies: 5, enemies: 7 }, { allies: 4, enemies: 8 }, { allies: 3, enemies: 9 },
+  { allies: 5, enemies: 8 }, { allies: 4, enemies: 9 },
+  { allies: 5, enemies: 9 },
+]
 
 const guardRosters = [
   { allies: 5, enemies: 1 }, { allies: 4, enemies: 2 }, { allies: 2, enemies: 4 }, { allies: 1, enemies: 5 },
@@ -321,6 +327,7 @@ const guardRosters = [
   ...eightUnitRosters,
   ...nineUnitRosters,
   ...tenUnitRosters,
+  ...elevenToFourteenRosters,
 ]
 
 function rosterSpec({ allies, enemies }: { allies: number; enemies: number }, automatic = false) {
@@ -423,22 +430,29 @@ const enemyRosters = [
   ...eightUnitRosters,
   ...nineUnitRosters,
   ...tenUnitRosters,
+  ...elevenToFourteenRosters,
 ]
 
-it.each([{ allies: 2, enemies: 9 }, { allies: 5, enemies: 6 }])(
-  '十一人 $allies 对 $enemies 带暴击或防守时，在取数前拒绝提交并保持快照和零通知', async roster => {
-    const t = await fixture()
-    t.slot.select('binary32-basic')
-    const spec = rosterSpec(roster)
-    let notices = 0
-    harness.root.on('battle:on-action', () => { notices++ })
-    harness.root.on('battle:on-turn', () => { notices++ })
-    await t.host.start(spec)
-    const before = t.frame()
-    await expect(t.host.dispatch(switchTurn(outerTargets(roster.enemies)))).rejects.toThrow('带暴击或防守被动时，整场至多十名单位')
-    expect(t.frame()).toEqual(before)
-    expect(notices).toBe(0)
-  })
+it.each([
+  { label: '我方超五人（六对五）', base: { allies: 5, enemies: 5 }, message: '我方须为 1–5 人' },
+  { label: '超出十四人上限（六对九）', base: { allies: 5, enemies: 9 }, message: '完整编成须有 2–14 个单位' },
+])('$label 时，在取数前拒绝提交并保持快照和零通知', async ({ base, message }) => {
+  const t = await fixture()
+  t.slot.select('binary32-basic')
+  const spec = rosterSpec(base)
+  const data = spec.data as unknown as PackState
+  const used = new Set(data.units.filter(u => u.side === 'ally').map(u => u.cell))
+  const freeCell = [0, 1, 2, 3, 5, 6, 7, 8].find(c => !used.has(c))!
+  data.units.push({ ...structuredClone(data.units.find(u => u.id === 'a0')!), id: 'a5', cell: freeCell, cells: [freeCell] })
+  let notices = 0
+  harness.root.on('battle:on-action', () => { notices++ })
+  harness.root.on('battle:on-turn', () => { notices++ })
+  await t.host.start(spec)
+  const before = t.frame()
+  await expect(t.host.dispatch(switchTurn(outerTargets(base.enemies)))).rejects.toThrow(message)
+  expect(t.frame()).toEqual(before)
+  expect(notices).toBe(0)
+})
 
 it.each(enemyRosters.flatMap(roster => [0, 1].map(remaining => ({ ...roster, remaining }))))(
   '$allies 对 $enemies，我方末位开场有 $remaining 次防守时逐手核对敌方命中', async ({ allies, enemies, remaining }) => {

@@ -5,6 +5,8 @@ description: 各阶段状态、测试记录、证据位置与尚未覆盖的平�
 
 # 当前状态与测试
 
+2026-12-07，显式单精度战斗公式 `binary32-basic` 将单目标暴击与一次性防守扩展至二至十四人全部 45 种合法分队（补齐十一至十四人 `5v6`、`4v7`、`3v8`、`2v9`、`5v7`、`4v8`、`3v9`、`5v8`、`4v9`、`5v9`，遵守我方 1–5 人、敌方 1–9 人限额），独立干净工作区类型检查与全量回归通过 3,095 项（311 个文件通过、11 个按平台跳过；201 项按平台条件跳过，0 失败），Node 与系统 Edge 聚焦共用契约各通过 350 项（合计 700 项）、逐击对照各通过 1,194 项（合计 2,388 项），四端原生 WebView 专项分别在 Linux WebKitGTK 通过 1,660 项、Windows 11 WebView2／Android 14 模拟器 System WebView／macOS 15.8.3 WKWebView 各通过 1,544 项（均 0 跳过、0 失败；单目标暴击与一次性防守的全部合法分队已闭合，多目标与多格攻击仍不在支持范围）。
+
 2026-12-06，显式单精度战斗公式 `binary32-basic` 将单目标暴击与一次性防守扩展至二至十人（我方 1–5 人、敌方 1–9 人范围内全部合法分队，补齐十人五对五、四对六、三对七、二对八与一对九），独立干净工作区类型检查与全量回归通过 2,933 项（311 个文件通过、11 个按平台跳过；201 项按平台条件跳过，0 失败），Node 与系统 Edge 聚焦共用契约各通过 269 项（合计 538 项）、逐击对照各通过 601 项（合计 1,202 项），四端原生 WebView 专项分别在 Linux WebKitGTK 通过 986 项、Windows 11 WebView2／Android 14 模拟器 System WebView／macOS 15.8.3 WKWebView 各通过 870 项（均 0 跳过、0 失败；十一人及以上带效果编成、多目标与多格攻击仍不在支持范围）。同日完成离线断网测试证书与 TLS 1.3 后量子迁移（`ML-DSA-65` + `X25519MLKEM768` 在真实浏览器通过 6/6 离线冷启动与回退／升级验证），以及交互式架构图、双语说明页与文档站审校基线同步。
 
 2026-12-04，官方签名清单信任根完成向后量子签名迁移（内嵌第 2 版 SLH-DSA 清单，默认 `ML-DSA-65`、离线根托底 `SLH-DSA-SHA2-192s` 并拒签新建 Ed25519、保留历史 Ed25519 兼容验签），三个 Web 发行入口（运行时、编辑器、独立信任页）补全实际打包 npm 依赖的第三方许可告知，`Author` 补齐分类可吸附积木工作区，双源网页预览与顺序多回合 AUTO 契约回归通过（2,733 passed / 201 skipped）。
@@ -52,7 +54,7 @@ macOS 完整契约复验为 536 项通过、2 项失败、12 项跳过。Pixi �
 
 本页回答三个问题：现在处于什么状态、依据是什么、还有哪些环境没有验证。状态不是主观进度百分比，而是由**契约测试与出口条件**共同判定的结果。
 
-当前 Guard 细粒度策略、Phase 3 玩法（含后续补充的 Collection 任务可选静态奖励）／界面／存档交界、Phase 4 推进项（Save 完整孤儿 GC、云存档宿主契约／离线同步队列／三路冲突裁决／跨端 `SaveBundle` 互导／云端孤儿删除传播、`DB_VERSION = 5` 自动／快速存档槽、全玩法控件级皮肤、宿主后端持久化、六项剧情多指手势与 `input:scheme@1`、Linux W3C WebDriver 自动化与多端原生验证，以及静态托管版本作用域 SW 三引擎无害夹具可行性验证）、Phase 5（`Online` 四批收口）与 Phase 6（`Author` 四批创作与运营工坊收口、可吸附积木工作区、后量子工坊签名、网页 release 回环源护栏与弃用实现位 `AUDIT_DEPRECATED_SLOT`）的接口和状态已核对至 2026-12-06（同步纳入单精度战斗二至八人全部合法分队收口、官方签名清单后量子根轮换、三个 Web 发行入口第三方许可告知与后量子离线浏览器验证）。每行测试记录分别标明代码范围与实跑环境；旧日期条目不能覆盖后续新增代码；维护方式见[关于本站](/project/about)。
+当前 Guard 细粒度策略、Phase 3 玩法（含后续补充的 Collection 任务可选静态奖励）／界面／存档交界、Phase 4 推进项（Save 完整孤儿 GC、云存档宿主契约／离线同步队列／三路冲突裁决／跨端 `SaveBundle` 互导／云端孤儿删除传播、`DB_VERSION = 5` 自动／快速存档槽、全玩法控件级皮肤、宿主后端持久化、六项剧情多指手势与 `input:scheme@1`、Linux W3C WebDriver 自动化与多端原生验证，以及静态托管版本作用域 SW 三引擎无害夹具可行性验证）、Phase 5（`Online` 四批收口）与 Phase 6（`Author` 四批创作与运营工坊收口、可吸附积木工作区、后量子工坊签名、网页 release 回环源护栏与弃用实现位 `AUDIT_DEPRECATED_SLOT`）的接口和状态已核对至 2026-12-07（同步纳入单精度战斗二至十四人全部合法分队单目标收口、官方签名清单后量子根轮换、三个 Web 发行入口第三方许可告知与后量子离线浏览器验证）。每行测试记录分别标明代码范围与实跑环境；旧日期条目不能覆盖后续新增代码；维护方式见[关于本站](/project/about)。
 
 ## 「已完成」的定义
 
@@ -83,6 +85,7 @@ macOS 完整契约复验为 536 项通过、2 项失败、12 项跳过。Pixi �
 
 | 日期 | 环境与范围 | 既有结果 | 来源 |
 | :--- | :--- | :--- | :--- |
+| 2026-12-07 | `Battle` 单精度公式 `binary32-basic` 十一至十四人全部十种合法分队（闭合二至十四人我方 1–5 人、敌方 1–9 人全部合法分队单目标暴击与一次性防守）；Node、系统 Edge、Linux WebKitGTK、Windows 11 WebView2、Android 14 模拟器、macOS 15.8.3 WKWebView | 独立干净工作区验证：`pnpm run typecheck` 通过；独立全量回归 311 文件通过／11 跳过（`3,095 passed \| 201 skipped`，0 失败）；聚焦共用契约在 Node 与系统 Edge 各通过 350 项（700 项）、逐击对照各通过 1,194 项（2,388 项，0 跳过、0 失败）；Linux WebKitGTK 原生专项通过 1,660 项，Windows 11 WebView2、Android 14 模拟器 System WebView 与 macOS 15.8.3 WKWebView 原生专项各通过 1,544 项（均 0 跳过、0 失败） | `src/core/battle/pack/binary32-basic.ts`、`battle-binary32-critical*.test.ts` |
 | 2026-12-06 | `Battle` 单精度公式 `binary32-basic` 十人五对五、四对六、三对七、二对八与一对九（扩展二至十人全部合法分队单目标暴击与一次性防守）；Node、系统 Edge、Linux WebKitGTK、Windows 11 WebView2、Android 14 模拟器、macOS 15.8.3 WKWebView | 独立干净工作区验证：`pnpm run typecheck` 通过；独立全量回归 311 文件通过／11 跳过（`2,933 passed \| 201 skipped`，0 失败）；聚焦共用契约在 Node 与系统 Edge 各通过 269 项（538 项）、逐击对照各通过 601 项（1,202 项，0 跳过、0 失败）；Linux WebKitGTK 原生专项通过 986 项，Windows 11 WebView2、Android 14 模拟器 System WebView 与 macOS 15.8.3 WKWebView 原生专项各通过 870 项（均 0 跳过、0 失败） | `src/core/battle/pack/binary32-basic.ts`、`battle-binary32-critical*.test.ts` |
 | 2026-12-06 | `Battle` 单精度公式 `binary32-basic` 九人五对四、四对五、三对六、二对七与一对八（扩展二至九人全部合法分队单目标暴击与一次性防守）；Node、系统 Edge、Linux WebKitGTK、Windows 11 WebView2、Android 14 模拟器、macOS 15.8.3 WKWebView | 独立干净工作区验证：`pnpm run typecheck` 通过；独立全量回归 311 文件通过／11 跳过（`2,853 passed \| 201 skipped`，0 失败）；聚焦共用契约在 Node 与系统 Edge 各通过 229 项（458 项）、逐击对照各通过 563 项（1,126 项，0 跳过、0 失败）；Linux WebKitGTK 原生专项通过 908 项，Windows 11 WebView2、Android 14 模拟器 System WebView 与 macOS 15.8.3 WKWebView 原生专项各通过 792 项（均 0 跳过、0 失败） | `src/core/battle/pack/binary32-basic.ts`、`battle-binary32-critical*.test.ts` |
 | 2026-12-06 | `Battle` 单精度公式 `binary32-basic` 八人一对七与二对六（闭合二至八人全部合法分队单目标暴击与一次性防守）；Node、系统 Edge、Linux WebKitGTK、Windows 11 WebView2、Android 14 模拟器、macOS 15.8.3 WKWebView | 独立干净工作区验证：`pnpm run typecheck` 通过；独立全量回归 311 文件通过／11 跳过（`2,771 passed \| 201 skipped`，0 失败）；聚焦共用契约在 Node 与系统 Edge 各通过 188 项、逐击对照各通过 245 项（0 跳过、0 失败）；Linux WebKitGTK 原生专项通过 549 项，Windows 11 WebView2、Android 14 模拟器 System WebView 与 macOS 15.8.3 WKWebView 原生专项各通过 433 项（均 0 跳过、0 失败） | `src/core/battle/pack/binary32-basic.ts`、`battle-binary32-critical*.test.ts` |
