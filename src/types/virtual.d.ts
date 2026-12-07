@@ -15,9 +15,12 @@ declare module 'virtual:adv-build' {
   /** 本产物 RPM 的 manifestHash；构建时以占位符编译、生成 RPM 后回填。 */
   export const MANIFEST_HASH: `sha256:${string}`
   export const BUILD_ID: string
+  /** Tauri/Cargo 一致的框架发行版本；仅由 boot 读取，不接受扩展或安装消息覆盖。 */
+  export const frameworkVersion: string
   export const PREVIOUS_SIGNING_ROOT_KEY: string | undefined
   export const SIGNING_ROOT_KEY: string | undefined
   export const EMBEDDED_SIGNING_LIST: unknown
+  export const EMBEDDED_REGISTRY_ROOT: unknown
 }
 
 // 构建期编译的 acgcore wasm32 产物（见 build/acgcore-plugin.ts、附录 D Q52）：只在隔离环境中实例化。

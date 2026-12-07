@@ -8,6 +8,16 @@ import { HOST_CAPABILITIES } from '../shared/capabilities'
 import { browserFonts, browserLanguage } from '../shared/browser'
 
 export function createWebHost(): HostBackend {
+  const importCode = async (code: Uint8Array, beforeImport?: () => void): Promise<Record<string, unknown>> => {
+    // 先准备独立字节，最后一个同步检查和 import 派发之间不再等待。
+    const url = URL.createObjectURL(new Blob([code.slice()], { type: 'text/javascript' }))
+    try {
+      beforeImport?.()
+      return (await import(/* @vite-ignore */ url)) as Record<string, unknown>
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  }
   return {
     name: 'builtin',
     tier: 'web',
@@ -18,14 +28,8 @@ export function createWebHost(): HostBackend {
     createCap(name) {
       throw new Error(`网页宿主不向单元交出能力对象：${name}`)
     },
-    async importModule(code) {
-      // §8.9 代价 2：包内 ESM 经 blob: 动态 import()
-      const url = URL.createObjectURL(new Blob([code.slice()], { type: 'text/javascript' }))
-      try {
-        return (await import(/* @vite-ignore */ url)) as Record<string, unknown>
-      } finally {
-        URL.revokeObjectURL(url)
-      }
-    },
+    // §8.9 代价 2：包内 ESM 经 blob: 动态 import()。
+    importModule: code => importCode(code),
+    importModuleGuarded: (code, _label, beforeImport) => importCode(code, beforeImport),
   }
 }

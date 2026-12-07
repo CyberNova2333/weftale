@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { localStoryFiles, verifyOfflinePack } from './offline-pack.mjs'
+import { runRegistryE2e } from './linux-registry-e2e.mjs'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -25,7 +26,7 @@ function parseArgs(argv) {
     else if (arg === '--webdriver-url' && argv[i + 1]) driverUrl = argv[++i]
     else throw new Error(`未知参数：${arg}`)
   }
-  if (!['smoke', 'pack-writer', 'contract', 'offline'].includes(mode)) throw new Error(`不支持的 --mode：${mode}`)
+  if (!['smoke', 'pack-writer', 'contract', 'offline', 'registry'].includes(mode)) throw new Error(`不支持的 --mode：${mode}`)
   return { mode, binary, driverUrl }
 }
 
@@ -77,11 +78,13 @@ class WebDriverClient {
     return json.value
   }
 
-  async start(binary) {
+  async start(binary, args = []) {
+    const tauriOptions = { application: binary }
+    if (Array.isArray(args) && args.length > 0) tauriOptions.args = args
     const created = await this.#req('POST', '/session', {
       capabilities: {
         alwaysMatch: {
-          'tauri:options': { application: binary },
+          'tauri:options': tauriOptions,
         },
       },
     })
@@ -242,6 +245,19 @@ async function runSmoke(wd) {
   check((await invokeInCurrentFrame(wd, 'host.trust.load')).ok, '信任页可读取 Rust 持有的信任存储')
   const onlineVaultRes = await invokeInCurrentFrame(wd, 'host.online.status')
   check(onlineVaultRes.ok && onlineVaultRes.value?.ok === true && onlineVaultRes.value?.data?.vaultIsolation === 'host-native', '信任页可访问 Rust 持有的 Online 凭据保险库且返回脱敏摘要')
+  const regState0 = await invokeInCurrentFrame(wd, 'host.registry.state.load')
+  check(regState0.ok && regState0.value === null, '信任页首次读取 Registry 状态为空')
+  const regCas1 = await invokeInCurrentFrame(wd, 'host.registry.state.cas', { expected: null, next: { format: 1, probe: true } })
+  check(regCas1.ok && regCas1.value === true, '信任页首次原子 CAS 写入 Registry 状态成功')
+  const regCasStale = await invokeInCurrentFrame(wd, 'host.registry.state.cas', { expected: null, next: { format: 1, probe: false } })
+  check(regCasStale.ok && regCasStale.value === false, '过期预期快照的 Registry CAS 返回 false')
+  const regState1 = await invokeInCurrentFrame(wd, 'host.registry.state.load')
+  check(regState1.ok && regState1.value?.format === 1 && regState1.value?.probe === true, '信任页读回原子持久化后的 Registry 状态')
+  const regLaunch = await invokeInCurrentFrame(wd, 'host.registry.launch.take')
+  check(regLaunch.ok && regLaunch.value === null, '信任页可调用一次性深链激活提取接口')
+  check(!(await invokeInCurrentFrame(wd, 'host.registry.meta.fetch', { path: '../escape' })).ok, '信任页元数据代理拒绝越界路径')
+  check(!(await invokeInCurrentFrame(wd, 'host.registry.blob.read', { sha256: '../escape' })).ok, '信任页归档读取拒绝非内容寻址句柄')
+  check((await invokeInCurrentFrame(wd, 'host.registry.blob.gc', { keepSha256s: [] })).ok, '信任页可调用内容寻址归档 GC 路由')
   const trustToken = await wd.evalAsync(() => window.__ADV_CALLER_TOKEN__)
 
   // 信任页缺失资源应 404 不回退到 HTML
@@ -264,6 +280,18 @@ async function runSmoke(wd) {
   check(refused(await invokeInCurrentFrame(wd, 'host.online.payment.callback.start'), 'host.online.payment.callback.start'), '外壳口令不能直接调用 Online 支付回调启动路由')
   check(refused(await invokeInCurrentFrame(wd, 'host.online.payment.callback.poll'), 'host.online.payment.callback.poll'), '外壳口令不能直接调用 Online 支付回调轮询路由')
   check(refused(await invokeInCurrentFrame(wd, 'host.online.download.start'), 'host.online.download.start'), '外壳口令不能直接调用 Online 热更新下载路由')
+  for (const regCmd of [
+    'host.registry.state.load',
+    'host.registry.state.cas',
+    'host.registry.meta.fetch',
+    'host.registry.blob.download',
+    'host.registry.blob.read',
+    'host.registry.blob.gc',
+    'host.registry.launch.take',
+  ]) {
+    check(refused(await invokeInCurrentFrame(wd, regCmd), regCmd), `外壳口令不能调用 ${regCmd}`)
+  }
+  check(await wd.evalAsync(() => !('registry' in window) && !('__ADV_REGISTRY__' in window)), '外壳全局对象未泄漏 registry 实例')
   const unknown = `host.absent.${Date.now()}`
   check(refused(await invokeInCurrentFrame(wd, unknown), unknown), '随机未知命令保留原生错误格式')
   const shellToken = await wd.evalAsync(() => window.__ADV_CALLER_TOKEN__)
@@ -281,6 +309,7 @@ async function runSmoke(wd) {
   )
   const deniedTrust = await crossOrigin('host.trust.load', trustToken, trustOrigin)
   check(refused(deniedTrust, 'host.trust.load'), '另一源正确口令及伪造来源不能读取信任库')
+  check(refused(await crossOrigin('host.registry.state.load', trustToken, trustOrigin), 'host.registry.state.load'), '另一源正确口令及伪造来源不能读取 Registry 状态')
 
   const baseline = await wd.evalAsync(async () => {
     try { await window.__TAURI_INTERNALS__.invoke('host.trust.load'); return null }
@@ -315,6 +344,27 @@ async function runSmoke(wd) {
   check(once.distinct && once.fresh, '同一份字节再装载得到新地址与新模块实例')
   check(once.again !== 200, '模块地址取走即失效')
 
+  const discardedUrl = await wd.evalAsync(async () => window.__ADV_HOST_INVOKE__('host.module.stage',
+    new TextEncoder().encode('export const discarded = true'),
+    { headers: { 'adv-caller-token': window.__ADV_CALLER_TOKEN__ } }))
+  await wd.switchToFrame(iframeEl)
+  check(refused(await invokeInCurrentFrame(wd, 'host.module.discard', { url: discardedUrl }), 'host.module.discard'), '信任页来源不能撤销外壳暂存模块')
+  await wd.switchToParent()
+  const discarded = await wd.evalAsync(async ({ url }) => {
+    const call = args => window.__ADV_HOST_INVOKE__('host.module.discard', args,
+      { headers: { 'adv-caller-token': window.__ADV_CALLER_TOKEN__ } })
+    const invalid = await call({ url: url + '?invalid' }).then(() => false, () => true)
+    const extra = await call({ url, other: true }).then(() => false, () => true)
+    const removed = await call({ url })
+    const status = await fetch(url).then(response => response.status, () => 'blocked')
+    const imported = await import(url).then(() => true, () => false)
+    const again = await call({ url })
+    return { invalid, extra, removed, status, imported, again }
+  }, { url: discardedUrl })
+  check(discarded.invalid && discarded.extra && discarded.removed === true, '错误撤销地址与多余参数被拒绝，合法暂存仍可精确撤销')
+  check(discarded.status !== 200 && !discarded.imported, '撤销后的模块不能再读取或执行')
+  check(discarded.again === false, '重复撤销同一模块返回 false')
+
   const oversize = await invokeInCurrentFrame(wd, 'host.packs.list', { pad: 'x'.repeat(1024 * 1024 + 1) })
   check(!oversize.ok && oversize.error.includes('请求体超出上限'), '小路由的请求体超过 1 MiB 即拒绝')
 
@@ -327,13 +377,18 @@ async function runSmoke(wd) {
   check((await invokeInCurrentFrame(wd, 'host.packs.list')).ok, '并发高峰过后照常处理')
 
   const rpm = await wd.evalAsync(async () => (await fetch('/rpm.json')).json())
-  check(!(await invokeInCurrentFrame(wd, 'host.boot.handshake', { buildId: 'mismatch', manifestHash: rpm.manifestHash })).ok, '不匹配握手被拒绝')
+  const frameworkVersion = JSON.parse(readFileSync(resolve(ROOT, 'src-tauri/tauri.conf.json'), 'utf8')).version
+  const validHandshake = { buildId: rpm.buildId, manifestHash: rpm.manifestHash, frameworkVersion }
+  const handshake = await invokeInCurrentFrame(wd, 'host.boot.handshake', validHandshake)
+  check(handshake.ok && handshake.value?.frameworkVersion === frameworkVersion, '实际原生发行版本与构建来源一致')
+  check(!(await invokeInCurrentFrame(wd, 'host.boot.handshake', { ...validHandshake, frameworkVersion: frameworkVersion + '-mismatch' })).ok, '发行版本不匹配的握手被拒绝')
   check(refused(await invokeInCurrentFrame(wd, 'host.module.stage'), 'host.module.stage'), '失败后外壳路由关闭')
   await wd.switchToFrame(iframeEl)
   check(refused(await invokeInCurrentFrame(wd, 'host.trust.load'), 'host.trust.load'), '失败后信任路由关闭')
+  check(refused(await invokeInCurrentFrame(wd, 'host.registry.state.load'), 'host.registry.state.load'), '失败后 Registry 路由关闭')
   await wd.switchToParent()
   check(refused(await invokeInCurrentFrame(wd, 'host.debug.report'), 'host.debug.report'), '失败后调试路由关闭')
-  check(refused(await invokeInCurrentFrame(wd, 'host.boot.handshake', { buildId: rpm.buildId, manifestHash: rpm.manifestHash }), 'host.boot.handshake'), '正确参数不能恢复已失败握手')
+  check(refused(await invokeInCurrentFrame(wd, 'host.boot.handshake', validHandshake), 'host.boot.handshake'), '正确参数不能恢复已失败握手')
 
   return { platform: 'linux-webkitgtk', passed: passed.length, checks: passed }
 }
@@ -540,10 +595,12 @@ async function runOffline(wd, binary) {
 }
 
 const options = parseArgs(process.argv.slice(2))
-const result = await withManagedSession(options, async (wd) => {
-  if (options.mode === 'offline') return runOffline(wd, options.binary)
-  if (options.mode === 'smoke') return runSmoke(wd)
-  if (options.mode === 'pack-writer') return runPackWriter(wd)
-  return runContract(wd)
-})
+const result = options.mode === 'registry'
+  ? await runRegistryE2e({ binary: options.binary, driverUrl: options.driverUrl, WebDriverClient, freePort, waitForHttp })
+  : await withManagedSession(options, async (wd) => {
+    if (options.mode === 'offline') return runOffline(wd, options.binary)
+    if (options.mode === 'smoke') return runSmoke(wd)
+    if (options.mode === 'pack-writer') return runPackWriter(wd)
+    return runContract(wd)
+  })
 console.log(JSON.stringify(result, null, 2))

@@ -26,6 +26,7 @@ mod online_vault;
 mod owner;
 mod pack_writer;
 mod packs;
+mod registry_store;
 mod routes;
 mod transport;
 mod trust_store;
@@ -62,6 +63,11 @@ pub struct HostState {
     pub handshake: Mutex<Handshake>,
     pub trust_file: Option<PathBuf>,
     pub trust_write: Mutex<()>,
+    /// Registry 独立持久化状态与归档缓存（仅 TrustFrame 路由可达，商店 P3）。
+    pub registry_file: Option<PathBuf>,
+    pub registry_lock: Mutex<()>,
+    pub registry_blobs_dir: Option<PathBuf>,
+    pub registry_launch_intent: Mutex<Option<String>>,
     /// Online 宿主持有凭据保险库文件（仅 TrustFrame 路由可达，doc-v1.129.0）。
     pub online_vault_file: Option<PathBuf>,
     pub online_vault_lock: Arc<Mutex<()>>,
@@ -310,6 +316,20 @@ pub fn run() {
                     .ok()
                     .map(|d| d.join("trust-store.json")),
                 trust_write: Mutex::new(()),
+                registry_file: app
+                    .path()
+                    .app_local_data_dir()
+                    .ok()
+                    .map(|d| d.join("registry-state.json")),
+                registry_lock: Mutex::new(()),
+                registry_blobs_dir: app
+                    .path()
+                    .app_local_data_dir()
+                    .ok()
+                    .map(|d| d.join("registry-blobs")),
+                registry_launch_intent: Mutex::new(
+                    registry_store::collect_launch_intent_from_args(std::env::args()),
+                ),
                 online_vault_file: app
                     .path()
                     .app_local_data_dir()
@@ -370,6 +390,10 @@ mod tests {
             handshake: Mutex::new(Handshake::Pending),
             trust_file: None,
             trust_write: Mutex::new(()),
+            registry_file: None,
+            registry_lock: Mutex::new(()),
+            registry_blobs_dir: None,
+            registry_launch_intent: Mutex::new(None),
             online_vault_file: None,
             online_vault_lock: Arc::new(Mutex::new(())),
             hotfix_downloads: Mutex::default(),

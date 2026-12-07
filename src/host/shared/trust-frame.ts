@@ -6,6 +6,17 @@
 import type { DecisionRequest, TrustBinding, TrustQuery } from '../../shared/trust-types'
 import type { SigningListView, TrustSnapshot } from '../../shared/guard-types'
 import { OnlineError, deserializeOnlineError } from '../../shared/online-errors'
+import {
+  RegistryRpcError,
+  type RegistryBlobPayload,
+  type RegistryConfirmResult,
+  type RegistryInstallPreview,
+  type RegistryReceiptSnapshot,
+  type RegistryRuntimeSweepResult,
+  type RegistryUninstallPlan,
+  type RegistryVaultEnvelope,
+  type TrustRegistryClient,
+} from '../../shared/registry-types'
 import type {
   AccountSessionSummary,
   HostVaultEnvelope,
@@ -43,6 +54,8 @@ export interface TrustFrame {
   binding: TrustBinding
   /** 仅 boot 交予 Online 根插件的宿主持有凭据保险库通道（不进 ctx，扩展不可触达）。 */
   onlineVault: OnlineHostVault
+  /** 仅 boot 注册中心协调器持有的商店 P3 独立通道（不进外壳与 ctx）。 */
+  registry?: TrustRegistryClient
   offlineVersion(): Promise<string | undefined>
   /** 信任页 iframe；需要用户操作时带 data-adv-trust-active 属性。 */
   element: HTMLIFrameElement
@@ -54,6 +67,7 @@ export interface TrustFrame {
 /** 信任页加载并应答的期限。 */
 export const TRUST_READY_MS = 10_000
 const ONLINE_VAULT_CALL_MS = 35_000
+const REGISTRY_BLOB_CALL_MS = 180_000
 const HANDSHAKE_RETRY_MS = 250
 const MAX_HANDSHAKE_ATTEMPTS = 24
 
@@ -62,7 +76,7 @@ export async function connectTrustFrame(
   trustOrigin: string,
   readyMs = TRUST_READY_MS,
   vaultIsolation: OnlineVaultIsolation = 'isolated-origin',
-): Promise<TrustFrame> {
+): Promise<TrustFrame & { readonly registry: TrustRegistryClient }> {
   const frame = document.createElement('iframe')
   frame.src = trustPageUrl
   frame.title = '信任与权限确认'
@@ -334,6 +348,26 @@ export async function connectTrustFrame(
       }
     },
   }
+  const unwrapRegistry = async <T>(method: string, params: unknown, timeoutMs?: number): Promise<T> => {
+    const env = await call<RegistryVaultEnvelope<T>>(method, params, timeoutMs)
+    if (env && typeof env === 'object' && env.ok === true) return env.data
+    const err = env && typeof env === 'object' && 'error' in env ? env.error : undefined
+    throw new RegistryRpcError(err?.code ?? 'HOST_REJECTED', err?.message ?? '扩展商店信任通道请求失败')
+  }
+  const registry: TrustRegistryClient = {
+    inspectIntent: (intent) => unwrapRegistry<RegistryInstallPreview>('registry.inspectIntent', intent, ONLINE_VAULT_CALL_MS),
+    stageBlob: (params) => unwrapRegistry('registry.stageBlob', params, REGISTRY_BLOB_CALL_MS),
+    confirmOperation: (params) => whileActive(() => unwrapRegistry<RegistryConfirmResult>('registry.confirmOperation', params, undefined)),
+    readVerifiedBlob: (params) => unwrapRegistry<RegistryBlobPayload>('registry.readVerifiedBlob', params, REGISTRY_BLOB_CALL_MS),
+    checkSecurityEpoch: (params) => unwrapRegistry('registry.checkSecurityEpoch', params, readyMs),
+    commitReceipt: (params) => unwrapRegistry<RegistryReceiptSnapshot>('registry.commitReceipt', params, ONLINE_VAULT_CALL_MS),
+    abortApproval: async (params) => { await unwrapRegistry<true>('registry.abortApproval', params, readyMs) },
+    listReceipts: () => unwrapRegistry<RegistryReceiptSnapshot>('registry.listReceipts', {}, readyMs),
+    checkRuntimeRevocations: (params) => unwrapRegistry<RegistryRuntimeSweepResult>('registry.checkRuntimeRevocations', params ?? {}, ONLINE_VAULT_CALL_MS),
+    planUninstall: (params) => unwrapRegistry<RegistryUninstallPlan>('registry.planUninstall', params, readyMs),
+    commitUninstall: (params) => unwrapRegistry<RegistryReceiptSnapshot>('registry.commitUninstall', params, ONLINE_VAULT_CALL_MS),
+    takeLaunchIntent: () => unwrapRegistry<string | null>('registry.takeLaunchIntent', {}, readyMs),
+  }
   const ui: TrustFrameUi = {
     setTheme: async (theme) => {
       await call<boolean>('theme', theme, readyMs)
@@ -347,5 +381,5 @@ export async function connectTrustFrame(
       return () => void listeners.delete(listener)
     },
   }
-  return { binding, onlineVault, offlineVersion: () => call<string | undefined>('offlineVersion', undefined, 120_000), element: frame, ui, dispose: () => close(new Error('信任页通道已关闭')) }
+  return { binding, onlineVault, registry, offlineVersion: () => call<string | undefined>('offlineVersion', undefined, 120_000), element: frame, ui, dispose: () => close(new Error('信任页通道已关闭')) }
 }

@@ -113,6 +113,10 @@ export function testHost(caps: CapDescriptor[] = [{ name: 'caps:net-fetch', sens
     createCap: (name, unit) => ({ cap: name, owner: unit.id }),
     // 测试宿主用 data: URL 执行包内 ESM；正式宿主按 §8.9 代价 2 用 blob:／自定义协议
     importModule: (code) => import(/* @vite-ignore */ `data:text/javascript;base64,${toBase64(code)}#${crypto.randomUUID()}`),
+    importModuleGuarded: (code, _label, beforeImport) => {
+      beforeImport()
+      return import(/* @vite-ignore */ `data:text/javascript;base64,${toBase64(code)}#${crypto.randomUUID()}`)
+    },
   }
 }
 
@@ -139,7 +143,7 @@ export const platformRoot = (host = testHost(), surface?: unknown, screens?: unk
   load: async () => platform, config: { host, surface, storyKeys, ...(screens ? { screens } : {}) },
 })
 
-export async function startKernel(options: { channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; surface?: unknown; screens?: unknown; storyKeys?: () => StoryKeys; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode']; guardRules?: KernelConfig['guardRules']; builtinPacks?: RpmBuiltinPack[]; translateConfig?: translate.TranslateConfig; onAuthorControl?: (control: author.AuthorControl) => void; authorConfig?: Omit<author.AuthorConfig, 'onAuthorControl'>; onSaveGcControl?: (gc: save.SaveGcControl) => void; onSaveCloudControl?: (cloud: save.SaveCloudControl) => void; onSaveAutoQuickControl?: (autoQuick: save.SaveAutoQuickControl) => void; hostKind?: string; onlineConfig?: online.OnlinePluginConfig; scriptplay?: boolean; asset?: boolean; text?: boolean; save?: boolean; translate?: boolean; author?: boolean; audio?: boolean; stage?: boolean; battle?: boolean; extra?: boolean; explore?: boolean; growth?: boolean; collection?: boolean; online?: boolean } = {}): Promise<Harness> {
+export async function startKernel(options: { managedLoad?: KernelConfig['managedLoad']; channel?: BuildChannel; signingList?: SigningListView; host?: HostBackend; surface?: unknown; screens?: unknown; storyKeys?: () => StoryKeys; store?: TrustStoreData; roots?: RootModuleRef[]; trust?: TrustBinding; beforeDecision?: (request: DecisionRequest) => Promise<void>; watchDynamicCode?: KernelConfig['watchDynamicCode']; guardRules?: KernelConfig['guardRules']; builtinPacks?: RpmBuiltinPack[]; translateConfig?: translate.TranslateConfig; onAuthorControl?: (control: author.AuthorControl) => void; authorConfig?: Omit<author.AuthorConfig, 'onAuthorControl'>; onSaveGcControl?: (gc: save.SaveGcControl) => void; onSaveCloudControl?: (cloud: save.SaveCloudControl) => void; onSaveAutoQuickControl?: (autoQuick: save.SaveAutoQuickControl) => void; hostKind?: string; onlineConfig?: online.OnlinePluginConfig; scriptplay?: boolean; asset?: boolean; text?: boolean; save?: boolean; translate?: boolean; author?: boolean; audio?: boolean; stage?: boolean; battle?: boolean; extra?: boolean; explore?: boolean; growth?: boolean; collection?: boolean; online?: boolean } = {}): Promise<Harness> {
   const root = new Context()
   let store = options.store ?? emptyStore()
   let next: Answer = 'approved'
@@ -203,6 +207,7 @@ export async function startKernel(options: { channel?: BuildChannel; signingList
     onControl: (c: KernelControl) => { control = c },
     ...(options.watchDynamicCode ? { watchDynamicCode: options.watchDynamicCode } : {}),
     ...(options.guardRules ? { guardRules: options.guardRules } : {}),
+    ...(options.managedLoad ? { managedLoad: options.managedLoad } : {}),
   })
   await kf
   if (!control) throw new Error('Kernel 未交出控制面')

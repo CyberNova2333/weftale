@@ -39,5 +39,6 @@
 | `SaveGcControl` / `SaveCloudControl` / `SaveAutoQuickControl` / `boot:settled` | 经私有钩子 `onGcControl`、`onCloudControl` 与 `onAutoQuickControl` 专供内置外壳的孤儿清理、云同步与自动／快速存档控制句柄，以及首帧渲染完成后按先 `cloud.syncNow()` 再 `gc.scan()` 的顺序非阻塞触发的统一时机 | [一次真实主流程](./walkthroughs/one-real-run.md) |
 | `SaveBundle` / `save:cloud` | 带 JCS + SHA-256 整体摘要校验的跨端存档互导包（`format: 1`、`bundle: 'weftale-save-bundle'`），以及暴露离线同步队列、三路冲突裁决与云端孤儿墓碑查询的存档云同步服务 | [一次真实主流程](./walkthroughs/one-real-run.md) |
 | `pnpm run test:tauri` / `pnpm run test:tauri:linux` | 分别经 9437 CDP（Windows／Android）与 `WebKitWebDriver` + `tauri-driver`（Linux WebKitGTK）在真实原生调试窗运行共用契约与冒烟的验证命令 | [分层守卫、双端宿主与独立信任通道](./modules/host-and-trust.md) |
+| `debug-channel` | Cargo 调试特性开关（`--features debug-channel`）；仅在其启用下注册 `Channel::Debug` 路由与测试用商店根／回环基址覆盖，`Release` 构建自动剔除 | [分层守卫、双端宿主与独立信任通道](./modules/host-and-trust.md) |
 
 证据状态：除特别标注外，本页基于当前源码已确认。

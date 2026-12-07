@@ -3,11 +3,14 @@
 // 信任页界面调度（设计文稿 §16.8、§16.10；附录 D Q32、Q41；agy 设计稿 03、05）。
 // 裁决请求逐个显示（先到先显示）；撤销入口与裁决互斥排队；主题只认 light／dark 枚举值。
 import type { PendingDecision, TrustManager, TrustTheme } from '../page'
+import type { PendingRegistryConfirm } from '../registry-vault'
 import { decisionDialog, type DialogHandle, type VisibilityGuard } from './dialog'
 import { manageDialog } from './manage'
+import { registryConfirmDialog } from './registry-dialog'
 
 type Job =
   | { kind: 'decision'; pending: PendingDecision }
+  | { kind: 'registry'; pending: PendingRegistryConfirm }
   | { kind: 'manage'; manager: TrustManager; closed: () => void }
 
 const MIN_WIDTH = 300
@@ -16,6 +19,7 @@ const FONTS = ['400 16px "ADV SUI Sans"', '700 16px "ADV SUI Sans"', '400 12px "
 
 export interface TrustUi {
   decision(pending: PendingDecision): void
+  registryConfirm(pending: PendingRegistryConfirm): void
   manage(manager: TrustManager): Promise<void>
   theme(theme: TrustTheme): void
   /** 外壳转来的返回键：交给当前显示的那一页，效果同 Esc（Q95）；没有显示中的页时返回 false。 */
@@ -69,7 +73,11 @@ export function startTrustUi(root: HTMLElement): TrustUi {
       document.documentElement.dataset.advTrustPending = String(queue.length)
       show()
     }
-    const handle = job.kind === 'decision' ? decisionDialog(job.pending, guard, finish) : manageDialog(job.manager, guard, finish)
+    const handle = job.kind === 'decision'
+      ? decisionDialog(job.pending, guard, finish)
+      : job.kind === 'registry'
+        ? registryConfirmDialog(job.pending, guard, finish)
+        : manageDialog(job.manager, guard, finish)
     current = { job, handle }
     root.appendChild(handle.element)
     handle.focus()
@@ -78,6 +86,11 @@ export function startTrustUi(root: HTMLElement): TrustUi {
   return {
     decision(pending) {
       queue.push({ kind: 'decision', pending })
+      document.documentElement.dataset.advTrustPending = String(queue.length + (current ? 1 : 0))
+      show()
+    },
+    registryConfirm(pending) {
+      queue.push({ kind: 'registry', pending })
       document.documentElement.dataset.advTrustPending = String(queue.length + (current ? 1 : 0))
       show()
     },

@@ -5,6 +5,7 @@
 import type { Context, Fiber } from 'cordis'
 import type { BuildChannel, Rpm } from '../../shared/rpm'
 import type { HostBackend } from '../../shared/host-types'
+import type { ManagedLoadBinding } from '../../shared/managed-load'
 import type { TrustBinding } from '../../shared/trust-types'
 import contract from './contract'
 import './events'
@@ -26,6 +27,8 @@ export interface KernelControl extends EditorExtensionControl {
   openOnlineSession(options: OnlineSessionOptions): Promise<KernelOnlineSession>
   updateSigningList(input: unknown): Promise<boolean>
   load(ref: PackSourceRef): Promise<LoadOutcome[]>
+  /** 仅 boot 受信协调者使用：ZIP 与一次性许可；不进入公开 loader 服务。 */
+  loadManaged(bytes: Uint8Array, permit: object): Promise<LoadOutcome[]>
   /** 内置包（附录 D Q42）：只由 boot 在根插件之后调用；与 RPM 登记不符即 GUARD_RPM_HASH_MISMATCH。 */
   loadBuiltin(id: string, ref: PackSourceRef): Promise<LoadOutcome>
   unload(id: string): Promise<void>
@@ -56,6 +59,8 @@ export interface KernelConfig {
   /** boot 选择的内置后端，仅用于实现位选择的基线能力档；执行后端每次经 Cordis 读取。 */
   host: HostBackend
   trust: TrustBinding
+  /** 私有执行准入绑定，与框架签名名单和个人信任存储分离。 */
+  managedLoad?: ManagedLoadBinding
   signingList: () => SigningListView | Promise<SigningListView>
   roots: readonly RootModuleRef[]
   onControl(control: KernelControl): void
@@ -109,7 +114,8 @@ export async function apply(ctx: Context, config: KernelConfig): Promise<void> {
   for (const form of [zipForm, directoryForm, builtinForm]) readers.registerBuiltin(form.form, form)
 
   loader = new Loader({
-    ctx, rpm: config.rpm, channel: config.channel, trust: config.trust,
+    ctx, rpm: config.rpm, channel: config.channel, trust: config.trust, trustedHost: config.host,
+    ...(config.managedLoad ? { managedLoad: config.managedLoad } : {}),
     host: () => (ctx.get('host:backend@1') as ImplSlot<HostBackend> | undefined)?.current(config.host.tier)?.impl,
     signingList: config.signingList, readers: () => readers, rootFibers: () => rootFibers,
     ...(config.guardRules ? { guardRules: config.guardRules } : {}),
@@ -151,6 +157,7 @@ export async function apply(ctx: Context, config: KernelConfig): Promise<void> {
     subscribeEditor: listener => l.subscribeEditor(listener),
     updateSigningList: (input) => config.trust.updateSigningList(input),
     load: (ref) => l.load(ref),
+    loadManaged: (bytes, permit) => l.loadManaged(bytes, permit),
     loadBuiltin: (id, ref) => l.loadBuiltin(id, ref),
     unload: (id) => l.unload(id),
     units: () => l.units(),

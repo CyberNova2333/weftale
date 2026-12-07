@@ -48,4 +48,6 @@ export interface HostBackend {
   storePackZip?(bytes: Uint8Array): Promise<string>
   /** 每次独立求值包内 ESM（§8.9 代价 2 的执行方式：网页 blob:，Tauri 自定义协议）。 */
   importModule(code: Uint8Array, label: string): Promise<Record<string, unknown>>
+  /** 受管装载专用：异步暂存完成后、派发 import 前同步检查；只信任 boot 固定的内置实现。 */
+  importModuleGuarded?(code: Uint8Array, label: string, beforeImport: () => void): Promise<Record<string, unknown>>
 }

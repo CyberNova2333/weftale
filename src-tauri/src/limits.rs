@@ -32,6 +32,10 @@ pub const PUT_BODY: usize = (FILE_BYTES as usize).div_ceil(3) * 4 + 1024 * 1024;
 pub const TRUST_STORE_BYTES: u64 = 8 * 1024 * 1024;
 /// 信任存储保存请求体：JSON 中同时携带 `data` 与 `expected` 两份快照，再加 1 MiB 包装余量。
 pub const TRUST_SAVE_BODY: usize = (TRUST_STORE_BYTES as usize) * 2 + 1024 * 1024;
+/// Registry 独立持久化状态上限（16 MiB，与 registry_store::MAX_REGISTRY_STATE_BYTES 一致）。
+pub const REGISTRY_STATE_BYTES: u64 = 16 * 1024 * 1024;
+/// Registry CAS 请求体：JSON 中同时携带 `expected` 与 `next` 两份快照，再加 1 MiB 包装余量。
+pub const REGISTRY_CAS_BODY: usize = (REGISTRY_STATE_BYTES as usize) * 2 + 1024 * 1024;
 /// 其余路由的请求体：1 MiB。
 pub const SMALL_BODY: usize = 1024 * 1024;
 
@@ -41,6 +45,7 @@ pub fn body_limit(command: &str) -> usize {
         "host.module.stage" => MODULE_BODY,
         "host.packs.put" => PUT_BODY,
         "host.trust.save" => TRUST_SAVE_BODY,
+        "host.registry.state.cas" => REGISTRY_CAS_BODY,
         _ => SMALL_BODY,
     }
 }
@@ -79,8 +84,10 @@ mod tests {
         assert_eq!(body_limit("host.packs.read"), 1024 * 1024);
         assert_eq!(body_limit("host.boot.handshake"), 1024 * 1024);
         assert!(body_limit("host.trust.save") > (TRUST_STORE_BYTES as usize) * 2);
+        assert!(body_limit("host.registry.state.cas") > (REGISTRY_STATE_BYTES as usize) * 2);
         assert_eq!(raw_body_limit("host.module.stage"), MODULE_BODY);
         assert_eq!(raw_body_limit("host.packs.put"), SMALL_BODY);
         assert_eq!(raw_body_limit("host.trust.save"), SMALL_BODY);
+        assert_eq!(raw_body_limit("host.registry.state.cas"), SMALL_BODY);
     }
 }

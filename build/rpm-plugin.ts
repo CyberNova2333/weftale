@@ -23,6 +23,7 @@ import { createRpmBody, hashedRpmFields, type BuildChannel, type Rpm, type RpmBo
 import { readSigningConfig } from './signing-list.ts'
 import { builtinPackJson, readBuiltinPacks, type BuiltinPack } from './builtin-packs.ts'
 import { IR_V1_SCHEMA } from '../src/shared/ir.ts'
+import { FRAMEWORK_VERSION_FILES, readFrameworkVersion } from './framework-version.ts'
 
 export { MARKERS } from './scan-release.mjs'
 export const DEV_MARKER = '__ADV_DEV_ONLY_MOUNT__'
@@ -103,6 +104,7 @@ export function rpmPlugin(channel: BuildChannel, target: BuildTarget = 'runtime'
   return {
     name: 'adv-rpm',
     async config(_, env) {
+      readFrameworkVersion(ROOT)
       contracts = await loadContracts(target)
       id = buildId(channel)
       signing = await readSigningConfig(resolve(ROOT, 'keys'), channel)
@@ -145,8 +147,9 @@ export function rpmPlugin(channel: BuildChannel, target: BuildTarget = 'runtime'
       if (moduleId !== RESOLVED_ID) return undefined
       // 构建时先放占位符，generateBundle 回填；开发服务器即时按当前源码算
       const hash = server ? (await devRpm()).manifestHash : HASH_PLACEHOLDER
-      return `export const MANIFEST_HASH = ${JSON.stringify(hash)}\nexport const BUILD_ID = ${JSON.stringify(id)}\n`
+      return `export const MANIFEST_HASH = ${JSON.stringify(hash)}\nexport const BUILD_ID = ${JSON.stringify(id)}\nexport const frameworkVersion = ${JSON.stringify(readFrameworkVersion(ROOT))}\n`
         + `export const SIGNING_ROOT_KEY = ${JSON.stringify(signing.rootKey)}\nexport const PREVIOUS_SIGNING_ROOT_KEY = ${JSON.stringify(signing.previousRootKey)}\nexport const EMBEDDED_SIGNING_LIST = ${JSON.stringify(signing.embedded)}\n`
+        + `export const EMBEDDED_REGISTRY_ROOT = ${JSON.stringify(signing.registryRoot)}\n`
     },
     configureServer(s) {
       server = s
@@ -168,10 +171,11 @@ export function rpmPlugin(channel: BuildChannel, target: BuildTarget = 'runtime'
         })
       })
       // 根插件源码变更 → 重新生成 RPM：让 boot 的常量模块失效，整页重载
-      s.watcher.add(BUILTIN_DIR)
+      s.watcher.add([BUILTIN_DIR, ...FRAMEWORK_VERSION_FILES.map(file => resolve(ROOT, file))])
       s.watcher.on('change', (file) => {
         const f = file.replaceAll('\\', '/')
-        if (!f.includes('/src/core/') && !f.includes('/builtin/')) return
+        const versionChanged = FRAMEWORK_VERSION_FILES.some(file => resolve(ROOT, file).replaceAll('\\', '/') === f)
+        if (!f.includes('/src/core/') && !f.includes('/builtin/') && !versionChanged) return
         const mod = s.moduleGraph.getModuleById(RESOLVED_ID)
         if (mod) s.moduleGraph.invalidateModule(mod)
         s.ws.send({ type: 'full-reload' })

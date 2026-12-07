@@ -9,6 +9,19 @@ import { HOST_CAPABILITIES } from '../shared/capabilities'
 import { browserFonts, browserLanguage } from '../shared/browser'
 
 export function createTauriHost(tier: HostTier): HostBackend {
+  const importCode = async (code: Uint8Array, beforeImport?: () => void): Promise<Record<string, unknown>> => {
+    // 原生暂存本身会等待；必须在返回后才做最后的同步准入检查。
+    const url = await invoke<string>('host.module.stage', code)
+    try {
+      beforeImport?.()
+    } catch (error) {
+      // 原生暂存已产生一次性 URL；拒绝导入时等待受信路由回收，再结束本次调用。
+      try { await invoke<boolean>('host.module.discard', { url }) }
+      catch (cleanupError) { throw new AggregateError([error, cleanupError], '受管模块拒绝后清理失败。') }
+      throw error
+    }
+    return (await import(/* @vite-ignore */ url)) as Record<string, unknown>
+  }
   return {
     name: 'builtin',
     tier,
@@ -20,10 +33,8 @@ export function createTauriHost(tier: HostTier): HostBackend {
     createCap(name) {
       throw new Error(`Tauri 宿主不向单元交出能力对象：${name}`)
     },
-    async importModule(code) {
-      // §8.9 代价 2：包内 ESM 交宿主暂存后从 advmod 自定义协议源 import()
-      const url = await invoke<string>('host.module.stage', code)
-      return (await import(/* @vite-ignore */ url)) as Record<string, unknown>
-    },
+    // §8.9 代价 2：包内 ESM 从 advmod 自定义协议源 import()。
+    importModule: code => importCode(code),
+    importModuleGuarded: (code, _label, beforeImport) => importCode(code, beforeImport),
   }
 }

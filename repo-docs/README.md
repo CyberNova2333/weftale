@@ -9,7 +9,7 @@
 | 理解一次真实启动闭环 | [主流程与拒绝边界](walkthroughs/one-real-run.md) | 能完整串起输入、宿主选择、校验交接与超时逆序回滚 |
 | 掌握构建清单与 60 秒期限 | [构建期 RPM 与 60 秒启动期限](modules/rpm-and-boot.md) | 理解 `runtime`（15 插件）与 `editor`（16 插件）差异及 `BootRun` 撤销保证 |
 | 弄懂扩展包如何过安检 | [七步单元装载管线与三态 guard 裁决](modules/loader-and-guard.md) | 掌握取证与纯函数 `judge` 分离、四类单元约束与 `fail-closed` 准则 |
-| 看清双端与同源隔离 | [分层守卫、双端宿主与独立信任通道](modules/host-and-trust.md) | 了解 `5173`/`5174` 双源模型、Tauri 适配器选择与机械导入守卫 |
+| 看清双端与同源隔离 | [分层守卫、双端宿主与独立信任通道](modules/host-and-trust.md) | 了解 `5173`/`5174` 双源模型、固定的 Registry 宿主身份与机械导入守卫 |
 | 更新与恢复网页预览站 | [双源体验发布运维](../build/pages-publication.md) | 理解手动入口、对应源码先行、独立信任部署与待发布恢复 |
 | 按职责定位文件与验证 | [按职责找代码](code-map.md) | 快速找到启动、清单、内核、宿主与测试目录下的责任入口 |
 | 统一核心术语口径 | [术语表](glossary.md) | 查清 RPM、`manifestHash`、Policy、`UnitKind` 等项目专属含义 |

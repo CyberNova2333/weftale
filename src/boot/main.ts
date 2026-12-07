@@ -6,7 +6,7 @@
 // 核验其余根插件。任一不符即拒绝启动，不加载任何根插件。
 // 这里是全工程唯一判断运行环境的地方（R4、TBD 10 H1），也是唯一 import cordis 的地方（D5）。
 import { Context } from 'cordis'
-import { MANIFEST_HASH } from 'virtual:adv-build'
+import { MANIFEST_HASH, frameworkVersion } from 'virtual:adv-build'
 import { computeManifestHash, isRpmShape, type BuildChannel, type Rpm } from '../shared/rpm'
 import { sha256 } from '../shared/hash'
 import { fromBase64 } from '../shared/bytes'
@@ -20,6 +20,10 @@ import type { SaveAutoQuickControl, SaveCloudControl, SaveGcControl } from '../c
 import type { ZipSource } from '../shared/pack-source'
 import type { TrustFrame } from '../host/shared/trust-frame'
 import { watchDynamicCode } from '../host/shared/dynamic-code'
+import { createRegistryHostContext, type RegistryHostContext } from '../host/shared/registry-context'
+import { createManagedLoadAuthority } from './managed-load'
+import { createRegistryCoordinator, type RegistryCoordinator } from './registry-coordinator'
+import type { TrustRegistryClient } from '../shared/registry-types'
 import { mountShell, type PackPicker } from '../shell/index'
 import { createStoryKeyboard } from '../shell/story-keyboard'
 import { createInputSchemePreference } from '../shell/input-scheme'
@@ -32,6 +36,16 @@ declare const __ADV_WEB_PAGES__: boolean
 declare const __ADV_BUILD_CHANNEL__: BuildChannel
 declare const __ADV_TRUST_ORIGIN__: string
 declare const __ADV_TRUST_PAGE__: string
+
+/** P2／P3：只交给受信启动调用方；Registry 通道与协调器不进入外壳、全局或 Cordis 实现位。 */
+export interface BootResult {
+  readonly control: KernelControl
+  readonly registry: {
+    readonly host: RegistryHostContext
+    readonly issueManaged: ReturnType<typeof createManagedLoadAuthority>['issue']
+    readonly coordinator: RegistryCoordinator
+  }
+}
 
 export class BootRefused extends Error {
   constructor(readonly code: RejectCode, readonly detail: string) {
@@ -93,7 +107,7 @@ async function fetchBytes(url: string): Promise<Uint8Array> {
 interface SelectedHost {
   host: HostBackend
   hostKind: 'tauri' | 'web'
-  trust: TrustFrame
+  trust: TrustFrame & { readonly registry: TrustRegistryClient }
   picker: PackPicker
   openHotfixHostPack?: (pack: {
     readonly handle: string
@@ -115,7 +129,11 @@ async function selectHost(rpm: Rpm): Promise<SelectedHost> {
     // A2：握手上报 buildId／manifestHash，宿主对照编译期常量；不符即关闭全部路由
     let tier: HostTier
     try {
-      ;({ tier } = await invoke<{ tier: HostTier }>('host.boot.handshake', { buildId: rpm.buildId, manifestHash: rpm.manifestHash }))
+      const reply = await invoke<{ tier: HostTier; frameworkVersion: string }>('host.boot.handshake', {
+        buildId: rpm.buildId, manifestHash: rpm.manifestHash, frameworkVersion,
+      })
+      if (reply.frameworkVersion !== frameworkVersion) throw new Error('原生发行版本与前端不符')
+      tier = reply.tier
     } catch {
       throw new BootRefused('GUARD_RPM_HASH_MISMATCH', '宿主握手失败')
     }
@@ -171,7 +189,7 @@ async function selectHost(rpm: Rpm): Promise<SelectedHost> {
   return { hostKind: 'web', host: createWebHost(), trust: frame, picker: webPackPicker(), prepareOffline }
 }
 
-export async function boot(): Promise<KernelControl> {
+export async function boot(): Promise<BootResult> {
   // 启动失败（漏洞审计报告 P2-15）或超过启动期限（设计文稿附录 D Q81，60 秒）：撤掉已建立的信任页通道与已挂上的根插件，
   // 停在拒绝态，不留半启动的根代码
   return withDeadline(bootSteps, BOOT_DEADLINE_MS, () => new BootRefused('GUARD_INDETERMINATE', `启动超过期限（${BOOT_DEADLINE_MS / 1000} 秒）`))
@@ -189,9 +207,19 @@ function afterFirstFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
 }
 
-async function bootSteps(run: BootRun): Promise<KernelControl> {
+async function bootSteps(run: BootRun): Promise<BootResult> {
   bootStage = 'rpm'
   setState('verifying')
+  // 首帧／用户扩展挂载前同步抓取并清除 /install#... 碎片，避免后续还原的扩展观察到安装片段
+  let pendingWebInstallUrl: string | undefined
+  if (typeof location !== 'undefined' && location.pathname.endsWith('/install') && location.hash.length > 1) {
+    pendingWebInstallUrl = location.href
+    try {
+      if (typeof history !== 'undefined' && typeof history.replaceState === 'function') {
+        history.replaceState(null, '', `${location.pathname}${location.search}`)
+      }
+    } catch {}
+  }
   if (typeof __ADV_WEB_PAGES__ !== 'undefined' && __ADV_WEB_PAGES__) {
     const { pagesScopeReady } = await import('../host/web/offline')
     if (!await pagesScopeReady('app')) throw new BootRefused('GUARD_INDETERMINATE', '静态发布的版本作用域尚未受控')
@@ -216,6 +244,8 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   run.live()
 
   const { host, hostKind, trust: frame, picker, openHotfixHostPack, prepareOffline } = await selectHost(rpm)
+  const managedAuthority = createManagedLoadAuthority()
+  const registryHost = createRegistryHostContext(frameworkVersion, hostKind)
   run.add(() => frame.dispose())
   run.live()
   const trust = frame.binding
@@ -276,6 +306,7 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   const root = new Context()
   const config: KernelConfig = {
     rpm, channel: __ADV_BUILD_CHANNEL__, host, trust,
+    managedLoad: managedAuthority.binding,
     signingList: () => trust.signingList(),
     roots,
     onControl: (c) => {
@@ -302,14 +333,39 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
   }
   run.live()
   bootStage = 'attach'
-  // 控制面只交给内置外壳（L11），不进 ctx
+  // 控制面只交给内置外壳（L11），不进 ctx；同时剥离 frame.registry，确保外壳与扩展拿不到商店信任通道
   const editorDraftPanel = __ADV_EDITOR__ && author
     ? (await import('../shell/editor-draft')).createEditorDraftPanel(author,
       (await import('./editor-playback')).editorPlayback(root, () => new Context(), {
         text: playbackModules.text!, asset: playbackModules.asset!, scriptplay: playbackModules.scriptplay!, stage: playbackModules.stage!, audio: playbackModules.audio!, author: playbackModules.author!,
       }, control), picker) : undefined
   run.live()
-  shell.attach({ editorDraftPanel, context: root, control, trust: frame, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker, gc: saveGc, cloud: saveCloud, autoQuick: saveAutoQuick, online: onlineControl, translation })
+  const coordinator = createRegistryCoordinator({
+    control,
+    host: registryHost,
+    issueManaged: managedAuthority.issue,
+    trustRegistry: frame.registry,
+    ...(typeof location !== 'undefined' ? { getLocationHref: () => location.href } : {}),
+    ...(typeof history !== 'undefined' ? { replaceUrl: (url) => history.replaceState(null, '', url) } : {}),
+    ...(typeof navigator !== 'undefined' && 'locks' in navigator ? { locks: navigator.locks } : {}),
+  })
+  run.add(() => coordinator.dispose())
+  await coordinator.restoreInstalledGraph().catch(() => {})
+  run.live()
+  const registry = Object.freeze({
+    host: registryHost,
+    issueManaged: managedAuthority.issue,
+    coordinator,
+  })
+  const shellTrust: TrustFrame = {
+    binding: frame.binding,
+    onlineVault: frame.onlineVault,
+    offlineVersion: frame.offlineVersion,
+    element: frame.element,
+    ui: frame.ui,
+    dispose: frame.dispose,
+  }
+  shell.attach({ editorDraftPanel, context: root, control, trust: shellTrust, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker, gc: saveGc, cloud: saveCloud, autoQuick: saveAutoQuick, online: onlineControl, translation })
   setState('ready')
   if (prepareOffline) {
     shell.setOfflineStatus('正在准备离线使用')
@@ -324,8 +380,16 @@ async function bootSteps(run: BootRun): Promise<KernelControl> {
     document.documentElement.dataset.advBootSettled = 'true'
     root.emit('boot:settled')
     shell.settle?.()
+    coordinator.startBackgroundMonitoring()
+    if (hostKind === 'web' && pendingWebInstallUrl) {
+      void coordinator.handleInstallUrl(pendingWebInstallUrl)
+    } else if (hostKind === 'tauri') {
+      void frame.registry.takeLaunchIntent().then((u) => {
+        if (u) return coordinator.handleInstallUrl(u)
+      }).catch(() => {})
+    }
   })
-  return control
+  return Object.freeze({ control, registry })
 }
 
 boot().catch((e: unknown) => {

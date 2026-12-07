@@ -47,6 +47,22 @@ async (page) => {
     check(refused(await call(app, 'host.online.payment.callback.start'), 'host.online.payment.callback.start'), '外壳口令不能直接调用 Online 支付回调启动路由')
     check(refused(await call(app, 'host.online.payment.callback.poll'), 'host.online.payment.callback.poll'), '外壳口令不能直接调用 Online 支付回调轮询路由')
     check(refused(await call(app, 'host.online.download.start'), 'host.online.download.start'), '外壳口令不能直接调用 Online 热更新下载路由')
+    for (const regCmd of [
+      'host.registry.state.load',
+      'host.registry.state.cas',
+      'host.registry.meta.fetch',
+      'host.registry.blob.download',
+      'host.registry.blob.read',
+      'host.registry.blob.gc',
+      'host.registry.launch.take',
+    ]) {
+      check(refused(await call(app, regCmd), regCmd), `外壳口令不能直接调用 ${regCmd}`)
+    }
+    check((await call(frame, 'host.registry.state.load')).ok, '信任页可调用 Registry 状态只读接口')
+    check((await call(frame, 'host.registry.launch.take')).ok, '信任页可调用一次性深链激活提取接口')
+    check(!(await call(frame, 'host.registry.state.cas', { expected: null, next: { format: 999 } })).ok, '信任页 CAS 拒绝非法格式版本且不写入状态')
+    check(!(await call(frame, 'host.registry.meta.fetch', { path: '../escape' })).ok, '信任页元数据代理拒绝越界路径')
+    check(!(await call(frame, 'host.registry.blob.read', { sha256: '../escape' })).ok, '信任页归档读取拒绝非内容寻址句柄')
     const trustToken = await frame.evaluate(() => window.__ADV_CALLER_TOKEN__)
     const shellToken = await app.evaluate(() => window.__ADV_CALLER_TOKEN__)
     const otherToken = (target, command, token, origin) => target.evaluate(async ({ command, token, origin }) => {
@@ -58,6 +74,7 @@ async (page) => {
     }, { command, token, origin })
     const deniedTrust = await otherToken(app, 'host.trust.load', trustToken, trustOrigin)
     check(refused(deniedTrust, 'host.trust.load'), '另一源正确口令及伪造来源不能读取信任库')
+    check(refused(await otherToken(app, 'host.registry.state.load', trustToken, trustOrigin), 'host.registry.state.load'), '另一源正确口令及伪造来源不能读取 Registry 状态')
     check(refused(await otherToken(frame, 'host.module.stage', shellToken, shellOrigin), 'host.module.stage'), '另一源正确口令不能调用外壳路由')
     const baseline = await app.evaluate(async () => {
       try { await window.__TAURI_INTERNALS__.invoke('host.trust.load'); return null }
@@ -110,11 +127,12 @@ async (page) => {
     check((await call(app, 'host.packs.list')).ok, '并发高峰过后照常处理')
 
     const rpm = await app.evaluate(async () => (await fetch('/rpm.json')).json())
-    check(!(await call(app, 'host.boot.handshake', { buildId: 'mismatch', manifestHash: rpm.manifestHash })).ok, '不匹配握手被拒绝')
+    check(!(await call(app, 'host.boot.handshake', { buildId: rpm.buildId, manifestHash: rpm.manifestHash, frameworkVersion: '' })).ok, '缺少有效发行版本的握手被拒绝')
     check(refused(await call(app, 'host.module.stage'), 'host.module.stage'), '失败后外壳路由关闭')
     check(refused(await call(frame, 'host.trust.load'), 'host.trust.load'), '失败后信任路由关闭')
+    check(refused(await call(frame, 'host.registry.state.load'), 'host.registry.state.load'), '失败后 Registry 路由关闭')
     check(refused(await call(app, 'host.debug.report'), 'host.debug.report'), '失败后调试路由关闭')
-    check(refused(await call(app, 'host.boot.handshake', { buildId: rpm.buildId, manifestHash: rpm.manifestHash }), 'host.boot.handshake'), '正确参数不能恢复已失败握手')
+    check(refused(await call(app, 'host.boot.handshake', { buildId: rpm.buildId, manifestHash: rpm.manifestHash, frameworkVersion: '' }), 'host.boot.handshake'), '失败后握手路由保持关闭')
     return { passed: passed.length, checks: passed }
   } finally {
     // 对 connectOverCDP 得到的连接执行 close 只断开连接，进程由测试启动方清理。

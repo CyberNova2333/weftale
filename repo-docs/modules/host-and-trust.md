@@ -20,6 +20,24 @@
 - **主界面入口（`src/boot/main.ts`）**：调用宿主判定选择 `host/tauri` 适配器或 `host/web` 适配器，读取运行通道后挂载 Cordis 根上下文与 RPM 中的根插件。
 - **信任页入口（`src/boot/trust.ts`）**：作为独立 HTML 文档的入口运行在单独源上，通过 `src/host/tauri/ipc.ts` 的 `hasTauri()`（同时检查 `'__TAURI_INTERNALS__' in globalThis || '__ADV_HOST_INVOKE__' in globalThis`，以兼容 Linux WebKitGTK／macOS 下 `trust://localhost` 自定义协议子 iframe 未注入 `__TAURI_INTERNALS__` 的情形）选择 `tauriTrustStorage()`（Rust 侧应用数据文件）或 `indexedDbTrustStorage()`（独立源下的 IndexedDB），并绑定宿主持有的 Online 凭据保险库（Tauri 下转发至 17 条 `Callers::TrustFrame` 专属 `host.online.*` Rust 路由——含受限代理 `host.online.authed` 与 Rust 回环 HMAC-SHA256 支付隔离路由 `host.online.payment.*`；网页端使用独立源 `adv-online-vault` IndexedDB 与 `trust-origin-redirect` WebCrypto 支付验签），调用 `serveTrustPage(...)` 渲染决策界面、已签名发布者列表管理、在线凭据与支付隔离代理及主题同步。
 
+## 固定的商店宿主身份与密码学绑定
+
+构建从 `src-tauri/tauri.conf.json.version` 读取发行版本，并核对 `Cargo.toml` 的 package version；缺失、非法或不一致会拒绝构建。当前配置值为 `0.1.0`，它与 Git 提交、RPM buildId 分别表示不同身份，也不表示已经公开发行。虚拟构建模块（`build/signing-list.ts`、`build/rpm-plugin.ts`）向 boot 提供 `frameworkVersion`，并在 `keys` 目录下存在可选的 `registry-root.json` 时校验其结构后注入 `EMBEDDED_REGISTRY_ROOT` 供 `src/boot/trust.ts` 写入 `createRegistryVault`；Tauri 启动握手还会核对原生常量和前端版本。
+
+boot 返回冻结的 `BootResult { control, registry }`。内置外壳只接收 `control`；`registry` 包含冻结的 `RegistryHostContext { frameworkVersion, environment, verifyFallback }`、私有许可签发函数 `issueManaged` 与商店协调器 `coordinator`（`RegistryCoordinator`），不写入全局、Cordis 或可切换的 `host:backend@1`。因此扩展选择执行后端不能改写商店看到的真实启动环境或发行版本。
+
+`src/host/shared/registry-context.ts` 复用现有签名实现和固定密码学依赖，只接受 ML-DSA-65 与 SLH-DSA-SHA2-192s，验证协议层提供的完整原消息，不另加预哈希或 context。历史包的 Ed25519 兼容不扩展到 Registry。协议层继续负责签名角色、指纹及仅在原生 `NotSupportedError` 时使用兼容实现。
+
+受管模块导入复核失败时，Tauri 通过 `host.module.discard({ url })` 撤销本次暂存。路由沿用握手、来源和调用口令校验，只允许外壳提供本机模块源下的精确一次性地址；立即删除字节、队列项和计数，重复撤销或已消费返回 `false`。它不接受任意 URL 或文件路径。
+
+## 扩展商店宿主集成（P3）
+
+商店安装与维护通过 `src/shared/registry-types.ts`、`src/trust/registry/` 与 `src/boot/registry-coordinator.ts` 接入独立信任通道，复用 `KernelControl.loadManaged` 与既有离线/手动导入链路而不改写 `src/core/`：
+
+- **TrustFrame 协议核与确认界面（`src/trust/registry/`、`src/trust/registry-vault.ts`、`src/trust/ui/registry-dialog.ts`）**：在独立信任页内完成 `ml-dsa-65` 与 `slh-dsa-sha2-192s` 的 2-of-3 Root 及 Delegated 签名链验证（原生 WebCrypto 优先；仅当原生明确抛出 `NotSupportedError`，或如 WebKit 因 WebIDL 枚举转换对 `raw-public` 抛出 `TypeError` 且以标准 `raw` 格式二次探测仍明确返回 `NotSupportedError` 时，才回退至 `RegistryHostContext` 的 `verifyFallback`，其余密钥/签名错误一律直接拒绝）、严格 JCS（单文档 8 MiB、状态合并 16 MiB CAS）、DAG 闭包求解、权限升级 Diff、`weftale://install` 意图解析（`parseInstallIntentUrl` 同时兼容现代 WHATWG 的 `hostname === 'install'` 与 Android 14 Chromium 113（`com.google.android.webview` 113.0.5672.136）等 Chromium &lt;130 对非特殊协议的透明路径 `hostname === ''` + `pathname === '//install'` / `'//install/'`，继续严格拒收用户信息、端口、多余路径与 `weftale:///install`）、一次性 `OperationApproval` 与 `trusted-realm` 独立勾选门禁（经 `registryConfirmDialog` 挂载，报错统一兼容 `Error` 与 Tauri IPC 字符串拒收信息）；Web 本地 ZIP 事实由自包含的 `src/trust/registry/zip-facts.ts`（`extractAndVerifyZipFacts`）提取，不引入工作工坊或路径助手模块，保持 `serveTrustPage` 闭包边界。
+- **双端存储与严格 CSP 维持（`src/host/web/registry-store.ts`、`src/host/tauri/registry-store.ts`、`src-tauri/src/registry_store.rs`、`src-tauri/src/routes.rs`、`src-tauri/src/debug.rs`）**：Web 通过 `indexedDbRegistryStorage` 使用 IndexedDB `adv-registry-v1` 存储 CAS 状态与缓存 ZIP；Tauri 通过 `tauriRegistryHost` 经 `advipc` 调用 `Channel::Release` 下限定 `Callers::TrustFrame` 的 7 条 `host.registry.*` 原生路由（`state.load`、`state.cas`、`meta.fetch`、`blob.download`、`blob.read`、`blob.gc` 与 `launch.take`）。其中 `blob.read` 使用 `fsguard::is_link` 统一识别符号链接与 Windows 重解析点/junction 异常，并将缓存目录或归档文件的 `NotFound` 映射为 `"缓存归档不存在"`，`tauriRegistryHost().storage.readBlob` 据此将缓存缺失映射为 `null` 以触发首次 `downloadBlob`；`serve_trust` 维持严格 `connect-src advipc: http://advipc.localhost;` CSP，外部元数据与归档均由原生 Rust 代理拉取并校验允许名单、阻断元数据重定向（下载仅按人工重定向策略核验 `github.com`、`objects.githubusercontent.com`、`release-assets.githubusercontent.com`）、精确字节长度、SHA-256 及 `.part` 清理。仅在 `debug-channel` 构建下，通过 `Channel::Debug` 路由 `host.debug.registry.root`（`ADV_DEBUG_REGISTRY_ROOT_FILE`）与回环基址覆盖（`ADV_DEBUG_REGISTRY_META_BASE`、`ADV_DEBUG_REGISTRY_RELEASE_BASE`）支持封闭端到端测试。
+- **启动协调与最小暴露（`src/boot/registry-coordinator.ts`、`src/boot/main.ts`、`src/host/shared/trust-frame.ts`）**：`bootSteps` 在装载 Kernel、根插件或还原任何已安装扩展之前，先同步捕获并清理 Web `/install#...` 地址栏碎片；协调器统一接管该安装意图、自定义协议深链 `weftale://install` 与 128 位 / 60 秒 challenge 的 `postMessage` 三类非特权安装入口；浏览器多页签通过 Web Locks（`ifAvailable: true`，锁缺失或被占用时返回 `ACTIVATION_DEFERRED`）排他激活；经 `issueManaged` 与 `KernelControl.loadManaged` 拓扑装载，中途失败自动逆序卸载并保持回执未提交；断网重启后从本地已提交回执与缓存 ZIP 调用 `restoreInstalledGraph` 恢复已装扩展图；启动及 5 分钟/`online` 周期巡检触发吊销即时卸载（若命中 `trusted-realm` 则持久化隔离并要求干净重启）。`BootResult.registry` 与 `frame.registry` 对 `shell`、`root` Cordis 上下文、`host:backend@1` 及 `globalThis` 完全不可见。
+
 ## 独立双源与调试隔离
 
 在 `vite.config.ts` 中，开发模式默认启动两个彼此隔离的源：
@@ -84,11 +102,11 @@ node test/host/offline-web.mjs <旧版目录> <新版目录> \
 
 脚本先逐文件核对两版离线清单摘要、构建渠道、部署来源与实际 CSP，再用独立浏览器资料目录、仅在该浏览器进程内生效的域名映射和临时证书公钥指纹连接本机 HTTPS 服务。它不修改系统 DNS、证书信任或 release 的非回环来源校验。两个站点同时停止响应后，脚本反复退出并重新启动整个浏览器进程，验证完整缓存、缺包保档、读档分支、新版准备失败回退和重新联网升级；测试结束清理浏览器、服务和临时目录。
 
-Linux 原生专项用 `test/host/linux-webdriver.mjs --mode offline`，在只有回环网络的环境中运行，反复退出和启动同一个应用以验证读档。
+Linux 原生专项用 `test/host/linux-webdriver.mjs --mode offline`，在只有回环网络的环境中运行，反复退出和启动同一个应用以验证读档；扩展商店实机全链路验收使用 `node test/host/linux-webdriver.mjs --mode registry`（对应实现位于 `test/host/linux-registry-e2e.mjs`），在 `debug-channel` 原生二进制上完整验证 `weftale://install` 302 下载、SUI 与 Guard TOFU 确认、真断网重启恢复、联机吊销 `seq=2` 即时卸载以及 `trusted-realm` 独立勾选门禁与吊销持久化隔离重启。
 
 ## 继续阅读
 
 - 追踪单元如何过审并进入裁剪后的 Cordis 上下文：[七步单元装载管线与三态 guard 裁决](./loader-and-guard.md)
 - 回顾从启动命令到挂载完成的全局时序：[从构建启动到内核挂载的单次运行走查](../walkthroughs/one-real-run.md)
 
-证据状态：除特别标注外，本页基于当前源码已确认。
+证据状态：除特别标注外，本页基于当前源码已确认；全量 Node + Web Chromium 回归（`pnpm test --maxWorkers=2`：319 文件通过／11 跳过，2,915 项通过／203 跳过／0 失败）、Cargo `--features debug-channel --lib`（73 项通过）、跨目标 Rust `cargo check --features debug-channel --lib`（`x86_64-pc-windows-gnu` 与 Android `x86_64` / `aarch64` / `armv7` / `i686` 四架构通过）、真实 Linux WebKitGTK 原生端（`smoke` 57/57、`contract` 1,157 通过／19 跳过／0 失败、`--mode registry` 4 阶段实机 E2E）、真实 Android 14 模拟器 System WebView（API 34、`com.google.android.webview 113.0.5672.136`：`tauri-smoke.js` 46/46 与 P3 原生契约 55 通过／2 跳过／0 失败）、真实 Windows 11 原生端（NTFS 原生 Rust 单元测试 70/70 通过；交互桌面 WebView2 `Edg 158.0.4370.61` 下 `tauri-smoke.js` 46/46 与 P3 原生契约 55 通过／2 跳过／0 失败）以及真实 macOS 15.8.3 原生端（`24H241`、`x86_64`、`rustc 1.100.1`：原生 Rust `--lib` 单元测试 73/73 通过、`debug-channel` Mach-O 二进制构建通过、`AppleWebKit 605.1.15` WKWebView 下 P3 原生契约 55 通过／2 跳过／0 失败，Aqua 会话双阶段实时 Tauri IPC 冒烟验证 `loading`→`ready` 及深链经 `launch.take` 到 `meta.fetch` 回环请求全链路通过）均已验证通过；提交后干净工作树 `build:release` 与非 `debug-channel` 原生编译待执行。

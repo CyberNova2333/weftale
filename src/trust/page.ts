@@ -9,6 +9,7 @@
 // - manage：请本页打开撤销入口（TF5），用户关闭后回复；清除记录同样只在本页点击后写入。
 import type { DecisionRequest, TrustQuery, TrustStorage } from '../shared/trust-types'
 import type { TrustOnlineVaultHandler } from './online-vault'
+import type { TrustRegistryVaultHandler } from './registry-vault'
 import { applyApproval, querySnapshot, revokePublisher, type ApprovalEntry, type PublisherEntry, type TrustStoreData } from './logic'
 import { signingListAccess } from './signing-list'
 import { canonicalize } from '../shared/jcs'
@@ -45,6 +46,8 @@ export interface TrustPageOptions {
   onBack?(): boolean
   /** 宿主持有凭据保险库处理器（§18 Online、§32.2 #6，doc-v1.129.0）。 */
   onlineVault?: TrustOnlineVaultHandler
+  /** 独立源扩展商店 Vault 处理器（§15.3 / §16.10 商店 P3）。 */
+  registryVault?: TrustRegistryVaultHandler
   now?: () => number
   previousRootKey?: Uint8Array
   rootKey?: Uint8Array
@@ -109,6 +112,31 @@ export function serveTrustPage(options: TrustPageOptions): void {
         if (!options.onManage) return fail('本页未提供撤销入口')
         await options.onManage(manager)
         reply(true)
+      } else if (msg.method.startsWith('registry.')) {
+        const reg = options.registryVault
+        if (!reg) {
+          return reply({
+            ok: false,
+            error: {
+              code: 'REGISTRY_UNSUPPORTED',
+              message: '当前运行环境未启用扩展商店信任通道',
+            },
+          })
+        }
+        const action = msg.method.slice('registry.'.length)
+        if (action === 'inspectIntent') reply(await reg.inspectIntent(msg.params))
+        else if (action === 'stageBlob') reply(await reg.stageBlob(msg.params as never))
+        else if (action === 'confirmOperation') reply(await reg.confirmOperation(msg.params as never))
+        else if (action === 'readVerifiedBlob') reply(await reg.readVerifiedBlob(msg.params as never))
+        else if (action === 'checkSecurityEpoch') reply(await reg.checkSecurityEpoch(msg.params as never))
+        else if (action === 'commitReceipt') reply(await reg.commitReceipt(msg.params as never))
+        else if (action === 'abortApproval') reply(await reg.abortApproval(msg.params as never))
+        else if (action === 'listReceipts') reply(await reg.listReceipts())
+        else if (action === 'checkRuntimeRevocations') reply(await reg.checkRuntimeRevocations(msg.params as never))
+        else if (action === 'planUninstall') reply(await reg.planUninstall(msg.params as never))
+        else if (action === 'commitUninstall') reply(await reg.commitUninstall(msg.params as never))
+        else if (action === 'takeLaunchIntent') reply(await reg.takeLaunchIntent())
+        else fail('未知扩展商店请求')
       } else if (msg.method.startsWith('online.')) {
         const vault = options.onlineVault
         if (!vault) {

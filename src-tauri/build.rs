@@ -16,7 +16,23 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn main() {
-    let dist = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("../dist");
+    let manifest_dir = env::var("CARGO_MANIFEST_DIR").unwrap();
+    let manifest = Path::new(&manifest_dir);
+    let config_path = manifest.join("tauri.conf.json");
+    println!("cargo:rerun-if-changed={}", config_path.display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        manifest.join("Cargo.toml").display()
+    );
+    let config: serde_json::Value =
+        serde_json::from_slice(&fs::read(&config_path).expect("缺少 tauri.conf.json"))
+            .expect("tauri.conf.json 不是合法 JSON");
+    let framework_version = env::var("CARGO_PKG_VERSION").expect("缺少 Cargo 包版本");
+    if config.get("version").and_then(serde_json::Value::as_str) != Some(framework_version.as_str())
+    {
+        panic!("Tauri version 与 Cargo package version 不一致：拒绝编译");
+    }
+    let dist = manifest.join("../dist");
     // 任一分块变化都要重新嵌入资源与计算启动常量，不能只跟踪 HTML 和 RPM。
     println!("cargo:rerun-if-changed={}", dist.display());
     let debug = env::var_os("CARGO_FEATURE_DEBUG_CHANNEL").is_some();
@@ -54,7 +70,8 @@ fn main() {
     let boot_bytes = fs::read(dist.join(&src)).unwrap_or_else(|_| panic!("读不到 boot 模块 {src}"));
 
     let consts = format!(
-        "pub const BUILD_CHANNEL: &str = {channel:?};\n\
+        "pub const FRAMEWORK_VERSION: &str = {framework_version:?};\n\
+         pub const BUILD_CHANNEL: &str = {channel:?};\n\
          pub const BUILD_ID: &str = {build_id:?};\n\
          pub const MANIFEST_HASH: &str = {manifest_hash:?};\n\
          pub const RPM_SHA256: &str = {:?};\n\

@@ -18,7 +18,8 @@ import type { Rpm, BuildChannel } from '../../shared/rpm'
 import type { HostBackend } from '../../shared/host-types'
 import type { TrustBinding } from '../../shared/trust-types'
 import { checkPublisherName } from '../../shared/names'
-import type { TaggedHash } from '../../shared/hash'
+import { sha256, type TaggedHash } from '../../shared/hash'
+import { MANAGED_ZIP_BYTES, type ManagedLoadBinding, type ManagedLoadFacts, type ManagedLoadLease, type ManagedUnitFact } from '../../shared/managed-load'
 import {
   createGuardPipeline,
   evaluateGuard,
@@ -37,8 +38,8 @@ import type { ConsentActionDetail } from '../../shared/guard-types'
 import { inspect, type InspectedUnit, type InspectResult } from './inspect'
 import { CODEC_SLOT, type UnitManifest } from './manifest'
 import { createCodecProxy } from './codec-proxy'
-import { PackError, type PackReader, type PackReaderEntry } from './packs/reader'
-import { ZipError } from '../../shared/zip'
+import { PackError, zipForm, type PackReader, type PackReaderEntry } from './packs/reader'
+import { bytesAccess, ZipError } from '../../shared/zip'
 import { SlotError, type CallerCtx, type ImplSlot, type MechanismSlot, type WriteAuthorizer, type WriteRequest } from '../../shared/slots'
 import { copySourceInfo } from '../../shared/source-info'
 import { RegistryError, type LayerEntry, type Registry } from '../../shared/registry'
@@ -51,6 +52,22 @@ const ACTIVE = 2
 const FAILED = 3
 const DISPOSED = 4
 
+const typedPrototype = Object.getPrototypeOf(Uint8Array.prototype)
+const typedBuffer = Object.getOwnPropertyDescriptor(typedPrototype, 'buffer')!.get!
+const typedByteLength = Object.getOwnPropertyDescriptor(typedPrototype, 'byteLength')!.get!
+const arrayBufferByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')!.get!
+
+interface ManagedExecution extends ManagedLoadLease {
+  readonly owner: object
+}
+
+class ManagedLoadError extends Error {
+  constructor(readonly code: RejectCode) {
+    super('受管装载执行准入失败：' + code)
+    this.name = 'ManagedLoadError'
+  }
+}
+
 export interface LoaderConfig {
   /** Kernel 自己的上下文：单元挂在 ctx.root 下，生命周期由 Kernel 的 effect 兜底。 */
   ctx: Context
@@ -58,6 +75,9 @@ export interface LoaderConfig {
   channel: BuildChannel
   /** 每次 load 开始时经 Cordis 读取当前后端；本次装载后续阶段固定使用该对象。 */
   host: () => HostBackend | undefined
+  /** boot 初始受信后端；受管入口不接受实现位后来替换的执行器。 */
+  trustedHost: HostBackend
+  managedLoad?: ManagedLoadBinding
   trust: TrustBinding
   /** 临时编辑器沿用正式准入判定，只能使用此前已授予的信任。 */
   editorReplica?: boolean
@@ -152,6 +172,9 @@ interface UnitRecord {
   state?: GuardedUnitState
   /** 内部会话所有权不经公开单元摘要暴露；撤销时按记录身份核对。 */
   onlineOwner?: OnlineOwner
+  /** 受管来源不能绕过新的准入复制到编辑器。 */
+  managed?: boolean
+  managedOwner?: object
 }
 
 interface OnlineOwner { readonly signal: AbortSignal }
@@ -196,9 +219,13 @@ export class Loader implements WriteAuthorizer {
   readonly #listeners = new Set<() => void>()
   readonly #guard = new KernelGuard()
   readonly #pipeline: readonly GuardRule[]
+  /** 在插件取得 host 实现位之前捕获；原对象方法被原地替换也不能替换受管执行器。 */
+  readonly #managedImporter: HostBackend['importModuleGuarded']
 
   constructor(private readonly config: LoaderConfig, private readonly editorEntries = new WeakSet<object>()) {
     this.#pipeline = createGuardPipeline(config.guardRules)
+    const importer = config.trustedHost.importModuleGuarded
+    this.#managedImporter = typeof importer === 'function' ? importer.bind(config.trustedHost) : undefined
     // 统一在 Kernel 作用域注册 Cordis internal/get 代理拦截器
     config.ctx.effect(() => this.#guard.installGetHook(config.ctx.root, config.ctx), 'kernel:guard-get')
     // 观测：直接挂在根上、却既非根插件也非单元作用域的子树（ctx.plugin 绕过装载器的痕迹）
@@ -272,6 +299,10 @@ export class Loader implements WriteAuthorizer {
       authorize: (caller: CallerCtx, req: WriteRequest, phase?: 'check' | 'commit') => replica.authorize(caller, req, phase),
       released: (caller: CallerCtx, req: WriteRequest) => replica.released(caller, req),
       load: async () => {
+        // 整批预检，避免先复制普通单元、后遇受管单元才失败。
+        if (units.some(unit => this.#units.get(unit.manifest.id)?.managed)) {
+          throw new ManagedLoadError('LOADER_MANAGED_UNSUPPORTED')
+        }
         for (const unit of units) {
           const m = unit.manifest
           if (closed || this.#editorUnits.get(m.id) !== unit) throw new Error('编辑器扩展已变更，请重新播放。')
@@ -563,6 +594,110 @@ export class Loader implements WriteAuthorizer {
     })
   }
 
+
+  /**
+   * 受管入口只接受原始 ZIP；许可由 boot 私有绑定核对，不改变手动装载语义。
+   * 调用方须持有真实执行互斥直至此 Promise 和失败清理完成；这里不提交安装图。
+   */
+  async loadManaged(input: Uint8Array, permit: object): Promise<LoadOutcome[]> {
+    let open = true
+    let bytes: Uint8Array
+    const binding = this.config.managedLoad
+    const host = this.config.trustedHost
+    try {
+      // 通过内建访问器读取真实 backing store，不能由实例上的同名属性掩盖共享内存。
+      if (!(input instanceof Uint8Array)) throw new ManagedLoadError('LOADER_MANAGED_DENIED')
+      const buffer = typedBuffer.call(input)
+      const size = typedByteLength.call(input) as number
+      // 检查原生品牌而非原型链；共享缓冲区即使伪装 ArrayBuffer.prototype 仍必须拒绝。
+      arrayBufferByteLength.call(buffer)
+      if (size > MANAGED_ZIP_BYTES) throw new ManagedLoadError('GUARD_BUDGET_EXCEEDED')
+      bytes = new Uint8Array(size)
+      bytes.set(input)
+      if (!binding) throw new ManagedLoadError('LOADER_MANAGED_DENIED')
+      if (this.config.host() !== host) throw new ManagedLoadError('LOADER_MANAGED_UNSUPPORTED')
+      // 上面的校验与复制均在首个 await 之前；后续只有此私有副本参与哈希和内置 ZIP 读取。
+      const zipHash = await sha256(bytes)
+      const inspected = await inspect(await zipForm.open(bytesAccess(bytes)))
+      if (!inspected.ok) return [this.#reject(undefined, inspected.code)]
+      const members: Array<{ dir: string; unit: InspectedUnit }> = []
+      if (inspected.kind === 'unit') members.push({ dir: '.', unit: inspected.unit })
+      else {
+        for (let i = 0; i < inspected.units.length; i++) {
+          const result = inspected.units[i]!
+          if (!result.ok) return [this.#reject(undefined, result.code)]
+          if (result.kind !== 'unit') return [this.#reject(undefined, 'LOADER_MANIFEST_INVALID')]
+          members.push({ dir: inspected.manifest.units[i]!, unit: result.unit })
+        }
+      }
+      // 不允许部分取证通过后再检查后续成员；每个事实都在第一处挂载前交给可信绑定。
+      const facts: ManagedLoadFacts = Object.freeze({
+        zipHash, zipBytes: bytes.byteLength,
+        units: Object.freeze(members.map(({ dir, unit }): ManagedUnitFact => Object.freeze({
+          dir, id: unit.manifest.id, version: unit.manifest.version, kind: unit.manifest.kind,
+          archiveHash: unit.archiveHash,
+          signatureState: unit.signature.state === 'valid' ? 'valid' : 'unsigned',
+          ...(unit.signature.fingerprint ? { fingerprint: unit.signature.fingerprint } : {}),
+        }))),
+      })
+      if (members.some(({ unit }) => unit.manifest.registers.some(r => r.slot === CODEC_SLOT))) {
+        return [this.#reject(undefined, 'LOADER_MANAGED_UNSUPPORTED')]
+      }
+      if (members.some(({ unit }) => unit.manifest.kind === 'plugin' || unit.manifest.kind === 'mod') && !this.#managedImporter) {
+        return [this.#reject(undefined, 'LOADER_MANAGED_UNSUPPORTED')]
+      }
+      const authorized = await binding.authorize(permit, facts)
+      const recheck = authorized.recheck
+      const assertCurrent = authorized.assertCurrent
+      if (typeof recheck !== 'function' || typeof assertCurrent !== 'function') throw new ManagedLoadError('LOADER_MANAGED_DENIED')
+      const assert = () => {
+        if (!open) throw new ManagedLoadError('LOADER_MANAGED_DENIED')
+        if (this.config.host() !== host) throw new ManagedLoadError('LOADER_MANAGED_UNSUPPORTED')
+        try {
+          if (assertCurrent.call(authorized) !== undefined) throw new Error('执行前安全检查必须同步完成。')
+        } catch (error) {
+          throw error instanceof ManagedLoadError ? error : new ManagedLoadError('LOADER_MANAGED_DENIED')
+        }
+      }
+      const execution: ManagedExecution = Object.freeze({
+        owner: Object.freeze({}),
+        assertCurrent: assert,
+        recheck: async () => {
+          assert()
+          try { await recheck.call(authorized) } catch { throw new ManagedLoadError('LOADER_MANAGED_DENIED') }
+          assert()
+        },
+      })
+      assert()
+      const out: LoadOutcome[] = []
+      for (const { unit } of members) {
+        let result = await this.#loadUnit(unit, host, false, undefined, execution)
+        if (result.status === 'loaded') {
+          // #loadUnit 的 finally 也会通知外壳；其同步重入卸载不能留下成功返回值。
+          const record = this.#units.get(unit.manifest.id)
+          try {
+            execution.assertCurrent()
+            if (!record || record.managedOwner !== execution.owner || record.archiveHash !== unit.archiveHash) {
+              throw new ManagedLoadError('LOADER_UNLOADED')
+            }
+            this.#assertManagedRecord(record, execution)
+          } catch (error) {
+            if (record?.managedOwner === execution.owner && this.#units.get(unit.manifest.id) === record) await this.unload(unit.manifest.id)
+            result = this.#reject(unit.manifest.id, error instanceof ManagedLoadError ? error.code : 'LOADER_MANAGED_DENIED')
+          }
+        }
+        out.push(result)
+      }
+      return out
+    } catch (error) {
+      return [this.#reject(undefined, error instanceof ManagedLoadError || error instanceof PackError || error instanceof ZipError
+        ? error.code : 'LOADER_MANAGED_DENIED')]
+    } finally {
+      // 关的是执行许可包装，不替调用方释放互斥；任何延迟 apply 都不能复用这次装载。
+      open = false
+    }
+  }
+
   async #load(ref: PackSourceRef, ticket?: OnlineLoadTicket): Promise<LoadOutcome[]> {
     const signal = ticket?.signal
     if (signal?.aborted) return [this.#reject(ticket?.id, 'LOADER_UNLOADED')]
@@ -702,7 +837,7 @@ export class Loader implements WriteAuthorizer {
     return taken
   }
 
-  async #loadUnit(unit: InspectedUnit, host: HostBackend, builtin = false, ticket?: OnlineLoadTicket): Promise<LoadOutcome> {
+  async #loadUnit(unit: InspectedUnit, host: HostBackend, builtin = false, ticket?: OnlineLoadTicket, managed?: ManagedExecution): Promise<LoadOutcome> {
     const m = unit.manifest
     const signal = ticket?.signal
     const onlineOwner = ticket?.owner
@@ -713,7 +848,22 @@ export class Loader implements WriteAuthorizer {
     this.#pending.set(m.id, m.flagNamespaces ?? [])
     if (onlineOwner) this.#pendingOnline.set(m.id, onlineOwner)
     this.#changed()
+    let unitOpen = true
+    const execution: ManagedExecution | undefined = managed ? {
+      owner: managed.owner,
+      assertCurrent: () => {
+        if (!unitOpen) throw new ManagedLoadError('LOADER_MANAGED_DENIED')
+        if (this.#cancelled.has(m.id)) throw new ManagedLoadError('LOADER_UNLOADED')
+        managed.assertCurrent()
+      },
+      recheck: async () => {
+        if (!unitOpen) throw new ManagedLoadError('LOADER_MANAGED_DENIED')
+        await managed.recheck()
+        if (this.#cancelled.has(m.id)) throw new ManagedLoadError('LOADER_UNLOADED')
+      },
+    } : undefined
     try {
+      execution?.assertCurrent()
       let evaluation: GuardEvaluation
       try {
         evaluation = await abortable(() => this.#judge(unit, host, builtin), signal)
@@ -758,8 +908,15 @@ export class Loader implements WriteAuthorizer {
       }
       if (this.#cancelled.has(m.id) || signal?.aborted) return this.#reject(m.id, 'LOADER_UNLOADED')
       if (evaluation.verdict.decision === 'reject') return this.#reject(m.id, evaluation.verdict.code)
-      return await this.#mount(unit, evaluation, host, sourceInfo, ticket)
+      // 用户批准和 Guard 重判之后重新读取协调者状态；个人批准不是商店执行许可。
+      if (execution) await execution.recheck()
+      return await this.#mount(unit, evaluation, host, sourceInfo, ticket, execution)
+    } catch (error) {
+      if (!managed) throw error
+      if (this.#units.get(m.id)?.managedOwner === managed.owner) await this.unload(m.id)
+      return this.#reject(m.id, error instanceof ManagedLoadError ? error.code : 'LOADER_MANAGED_DENIED')
     } finally {
+      unitOpen = false
       this.#pending.delete(m.id)
       this.#pendingOnline.delete(m.id)
       this.#cancelled.delete(m.id)
@@ -814,6 +971,7 @@ export class Loader implements WriteAuthorizer {
     host: HostBackend,
     sourceInfo?: Awaited<ReturnType<NonNullable<PackReader['sourceInfo']>>>,
     ticket?: OnlineLoadTicket,
+    managed?: ManagedExecution,
   ): Promise<LoadOutcome> {
     const verdict = evaluation.verdict as Extract<Verdict, { decision: 'allow' }>
     const grant = evaluation.grant!
@@ -834,11 +992,26 @@ export class Loader implements WriteAuthorizer {
       performed: new Set(),
       grant,
       ...(onlineOwner ? { onlineOwner } : {}),
+      ...(managed ? { managed: true, managedOwner: managed.owner } : {}),
     }
-    const loaded = (): LoadOutcome => {
-      notify(this.config.ctx, 'kernel:on-unit-loaded', this.#copyInfo(record.info))
-      this.#changed()
-      return { status: 'loaded', id: m.id, kind: m.kind, notices: verdict.notices }
+    const loaded = (): LoadOutcome | Promise<LoadOutcome> => {
+      const outcome: LoadOutcome = { status: 'loaded', id: m.id, kind: m.kind, notices: verdict.notices }
+      if (!managed) {
+        notify(this.config.ctx, 'kernel:on-unit-loaded', this.#copyInfo(record.info))
+        this.#changed()
+        return outcome
+      }
+      try {
+        this.#assertManagedRecord(record, managed)
+        notify(this.config.ctx, 'kernel:on-unit-loaded', this.#copyInfo(record.info))
+        this.#changed()
+        this.#assertManagedRecord(record, managed)
+        return outcome
+      } catch (error) {
+        const code = error instanceof ManagedLoadError ? error.code : 'LOADER_MANAGED_DENIED'
+        if (this.#units.get(m.id) !== record) return this.#reject(m.id, code)
+        return this.unload(m.id).then(() => this.#reject(m.id, code))
+      }
     }
     if (m.kind === 'datapack' || m.kind === 'resourcepack') {
       // 数据包：按 registry 分组挂层，任一层失败即回滚已挂的层（Q43）
@@ -857,8 +1030,10 @@ export class Loader implements WriteAuthorizer {
               throw new RegistryError('GUARD_POLICY_CLOSED', `条目 ${entry.id} 不开放覆盖`)
             }
           }
+          managed?.assertCurrent()
           registry.mountLayer(m.id, entries)
           mounted.push(name)
+          managed?.assertCurrent()
           // 挂层会同步通知订阅者；重入关闭必须在发布单元前撤回刚挂上的层。
           if (ticket?.signal.aborted || this.#cancelled.has(m.id)) {
             for (const done of mounted.reverse()) this.#registry(done)?.removeLayer(m.id)
@@ -867,8 +1042,12 @@ export class Loader implements WriteAuthorizer {
         } catch (error) {
           for (const done of mounted) this.#registry(done)?.removeLayer(m.id)
           if (!registry) return this.#reject(m.id, 'GUARD_INDETERMINATE')
-          return this.#reject(m.id, error instanceof RegistryError ? error.code : 'LOADER_MANIFEST_INVALID')
+          return this.#reject(m.id, error instanceof RegistryError || error instanceof ManagedLoadError ? error.code : 'LOADER_MANIFEST_INVALID')
         }
+      }
+      try { managed?.assertCurrent() } catch (error) {
+        for (const done of mounted) this.#registry(done)?.removeLayer(m.id)
+        return this.#reject(m.id, error instanceof ManagedLoadError ? error.code : 'LOADER_MANAGED_DENIED')
       }
       record.registries = mounted
       record.entries = new Map([...groups].map(([name, list]) => [name, new Set(list.map((e) => e.id))]))
@@ -902,9 +1081,14 @@ export class Loader implements WriteAuthorizer {
       try {
         const bytes = await unit.reader.read(m.entry!)
         if (this.#cancelled.has(m.id)) return this.#reject(m.id, 'LOADER_UNLOADED')
-        mod = await host.importModule(bytes, m.id)
+        if (managed) {
+          // verifiedReader 已复核这次实际入口字节；异步复核之后交给受信宿主做最后的派发检查。
+          await managed.recheck()
+          if (!this.#managedImporter) throw new ManagedLoadError('LOADER_MANAGED_UNSUPPORTED')
+          mod = await this.#managedImporter(bytes, m.id, () => managed.assertCurrent())
+        } else mod = await host.importModule(bytes, m.id)
       } catch (error) {
-        return this.#reject(m.id, error instanceof PackError ? error.code : 'LOADER_MANIFEST_INVALID')
+        return this.#reject(m.id, error instanceof PackError || error instanceof ManagedLoadError ? error.code : managed ? 'LOADER_MANAGED_DENIED' : 'LOADER_MANIFEST_INVALID')
       }
       apply = mod.apply
       reads = Array.isArray(mod.inject) ? mod.inject.filter((x): x is string => typeof x === 'string') : []
@@ -918,7 +1102,24 @@ export class Loader implements WriteAuthorizer {
     // 挂载前按当前状态重判，给出规定的原因码，而不是在登记时报错、落成笼统的装载后核验失败（§7 多 Mod 仲裁）
     const taken = this.#slotTaken(m)
     if (taken) return this.#reject(m.id, taken)
+    managed?.assertCurrent()
     const unitApply = apply as (ctx: Context, config: unknown) => unknown
+    let didApply = false
+    let managedFailure: ManagedLoadError | undefined
+    const checkActivation = () => {
+      if (!managed) return
+      try {
+        managed.assertCurrent()
+        if (this.#units.get(m.id) !== record) throw new ManagedLoadError('LOADER_UNLOADED')
+      } catch (error) {
+        managedFailure = error instanceof ManagedLoadError ? error : new ManagedLoadError('LOADER_MANAGED_DENIED')
+        // 装载返回后的依赖恢复不能重新激活；拒绝后回收本次记录，不触及同 ID 的后继实例。
+        if (!this.#pending.has(m.id)) queueMicrotask(() => {
+          if (this.#units.get(m.id) === record) void this.unload(m.id).then(() => this.#reject(m.id, managedFailure!.code))
+        })
+        throw managedFailure
+      }
+    }
     const providedCaps = isolatedCodec ? [] : verdict.grantedCaps
     const inject = [...new Set([...reads, ...m.registers.map((r) => r.slot), ...m.writes.hooks.map((h) => h.slot), ...providedCaps])]
 
@@ -990,7 +1191,11 @@ export class Loader implements WriteAuthorizer {
       ? scopeCtx.plugin({
           name: `unit-caps:${m.id}`,
           apply(capCtx: Context) {
-            for (const cap of providedCaps) capCtx.provide(cap, host.createCap(cap, { id: m.id }))
+            checkActivation()
+            for (const cap of providedCaps) {
+              checkActivation()
+              capCtx.provide(cap, host.createCap(cap, { id: m.id }))
+            }
           },
         })
       : undefined
@@ -999,6 +1204,7 @@ export class Loader implements WriteAuthorizer {
     const scope = root.plugin({
       name: `unit-scope:${m.id}`,
       apply(sctx: Context) {
+        checkActivation()
         // 先登记受限作用域 fiber：单元的 apply 可能很快执行，授权需沿单元 Fiber 链命中本单元记录
         self.#byFiber.set(unwrapGuardedTarget(sctx.fiber), record)
         self.#guard.hardenUnitContext(sctx, scopeCtx, state, { onPerformed, inheritIsolates: providedCaps })
@@ -1006,10 +1212,15 @@ export class Loader implements WriteAuthorizer {
         unitFiber = sctx.plugin({
           name: m.id,
           inject,
-          apply: (uctx: Context, config: unknown) => unitApply(
-            self.#guard.createUnitContext(uctx, scopeCtx, state, { onPerformed }),
-            config,
-          ),
+          apply: (uctx: Context, config: unknown) => {
+            checkActivation()
+            if (managed && didApply) {
+              managedFailure = new ManagedLoadError('LOADER_MANAGED_UNSUPPORTED')
+              throw managedFailure
+            }
+            didApply = true
+            return unitApply(self.#guard.createUnitContext(uctx, scopeCtx, state, { onPerformed }), config)
+          },
         })
         record.unit = unwrapGuardedTarget(unitFiber.ctx.fiber)
       },
@@ -1038,6 +1249,14 @@ export class Loader implements WriteAuthorizer {
 
     // ⑦ 装载后核验：异常、或声明的写边没有真正发生 → 卸载 + 记录
     const fiber = record.unit
+    if (managedFailure) {
+      await this.unload(m.id)
+      return this.#reject(m.id, managedFailure.code)
+    }
+    if (managed && fiber && fiber.state !== ACTIVE && fiber.state !== FAILED) {
+      await this.unload(m.id)
+      return this.#reject(m.id, 'LOADER_MANAGED_UNSUPPORTED')
+    }
     if (!fiber || fiber.state === FAILED) {
       await this.unload(m.id)
       return this.#reject(m.id, 'LOADER_POST_CHECK_FAILED')
@@ -1063,6 +1282,11 @@ export class Loader implements WriteAuthorizer {
       record.disposeEditorWatcher = this.config.ctx.root.on('internal/status', f => { if (f === fiber) refresh() })
       refresh()
     }
+    if (managed) {
+      await managed.recheck()
+      // 异步复核期间依赖可能消失；受管单元不能落回普通路径的迟到激活监听。
+      this.#assertManagedRecord(record, managed)
+    }
     if (fiber.state !== ACTIVE) {
       // 依赖尚未出现（软依赖）：在根上下文上监听其激活、失败或释放，补做装载后核验并防监听泄漏
       const off = this.config.ctx.root.on('internal/status', (f: Fiber) => {
@@ -1078,6 +1302,14 @@ export class Loader implements WriteAuthorizer {
       record.disposeWatcher = off
     }
     return loaded()
+  }
+
+  #assertManagedRecord(record: UnitRecord, managed: ManagedExecution): void {
+    managed.assertCurrent()
+    if (this.#units.get(record.info.id) !== record || record.managedOwner !== managed.owner) throw new ManagedLoadError('LOADER_UNLOADED')
+    if ((record.info.kind === 'plugin' || record.info.kind === 'mod') && record.unit?.state !== ACTIVE) {
+      throw new ManagedLoadError('LOADER_MANAGED_UNSUPPORTED')
+    }
   }
 
   /** 经 Kernel 自己的上下文取 registry 服务：调用方追踪为框架本体，写入授权据此放行（Q43）。 */

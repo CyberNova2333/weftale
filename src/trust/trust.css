@@ -269,6 +269,8 @@ html, body {
 .sui-btn.danger { background: #ef4444; color: #fafafa; }
 .sui-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .sui-btn:focus-visible { outline: 2px solid var(--sui-focus); outline-offset: 2px; }
+a.sui-btn { display: inline-flex; align-items: center; text-decoration: none; }
+label.sui-row { align-items: center; cursor: pointer; }
 
 .cap-list, .target-list { list-style: none; }
 .cap-list li, .target-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 3px 0; }

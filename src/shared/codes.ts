@@ -34,6 +34,10 @@ export const REJECT_CODES = [
   'GUARD_PERSISTENCE_UNDECLARED',
   /** 装载完成前收到同一单元的卸载请求（附录 D Q76）。 */
   'LOADER_UNLOADED',
+  /** 受管 ZIP 的一次性许可、精确事实或执行前复核失效（§15.3 商店 P2）。 */
+  'LOADER_MANAGED_DENIED',
+  /** 当前后端或激活路径不支持受管执行准入。 */
+  'LOADER_MANAGED_UNSUPPORTED',
 ] as const
 
 /** 判定为「待用户裁决」的码（G7）；挂起状态归属装载器（G8）。 */
@@ -97,6 +101,8 @@ export const GENERIC_MESSAGES: Readonly<Record<RejectCode | PendingCode, string>
   LOADER_REGISTRY_CYCLE: '单元写入的条目与既有条目形成循环引用',
   GUARD_PERSISTENCE_UNDECLARED: '代码单元未声明可清理性（persistence）',
   LOADER_UNLOADED: '装载完成前已被卸载，本次装载已撤销',
+  LOADER_MANAGED_DENIED: '本次受管装载许可或执行前安全复核已失效',
+  LOADER_MANAGED_UNSUPPORTED: '当前后端或激活路径不支持受管装载，需要重新准入',
   GUARD_PUBLISHER_UNLISTED: '发布者不在官方清单内，需要用户确认',
   GUARD_PUBLISHER_KEY_CONFLICT: '同名发布者出现了不同的密钥，需要用户裁决',
   GUARD_UNSIGNED_UNAPPROVED: '未签名单元需要用户批准',

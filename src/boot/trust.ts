@@ -9,10 +9,14 @@ import { createIsolatedOnlineVault } from '../trust/online-vault'
 import { startTrustUi } from '../trust/ui/app'
 import { indexedDbTrustStorage } from '../host/web/trust-store'
 import { indexedDbOnlineVaultStore } from '../host/web/online-vault'
+import { indexedDbRegistryStorage } from '../host/web/registry-store'
 import { tauriTrustStorage } from '../host/tauri/trust-store'
 import { tauriTrustOnlineVault } from '../host/tauri/online-vault'
-import { hasTauri, tauriOrigin } from '../host/tauri/ipc'
-import { EMBEDDED_SIGNING_LIST, PREVIOUS_SIGNING_ROOT_KEY, SIGNING_ROOT_KEY } from 'virtual:adv-build'
+import { tauriRegistryHost } from '../host/tauri/registry-store'
+import { createRegistryHostContext } from '../host/shared/registry-context'
+import { createRegistryVault } from '../trust/registry-vault'
+import { hasTauri, invoke, tauriOrigin } from '../host/tauri/ipc'
+import { EMBEDDED_REGISTRY_ROOT, EMBEDDED_SIGNING_LIST, PREVIOUS_SIGNING_ROOT_KEY, SIGNING_ROOT_KEY, frameworkVersion } from 'virtual:adv-build'
 import { decodeRootPublicKey } from '../shared/signing-list'
 
 declare const __ADV_SHELL_ORIGIN__: string
@@ -28,6 +32,25 @@ async function start() {
   }
   const ui = startTrustUi(document.body)
   const allowLoopbackHttp = typeof __ADV_BUILD_CHANNEL__ !== 'undefined' && __ADV_BUILD_CHANNEL__ === 'debug'
+  const tauriRegistry = tauri ? tauriRegistryHost() : undefined
+  let trustedRoot: unknown = EMBEDDED_REGISTRY_ROOT
+  if (trustedRoot === undefined && tauri && typeof __ADV_BUILD_CHANNEL__ !== 'undefined' && __ADV_BUILD_CHANNEL__ === 'debug') {
+    try {
+      const debugRoot = await invoke<unknown>('host.debug.registry.root')
+      if (debugRoot !== null && debugRoot !== undefined) trustedRoot = debugRoot
+    } catch {}
+  }
+  const registryVault = createRegistryVault({
+    host: createRegistryHostContext(frameworkVersion, tauri ? 'tauri' : 'web'),
+    storage: tauriRegistry ? tauriRegistry.storage : indexedDbRegistryStorage(),
+    ...(trustedRoot !== undefined ? { trustedRoot } : {}),
+    ...(tauriRegistry ? {
+      fetchMeta: tauriRegistry.fetchMeta,
+      downloadBlob: tauriRegistry.downloadBlob,
+      takeLaunchIntent: tauriRegistry.takeLaunchIntent,
+    } : {}),
+    onConfirm: (pending) => ui.registryConfirm(pending),
+  })
 
   serveTrustPage({
     shellOrigin: tauri ? tauriOrigin('tauri') : __ADV_SHELL_ORIGIN__,
@@ -35,6 +58,7 @@ async function start() {
     onlineVault: tauri
       ? tauriTrustOnlineVault()
       : createIsolatedOnlineVault({ store: indexedDbOnlineVaultStore(), allowLoopbackHttp }),
+    registryVault,
     rootKey: SIGNING_ROOT_KEY === undefined ? undefined : decodeRootPublicKey(SIGNING_ROOT_KEY),
     previousRootKey: PREVIOUS_SIGNING_ROOT_KEY === undefined ? undefined : decodeRootPublicKey(PREVIOUS_SIGNING_ROOT_KEY),
     embeddedSigningList: EMBEDDED_SIGNING_LIST,

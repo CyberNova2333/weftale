@@ -11,12 +11,20 @@ use tauri::ipc::InvokeBody;
 pub const DEBUG_ROUTE_MARKER: &str = "ADV-DEBUG-ROUTE-MARKER";
 
 pub fn routes() -> Vec<Route> {
-    vec![Route {
-        name: "host.debug.report",
-        callers: Callers::Shell,
-        channel: Channel::Debug,
-        handler: report,
-    }]
+    vec![
+        Route {
+            name: "host.debug.report",
+            callers: Callers::Shell,
+            channel: Channel::Debug,
+            handler: report,
+        },
+        Route {
+            name: "host.debug.registry.root",
+            callers: Callers::TrustFrame,
+            channel: Channel::Debug,
+            handler: debug_registry_root,
+        },
+    ]
 }
 
 /// 把前端的调试报告（如两端契约测试的结果）打到标准输出，供命令行侧收取（§22.3 R6）。
@@ -26,4 +34,20 @@ fn report(_state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     };
     println!("{DEBUG_ROUTE_MARKER} {v}");
     Ok(Value::Null)
+}
+
+/// 调试渠道专用：仅当设置 `ADV_DEBUG_REGISTRY_ROOT_FILE` 时向 TrustFrame 提供本地测试根锚。
+fn debug_registry_root(_state: &HostState, _body: &InvokeBody) -> Result<Value, String> {
+    let Ok(path) = std::env::var("ADV_DEBUG_REGISTRY_ROOT_FILE") else {
+        return Ok(Value::Null);
+    };
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Ok(Value::Null);
+    }
+    let bytes = std::fs::read(trimmed).map_err(|e| format!("读取调试商店根文件失败：{e}"))?;
+    if bytes.len() > 256 * 1024 {
+        return Err("调试商店根文件超出 256 KiB 上限".into());
+    }
+    serde_json::from_slice(&bytes).map_err(|_| "调试商店根文件不是合法 JSON".to_string())
 }
