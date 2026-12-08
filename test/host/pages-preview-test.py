@@ -78,6 +78,7 @@ class PublicPreviewTests(unittest.TestCase):
                     shell_origin=ORIGINS["shell"],
                     trust_origin=ORIGINS["trust"],
                     docs_url="https://docs.example/weftale/",
+                    shop_url="https://shop.example/",
                     repo=REPO,
                     work=work,
                     out=out,
@@ -114,7 +115,11 @@ class PublicPreviewTests(unittest.TestCase):
             zips = list(out.rglob("*.zip"))
             self.assertEqual(zips, [])
             self.assertFalse((out / "central-docs-transfer").exists())
+            home_html = (out / "index.html").read_text(encoding="utf8")
+            self.assertIn("进入扩展商店", home_html)
+            self.assertIn("https://shop.example/", home_html)
             src_html = (out / "corresponding-source/index.html").read_text(encoding="utf8")
+            self.assertIn("https://shop.example/", src_html)
             self.assertIn(f"https://github.com/{REPO}/tree/{COMMIT}", src_html)
             self.assertIn(f"https://github.com/{REPO}/archive/{COMMIT}.zip", src_html)
             for notice in M.NOTICES:

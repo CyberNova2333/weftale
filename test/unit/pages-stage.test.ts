@@ -103,6 +103,16 @@ describe('裸静态发布组装', () => {
       }
       const code=(dir:string,scope:PagesScope)=>readFileSync(join(dir,'main',scope.scope,'bootstrap.js'),'utf8').split('\n').slice(1).join('\n')
       expect(code(a,first.runtime)).toBe(code(b,second.runtime))
+      const withShop=stagePages({...f,output:join(root,'with-shop'),docsUrl:'https://docs.example.test/first/',shopUrl:'https://shop.example.test/'})
+      const homeHtml=readFileSync(join(root,'with-shop','main','index.html'),'utf8')
+      expect(homeHtml).toContain('进入扩展商店')
+      expect(homeHtml).toContain('https://shop.example.test/')
+      expect(homeHtml).toContain('entry-workspaces--3')
+      expect(withShop.runtime.version).not.toBe(first.runtime.version)
+      expect(withShop.editor.version).not.toBe(first.editor.version)
+      expect(withShop.trust).toEqual(first.trust)
+      expect(()=>stagePages({...f,output:join(root,'bad-shop-http'),shopUrl:'http://shop.example.test/'})).toThrow('扩展商店链接必须使用 HTTPS')
+      expect(()=>stagePages({...f,output:join(root,'bad-shop-cred'),shopUrl:'https://user@shop.example.test/'})).toThrow('扩展商店链接必须使用 HTTPS')
     } finally {rmSync(root,{recursive:true,force:true})}
   })
   it('同时改写引导字节与文件摘要也不能在原应用作用域覆盖外观', () => {

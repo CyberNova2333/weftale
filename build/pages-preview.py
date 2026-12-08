@@ -280,6 +280,7 @@ def stage(
     shell_origin,
     trust_origin,
     docs_url,
+    shop_url="",
     repo,
     work,
     out,
@@ -316,6 +317,8 @@ def stage(
     ]
     if docs_url:
         cmd.append(f"--docs-url={docs_url}")
+    if shop_url:
+        cmd.append(f"--shop-url={shop_url}")
     subprocess.run(cmd, check=True, cwd=ROOT)
 
     versions = read_json(staged_dir / "versions.json")
@@ -356,7 +359,12 @@ def stage(
             shutil.copyfile(src_notice, commit_dir / notice)
         rendered = subprocess.run(
             ["node", str(ROOT / "build/pages-ui.mjs"), "--public-source"],
-            input=canonical_json({"repository": repo, "commit": commit, "docsUrl": docs_url or ""}),
+            input=canonical_json({
+                "repository": repo,
+                "commit": commit,
+                "docsUrl": docs_url or "",
+                "shopUrl": shop_url or "",
+            }),
             stdout=subprocess.PIPE,
             check=True,
             cwd=ROOT,
@@ -513,6 +521,7 @@ def main():
     p_stage.add_argument("--shell-origin", required=True)
     p_stage.add_argument("--trust-origin", required=True)
     p_stage.add_argument("--docs-url", default="")
+    p_stage.add_argument("--shop-url", default="")
     p_stage.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""))
     p_stage.add_argument("--runtime", type=Path, default=ROOT / "dist")
     p_stage.add_argument("--editor", type=Path, default=ROOT / "dist-editor")
@@ -537,6 +546,7 @@ def main():
             shell_origin=args.shell_origin,
             trust_origin=args.trust_origin,
             docs_url=args.docs_url,
+            shop_url=args.shop_url,
             repo=args.repo,
             work=args.work.resolve(),
             out=args.out.resolve(),

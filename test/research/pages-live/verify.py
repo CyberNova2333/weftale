@@ -93,6 +93,11 @@ def run(engine,records,save):
                 try:
                     response=page.goto(SHELL+"/",wait_until="domcontentloaded",timeout=30000)
                     assert response and response.status==200,"主站入口不可读"
+                    if role=="runtime" and SHELL=="https://weftale.cbnv.me":
+                        shop_link=page.locator(".entry-hero").get_by_role("link",name="进入扩展商店",exact=True)
+                        assert shop_link.count()==1 and shop_link.is_visible(),"首页扩展商店入口缺失或不唯一"
+                        assert shop_link.get_attribute("href")=="https://shop.weftale.cbnv.me/","扩展商店入口地址不符"
+                        row["checks"].append("shop-entry")
                     # 首页主视觉与入口卡片使用相同文案；从主视觉的唯一可见入口实际点击。
                     link=page.locator(".entry-hero").get_by_role("link",name=label,exact=True)
                     assert link.count()==1 and link.is_visible(),"首页主入口缺失或不唯一"

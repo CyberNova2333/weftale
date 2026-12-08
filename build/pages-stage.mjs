@@ -114,7 +114,7 @@ function presentBootstrap() {
   observer.observe(root,{attributes:true,attributeFilter:['data-pages-state']})
   render()
 }
-function createScope(root,role,files,origins,entry,policies,trustVersion,docsHref) {
+function createScope(root,role,files,origins,entry,policies,trustVersion,docsHref,shopHref) {
   const origin=role==='trust'?origins.trust:origins.shell
   const meta={}
   for(const [name,bytes] of [...files.entries()].sort(([a],[b])=>a<b?-1:a>b?1:0)) {
@@ -129,7 +129,7 @@ function createScope(root,role,files,origins,entry,policies,trustVersion,docsHre
   const bootstrapSource=application?';('+presentBootstrap.toString()+')()\n'+bootstrap:bootstrap
   const bootstrapPolicy=application?pagePolicy({application:true,frameOrigin:origins.trust}):"default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; frame-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'"
   // 文档不依赖 scope：先生成完整字节，再将其摘要追加到应用内容版本；旧 trust 描述符不变。
-  const html=Buffer.from(application?renderBootstrapPage({role,policy:bootstrapPolicy,docsUrl:docsHref}):'<!doctype html><html lang="zh-CN" data-pages-state="loading"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+bootstrapPolicy+'"><title>Weftale · 织叙</title><body><p>正在准备当前发布版本…</p><script src="bootstrap.js"></script></body></html>')
+  const html=Buffer.from(application?renderBootstrapPage({role,policy:bootstrapPolicy,docsUrl:docsHref,shopUrl:shopHref}):'<!doctype html><html lang="zh-CN" data-pages-state="loading"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+bootstrapPolicy+'"><title>Weftale · 织叙</title><body><p>正在准备当前发布版本…</p><script src="bootstrap.js"></script></body></html>')
   const documentFingerprint=application?{bootstrapDocument:hash(html)}:{}
   const version=hash(JSON.stringify({role,origin,entry,meta,origins,trustVersion,worker:hash(worker),bootstrap:hash(bootstrapSource),...documentFingerprint}))
   const scope=(role==='trust'?'/offline-trust/':'/offline-app/')+version+'/'
@@ -175,13 +175,14 @@ export function stageTrust({runtime,output:dest}) {
   output(join(dest,'trust-versions.json'),JSON.stringify(result,null,2)+'\n')
   return result
 }
-export function stagePages({runtime,editor,output:dest,docsUrl}) {
+export function stagePages({runtime,editor,output:dest,docsUrl,shopUrl}) {
   require(!existsSync(dest),'输出目录必须不存在')
   const rm=marker(runtime,'runtime'),em=marker(editor,'editor')
   require(JSON.stringify(rm.origins)===JSON.stringify(em.origins)&&rm.buildId===em.buildId,'两个构建必须使用同一来源与双源配置')
   list(runtime);list(editor)
   require(scanPaths([runtime,editor]).length===0,'发布产物扫描失败')
   let docsHref;if(docsUrl){const u=new URL(docsUrl);require(u.protocol==='https:'&&!u.username&&!u.password,'文档链接必须使用 HTTPS');docsHref=u.href}
+  let shopHref;if(shopUrl){const u=new URL(shopUrl);require(u.protocol==='https:'&&!u.username&&!u.password,'扩展商店链接必须使用 HTTPS');shopHref=u.href}
   const appDirs=readdirSync(join(runtime,'offline-app'));require(appDirs.length===1&&/^[a-f0-9]{64}$/.test(appDirs[0]),'运行时构建目录不合格')
   const appSource=join(runtime,'offline-app',appDirs[0])
   const origins=rm.origins, main=join(dest,'main'),trust=join(dest,'trust');mkdirSync(main,{recursive:true})
@@ -191,11 +192,11 @@ export function stagePages({runtime,editor,output:dest,docsUrl}) {
   }
   const rf=new Map();addFiles(rf,appSource,list(appSource));rf.set('index.html',entryHtml(get(runtime,'index.html'),tr.version))
   if(existsSync(join(runtime,'licenses')))addFiles(rf,runtime,list(runtime).filter(n=>n.startsWith('licenses/')&&!rf.has(n)))
-  const app=createScope(main,'runtime',rf,origins,'index.html',{entry:policyOf(runtime,'web-shell.csp'),codec:policyOf(runtime,'codec-sandbox.csp')},tr.version,docsHref)
+  const app=createScope(main,'runtime',rf,origins,'index.html',{entry:policyOf(runtime,'web-shell.csp'),codec:policyOf(runtime,'codec-sandbox.csp')},tr.version,docsHref,shopHref)
   const ef=new Map();addFiles(ef,editor,editorFiles(editor));ef.set('editor.html',entryHtml(get(editor,'editor.html'),tr.version))
-  const ed=createScope(main,'editor',ef,origins,'editor.html',{entry:policyOf(editor,'web-shell.csp'),codec:policyOf(editor,'codec-sandbox.csp')},tr.version,docsHref)
-  output(join(main,'index.html'),renderHomePage({runtime:app.scope+'bootstrap.html',editor:ed.scope+'bootstrap.html',docsUrl:docsHref}))
-  output(join(main,'launcher-worker.js'),'const offlinePage = '+JSON.stringify(renderOfflinePage({docsUrl:docsHref}))+'\n'+readFileSync(new URL('./pages-launcher-worker.js',import.meta.url),'utf8'))
+  const ed=createScope(main,'editor',ef,origins,'editor.html',{entry:policyOf(editor,'web-shell.csp'),codec:policyOf(editor,'codec-sandbox.csp')},tr.version,docsHref,shopHref)
+  output(join(main,'index.html'),renderHomePage({runtime:app.scope+'bootstrap.html',editor:ed.scope+'bootstrap.html',docsUrl:docsHref,shopUrl:shopHref}))
+  output(join(main,'launcher-worker.js'),'const offlinePage = '+JSON.stringify(renderOfflinePage({docsUrl:docsHref,shopUrl:shopHref}))+'\n'+readFileSync(new URL('./pages-launcher-worker.js',import.meta.url),'utf8'))
   output(join(main,'.nojekyll'),'')
   const result={buildId:rm.buildId,origins,runtime:app,editor:ed,trust:tr};output(join(dest,'versions.json'),JSON.stringify(result,null,2)+'\n');return result
 }
@@ -206,6 +207,6 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
   if(process.argv.includes('--trust-only')) {
     console.log(JSON.stringify(stageTrust({runtime:runtimeDir,output:resolve(out)}),null,2))
   } else {
-    console.log(JSON.stringify(stagePages({runtime:runtimeDir,editor:editorDir,output:resolve(out),docsUrl:arg('docs-url')}),null,2))
+    console.log(JSON.stringify(stagePages({runtime:runtimeDir,editor:editorDir,output:resolve(out),docsUrl:arg('docs-url'),shopUrl:arg('shop-url')}),null,2))
   }
 }

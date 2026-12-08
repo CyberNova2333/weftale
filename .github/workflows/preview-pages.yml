@@ -70,6 +70,7 @@ jobs:
             --shell-origin "https://weftale.cbnv.me" \
             --trust-origin "https://trust.weftale.cbnv.me" \
             --docs-url "https://docs.cbnv.me/weftale/" \
+            --shop-url "https://shop.weftale.cbnv.me/" \
             --repo "${{ github.repository }}" \
             --work "$RUNNER_TEMP/preview" \
             --out "$RUNNER_TEMP/main-pages"
