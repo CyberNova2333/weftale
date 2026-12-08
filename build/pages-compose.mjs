@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const require = (ok, message) => { if (!ok) throw Error(message) }
+const LEGACY_TRUST_ORIGINS = new Map([['https://trust.weftale.cbnv.me', 'https://trust-weftale.cbnv.me']])
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
 const hex = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 const safePath = value => typeof value === 'string' && /^[A-Za-z0-9_./-]+$/.test(value) && value.split('/').every(part=>part&&part!=='.'&&part!=='..')
@@ -37,16 +38,18 @@ function splitScript(path) {
   require(newline>0&&value.startsWith('const release = '),'版本脚本缺少构建元数据')
   return [JSON.parse(value.slice('const release = '.length,newline)),value.slice(newline+1)]
 }
-function verifyScope(dir,side,id,origins) {
+function verifyScope(dir,side,id,origins,allowLegacyTrust=false) {
   require(hex(id),'版本标识不合格')
   const actualPaths=walk(dir)
   const [release,worker]=splitScript(join(dir,'worker.js'))
   const [config,bootstrap]=splitScript(join(dir,'bootstrap.js'))
+  const legacyTrust=allowLegacyTrust?LEGACY_TRUST_ORIGINS.get(origins.trust):undefined
+  const scopeOrigins=legacyTrust&&release.trustOrigin===legacyTrust?{shell:origins.shell,trust:legacyTrust}:origins
   const prefix=side==='main'?'/offline-app/':'/offline-trust/'
   const allowedRoles=side==='main'?['runtime','editor']:['trust']
   const role=release.role, entry=role==='runtime'?'index.html':role==='editor'?'editor.html':'trust.html'
-  require(allowedRoles.includes(role)&&release.scope===prefix+id+'/'&&release.version===id&&release.origin===(side==='main'?origins.shell:origins.trust)&&release.entry===entry,'版本归属不符')
-  require(release.shellOrigin===origins.shell&&release.trustOrigin===origins.trust,'版本双源不符')
+  require(allowedRoles.includes(role)&&release.scope===prefix+id+'/'&&release.version===id&&release.origin===(side==='main'?scopeOrigins.shell:scopeOrigins.trust)&&release.entry===entry,'版本归属不符')
+  require(release.shellOrigin===scopeOrigins.shell&&release.trustOrigin===scopeOrigins.trust,'版本双源不符')
   require(side==='main'?hex(release.trustVersion):release.trustVersion===undefined,'版本信任源关联不符')
   const {files,...rest}=release
   require(JSON.stringify(config)===JSON.stringify(rest),'引导版本元数据不符')
@@ -56,7 +59,7 @@ function verifyScope(dir,side,id,origins) {
   require(bootstrapDocument===undefined||(side==='main'&&hex(bootstrapDocument)&&bootstrapDocument===files['bootstrap.html']?.hash),'引导文档版本摘要不符')
   const meta={...files}
   delete meta['bootstrap.html'];delete meta['bootstrap.js']
-  require(digest(JSON.stringify({role,origin:release.origin,entry,meta,origins,trustVersion:release.trustVersion,worker:digest(worker),bootstrap:digest(bootstrap),...(bootstrapDocument===undefined?{}:{bootstrapDocument})}))===id,'版本内容标识不符')
+  require(digest(JSON.stringify({role,origin:release.origin,entry,meta,origins:scopeOrigins,trustVersion:release.trustVersion,worker:digest(worker),bootstrap:digest(bootstrap),...(bootstrapDocument===undefined?{}:{bootstrapDocument})}))===id,'版本内容标识不符')
   const expected=new Set(['worker.js','bootstrap.js','bootstrap.html'])
   require(files['bootstrap.html']?.raw===true&&files['bootstrap.js']?.raw===true,'引导文件登记不合格')
   for(const [name,value] of Object.entries(files)) {
@@ -112,6 +115,7 @@ export function composePages({current,previous=[],docsStage,output}) {
   require(directory(current),'当前发布目录不合格')
   const currentMeta=JSON.parse(read(join(current,'versions.json'),64*1024).toString('utf8')),origins=currentMeta.origins
   require(origins&&['shell','trust'].every(k=>{try{const u=new URL(origins[k]);return u.protocol==='https:'&&u.origin===origins[k]}catch{return false}})&&origins.shell!==origins.trust,'发布双源不合格')
+  const currentIds={main:new Set([currentMeta.runtime?.version,currentMeta.editor?.version].filter(Boolean)),trust:new Set([currentMeta.trust?.version].filter(Boolean))}
   const sources=[current,...previous], scopes={main:new Map(),trust:new Map()}
   for(const source of sources) {
     require(directory(source),'保留产物目录不合格')
@@ -119,7 +123,7 @@ export function composePages({current,previous=[],docsStage,output}) {
       const base=join(source,side,side==='main'?'offline-app':'offline-trust')
       require(directory(join(source,side))&&directory(base),'版本根目录不合格')
       for(const id of readdirSync(base).sort()) {
-        const dir=join(base,id),meta=verifyScope(dir,side,id,origins)
+        const dir=join(base,id),meta=verifyScope(dir,side,id,origins,!currentIds[side].has(id))
         const prior=scopes[side].get(id)
         if(prior) {
           const files=walk(dir)

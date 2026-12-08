@@ -749,5 +749,24 @@ class Preview(unittest.TestCase):
                     self.subTest(change=change), self.assertRaises(ValueError):
                 M.public_file(url, expected, self.work / ("stream-" + str(index) + ".zip"))
 
+    def test_one_way_trust_origin_migration(self):
+        old_trust = "https://trust-weftale.cbnv.me"
+        new_trust = "https://trust.weftale.cbnv.me"
+        migrating = copy.deepcopy(self.plan)
+        migrating["base"]["trust"] = old_trust
+        migrating["candidate"]["trust"] = new_trust
+        migrating["baseVersions"]["origins"]["trust"] = old_trust
+        migrating["versions"]["origins"]["trust"] = new_trust
+        self.assertEqual(M.validate_plan(migrating), migrating)
+        pending_lock = M.phase_lock(migrating, "pending")
+        self.assertEqual(pending_lock["pending"]["trust"], new_trust)
+        self.assertEqual(M.PUB.pending_lock(pending_lock)["trust"], new_trust)
+        self.assertNotIn("trust", M.phase_lock(self.plan, "pending")["pending"])
+        reverse = copy.deepcopy(migrating)
+        reverse["base"]["trust"] = new_trust
+        reverse["candidate"]["trust"] = old_trust
+        with self.assertRaisesRegex(ValueError, "计划来源或双源不符"):
+            M.validate_plan(reverse)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

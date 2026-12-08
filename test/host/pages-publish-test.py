@@ -50,13 +50,13 @@ def rendered_sources(sources,active_commit,docs_url=None):
 def put(root,name,text):
     p=root/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(text,encoding="utf8")
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
-def fixture(base,*,commit=COMMIT,label="初始夹具",previous=None,docs_url=None,legacy=False):
+def fixture(base,*,commit=COMMIT,label="初始夹具",previous=None,docs_url=None,legacy=False,origins=ORIGINS):
     raw=base/"runtime";editor=base/"editor";id="b"*64
     for folder,role in [(raw,"runtime"),(editor,"editor")]:
-        put(folder,"pages-build.json",json.dumps({"target":role,"origins":ORIGINS}))
+        put(folder,"pages-build.json",json.dumps({"target":role,"origins":origins}))
         put(folder,"rpm.json",json.dumps({"buildChannel":"release","buildId":"2026.12.02-"+commit[:8],"manifestHash":"fixture"}))
-        put(folder,"web-shell.csp","default-src 'self'; script-src 'self'; frame-src "+ORIGINS["trust"])
-        put(folder,"web-trust.csp","default-src 'self'; frame-ancestors "+ORIGINS["shell"])
+        put(folder,"web-shell.csp","default-src 'self'; script-src 'self'; frame-src "+origins["trust"])
+        put(folder,"web-trust.csp","default-src 'self'; frame-ancestors "+origins["shell"])
         put(folder,"codec-sandbox.csp","default-src 'none'")
     for folder in [raw,editor,raw/"offline-app"/id,raw/"offline-trust"/id]:
         put(folder,"licenses/runtime-dependencies.txt","third-party license fixture")
@@ -98,7 +98,7 @@ def fixture(base,*,commit=COMMIT,label="初始夹具",previous=None,docs_url=Non
     with zipfile.ZipFile(packet,"w",compression=zipfile.ZIP_DEFLATED) as z:
         for name,data in sorted(files.items()):z.writestr(name,data)
     sources.append({"commit":commit,"sha256":sha(source),"bytes":source.stat().st_size})
-    lock={"schema":1,"mode":"source-ready",**ORIGINS,"commit":commit,
+    lock={"schema":1,"mode":"source-ready",**origins,"commit":commit,
           "asset":{"id":1,"sha256":sha(packet),"bytes":packet.stat().st_size},"sources":sources}
     return docs,packet,lock
 
@@ -389,5 +389,41 @@ class Publication(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"工件摘要"):
                 m.prepare(lock,docs,root/"bad",packet=packet,fetch=lambda *a,**k:None)
             self.assertFalse((root/"bad").exists())
+
+    def test_one_way_trust_origin_migration(self):
+        old_origins={"shell":"https://weftale.cbnv.me","trust":"https://trust-weftale.cbnv.me"}
+        new_origins={"shell":"https://weftale.cbnv.me","trust":"https://trust.weftale.cbnv.me"}
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td)
+            docs,old_packet,old_source=fixture(root/"old",origins=old_origins)
+            old_trust=root/"old-trust";old_ready=root/"old-ready"
+            m.prepare(old_source,docs,old_ready,packet=old_packet,fetch=lambda *a,**k:None,trust_output=old_trust)
+            active={**old_source,"mode":"experience"}
+            _,next_packet,next_source=fixture(root/"next",commit="c"*40,label="迁移夹具",previous=(old_packet,active),origins=new_origins)
+            pending={**active,"pending":{"commit":next_source["commit"],"asset":next_source["asset"],"sources":next_source["sources"],"trust":new_origins["trust"]}}
+            self.assertEqual(m.validate_lock(pending)["pending"]["trust"],new_origins["trust"])
+            self.assertEqual(m.pending_lock(pending)["trust"],new_origins["trust"])
+            for bad in [old_origins["trust"],"https://evil.example.test",123]:
+                broken=json.loads(json.dumps(pending));broken["pending"]["trust"]=bad
+                with self.assertRaises((ValueError,KeyError,TypeError)):m.validate_lock(broken)
+            reverse={**next_source,"mode":"experience","pending":{"commit":old_source["commit"],"asset":old_source["asset"],"sources":old_source["sources"],"trust":old_origins["trust"]}}
+            with self.assertRaisesRegex(ValueError,"迁移未获允许"):m.validate_lock(reverse)
+            live={"main":root/"old-main","trust":old_trust}
+            def fetch_new(url,**kwargs):
+                if url==old_origins["shell"]+"/experience-release.json":return (live["main"]/"experience-release.json").read_bytes()
+                if url.startswith(new_origins["trust"]+"/"):return (live["trust"]/url[len(new_origins["trust"])+1:]).read_bytes()
+                raise AssertionError(url)
+            def fetch_old(url,**kwargs):
+                if url==old_origins["shell"]+"/experience-release.json":return (old_ready/"experience-release.json").read_bytes()
+                if url.startswith(old_origins["trust"]+"/"):return (old_trust/url[len(old_origins["trust"])+1:]).read_bytes()
+                raise AssertionError(url)
+            m.prepare(active,docs,live["main"],packet=old_packet,fetch=fetch_old)
+            m.prepare(pending,docs,root/"pending-main",packet=old_packet,pending_packet=next_packet,fetch=fetch_new,trust_output=root/"next-trust")
+            receipt=json.loads((root/"pending-main/experience-release.json").read_bytes())
+            self.assertEqual(receipt["pending"]["commit"],next_source["commit"])
+            live["main"]=root/"pending-main"
+            live["trust"]=root/"next-trust"
+            final_lock={**next_source,"mode":"experience"}
+            m.prepare(final_lock,docs,root/"final-main",packet=next_packet,fetch=fetch_new)
 
 if __name__=="__main__":unittest.main()

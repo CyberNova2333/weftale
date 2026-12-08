@@ -31,6 +31,11 @@ def require(ok, message):
     if not ok:
         raise ValueError(message)
 
+TRUST_ORIGIN_MIGRATIONS = {("https://trust-weftale.cbnv.me", "https://trust.weftale.cbnv.me")}
+
+def trust_origin_compatible(old, new):
+    return old == new or (old, new) in TRUST_ORIGIN_MIGRATIONS
+
 def digest(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
@@ -72,7 +77,9 @@ def validate_lock(lock):
     require(lock["commit"] in seen, "缺少当前版本的获准对应源码")
     if "pending" in lock:
         pending=lock["pending"]
-        require(isinstance(pending,dict) and set(pending)=={"commit","asset","sources"}, "待发布审批字段不合格")
+        require(isinstance(pending,dict) and set(pending) in ({"commit","asset","sources"},{"commit","asset","sources","trust"}), "待发布审批字段不合格")
+        if "trust" in pending:
+            require(isinstance(pending["trust"],str) and trust_origin_compatible(lock["trust"],pending["trust"]) and pending["trust"]!=lock["trust"], "待发布信任源迁移未获允许")
         candidate=validate_lock(pending_lock(lock))
         require(candidate["commit"]!=lock["commit"], "待发布版本须区别于当前版本")
         require_sources_retained(lock["sources"],candidate["sources"])
@@ -247,10 +254,12 @@ def _prepare(lock,docs,output,*,packet=None,pending_packet=None,fetch=fetch_publ
         receipt=public_receipt(lock,comp,hashlib.sha256(trust_bytes).hexdigest())
         source_lock,source_packet=lock,unpack
         trust_site,output_trust=composed/"trust",trust_bytes
+        trust_origin=lock["trust"]
         candidate_bytes=None
         if "pending" in lock:
             require(prior is not None and prior["mode"]=="experience" and prior["commit"]==lock["commit"] and prior["packageSha256"]==lock["asset"]["sha256"],"升级源码准备须保留线上当前体验")
             candidate=pending_lock(lock)
+            trust_origin=candidate["trust"]
             pending_unpack,pending_composed,pending_comp,candidate_bytes=stage_packet(candidate,docs,temp/"pending",pending_packet,repo)
             for side in ("main","trust"):
                 require(set(comp["retained"][side])<=set(pending_comp["retained"][side]),"待发布工件未完整保留当前版本")
@@ -276,7 +285,7 @@ def _prepare(lock,docs,output,*,packet=None,pending_packet=None,fetch=fetch_publ
                 require(sources_published(lock["sources"],prior),"升级须先公开所有获准对应源码")
                 if "pending" in prior:
                     require(prior["pending"]=={"commit":lock["commit"],"packageSha256":lock["asset"]["sha256"],"trustReceiptSha256":hashlib.sha256(trust_bytes).hexdigest()},"切换版本与公开待发布回执不符")
-            actual=fetch(lock["trust"]+"/release-receipt.json")
+            actual=fetch(trust_origin+"/release-receipt.json")
             if candidate_bytes is not None and actual==candidate_bytes:
                 require(sources_published(source_lock["sources"],prior),"待发布信任源上线前须先公开对应源码")
                 receipt["trustReceiptSha256"]=hashlib.sha256(actual).hexdigest()
@@ -284,7 +293,7 @@ def _prepare(lock,docs,output,*,packet=None,pending_packet=None,fetch=fetch_publ
                 require(actual==trust_bytes,"独立信任源未发布对应的批准工件")
             for name,expected in json.loads(trust_bytes)["files"].items():
                 if name.endswith("/worker.js") or name.endswith("/bootstrap.html") or name.endswith("/bootstrap.js"):
-                    data=fetch(lock["trust"]+"/"+name)
+                    data=fetch(trust_origin+"/"+name)
                     require(hashlib.sha256(data).hexdigest()==expected,"独立信任源版本回执不符")
             shutil.copytree(composed/"main",output)
         else:

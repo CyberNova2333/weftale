@@ -2,7 +2,7 @@
   "schema": 1,
   "mode": "experience",
   "shell": "https://weftale.cbnv.me",
-  "trust": "https://trust-weftale.cbnv.me",
+  "trust": "https://trust.weftale.cbnv.me",
   "commit": "b9ba88935c74db667436a70cb8a8675c26e461e1",
   "asset": {
     "id": 825140575,

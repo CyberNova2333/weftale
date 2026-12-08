@@ -248,7 +248,8 @@ def validate_plan(plan):
     require(base["mode"] == candidate["mode"] == "experience" and "pending" not in base and "pending" not in candidate,
             "计划必须绑定两个正式版本")
     require(plan["commit"] == candidate["commit"] and base["commit"] != candidate["commit"]
-            and all(base[k] == candidate[k] for k in ("shell", "trust")), "计划来源或双源不符")
+            and base["shell"] == candidate["shell"]
+            and PUB.trust_origin_compatible(base["trust"], candidate["trust"]), "计划来源或双源不符")
     PUB.require_sources_retained(base["sources"], candidate["sources"])
     validate_versions(plan["baseVersions"], base); validate_versions(plan["versions"], candidate)
     retained(plan["retained"], plan["versions"])
@@ -278,7 +279,10 @@ def phase_lock(plan, phase):
     if phase == "experience":
         return plan["candidate"]
     base = dict(plan["base"])
-    base["pending"] = {k: plan["candidate"][k] for k in ("commit", "asset", "sources")}
+    pending = {k: plan["candidate"][k] for k in ("commit", "asset", "sources")}
+    if plan["candidate"]["trust"] != base["trust"]:
+        pending["trust"] = plan["candidate"]["trust"]
+    base["pending"] = pending
     return PUB.validate_lock(base)
 
 def validate_pair(state, receipt, plan, plan_ref):
@@ -337,7 +341,8 @@ def resolve_current(work):
         require(isinstance(state, dict) and set(state) == {"schema", "phase", "plan", "candidate"}
                 and state.get("schema") == 1 and state.get("phase") in ("pending", "experience"), "公开预览状态无法识别")
         plan = load_plan(state["plan"], work, state["candidate"].get("commit"))
-        require(all(plan["base"][k] == baseline[k] for k in ("shell", "trust")), "机器状态改变了固定双源")
+        require(plan["base"]["shell"] == baseline["shell"]
+                and PUB.trust_origin_compatible(plan["base"]["trust"], baseline["trust"]), "机器状态改变了固定双源")
         validate_pair(state, current["receipt"], plan, state["plan"])
         current.update(lock=phase_lock(plan, state["phase"]), plan=plan, planRef=state["plan"])
     return current
@@ -529,8 +534,15 @@ def make_plan(work):
         seen.add(source["commit"])
     require(meta["commit"] in seen and meta["commit"] != base["commit"], "归档缺少新来源")
     PUB.require_sources_retained(base["sources"], meta["sources"])
+    baseline = PUB.read_lock(ROOT / "build/pages-release-lock.json")
+    versions = meta.get("versions")
+    origins = versions.get("origins") if isinstance(versions, dict) else None
+    target_trust = origins.get("trust") if isinstance(origins, dict) else None
+    require(isinstance(target_trust, str)
+            and PUB.trust_origin_compatible(base["trust"], target_trust)
+            and target_trust == baseline["trust"], "归档双源与当前基线不符")
     # 本地预检只记录已经算出的字节事实；Release 返回真实 id 后才构造可发布的锁。
-    local = {"schema": 1, "mode": "experience", "shell": base["shell"], "trust": base["trust"],
+    local = {"schema": 1, "mode": "experience", "shell": base["shell"], "trust": target_trust,
              "commit": meta["commit"], "asset": {"bytes": path.stat().st_size, "sha256": sha_file(path)},
              "sources": meta["sources"]}
     packet_dir = work / "candidate"

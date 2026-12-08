@@ -93,8 +93,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          pnpm run build:web -- --pages --shell-origin=https://weftale.cbnv.me --trust-origin=https://trust-weftale.cbnv.me
-          ADV_BUILD_TARGET=editor pnpm run build:web -- --pages --shell-origin=https://weftale.cbnv.me --trust-origin=https://trust-weftale.cbnv.me
+          pnpm run build:web -- --pages --shell-origin=https://weftale.cbnv.me --trust-origin=https://trust.weftale.cbnv.me
+          ADV_BUILD_TARGET=editor pnpm run build:web -- --pages --shell-origin=https://weftale.cbnv.me --trust-origin=https://trust.weftale.cbnv.me
           node build/scan-release.mjs dist dist-editor
           python3 build/pages-preview.py bundle --work "$RUNNER_TEMP/preview"
       - name: 记录已经上线版本的独立验收期望
