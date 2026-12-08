@@ -73,10 +73,19 @@ export function finishRpm(body: RpmBody): Rpm {
 }
 
 function buildId(channel: BuildChannel): string {
-  const d = new Date()
-  const date = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`
+  const overrideDate = process.env.ADV_BUILD_DATE
+  let date: string
+  if (overrideDate !== undefined) {
+    if (!/^\d{4}\.\d{2}\.\d{2}$/.test(overrideDate)) {
+      throw new Error(`ADV_BUILD_DATE 必须为 YYYY.MM.DD 格式，当前为：${overrideDate}`)
+    }
+    date = overrideDate
+  } else {
+    const d = new Date()
+    date = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`
+  }
   const git = (args: string[]) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim()
-  const rev = git(['rev-parse', '--short', 'HEAD'])
+  const rev = overrideDate !== undefined ? git(['rev-parse', 'HEAD']).slice(0, 8) : git(['rev-parse', '--short', 'HEAD'])
   const dirty = git(['status', '--porcelain']) !== ''
   if (dirty && channel === 'release') throw new Error('release 构建要求工作区无未提交改动（buildId 不得带 -dirty）')
   return `${date}-${rev}${dirty ? '-dirty' : ''}`

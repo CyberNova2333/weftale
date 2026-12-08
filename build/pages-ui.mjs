@@ -263,7 +263,23 @@ export function renderSourcePage({ sources, activeCommit, docsUrl }) {
     '<section aria-labelledby="sources-title"><div class="entry-section-heading"><h2 id="sources-title">公开源码版本</h2><p>每份归档与对应提交及校验摘要一一对应</p></div><div class="entry-source-list">' + rows + '</div></section><aside class="entry-notice"><h2>源码与资源许可</h2><p>项目以 AGPL-3.0-only 发布；字体、第三方资源和品牌使用以各版本附带的许可文件为准。</p></aside>'
   return shell({ title: '对应源代码与许可', kind: 'sources', docsUrl, body })
 }
+export function renderPublicSourcePage({ repository, commit, docsUrl }) {
+  if (typeof repository !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository) || !/^[a-f0-9]{40}$/.test(commit)) {
+    throw Error('公开源码仓库或提交标识无效')
+  }
+  const repoUrl = 'https://github.com/' + repository
+  const treeUrl = repoUrl + '/tree/' + commit
+  const zipUrl = repoUrl + '/archive/' + commit + '.zip'
+  const licenses = [['LICENSE', '项目许可 · AGPL-3.0-only'], ['LICENSE-ADDITIONAL_TERMS-zh-CN.md', '附加条款 · 中文'], ['LICENSE-ADDITIONAL_TERMS-en.md', '附加条款 · English'], ['ASSETS_LICENSES.md', '资源许可']]
+  const card = '<article class="entry-card"><div class="entry-source-header"><div><div class="entry-source-title"><h2>' + commit.slice(0, 12) + '</h2><span class="entry-status">当前公开版本</span></div><div class="entry-source-meta"><p>仓库 <code>' + esc(repository) + '</code> · 提交 <code>' + commit + '</code></p><p>完整对应源代码托管于 GitHub 公开仓库</p></div></div><div class="entry-actions">' + button('浏览源码树 ↗', treeUrl, true) + button('下载源码 ZIP ↗', zipUrl) + '</div></div><div class="entry-licenses">' + licenses.map(([file, label]) => '<a href="' + commit + '/' + file + '">' + label + '</a>').join('') + '</div></article>'
+  const body = hero({ eyebrow: '开放源代码', title: '对应源代码与许可', description: '当前预览版与公开仓库指定提交一一对应，可直接在 GitHub 浏览或下载对应版本的完整源代码与原始许可。', compact: true, actions: '<div class="entry-actions">' + button('返回体验首页', '/', true) + (docsUrl ? button('阅读使用文档', docsHref(docsUrl)) : '') + '</div>' }) +
+    '<section aria-labelledby="sources-title"><div class="entry-section-heading"><h2 id="sources-title">公开源码提交</h2><p>原始许可文本随本次构建固定保存于当前站点</p></div><div class="entry-source-list">' + card + '</div></section><aside class="entry-notice"><h2>源码与资源许可</h2><p>项目以 AGPL-3.0-only 许可发布；字体、第三方资源和品牌使用以对应提交附带的许可文件为准。</p></aside>'
+  return shell({ title: '对应源代码与许可', kind: 'sources', docsUrl, body })
+}
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (process.argv.length !== 3 || process.argv[2] !== '--sources') throw Error('用法：pages-ui.mjs --sources（JSON 标准输入）')
-  process.stdout.write(renderSourcePage(JSON.parse(readFileSync(0, 'utf8'))))
+  if (process.argv.length !== 3 || !['--sources', '--public-source'].includes(process.argv[2])) {
+    throw Error('用法：pages-ui.mjs [--sources|--public-source]（JSON 标准输入）')
+  }
+  const input = JSON.parse(readFileSync(0, 'utf8'))
+  process.stdout.write(process.argv[2] === '--public-source' ? renderPublicSourcePage(input) : renderSourcePage(input))
 }

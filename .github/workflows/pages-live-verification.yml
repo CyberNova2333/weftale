@@ -15,10 +15,10 @@ concurrency:
   cancel-in-progress: false
 jobs:
   prepare:
-    name: 读取已批准的当前验收期望
+    name: 读取当前双源在线发布期望
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -26,19 +26,14 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: 从固定发布计划或正式工件读取期望
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 build/pages-preview.py live-config --work "$RUNNER_TEMP/live-config"
+      - name: 核对公网主站与独立信任源回执
+        run: python3 build/pages-preview.py live-config --shell-origin "https://weftale.cbnv.me" --work "$RUNNER_TEMP/live-config"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: public-live-expectations
-          path: |
-            ${{ runner.temp }}/live-config/expected-lock.json
-            ${{ runner.temp }}/live-config/expected-versions.json
+          path: ${{ runner.temp }}/live-config/expected-release.json
           if-no-files-found: error
           retention-days: 1
-          # 重跑只替换本次运行的验收输入，不改变不可变 Release 资产。
           overwrite: true
   verify:
     if: github.ref == 'refs/heads/main'
@@ -47,7 +42,6 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright/python:v1.57.0-noble
       options: --init --shm-size=1g
-    # 两个在线用例各允许完整的三十分钟准备期及诊断余量。
     timeout-minutes: 70
     strategy:
       fail-fast: false
@@ -62,10 +56,10 @@ jobs:
         with:
           name: public-live-expectations
           path: ${{ runner.temp }}/live-config
-      - name: 复用已固定的浏览器工具链
+      - name: 安装固定版本 Playwright
         run: python3 -m pip install --no-cache-dir --disable-pip-version-check --target "$RUNNER_TEMP/pydeps" 'playwright==1.57.0'
       - name: 公网在线验收（不部署）
-        run: PYTHONPATH="$RUNNER_TEMP/pydeps" python3 test/research/pages-live/verify.py --engine '${{ matrix.engine }}' --lock "$RUNNER_TEMP/live-config/expected-lock.json" --versions "$RUNNER_TEMP/live-config/expected-versions.json" --report "$RUNNER_TEMP/live-report.json"
+        run: PYTHONPATH="$RUNNER_TEMP/pydeps" python3 test/research/pages-live/verify.py --engine '${{ matrix.engine }}' --release "$RUNNER_TEMP/live-config/expected-release.json" --report "$RUNNER_TEMP/live-report.json"
       - name: 记录实际结果
         if: always()
         run: |

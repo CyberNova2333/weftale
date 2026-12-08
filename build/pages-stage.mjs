@@ -152,6 +152,29 @@ function createScope(root,role,files,origins,entry,policies,trustVersion,docsHre
   require(!existsSync(join(dir,entry)),'受保护入口不应存在于原始静态文件中')
   return {version,scope,entry,files:Object.keys(meta).length}
 }
+function buildTrustScope(runtime,trustOut) {
+  const rm=marker(runtime,'runtime')
+  const trustDirs=readdirSync(join(runtime,'offline-trust'));require(trustDirs.length===1&&/^[a-f0-9]{64}$/.test(trustDirs[0]),'信任页构建目录不合格')
+  const trustSource=join(runtime,'offline-trust',trustDirs[0])
+  const notice='licenses/runtime-dependencies.txt', noticeBytes=get(runtime,notice)
+  require(existsSync(join(trustSource,notice))&&get(trustSource,notice).equals(noticeBytes),'三个发行入口必须附相同的第三方许可')
+  mkdirSync(trustOut,{recursive:true})
+  const tf=new Map();addFiles(tf,trustSource,list(trustSource).filter(n=>n!=='worker.js'))
+  const tr=createScope(trustOut,'trust',tf,rm.origins,'trust.html',{entry:policyOf(runtime,'web-trust.csp')})
+  output(join(trustOut,'index.html'),'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Weftale 信任源</title><p>独立信任源</p></html>')
+  output(join(trustOut,'.nojekyll'),'')
+  return {rm,tr,notice,noticeBytes}
+}
+export function stageTrust({runtime,output:dest}) {
+  require(!existsSync(dest),'输出目录必须不存在')
+  list(runtime)
+  require(scanPaths([runtime]).length===0,'发布产物扫描失败')
+  const trust=join(dest,'trust')
+  const {rm,tr}=buildTrustScope(runtime,trust)
+  const result={buildId:rm.buildId,origins:rm.origins,trust:tr}
+  output(join(dest,'trust-versions.json'),JSON.stringify(result,null,2)+'\n')
+  return result
+}
 export function stagePages({runtime,editor,output:dest,docsUrl}) {
   require(!existsSync(dest),'输出目录必须不存在')
   const rm=marker(runtime,'runtime'),em=marker(editor,'editor')
@@ -159,16 +182,13 @@ export function stagePages({runtime,editor,output:dest,docsUrl}) {
   list(runtime);list(editor)
   require(scanPaths([runtime,editor]).length===0,'发布产物扫描失败')
   let docsHref;if(docsUrl){const u=new URL(docsUrl);require(u.protocol==='https:'&&!u.username&&!u.password,'文档链接必须使用 HTTPS');docsHref=u.href}
-  const trustDirs=readdirSync(join(runtime,'offline-trust'));require(trustDirs.length===1&&/^[a-f0-9]{64}$/.test(trustDirs[0]),'信任页构建目录不合格')
   const appDirs=readdirSync(join(runtime,'offline-app'));require(appDirs.length===1&&/^[a-f0-9]{64}$/.test(appDirs[0]),'运行时构建目录不合格')
-  const trustSource=join(runtime,'offline-trust',trustDirs[0]),appSource=join(runtime,'offline-app',appDirs[0])
-  const notice='licenses/runtime-dependencies.txt', noticeBytes=get(runtime,notice)
-  for(const dir of [appSource,trustSource,editor]) {
+  const appSource=join(runtime,'offline-app',appDirs[0])
+  const origins=rm.origins, main=join(dest,'main'),trust=join(dest,'trust');mkdirSync(main,{recursive:true})
+  const {tr,notice,noticeBytes}=buildTrustScope(runtime,trust)
+  for(const dir of [appSource,editor]) {
     require(existsSync(join(dir,notice))&&get(dir,notice).equals(noticeBytes),'三个发行入口必须附相同的第三方许可')
   }
-  const origins=rm.origins, main=join(dest,'main'),trust=join(dest,'trust');mkdirSync(main,{recursive:true});mkdirSync(trust,{recursive:true})
-  const tf=new Map();addFiles(tf,trustSource,list(trustSource).filter(n=>n!=='worker.js'))
-  const tr=createScope(trust,'trust',tf,origins,'trust.html',{entry:policyOf(runtime,'web-trust.csp')})
   const rf=new Map();addFiles(rf,appSource,list(appSource));rf.set('index.html',entryHtml(get(runtime,'index.html'),tr.version))
   if(existsSync(join(runtime,'licenses')))addFiles(rf,runtime,list(runtime).filter(n=>n.startsWith('licenses/')&&!rf.has(n)))
   const app=createScope(main,'runtime',rf,origins,'index.html',{entry:policyOf(runtime,'web-shell.csp'),codec:policyOf(runtime,'codec-sandbox.csp')},tr.version,docsHref)
@@ -176,11 +196,16 @@ export function stagePages({runtime,editor,output:dest,docsUrl}) {
   const ed=createScope(main,'editor',ef,origins,'editor.html',{entry:policyOf(editor,'web-shell.csp'),codec:policyOf(editor,'codec-sandbox.csp')},tr.version,docsHref)
   output(join(main,'index.html'),renderHomePage({runtime:app.scope+'bootstrap.html',editor:ed.scope+'bootstrap.html',docsUrl:docsHref}))
   output(join(main,'launcher-worker.js'),'const offlinePage = '+JSON.stringify(renderOfflinePage({docsUrl:docsHref}))+'\n'+readFileSync(new URL('./pages-launcher-worker.js',import.meta.url),'utf8'))
-  output(join(trust,'index.html'),'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Weftale 信任源</title><p>独立信任源</p></html>')
-  output(join(main,'.nojekyll'),'');output(join(trust,'.nojekyll'),'')
+  output(join(main,'.nojekyll'),'')
   const result={buildId:rm.buildId,origins,runtime:app,editor:ed,trust:tr};output(join(dest,'versions.json'),JSON.stringify(result,null,2)+'\n');return result
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
   const arg=name=>process.argv.find(s=>s.startsWith('--'+name+'='))?.slice(name.length+3)
-  const out=arg('out');require(out,'须指定 --out=<新目录>');console.log(JSON.stringify(stagePages({runtime:resolve('dist'),editor:resolve('dist-editor'),output:resolve(out),docsUrl:arg('docs-url')}),null,2))
+  const out=arg('out');require(out,'须指定 --out=<新目录>')
+  const runtimeDir=resolve(arg('runtime')??'dist'),editorDir=resolve(arg('editor')??'dist-editor')
+  if(process.argv.includes('--trust-only')) {
+    console.log(JSON.stringify(stageTrust({runtime:runtimeDir,output:resolve(out)}),null,2))
+  } else {
+    console.log(JSON.stringify(stagePages({runtime:runtimeDir,editor:editorDir,output:resolve(out),docsUrl:arg('docs-url')}),null,2))
+  }
 }

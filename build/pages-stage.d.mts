@@ -11,3 +11,8 @@ export function stagePages(options: { runtime: string; editor: string; output: s
   editor: PagesScope
   trust: PagesScope
 }
+export function stageTrust(options: { runtime: string; output: string }): {
+  buildId: string
+  origins: { shell: string; trust: string }
+  trust: PagesScope
+}

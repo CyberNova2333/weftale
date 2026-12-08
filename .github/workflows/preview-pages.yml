@@ -1,15 +1,11 @@
 name: 更新网页预览站
-run-name: ${{ inputs.skip_deploy && '只构建预览' || inputs.resume_pending && '继续待发布预览' || '更新网页预览' }} · ${{ github.sha }}
+run-name: ${{ inputs.skip_deploy && '只构建预览' || '更新网页预览' }} · ${{ github.sha }}
 
 on:
   workflow_dispatch:
     inputs:
       skip_deploy:
-        description: '仅检查和构建固定候选，不上传 Release、不部署、不触发信任站'
-        type: boolean
-        default: false
-      resume_pending:
-        description: '使用当前脚本继续公网待发布版本，复用其原始工件'
+        description: '仅构建与验证静态产物，不更新独立信任站或主站 Pages'
         type: boolean
         default: false
 
@@ -19,203 +15,85 @@ permissions:
 env:
   PYTHONDONTWRITEBYTECODE: '1'
 
-# 与文档发布互斥，整个双源切换期间保留原文档移交字节和序号。
 concurrency:
-  group: docs-pages-${{ github.ref }}
+  group: preview-pages
   cancel-in-progress: false
 
 jobs:
   build:
-    name: 固定签名来源并验证候选
+    name: 构建双源体验站点
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     outputs:
-      action: ${{ steps.inspect.outputs.action }}
-      candidate_commit: ${{ steps.inspect.outputs.candidate_commit }}
+      pages_artifact: ${{ steps.stage.outputs.pages_artifact }}
+      expectations_artifact: ${{ steps.stage.outputs.expectations_artifact }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 0
           persist-credentials: false
-      - name: 读取实际发布状态与不可变候选
-        id: inspect
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RESUME_PENDING: ${{ inputs.resume_pending }}
-        run: |
-          if test "$RESUME_PENDING" = true; then
-            python3 build/pages-preview.py inspect --work "$RUNNER_TEMP/preview" --resume-pending
-          else
-            python3 build/pages-preview.py inspect --work "$RUNNER_TEMP/preview"
-          fi
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-        if: steps.inspect.outputs.action == 'build'
         with:
           package_json_file: package.json
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        if: steps.inspect.outputs.action == 'build'
         with:
           node-version: 24
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
-      - name: 按现有锁文件准备构建与浏览器
-        if: steps.inspect.outputs.action == 'build'
+      - name: 准备 Rust WASM 与工作区依赖
         run: |
           set -eu
           rustup target add wasm32-unknown-unknown
           cargo fetch --locked --manifest-path acgcore/Cargo.toml --target wasm32-unknown-unknown
           pnpm install --frozen-lockfile --ignore-scripts
-          node -e 'const {createRequire}=require("node:module"); const {dirname,join}=require("node:path"); const r=createRequire(require.resolve("@vitest/browser-playwright")); const cli=join(dirname(r.resolve("playwright/package.json")),"cli.js"); const p=require("node:child_process").spawnSync(process.execPath,[cli,"install","--with-deps","chromium"],{stdio:"inherit"}); if(p.error) throw p.error; process.exit(p.status ?? 1)'
           test -z "$(git status --porcelain)"
-      - name: 验证类型、双端契约与发布状态转换
-        if: steps.inspect.outputs.action == 'build'
-        env:
-          ADV_TEST_BROWSER: chromium
-          PYTHONDONTWRITEBYTECODE: '1'
+      - name: 验证类型与预览构建契约
         run: |
           set -eu
           pnpm run typecheck
-          # 墙钟性能门槛先独立执行，保持原有候选与耗时断言。
-          pnpm exec vitest run --project node test/unit/battle-auto.test.ts --maxWorkers=1 --no-file-parallelism
-          # 多回合 AUTO 重播的真实宿主契约分别顺序验证两端，保持原期限和完整断言。
-          pnpm exec vitest run --project node test/contract/battle-binary32-roster-host.test.ts --maxWorkers=1 --no-file-parallelism
-          pnpm exec vitest run --project web test/contract/battle-binary32-roster-host.test.ts --maxWorkers=1 --no-file-parallelism
-          # 仅排除上述已成功执行的精确文件，同名 AUTO 契约仍由全量覆盖。
-          pnpm test --maxWorkers=2 --exclude test/unit/battle-auto.test.ts --exclude test/contract/battle-binary32-roster-host.test.ts
-          python3 test/host/pages-publish-test.py
-          python3 test/host/pages-source-test.py
+          pnpm exec vitest run --project node test/unit/pages-stage.test.ts
           python3 test/host/pages-preview-test.py
-      - name: 构建双端并导出固定提交的对应源码
-        if: steps.inspect.outputs.action == 'build'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          pnpm run build:web -- --pages --shell-origin=https://weftale.cbnv.me --trust-origin=https://trust.weftale.cbnv.me
-          ADV_BUILD_TARGET=editor pnpm run build:web -- --pages --shell-origin=https://weftale.cbnv.me --trust-origin=https://trust.weftale.cbnv.me
-          node build/scan-release.mjs dist dist-editor
-          python3 build/pages-preview.py bundle --work "$RUNNER_TEMP/preview"
-      - name: 记录已经上线版本的独立验收期望
-        if: steps.inspect.outputs.action == 'current'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 build/pages-preview.py live-config --work "$RUNNER_TEMP/preview"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: preview-context
-          path: |
-            ${{ runner.temp }}/preview/context.json
-            ${{ runner.temp }}/preview/expected-lock.json
-            ${{ runner.temp }}/preview/expected-versions.json
-          if-no-files-found: error
-          retention-days: 7
-          overwrite: true
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: steps.inspect.outputs.action == 'build'
-        with:
-          name: preview-build-package
-          path: ${{ runner.temp }}/preview/preview-package.zip
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 7
-          overwrite: true
-      - name: 记录本次来源与执行方式
-        env:
-          CANDIDATE: ${{ steps.inspect.outputs.candidate_commit }}
-          ACTION: ${{ steps.inspect.outputs.action }}
-          BUILD_ONLY: ${{ inputs.skip_deploy }}
-        run: |
-          echo "实际软件来源：$CANDIDATE" >> "$GITHUB_STEP_SUMMARY"
-          echo "候选处理：$ACTION；仅构建：$BUILD_ONLY" >> "$GITHUB_STEP_SUMMARY"
-
-  stage_source:
-    name: 完整验证后保存计划并准备公开源码
-    needs: build
-    if: ${{ !inputs.skip_deploy && needs.build.outputs.action != 'current' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    permissions:
-      contents: write
-    outputs:
-      deploy: ${{ steps.stage.outputs.deploy }}
-      pages_artifact: ${{ steps.stage.outputs.pages_artifact }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 24
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: preview-context
-          path: ${{ runner.temp }}/preview
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        if: needs.build.outputs.action == 'build'
-        with:
-          name: preview-build-package
-          path: ${{ runner.temp }}/preview
-      - name: 校验完整工件、最后保存计划并保留当前主页
+      - name: 构建 Runtime 与 Editor 并组装主站产物
         id: stage
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python3 build/pages-preview.py stage-source --work "$RUNNER_TEMP/preview" --out "$RUNNER_TEMP/source-pages"
-          echo "pages_artifact=preview-source-pages-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          set -eu
+          BUILD_DATE=$(date -u +%Y.%m.%d)
+          ADV_BUILD_DATE="$BUILD_DATE" pnpm run build:web -- --pages --shell-origin=https://weftale.cbnv.me --trust-origin=https://trust.weftale.cbnv.me
+          ADV_BUILD_DATE="$BUILD_DATE" ADV_BUILD_TARGET=editor pnpm run build:web -- --pages --shell-origin=https://weftale.cbnv.me --trust-origin=https://trust.weftale.cbnv.me
+          node build/scan-release.mjs dist dist-editor
+          python3 build/pages-preview.py stage \
+            --commit "${{ github.sha }}" \
+            --build-date "$BUILD_DATE" \
+            --shell-origin "https://weftale.cbnv.me" \
+            --trust-origin "https://trust.weftale.cbnv.me" \
+            --docs-url "https://docs.cbnv.me/weftale/" \
+            --repo "${{ github.repository }}" \
+            --work "$RUNNER_TEMP/preview" \
+            --out "$RUNNER_TEMP/main-pages"
+          echo "pages_artifact=preview-main-pages-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "expectations_artifact=preview-expectations-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
-        if: steps.stage.outputs.deploy == 'true'
+        if: ${{ !inputs.skip_deploy }}
         with:
           name: ${{ steps.stage.outputs.pages_artifact }}
-          path: ${{ runner.temp }}/source-pages
+          path: ${{ runner.temp }}/main-pages
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: preview-plan-binding
-          path: |
-            ${{ runner.temp }}/preview/plan-ref.json
-            ${{ runner.temp }}/preview/source-guard.json
-            ${{ runner.temp }}/preview/expected-lock.json
-            ${{ runner.temp }}/preview/expected-versions.json
+          name: ${{ steps.stage.outputs.expectations_artifact }}
+          path: ${{ runner.temp }}/preview/expected-release.json
           if-no-files-found: error
           retention-days: 7
           overwrite: true
 
-  deploy_source:
-    name: 先公开对应源码
-    needs: stage_source
-    if: needs.stage_source.outputs.deploy == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: preview-plan-binding
-          path: ${{ runner.temp }}/preview
-      - name: 临部署核对公开版本与文档移交未变化
-        run: python3 build/pages-preview.py guard --work "$RUNNER_TEMP/preview" --expected "$RUNNER_TEMP/preview/source-guard.json"
-      - id: deployment
-        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
-        with:
-          artifact_name: ${{ needs.stage_source.outputs.pages_artifact }}
-
   trust:
-    name: 验证公开源码并更新独立信任站
-    needs: deploy_source
+    name: 协调独立信任站确定性发布
+    needs: build
+    if: ${{ !inputs.skip_deploy }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -223,13 +101,9 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: preview-plan-binding
+          name: ${{ needs.build.outputs.expectations_artifact }}
           path: ${{ runner.temp }}/preview
-      - name: 完整下载公开源码并逐字节核对四份许可
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 build/pages-preview.py source-gate --work "$RUNNER_TEMP/preview"
-      - name: 检查单仓令牌范围
+      - name: 检查独立信任仓配置
         env:
           PREVIEW_TRUST_REPOSITORY: ${{ vars.PREVIEW_TRUST_REPOSITORY }}
         run: python3 -c 'import os,re; value=os.environ.get("PREVIEW_TRUST_REPOSITORY",""); assert re.fullmatch(r"[A-Za-z0-9_.-]+",value), "须配置单个独立信任仓名称"'
@@ -242,69 +116,25 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ vars.PREVIEW_TRUST_REPOSITORY }}
           permission-actions: write
-      - name: 触发信任仓自身发布并等候实际公开回执
+      - name: 触发信任仓确定性构建并等待精确回执
         env:
           GH_TOKEN: ${{ github.token }}
           PREVIEW_EVENT_TOKEN: ${{ steps.app.outputs.token }}
           PREVIEW_TRUST_REPOSITORY: ${{ vars.PREVIEW_TRUST_REPOSITORY }}
-        run: python3 build/pages-preview.py trust --work "$RUNNER_TEMP/preview"
+        run: python3 build/pages-preview.py promote-trust --work "$RUNNER_TEMP/preview"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: preview-source-and-trust-verification
-          path: |
-            ${{ runner.temp }}/preview/public-source-report.json
-            ${{ runner.temp }}/preview/source-gate.json
-            ${{ runner.temp }}/preview/trust-verification.json
+          name: preview-trust-verification
+          path: ${{ runner.temp }}/preview/trust-verification.json
           if-no-files-found: warn
           retention-days: 7
           overwrite: true
 
-  stage_final:
-    name: 使用原工件准备正式主页
-    needs: trust
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    outputs:
-      deploy: ${{ steps.stage.outputs.deploy }}
-      pages_artifact: ${{ steps.stage.outputs.pages_artifact }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 24
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: preview-plan-binding
-          path: ${{ runner.temp }}/preview
-      - name: 核对信任源并组装正式体验站
-        id: stage
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 build/pages-preview.py stage-final --work "$RUNNER_TEMP/preview" --out "$RUNNER_TEMP/final-pages"
-          echo "pages_artifact=preview-final-pages-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
-        if: steps.stage.outputs.deploy == 'true'
-        with:
-          name: ${{ steps.stage.outputs.pages_artifact }}
-          path: ${{ runner.temp }}/final-pages
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: steps.stage.outputs.deploy == 'true'
-        with:
-          name: preview-final-binding
-          path: ${{ runner.temp }}/preview/final-guard.json
-          if-no-files-found: error
-          retention-days: 7
-          overwrite: true
-
-  deploy_final:
-    name: 切换正式预览主页
-    needs: stage_final
-    if: needs.stage_final.outputs.deploy == 'true'
+  deploy:
+    name: 部署正式体验主页
+    needs: [build, trust]
+    if: ${{ !inputs.skip_deploy }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -321,24 +151,19 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: preview-final-binding
+          name: ${{ needs.build.outputs.expectations_artifact }}
           path: ${{ runner.temp }}/preview
-      - name: 临部署核对仍为原待发布计划
-        run: python3 build/pages-preview.py guard --work "$RUNNER_TEMP/preview" --expected "$RUNNER_TEMP/preview/final-guard.json"
+      - name: 临部署复核独立信任源回执
+        run: python3 build/pages-preview.py verify-trust --work "$RUNNER_TEMP/preview"
       - id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
         with:
-          artifact_name: ${{ needs.stage_final.outputs.pages_artifact }}
+          artifact_name: ${{ needs.build.outputs.pages_artifact }}
 
   verify_ready:
-    name: 核对实际正式回执并固定验收输入
-    needs: [build, stage_source, stage_final, deploy_final]
-    if: >-
-      ${{ always() && !cancelled() && !inputs.skip_deploy && needs.build.result == 'success' &&
-          (needs.build.outputs.action == 'current' ||
-           (needs.stage_source.result == 'success' && needs.stage_source.outputs.deploy == 'false') ||
-           (needs.stage_final.result == 'success' && needs.stage_final.outputs.deploy == 'false') ||
-           needs.deploy_final.result == 'success') }}
+    name: 等候主站正式回执一致
+    needs: [build, deploy]
+    if: ${{ !inputs.skip_deploy }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -348,27 +173,15 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: ${{ needs.build.outputs.action == 'current' && 'preview-context' || 'preview-plan-binding' }}
+          name: ${{ needs.build.outputs.expectations_artifact }}
           path: ${{ runner.temp }}/preview
-      - name: 等候精确计划的正式公开回执
-        if: needs.build.outputs.action != 'current'
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: 核对公网 experience-release.json 收敛
         run: python3 build/pages-preview.py verify-final --work "$RUNNER_TEMP/preview"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: preview-live-expectations
-          path: |
-            ${{ runner.temp }}/preview/expected-lock.json
-            ${{ runner.temp }}/preview/expected-versions.json
-          if-no-files-found: error
-          retention-days: 7
-          overwrite: true
 
   verify:
     name: 公网三引擎验收
-    needs: verify_ready
-    if: ${{ always() && !cancelled() && needs.verify_ready.result == 'success' }}
+    needs: [build, verify_ready]
+    if: ${{ !inputs.skip_deploy }}
     runs-on: ubuntu-24.04
     container:
       image: mcr.microsoft.com/playwright/python:v1.57.0-noble
@@ -385,12 +198,12 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: preview-live-expectations
+          name: ${{ needs.build.outputs.expectations_artifact }}
           path: ${{ runner.temp }}/preview
-      - name: 使用已固定的浏览器工具链
+      - name: 安装固定版本 Playwright
         run: python3 -m pip install --no-cache-dir --disable-pip-version-check --target "$RUNNER_TEMP/pydeps" 'playwright==1.57.0'
       - name: 实际启动 Runtime 与 Editor 并验证示例剧情
-        run: PYTHONPATH="$RUNNER_TEMP/pydeps" python3 test/research/pages-live/verify.py --engine '${{ matrix.engine }}' --lock "$RUNNER_TEMP/preview/expected-lock.json" --versions "$RUNNER_TEMP/preview/expected-versions.json" --report "$RUNNER_TEMP/live-report.json"
+        run: PYTHONPATH="$RUNNER_TEMP/pydeps" python3 test/research/pages-live/verify.py --engine '${{ matrix.engine }}' --release "$RUNNER_TEMP/preview/expected-release.json" --report "$RUNNER_TEMP/live-report.json"
       - name: 记录实际结果
         if: always()
         run: |
