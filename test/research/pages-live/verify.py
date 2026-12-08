@@ -98,8 +98,16 @@ def run(engine,records,save):
                         assert shop_link.count()==1 and shop_link.is_visible(),"首页扩展商店入口缺失或不唯一"
                         assert shop_link.get_attribute("href")=="https://shop.weftale.cbnv.me/","扩展商店入口地址不符"
                         row["checks"].append("shop-entry")
-                    # 首页主视觉与入口卡片使用相同文案；从主视觉的唯一可见入口实际点击。
-                    link=page.locator(".entry-hero").get_by_role("link",name=label,exact=True)
+                    # 首页主视觉将运行时与编辑器合并为按钮加下拉项；编辑器入口须悬停后展开点击。
+                    hero_actions=page.locator(".entry-hero")
+                    if role=="editor":
+                        trigger=hero_actions.get_by_role("link",name="进入运行时",exact=True)
+                        assert trigger.count()==1 and trigger.is_visible(),"首页主按钮缺失或不唯一"
+                        trigger.hover(timeout=15000)
+                        link=hero_actions.get_by_role("link",name=label,exact=True)
+                        link.wait_for(state="visible",timeout=5000)
+                    else:
+                        link=hero_actions.get_by_role("link",name=label,exact=True)
                     assert link.count()==1 and link.is_visible(),"首页主入口缺失或不唯一"
                     path=link.get_attribute("href")
                     expected_path="/offline-app/"+EXPECTED_SCOPES[role]+"/bootstrap.html"

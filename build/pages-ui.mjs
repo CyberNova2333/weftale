@@ -26,7 +26,7 @@ function httpsHref(value, label = '文档链接') {
   return url.href
 }
 
-// 只保存两个显示偏好，不读取或更改版本准备、应用缓存和信任存储。
+// 保存显示偏好、处理导航折叠键，以及管理首页主视觉运行时/编辑器下拉入口。
 function displayPreferences() {
   const root = document.documentElement
   const keys = { appearance: 'weftale-pages-appearance', effects: 'weftale-pages-effects' }
@@ -76,6 +76,55 @@ function displayPreferences() {
         menu.querySelector('summary').focus()
       }
     })
+    for (const box of document.querySelectorAll('[data-entry-dropdown]')) {
+      const trigger = box.querySelector('[data-entry-dropdown-trigger]')
+      let timer = 0, suppressClick = false, startX = 0, startY = 0
+      const cancel = () => { if (timer) { clearTimeout(timer); timer = 0 } }
+      const setOpen = open => {
+        box.classList.toggle('is-open', open)
+        if (trigger) trigger.setAttribute('aria-expanded', String(open))
+      }
+      box.addEventListener('pointerenter', event => {
+        if (event.pointerType !== 'touch' && trigger) trigger.setAttribute('aria-expanded', 'true')
+      })
+      box.addEventListener('pointerleave', event => {
+        if (event.pointerType !== 'touch' && trigger) trigger.setAttribute('aria-expanded', String(box.classList.contains('is-open')))
+      })
+      if (trigger) {
+        trigger.addEventListener('pointerdown', event => {
+          if (event.pointerType !== 'touch') return
+          suppressClick = false
+          startX = event.clientX; startY = event.clientY
+          cancel()
+          timer = setTimeout(() => {
+            timer = 0
+            suppressClick = true
+            setOpen(true)
+          }, 260)
+        })
+        trigger.addEventListener('pointermove', event => {
+          if (timer && (Math.abs(event.clientX - startX) > 10 || Math.abs(event.clientY - startY) > 10)) cancel()
+        })
+        trigger.addEventListener('pointerup', cancel)
+        trigger.addEventListener('pointercancel', cancel)
+        trigger.addEventListener('contextmenu', event => {
+          if (timer || suppressClick || box.classList.contains('is-open')) event.preventDefault()
+        })
+        trigger.addEventListener('click', event => {
+          if (!suppressClick) return
+          suppressClick = false
+          event.preventDefault()
+        })
+      }
+      box.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') return
+        setOpen(false)
+        if (trigger) trigger.focus()
+      })
+      document.addEventListener('pointerdown', event => {
+        if (!box.contains(event.target)) setOpen(false)
+      })
+    }
     sync()
   }
   scheme.addEventListener('change', () => {
@@ -123,6 +172,16 @@ h1,h2,h3,p{margin:0}img{display:block;max-width:100%}svg{display:block}[hidden]{
 .entry-button:hover{transform:translateY(-2px);box-shadow:var(--adv-docs-shadow)}
 .entry-button--primary{color:#fff;border-color:transparent;background:linear-gradient(135deg,#0c5cab,#28a8e0);box-shadow:0 8px 18px -7px rgba(12,92,171,.5)}
 .entry-button--text{color:var(--adv-docs-primary);background:transparent;border-color:transparent;padding-inline:6px}.entry-button svg{width:16px;height:16px;flex-shrink:0}
+.entry-dropdown{position:relative;display:inline-flex;align-items:stretch}
+.entry-dropdown-trigger{user-select:none;-webkit-touch-callout:none}
+.entry-dropdown-caret{width:14px;height:14px;transition:transform .16s var(--adv-docs-ease)}
+.entry-dropdown:hover .entry-dropdown-caret,.entry-dropdown:focus-within .entry-dropdown-caret,.entry-dropdown.is-open .entry-dropdown-caret{transform:rotate(180deg)}
+.entry-dropdown-menu{position:absolute;left:0;top:calc(100% + 8px);min-width:100%;z-index:15;padding:6px;border:1px solid var(--adv-docs-line);border-radius:6px;background:var(--adv-docs-surface);box-shadow:var(--adv-docs-shadow);opacity:0;visibility:hidden;pointer-events:none;transform:translateY(-4px);transition:opacity .16s var(--adv-docs-ease),transform .16s var(--adv-docs-ease),visibility 0s linear .16s}
+.entry-dropdown-menu::before{content:"";position:absolute;left:0;right:0;top:-12px;height:14px}
+.entry-dropdown:hover .entry-dropdown-menu,.entry-dropdown:focus-within .entry-dropdown-menu,.entry-dropdown.is-open .entry-dropdown-menu{opacity:1;visibility:visible;pointer-events:auto;transform:translateY(0);transition:opacity .16s var(--adv-docs-ease),transform .16s var(--adv-docs-ease),visibility 0s}
+.entry-dropdown-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:4px;font-size:14px;font-weight:600;color:var(--adv-docs-text);white-space:nowrap;transition:background-color .15s var(--adv-docs-ease),color .15s var(--adv-docs-ease)}
+.entry-dropdown-item svg{width:16px;height:16px;flex-shrink:0}
+.entry-dropdown-item:hover,.entry-dropdown-item:focus-visible{background:var(--adv-docs-tint-primary);color:var(--adv-docs-primary);outline:none}
 .entry-section-heading{display:flex;align-items:baseline;justify-content:space-between;gap:20px;margin-bottom:20px}
 .entry-section-heading h2{font-size:23px;font-weight:650;letter-spacing:-.025em}.entry-section-heading p{color:var(--adv-docs-muted);font-size:13px}
 .entry-workspaces{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
@@ -165,7 +224,7 @@ progress::-moz-progress-bar{border-radius:4px;background:linear-gradient(90deg,v
 .entry-source-meta{font-size:12px;color:var(--adv-docs-muted);overflow-wrap:anywhere}.entry-source-meta code{font-size:12px;font-family:var(--adv-docs-font-mono)}
 .entry-licenses{display:flex;flex-wrap:wrap;gap:8px 20px;padding-top:18px;border-top:1px solid var(--adv-docs-line);font-size:12px}
 .entry-licenses a{color:var(--adv-docs-primary);text-decoration:underline;text-underline-offset:3px}
-.serious-mode .entry-hero-art::before{display:none}.serious-mode .entry-hero-art img{filter:none}.serious-mode .entry-button,.serious-mode .entry-card{box-shadow:none}.serious-mode .entry-button:hover{transform:none}
+.serious-mode .entry-hero-art::before{display:none}.serious-mode .entry-hero-art img{filter:none}.serious-mode .entry-button,.serious-mode .entry-card,.serious-mode .entry-dropdown-menu{box-shadow:none}.serious-mode .entry-button:hover{transform:none}.serious-mode .entry-dropdown-menu,.serious-mode .entry-dropdown-caret{transition:none}.serious-mode .entry-dropdown-menu{transform:none}
 .serious-mode .scene *{animation:none!important;transition:none!important}.serious-mode .plane,.serious-mode .bear{display:none}
 @media(min-width:1500px){.entry-bar{max-width:1440px;margin:auto}}
 @media(max-width:1040px){.entry-bar{padding-inline:24px;gap:18px}.entry-brand small{display:none}.entry-nav{gap:0}.entry-nav a{padding-inline:9px}.entry-controls{gap:10px;padding-left:16px}.entry-main{padding-top:56px}.entry-hero{gap:24px}.entry-hero-art img{width:240px;height:240px}.entry-workspaces--3{grid-template-columns:repeat(2,minmax(0,1fr))}.entry-guide{grid-template-columns:1fr;gap:20px}}
@@ -193,6 +252,7 @@ export function pagePolicy({ application = false, frameOrigin } = {}) {
   return "default-src 'none'; script-src " + (application ? "'self' " : '') + "'sha256-" + displayHash + "'; style-src 'sha256-" + styleHash + "'; img-src data:; " + (application ? "worker-src 'self'; connect-src 'self'; frame-src " + frameOrigin + '; ' : '') + "base-uri 'none'; object-src 'none'; form-action 'none'"
 }
 const arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>'
+const caret = '<svg class="entry-dropdown-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>'
 const icons = {
   runtime: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="m10 8 5 3-5 3zm-2 7h8m-4-4v4"/></svg>',
   editor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M13 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8M9 15l1-4L18 3a2.1 2.1 0 0 1 3 3l-8 8-4 1Z"/><path d="m16 5 3 3"/></svg>',
@@ -215,6 +275,9 @@ function hero({ eyebrow, title, description, actions = '', compact = false, boot
 function button(label, href, primary = false) {
   return '<a class="entry-button' + (primary ? ' entry-button--primary' : '') + '" href="' + esc(href) + '">' + esc(label) + arrow + '</a>'
 }
+function launchDropdown(runtimeHref, editorHref) {
+  return '<div class="entry-dropdown" data-entry-dropdown><a class="entry-button entry-button--primary entry-dropdown-trigger" href="' + esc(runtimeHref) + '" data-entry-dropdown-trigger aria-haspopup="true" aria-expanded="false"><span>进入运行时</span>' + caret + '</a><div class="entry-dropdown-menu" role="group" aria-label="更多启动入口"><a class="entry-dropdown-item" href="' + esc(editorHref) + '"><span>打开编辑器</span>' + arrow + '</a></div></div>'
+}
 function applicationPath(value, suffix) {
   if (!new RegExp('^/offline-app/[a-f0-9]{64}/' + suffix.replace('.', '\\.') + '$').test(value)) throw Error('应用入口必须为已生成的内容版本路径')
   return value
@@ -223,7 +286,7 @@ export function renderHomePage({ runtime, editor, docsUrl, shopUrl }) {
   const docs = httpsHref(docsUrl, '文档链接'), shop = httpsHref(shopUrl, '扩展商店链接')
   const runtimeHref = applicationPath(runtime, 'bootstrap.html'), editorHref = applicationPath(editor, 'bootstrap.html')
   const body = hero({ eyebrow: '浏览器体验', title: '织叙 · 通用 ADV 框架', description: '以 Cordis 为插件内核，同一套代码同构运行在浏览器与 Tauri 2 宿主中。现在，从浏览器开始体验。',
-    actions: '<div class="entry-actions actions">' + button('进入运行时', runtimeHref, true) + button('打开编辑器', editorHref) + (shop ? button('进入扩展商店', shop) : '') + (docs ? button('阅读文档', docs) : '') + button('源码与许可', '/corresponding-source/') + '</div>' }) +
+    actions: '<div class="entry-actions actions">' + launchDropdown(runtimeHref, editorHref) + (shop ? button('进入扩展商店', shop) : '') + (docs ? button('阅读文档', docs) : '') + button('源码与许可', '/corresponding-source/') + '</div>' }) +
     '<section id="experience" aria-labelledby="experience-title"><div class="entry-section-heading"><h2 id="experience-title">选择你的入口</h2><p>首次进入会先准备当前版本的资源</p></div><div class="entry-workspaces' + (shop ? ' entry-workspaces--3' : '') + '">' +
     workspace('runtime', '运行时', 'RUNTIME', '进入运行环境，打开原创样例，体验故事的呈现与交互。', button('进入运行时', runtimeHref, true), '适合阅读与体验') +
     workspace('editor', '编辑器', 'EDITOR', '进入编辑环境，查看创作界面与项目工作区。', button('打开编辑器', editorHref), '适合创作与探索') +
