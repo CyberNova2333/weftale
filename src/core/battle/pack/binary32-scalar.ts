@@ -17,6 +17,7 @@ export interface Binary32ScalarInput {
   readonly max: number
   readonly variance: readonly [number, number]
   readonly cardCoefficient: number
+  readonly positionMultiplier?: number
 }
 
 export interface Binary32Sample {
@@ -71,6 +72,9 @@ export function validateBinary32ScalarInput(input: Binary32ScalarInput): void {
   const [lo, hi] = input.variance
   requireValue(Number.isFinite(lo) && Number.isFinite(hi) && lo >= 0 && lo <= 1 && hi >= 1 && hi <= 2 && lo + hi === 2 && lo === 2 - hi, '浮动区间须在合法范围内精确关于 1 对称')
   requireValue(Number.isFinite(input.cardCoefficient) && input.cardCoefficient >= 0 && input.cardCoefficient <= 100, '卡型系数不在合法范围')
+  if (input.positionMultiplier !== undefined) {
+    requireValue(Number.isFinite(input.positionMultiplier) && input.positionMultiplier >= 1 && input.positionMultiplier <= 100, '位置倍率不在合法范围')
+  }
 }
 
 /** 仅供本插件内部适配使用的惰性取样；每条已声明分支只取一或两个随机字。 */
@@ -106,7 +110,10 @@ export function sampleBinary32Basic(
     return result
   }
   const varied = f32(base * sample(prepared?.word ?? takeWord()).factor)
-  const ordinary = f32(varied * cardCoefficient32)
+  const cardOrdinary = f32(varied * cardCoefficient32)
+  const positionMultiplier32 = input.positionMultiplier === undefined ? 1 : f32(input.positionMultiplier)
+  // 贯通位置倍率与卡型系数按顺序各自舍入为单精度，再进入上限与暴击判断。
+  const ordinary = positionMultiplier32 > 1 ? f32(cardOrdinary * positionMultiplier32) : cardOrdinary
   let damage = prepared?.critical ? f32(ordinary * 2) : ordinary
   let branch: Binary32ScalarTrace['branch'] = 'ordinary'
   if (damage > input.max) {

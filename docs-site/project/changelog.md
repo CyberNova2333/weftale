@@ -7,6 +7,14 @@ description: 项目与文档站的公开更新记录，按日期倒序，只列�
 
 本页只记录公开可核对的变化：文档站内容、实现状态、已合并的修复与已完成的测试。项目当前不按语义化版本号发布，记录以日期为序；不列内部编号、提交哈希或未公开的审计材料。
 
+## 2026-12-14
+
+### 战斗单精度无被动编成横纵贯通（`pierce` `row`／`column`）零至三目标普通攻击
+
+- 为 `Battle` 显式单精度公式（`binary32-basic`）与标量输入 `Binary32ScalarInput` 补齐无开战暴击与防守被动（全部单位 `passives` 与 `statuses` 均为空、无属性 `none` 且单格站位）编成的横向／纵向贯通（`pierce` `direction: 'row' | 'column'`）零至三目标普通攻击：按 `current.target` 所在行或列收集全部在场（`hp > 0`）敌对目标并严格按核心格（`0..8`）升序结算，顺序执行单精度卡系数与站位倍率（`piercePosition > 1` 时单步相乘），并在同一击内共享唯一 `mulberry32` 随机游标（低值补抽顺移后续目标）。带任意被动或状态的编成继续保持纯聚能单目标校验并拒绝 `pierce` 卡与贯通攻击；斜向／反斜向贯通、`piercePosition < 1` 与多格单位仍在取数前拒绝，空目标完整校验贯通规则表且不消耗随机数。
+- 新增 `battle-binary32-pierce.test.ts` 与 `battle-binary32-pierce-host.test.ts` 覆盖 0–3 目标、乱序名册按格序结算、跳过同线已倒下成员、位置 `0`–`2` 与组合 `0`–`3`、低尾顺移、推演中点、真实宿主混编多回合／AUTO 重播／回合内击倒改打及越界原子回滚，并扩展 `test/unit/battle-binary32-basic.test.ts` 与双语文档、代码地图。
+- 独立干净工作区实测：类型检查通过；独立全量回归 `3,272 passed / 203 skipped`（323 文件通过／11 跳过，0 失败）；公开聚焦在 Node 通过 9 文件 212 项（82 单测＋130 契约）、系统 Edge 通过 8 份契约 130 项，原样参照对照各通过 10 项；四端原生 WebView（Linux WebKitGTK、Android 14 `-read-only` 模拟器 System WebView 113、Windows 11 WebView2 158、macOS 15.8.3 WKWebView）定向专项各通过 140 项（均 0 跳过、0 失败）。
+
 ## 2026-12-07
 
 ### 战斗单精度十一至十四人全部分队收口（闭合二至十四人单目标暴击与防守）

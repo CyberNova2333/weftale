@@ -11,6 +11,14 @@ This document was translated by an AI language model. In case of any discrepanci
 
 This page records only publicly verifiable modifications: documentation content, implementation states, merged bug fixes, and completed test results. The project does not currently publish semantic version tags, ordering records by date; internal tracking numbers, commit hashes, or private audit logs are omitted.
 
+## 2026-12-14
+
+### Battle `binary32-basic` Passive-Free Horizontal/Vertical Pierce (`row` / `column`) 0–3 Target Support
+
+- Extended `Battle`'s opt-in single-precision formula (`binary32-basic`) and `Binary32ScalarInput` with horizontal/vertical pierce (`pierce` `direction: 'row' | 'column'`) 0-to-3-target ordinary attacks on passive- and status-free 2-to-14-unit rosters (`passives` and `statuses` empty across all neutral single-cell units): resolves surviving (`hp > 0`) opposing targets on `current.target`'s row or column sorted strictly ascending by cell (`0..8`), rounds `cardBase.pierce[combo]` then `piercePosition[position]` sequentially in binary32 whenever `> 1`, and advances one shared `mulberry32` stream across targets in cell order (low-tail redraws shift subsequent targets' draws). Any roster carrying `passives` or `statuses` stays restricted to single-target `gather` and rejects `pierce`; diagonal `slash` / `backslash` lines, `piercePosition < 1`, and multi-cell units fail pre-roll; empty-target calls validate pierce ruleset tables without drawing.
+- Added `battle-binary32-pierce.test.ts` and `battle-binary32-pierce-host.test.ts` covering 0–3 targets, shuffled rosters sorted by cell, skipping KO'd line members, positions `0`–`2` and combos `0`–`3`, low-tail cursor shift, midpoint expectations, real-host mixed decks / AUTO replay / mid-turn KO retargeting / atomic rollback, alongside unit tests in `test/unit/battle-binary32-basic.test.ts`, bilingual docs, and repo-docs updates.
+- Verified in an isolated clean worktree: TypeScript checks passed; full regression passed `3,272 passed / 203 skipped` (323 passed / 11 skipped files, 0 failed); focused public checks passed 212 items on Node (82 unit + 130 contract across 9 files) and 130 contract checks on system Edge alongside 10 reference parity checks each; and focused native runs passed 140/140 each on Linux WebKitGTK, Android 14 `-read-only` emulator System WebView 113, Windows 11 WebView2 158, and macOS 15.8.3 `WKWebView` (all 0 skipped, 0 failed).
+
 ## 2026-12-07
 
 ### Battle `binary32-basic` 11-to-14-Unit Closure (All Legal 2–14 Unit Single-Target Critical & Guard Formations)

@@ -77,9 +77,34 @@ describe('单精度基础伤害的分步计算', () => {
     expect(trace.requested).toBe(16777215)
   })
 
-  it('最终整数上界和不足随机样本都明确拒绝', () => {
+  it('位置倍率支持缺省、一等效、连续单精度舍入及分支联动', () => {
+    expect(calculateBinary32Basic({ ...base, positionMultiplier: 1 }, [0])).toEqual(calculateBinary32Basic(base, [0]))
+    // 连续单精度舍入：先算 f32(varied * 1.25) 再乘 f32(1.08) 得 121.5（取整 122），合并系数会落到 121.49999（121）。
+    const sequential = calculateBinary32Basic({
+      atk: 90, def: 0, hp: 1000, defDivisor: 2, baseMin: 64, theoreticalMin: 32,
+      max: 9999999, variance: [0.95, 1.05], cardCoefficient: 1.25, positionMultiplier: 1.08,
+    }, [0x8000_0000])
+    expect(bits(sequential.ordinary)).toBe(0x42f3_0000)
+    expect(sequential).toMatchObject({ ordinary: 121.5, damage: 121.5, branch: 'ordinary', sampleCount: 1, requested: 122, applied: 122 })
+
+    const capped = calculateBinary32Basic({ ...base, atk: 120, def: 0, max: 135, positionMultiplier: 1.16 }, [0])
+    expect(capped).toMatchObject({ ordinary: 139.1999969482422, damage: 135, branch: 'cap', sampleCount: 1, requested: 135 })
+
+    const lowTail = calculateBinary32Basic({
+      ...base, atk: 64, def: 0, variance: [0.95, 1.05], cardCoefficient: 0.45, positionMultiplier: 1.08,
+    }, [0x8000_0000, 0x0000_0000])
+    expect(lowTail).toMatchObject({ branch: 'low-tail', sampleCount: 2, requested: 34, applied: 34 })
+  })
+
+  it('最终整数上界、非法位置倍率及不足随机样本都明确拒绝', () => {
     expect(() => calculateBinary32Basic({ ...base, max: 2147483647 }, [0])).toThrow()
     expect(() => calculateBinary32Basic({ ...base, cardCoefficient: 0 }, [0])).toThrow()
+    expect(() => calculateBinary32Basic({ ...base, positionMultiplier: 0.99 }, [0])).toThrow()
+    expect(() => calculateBinary32Basic({ ...base, positionMultiplier: 0 }, [0])).toThrow()
+    expect(() => calculateBinary32Basic({ ...base, positionMultiplier: -1 }, [0])).toThrow()
+    expect(() => calculateBinary32Basic({ ...base, positionMultiplier: 100.01 }, [0])).toThrow()
+    expect(() => calculateBinary32Basic({ ...base, positionMultiplier: Number.NaN }, [0])).toThrow()
+    expect(() => calculateBinary32Basic({ ...base, positionMultiplier: Number.POSITIVE_INFINITY }, [0])).toThrow()
     expect(() => calculateBinary32Basic(base, [-1])).toThrow()
     expect(() => calculateBinary32Basic(base, [4294967296])).toThrow()
     expect(() => calculateBinary32Basic(base, [NaN])).toThrow()
@@ -186,7 +211,7 @@ describe('单精度基础伤害的输入域与随机交接', () => {
     expect(Object.hasOwn(output, 'random')).toBe(false)
   })
 
-  it('合法空目标不取样，但仍检查基础域数值', () => {
+  it('合法空目标不取样，但仍检查基础域与贯通规则数值', () => {
     const { input, state } = basicDamageInput()
     Object.assign(input, { targets: [] })
     Reflect.deleteProperty(state.current!, 'hitCells')
@@ -194,5 +219,95 @@ describe('单精度基础伤害的输入域与随机交接', () => {
     expect(binary32Basic.resolve(input)).toEqual({ events: [] })
     Object.assign(state.ruleset.damage, { baseMin: 0 })
     expect(() => binary32Basic.resolve(input)).toThrow()
+
+    for (const bad of [
+      (t: Fixture) => Object.assign(t.state.ruleset, { piercePosition: [0.99, 1.08, 1.16] }),
+      (t: Fixture) => Object.assign(t.state.ruleset, { piercePosition: [1, 100.1, 1.16] }),
+      (t: Fixture) => { const p = new Array(4); p[0] = 0.65; Object.assign(t.state.ruleset.cardBase, { pierce: p }) },
+      (t: Fixture) => Object.assign(t.state.ruleset.cardBase, { pierce: [0.65, -0.1, 0.95, 1.25] }),
+      (t: Fixture) => Object.assign(t.state.current!, { direction: 'slash' }),
+      (t: Fixture) => Reflect.deleteProperty(t.state.current!, 'direction'),
+    ]) {
+      const t = basicDamageInput()
+      Object.assign(t.state.units[0]!.cards[0]!, { kind: 'pierce', direction: 'row' })
+      Object.assign(t.state.current!, { kind: 'pierce', direction: 'row', position: 0 })
+      Object.assign(t.input, { targets: [] })
+      Reflect.deleteProperty(t.state.current!, 'hitCells')
+      Reflect.deleteProperty(t.state.current!, 'rolls')
+      expect(binary32Basic.resolve(t.input)).toEqual({ events: [] })
+      bad(t)
+      expect(() => binary32Basic.resolve(t.input)).toThrow('binary32-basic')
+    }
+  })
+
+  it.each([
+    ['单位含斜向贯通卡', (t: Fixture) => { Object.assign(t.state.units[0]!.cards[0]!, { kind: 'pierce', direction: 'slash' }) }],
+    ['单位含反斜向贯通卡', (t: Fixture) => { Object.assign(t.state.units[1]!.cards[0]!, { kind: 'pierce', direction: 'backslash' }) }],
+    ['单位贯通卡缺方向', (t: Fixture) => {
+      Object.assign(t.state.units[0]!.cards[0]!, { kind: 'pierce' })
+      Reflect.deleteProperty(t.state.units[0]!.cards[0]!, 'direction')
+    }],
+    ['当前斜向贯通', (t: Fixture) => {
+      Object.assign(t.state.units[0]!.cards[0]!, { kind: 'pierce', direction: 'row' })
+      Object.assign(t.state.current!, { kind: 'pierce', direction: 'slash' })
+    }],
+    ['带开战被动编成出现旁观贯通卡', (t: Fixture) => {
+      Object.assign(t.state.units[0]!, { passives: [{ id: 'p', trigger: 'battle-start', effects: [{ effect: 'enhance', kind: 'crit', to: 'self', value: 1, turns: 1 }] }] })
+      Object.assign(t.state.units[1]!.cards[2]!, { kind: 'pierce', direction: 'column' })
+    }],
+    ['带效果状态编成使用贯通', (t: Fixture) => {
+      Object.assign(t.state.units[1]!, { statuses: [{ effect: 'enhance', key: 'crit-guard', value: 1, by: 'enemy', origin: 'passive', expires: 2, times: 1 }] })
+      Object.assign(t.state.units[0]!.cards[0]!, { kind: 'pierce', direction: 'row' })
+      Object.assign(t.state.current!, { kind: 'pierce', direction: 'row' })
+    }],
+    ['贯通漏掉同线存活目标', (t: Fixture) => {
+      Object.assign(t.state.units[0]!.cards[0]!, { kind: 'pierce', direction: 'row' })
+      t.state.units.push({ ...structuredClone(t.state.units[1]!), id: 'e1', cell: 5, cells: [5] })
+      Object.assign(t.state.current!, { kind: 'pierce', direction: 'row' })
+    }],
+    ['贯通夹带异线目标', (t: Fixture) => {
+      Object.assign(t.state.units[0]!.cards[0]!, { kind: 'pierce', direction: 'row' })
+      t.state.units.push({ ...structuredClone(t.state.units[1]!), id: 'e1', cell: 0, cells: [0] })
+      Object.assign(t.input, { targets: ['e1', 'e0'] })
+      Object.assign(t.state.current!, {
+        kind: 'pierce', direction: 'row',
+        hitCells: { e1: [0], e0: [4] },
+        rolls: { linear: {}, targets: { e1: { crit: 0, ignoreDef: 0, variable: 0, ignoreCut: 0 }, e0: { crit: 0, ignoreDef: 0, variable: 0, ignoreCut: 0 } } },
+      })
+    }],
+    ['贯通夹带同线已倒下目标', (t: Fixture) => {
+      Object.assign(t.state.units[0]!.cards[0]!, { kind: 'pierce', direction: 'row' })
+      t.state.units.push({ ...structuredClone(t.state.units[1]!), id: 'e1', cell: 5, cells: [5], hp: 0 })
+      Object.assign(t.input, { targets: ['e0', 'e1'] })
+      Object.assign(t.state.current!, {
+        kind: 'pierce', direction: 'row',
+        hitCells: { e0: [4], e1: [5] },
+        rolls: { linear: {}, targets: { e0: { crit: 0, ignoreDef: 0, variable: 0, ignoreCut: 0 }, e1: { crit: 0, ignoreDef: 0, variable: 0, ignoreCut: 0 } } },
+      })
+    }],
+    ['贯通目标未按核心格升序排列', (t: Fixture) => {
+      Object.assign(t.state.units[0]!.cards[0]!, { kind: 'pierce', direction: 'column' })
+      t.state.units.push({ ...structuredClone(t.state.units[1]!), id: 'e1', cell: 7, cells: [7] })
+      Object.assign(t.input, { targets: ['e1', 'e0'] })
+      Object.assign(t.state.current!, {
+        kind: 'pierce', direction: 'column',
+        hitCells: { e1: [7], e0: [4] },
+        rolls: { linear: {}, targets: { e1: { crit: 0, ignoreDef: 0, variable: 0, ignoreCut: 0 }, e0: { crit: 0, ignoreDef: 0, variable: 0, ignoreCut: 0 } } },
+      })
+    }],
+    ['贯通主目标已倒下', (t: Fixture) => {
+      Object.assign(t.state.units[0]!.cards[0]!, { kind: 'pierce', direction: 'row' })
+      t.state.units[1]!.hp = 0
+      Object.assign(t.state.current!, { kind: 'pierce', direction: 'row' })
+    }],
+    ['贯通非零判定或预取浮动字', (t: Fixture) => {
+      Object.assign(t.state.units[0]!.cards[0]!, { kind: 'pierce', direction: 'row' })
+      Object.assign(t.state.current!, { kind: 'pierce', direction: 'row' })
+      Object.assign(t.state.current!.rolls!, { varianceWord: 1 })
+    }],
+  ])('贯通域外明确拒绝：%s', (_label, change) => {
+    const t = basicDamageInput()
+    change(t)
+    expect(() => binary32Basic.resolve(t.input)).toThrow('binary32-basic')
   })
 })

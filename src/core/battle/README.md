@@ -42,28 +42,28 @@
 
 | 输入部分 | 接纳条件 |
 | --- | --- |
-| 战斗与单位 | 内置 `PackState.format = 1`；我方 1–5 名、敌方 1–9 名，ID 非空且全局唯一。每名 cell 为 0–8、cells 恰为 [cell]，同侧核心格不冲突、异侧同格合法。每名各五张无方向 `gather` 卡，`ruleset.deal.hand >= 3`；不要求行动中的剩余手牌仍有三张 |
+| 战斗与单位 | 内置 `PackState.format = 1`；我方 1–5 名、敌方 1–9 名（共 2–14 名），ID 非空且全局唯一。每名 cell 为 0–8、cells 恰为 `[cell]`，同侧核心格不冲突、异侧同格合法。每名各五张无方向 `gather` 卡或 `direction` 为 `'row' \| 'column'` 的 `pierce` 卡，`ruleset.deal.hand >= 3`；不要求行动中的剩余手牌仍有三张 |
 | 已形成属性 | 攻击、防御、HP、最大 HP 均为非负 int32，HP 不超过最大 HP。`0 <= mp10 <= mpCap10 <= 100000`，gauge 为 `0..ruleset.relayGauge` 的整数；正常 MP、gauge 累积不因此被拒绝 |
-| 排除效果 | 所有单位 `element = 'none'`；秘技及化身定义缺省，技能、被动、状态、接力效果为空，卡加成及逐格防御表为空，蓄势与接力加伤为零 |
-| 当前攻击 | actor 按 ID 唯一解析到单位列表，`current.actor` 与其一致、`kind = 'gather'`；position 为 `0..2`、combo 为 `0..3` 的整数，`chain = -1`、`relayDamage = 0`，额外 coefficient、direction、range 缺省 |
-| 非空目标 | 恰有一个可解析的敌对单位，按实际目标的防御和 HP 计算，`current.target` 与其一致；targetCell 缺省或该核心格，hitCells 仅含该核心格。rolls.targets 仅含该目标，crit、ignoreDef、variable、ignoreCut 四项均为零，linear 为空，cells 缺省或为空 |
-| 空目标与模式 | 空目标仍完整校验编成、actor、当前普通攻击与数值规则，但不要求非空目标专用的 current.target、hitCells 或 rolls 数据；不伪造对手属性，不执行浮动、伤害或整数化计算。`input.expected` 是模式依据；随机描述仍须为合法的 mulberry32 与 uint32 状态 |
+| 排除效果 | 所有单位 `element = 'none'`；秘技及化身定义缺省，技能、被动、状态、接力效果为空，卡加成及逐格防御表为空，蓄势与接力加伤为零。全员皆无被动与状态时方允许 `pierce` 卡组或贯通攻击 |
+| 当前攻击 | actor 按 ID 唯一解析到单位列表，`current.actor` 与其一致；可为无方向 `gather` 或 `direction` 为 `'row' \| 'column'` 的 `pierce`（`slash`／`backslash` 与其他卡型域外）。`position` 为 `0..2`、`combo` 为 `0..3` 的整数，`chain = -1`、`relayDamage = 0`，额外 `coefficient`、`range` 缺省 |
+| 非空目标 | `gather` 恰有一个敌对单位且 `current.target` 与其一致、`hitCells` 与 `rolls.targets` 仅含该核心格。`pierce` 按 `current.target`（在场且 `hp > 0`）所在行或列筛选全部在场敌对单位（0–3 名；同线已倒下单位除外），并须按 `cell` 严格升序传入 `targets`，`hitCells` 逐名仅含 `[u.cell]`，`rolls.targets` 逐名含四项为零的判定且不含 `varianceWord`；`linear` 为空、`cells` 缺省或为空 |
+| 空目标与模式 | 空目标仍完整校验编成、actor、当前普通攻击与数值规则，但不要求非空目标专用的 `current.target`、`hitCells` 或 `rolls` 数据；不伪造对手属性，不执行浮动、伤害或整数化计算。`input.expected` 是模式依据；随机描述仍须为合法的 `mulberry32` 与 uint32 状态 |
 
-单位数量、身份、占位与支持域检查包含已倒下和本击不参与的所有成员，数组顺序不影响 actor／target 绑定。HP 为零的保留成员合法，实际行动仍由宿主过滤。正常 MP、gauge 累积，以及零附加伤害、空效果的既有角色转交继续允许；同时多目标、多格或额外效果仍在本条目支持域外。
+单位数量、身份、占位与支持域检查包含已倒下和本击不参与的所有成员，数组顺序不影响 actor／target 绑定。HP 为零的保留成员合法，实际行动仍由宿主过滤；贯通命中时按同线在场（`hp > 0`）敌人筛选并按 `cell` 升序排列。正常 MP、gauge 累积，以及零附加伤害、空效果的既有角色转交继续允许；同时多格单位、`slash`／`backslash` 贯通及额外效果仍在本条目支持域外。
 
 规则首先通过既有 `validateRuleset`，并满足以下限制：
 
 - `damage.defDivisor` 有限且在 `0.01..1000`；`baseMin >= 1`，`max >= baseMin`，二者均为可被 binary32 精确表示的非负 int32；`theoreticalMin === baseMin / 2`。
 - `variance = [lo, hi]` 有限，`0 <= lo <= 1 <= hi <= 2`，并同时满足 `lo + hi === 2` 与 `lo === 2 - hi`。输入不要求精确可表示为 binary32；`r = f32((hi - lo) / 2)` 中的减法、除法先按 binary64 执行，再舍入一次。
-- gather 四个下标都须有有限的 `0..100` 系数，不能含缺位；按当前 combo 取值并舍入到 binary32。`element.none` 与 `modifiers.damage.card` 只能缺省或为 1。`status.cap` 包含 0，cardWeak、elementWeak、general 区间包含 1。
+- `cardBase.gather` 四个下标都须有有限的 `0..100` 系数，不能含缺位；无效果编成含 `pierce` 卡或使用 `pierce` 时，`cardBase.pierce` 四项亦须有限且在 `0..100`，`piercePosition` 三项均须有限且在 `1..100`。`element.none` 与 `modifiers.damage.card` 只能缺省或为 1。`status.cap` 包含 0，`cardWeak`、`elementWeak`、`general` 区间包含 1。
 
-`f32` 表示 `Math.fround`。纯数值层依次将攻防转换为 binary32，将 `1 / defDivisor` 的 binary64 结果舍入为防御乘数，分别舍入防御乘积和攻防差，再应用 baseMin 下限。随机 uint32 先转换为 binary32，再乘 `2^-32` 并舍入；最高端的字允许变成 1，不回绕为零。浮动因子按 `f32(f32(1 + r) - f32(unit * f32(2 * r)))` 计算，先将 base 与因子相乘并舍入，再乘已舍入的卡系数并舍入；不合并为融合乘加。
+`f32` 表示 `Math.fround`。纯数值层依次将攻防转换为 binary32，将 `1 / defDivisor` 的 binary64 结果舍入为防御乘数，分别舍入防御乘积和攻防差，再应用 `baseMin` 下限。随机 uint32 先转换为 binary32，再乘 `2^-32` 并舍入；最高端的字允许变成 1，不回绕为零。浮动因子按 `f32(f32(1 + r) - f32(unit * f32(2 * r)))` 计算，先算 `varied = f32(base * factor)` 与 `cardOrdinary = f32(varied * f32(cardBase[kind][combo]))`；对 `pierce`，若 `f32(piercePosition[position]) > 1`，再经一次单精度舍入得到 `ordinary = f32(cardOrdinary * f32(piercePosition[position]))`，不预先合并 `cardBase` 与位置倍率。
 
-结果超过 max 时先截断；否则，仅在严格低于 `baseMin / 2` 时另取一次样本，以 `f32((baseMin / 2) * factor2)` 替换。低值分支不循环，不再乘卡系数，也不追加上限截断。整数化子链只接收有限、非负且已是精确 binary32 的值，转为最近整数，半值远离零；整数结果须落在非负 int32 内，所有结果中的零统一为正零。事件记录请求伤害，实际扣血及伤害统计由战斗引擎按实际移除 HP 计算。
+结果超过 `max` 时先截断；否则，仅在严格低于 `baseMin / 2` 时另取一次样本，以 `f32((baseMin / 2) * factor2)` 替换。低值分支不循环，不再乘卡系数或位置倍率，也不追加上限截断。整数化子链只接收有限、非负且已是精确 binary32 的值，转为最近整数，半值远离零；整数结果须落在非负 int32 内，所有结果中的零统一为正零。事件按 `targets` 顺序逐个记录请求伤害，实际扣血及伤害统计由战斗引擎按实际移除 HP 计算。
 
-无开战暴击或防守时，真实非空调用按所走分支消耗一个或两个 mulberry32 样本，r 为零也消耗。计数只包括公式阶段，不包括发牌或其他既有阶段。`expected: true` 用固定字 `0x80000000` 走同一舍入链，必要时第二个样本仍用该字；这是中点估计，不是严格数学期望。推演与合法空目标完全省略 `random`，不推进真实随机状态；合法空目标还返回空事件列表。
+无开战暴击或防守时，真实非空调用共用一条 `mulberry32` 随机流按目标核心格升序逐一取样：每个目标消耗一个（常规／封顶）或两个（低值重抽）样本，上一目标的补抽会推进后续目标的取样起点；`r` 为零也按所走分支消耗。计数只包括公式阶段，不包括发牌或其他既有阶段。`expected: true` 逐目标使用固定字 `0x80000000` 走同一舍入链，必要时第二个样本仍用该字；这是中点估计，不是严格数学期望。推演与合法空目标完全省略 `random`，不推进真实随机状态；合法空目标还返回空事件列表。
 
-实现入口为 [binary32-basic.ts](pack/binary32-basic.ts)，逐步标量与轨迹为 [binary32-scalar.ts](pack/binary32-scalar.ts)，整数化及 HP 子链为 [damage-stages.ts](pack/damage-stages.ts)。验证入口包括原有 `battle-binary32-basic`、`battle-binary32-vectors` 与 `battle-damage-stages` 的 unit／contract 用例；`test/contract/battle-binary32-roster.test.ts` 检查完整编成域和空目标参数，`battle-binary32-roster-host.test.ts` 检查真实宿主中的多单位手动／AUTO、重播与回滚，`battle-targeting-current.test.ts` 检查每击目标、显式格和机制子集。各入口覆盖的范围不能替代实际运行结果或扩展为完整战斗兼容结论。
+实现入口为 [binary32-basic.ts](pack/binary32-basic.ts)，逐步标量与轨迹为 [binary32-scalar.ts](pack/binary32-scalar.ts)，整数化及 HP 子链为 [damage-stages.ts](pack/damage-stages.ts)。验证入口包括原有 `battle-binary32-basic`、`battle-binary32-vectors` 与 `battle-damage-stages` 的 unit／contract 用例；`test/contract/battle-binary32-roster.test.ts` 与 `test/contract/battle-binary32-pierce.test.ts` 检查完整编成与横纵贯通多目标契约，`battle-binary32-roster-host.test.ts` 与 `battle-binary32-pierce-host.test.ts` 检查真实宿主中的多单位混编手动／AUTO、回合内击倒重选、重播与回滚，`battle-targeting-current.test.ts` 检查每击目标、显式格和机制子集。各入口覆盖的范围不能替代实际运行结果或扩展为完整战斗兼容结论。
 
 #### 单目标暴击与一次性防守的编成范围
 

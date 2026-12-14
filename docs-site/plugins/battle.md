@@ -79,21 +79,21 @@ interface DamagePipeline {
 
 | 支持范围 | 条件 |
 | --- | --- |
-| 战斗与单位 | 内置 `format: 1`，我方 1–5 名、敌方 1–9 名；全局 ID 唯一，每名只占 0–8 中一个核心格，同侧格不冲突、异侧同格合法。每名各有五张无方向的 `gather` 卡，发牌规则 `deal.hand >= 3` |
-| 属性与效果 | 攻防、HP 与最大 HP 为非负 int32，所有单位为 `none` 属性；无秘技或化身定义、技能、被动、状态、卡加成、接力加伤或效果、蓄势及逐格防御；正常 MP、gauge 累积允许 |
-| 当前攻击 | 普通 `gather`，有效出卡位置与 combo、`chain = -1`、零接力加伤；每次非空公式只计算一个实际敌对目标的核心格，actor／target 按 ID 绑定，四项判定均为零，无线性或逐格状态判定 |
+| 战斗与单位 | 内置 `format: 1`，我方 1–5 名、敌方 1–9 名（共 2–14 名）；全局 ID 唯一，每名只占 0–8 中一个核心格，同侧格不冲突、异侧同格合法。每名各有五张无方向的 `gather` 卡或 `direction` 为 `'row' \| 'column'` 的 `pierce` 卡，发牌规则 `deal.hand >= 3` |
+| 属性与效果 | 攻防、HP 与最大 HP 为非负 int32，所有单位为 `none` 属性；无秘技或化身定义、技能、被动、状态、卡加成、接力加伤或效果、蓄势及逐格防御；正常 MP、gauge 累积允许。一旦全队任一成员带有被动或状态，则整个编成退回纯聚能单目标校验并拒绝 `pierce` |
+| 当前攻击 | 无方向 `gather` 或 `direction` 为 `'row' \| 'column'` 的 `pierce`（`slash`／`backslash` 等其他卡型域外），有效出卡位置与 combo、`chain = -1`、零接力加伤。`gather` 仅打一个敌对目标核心格；`pierce` 按在场（`hp > 0`）同线敌对核心格升序命中 0–3 名目标，各目标仅占核心格、四项判定均为零、无线性或逐格状态判定且不带 `varianceWord` |
 
-编成人数、身份、占位及支持域校验覆盖整个单位列表，包括已倒下和本击不参与者；列表重排不改变实际攻防绑定。正常 MP、gauge 增长和无附加伤害／效果的角色转交继续允许。同时多目标、多格与额外效果仍不在此条目的支持范围。
+编成人数、身份、占位及支持域校验覆盖整个单位列表，包括已倒下和本击不参与者；列表重排不改变实际攻防绑定，而贯通命中会只纳入同行或同列仍在场的敌对单位并严格按核心格升序结算。正常 MP、gauge 增长和无附加伤害／效果的角色转交继续允许。`slash`／`backslash` 贯通、多格单位与额外效果仍不在此条目的支持范围。
 
-规则还须满足受限数值条件：`baseMin >= 1`、`max >= baseMin`，二者是可被 binary32 精确表示的非负 int32；`theoreticalMin = baseMin / 2`。浮动区间在 `[0, 2]` 内以 1 为中心对称，gather 四项系数均为有限的 `0–100`，无属性及普通攻击场景加成为缺省或 1，相关状态区间包含中性值。完整边界与逐步运算说明见 `src/core/battle/README.md` 及 `pack/binary32-basic.ts`、`pack/binary32-scalar.ts`。
+规则还须满足受限数值条件：`baseMin >= 1`、`max >= baseMin`，二者是可被 binary32 精确表示的非负 int32；`theoreticalMin = baseMin / 2`。浮动区间在 `[0, 2]` 内以 1 为中心对称，gather 四项系数均为有限的 `0–100`；无效果编成含 `pierce` 卡或执行 `pierce` 攻击时，`cardBase.pierce` 四项亦为 `0–100` 有限数，`piercePosition` 三项须为 `1–100` 有限数。无属性及普通攻击场景加成为缺省或 1，相关状态区间包含中性值。完整边界与逐步运算说明见 `src/core/battle/README.md` 及 `pack/binary32-basic.ts`、`pack/binary32-scalar.ts`。
 
-计算在指定步骤舍入到 binary32，先应用浮动，再乘卡系数，随后处理上限与一次低值替换，最后转为最近整数，半值远离零。伤害事件保留请求整数；实际扣血和伤害统计按被移除的 HP 计，不把致死超额计入统计。
+计算在指定步骤舍入到 binary32，先应用浮动并乘卡系数得到单精度结果；`pierce` 在位置倍率大于 1 时再按顺序乘已舍入的 `piercePosition[position]` 并舍入一次（不先合并两个系数），随后处理上限与一次低值替换，最后转为最近整数，半值远离零。伤害事件保留请求整数；实际扣血和伤害统计按被移除的 HP 计，不把致死超额计入统计。
 
-真实、非空的公式调用消耗一个随机样本；进入低值替换分支时消耗第二个。浮动半宽为零也按所走分支消耗样本。该计数只指公式阶段，不包含发牌等既有阶段。`expected: true` 使用固定中点样本并完整执行舍入链，是中点估计，不是严格数学期望；它不推进真实随机状态，输出完全省略 `random`。合法空目标在完成完整编成、当前攻击及数值参数校验后返回零事件、零随机样本；不伪造对手属性，也不执行浮动、伤害或整数化计算。
+真实、非空的公式调用共用一条 `mulberry32` 随机流按目标核心格升序结算：每个目标先消耗一个样本，触发低值替换时再消耗第二个（会使同击后续目标与末态游标顺移一位）。浮动半宽为零也按所走分支消耗样本。该计数只指公式阶段，不包含发牌等既有阶段。`expected: true` 对每个目标使用固定中点样本并完整执行舍入链，是中点估计，不是严格数学期望；它不推进真实随机状态，输出完全省略 `random`。合法空目标在完成完整编成、当前攻击及数值参数（含 `cardBase.pierce` 与 `piercePosition`）校验后返回零事件、零随机样本；不伪造对手属性，也不执行浮动、伤害或整数化计算。
 
 `before` 处理后的输入也必须满足支持范围。域外输入明确失败，由现有事务回滚，不会暗中切到 `builtin`；有 `replace` 接管时不会运行本实现。当前没有新增 Shell 选择界面或选择持久化，也不提供跨实现、跨版本的同 seed 轨迹保证。
 
-验证入口包括原有 `battle-binary32-basic.test.ts`、`battle-binary32-vectors.test.ts` 与 `battle-damage-stages.test.ts`；共享契约新增 `battle-binary32-roster.test.ts` 的完整编成域、`battle-binary32-roster-host.test.ts` 的实际宿主多回合／AUTO／重播与回滚，以及 `battle-targeting-current.test.ts` 的目标和格一致性。
+验证入口包括原有 `battle-binary32-basic.test.ts`、`battle-binary32-vectors.test.ts` 与 `battle-damage-stages.test.ts`；共享契约覆盖 `battle-binary32-roster.test.ts` 的完整编成域、`battle-binary32-roster-host.test.ts` 与 `battle-binary32-pierce-host.test.ts` 的真实宿主多回合／混编／AUTO／重播与回滚、`battle-binary32-pierce.test.ts` 的横纵贯通多目标顺移取样与位置倍率契约，以及 `battle-targeting-current.test.ts` 的目标和格一致性。
 
 #### 单格普通攻击中的暴击与一次性防守
 
