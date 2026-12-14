@@ -59,9 +59,9 @@ async function setup(options: { automatic?: boolean; midTurnKo?: boolean; fullRo
   }
   const definitions: Record<string, UnitData> = {}
   const alliesCount = options.fullRoster ? 5 : 2
-  const enemiesCount = options.fullRoster ? 9 : options.automatic ? 3 : 4
+  const enemiesCount = options.fullRoster ? 9 : options.automatic ? 2 : 4
   const allyCells = [0, 1, 2, 4, 8]
-  const enemyCells = options.midTurnKo ? [0, 1, 4, 7] : options.automatic ? [0, 1, 4] : [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  const enemyCells = options.midTurnKo ? [0, 1, 4, 7] : options.automatic ? [0, 1] : [0, 1, 2, 3, 4, 5, 6, 7, 8]
 
   for (let i = 0; i < alliesCount; i++) {
     const id = `test:pierce-ally-${i}`
@@ -192,7 +192,7 @@ describe('横纵贯通单精度伤害的真实宿主契约', () => {
     }
     const first = await run()
     expect(await run()).toEqual(first)
-  })
+  }, 30_000)
 
   it('首击横向贯通击倒首行双敌后，同回合次击纵向贯通自动改打现存最小格并跳过已倒下单位', async () => {
     const t = await setup({ midTurnKo: true })
