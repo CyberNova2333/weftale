@@ -42,9 +42,10 @@ Phase 0 establishes the minimal closed loop answering "what can be loaded, what 
 | Deliverable | Large Plugin | Key Interface or Artifact | Status |
 | :--- | :--- | :--- | :---: |
 | RPM Generator & Boot Validator | Kernel | `rpm.json`, `manifestHash`, entry point hash verification | Completed |
-| Loader | Kernel | `kernel:loader`, `kernel:unit-files`, `kernel:pack-reader@1` | Completed |
+| Loader | Kernel | `kernel:loader`, `kernel:unit-files`, `kernel:pack-reader@1`, `KernelControl.loadManaged` | Completed |
+| Extension Shop Host Integration | Kernel, boot / trust | `ManagedLoadLease`, `RegistryCoordinator`, `host.registry.*`, dual-host `adv-registry-v1` / file storage & official `Root v1` anchor (`keys/registry-root.json`) | Completed |
 | Guard Admission & Audit | Kernel | `guard:report`, classification and write edge adjudication, reason codes | Completed |
-| Signature Verification & Trust Store Host Binding | Kernel | Post-quantum signature verification (ML-DSA-65 / SLH-DSA-SHA2-192s, retaining historical Ed25519 verification), root rotation, sequence counter rollback prevention, host-side trust store | Completed |
+| Signature Verification & Trust Store Host Binding | Kernel | Post-quantum signature verification (ML-DSA-65 / SLH-DSA-SHA2-192s, retaining historical Ed25519 verification), root rotation, sequence counter rollback prevention, official shop `Root v1` anchor & host-side trust store | Completed |
 | Capability Injection & Degradation | Kernel, Platform | `caps:*`, `platform:host`, per-unit pruned `ctx` | Completed |
 | Host Abstraction Dual-Skeleton | Platform | `host:backend@1`, Web and Tauri runtime implementations | Completed |
 | Application Shell | Platform | Built-in shell, isolated-origin trust page, static download modal | Completed |
@@ -82,11 +83,11 @@ Phase 0 establishes the minimal closed loop answering "what can be loaded, what 
 
 | Evidence Type | Location or Content | Conclusion |
 | :--- | :--- | :--- |
-| Contract Tests | `test/contract/kernel.test.ts`, `guard.test.ts`, `manifest.test.ts`, `names.test.ts` | Passed |
-| Signatures & Trust | `test/contract/signing-list.test.ts`, `signing-update.test.ts`, `signing-probe.test.ts` | Passed |
+| Contract Tests | `test/contract/kernel.test.ts`, `guard.test.ts`, `manifest.test.ts`, `names.test.ts`, `managed-load.test.ts`, `registry-host-context.test.ts`, `registry-p3.test.ts` | Passed |
+| Signatures & Trust | `test/contract/signing-list.test.ts`, `signing-update.test.ts`, `signing-probe.test.ts`, `test/ui/registry-dialog.test.ts` | Passed |
 | Host Switching | `test/contract/host-switch.test.ts`, `inspection-consistency.test.ts` | Passed |
-| Rust Native Core | `cargo test --manifest-path src-tauri/Cargo.toml --features debug-channel` | Passed |
-| Host Smoke Tests | `test/host/tauri-smoke.js`, `trust-smoke.js` | Passed |
+| Rust Native Core | `cargo test --manifest-path src-tauri/Cargo.toml --features debug-channel`, `cargo test --manifest-path src-tauri/Cargo.toml --lib` (release) | Passed |
+| Host Smoke & Shop E2E | `test/host/tauri-smoke.js`, `trust-smoke.js`, `test/host/linux-registry-e2e.mjs` | Passed |
 | Test Records | See [Current Status & Tests](/en/phases/status) | Contract tests pass on both Web and host |
 
 "Completed" status is strictly substantiated by contract test suites passing on both Web and desktop hosts, never by isolated single-platform passes.
@@ -97,7 +98,7 @@ Phase 0 establishes the minimal closed loop answering "what can be loaded, what 
 | :--- | :--- |
 | `platform:resolve-asset-url` | Outside the Phase 0 deliverables; implemented in Phase 1 alongside the Asset pipeline for intra-package logical path redirection. |
 | Same-Realm Technical Isolation | Plugins and host run within the same JavaScript realm; operations like `eval` or prototype manipulation cannot be totally intercepted technically. Architecture enforces observability and audit trails without claiming complete technical isolation. |
-| Production Trust Page Domain | Uses isolated origins in development; formal production deployment subdomains for Web remain pending and are not promised in documentation. |
+| Production Trust Page Domain | Web release builds inject two separate `https:` origins via `ADV_WEB_SHELL_ORIGIN` / `ADV_WEB_TRUST_ORIGIN` (or CLI flags), rejecting loopback/dev hosts without hardcoding production domains in source; the public preview deploys an isolated trust origin at `https://trust.weftale.cbnv.me`. |
 | Debug Ingress Channels | Debug interfaces exist strictly in debug builds; release builds must not register or listen on debug hooks, backed by build artifact scanning. |
 
 ## Related Pages

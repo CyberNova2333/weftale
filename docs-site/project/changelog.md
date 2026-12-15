@@ -14,6 +14,20 @@ description: 项目与文档站的公开更新记录，按日期倒序，只列�
 - 从核心实现、接口说明与测试夹具中完整移除可选单精度伤害条目 `binary32-basic`（含 `binary32-{basic,critical,scalar}.ts`、`damage-stages.ts` 及对应契约与单元测试），`Battle` 本体仅保留净室 `builtin` 默认公式、`battle:damage-pipeline@1` 扩展插槽与每击失效目标重定向等通用战斗机制。
 - 将 `battle-targeting-current.test.ts` 迁移至通用规则测试辅助并更新 CI 配置；实测 `pnpm run typecheck` 通过，Battle 净室聚焦在 Node＋系统 Edge 通过 44 项，串行全量回归（`vitest run --maxWorkers=1 --no-file-parallelism`）通过 303 文件、11 跳过（`2,217 passed / 203 skipped`，0 失败）。
 
+## 2026-12-08
+
+### 官方扩展商店 Root v1 锚点嵌入与公开仓库双源预览发布流重构
+
+- 将官方扩展商店 `Root v1` 离线根锚点嵌入 `keys/registry-root.json`，在构建期静态校验后经 `EMBEDDED_REGISTRY_ROOT` 注入独立信任通道。
+- 将独立信任页域名迁至 `https://trust.weftale.cbnv.me`，将文档站快照（`docs-snapshots` 预发布直传与中央文档站通知）及双源体验预览站彻底重构为公开仓库直出架构（零中间预览 Release、零源码 ZIP 堆积），在体验主页新增扩展商店入口并合并运行时／编辑器下拉入口，完成三引擎在线验收。
+
+## 2026-12-07
+
+### 扩展商店宿主集成（P2/P3）四端原生验收与干净 release 构建复核
+
+- 落地 `KernelControl.loadManaged`、一次性 `ManagedLoadLease`、冻结 `RegistryHostContext`、`RegistryCoordinator`（Web `/install#...`、`weftale://install` 含 Chromium `<130` 兼容形态与 60 秒 `postMessage` challenge 三类安装入口、Web Locks 排他激活、DAG 闭包逆序回滚、断网重装恢复及 `trusted-realm` 吊销隔离重启），以及 Tauri `Callers::TrustFrame` 限定 `host.registry.*` 原生路由与独立源 `adv-registry-v1` IndexedDB 存储。
+- 在 Node＋浏览器、Linux WebKitGTK（含 `linux-registry-e2e.mjs` 4 阶段端到端测试）、Android 14 模拟器、Windows 11 WebView2 与 macOS 15.8.3 WKWebView＋原生 Rust（含双阶段实时 IPC 冒烟）全部闭环验收，并于干净工作树完成 `pnpm run build:release`、`scan:release` 与非 `debug-channel` Rust library 72/72 单元测试复核。
+
 ## 2026-12-06
 
 ### 后量子离线测试证书与全站文档同步

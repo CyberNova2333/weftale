@@ -38,9 +38,10 @@ Phase 0 建立的是「什么东西可以被装进来、装进来之后能拿到
 | 交付 | 大插件 | 关键接口或产物 | 状态 |
 | :--- | :--- | :--- | :---: |
 | RPM 生成器与启动校验器 | Kernel | `rpm.json`、`manifestHash`、入口哈希核对 | 已完成 |
-| 装载器 | Kernel | `kernel:loader`、`kernel:unit-files`、`kernel:pack-reader@1` | 已完成 |
+| 装载器 | Kernel | `kernel:loader`、`kernel:unit-files`、`kernel:pack-reader@1`、`KernelControl.loadManaged` | 已完成 |
+| 扩展商店宿主集成 | Kernel、boot／trust | `ManagedLoadLease`、`RegistryCoordinator`、`host.registry.*`、双端 `adv-registry-v1`／文件存储与 `keys/registry-root.json` 官方 `Root v1` 锚点 | 已完成 |
 | guard 准入与审计 | Kernel | `guard:report`、分类与写边判定、原因码 | 已完成 |
-| 签名核验与信任存储宿主绑定 | Kernel | 后量子验签（ML-DSA-65／SLH-DSA-SHA2-192s，保留历史 Ed25519 验签）、根轮换与清单序号防回滚、宿主侧信任存储 | 已完成 |
+| 签名核验与信任存储宿主绑定 | Kernel | 后量子验签（ML-DSA-65／SLH-DSA-SHA2-192s，保留历史 Ed25519 验签）、根轮换与清单序号防回滚、官方商店 `Root v1` 锚点与宿主侧信任存储 | 已完成 |
 | 能力注入与缺省降级 | Kernel、Platform | `caps:*`、`platform:host`、按单元裁剪的 `ctx` | 已完成 |
 | 宿主抽象双端骨架 | Platform | `host:backend@1`、网页与 Tauri 两条实现 | 已完成 |
 | 应用外壳 | Platform | 内置外壳、独立源信任页、下载浮层静态形态 | 已完成 |
@@ -78,11 +79,11 @@ Phase 0 建立的是「什么东西可以被装进来、装进来之后能拿到
 
 | 证据类型 | 位置或内容 | 结论 |
 | :--- | :--- | :--- |
-| 契约测试 | `test/contract/kernel.test.ts`、`guard.test.ts`、`manifest.test.ts`、`names.test.ts` | 通过 |
-| 签名与信任 | `test/contract/signing-list.test.ts`、`signing-update.test.ts`、`signing-probe.test.ts` | 通过 |
+| 契约测试 | `test/contract/kernel.test.ts`、`guard.test.ts`、`manifest.test.ts`、`names.test.ts`、`managed-load.test.ts`、`registry-host-context.test.ts`、`registry-p3.test.ts` | 通过 |
+| 签名与信任 | `test/contract/signing-list.test.ts`、`signing-update.test.ts`、`signing-probe.test.ts`、`test/ui/registry-dialog.test.ts` | 通过 |
 | 宿主切换 | `test/contract/host-switch.test.ts`、`inspection-consistency.test.ts` | 通过 |
-| Rust 侧 | `cargo test --manifest-path src-tauri/Cargo.toml --features debug-channel` | 通过 |
-| 宿主冒烟 | `test/host/tauri-smoke.js`、`trust-smoke.js` | 通过 |
+| Rust 侧 | `cargo test --manifest-path src-tauri/Cargo.toml --features debug-channel`、`cargo test --manifest-path src-tauri/Cargo.toml --lib`（release） | 通过 |
+| 宿主冒烟与商店 E2E | `test/host/tauri-smoke.js`、`trust-smoke.js`、`test/host/linux-registry-e2e.mjs` | 通过 |
 | 测试记录 | 见[当前状态与测试](/phases/status) | 两端契约测试通过 |
 
 「已完成」的依据是网页与宿主两端契约测试通过，而不是某个单一实现的通过记录。
@@ -93,7 +94,7 @@ Phase 0 建立的是「什么东西可以被装进来、装进来之后能拿到
 | :--- | :--- |
 | `platform:resolve-asset-url` | 不属 Phase 0 交付范围；已在 Phase 1 随 Asset 管线实现包内逻辑地址重定向。 |
 | 同 realm 的技术隔离 | 插件与宿主运行在同一个 JavaScript realm，eval、原型篡改等行为在技术上不可完全拦截；只要求可观测与留痕，不得宣称为「已守护」。 |
-| 信任页正式域名 | 开发期使用独立源；网页正式部署的独立子域尚未确定，不写入文档承诺。 |
+| 信任页正式域名 | 构建期通过 `ADV_WEB_SHELL_ORIGIN`／`ADV_WEB_TRUST_ORIGIN`（或 CLI 参数）注入两个独立 `https:` 源，拒绝回环与开发主机，源码不硬编码生产域名；公开预览站已部署独立信任源 `https://trust.weftale.cbnv.me`。 |
 | 调试通道 | 调试接口只在调试构建存在；发布构建必须不注册、不监听，并以产物扫描兜底。 |
 
 ## 相关页面

@@ -5,9 +5,9 @@
 | 路径 | 职责 | 关键代码 | 与主流程的关系 |
 | --- | --- | --- | --- |
 | `build/offline-plugin.ts`、`build/offline-worker.js`、`src/host/web/offline.ts` | 生成两源的版本目录、原子缓存发布文件并核对可用版本 | `prepareOfflineWorker` | 外壳就绪后后台准备，断网重开时提供配套文件 |
-| `build/pages-ui.mjs` | 共用文档主题、品牌与显示设置，生成主站首页、两类初始化页、离线首页与源码索引 | `renderHomePage / renderBootstrapPage / renderOfflinePage / renderSourcePage` | `build/pages-stage.mjs` 与 `build/pages-publish.py` 调用；根启动器使用生成的离线模板 |
-| `build/pages-source.py`、`build/pages-source-allowlist.json` | 从精确 Git 提交导出获准对应源码，校验路径、blob、归档身份与四份原许可 | `export_source / verify_archive` | `test/host/pages-source-test.py` 验证完整性与拒绝边界；预览构建调用 |
-| `build/pages-preview.py`、`.github/workflows/preview-pages.yml` | 手动更新双源预览，固定发布计划、先公开源码、派发独立信任部署并验收；文档部署沿用真实在线阶段与固定模板 | `inspect / stage_source / source_gate / promote_trust / stage_final / docs_publish` | `test/host/pages-preview-test.py`、`test/research/pages-live/verify.py`；操作见[发布运维](../build/pages-publication.md) |
+| `build/pages-ui.mjs`、`build/pages-stage.mjs`、`build/pages-compose.mjs` | 共用文档主题、品牌与显示设置，按公开提交确定性组装主站首页（合并运行时／编辑器入口与扩展商店入口）、两类初始化页、离线首页与对应源码信息页 | `renderHomePage / renderBootstrapPage / renderOfflinePage / renderSourcePage` | `.github/workflows/preview-pages.yml` 与 `test/unit/pages-stage.test.ts` 调用 |
+| `build/pages-preview.py`、`.github/workflows/preview-pages.yml` | 手动更新双源预览，固定日期与构建产物、协调独立信任仓从公开提交直接确定性构建并切换主站、执行公网三引擎验收 | `inspect / promote_trust / verify_trust / verify_final` | `test/host/pages-preview-test.py`、`test/research/pages-live/verify.py`；操作见[发布运维](../build/pages-publication.md) |
+| `keys/registry-root.json`、`build/signing-list.ts`、`build/rpm-plugin.ts` | 嵌入官方扩展商店 `Root v1` 离线根锚点与客户端签名清单信任根，供构建期校验并注入独立信任通道 | `EMBEDDED_REGISTRY_ROOT / ROOT_LIST` | `src/boot/trust.ts` 与 `test/contract/signing-list.test.ts` |
 | `src/boot/` | 外壳挂载、唯一宿主环境判定、60 秒总时限与信任页入口 | `src/boot/main.ts` | 应用主入口与事务回滚统筹 |
 | `build/framework-version.ts`、`src/shared/framework-version.ts`、`src/host/shared/registry-context.ts` | 核对应用发行版本并建立不可由扩展替换的 Registry 环境与 PQ 验签绑定 | `readFrameworkVersion / createRegistryHostContext` | boot 消费虚拟构建版本；原生握手核对同一发行版本 |
 | `src/boot/managed-load.ts`、`src/boot/registry-coordinator.ts`、`src/shared/managed-load.ts`、`src/shared/registry-types.ts`、`src/core/kernel/loader.ts` | 私有一次性许可、完整 ZIP 事实、受管执行边界复核与扩展商店 P3 安装协调（`handleInstallUrl` / `installFromIntent` / `restoreInstalledGraph` / 吊销巡检 / Web Locks） | `createManagedLoadAuthority / createRegistryCoordinator / loadManaged` | 保留普通与离线手动导入入口；`BootResult.registry` 与 `frame.registry` 不暴露给 `shell`、`globalThis` 或 Cordis 根上下文 |

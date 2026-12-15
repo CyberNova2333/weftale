@@ -1,6 +1,6 @@
 # Weftale 文档站
 
-以 VitePress 构建的 **Weftale · 织叙** 文档站，正式文档入口为 <https://docs.cbnv.me/weftale/>，由中央 GitHub Pages 统一发布；项目 Pages 承担公开编译文档归档移交，并由固定发布清单保留经独立批准的软件版本及对应源码；正式阅读入口统一指向中央文档站。
+以 VitePress 构建的 **Weftale · 织叙** 文档站，正式文档入口为 <https://docs.cbnv.me/weftale/>，由中央 GitHub Pages 统一发布；本仓 `docs-snapshots` 预发布负责递交经核验的公开编译文档快照，`weftale.cbnv.me` 承担解耦后的公开网页预览与对应源码说明。
 
 ## 本地开发与构建
 
@@ -22,7 +22,7 @@ pnpm --dir docs-site run docs:build --outDir /tmp/weftale-docs-preview
 
 `.github/workflows/docs-pages.yml` 复用统一只读文档构建流程，推送到 `main` 涉及文档、工程导读、许可或工作流时触发，也支持手动运行。PR、非 `main` 分支手动运行或勾选 `skip_deploy` 仅构建检查，不发布或通知中央站。
 
-正式发布仅构建一次 `/weftale/` 基路径的隔离公开快照，保留必要的许可通知。独立 Runner 重新校验归档后将其与清单和入口链接部署到现有 Pages，不再重复部署完整文档；原域名及固定移交路径不变。部署完成后，独立任务以原有专用 App 短期令牌主动触发中央聚合并确认线上回执。中央聚合仅消费经过校验的编译文档快照，不拉取项目源码；源码仓库现已公开。`build/pages-publish.py` 按固定发布清单统一组装归档与经批准的发布内容；普通文档更新继续沿用已有软件版本，不能隐式切换版本或删除对应源码。
+正式发布仅构建一次 `/weftale/` 基路径的隔离公开快照，保留必要的许可通知，由中央工作流将归档发布至本仓 `docs-snapshots` 预发布并通过短期 App Token 通知中央文档站汇总部署。中央聚合仅消费经过校验的编译文档快照；公开网页体验预览则完全解耦并由 `.github/workflows/preview-pages.yml` 与 `build/pages-preview.py` 从 `main` 确定性构建部署，参见[双源体验发布运维](../build/pages-publication.md)。
 
 ## 增量维护基线
 

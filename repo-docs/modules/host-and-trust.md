@@ -22,7 +22,7 @@
 
 ## 固定的商店宿主身份与密码学绑定
 
-构建从 `src-tauri/tauri.conf.json.version` 读取发行版本，并核对 `Cargo.toml` 的 package version；缺失、非法或不一致会拒绝构建。当前配置值为 `0.1.0`，它与 Git 提交、RPM buildId 分别表示不同身份，也不表示已经公开发行。虚拟构建模块（`build/signing-list.ts`、`build/rpm-plugin.ts`）向 boot 提供 `frameworkVersion`，并在 `keys` 目录下存在可选的 `registry-root.json` 时校验其结构后注入 `EMBEDDED_REGISTRY_ROOT` 供 `src/boot/trust.ts` 写入 `createRegistryVault`；Tauri 启动握手还会核对原生常量和前端版本。
+构建从 `src-tauri/tauri.conf.json` 的 `version` 字段读取发行版本，并核对 `Cargo.toml` 的 package version；缺失、非法或不一致会拒绝构建。当前配置值为 `0.1.0`，它与 Git 提交、RPM buildId 分别表示不同身份，也不表示已经公开发行。虚拟构建模块（`build/signing-list.ts`、`build/rpm-plugin.ts`）向 boot 提供 `frameworkVersion`，并校验已嵌入的官方 `Root v1` 公钥锚点 `keys/registry-root.json` 后注入 `EMBEDDED_REGISTRY_ROOT` 供 `src/boot/trust.ts` 写入 `createRegistryVault`；Tauri 启动握手还会核对原生常量和前端版本。
 
 boot 返回冻结的 `BootResult { control, registry }`。内置外壳只接收 `control`；`registry` 包含冻结的 `RegistryHostContext { frameworkVersion, environment, verifyFallback }`、私有许可签发函数 `issueManaged` 与商店协调器 `coordinator`（`RegistryCoordinator`），不写入全局、Cordis 或可切换的 `host:backend@1`。因此扩展选择执行后端不能改写商店看到的真实启动环境或发行版本。
 
@@ -61,19 +61,13 @@ boot 返回冻结的 `BootResult { control, registry }`。内置外壳只接收 
 
 `build/pages-stage.mjs` 将完整引导 HTML 的摘要登记为 `bootstrapDocument`，纳入应用内容版本标识，因此呈现文档变化会生成新应用作用域。`build/pages-compose.mjs` 对旧格式继续使用原有内容标识核验，使已发布作用域保持可验证。
 
-### 已有体验的分阶段升级
+### 公开仓库下的双源预览发布流
 
-发布工具 `build/pages-publish.py` 从已批准的固定工件组装站点；`build/pages-release-lock.json` 保留已审阅的首次接入基线，后续手动预览更新由 `build/pages-preview.py` 读取真实公开回执和同仓固定 Release 计划推进。无需每次更新都提交新的版本锁。准备升级时分别校验当前包与候选包的大小、摘要、来源、作用域和对应源码，确认新包完整保留旧版本字节。源码准备阶段公开新增源码、许可与受摘要绑定的信任部署候选，根入口、离线启动器及应用作用域继续使用当前版本，新应用作用域尚未在主站发布。
+公开预览站由 `.github/workflows/preview-pages.yml` 与 `build/pages-preview.py` 在 `main` 上手动触发，使用 `build/pages-stage.mjs` 与 `build/pages-compose.mjs` 按固定 UTC `BUILD_DATE` 与 `github.sha` 组装单版本体验站点（包含合并的运行时／编辑器下拉入口、官方扩展商店入口、`/offline-app/<hash>/`、`/experience-release.json` 及指向公开源码提交树并附带四份原许可文件的对应源码说明页），实现零中间预览 Release 与零源码 ZIP 堆积。
 
-三种入口都会交付并引用来自 `public/licenses/runtime-dependencies.txt` 的第三方许可文件。其中保留实际打包的 JavaScript 依赖、内置 WebAssembly 组件、字体和数据的声明。发行构建会依据 Vite 的输出模块核对 npm 包的名称、版本及许可原文；对应源码归档从 `public/licenses/` 收入同一份文件。
+三种入口都会交付并引用来自 `public/licenses/runtime-dependencies.txt` 的第三方许可文件。其中保留实际打包的 JavaScript 依赖、内置 WebAssembly 组件、字体和数据的声明；发行构建会依据 Vite 输出模块核对 npm 包名称、版本及许可原文。
 
-对应源码索引也由共享模板生成，展示获准归档与按原字节复制的许可；待发布阶段按公开回执中的当前提交标记体验版本。新版主页已在模板导航中提供源码入口，发布器保留其完整字节；旧格式仍按原发布规则生成主页，保持当前入口在准备阶段不变。
-
-待源码准备回执公开、全部对应源码与四份原许可的公网下载校验通过后，才派发独立信任仓库自己的工作流。信任仓库核对候选来源与旧信任文件保留，用自身 Pages 权限部署；主站取得精确信任回执后才切换体验并移除待发布状态。最终切换必须确认全部对应源码已出现在前一公开回执中，且待发布提交、包摘要和信任回执摘要完全匹配。准备期间的文档发布接受当前或该待发布版本的精确信任回执；后者必须逐文件保留当前信任域，不能用任意超集回执替代。所有阶段仍禁止隐式删除旧版本或已公开源码，也不允许把已有体验降为仅源码页面。
-
-预览工作流只接受 `main` 的手动运行。`skip_deploy=true` 只检查与准备固定候选；`resume_pending=true` 允许修复后的控制脚本继续真实待发布版本，软件身份仍取自原计划。同仓 Release 按提交固定包与信任归档，核验上传字节后最后写入计划；已有同名工件不允许改写为不同内容。恢复依靠这些固定工件，不受 Actions 临时报告保留期限制。源码仓库公开后，已发布的非草稿 Release 工件对外可见；预发布标记与固定计划不提供访问保密性，工件内容仍须通过原批准范围和内容检查。
-
-文档与预览发布共用同一个 Pages 并发组，并在部署前核对公开体验、预览状态及文档移交摘要。文档只更新文档，保留真实在线阶段；发布器和模板固定取自该发布计划绑定的对应源码归档，避免当前工作树模板将旧入口悄悄改写。预览发布保留原文档移交清单、归档和序号，不发送中央通知。手动输入、认证配置与失败恢复见[双源体验发布运维](../../build/pages-publication.md)。
+发布编排先读取独立信任源 `release-receipt.json`；若尚未同步到本次期待摘要，则通过限定到单仓的短期 App Actions 令牌派发独立信任仓构建工作流，直接从公开提交确定性生成信任页并核对精确摘要；主站临部署再次复核独立信任源回执，部署后核对公网 `/experience-release.json` 收敛，再并发运行三引擎在线验收。日常文档增量更新则由 `.github/workflows/docs-pages.yml` 独立构建发布快照并通知中央站，与双源预览完全解耦。完整流程见[双源体验发布运维](../../build/pages-publication.md)。
 
 ### 代表性允许 vs 拒绝交互场景
 
@@ -83,9 +77,9 @@ boot 返回冻结的 `BootResult { control, registry }`。内置外壳只接收 
 ## 关键源码与验证入口
 
 - 裸静态准备、逐文件分块回收与受控故障提示：`build/pages-worker.js`、`build/pages-bootstrap.js`、`test/unit/pages-worker.test.ts`、`test/unit/pages-bootstrap.test.ts`
-- 裸静态发布编排与升级顺序：`build/pages-publish.py`、`test/host/pages-publish-test.py`
-- 手动更新与状态恢复：`build/pages-preview.py`、`.github/workflows/preview-pages.yml`、`test/host/pages-preview-test.py`
-- 对应源码范围与完整性：`build/pages-source.py`、`build/pages-source-allowlist.json`、`test/host/pages-source-test.py`
+- 裸静态发布组装与校验：`build/pages-stage.mjs`、`build/pages-compose.mjs`、`test/unit/pages-stage.test.ts`
+- 手动预览编排与公网三引擎核验：`build/pages-preview.py`、`.github/workflows/preview-pages.yml`、`test/host/pages-preview-test.py`
+- 官方扩展商店根锚点：`keys/registry-root.json`、`build/signing-list.ts`、`build/rpm-plugin.ts`
 - 机械分层测试：`test/unit/layering.test.ts`
 - 主应用与信任页入口：`src/boot/main.ts`、`src/boot/trust.ts`
 - 双源开发配置与环境变量：`vite.config.ts`（`5173` / `5174`、CSP 与构建宏）
@@ -109,4 +103,4 @@ Linux 原生专项用 `test/host/linux-webdriver.mjs --mode offline`，在只有
 - 追踪单元如何过审并进入裁剪后的 Cordis 上下文：[七步单元装载管线与三态 guard 裁决](./loader-and-guard.md)
 - 回顾从启动命令到挂载完成的全局时序：[从构建启动到内核挂载的单次运行走查](../walkthroughs/one-real-run.md)
 
-证据状态：除特别标注外，本页基于当前源码已确认；全量 Node + Web Chromium 回归（`pnpm test --maxWorkers=2`：319 文件通过／11 跳过，2,915 项通过／203 跳过／0 失败）、Cargo `--features debug-channel --lib`（73 项通过）、跨目标 Rust `cargo check --features debug-channel --lib`（`x86_64-pc-windows-gnu` 与 Android `x86_64` / `aarch64` / `armv7` / `i686` 四架构通过）、真实 Linux WebKitGTK 原生端（`smoke` 57/57、`contract` 1,157 通过／19 跳过／0 失败、`--mode registry` 4 阶段实机 E2E）、真实 Android 14 模拟器 System WebView（API 34、`com.google.android.webview 113.0.5672.136`：`tauri-smoke.js` 46/46 与 P3 原生契约 55 通过／2 跳过／0 失败）、真实 Windows 11 原生端（NTFS 原生 Rust 单元测试 70/70 通过；交互桌面 WebView2 `Edg 158.0.4370.61` 下 `tauri-smoke.js` 46/46 与 P3 原生契约 55 通过／2 跳过／0 失败）、真实 macOS 15.8.3 原生端（`24H241`、`x86_64`、`rustc 1.100.1`：原生 Rust `--lib` 单元测试 73/73 通过、`debug-channel` Mach-O 二进制构建通过、`AppleWebKit 605.1.15` WKWebView 下 P3 原生契约 55 通过／2 跳过／0 失败，Aqua 会话双阶段实时 Tauri IPC 冒烟验证 `loading`→`ready` 及深链经 `launch.take` 到 `meta.fetch` 回环请求全链路通过）以及干净工作树 `build:release`（`buildId: 2026.12.07-d68e4736`，`manifestHash: sha256:9693b1057de322c3bce3738be4f28ab0e64061ca7901e8d041c2448ee59dbbdd`，非 `debug-channel` Rust 库单元测试 72/72 通过，`release` 原生二进制与 `dist` 均通过 `scan:release` 无调试标记扫描）均已验证通过；商店线上生产根仪式及 GitHub Pages 首次部署由仓外人工执行。
+证据状态：除特别标注外，本页基于当前源码已确认；全量 Node + Web Chromium 回归（`pnpm test --maxWorkers=2`：319 文件通过／11 跳过，2,915 项通过／203 跳过／0 失败）、Cargo `--features debug-channel --lib`（73 项通过）、跨目标 Rust `cargo check --features debug-channel --lib`（`x86_64-pc-windows-gnu` 与 Android `x86_64` / `aarch64` / `armv7` / `i686` 四架构通过）、真实 Linux WebKitGTK 原生端（`smoke` 57/57、`contract` 1,157 通过／19 跳过／0 失败、`--mode registry` 4 阶段实机 E2E）、真实 Android 14 模拟器 System WebView（API 34、`com.google.android.webview 113.0.5672.136`：`tauri-smoke.js` 46/46 与 P3 原生契约 55 通过／2 跳过／0 失败）、真实 Windows 11 原生端（NTFS 原生 Rust 单元测试 70/70 通过；交互桌面 WebView2 `Edg 158.0.4370.61` 下 `tauri-smoke.js` 46/46 与 P3 原生契约 55 通过／2 跳过／0 失败）、真实 macOS 15.8.3 原生端（`24H241`、`x86_64`、`rustc 1.100.1`：原生 Rust `--lib` 单元测试 73/73 通过、`debug-channel` Mach-O 二进制构建通过、`AppleWebKit 605.1.15` WKWebView 下 P3 原生契约 55 通过／2 跳过／0 失败，Aqua 会话双阶段实时 Tauri IPC 冒烟验证 `loading`→`ready` 及深链经 `launch.take` 到 `meta.fetch` 回环请求全链路通过）以及干净工作树 `build:release`（`buildId: 2026.12.07-d68e4736`，`manifestHash: sha256:9693b1057de322c3bce3738be4f28ab0e64061ca7901e8d041c2448ee59dbbdd`，非 `debug-channel` Rust 库单元测试 72/72 通过，`release` 原生二进制与 `dist` 均通过 `scan:release` 无调试标记扫描）均已验证通过；官方 `Root v1` 离线根锚点已签发并嵌入 `keys/registry-root.json`，独立扩展商店站已部署上线。

@@ -40,5 +40,23 @@
 | `SaveBundle` / `save:cloud` | 带 JCS + SHA-256 整体摘要校验的跨端存档互导包（`format: 1`、`bundle: 'weftale-save-bundle'`），以及暴露离线同步队列、三路冲突裁决与云端孤儿墓碑查询的存档云同步服务 | [一次真实主流程](./walkthroughs/one-real-run.md) |
 | `pnpm run test:tauri` / `pnpm run test:tauri:linux` | 分别经 9437 CDP（Windows／Android）与 `WebKitWebDriver` + `tauri-driver`（Linux WebKitGTK）在真实原生调试窗运行共用契约与冒烟的验证命令 | [分层守卫、双端宿主与独立信任通道](./modules/host-and-trust.md) |
 | `debug-channel` | Cargo 调试特性开关（`--features debug-channel`）；仅在其启用下注册 `Channel::Debug` 路由与测试用商店根／回环基址覆盖，`Release` 构建自动剔除 | [分层守卫、双端宿主与独立信任通道](./modules/host-and-trust.md) |
+| `Callers::TrustFrame` | Tauri 原生静态路由表中的独立信任源调用身份限制，仅允许信任页源经 `advipc` 访问 `host.trust.*`、`host.registry.*` 与 `host.online.*` 敏感路由 | [分层守卫、双端宿主与独立信任通道](./modules/host-and-trust.md) |
+| `NotSupportedError` | 原生 WebCrypto 不支持某后量子算法（如旧环境缺失 `ML-DSA-65` 或 `SLH-DSA-SHA2-192s`）时抛出的标准错误；只有检测到该错误时才经可信 `verifyFallback` 回退验签，其余密钥或格式错误一律拒绝 | [分层守卫、双端宿主与独立信任通道](./modules/host-and-trust.md) |
+| `host:backend@1` | Platform 注册的宿主后端单实例实现位（`onUnload: fallback`），承载默认宿主能力并支持独立设置持久化切换与卸载回落内置；不对纯数据包开放自动声明 | [一次真实主流程](./walkthroughs/one-real-run.md) |
+| `trusted-realm` | 涉及同 JS realm 扩展运行权限的高敏商店标签与勾选门禁；安装时须在信任弹窗单独勾选确认，运行期命中吊销则持久化隔离标记并要求干净重启 | [分层守卫、双端宿主与独立信任通道](./modules/host-and-trust.md) |
+| `GUARD_BUDGET_EXCEEDED` | guard 准入拒绝原因码之一，表示待装载单元归档大小、文件数、单文件字节或解压膨胀比超出默认或自定义资源预算 | [七步单元装载管线与三态 guard 裁决](./modules/loader-and-guard.md) |
+| `Root v1` | 官方扩展商店离线签发的 2-of-3 `SLH-DSA-SHA2-192s` 根信任锚点（随 `keys/registry-root.json` 静态校验并注入 `EMBEDDED_REGISTRY_ROOT`） | [分层守卫、双端宿主与独立信任通道](./modules/host-and-trust.md) |
+| `KernelControl.loadManaged` | 仅由启动层与商店协调器持有的受管 ZIP 装载入口，结合一次性 `ManagedLoadLease` 复核归档摘要与权限并发放作用域 | [七步单元装载管线与三态 guard 裁决](./modules/loader-and-guard.md) |
+| `SlotError` | 机制插槽、受控方法生命周期或持久化校验违反契约边界时抛出的明确错误类型 | [七步单元装载管线与三态 guard 裁决](./modules/loader-and-guard.md) |
+| `blob.read` | Tauri 原生商店存储只读分块读取路由（`host.registry.blob.read`），统一拦截符号链接并将首次缺失归档映射为缓存未命中 | [分层守卫、双端宿主与独立信任通道](./modules/host-and-trust.md) |
+| `bootSteps` | `src/boot/main.ts` 编排的启动阶段函数，在 60 秒 `BootRun` 事务下依次清理安装碎片、挂载外壳、建立独立信任通道、核对清单并移交控制面 | [一次真实主流程](./walkthroughs/one-real-run.md) |
+| `issueManaged` | `BootResult.registry.issueManaged` 提供的私有一次性许可签发函数，供商店协调器经 `KernelControl.loadManaged` 装载受管扩展闭包，对 `shell` 与插件不可见 | [分层守卫、双端宿主与独立信任通道](./modules/host-and-trust.md) |
+| `serveTrustPage` | `src/boot/trust.ts` 挂载独立源信任决策界面的入口函数，在独立源内渲染授权对话、已签名发布者管理、在线凭据与支付隔离代理 | [分层守卫、双端宿主与独立信任通道](./modules/host-and-trust.md) |
+| `launch.take` / `meta.fetch` | 限定 `Callers::TrustFrame` 的 `host.registry.*` Tauri 原生路由，分别用于消费系统深链安装意图与拉取白名单商店元数据 JSON | [分层守卫、双端宿主与独立信任通道](./modules/host-and-trust.md) |
+| `host.online.authed` | 限定 `Callers::TrustFrame` 的 Tauri 原生受限在线鉴权代理路由，负责邮件、社交与扭蛋请求并显式拒绝支付路径 | [一次真实主流程](./walkthroughs/one-real-run.md) |
+| `trust-origin-redirect` | 网页端在线支付核验采用的独立信任源重定向及 WebCrypto HMAC-SHA256 回调验证链路，在隔离边界外剥离高敏凭据 | [一次真实主流程](./walkthroughs/one-real-run.md) |
+| `input:scheme@1` | Platform 注册的第三方剧情输入方案实现位（`onUnload: fallback`），支持独立设置持久化切换并在卸载或切回时恢复内置剧情键盘 | [一次真实主流程](./walkthroughs/one-real-run.md) |
+| `gacha:rng@1` | Online 注册的离线模拟抽卡随机器实现位（`selectPolicy: 'never'`），不触网且绝不改动单机存档 | [一次真实主流程](./walkthroughs/one-real-run.md) |
+| `payment:provider@1` | Online 注册的第三方支付提供方实现位（`selectPolicy: 'never'`），缺方法时明确报错且不静默回落内置保险库 | [一次真实主流程](./walkthroughs/one-real-run.md) |
 
 证据状态：除特别标注外，本页基于当前源码已确认。

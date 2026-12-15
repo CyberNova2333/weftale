@@ -1,26 +1,31 @@
 {
   "schemaVersion": 1,
-  "reviewedThrough": "32848bba87ad2c2764a1215565badd4edcff4cc3",
-  "previousDocumentationCommit": "3452eeebd2586767ca52aa6fabbe53d425c2359f",
-  "previousReviewedThrough": "43863b8e8b715d70c307fea5fb11b839bb05dfc4",
-  "reviewedAt": "2026-12-06T12:29:49+00:00",
+  "reviewedThrough": "5bc0db8749508a915c4f6c19417134db26ad2a16",
+  "previousDocumentationCommit": "671b37e02c995d1c537307fbb0de11bb1019c6c6",
+  "previousReviewedThrough": "32848bba87ad2c2764a1215565badd4edcff4cc3",
+  "reviewedAt": "2026-12-15T09:03:33+00:00",
   "scope": "committed",
   "reviewMethod": "incremental-commit-review",
-  "reviewedCommitCount": 63,
+  "reviewedCommitCount": 15,
   "reviewCoverage": {
     "siteRoutePages": 132,
     "owningRepoDocs": 10,
     "interactiveDiagrams": 13,
-    "updatedDocsPagesPerLocale": 7,
+    "updatedDocsPagesPerLocale": 4,
     "otherUpdatedDocsFiles": [
-      "src/core/online/README.md",
-      "meta.json"
+      "docs-site/README.md",
+      "meta.json",
+      "repo-docs/walkthroughs/one-real-run.md",
+      "repo-docs/glossary.md",
+      "repo-docs/code-map.md",
+      "repo-docs/modules/host-and-trust.md",
+      "repo-docs/modules/loader-and-guard.md",
+      "repo-docs/change-log.md"
     ],
     "notes": [
-      "逐条核对 reviewedThrough 上一终点至本次业务基线之间的 63 个已提交变更，涵盖单精度战斗二至八人全部合法分队闭合、官方签名清单后量子信任根轮换、Web 三发行入口第三方许可、Author 可吸附积木工作区、受控方法装载生命周期与双源网页预览流程。",
-      "全量静态与 Playwright 实测均在以 32848bba 为底、仅叠入本轮 docs 改动的独立洁净 worktree 中执行，未受工作区内其他并行未提交改动影响。",
-      "src/core/online/README.md 已同步为 ml-dsa-65 默认／slh-dsa-sha2-192s 托底／历史 ed25519 兼容结构。",
-      "工作区中 repo-docs/（含 repo-docs/change-log.md）存在并行扩展商店未提交改动，本轮完整保留未触碰，待并行改动合入后再补记导读变更行。"
+      "逐条核对 32848bba..5bc0db87 之间的 15 个已提交变更，涵盖扩展商店宿主集成（P2/P3）四端原生与 release 验收、官方 Root v1 离线根锚点嵌入（keys/registry-root.json）、trust.weftale.cbnv.me 域名迁移、公开仓库双源预览与文档快照发布流重构、首页整合扩展商店与运行时／编辑器下拉入口，以及 Battle 净室收口（移除 binary32-basic）。",
+      "同步清理 repo-docs/ 下 18 条过时参考、高频术语缺项与漫游开篇警示（仅保留 LICENSE-ADDITIONAL_TERMS-zh-CN.md 既有提示，validate_repo_docs.py 输出 0 errors / 1 warning）。",
+      "docs-site/.vitepress/content-baseline.json 推进至 5bc0db87，记录真实静态构建扫描与系统 Microsoft Edge 159.0.4402.55 双视口实测结果；editor:view@1 与 telemetry:sink-impl@1 按设计保持默认空缺。"
     ]
   },
   "validation": {
@@ -28,21 +33,21 @@
     "baseChecked": "/weftale/",
     "htmlPages": 132,
     "totalHtmlFiles": 146,
-    "internalLinks": 13168,
-    "contentLinksChecked": 3429,
+    "internalLinks": 13195,
+    "contentLinksChecked": 3358,
     "linkScope": "rendered main content across compiled /weftale/ HTML pages",
     "internalLinksAndAnchors": "passed",
     "privateMaterialExclusion": "passed",
-    "markdownLinks": 1793,
+    "markdownLinks": 1791,
     "markdownFilesEnumerated": 134,
     "includedMarkdownSources": 9,
     "markdownContentCheck": "passed",
     "repoDocs": {
       "errors": 0,
-      "warnings": 7
+      "warnings": 1
     },
     "playwright": {
-      "browser": "Chromium 159.0.8154.6",
+      "browser": "Microsoft Edge 159.0.4402.55",
       "base": "/",
       "viewportWidths": [
         1440,
@@ -57,12 +62,10 @@
       "pageErrors": 0,
       "consoleErrors": 0,
       "failedResources": 0,
-      "expectedResourceEventKinds": [
-        "document navigation cancellation when replacing a diagram iframe (6 aborts)"
-      ],
+      "expectedResourceEventKinds": [],
       "scope": [
         "双语首页、changelog、status、phase-0/3/4-6、phases 总览、about、troubleshooting 与 plugins/battle（10 组中英路由 × 2 视口 × 对应语言上下文 = 40 项路由校验）",
-        "深浅色主题切换、中英语言切换、交互图 iframe 加载与 390px 移动端导航抽屉 4 项交互"
+        "深浅色主题切换、中英语言切换、/architecture/loader-guard 交互图 iframe 加载与 390px 移动端导航抽屉 4 项交互"
       ]
     },
     "compiledHtmlPrivacyCheck": {
@@ -70,18 +73,20 @@
       "matches": 0
     },
     "projectRegression": {
-      "integrationHead": "32848bba87ad2c2764a1215565badd4edcff4cc3",
+      "integrationHead": "5bc0db8749508a915c4f6c19417134db26ad2a16",
+      "testMode": "vitest run --maxWorkers=1 --no-file-parallelism",
       "typecheck": "passed",
-      "testFilesPassed": 311,
+      "testFilesPassed": 303,
       "testFilesSkipped": 11,
-      "testsPassed": 2771,
-      "testsSkipped": 201,
+      "testsPassed": 2217,
+      "testsSkipped": 203,
       "testsFailed": 0,
-      "nativeBattleContracts": {
-        "linuxWebkitgtk": 549,
-        "windows11Webview2": 433,
-        "android14EmulatorSystemWebview": 433,
-        "macos1583Wkwebview": 433
+      "extensionShopNativeChecks": {
+        "linuxWebkitgtkContract": "1157 passed | 19 skipped",
+        "windows11Webview2P3": "55 passed | 2 skipped",
+        "android14EmulatorP3": "55 passed | 2 skipped",
+        "macos1583WkwebviewP3": "55 passed | 2 skipped",
+        "releaseRustLibTests": "72 passed | 0 failed"
       }
     }
   }

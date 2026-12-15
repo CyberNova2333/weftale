@@ -55,7 +55,7 @@ P2 接受数据包、资源包和受信 realm 的插件／Mod，并固定使用 
 `KernelGuard` 统一了旧版 `trimContext` 与 `WriteAuthorizer` 逻辑，在方法调用瞬间直接依据 `UnitPolicyGrant` 做同步策略判定（零轮询）：
 
 - **全局与派生上下文双通道拦截**：通过根上下文 `internal/get` 瀑布钩子、全局 `internal/listener` 拦截器与扩展单元上下文包装层（拦截 `get`、`intercept`、`provide`、`emit`、`fiber`、`registry` 与不可配置元属性读取，将预授 `caps:*` 作用域与加壳作用域拆分隔离，并经 `KernelGuard` 私有 `#byContext` / `#byFiber` WeakMap 与 `resolveStateForContext` 映射至派生上下文及子 Fiber），同时约束实现位、机制插槽各阶段（如 `@before` 放行而未声明 `@replace` 抛出 `SlotError`）、服务控制符号描述符、`registry` 运行期直写以及带策略声明的服务方法（含 `callableService` 与构造拦截）。
-- **混合模式按需异步提权（Hybrid Option 2）**：同步 API 永不阻塞或使用 `queueMicrotask` 延迟；**只有契约中显式声明 `async: true` 的方法允许设为 `'ask-on-use'`**（非 `async: true` 方法或服务级 `invokePolicy` 设为 `'ask-on-use'` 在 `validateContractDecl()` 阶段即被拒绝）。运行期首次调用时，Guard Proxy 悬停返回的 `Promise`、在同单元同动作节点上去重合并并发请求，经独立信任页 `trust.decide()` 请求用户确认（`request.consent.runtime = true`）；确认期间若单元被 `unload()`，兑现时安全中止且不触发真实执行；获批后将节点合并写入信任存储 `approvedActions` 并在内存升级生效，重装同 `archiveHash` 不再重复弹窗。
+- **混合模式按需异步提权（Hybrid Option 2）**：同步 API 永不阻塞或使用 `queueMicrotask` 延迟；**只有契约中显式声明 `async: true` 的方法允许设为 `'ask-on-use'`**（非 `async: true` 方法或服务级 `invokePolicy` 设为 `'ask-on-use'` 在 `validateContractDecl()` 阶段即被拒绝）。运行期首次调用时，Guard Proxy 挂起本次异步调用、在同单元同动作节点上去重合并并发请求，经独立信任页 `trust.decide()` 请求用户确认（`request.consent.runtime = true`）；确认期间若单元被 `unload()`，兑现时安全中止且不触发真实执行；获批后将节点合并写入信任存储 `approvedActions` 并在内存升级生效，重装同 `archiveHash` 不再重复弹窗。
 - **细粒度审计留痕**：对 `trusted` 的 `hook` / `intercept` / isolate 域内 `provide` 与运行期按需提权生效，统一在 `guard:report` 写入携带 `target` 与规范化 `action` 节点的 `AUDIT_TRUSTED_WRITE_ON` / `AUDIT_TRUSTED_WRITE_OFF` 记录。
 
 ### 发布密钥与旧根迁移
@@ -78,7 +78,7 @@ trusted hook 的内部审计标识逐请求唯一，公开 `guard:report` 字段
 
 - **默认预算上限**：`DEFAULT_BUDGET` 限定单包默认归档体积不超过 1 GiB、文件数不超过 `LISTING_LIMIT`、单文件不超过 256 MiB、解压膨胀比不超过 100；单元可在 `pack.json` 声明更小预算，但不可超出默认上限。
 - **双读一致性保护**：数据包与资源包只读打开时，已核验的 `dataReader` 在每次按文件读取时复核 SHA-256。
-- **受控方法按装载实例撤销**：显式卸载、装载失败清理或所属 Kernel 作用域开始回收时，先撤销原实例的受控方法调用许可。显式卸载继续执行既有的 `scope`、`Registry` 图层及审计摘除流程。已有方法策略的同步入口与构造调用抛出 `SlotError`；声明异步的方法返回拒绝的 `Promise`。公开方法、装载期批准和本次运行批准都遵循该边界，等待确认后仍检查原实例。同 ID 的新实例不会恢复旧引用，旧清理也不会撤销后继实例。普通依赖暂停时暂拒新调用，恢复后继续使用同一实例的既有批准。
+- **受控方法按装载实例撤销**：显式卸载、装载失败清理或所属 Kernel 作用域开始回收时，先撤销原实例的受控方法调用许可。显式卸载继续执行既有的 `scope`、`Registry` 图层及审计摘除流程。已有方法策略的同步入口与构造调用抛出 `SlotError`；声明异步的方法返回拒绝状态（异步拒绝）。公开方法、装载期批准和本次运行批准都遵循该边界，等待确认后仍检查原实例。同 ID 的新实例不会恢复旧引用，旧清理也不会撤销后继实例。普通依赖暂停时暂拒新调用，恢复后继续使用同一实例的既有批准。
 
 撤销释放该实例的临时批准、等待记录与代理缓存，持久信任记录不变。此前已取得或登记的直接释放闭包继续执行；已经开始的操作沿用原完成或取消语义。清理回调重新调用受控方法仍属于新调用，因此需要预先保留释放句柄或直接 disposer。没有方法策略的旧服务维持原兼容行为。这些检查只维护既有受控入口，不改变同 realm 的信任边界。
 

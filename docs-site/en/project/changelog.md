@@ -18,6 +18,20 @@ This page records only publicly verifiable modifications: documentation content,
 - Removed the optional single-precision damage entry `binary32-basic` and its dedicated modules (`binary32-{basic,critical,scalar}.ts`, `damage-stages.ts`), test suites, helpers, and reference-facing documentation so `Battle` core retains only the clean-room `builtin` default formula, the `battle:damage-pipeline@1` extension slot, and generic per-hit defeated-target retargeting.
 - Migrated `battle-targeting-current.test.ts` to clean-room pack helpers and updated CI configuration; verified `pnpm run typecheck` (exit 0), 44/44 focused Battle checks across Node and system Edge, and full serial regression (`vitest run --maxWorkers=1 --no-file-parallelism`) passing 303 files with 11 skipped (`2,217 passed / 203 skipped`, 0 failed).
 
+## 2026-12-08
+
+### Official Extension-Shop Root v1 Anchor Embedding & Public-Repository Dual-Origin Preview Refactoring
+
+- Embedded the official extension-shop `Root v1` offline trust anchor in `keys/registry-root.json`, validated at build time and injected via `EMBEDDED_REGISTRY_ROOT` into the isolated trust channel.
+- Migrated the isolated trust origin to `https://trust.weftale.cbnv.me`, refactored docs-snapshot publishing (`docs-snapshots` prerelease + central dispatch) and dual-origin preview staging onto a public-repository direct pipeline (zero intermediate preview Releases or source ZIP accumulation), added the extension-shop link and unified Runtime/Editor dropdown on the preview landing page, and verified across all three browser engines.
+
+## 2026-12-07
+
+### Extension-Shop Host Integration (P2/P3) Four-Platform Native Verification & Clean Release Build Audit
+
+- Landed `KernelControl.loadManaged`, single-use `ManagedLoadLease`, frozen `RegistryHostContext`, `RegistryCoordinator` (Web `/install#...`, `weftale://install` including Chromium `<130` fallback, and 60s `postMessage` challenge entry points, Web Locks activation, DAG rollback, offline restoration, and `trusted-realm` revocation isolation), alongside `Callers::TrustFrame`-restricted `host.registry.*` Rust routes and isolated `adv-registry-v1` IndexedDB storage.
+- Closed verification across Node + browser, Linux WebKitGTK (including 4-phase `linux-registry-e2e.mjs`), Android 14 emulator, Windows 11 WebView2, and macOS 15.8.3 WKWebView + native Rust (two-stage IPC smoke), followed by clean-worktree `pnpm run build:release`, `scan:release`, and non-`debug-channel` Rust `--lib` (`72/72`) verification.
+
 ## 2026-12-06
 
 ### Post-Quantum Offline Test Certificates & Documentation Sync
