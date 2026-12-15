@@ -157,7 +157,7 @@ When startup fails, the interface halts at "Startup Refused", presents a reason 
 | `GUARD_INDETERMINATE` | Malformed `rpm.json`, read failure, or host backend missing | Verify build completeness; check terminal and logs |
 | `GUARD_SIGNATURE_INVALID` | Signature manifest or unit signature invalid | Check signature files, public keys, and manifest sources |
 
-Investigation sequence: ensure the build command matches the target channel; clean `dist/` and rebuild; ensure `rpm.json` was generated in the current build; on Tauri, verify handshake was not aborted due to channel or hash mismatch. If failure persists, preserve reason codes and logs, and report via [Feedback Channels](/en/project/feedback). For the complete error code inventory, see [Error Reason Codes](/en/reference/error-codes).
+Investigation sequence: ensure the build command matches the target channel; clean `dist/` and rebuild; ensure `rpm.json` was generated in the current build; on Tauri, verify handshake was not aborted due to channel or hash mismatch. If failure persists, preserve reason codes and logs, and report via [Feedback Channels](/en/project/feedback). For the complete error code inventory, see [Loader Pipeline & Guard (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/runtime/loader-and-guard).
 
 ## Cargo Offline Build Failures
 
@@ -236,7 +236,7 @@ If audio produces no sound: click the "Click to unlock audio" capsule on stage o
 | Skin layout differs from stage scaling | Skin positions and dimensions use CSS pixels directly, scaled by shell zoom; stage proportional scaling is not applied |
 | Small buttons do not visually expand | The 44×44 CSS px minimum touch target is padded by transparent hitboxes, leaving visual layout unchanged |
 
-Skin JSON read failures revert the entire skin to built-in styles; invalid properties are rejected individually; single missing images skip only dependent styling. Inspect top bar "Logs", then cross-check against [Platform Skin Constraints](/en/plugins/platform#skins); never inject arbitrary CSS into skin JSON.
+Skin JSON read failures revert the entire skin to built-in styles; invalid properties are rejected individually; single missing images skip only dependent styling. Inspect top bar "Logs", then cross-check against [Packages & Translation (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/concepts/packages-and-translation); never inject arbitrary CSS into skin JSON.
 
 Clicking "Restore Group Defaults" in Display settings clears skin preferences, restores the light theme, 100% scale, and default UI implementation, and reapplies the default skin. To retain unskinned visuals, explicitly choose "Built-in Styles (No Skin)". On Android, back button events dispatched to the active trust page reject pending adjudications or close trust management, without approving or popping underlying routes.
 

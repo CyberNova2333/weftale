@@ -33,7 +33,7 @@ Launching is far more than simply "loading a webpage". The shell systematically 
 | Readiness | Framework Ready | Built-in data packs and skin asset packs load; displays home view and applies saved UI settings |
 | Refusal | Startup Refused | Any startup step fails; stops startup, cleans up scopes created by this run, and displays the reason code |
 
-If startup fails, the main area displays "Startup Refused" and a reason code. Root-plugin scopes, trust channels, and shell bindings created during that run are unwound through the cleanup stack, leaving no partially initialized runtime scopes. For detailed descriptions of error codes, see [Error Reason Codes](/en/reference/error-codes).
+If startup fails, the main area displays "Startup Refused" and a reason code. Root-plugin scopes, trust channels, and shell bindings created during that run are unwound through the cleanup stack, leaving no partially initialized runtime scopes. For the complete reason code registry, see [Loader Pipeline & Guard (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/runtime/loader-and-guard).
 
 ::: warning Startup Refusal Cannot Be Bypassed by Refreshing
 Startup refusal indicates mismatched artifacts, channels, or manifests. Verify that frontend and host channels align and that `dist/` contains fresh artifacts before restarting; refreshing repeatedly will not bypass security verification.
@@ -165,7 +165,7 @@ The import dialog relies on pickers and saved packages; the offline translation 
 - When a loaded unit displays "Unsigned, name unverified", it signifies that no cryptographic signature exists, and its displayed name cannot be relied upon as identity;
 - Clicking "Uninstall" revokes the unit's scope; flags written by it are marked as orphans, but existing user progression is never deleted.
 
-Package structures and manifest fields are detailed in [Packages & Structure](/en/concepts/packaging) and [Package Manifest](/en/reference/manifest).
+For a quick overview of extension tiers see [Packs, Skins & Extensions](/en/concepts/packs-and-extensions), or consult [Packages & Translation (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/concepts/packages-and-translation) for exact manifest layouts.
 
 ## Adjudicating Unsigned Units
 
@@ -225,7 +225,7 @@ Under "Display & Skins", choose between "Core Built-in Default Skin", other regi
 
 Clicking "Display & Skins → Restore Group Defaults" resets theme to light, scaling to 100%, and UI implementation to "Follow Default", clears the skin preference, and reapplies the built-in default skin. It falls back to built-in styles if that skin is unavailable.
 
-"UI Implementation" appears only when an interface has multiple candidates or a previously selected implementation was uninstalled. User selection takes precedence, followed by data pack specification, then built-in implementations; if a selected implementation is uninstalled, it falls back to default until reinstalled. Skins customize appearance; UI implementations determine which registered component renders the view. Interfaces and constraints are detailed in [Platform](/en/plugins/platform).
+"UI Implementation" appears only when an interface has multiple candidates or a previously selected implementation was uninstalled. User selection takes precedence, followed by data pack specification, then built-in implementations; if a selected implementation is uninstalled, it falls back to default until reinstalled. Skins customize appearance; UI implementations determine which registered component renders the view. Slot contracts are detailed in [Plugin Model & Naming (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/runtime/plugin-model).
 
 ## Offline Translation Task Board
 
@@ -249,15 +249,15 @@ The top bar's "Offline Translation" button opens the "Offline Translation Task B
 
 On the web, artifacts are written to site-private storage (OPFS) only when OPFS, Web Locks, and the file handle’s `createWritable` method are all available; on Tauri, they are saved to `packs/` in the application data directory. Web completion markers do not exceed 4 KiB, with completed artifact lists capped at 10,000 entries; Tauri staging holds up to 16 packages (4 GiB aggregate), garbage-collected after 1 hour of idle time. If an export fails, you can retry writing without re-running earlier steps; previously written packages are preserved. If resource budgets are exceeded, isolated execution environments are terminated and uncommitted staging data is purged.
 
-If no matching rule data pack is loaded, the task board alerts: "No translation rule recognizes this input." In that case, load the required rule pack first or provide alternate input. For details on translation rules, budgets, and artifact boundaries, see [Translation Layer](/en/concepts/translation).
+If no matching rule data pack is loaded, the task board alerts: "No translation rule recognizes this input." In that case, load the required rule pack first or provide alternate input. For details on translation rules and artifact boundaries, see [Packages & Translation (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/concepts/packages-and-translation).
 
 ## Capabilities Not Currently Provided
 
-Story input, `input:scheme@1`, `host:backend@1`, tiered camera shake, rotating auto/quick save slots (`auto-01`–`auto-10`, `quick-01`–`quick-06`), all four `Online` batches (routes, account, online hub, gacha, events, social, payment), and the `Author` studio (authoring/localization/operations) are all integrated; only `caps:net-fetch` stays unavailable to isolated third-party units (network I/O runs through `online@1`). Battle supports optional reward tables, idempotent claims, and settlement progression, without mid-battle cross-process resumption; Explore provides maps, hotspots, in-session items, and story navigation, without map persistence or process restore; Growth implements levels, enhancements, and base stat handoffs to Battle via explicit links, with awakening, equipment, and skill enhancement, plus missing-definition protection across restarts; Collection includes galleries, static quests (with optional static reward payout on claim), and store purchases (item exchanges require separate registration, and live event schedules live in Online); Extra implements a controlled lifecycle without constituting full gameplay content. Remaining open items primarily concern hardware checks (physical gamepad, mobile touchscreen feel, iOS device, and stable-WebGL Mac verification). For authoritative phase scoping, consult [Phases Overview](/en/phases/) and [Current Status & Tests](/en/phases/status).
+Story input, `input:scheme@1`, `host:backend@1`, tiered camera shake, rotating auto/quick save slots (`auto-01`–`auto-10`, `quick-01`–`quick-06`), all four `Online` batches (routes, account, online hub, gacha, events, social, payment), and the `Author` studio (authoring/localization/operations) are all integrated; only `caps:net-fetch` stays unavailable to isolated third-party units (network I/O runs through `online@1`). Battle supports optional reward tables, idempotent claims, and settlement progression, without mid-battle cross-process resumption; Explore provides maps, hotspots, in-session items, and story navigation, without map persistence or process restore; Growth implements levels, enhancements, and base stat handoffs to Battle via explicit links, with awakening, equipment, and skill enhancement, plus missing-definition protection across restarts; Collection includes galleries, static quests (with optional static reward payout on claim), and store purchases (item exchanges require separate registration, and live event schedules live in Online); Extra implements a controlled lifecycle without constituting full gameplay content. Remaining open items primarily concern hardware checks (physical gamepad, mobile touchscreen feel, iOS device, and stable-WebGL Mac verification). For up-to-date progress coverage, consult [Current Status & Tests](/en/project/status).
 
 ## Next Steps
 
-- Authoring your own packages: [Packages & Structure](/en/concepts/packaging) → [Package Manifest](/en/reference/manifest)
-- Identifying extension tiers: [Four-Tier Extension Model](/en/concepts/four-tiers) → [Policy & Write Edges](/en/concepts/policy-and-writes)
+- Authoring your own packages: [Packs, Skins & Extensions](/en/concepts/packs-and-extensions) · [Packages & Translation (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/concepts/packages-and-translation)
+- Understanding trust dialogs: [Trust Prompts & Safety Basics](/en/concepts/safety-and-trust) · [Signing & TOFU (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/security/signing-and-tofu)
 - Troubleshooting startup or loading errors: [Troubleshooting](/en/guide/troubleshooting) → [FAQ](/en/guide/faq)
-- Understanding trust evaluation: [Trust & Signatures](/en/concepts/trust) → [Loading Pipeline & Guard](/en/architecture/loader-guard)
+- Deep Guard reason codes & admission rules: [Loader Pipeline & Guard (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/runtime/loader-and-guard)

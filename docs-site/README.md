@@ -28,19 +28,18 @@ pnpm --dir docs-site run docs:build --outDir /tmp/weftale-docs-preview
 
 核对范围从 `.vitepress/content-baseline.json` 的 `reviewedThrough` 开始。将该值代入 `git merge-base --is-ancestor <reviewedThrough> HEAD`。若旧提交找不到，或它不在当前分支的历史中，按具体条目核查已提交源码、测试和双语页面，记录本轮实际核验范围。只有完整区间通过内容、链接与构建检查后才推进全站基线。发布结果单独记录。
 
-## 主题与交互图表
+## 三栏目表层文档目录
 
-- `.vitepress/theme/` 基于 VitePress 默认主题扩展项目配色、字体与插画昼夜开关，随站点本地分发 Anime.js 4.5.0 ESM 与 IBM Plex Sans / JetBrains Mono 字体（无外部 CDN 依赖），严格尊重系统 `prefers-reduced-motion` 并支持无 JS 回退渲染。
-- `public/diagrams/` 存放 13 张独立交互式 HTML 架构图（RPM、装载管线、四档扩展、双端宿主、剧本 IR、战斗生命周期等），嵌入于概念、架构与插件页。
+`docs-site/` 聚焦安装运行、基础概念浅解与项目状态，不含底层内核原理、形式化接口字典或运行期内部参数；通用协议、Schema 与架构决策已迁移至独立规范仓库 `weftale-spec`（规范站入口：<https://docs.cbnv.me/weftale-spec/>）。
 
-## 四阶段文档目录
-
-| 阶段 | 对应目录 | 核心内容 |
+| 栏目 | 对应目录 | 核心内容 |
 | :--- | :--- | :--- |
-| **起步与部署** | `guide/`、`architecture/platform.md` | 环境依赖、安装运行、首次运行、网页/Tauri 双端矩阵、FAQ 与排错 |
-| **契约与扩展** | `concepts/`、`plugins/`、`reference/` | 四档模型、policy 与写边、插槽、信任、翻译层、剧本 IR、15+1 大插件接口与字典 |
-| **架构与内核原理** | `architecture/`、`repo-guide/` | 系统架构、RPM、装载管线、资源与隔离运行，以及通过 `@include` 嵌入的 `repo-docs/` Standard 工程导读 |
-| **版本变更与迁移** | `project/`、`phases/`、`reference/decisions.md` | 更新记录、架构决策摘要、Phase 0–6 路线与测试状态、参与贡献与许可 |
+| **起步与运行** | `guide/`、`en/guide/` | 环境要求、安装与构建、首次运行、网页与 Tauri 双端支持矩阵、FAQ 与常见问题排错 |
+| **核心概念浅解** | `concepts/`、`en/concepts/` | 概念总览、资源包与扩展单元、安全机制与签名信任、常用术语表，并链接至 `weftale-spec` 协议站 |
+| **项目动态与说明** | `project/`、`en/project/` | 功能实现状态、版本变更记录、参与贡献、问题反馈、项目简介与双层文档结构说明及开源许可 |
+
+- **双语对称路由**：中文站点（`/`）与英文站点（`/en/`）合计维护 36 个公开页面（各 18 页），全部页眉与侧边栏保持中英对照。
+- **主题资源**：`.vitepress/theme/` 与 `public/brand/` 保留 VitePress 默认主题扩展配色、本地随附字体与项目标识资源，严格尊重系统 `prefers-reduced-motion`。
 
 ## 校验命令
 
@@ -50,6 +49,6 @@ node docs-site/tools/check-links.mjs
 pnpm --dir docs-site run docs:build
 ```
 
-`check-content.mjs` 会递归检查页面实际引用的 Markdown，并拒绝缺失、循环、越界或泄露内部标记的引用。公开工程导读的变更入口指向站内项目更新和阶段状态；`repo-docs/change-log.md` 继续保留本地维护过程，但不直接嵌入公开页面。
+`check-content.mjs` 会递归检查页面引用的 Markdown，并拒绝缺失、循环、越界或泄露内部标记的引用；`check-links.mjs` 会校验全部站内链接与 VitePress 导航配置。表层文档的变更入口指向 `project/changelog.md` 与 `project/status.md`；`repo-docs/` 源码级工程导读保留在本仓库根目录，不直接嵌入表层文档站。
 
 维护文档时务必遵守仓库内容与隐私边界：禁止写入未公开草稿内容、规则指纹索引、内部审计记录、私有端点或本机绝对路径；状态词统一限定为「已完成／测试中／实现中／未实现」。

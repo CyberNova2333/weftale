@@ -5,7 +5,7 @@ description: Weftale 的协作规范：分支与提交、语言、测试门禁�
 
 # 参与贡献
 
-本页写给要改框架代码、测试或本站文档的人。只想编写扩展包的读者，先看[四档扩展模型](/concepts/four-tiers)与[分发包与包结构](/concepts/packaging)；只想把项目跑起来，先看[快速开始](/guide/)。
+本页写给要改框架代码、测试或本站文档的人。只想编写扩展包的读者，先看[内容包、皮肤与扩展怎么选](/concepts/packs-and-extensions)与[`weftale-spec` 协议文档](https://docs.cbnv.me/weftale-spec/)；只想把项目跑起来，先看[快速开始](/guide/)。
 
 ::: tip 开始之前
 正式实现以仓库中已提交的 `contract.ts` 与阶段约定为准；未公开内部草稿与工作区未提交变动不作为公开接口依据。接口、判据或名词改动须先明确契约定义与阶段归属，再推进实现与契约测试。
@@ -105,7 +105,7 @@ description: Weftale 的协作规范：分支与提交、语言、测试门禁�
 
 1. **先改设计约定**：把新增接口、字段、错误码或名词变更报给开发者，经授权后在设计约定中登记；不得先写代码再补登记。
 2. **再改契约**：更新对应大插件的 `contract.ts` 与入口实现。
-3. **同步文档**：更新本站相应页面；接口命名规则见[接口命名规范](/architecture/naming)。
+3. **同步契约与文档**：底层协议、Schema 或命名改动先提交或同步至 [`weftale-spec`](https://docs.cbnv.me/weftale-spec/)（见 [接口命名规范 (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/runtime/plugin-model) 与 [规范演进规程 (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/governance/spec-evolution)），若涉及玩家／创作者用法再同步本站表层指南；源码走查见仓库 `repo-docs/README.md`。
 4. **补契约测试**：两端都跑通，并覆盖拒绝路径与原因码。
 5. **不预留空名字**：不为「以后大概会有」预留空插件、空接口或空实现位；有真实实现时再加。
 

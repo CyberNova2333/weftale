@@ -61,8 +61,8 @@ This starts the dual-origin web dev environment (`http://localhost:5173` shell +
 | Mode / Target | Command | Reference |
 | :--- | :--- | :--- |
 | Editor target (16 root plugins incl. `Author`) | `pnpm run dev:editor` | Edit blocks and IR JSON side by side, preview a node live, or playtest from a graph or chapter entry. [Installation & Build](docs-site/en/guide/install.md) |
-| Tauri 2 native host dev (incl. 9437 debug port) | `pnpm tauri dev` | [Web & Tauri Platforms](docs-site/en/architecture/platform.md) |
-| Production web bundle with split HTTPS origins | `pnpm run build:web` | [Web Build Origins](docs-site/en/guide/install.md) |
+| Tauri 2 native host dev (incl. 9437 debug port) | `pnpm tauri dev` | [Web & Tauri Platforms](docs-site/en/guide/platforms.md) |
+| Production web bundle with split HTTPS origins | `pnpm run build:web` | [Installation & Build](docs-site/en/guide/install.md) |
 | Release build & marker scan | `pnpm run build:release` | Pair with `pnpm run scan:release -- dist/`, see [Troubleshooting](docs-site/en/guide/troubleshooting.md) |
 | Typecheck & Contract Test Suites | `pnpm run test:node` | Pair with `pnpm run typecheck`, `test:web`, and `test:tauri` / `test:tauri:linux` to verify layering & dual-host contracts, see [Engineering Guide](repo-docs/README.md) |
 | VitePress docs dev & static build (`5175`) | `pnpm --dir docs-site run docs:dev` | [Docs Site Guide](docs-site/README.md) |
@@ -87,16 +87,16 @@ No. Only framework code and minimal original fixtures are hosted here; legacy di
 
 ## Reading Paths
 
-Documentation separates user/extender guides (`docs-site/`) from source-grounded engineering internals (`repo-docs/`):
+Documentation separates surface user guides (`docs-site/`), the standalone protocol and contract specification (`weftale-spec`), and source-grounded engineering internals (`repo-docs/`):
 
-| Goal | Documentation Site (`docs-site/`) | Engineering Docs (`repo-docs/`, ZH) |
+| Goal | Surface Docs (`docs-site/`) & Spec Site | Engineering Docs (`repo-docs/`, ZH) |
 | :--- | :--- | :--- |
-| Configure toolchain, launch Web/Tauri, debug ports | [Getting Started & Deployment](docs-site/en/guide/index.md) · [Troubleshooting](docs-site/en/guide/troubleshooting.md) | [Docs Site Maintenance](docs-site/README.md) |
-| Author four-tier units, write edges & Script IR v1 | [Contracts & Extensions](docs-site/en/concepts/index.md) · [Plugins Summary](docs-site/en/plugins/index.md) · [API & Component Reference](docs-site/en/api-reference/index.md) | [IR Schema & Reason Codes](docs-site/en/reference/index.md) |
-| Trace startup checks, 60s deadline & control handoff | [Architecture & Internals](docs-site/en/architecture/index.md) | [Engineering Guide](repo-docs/README.md) · [One Real Run](repo-docs/walkthroughs/one-real-run.md) |
-| Understand RPM sealing, 7-step loader & origin split | [Loader Pipeline & Guard](docs-site/en/architecture/loader-guard.md) | [RPM & Boot](repo-docs/modules/rpm-and-boot.md) · [Loader & Guard](repo-docs/modules/loader-and-guard.md) |
-| Locate kernel, host, trust & layering test modules | [Interactive Diagrams](docs-site/en/architecture/index.md) | [Code Map](repo-docs/code-map.md) · [Glossary](repo-docs/glossary.md) |
-| Review phase gates, ADRs & release history | [Changelog & Migration](docs-site/en/project/changelog.md) · [Phase Status](docs-site/en/phases/status.md) | [Source Evidence](repo-docs/references/source-evidence.md) · [Sync Log](repo-docs/change-log.md) |
+| Configure toolchain, launch Web/Tauri, debug builds | [Getting Started](docs-site/en/guide/index.md) · [Platform Matrix](docs-site/en/guide/platforms.md) · [Troubleshooting](docs-site/en/guide/troubleshooting.md) | [Docs Site Maintenance](docs-site/README.md) |
+| Learn packs, extensions, safety & core glossary | [Core Concepts](docs-site/en/concepts/index.md) · [Packs & Extensions](docs-site/en/concepts/packs-and-extensions.md) · [Safety & Trust](docs-site/en/concepts/safety-and-trust.md) | [Glossary](repo-docs/glossary.md) |
+| Read underlying protocols, schemas, vectors & ADRs | [`weftale-spec` Specification Site](https://docs.cbnv.me/weftale-spec/) | — |
+| Trace startup checks, 60s deadline & control handoff | [`weftale-spec` Boot & Loader Specs](https://docs.cbnv.me/weftale-spec/) | [Engineering Guide](repo-docs/README.md) · [One Real Run](repo-docs/walkthroughs/one-real-run.md) |
+| Locate kernel, host, trust & layering test modules | [Feature Status](docs-site/en/project/status.md) · [Docs Home](docs-site/en/index.md) | [Code Map](repo-docs/code-map.md) · [RPM & Boot](repo-docs/modules/rpm-and-boot.md) · [Loader & Guard](repo-docs/modules/loader-and-guard.md) |
+| Review changelog, contribution guide & source ledger | [Changelog](docs-site/en/project/changelog.md) · [About & Contributing](docs-site/en/project/about.md) | [Source Evidence](repo-docs/references/source-evidence.md) · [Sync Log](repo-docs/change-log.md) |
 
 ## License & Acknowledgements
 

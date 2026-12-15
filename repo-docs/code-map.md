@@ -110,6 +110,6 @@
 
 ## 覆盖范围
 
-本代码地图覆盖 `build/`、`src/boot/`、`src/shared/`、`src/core/kernel/`、`src/host/`、`src/trust/` 及 `test/unit/` 中的启动主链与核心准入模块，并标明其余 15 个已落地业务根插件（`asset`、`audio`、`author`、`battle`、`collection`、`explore`、`extra`、`growth`、`online`、`platform`、`save`、`scriptplay`、`stage`、`text`、`translate`）的所在位置。其余业务大插件的细节契约、剧本 IR 格式与阶段进度见文档站；构建生成目录（`dist/`、`dist-editor/`）、依赖安装目录（`node_modules/`）与文档站（`docs-site/`）不在第一方内核代码地图展开。
+本代码地图覆盖 `build/`、`src/boot/`、`src/shared/`、`src/core/kernel/`、`src/host/`、`src/trust/` 及 `test/unit/` 中的启动主链与核心准入模块，并标明其余 15 个已落地业务根插件（`asset`、`audio`、`author`、`battle`、`collection`、`explore`、`extra`、`growth`、`online`、`platform`、`save`、`scriptplay`、`stage`、`text`、`translate`）的所在位置。其余业务大插件的细节契约、剧本 IR 格式与底层协议规范见独立契约规范站（`https://docs.cbnv.me/weftale-spec/`），使用指引与功能状态见表层文档站（`docs-site/`）；构建生成目录（`dist/`、`dist-editor/`）、依赖安装目录（`node_modules/`）与文档站（`docs-site/`）不在第一方内核代码地图展开。
 
 证据状态：除特别标注外，本页基于当前源码已确认。

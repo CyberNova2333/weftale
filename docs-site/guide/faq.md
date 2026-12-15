@@ -5,7 +5,7 @@ description: 安装、运行、扩展与测试四类高频问题：版本要求�
 
 # 常见问题
 
-本页按「安装／运行／扩展／测试」分类，只回答当前代码与阶段状态能够支撑的问题。涉及实现边界时，以[当前状态与测试](/phases/status)为准。
+本页按「安装／运行／扩展／测试」分类，只回答当前代码能够支撑的问题。涉及实现状态边界时，以[当前功能与进展](/project/status)为准。
 
 ## 安装
 
@@ -74,7 +74,7 @@ pnpm install --frozen-lockfile
 | 代码单元执行 | `blob:` URL 动态 `import()` | 一次性 `advmod` 自定义协议地址 |
 | 渲染与音频 | Canvas／Pixi 与 Web Audio | 同一套前端，运行在系统 WebView 中 |
 
-插件与 Mod 在两端都与框架同 realm，没有技术隔离。完整对照见[网页与 Tauri](/architecture/platform)。
+插件与 Mod 在两端都与框架同 realm，没有技术隔离。日常使用差异见[网页版与原生应用对比](/guide/platforms)，完整能力矩阵见 [双端平台矩阵 (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/platform/host-matrix)。
 
 ### 为什么网页端不能写出翻译产物？
 
@@ -128,7 +128,7 @@ pnpm install --frozen-lockfile
 - 在线服务（`Online`，Phase 5 已完成）若未配置服务线路或处于单源网页环境，则温和提示离线／`ONLINE_VAULT_UNSUPPORTED`（下载线路、账号、在线中心、扭蛋与商城入口已随 `Online` 解锁）；
 - 标准手柄与多指触控手势的物理硬件终验，以及 iOS 设备与稳定 WebGL Mac 硬件验证仍在收口清单内。
 
-这些边界由构建目标、服务策略与宿主能力决定。阶段范围见[阶段总览](/phases/)。
+这些边界由构建目标、发行配置与宿主能力决定。各模块功能边界见[当前功能与进展](/project/status)。
 
 ## 扩展
 
@@ -143,7 +143,7 @@ pnpm install --frozen-lockfile
 | 插件 | 是 | 无 | 在实现位登记实现、订阅通知、按方法策略调用服务 |
 | Mod | 是 | 有 | 经 `intercept`、机制插槽 hook 或 isolate 域内 `provide` 改写机制 |
 
-大插件是构建期由 RPM 焊死的根插件（Kernel、Platform、Asset 等），第三方不能新增；小插件指实现位条目（Plugin），运行期可装载的是插件、Mod、数据包与资源包，它们是扩展生态的落点。判断档位与写边边界见[四档扩展模型](/concepts/four-tiers)与[policy 与写边](/concepts/policy-and-writes)。
+大插件是构建期由 RPM 焊死的根插件（如内核、舞台、音频等），第三方不能新增；小插件指实现位条目（Plugin），运行期可装载的是插件、Mod、数据包与资源包，它们是扩展生态的落点。通俗辨别见[内容包、皮肤与扩展怎么选](/concepts/packs-and-extensions)，精确写边判据见 [四档分类 (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/concepts/classification)。
 
 ### 为什么装载被拒绝？
 
@@ -151,12 +151,12 @@ pnpm install --frozen-lockfile
 
 | 类别 | 例子 | 排查方向 |
 | :--- | :--- | :--- |
-| 清单不合法 | 入口缺失、文件表不符、代码单元多文件 | 对照[包清单与目录](/reference/manifest)检查 `pack.json` 与目录 |
+| 清单不合法 | 入口缺失、文件表不符、代码单元多文件 | 核对 [包清单与结构 (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/concepts/packages-and-translation) 检查 `pack.json` 与目录 |
 | 签名问题 | 签名无效、发布者被撤销 | 检查签名文件、公钥与发布者记录 |
 | 准入失败 | 声明的写边落在 `closed` 目标、代码单元自报为插件却有写边 | 检查 `writes` 与目标 policy |
 | 版本或依赖不满足 | 契约版本不符、同一 ID 已装载 | 检查 `ir`、依赖声明与当前已装载单元 |
 
-拒绝原因会显示在任务槽与日志中，并带原因码。按原因码查[装载原因码](/reference/error-codes)，再看[装载管线与 guard](/architecture/loader-guard)。
+拒绝原因会显示在任务槽与日志中，并带原因码。可查阅 [装载管线与 Guard (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/runtime/loader-and-guard) 对照具体 `GUARD_*` 与 `LOADER_*` 原因码。
 
 ### 为什么会要求我裁决？是不是有问题？
 
@@ -168,7 +168,7 @@ pnpm install --frozen-lockfile
 - 同一发布者名称出现不同公钥；
 - 单元申请敏感能力或要改写 `trusted` 目标。
 
-裁决只在独立源信任页内完成。默认焦点在「拒绝」，Esc 等同拒绝，同意按钮有锁定倒计时；同名异钥覆盖旧记录还须二次确认。信任页的完整说明见[首次运行](/guide/first-run)与[信任与签名](/concepts/trust)。
+裁决只在独立源信任页内完成。默认焦点在「拒绝」，Esc 等同拒绝，同意按钮有锁定倒计时；同名异钥覆盖旧记录还须二次确认。安全常识与操作说明见[首次运行](/guide/first-run)与[信任确认弹窗与安全常识](/concepts/safety-and-trust)。
 
 ### 批准未签名单元后，它就安全了吗？
 
@@ -185,7 +185,7 @@ pnpm install --frozen-lockfile
 
 不能。大插件集合由 RPM 在构建期确定，启动时核对清单哈希与入口哈希；第三方不能新增大插件，也不能在运行期替换根插件。Phase 5 的 `update:hotfix` 通过清单与归档双重硬守卫（`HOTFIX_FORBIDDEN_TARGET`）禁止触及大插件、RPM、内置包或安全关键界面。
 
-可以卸载并重新装载的是运行期的数据包、资源包、插件与 Mod，或由 `update:hotfix` 拉取允许更新的四类可变单元与分发包（同 ID 无缝重装并维持构建期 RPM 不变）。相关边界见[根插件名单（RPM）](/architecture/rpm)与 [Online 大插件](/plugins/online)。
+可以卸载并重新装载的是运行期的数据包、资源包、插件与 Mod，或由 `update:hotfix` 拉取允许更新的四类可变单元与分发包（同 ID 无缝重装并维持构建期 RPM 不变）。底层契约见 [RPM 规范 (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/runtime/rpm) 与 [大插件模型 (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/runtime/plugin-model)。
 
 ### 如何制作数据包或资源包？
 
@@ -196,7 +196,7 @@ pnpm install --frozen-lockfile
 | 数据包 | `datapack` | 剧本、规则、数值等 registry 条目 |
 | 资源包 | `resourcepack` | `assets/` 下的虚拟路径 |
 
-`pack.json` 需要声明 ID、版本、名称、发布者、`kind`、IR 版本与文件表；文件表用 SHA-256 记录每个文件。不要放代码入口，也不要在清单里声明写边。完整字段与目录布局见[分发包与包结构](/concepts/packaging)与[包清单与目录](/reference/manifest)。
+`pack.json` 需要声明 ID、版本、名称、发布者、`kind`、IR 版本与文件表；文件表用 SHA-256 记录每个文件。不要放代码入口，也不要在清单里声明写边。通俗入门见[内容包、皮肤与扩展怎么选](/concepts/packs-and-extensions)，完整契约见 [分发包与翻译层 (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/concepts/packages-and-translation)。
 
 制作完成后，用「离线导入」选择目录或 ZIP 装载，先确认它能通过准入，再考虑签名与分发。测试时不要直接改内置示例，保留它作为最小基线。
 
@@ -228,6 +228,6 @@ pnpm run test:tauri
 ## 还有问题？
 
 - 症状对照表：[故障排查](/guide/troubleshooting)
-- 名词解释：[术语速查](/reference/glossary)
-- 装载错误码：[装载原因码](/reference/error-codes)
+- 名词解释：[常用名词通俗速查](/concepts/glossary)
+- 装载错误码：[装载管线与 Guard (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/runtime/loader-and-guard)
 - 反馈渠道：[反馈渠道](/project/feedback)

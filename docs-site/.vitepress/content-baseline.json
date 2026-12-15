@@ -1,46 +1,49 @@
 {
   "schemaVersion": 1,
   "reviewedThrough": "5bc0db8749508a915c4f6c19417134db26ad2a16",
-  "previousDocumentationCommit": "671b37e02c995d1c537307fbb0de11bb1019c6c6",
-  "previousReviewedThrough": "32848bba87ad2c2764a1215565badd4edcff4cc3",
-  "reviewedAt": "2026-12-15T09:03:33+00:00",
+  "previousDocumentationCommit": "1e85b0f0c8261d0be3de7f47471fface6c9deda3",
+  "previousReviewedThrough": "5bc0db8749508a915c4f6c19417134db26ad2a16",
+  "reviewedAt": "2026-12-15T13:51:14+00:00",
   "scope": "committed",
-  "reviewMethod": "incremental-commit-review",
-  "reviewedCommitCount": 15,
+  "reviewMethod": "surface-restructure-and-spec-split",
+  "reviewedCommitCount": 0,
   "reviewCoverage": {
-    "siteRoutePages": 132,
+    "siteRoutePages": 36,
     "owningRepoDocs": 10,
-    "interactiveDiagrams": 13,
-    "updatedDocsPagesPerLocale": 4,
+    "interactiveDiagrams": 0,
+    "updatedDocsPagesPerLocale": 17,
     "otherUpdatedDocsFiles": [
+      "docs-site/.vitepress/config.mts",
+      "docs-site/.vitepress/content-baseline.json",
       "docs-site/README.md",
-      "meta.json",
-      "repo-docs/walkthroughs/one-real-run.md",
-      "repo-docs/glossary.md",
+      "README.md",
+      "README.en.md",
+      "repo-docs/README.md",
       "repo-docs/code-map.md",
-      "repo-docs/modules/host-and-trust.md",
-      "repo-docs/modules/loader-and-guard.md",
+      "repo-docs/references/source-evidence.md",
+      "repo-docs/references/quality-review.md",
       "repo-docs/change-log.md"
     ],
     "notes": [
-      "逐条核对 32848bba..5bc0db87 之间的 15 个已提交变更，涵盖扩展商店宿主集成（P2/P3）四端原生与 release 验收、官方 Root v1 离线根锚点嵌入（keys/registry-root.json）、trust.weftale.cbnv.me 域名迁移、公开仓库双源预览与文档快照发布流重构、首页整合扩展商店与运行时／编辑器下拉入口，以及 Battle 净室收口（移除 binary32-basic）。",
-      "同步清理 repo-docs/ 下 18 条过时参考、高频术语缺项与漫游开篇警示（仅保留 LICENSE-ADDITIONAL_TERMS-zh-CN.md 既有提示，validate_repo_docs.py 输出 0 errors / 1 warning）。",
-      "docs-site/.vitepress/content-baseline.json 推进至 5bc0db87，记录真实静态构建扫描与系统 Microsoft Edge 159.0.4402.55 双视口实测结果；editor:view@1 与 telemetry:sink-impl@1 按设计保持默认空缺。"
+      "依据五域拆仓方案完成 docs-site/ 表层化瘦身：删除底层内核架构、大插件字典、IR/错误码字典、阶段档案、repo-guide 嵌入页与 13 张交互架构图，将公开路由收敛为对称中英 36 页（每语言各 18 页：首页、快速上手 7 页、核心概念浅解 4 页与项目状态说明 6 页）。",
+      "全部底层协议、JSON Schema、RPM、双阶段 Guard、TOFU、黄金向量与架构决策统一由表层文档外链至独立规范站 https://docs.cbnv.me/weftale-spec/；repo-docs/ 继续保留源码级导读并更新 4 处跨站职责指针与变更台账。",
+      "修正 Playwright 英文首页与状态页实拍复核发现的两处细节：在不修改 .vitepress/theme/ 的前提下于 config.mts 将英文搜索按钮标签调为 Search docs 以消除与 Home 导航的重叠，并清理正文 spec 外链的重复字面箭头符号。"
     ]
   },
   "validation": {
     "docsBuild": "passed",
     "baseChecked": "/weftale/",
-    "htmlPages": 132,
-    "totalHtmlFiles": 146,
-    "internalLinks": 13195,
-    "contentLinksChecked": 3358,
+    "htmlPages": 36,
+    "totalHtmlFiles": 37,
+    "internalLinks": 1601,
+    "contentLinksChecked": 753,
+    "specExternalLinks": 168,
     "linkScope": "rendered main content across compiled /weftale/ HTML pages",
     "internalLinksAndAnchors": "passed",
     "privateMaterialExclusion": "passed",
-    "markdownLinks": 1791,
-    "markdownFilesEnumerated": 134,
-    "includedMarkdownSources": 9,
+    "markdownLinks": 257,
+    "markdownFilesEnumerated": 38,
+    "includedMarkdownSources": 0,
     "markdownContentCheck": "passed",
     "repoDocs": {
       "errors": 0,
@@ -54,8 +57,8 @@
         390
       ],
       "contexts": 4,
-      "routesPerLocale": 10,
-      "checksPassed": 40,
+      "routesPerLocale": 18,
+      "checksPassed": 44,
       "checksFailed": 0,
       "interactionChecksPassed": 4,
       "interactionChecksFailed": 0,
@@ -64,12 +67,12 @@
       "failedResources": 0,
       "expectedResourceEventKinds": [],
       "scope": [
-        "双语首页、changelog、status、phase-0/3/4-6、phases 总览、about、troubleshooting 与 plugins/battle（10 组中英路由 × 2 视口 × 对应语言上下文 = 40 项路由校验）",
-        "深浅色主题切换、中英语言切换、/architecture/loader-guard 交互图 iframe 加载与 390px 移动端导航抽屉 4 项交互"
+        "全部 36 个中英文表层文档路由（每语言 18 页桌面端 1440×960 + 各 4 页移动端 390×844，合计 44 项路由校验，均于对应语言上下文实测）",
+        "深浅色主题切换、中英语言切换、本地搜索检索 Tauri 与 390px 移动端导航抽屉 4 项交互，并目视复核中英文首页、概念页、英文状态页及移动端指引页截图"
       ]
     },
     "compiledHtmlPrivacyCheck": {
-      "htmlFiles": 146,
+      "htmlFiles": 37,
       "matches": 0
     },
     "projectRegression": {

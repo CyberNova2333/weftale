@@ -153,7 +153,7 @@ Windows 宿主在 `debug-channel` 条件下已传入 `--remote-debugging-port=94
 | `GUARD_INDETERMINATE` | `rpm.json` 形状不合格、读取失败或拿不到宿主后端 | 检查构建完整性；查看终端与日志 |
 | `GUARD_SIGNATURE_INVALID` | 签名清单或单元签名无效 | 检查签名文件、公钥与清单来源 |
 
-排查顺序：确认执行的是匹配渠道的构建；清理 `dist/` 后重建；确认 `rpm.json` 由本次构建生成；Tauri 端确认握手未因渠道或哈希不一致而中断。仍失败时保留原因码与日志，按[反馈渠道](/project/feedback)报告。原因码全集见[装载原因码](/reference/error-codes)。
+排查顺序：确认执行的是匹配渠道的构建；清理 `dist/` 后重建；确认 `rpm.json` 由本次构建生成；Tauri 端确认握手未因渠道或哈希不一致而中断。仍失败时保留原因码与日志，按[反馈渠道](/project/feedback)报告。原因码全集与准入判定细则见 [装载管线与 Guard (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/runtime/loader-and-guard)。
 
 ## Cargo 离线构建失败
 
@@ -232,7 +232,7 @@ pnpm run docs:preview
 | 皮肤布局与舞台缩放不同 | 皮肤位置与尺寸直接使用 CSS 像素，外壳显示比例另计算；不使用舞台的等比缩放 |
 | 小按钮看起来没有变大 | 44×44 CSS px 下限由透明可点区域补足，视觉尺寸与排版不因此增大 |
 
-皮肤 JSON 读取失败会整套回到内置样式；非法属性逐项拒绝；单张图片失败只跳过相应外观项。先查看顶栏「日志」，再按 [Platform 皮肤约束](/plugins/platform#皮肤)核对，不要直接往 JSON 加任意 CSS。
+皮肤 JSON 读取失败会整套回到内置样式；非法属性逐项拒绝；单张图片失败只跳过相应外观项。先查看顶栏「日志」，核对皮肤包目录与控件结构（详见 [包结构与规范 (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/concepts/packages-and-translation)），不要直接往 JSON 加任意 CSS。
 
 画面组恢复默认会清除皮肤偏好并重新套用默认皮肤，同时恢复浅色主题、100% 缩放与默认界面实现。若想保留无皮肤外观，请显式选择「内置样式（不换皮）」。Android 返回键已能转交正在显示的信任页，只会拒绝裁决或关闭管理页，不会批准，也不会让底下的界面退栈。
 

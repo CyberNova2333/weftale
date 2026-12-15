@@ -13,6 +13,11 @@ This page records only publicly verifiable modifications: documentation content,
 
 ## 2026-12-15
 
+### Documentation Site Slimming & Two-Tier Split (Linked to `weftale-spec`)
+
+- Refocused `docs-site/` around the [Documentation Tiers Specification (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/governance/documentation-tiers), streamlining 132 pages down to 36 bilingual user- and creator-facing pages: rewrote the homepage, quick start, Web vs. Native comparison, plain-language `concepts/` guides, and [Current Status & Tests](/en/project/status).
+- Removed duplicated deep kernel/API sections (`architecture/`, `plugins/`, `reference/`, `api-reference/`, `phases/`, and bundled `repo-guide/` wrappers) and routed developer spec links directly to [`https://docs.cbnv.me/weftale-spec/`](https://docs.cbnv.me/weftale-spec/), while leaving the repository root `repo-docs/` developer guide intact.
+
 ### Clean-Room Battle Consolidation (Removal of Optional `binary32-basic` Formula)
 
 - Removed the optional single-precision damage entry `binary32-basic` and its dedicated modules (`binary32-{basic,critical,scalar}.ts`, `damage-stages.ts`), test suites, helpers, and reference-facing documentation so `Battle` core retains only the clean-room `builtin` default formula, the `battle:damage-pipeline@1` extension slot, and generic per-hit defeated-target retargeting.
@@ -258,7 +263,7 @@ The table below transcribes existing repository records for the specified dates 
 | Windows Node & Edge: full regression after Battle payloads added | 958 passed, 76 skipped; covers payload and state machine records |
 | Windows Node & Edge: after 3 mechanic slots validated | Commit records 966 passed, 76 skipped, 8 new validation tests; not native WebView acceptance |
 
-For comprehensive phase gaps and test history, see [Current Status & Tests](/en/phases/status). Phase 2 remains "Testing", Phase 3 remains "In Progress".
+For comprehensive phase gaps and test history, see [Current Status & Tests](/en/project/status). Phase 2 remains "Testing", Phase 3 remains "In Progress".
 
 ## 2026-10-18
 
@@ -320,7 +325,7 @@ These represent distinct test batches and must not be aggregated into single-ver
 
 ### Implementation Status Snapshot
 
-The table below reflects historical status on that date; current status is found in [Current Status & Tests](/en/phases/status).
+The table below reflects historical status on that date; current status is found in [Current Status & Tests](/en/project/status).
 
 | Phase | Status | Public Description |
 | :--- | :---: | :--- |
@@ -377,4 +382,4 @@ Not yet covered: post-Phase 2 shared contract reruns on Android and Windows WebV
 - Documents merged, verifiable modifications only; excludes planned features and avoids marking "in discussion" items as "delivered".
 - Status strictly follows: `Completed / Testing / In Progress / Planned`; "Completed" requires automated contract tests to pass across both web and host runtimes.
 - Test counts represent local environment records on specified dates; variations across environments may occur; figures do not denote code coverage or quality ratings.
-- Documentation updates ship with site builds, reflecting the active sitemap; to report issues, see [Feedback Channels](/en/project/feedback); for implementation details, consult [Current Status & Tests](/en/phases/status).
+- Documentation updates ship with site builds, reflecting the active sitemap; to report issues, see [Feedback Channels](/en/project/feedback); for implementation details, consult [Current Status & Tests](/en/project/status).

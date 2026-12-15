@@ -60,12 +60,12 @@ pnpm run dev
 
 | 运行或构建模式 | 执行命令 | 说明与文档入口 |
 | :--- | :--- | :--- |
-| 创作模式预览（含 `Author`） | `pnpm run dev:editor` | 用积木或 IR JSON 编辑剧情，实时预览当前节点，也可从剧图或章节入口试玩。见[安装、运行与构建](docs-site/guide/install.md) |
-| Tauri 2 桌面/移动端宿主 | `pnpm tauri dev` | 启动原生调试宿主（开放 9437 调试通道），见[双端矩阵](docs-site/architecture/platform.md) |
-| 生产网页构建（拆分独立源） | `pnpm run build:web` | 生成相对基址产物与 CSP 清单，见[网页构建参数](docs-site/guide/install.md#网页构建) |
+| 创作模式预览（含 `Author`） | `pnpm run dev:editor` | 用积木或 IR JSON 编辑剧情，实时预览当前节点，也可从剧图或章节入口试玩。见[安装与运行](docs-site/guide/install.md) |
+| Tauri 2 桌面/移动端宿主 | `pnpm tauri dev` | 启动原生调试宿主（开放 9437 调试通道），见[双端支持矩阵](docs-site/guide/platforms.md) |
+| 生产网页构建（拆分独立源） | `pnpm run build:web` | 生成相对基址产物与 CSP 清单，见[安装与运行](docs-site/guide/install.md) |
 | 发布构建与安全标记扫描 | `pnpm run build:release` | 配合 `pnpm run scan:release -- dist/` 检查发布产物，见[排错手册](docs-site/guide/troubleshooting.md) |
 | 类型检查与契约单元测试 | `pnpm run test:node` | 配合 `pnpm run typecheck`、`test:web` 与 `test:tauri` / `test:tauri:linux` 验证分层与双端宿主契约，见[源码指南](repo-docs/README.md) |
-| 静态文档站开发与构建 | `pnpm --dir docs-site run docs:dev` | 本地 `5175` 预览文档站，见[文档站维护说明](docs-site/README.md) |
+| 静态文档站开发与构建 | `pnpm --dir docs-site run docs:dev` | 本地 `5175` 预览表层文档站，见[文档站维护说明](docs-site/README.md) |
 
 ## 选型前常见问题
 
@@ -87,16 +87,16 @@ pnpm run dev
 
 ## 文档导读路径
 
-仓库采用「面向使用与扩展的四阶段文档站 + 面向源码与审计的 Standard 级工程指南」双轨分工：
+文档体系采用「面向用户的表层文档站（`docs-site/`） + 独立底层协议与契约规范站（[`weftale-spec`](https://docs.cbnv.me/weftale-spec/)） + 面向源码实现的工程导读（`repo-docs/`）」分工：
 
-| 你的目标 | 文档站入口（`docs-site/`） | 工程指南 / 源码入口（`repo-docs/`） |
+| 你的目标 | 表层文档与外部规范入口 | 工程指南 / 源码入口（`repo-docs/`） |
 | :--- | :--- | :--- |
-| 配置环境、启动 Web / Tauri 与排查构建异常 | [起步与部署指南](docs-site/guide/index.md) · [排错手册](docs-site/guide/troubleshooting.md) | [文档站维护说明](docs-site/README.md) |
-| 编写四档扩展包、遵循 Policy 写边与剧本 IR | [契约与扩展模型](docs-site/concepts/index.md) · [大插件总表](docs-site/plugins/index.md) · [API 与组件参考](docs-site/api-reference/index.md) | [IR Schema 与原因码](docs-site/reference/index.md) |
-| 追踪单次启动校验、60 秒期限与控制面交接 | [系统架构与内核原理](docs-site/architecture/index.md) | [源码导读总览](repo-docs/README.md) · [单次运行走查](repo-docs/walkthroughs/one-real-run.md) |
-| 理解 RPM 冻结、三态 guard 与双端源隔离 | [RPM 与装载管线](docs-site/architecture/loader-guard.md) | [RPM 与期限](repo-docs/modules/rpm-and-boot.md) · [装载与准入](repo-docs/modules/loader-and-guard.md) |
-| 定位核心目录文件、分层守卫与专业术语 | [系统架构图表集](docs-site/architecture/index.md) | [全仓代码地图](repo-docs/code-map.md) · [工程术语表](repo-docs/glossary.md) |
-| 查阅阶段验收状态、架构决策与演进历史 | [版本变更记录](docs-site/project/changelog.md) · [阶段状态](docs-site/phases/status.md) | [源码证据台账](repo-docs/references/source-evidence.md) · [同步记录](repo-docs/change-log.md) |
+| 配置环境、启动 Web / Tauri 与排查构建异常 | [起步与运行指南](docs-site/guide/index.md) · [双端支持矩阵](docs-site/guide/platforms.md) · [排错手册](docs-site/guide/troubleshooting.md) | [文档站维护说明](docs-site/README.md) |
+| 了解资源包分层、扩展能力、安全机制与常见概念 | [核心概念总览](docs-site/concepts/index.md) · [资源包与扩展单元](docs-site/concepts/packs-and-extensions.md) · [安全与签名信任](docs-site/concepts/safety-and-trust.md) | [工程术语表](repo-docs/glossary.md) |
+| 查阅底层通用协议、IR Schema、黄金测试向量与架构决策 | [`weftale-spec` 规范文档站](https://docs.cbnv.me/weftale-spec/) | — |
+| 追踪单次启动校验、期限控制与控制面交接 | [`weftale-spec` 启动与装载规范](https://docs.cbnv.me/weftale-spec/) | [源码导读总览](repo-docs/README.md) · [单次运行走查](repo-docs/walkthroughs/one-real-run.md) |
+| 定位核心目录文件、RPM 冻结、装载准入与分层守卫 | [功能实现状态](docs-site/project/status.md) · [文档站首页](docs-site/index.md) | [全仓代码地图](repo-docs/code-map.md) · [RPM 与期限](repo-docs/modules/rpm-and-boot.md) · [装载与准入](repo-docs/modules/loader-and-guard.md) |
+| 查阅版本记录、参与贡献与源码证据 | [版本变更记录](docs-site/project/changelog.md) · [关于与参与贡献](docs-site/project/about.md) | [源码证据台账](repo-docs/references/source-evidence.md) · [同步记录](repo-docs/change-log.md) |
 
 ## 许可协议与第三方致谢
 

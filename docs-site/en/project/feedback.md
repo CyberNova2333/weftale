@@ -15,7 +15,7 @@ The goal of feedback is to make problems reproducible, localizable, and verifiab
 
 1. **Check FAQ & Troubleshooting**: Review [FAQ](/en/guide/faq) and [Troubleshooting](/en/guide/troubleshooting) first; common installation, build, browser, and host differences are already documented.
 2. **Search Existing Issues**: Search the repository Issue tracker for error strings, plugin names, and key symptoms to avoid duplicate tickets.
-3. **Confirm Version and State**: Cross-check against [Current Status & Tests](/en/phases/status) and [Changelog](/en/project/changelog) to confirm whether the feature is currently "Testing", "In Progress", or "Planned".
+3. **Confirm Version and State**: Cross-check against [Current Status & Tests](/en/project/status) and [Changelog](/en/project/changelog) to confirm whether the feature is currently "Testing", "In Progress", or "Planned".
 
 If behavior differs between Web and Tauri runtimes, document outcomes on both platforms independently rather than assuming one implies the other.
 

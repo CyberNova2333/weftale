@@ -23,7 +23,7 @@
 ## 反证与后续问题
 
 - **反证检查（Falsifying check）**：如果在 `isRpmShape`、`computeManifestHash` 或根入口字节哈希校验失败后界面仍报告 `ready`，或启动超时后已登记的信任通道/上下文未被逆序清理，或新增核心文件跳过 `layering.test.ts` 直接引入 `@tauri-apps/*`，则本文档描述的安全与架构不变式即告失守。
-- **下一位读者可能问（Next reader question）**：外部单元挂载后，剧本 IR 虚拟机、PixiJS 舞台演出、战斗与存档之间的数据流与接口契约是什么？这部分内容已按分层由[官方文档站](../../docs-site/index.md)的契约与架构章节承接。
+- **下一位读者可能问（Next reader question）**：外部单元挂载后，剧本 IR 虚拟机、PixiJS 舞台演出、战斗与存档之间的数据流与接口契约是什么？这部分内容已按分层由独立契约与架构规范站（[`weftale-spec`](https://docs.cbnv.me/weftale-spec/)）承接，快速上手与常见概念浅解见[表层文档站](../../docs-site/index.md)。
 
 ## 覆盖与未追踪范围
 

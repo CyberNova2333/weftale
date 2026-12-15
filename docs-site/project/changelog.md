@@ -9,6 +9,11 @@ description: 项目与文档站的公开更新记录，按日期倒序，只列�
 
 ## 2026-12-15
 
+### 表层文档站瘦身重构与双层文档分流（对接 `weftale-spec`）
+
+- 按照五域架构与[双层文档分工规范 (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/governance/documentation-tiers)重构本站 `docs-site/`，由原 132 页收缩为面向玩家、创作者与集成者的 36 页中英表层页面：重写首页、快速开始、网页与原生对比、`concepts/` 通俗浅解以及[当前功能与进展](/project/status)。
+- 移除与独立契约仓重复的深层内核页（`architecture/`、`plugins/`、`reference/`、`api-reference/`、`phases/` 与 `repo-guide/` 包装页），统一经顶栏及对应章节外链导流至 [`https://docs.cbnv.me/weftale-spec/`](https://docs.cbnv.me/weftale-spec/)，并保留仓库根目录 `repo-docs/` 源码导读不动。
+
 ### 战斗核心净室收口（移除可选单精度公式 `binary32-basic`）
 
 - 从核心实现、接口说明与测试夹具中完整移除可选单精度伤害条目 `binary32-basic`（含 `binary32-{basic,critical,scalar}.ts`、`damage-stages.ts` 及对应契约与单元测试），`Battle` 本体仅保留净室 `builtin` 默认公式、`battle:damage-pipeline@1` 扩展插槽与每击失效目标重定向等通用战斗机制。
@@ -254,7 +259,7 @@ description: 项目与文档站的公开更新记录，按日期倒序，只列�
 | Windows Node 与系统 Edge：Battle 运行载荷加入后的全量回归 | 958 项通过，76 项跳过；对应运行载荷与状态机的既有记录 |
 | Windows Node 与系统 Edge：三个机制插槽校验加入后 | 提交正文记录全量 966 项通过、76 项跳过，新增 8 项校验用例；不是原生 WebView 验收 |
 
-完整的阶段缺口与历史测试范围见[当前状态与测试](/phases/status)。Phase 2 仍为「测试中」，Phase 3 仍为「实现中」。
+完整的阶段缺口与历史测试范围见[当前状态与测试](/project/status)。Phase 2 仍为「测试中」，Phase 3 仍为「实现中」。
 
 ## 2026-10-18
 
@@ -316,7 +321,7 @@ description: 项目与文档站的公开更新记录，按日期倒序，只列�
 
 ### 实现状态
 
-以下为当日的历史快照，当前状态见[当前状态与测试](/phases/status)。
+以下为当日的历史快照，当前状态见[当前状态与测试](/project/status)。
 
 | 阶段 | 状态 | 公开说明 |
 | :--- | :---: | :--- |
@@ -373,4 +378,4 @@ description: 项目与文档站的公开更新记录，按日期倒序，只列�
 - 只写已经合并、可经仓库与本站核对的变化；不写计划中的功能，也不把「正在讨论」写成「已交付」。
 - 状态只取「已完成／测试中／实现中／未实现」；「已完成」指网页与宿主两端的契约测试都通过。
 - 测试数字来自对应日期的本机记录，环境不同结果可能不同；数字不代表覆盖率或质量评级。
-- 文档页面的增删改随站点构建更新，具体页面以当前站点地图为准；反馈问题见[反馈渠道](/project/feedback)，实现细节见[当前状态与测试](/phases/status)。
+- 文档页面的增删改随站点构建更新，具体页面以当前站点地图为准；反馈问题见[反馈渠道](/project/feedback)，实现细节见[当前状态与测试](/project/status)。

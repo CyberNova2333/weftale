@@ -29,7 +29,7 @@ pnpm run dev
 | 就绪 | 框架就绪 | 内置数据包与皮肤资源包装载完成，进入主页并应用已保存的界面设置 |
 | 拒绝 | 已拒绝启动 | 任一启动步骤失败；停止启动、清理本次已创建的作用域并显示原因码 |
 
-启动失败时，主区域会显示「已拒绝启动」与原因码。本次启动已创建的根插件、信任通道与外壳绑定会按清理栈回收，不保留半启动的运行作用域。原因码的含义见[装载原因码](/reference/error-codes)。
+启动失败时，主区域会显示「已拒绝启动」与原因码。本次启动已创建的根插件、信任通道与外壳绑定会按清理栈回收，不保留半启动的运行作用域。详细原因码说明可查阅 [装载管线与 Guard (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/runtime/loader-and-guard)。
 
 ::: warning 拒绝启动不是「再点一次就好」
 拒绝启动通常意味着产物、渠道或清单不一致。先确认前端与宿主渠道匹配、`dist/` 不是旧产物，再重启；反复刷新不会绕过校验。
@@ -161,7 +161,7 @@ Tauri 端有两种来源：
 - 已装载单元显示「未签名，名称未经核验」时，表示它没有可用签名，名称不能作为身份依据；
 - 点「卸载」只撤销该单元的作用域；它写入的旗标归属会被标为孤儿，但不会删除任何进度。
 
-包结构与清单字段见[分发包与包结构](/concepts/packaging)与[包清单与目录](/reference/manifest)。
+扩展包类别直观区分见[内容包、皮肤与扩展怎么选](/concepts/packs-and-extensions)，清单元数据字段详见 [分发包与协议说明 (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/concepts/packages-and-translation)。
 
 ## 未签名单元如何裁决
 
@@ -221,7 +221,7 @@ Tauri 端有两种来源：
 
 「画面与皮肤 → 恢复本组默认」将主题设为浅色、比例设为 100%、界面实现设为「跟随默认」，清除皮肤偏好并重新套用内置默认皮肤；默认皮肤不可用时回落到内置样式。
 
-「界面实现」只在某个界面有多个候选，或已保存的实现已卸载时显示。用户选择优先，其次是数据包指定，再次是内置实现；卸载所选实现时暂按默认显示，重新装载后恢复选择。皮肤调整外观，界面实现决定由哪一条已登记实现绘制界面。接口与约束见 [Platform](/plugins/platform)。
+「界面实现」只在某个界面有多个候选，或已保存的实现已卸载时显示。用户选择优先，其次是数据包指定，再次是内置实现；卸载所选实现时暂按默认显示，重新装载后恢复选择。皮肤调整外观，界面实现决定由哪一条已登记实现绘制界面。相关接口登记见 [插件模型与命名规范 (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/runtime/plugin-model)。
 
 ## 离线翻译看板
 
@@ -245,15 +245,15 @@ Tauri 端有两种来源：
 
 网页端产物只有在 OPFS、Web Locks 与文件句柄的 `createWritable` 都可用时写入站点私有存储（OPFS）；Tauri 端写入应用数据目录的 `packs/`。网页完成标记不超过 4 KiB，已完成列表最多 10,000 个；Tauri 暂存最多 16 个、合计 4 GiB，空闲 1 小时回收。写出失败时可以只重试写出，已写出的包不会重写；超预算时隔离环境会被终止，未提交的暂存会被清理。
 
-没有装载对应规则数据包时，看板会提示「没有翻译规则能识别这个输入」，此时应先装载规则包，或换一个输入。翻译层的规则、预算与产物边界见[翻译层](/concepts/translation)。
+没有装载对应规则数据包时，看板会提示「没有翻译规则能识别这个输入」，此时应先装载规则包，或换一个输入。翻译层的规则、预算与产物边界见 [分发包、翻译层与协议中立 (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/concepts/packages-and-translation)。
 
 ## 当前未提供的入口
 
-剧情输入、`input:scheme@1`、`host:backend@1`、内置镜头震动分级、轮转自动／快速存档槽（`auto-01`–`auto-10`、`quick-01`–`quick-06`）、`Online` 全部四批（线路、账号、在线中心、扭蛋、活动、社交、支付）与 `Author` 创作／本地化／运营工坊均已接入；仅向第三方隔离单元保持 `caps:net-fetch` 不可用（联网经 `online@1` 隔离通道执行）。Battle 已支持可选的奖励表、幂等领取与结算进度，但不提供战斗中的跨进程续玩；Explore 已有地图、热区、会话内道具与剧情导航，但不提供地图存档或跨进程恢复；Growth 已实现等级、强化与经显式关联向 Battle 交接基础数值，觉醒、装备与技能强化已接入，跨重启缺定义保护已接入；Collection 已有图鉴、静态任务（支持可选静态奖励发放）与商店购买事务（兑换另行登记，活动日程由 Online 提供）；Extra 已完成受控生命周期，不代表完整玩法内容。其余待收口主要为实体手柄、移动真机多指触控、iOS 设备与稳定 WebGL Mac 硬件验证；阶段边界以[阶段总览](/phases/)与[当前状态与测试](/phases/status)为准。
+剧情输入、`input:scheme@1`、`host:backend@1`、内置镜头震动分级、轮转自动／快速存档槽（`auto-01`–`auto-10`、`quick-01`–`quick-06`）、`Online` 全部四批（线路、账号、在线中心、扭蛋、活动、社交、支付）与 `Author` 创作／本地化／运营工坊均已接入；仅向第三方隔离单元保持 `caps:net-fetch` 不可用（联网经 `online@1` 隔离通道执行）。Battle 已支持可选的奖励表、幂等领取与结算进度，但不提供战斗中的跨进程续玩；Explore 已有地图、热区、会话内道具与剧情导航，但不提供地图存档或跨进程恢复；Growth 已实现等级、强化与经显式关联向 Battle 交接基础数值，觉醒、装备与技能强化已接入，跨重启缺定义保护已接入；Collection 已有图鉴、静态任务（支持可选静态奖励发放）与商店购买事务（兑换另行登记，活动日程由 Online 提供）；Extra 已完成受控生命周期，不代表完整玩法内容。剩余待收口主要为实体手柄、移动真机多指触控、iOS 设备与稳定 WebGL Mac 硬件验证；各能力模块当前状态以[当前功能与进展](/project/status)为准。
 
 ## 下一步
 
-- 想制作自己的包：[分发包与包结构](/concepts/packaging) → [包清单与目录](/reference/manifest)
-- 想判断扩展档位：[四档扩展模型](/concepts/four-tiers) → [policy 与写边](/concepts/policy-and-writes)
+- 分清包档位与制作扩展：[内容包、皮肤与扩展怎么选](/concepts/packs-and-extensions) · [清单与翻译规范 (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/concepts/packages-and-translation)
+- 理解为什么会弹安全确认：[信任确认弹窗与安全常识](/concepts/safety-and-trust) · [签名链与 TOFU (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/security/signing-and-tofu)
 - 遇到启动或装载问题：[故障排查](/guide/troubleshooting) → [常见问题](/guide/faq)
-- 想理解信任判定：[信任与签名](/concepts/trust) → [装载管线与 guard](/architecture/loader-guard)
+- 查阅开发者深层契约与 Schema：[装载管线与 Guard (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/runtime/loader-and-guard)

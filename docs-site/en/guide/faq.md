@@ -9,7 +9,7 @@ This document was translated by an AI language model. In case of any discrepanci
 
 # Frequently Asked Questions
 
-This page groups answers by "Installation / Runtime / Extensions / Testing", reflecting strictly what current code and roadmap phases can support. When referencing implementation boundaries, consult [Current Status & Tests](/en/phases/status).
+This page groups answers by "Installation / Runtime / Extensions / Testing", reflecting strictly what current code can support. For implementation coverage boundaries, consult [Current Status & Tests](/en/project/status).
 
 ## Installation
 
@@ -78,7 +78,7 @@ Core framework behavior is isomorphic; differences reside strictly in host-level
 | Code Unit Execution | Dynamic `import()` via `blob:` URL | One-time `advmod` custom protocol URL |
 | Rendering & Audio | Canvas / Pixi and Web Audio | Identical web frontend hosted within system WebView |
 
-Plugins and Mods share the same JavaScript realm as the framework in both runtimes, without sandboxing. For the complete matrix, see [Web & Tauri Platforms](/en/architecture/platform).
+Plugins and Mods share the same JavaScript realm as the framework in both runtimes, without sandboxing. For everyday usage differences, see [Web vs Native App](/en/guide/platforms), or visit [Host Matrix (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/platform/host-matrix).
 
 ### Why can't the web client export translation artifacts?
 
@@ -132,7 +132,7 @@ Grayed-out, read-only, or degraded indicators represent intentional scope bounda
 - For `Online` (Phase 5 completed), Route, Download Routes, Account, Online Hub, Gacha, and Store entries are unlocked, gracefully staying zero-request offline or reporting `ONLINE_VAULT_UNSUPPORTED` on single-origin web setups;
 - Hardware verification of physical gamepads, touchscreen multi-touch gestures, iOS devices, and stable-WebGL Macs remains open for final hardware sign-off.
 
-These boundaries depend on build targets, service policies, and host capabilities. For phase boundaries, see [Phases Overview](/en/phases/).
+These boundaries depend on build targets, Distribution Profiles, and host capabilities. See [Current Status](/en/project/status) for verified module coverage.
 
 ## Extensions
 
@@ -147,7 +147,7 @@ Distinction hinges on "contains executable code" and "produces write edges":
 | Plugin | Yes | No | Registers implementations in slots, listens to events, invokes services under method policies |
 | Mod | Yes | Yes | Modifies mechanics via `intercept`, mechanic slot hooks, or isolate `provide` |
 
-Large Plugins are immutable root plugins sealed in the RPM at build time (Kernel, Platform, Asset, etc.); third parties cannot add Large Plugins. Small Plugins are slot implementation entries (Plugins). Runtime-loadable units are Data Packs, Asset Packs, Plugins, and Mods. To evaluate tiers and write edge constraints, see [Four-Tier Extension Model](/en/concepts/four-tiers) and [Policy & Write Edges](/en/concepts/policy-and-writes).
+Large Plugins are immutable root plugins sealed in the RPM at build time (Kernel, Platform, Asset, etc.); third parties cannot add Large Plugins. Small Plugins are slot implementation entries (Plugins). Runtime-loadable units are Data Packs, Asset Packs, Plugins, and Mods. See [Packs, Skins & Extensions](/en/concepts/packs-and-extensions) or [Unit Classification (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/concepts/classification).
 
 ### Why was my package load rejected?
 
@@ -155,12 +155,12 @@ Rejections fall into four main categories:
 
 | Category | Example | Investigation Direction |
 | :--- | :--- | :--- |
-| Invalid Manifest | Missing entrypoint, mismatched file table, multi-file code unit | Check `pack.json` and directory layout against [Package Manifest](/en/reference/manifest) |
+| Invalid Manifest | Missing entrypoint, mismatched file table, multi-file code unit | Check `pack.json` and directory layout against [Packages & Translation (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/concepts/packages-and-translation) |
 | Signature Error | Invalid cryptographic signature, revoked publisher key | Inspect signature files, public keys, and publisher records |
 | Admission Failure | Declared write edge targets a `closed` policy, code unit self-reports as Plugin but writes | Inspect `writes` declarations and target policy |
 | Version or Dependency | Mismatched contract version, duplicate unit ID already loaded | Inspect `ir` versions, dependency requirements, and loaded units |
 
-Rejection reasons and codes appear in the task slot and runtime logs. Look up the code in [Error Reason Codes](/en/reference/error-codes) and review [Loading Pipeline & Guard](/en/architecture/loader-guard).
+Rejection reasons and codes appear in the task slot and runtime logs. Look up all standardized `GUARD_*` and `LOADER_*` reason codes in [Loader Pipeline & Guard (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/runtime/loader-and-guard).
 
 ### Why am I being prompted for trust adjudication? Is something wrong?
 
@@ -172,7 +172,7 @@ No. The architecture mandates explicit user adjudication under the following cir
 - The same publisher name presents a different public key;
 - The unit requests sensitive capabilities or writes to a `trusted` policy target.
 
-Adjudication occurs exclusively inside the isolated-origin trust page. Focus defaults to "Reject", Esc acts as Reject, and the approve button enforces a countdown lock; key overwrites require secondary confirmation. For details, see [First Run](/en/guide/first-run) and [Trust & Signatures](/en/concepts/trust).
+Adjudication occurs exclusively inside the isolated-origin trust page. Focus defaults to "Reject", Esc acts as Reject, and the approve button enforces a countdown lock; key overwrites require secondary confirmation. For details, see [First Run](/en/guide/first-run) and [Trust Prompts & Safety Basics](/en/concepts/safety-and-trust).
 
 ### Is an unsigned unit safe once I approve it?
 
@@ -189,7 +189,7 @@ Therefore:
 
 No. The Large Plugin inventory is fixed at build time by the Root Plugin Manifest (RPM), verified on launch against manifest and entry hashes. Third parties cannot inject Large Plugins, nor replace root plugins at runtime. Phase 5's `update:hotfix` enforces dual manifest and archive hard guards (`HOTFIX_FORBIDDEN_TARGET`) blocking mutations to Large Plugins, RPM, built-in packs, or security-critical UI.
 
-You can uninstall and re-load runtime Data Packs, Asset Packs, Plugins, and Mods, or update permitted mutable packs via `update:hotfix` (reloading atomically by ID without modifying the build-time RPM). See [Root Plugin Manifest (RPM)](/en/architecture/rpm) and [Online](/en/plugins/online).
+You can uninstall and re-load runtime Data Packs, Asset Packs, Plugins, and Mods, or update permitted mutable packs via `update:hotfix` (reloading atomically by ID without modifying the build-time RPM). See [RPM v1 Spec (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/runtime/rpm) and [Plugin Model (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/runtime/plugin-model).
 
 ### How do I create a Data Pack or Asset Pack?
 
@@ -200,7 +200,7 @@ Neither contains executable code; each centers around a `pack.json` manifest and
 | Data Pack | `datapack` | Script IR, rules, numeric tables, registry items |
 | Asset Pack | `resourcepack` | Virtual path assets under `assets/` |
 
-The `pack.json` declares ID, version, name, publisher, `kind`, IR version, and a SHA-256 file table. Do not declare code entrypoints or write edges. Full field specifications are found in [Packages & Structure](/en/concepts/packaging) and [Package Manifest](/en/reference/manifest).
+The `pack.json` declares ID, version, name, publisher, `kind`, IR version, and a SHA-256 file table. Do not declare code entrypoints or write edges. Start with [Packs, Skins & Extensions](/en/concepts/packs-and-extensions) or consult [Packages & Translation (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/concepts/packages-and-translation) for full specs.
 
 Once built, use "Offline Import" to select the folder or ZIP and verify admission checks before proceeding to signing and distribution. Never modify the built-in sample directly during testing; keep it as a baseline.
 
@@ -232,6 +232,6 @@ For prerequisites and constraints, see `test/host/`, `src-tauri/README.md`, and 
 ## Still Have Questions?
 
 - Symptom lookup table: [Troubleshooting](/en/guide/troubleshooting)
-- Terminology explanations: [Glossary](/en/reference/glossary)
-- Error codes index: [Error Reason Codes](/en/reference/error-codes)
+- Plain-language terms: [Plain-Language Glossary](/en/concepts/glossary)
+- Error codes & Guard rules: [Loader Pipeline & Guard (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/runtime/loader-and-guard)
 - Feedback channels: [Feedback](/en/project/feedback)

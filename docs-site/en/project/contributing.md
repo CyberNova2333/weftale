@@ -9,7 +9,7 @@ This document was translated by an AI language model. In case of any discrepanci
 
 # Contributing
 
-This page is written for individuals modifying framework code, test fixtures, or this documentation site. If you only intend to author extension packages, start with [Four-Tier Extension Model](/en/concepts/four-tiers) and [Packages & Structure](/en/concepts/packaging); if you simply want to run the project, see [Quick Start](/en/guide/).
+This page is written for individuals modifying framework code, test fixtures, or this documentation site. If you intend to author extension packages, start with [Packs, Skins & Extensions](/en/concepts/packs-and-extensions) and [Weftale Specs (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/); if you simply want to run the project, see [Quick Start](/en/guide/).
 
 ::: tip Before Getting Started
 Authoritative specifications follow committed `contract.ts` files and documented phase gates; unpublished internal drafts and uncommitted workspace changes do not represent delivered APIs. Changes to interfaces, criteria, or terminology must align with phase specifications before code implementation.
@@ -108,7 +108,7 @@ Interfaces and public names represent formal commitments. Changes must proceed i
 
 1. **Update Design Agreement First**: Submit proposed interfaces, fields, error codes, or terminology changes to the developer for authorization and registration in design agreements; never write code before agreement registration.
 2. **Update Contracts**: Modify `contract.ts` and entrypoint implementations in affected Large Plugins.
-3. **Synchronize Documentation**: Update corresponding documentation site pages; see [Interface Naming Conventions](/en/architecture/naming).
+3. **Synchronize Specs & Docs**: Update schemas, contracts, and naming in [`weftale-spec`](https://docs.cbnv.me/weftale-spec/) first (see [Plugin Model & Naming (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/specs/runtime/plugin-model) and [Spec Evolution (`weftale-spec`)](https://docs.cbnv.me/weftale-spec/governance/spec-evolution)), then update user-facing guides here if workflows changed (code walkthroughs live in `repo-docs/README.md`).
 4. **Supplement Contract Tests**: Ensure both runtimes pass tests covering valid paths, rejection paths, and reason codes.
 5. **No Speculative Placeholders**: Do not reserve empty plugins, interfaces, or slots for speculative future needs; add them only when backed by concrete implementations.
 
