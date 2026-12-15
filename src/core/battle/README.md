@@ -32,50 +32,6 @@
 
 机制返回的目标仍是候选子集，不能用返回列表的第一项替换几何原点。有效目标的多格覆盖与原逐格结算不变。这项修复同时适用于 `builtin` 与选中的伤害实现，避免目标已切换但仍沿旧格空算或报错。
 
-### binary32-basic 的支持域与数值链
-
-`binary32-basic` 是 `battle:damage-pipeline@1` 的非默认内置条目。根初始化只登记，不代用户选择；框架控制面通过 `select('binary32-basic')` 启用，`select('builtin')` 或 `select(undefined)` 恢复 `builtin`。条目随 Battle 根插件存在，不能单独卸载。没有新增 Shell 选择界面、数据包自动选择、选择持久化或存档协议；不保证跨实现、跨版本的同 seed 轨迹相同。
-
-实现检查 `before` 处理后的输入，域外直接失败，不调用 `builtin` 兜底。`replace` 接管时不执行本实现；实现输出、`after`、最终校验与整次提交回滚仍由既有公式机制管理。
-
-#### 无开战暴击或防守被动的编成
-
-| 输入部分 | 接纳条件 |
-| --- | --- |
-| 战斗与单位 | 内置 `PackState.format = 1`；我方 1–5 名、敌方 1–9 名（共 2–14 名），ID 非空且全局唯一。每名 cell 为 0–8、cells 恰为 `[cell]`，同侧核心格不冲突、异侧同格合法。每名各五张无方向 `gather` 卡或 `direction` 为 `'row' \| 'column'` 的 `pierce` 卡，`ruleset.deal.hand >= 3`；不要求行动中的剩余手牌仍有三张 |
-| 已形成属性 | 攻击、防御、HP、最大 HP 均为非负 int32，HP 不超过最大 HP。`0 <= mp10 <= mpCap10 <= 100000`，gauge 为 `0..ruleset.relayGauge` 的整数；正常 MP、gauge 累积不因此被拒绝 |
-| 排除效果 | 所有单位 `element = 'none'`；秘技及化身定义缺省，技能、被动、状态、接力效果为空，卡加成及逐格防御表为空，蓄势与接力加伤为零。全员皆无被动与状态时方允许 `pierce` 卡组或贯通攻击 |
-| 当前攻击 | actor 按 ID 唯一解析到单位列表，`current.actor` 与其一致；可为无方向 `gather` 或 `direction` 为 `'row' \| 'column'` 的 `pierce`（`slash`／`backslash` 与其他卡型域外）。`position` 为 `0..2`、`combo` 为 `0..3` 的整数，`chain = -1`、`relayDamage = 0`，额外 `coefficient`、`range` 缺省 |
-| 非空目标 | `gather` 恰有一个敌对单位且 `current.target` 与其一致、`hitCells` 与 `rolls.targets` 仅含该核心格。`pierce` 按 `current.target`（在场且 `hp > 0`）所在行或列筛选全部在场敌对单位（0–3 名；同线已倒下单位除外），并须按 `cell` 严格升序传入 `targets`，`hitCells` 逐名仅含 `[u.cell]`，`rolls.targets` 逐名含四项为零的判定且不含 `varianceWord`；`linear` 为空、`cells` 缺省或为空 |
-| 空目标与模式 | 空目标仍完整校验编成、actor、当前普通攻击与数值规则，但不要求非空目标专用的 `current.target`、`hitCells` 或 `rolls` 数据；不伪造对手属性，不执行浮动、伤害或整数化计算。`input.expected` 是模式依据；随机描述仍须为合法的 `mulberry32` 与 uint32 状态 |
-
-单位数量、身份、占位与支持域检查包含已倒下和本击不参与的所有成员，数组顺序不影响 actor／target 绑定。HP 为零的保留成员合法，实际行动仍由宿主过滤；贯通命中时按同线在场（`hp > 0`）敌人筛选并按 `cell` 升序排列。正常 MP、gauge 累积，以及零附加伤害、空效果的既有角色转交继续允许；同时多格单位、`slash`／`backslash` 贯通及额外效果仍在本条目支持域外。
-
-规则首先通过既有 `validateRuleset`，并满足以下限制：
-
-- `damage.defDivisor` 有限且在 `0.01..1000`；`baseMin >= 1`，`max >= baseMin`，二者均为可被 binary32 精确表示的非负 int32；`theoreticalMin === baseMin / 2`。
-- `variance = [lo, hi]` 有限，`0 <= lo <= 1 <= hi <= 2`，并同时满足 `lo + hi === 2` 与 `lo === 2 - hi`。输入不要求精确可表示为 binary32；`r = f32((hi - lo) / 2)` 中的减法、除法先按 binary64 执行，再舍入一次。
-- `cardBase.gather` 四个下标都须有有限的 `0..100` 系数，不能含缺位；无效果编成含 `pierce` 卡或使用 `pierce` 时，`cardBase.pierce` 四项亦须有限且在 `0..100`，`piercePosition` 三项均须有限且在 `1..100`。`element.none` 与 `modifiers.damage.card` 只能缺省或为 1。`status.cap` 包含 0，`cardWeak`、`elementWeak`、`general` 区间包含 1。
-
-`f32` 表示 `Math.fround`。纯数值层依次将攻防转换为 binary32，将 `1 / defDivisor` 的 binary64 结果舍入为防御乘数，分别舍入防御乘积和攻防差，再应用 `baseMin` 下限。随机 uint32 先转换为 binary32，再乘 `2^-32` 并舍入；最高端的字允许变成 1，不回绕为零。浮动因子按 `f32(f32(1 + r) - f32(unit * f32(2 * r)))` 计算，先算 `varied = f32(base * factor)` 与 `cardOrdinary = f32(varied * f32(cardBase[kind][combo]))`；对 `pierce`，若 `f32(piercePosition[position]) > 1`，再经一次单精度舍入得到 `ordinary = f32(cardOrdinary * f32(piercePosition[position]))`，不预先合并 `cardBase` 与位置倍率。
-
-结果超过 `max` 时先截断；否则，仅在严格低于 `baseMin / 2` 时另取一次样本，以 `f32((baseMin / 2) * factor2)` 替换。低值分支不循环，不再乘卡系数或位置倍率，也不追加上限截断。整数化子链只接收有限、非负且已是精确 binary32 的值，转为最近整数，半值远离零；整数结果须落在非负 int32 内，所有结果中的零统一为正零。事件按 `targets` 顺序逐个记录请求伤害，实际扣血及伤害统计由战斗引擎按实际移除 HP 计算。
-
-无开战暴击或防守时，真实非空调用共用一条 `mulberry32` 随机流按目标核心格升序逐一取样：每个目标消耗一个（常规／封顶）或两个（低值重抽）样本，上一目标的补抽会推进后续目标的取样起点；`r` 为零也按所走分支消耗。计数只包括公式阶段，不包括发牌或其他既有阶段。`expected: true` 逐目标使用固定字 `0x80000000` 走同一舍入链，必要时第二个样本仍用该字；这是中点估计，不是严格数学期望。推演与合法空目标完全省略 `random`，不推进真实随机状态；合法空目标还返回空事件列表。
-
-实现入口为 [binary32-basic.ts](pack/binary32-basic.ts)，逐步标量与轨迹为 [binary32-scalar.ts](pack/binary32-scalar.ts)，整数化及 HP 子链为 [damage-stages.ts](pack/damage-stages.ts)。验证入口包括原有 `battle-binary32-basic`、`battle-binary32-vectors` 与 `battle-damage-stages` 的 unit／contract 用例；`test/contract/battle-binary32-roster.test.ts` 与 `test/contract/battle-binary32-pierce.test.ts` 检查完整编成与横纵贯通多目标契约，`battle-binary32-roster-host.test.ts` 与 `battle-binary32-pierce-host.test.ts` 检查真实宿主中的多单位混编手动／AUTO、回合内击倒重选、重播与回滚，`battle-targeting-current.test.ts` 检查每击目标、显式格和机制子集。各入口覆盖的范围不能替代实际运行结果或扩展为完整战斗兼容结论。
-
-#### 单目标暴击与一次性防守的编成范围
-
-双方合计二至十四名单位（我方 1–5 名、敌方 1–9 名）时可按任意合法比例分队。倒下的成员也计入人数。换边出手时，从上一击用完的位置接着取随机数。守方只有一名时，多次命中该单位会依次使用它当时的防守余量。每击只命中一名敌对单位的核心格。旁观单位换位、调整名单顺序或用完防守次数时，该击的伤害和下一击取数位置都相同。改打其中一名时才会查询它的防守。每击结束时，已倒下单位按通用规则清空状态。每名单位可以在开战被动里给自己添加一条暴击强化 `crit` 和一条暴击防守 `crit-guard`。防守的初始次数为 1。概率可以省略（满概率），或填写能精确回写为整数千分位的正数。沿用上面的单格、中性属性与普通聚能输入条件。本击聚能系数可以取 0 到 1，暴击倍率为 2。
-
-1. 规则包先为本击取一个浮动原始字，放入当前攻击的 `rolls.varianceWord`。有暴击条目才取攻击样本，暴击成立且目标仍有可用防守时才取防守样本。千分样本严格小于门槛才通过，满概率候选也执行取样。
-2. 防守成功会取消这次暴击并扣一次，失败则保留这名目标的次数。轮流攻击甲、乙、甲时，第三击沿用甲自己的余量。公式先用已取的浮动字和本击聚能系数算出普通伤害，未被挡住的暴击再翻倍。单精度结果严格高于 `max` 时，取 `max` 作为本击的请求伤害，不再取随机字。等于上限时直接结算。结果严格低于 `baseMin / 2` 时，取下一字，把整击伤害替换为阈值乘新的浮动因子。结果恰好等于阈值时直接取整。公式日志的随机游标从暴击和防守已判定的位置开始，补抽会将游标推进一位。
-3. 敌方 AI 和 AUTO 在各自候选副本中使用浮动中点。若攻击暴击概率为 `a`，防守概率为 `g`，防守尚存概率为 `w`，本击成功防守概率为 `w × a × g`。只从当前目标的 `w` 扣去这部分，换回该目标时接续使用。推演对普通与暴击分别执行上限、低伤判断和必要的中点补抽。两种结果各自整数化后，按有效暴击概率加权。
-4. 可选公式直接结算时，`before` 可以调整域内攻防。改写随机游标、已取字、最终判定、目标或模式会取消整次行动。安装 `replace` 后，规则包执行常规暴击与防守预判，钩子可以向替换公式传入自己的数据副本。两种路径都校验最终事件的目标。提前确定取样路径的这一击中，替换项发生变更会取消整次行动。
-
-逐击边界与宿主验收分别见[取样契约](../../../test/contract/battle-binary32-critical.test.ts)和[宿主契约](../../../test/contract/battle-binary32-critical-host.test.ts)。
-
 ### 奖励与结算进度
 
 - **数据表**：公共 registry `battle:rewards` 的条目为 `{ when?: { outcomes }, claimed, items? }`。`outcomes` 是非空不重复的 `win`／`lose`／`complete` 列表，缺省仅 `win`；`claimed` 为缺省 false 的领取布尔旗标，基础 `items` 是可选的 `[{ flag, count }]`。

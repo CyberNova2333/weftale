@@ -11,57 +11,35 @@ This document was translated by an AI language model. In case of any discrepanci
 
 This page records only publicly verifiable modifications: documentation content, implementation states, merged bug fixes, and completed test results. The project does not currently publish semantic version tags, ordering records by date; internal tracking numbers, commit hashes, or private audit logs are omitted.
 
-## 2026-12-14
+## 2026-12-15
 
-### Battle `binary32-basic` Passive-Free Horizontal/Vertical Pierce (`row` / `column`) 0–3 Target Support
+### Clean-Room Battle Consolidation (Removal of Optional `binary32-basic` Formula)
 
-- Extended `Battle`'s opt-in single-precision formula (`binary32-basic`) and `Binary32ScalarInput` with horizontal/vertical pierce (`pierce` `direction: 'row' | 'column'`) 0-to-3-target ordinary attacks on passive- and status-free 2-to-14-unit rosters (`passives` and `statuses` empty across all neutral single-cell units): resolves surviving (`hp > 0`) opposing targets on `current.target`'s row or column sorted strictly ascending by cell (`0..8`), rounds `cardBase.pierce[combo]` then `piercePosition[position]` sequentially in binary32 whenever `> 1`, and advances one shared `mulberry32` stream across targets in cell order (low-tail redraws shift subsequent targets' draws). Any roster carrying `passives` or `statuses` stays restricted to single-target `gather` and rejects `pierce`; diagonal `slash` / `backslash` lines, `piercePosition < 1`, and multi-cell units fail pre-roll; empty-target calls validate pierce ruleset tables without drawing.
-- Added `battle-binary32-pierce.test.ts` and `battle-binary32-pierce-host.test.ts` covering 0–3 targets, shuffled rosters sorted by cell, skipping KO'd line members, positions `0`–`2` and combos `0`–`3`, low-tail cursor shift, midpoint expectations, real-host mixed decks / AUTO replay / mid-turn KO retargeting / atomic rollback, alongside unit tests in `test/unit/battle-binary32-basic.test.ts`, bilingual docs, and repo-docs updates.
-- Verified in an isolated clean worktree: TypeScript checks passed; full regression passed `3,272 passed / 203 skipped` (323 passed / 11 skipped files, 0 failed); focused public checks passed 212 items on Node (82 unit + 130 contract across 9 files) and 130 contract checks on system Edge alongside 10 reference parity checks each; and focused native runs passed 140/140 each on Linux WebKitGTK, Android 14 `-read-only` emulator System WebView 113, Windows 11 WebView2 158, and macOS 15.8.3 `WKWebView` (all 0 skipped, 0 failed).
-
-## 2026-12-07
-
-### Battle `binary32-basic` 11-to-14-Unit Closure (All Legal 2–14 Unit Single-Target Critical & Guard Formations)
-
-- Expanded `Battle`'s opt-in single-precision formula (`binary32-basic`) for opening critical-hit and one-shot critical-guard passives across all remaining legal formations (`5v6`, `4v7`, `3v8`, `2v9`, `5v7`, `4v8`, `3v9`, `5v8`, `4v9`, and `5v9`), closing all 45 legal rosters within the 1–5 ally / 1–9 enemy cap and covering alternating turns, full-roster defenders, full-grid enemy bystander cell swaps, defeated last-member empty-target validation, and pre-roll rejection with atomic rollback for 6-ally and 15-unit encounters. Multi-target hits and multi-cell hits remain outside scope.
-- Verified in an isolated clean worktree: `pnpm run typecheck` passed; full Node/browser regression passed `3,095 passed / 201 skipped` (311 passed / 11 skipped files, 0 failed); focused dual-host contracts passed 350 checks each on Node and system Edge (700 combined) alongside 1,194 per-hit reference checks each (2,388 combined); native runs passed 1,660 checks on Linux WebKitGTK and 1,544 checks each on Windows 11 WebView2, Android 14 emulator System WebView, and macOS 15.8.3 WKWebView (all 0 skipped, 0 failed).
+- Removed the optional single-precision damage entry `binary32-basic` and its dedicated modules (`binary32-{basic,critical,scalar}.ts`, `damage-stages.ts`), test suites, helpers, and reference-facing documentation so `Battle` core retains only the clean-room `builtin` default formula, the `battle:damage-pipeline@1` extension slot, and generic per-hit defeated-target retargeting.
+- Migrated `battle-targeting-current.test.ts` to clean-room pack helpers and updated CI configuration; verified `pnpm run typecheck` (exit 0), 44/44 focused Battle checks across Node and system Edge, and full serial regression (`vitest run --maxWorkers=1 --no-file-parallelism`) passing 303 files with 11 skipped (`2,217 passed / 203 skipped`, 0 failed).
 
 ## 2026-12-06
 
-### Battle `binary32-basic` 10-Unit Single-Target Critical & Guard Expansion
+### Post-Quantum Offline Test Certificates & Documentation Sync
 
-- Expanded `Battle`'s opt-in single-precision formula (`binary32-basic`) for opening critical-hit and one-shot critical-guard passives to cover all legal 2-to-10-unit formations (adding 10-unit `5v5`, `4v6`, `3v7`, `2v8`, and `1v9` within the 1–5 ally / 1–9 enemy cap), covering alternating turns, full-roster and sole-defender multi-hit guarding, defeated tenth-member empty-target validation, threshold boundaries, reversed rosters, and out-of-bounds atomic rollback. Formations of 11+ units with passives, multi-target hits, and multi-cell hits remain outside scope.
-- Verified in an isolated clean worktree: `pnpm run typecheck` passed; full Node/browser regression passed `2,933 passed / 201 skipped` (311 passed / 11 skipped files, 0 failed); focused dual-host contracts passed 269 checks each on Node and system Edge (538 combined) alongside 601 per-hit reference checks each (1,202 combined); native runs passed 986 checks on Linux WebKitGTK and 870 checks each on Windows 11 WebView2, Android 14 emulator System WebView, and macOS 15.8.3 WKWebView (all 0 skipped, 0 failed).
-
-### Battle `binary32-basic` 9-Unit Single-Target Critical & Guard Expansion
-
-- Expanded `Battle`'s opt-in single-precision formula (`binary32-basic`) for opening critical-hit and one-shot critical-guard passives to cover all legal 2-to-9-unit formations (adding 9-unit `5v4`, `4v5`, `3v6`, `2v7`, and `1v8` within the 1–5 ally / 1–9 enemy cap), covering alternating turns, full-roster and sole-defender multi-hit guarding, defeated ninth-member empty-target validation, threshold boundaries, reversed rosters, and out-of-bounds atomic rollback. Formations of 10+ units with passives, multi-target hits, and multi-cell hits remain outside scope.
-- Verified in an isolated clean worktree: `pnpm run typecheck` passed; full Node/browser regression passed `2,853 passed / 201 skipped` (311 passed / 11 skipped files, 0 failed); focused dual-host contracts passed 229 checks each on Node and system Edge (458 combined) alongside 563 per-hit reference checks each (1,126 combined); native runs passed 908 checks on Linux WebKitGTK and 792 checks each on Windows 11 WebView2, Android 14 emulator System WebView, and macOS 15.8.3 WKWebView (all 0 skipped, 0 failed).
-- Also corrected the `src/core/battle/pack/binary32-basic.ts` path reference in historical rows of the bilingual status pages.
-
-### Battle `binary32-basic` 1v7 & 2v6 Closure, Post-Quantum Offline Test Certificates & Documentation Sync
-
-- Completed all legal 2-to-8-unit formations under `Battle`'s opt-in single-precision formula (`binary32-basic`) for opening critical-hit and one-shot critical-guard passives (adding `1v7` and `2v6` within the 1–5 ally / 1–9 enemy cap), covering alternating turns, sole-defender multi-hit guarding, defeated empty-target validation, and out-of-bounds atomic rollback. Formations of 9+ units with passives, multi-target hits, and multi-cell hits remain outside scope.
-- Verified in an isolated clean worktree: `pnpm run typecheck` passed; full Node/browser regression passed `2,771 passed / 201 skipped` (311 passed / 11 skipped files, 0 failed); focused dual-host contracts passed 188 checks each on Node and system Edge alongside 245 per-hit reference checks each; native runs passed 549 checks on Linux WebKitGTK and 433 checks each on Windows 11 WebView2, Android 14 emulator System WebView, and macOS 15.8.3 WKWebView (all 0 skipped, 0 failed).
 - Updated guardrail signing workflows for hybrid keys and migrated `test/host/offline-web.mjs` temporary offline servers to `ML-DSA-65` certificates and `TLSv1.3 + X25519MLKEM768`, passing all 6/6 real-browser cold-start offline flows.
 - Corrected 8 interactive architectural diagrams alongside their bilingual guide pages and `meta.json`, completed incremental bilingual review across the full documentation site with two-viewport Playwright verification, and advanced the review baseline.
 
 ## 2026-12-04
 
-### Post-Quantum Signing-List Root Rotation, Third-Party Notices Across 3 Web Entry Points & 4–8 Unit Battle Progression
+### Post-Quantum Signing-List Root Rotation, Third-Party Notices Across 3 Web Entry Points & Sequential AUTO Regression
 
 - Rotated the official signing-list trust root and migrated signing to post-quantum algorithms (bundling SLH-DSA list v2 while preserving prior-root transition snapshots); workshop and root tooling default to `ML-DSA-65` with offline fallback `SLH-DSA-SHA2-192s` and refuse new Ed25519 signatures (historical Ed25519 read-only verification retained); added runtime dependency `@noble/post-quantum`.
 - Added accurate bundled npm third-party copyright and license notices across all three web release entry points (runtime, editor, and isolated trust page) plus exported source bundles, and aligned bilingual CC BY-SA 4.0 documentation licensing notices.
-- Incrementally expanded `binary32-basic` single-target critical/guard formations across 4–7 unit splits and 8-unit `4v4`, `3v5`, and `5v3` encounters with dual-host and 4-platform native verification; sequential multi-turn/replayed AUTO contract execution passed full regression at `2,733 passed / 201 skipped`.
+- Sequential multi-turn/replayed AUTO contract execution passed full regression at `2,733 passed / 201 skipped`.
 - Unified public static-hosting entry templates, chunk cleanup, preparation failure stage reporting, and existing query/registration timeout budgets for dual-origin web previews.
 
 ## 2026-12-03
 
-### Controlled-Method Instance Lifecycle, Snapping Block Workspace & Initial `binary32-basic` Damage Path
+### Controlled-Method Instance Lifecycle & Snapping Block Workspace
 
 - Bound controlled service authorizations in `Kernel` to their loading instance and scope (re-checked on entry, after adjudication, and post-audit so uninstall revokes stale access without breaking same-ID successors), and upgraded standard `register`/`hook` calls to check/commit pairing with exact slot-write accounting (`1,960 → 2,386 passed` in Node+browser, `755 → 911 passed` in Linux WebKitGTK, and 6/6 dual-origin offline web acceptance).
 - Completed `Author`'s categorized block library, snapping script slot workspace, and live node preview supporting mouse, touch (4/4 passing at 390px browser viewport), keyboard placement, and recursive conditions on the same IR (`2,186 passed / 201 skipped` in Node+browser, `818 / 17` in Linux).
-- Landed `Battle`'s opt-in single-precision formula `binary32-basic` covering passive-free rosters (1–5 allies vs. 1–9 enemies), per-hit defeated-target normalization, and 1v1/1v2/2v1 critical hits, one-shot guards, retargeting, low-damage redraws, and damage-cap clamping across dual hosts and all 4 native WebViews.
 
 ### Automatic Variants and Current-Session Translation
 

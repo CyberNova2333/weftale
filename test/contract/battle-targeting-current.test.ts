@@ -2,10 +2,10 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { startKernel, type Harness } from '../helpers/kernel-harness'
 import { baseManifest, makeUnit, newKeyPair } from '../helpers/packs'
-import { BASIC_RULESET } from '../helpers/binary32-basic'
+import { RULESET } from '../helpers/battle-pack'
 import { defaultTargeting } from '../../src/core/battle/pack/defaults'
 import { setupState, type CurrentAttack, type PackState } from '../../src/core/battle/pack/state'
-import type { EncounterData, UnitData } from '../../src/core/battle/pack/data'
+import type { EncounterData, Ruleset, UnitData } from '../../src/core/battle/pack/data'
 import type { BattleHost, BattleState, DiscPolicy } from '../../src/core/battle/index'
 import type { TargetingInput } from '../../src/core/battle/mechanisms'
 import type { ImplSlot } from '../../src/shared/slots'
@@ -34,13 +34,18 @@ const encounter: EncounterData = {
   ruleset: 'test:target-rules', allies: [{ unit: 'test:target-ally', cell: 4 }],
   enemies: [{ unit: 'test:target-weak', cell: 0 }, { unit: 'test:target-far', cell: 7 }, { unit: 'test:target-near', cell: 2 }],
 }
+const TARGET_RULESET: Ruleset = {
+  ...structuredClone(RULESET),
+  damage: { defDivisor: 2, baseMin: 64, theoreticalMin: 32, max: 4096, variance: [1, 1] },
+  cardBase: { ...RULESET.cardBase, gather: [1, 1, 1, 1] },
+}
 const action = (targetCell?: number) => ({
   kind: 'turn' as const,
   actions: [0, 1, 2].map(hand => ({ hand, target: 'e0', ...(targetCell === undefined ? {} : { targetCell }) })),
 })
 async function setup(data: EncounterData = encounter, definitions = units) {
   h = await startKernel({ battle: true })
-  const entries: Record<string, string> = { 'data/battle/rulesets/test/target-rules.json': JSON.stringify({ value: BASIC_RULESET }) }
+  const entries: Record<string, string> = { 'data/battle/rulesets/test/target-rules.json': JSON.stringify({ value: TARGET_RULESET }) }
   for (const [id, value] of Object.entries(definitions)) entries[`data/battle/units/test/${id.split(':')[1]}.json`] = JSON.stringify({ value })
   const files = await makeUnit({ ...baseManifest, id: 'demo.target-data', kind: 'datapack', ir: '^1' }, entries)
   expect(await h.control.load(source(files))).toMatchObject([{ status: 'loaded' }])
@@ -157,7 +162,7 @@ describe('每击目标与命中格的一致性', () => {
   })
 
   it('直接调用默认目标函数时失效旧格回落，空候选仍为空', () => {
-    const state = setupState(encounter, { unit: id => units[id], ruleset: () => BASIC_RULESET, formation: () => undefined })
+    const state = setupState(encounter, { unit: id => units[id], ruleset: () => TARGET_RULESET, formation: () => undefined })
     state.current = { actor: 'a0', kind: 'gather', target: 'e0', targetCell: 0, position: 0, combo: 0, chain: -1, relayDamage: 0, expected: false }
     const input = {
       frame: { data: state, random: { algorithm: 'mulberry32', state: 17 } },

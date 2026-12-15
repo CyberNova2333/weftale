@@ -29,7 +29,7 @@ export interface FormulaTrace {
 }
 
 type Entry = { readonly name: string; readonly impl: DamagePipeline }
-type FormulaRunner = (input: FormulaInput, fallback: (input: FormulaInput) => FormulaOutput, checkInput?: (input: FormulaInput) => void) => unknown
+type FormulaRunner = (input: FormulaInput, fallback: (input: FormulaInput) => FormulaOutput) => unknown
 
 /** 副本隔离、稠密事件及推演随机约束；不改变 Q94 的通用事件词表与有限数语义。 */
 export function readDamageOutput(input: FormulaInput, value: unknown, expected: boolean): FormulaOutput {
@@ -75,7 +75,7 @@ export function createDamageResolver(current: () => Entry | undefined, formula: 
     return active.chosen
   }
   return {
-    changed, selected,
+    changed,
     dispatch<T>(run: () => T): T {
       if (active) throw new Error('伤害计算不允许重入当前战斗提交')
       active = {}
@@ -85,7 +85,7 @@ export function createDamageResolver(current: () => Entry | undefined, formula: 
         return result
       } finally { active = undefined }
     },
-    resolve(input: FormulaInput, expected: boolean, checkInput?: (value: FormulaInput) => void): DamageResolution {
+    resolve(input: FormulaInput, expected: boolean): DamageResolution {
       const chosen = selected()
       const original = deepFreeze(structuredClone(input))
       let source: FormulaSource = { kind: 'replace' }
@@ -102,7 +102,7 @@ export function createDamageResolver(current: () => Entry | undefined, formula: 
         source = { kind: 'implementation', name: chosen!.name }
         // 校验副本可交给旧 after hook 原地改写；最终结果还会重新隔离并完整校验。
         return structuredClone(output)
-      }, checkInput)
+      })
       check()
       const output = readDamageOutput(original, result, expected)
       check()

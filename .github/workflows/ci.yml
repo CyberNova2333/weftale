@@ -50,7 +50,5 @@ jobs:
           set -eu
           pnpm run typecheck
           pnpm exec vitest run --project node test/unit/battle-auto.test.ts --maxWorkers=1 --no-file-parallelism
-          pnpm exec vitest run --project node test/contract/battle-binary32-roster-host.test.ts --maxWorkers=1 --no-file-parallelism
-          pnpm exec vitest run --project web test/contract/battle-binary32-roster-host.test.ts --maxWorkers=1 --no-file-parallelism
-          pnpm test --maxWorkers=2 --exclude test/unit/battle-auto.test.ts --exclude test/contract/battle-binary32-roster-host.test.ts
+          pnpm test --maxWorkers=2 --exclude test/unit/battle-auto.test.ts
           python3 test/host/pages-preview-test.py

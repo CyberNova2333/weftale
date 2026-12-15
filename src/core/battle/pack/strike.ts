@@ -5,17 +5,15 @@
 // 被弱点攻击时 MP；反击、追击走伤害、生存与忍耐与两种另得 MP。
 // 结算拆成若干步依次执行。推演（expected）里遇到改变「打谁」的随机项（挑衅、保护、反击、追击）时分头推演各种结果、
 // 再按概率合成（Q100 沿用 Q99 的期望值折算）；其余随机项按概率折算，不掷骰。
-import type { BattleEvent, FormulaInput, TargetingInput } from '../mechanisms'
+import type { BattleEvent, TargetingInput } from '../mechanisms'
 import { readTargets } from '../mechanisms'
 import { readDamageOutput, type FormulaSource } from '../damage'
 import { applyEffects, inflictOnHit } from './apply'
-import { validateBinary32BeforeRolls } from './binary32-basic'
-import { checkBinary32Preparation, rollBinary32Critical } from './binary32-critical'
 import type { PierceDirection, Range } from './data'
 import type { Status } from './effects'
 import { coveredCells, defaultFormula, defaultTargeting, matchup } from './defaults'
 import { clonePackState, expectedFrame, type Engine } from './engine'
-import { addMp, adopt, anyPass, byOrigin, chanceOf, consume, frameOf, judge, log, mpRate, opposite, roll, wound } from './kit'
+import { addMp, adopt, anyPass, byOrigin, chanceOf, consume, judge, log, mpRate, opposite, roll, wound } from './kit'
 import { alive, sideOf, unitOf, type AttackRolls, type CurrentAttack, type PackState, type UnitState } from './state'
 import { triggerPassives } from './skills'
 import { anyAilment, atkRate, controlled, dying, enhances, maxChance, missChance, missRolls, stat, sumChance } from './status'
@@ -405,30 +403,15 @@ const damageStep: Step = (e, s) => {
   if (ids.length === 0) return
   const before = new Map(ids.map((id) => [id, unit(e, id).hp]))
   const action = { kind: 'immediate' as const, action: { actor: s.actor } }
-  const route = e.slots.binary32Route?.()
-  const hasPassives = route !== undefined && e.state.units.some(u => u.passives.length > 0)
-  const prepared = hasPassives && !route.replaced
-  let rolls: AttackRolls
-  if (prepared) {
-    e.state.current = currentOf(e, s)
-    validateBinary32BeforeRolls({ frame: frameOf(e.state, e.random), action, actor: s.actor, targets: ids, expected: e.expected })
-    rolls = rollBinary32Critical(e.state, attacker, unit(e, ids[0]!), e.expected, () => roll(e) * 2 ** 32)
-  } else {
-    rolls = rollsFor(e, attacker, ids, s.kind, s.hitCells)
-  }
+  const rolls = rollsFor(e, attacker, ids, s.kind, s.hitCells)
   e.state.current = currentOf(e, s, rolls)
-  const input: FormulaInput = { frame: expectedFrame(e), action, actor: s.actor, targets: ids }
-  const checkInput = route && ((adjusted: FormulaInput) => {
-    if (hasPassives) route.check()
-    if (!route.replaced) checkBinary32Preparation(input, adjusted, hasPassives)
-  })
+  const input = { frame: expectedFrame(e), action, actor: s.actor, targets: ids }
   let source: FormulaSource = { kind: 'replace' }
-  const resolved = e.slots.damage?.(input, e.expected, checkInput)
+  const resolved = e.slots.damage?.(input, e.expected)
   const out = resolved?.output ?? readDamageOutput(input, e.slots.formula(structuredClone(input), (value) => {
     source = { kind: 'implementation', name: 'builtin' }
     return defaultFormula(value, e.expected)
   }), e.expected)
-  if (hasPassives) route.check()
   adopt(e, out.random)
   if (!e.expected) log(e, {
     t: 'formula', slot: 'battle:resolve-formula', source: resolved?.source ?? source,
