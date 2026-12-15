@@ -1,0 +1,20 @@
+{
+  "description": "标准纯数据包：无写边、无代码，客观判为 data-pack。",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "unitId": "example.chapter-one",
+    "declaredKind": "data-pack",
+    "hasExecutableCode": false,
+    "contentRole": "data",
+    "writes": {
+      "hooks": [],
+      "intercepts": [],
+      "isolateProvides": [],
+      "invokes": []
+    },
+    "policy": {
+      "allowWriteEdges": false,
+      "trustedMethods": []
+    }
+  }
+}

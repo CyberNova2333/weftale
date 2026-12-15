@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://weftale.dev/schemas/asset-variants.v1.schema.json",
+  "title": "Weftale 自动资产变体规则契约（<VPath>.variants.json V1）",
+  "description": "定义逻辑虚拟路径旁置自动变体规则文件的 JSON 格式、体积与数量预算、允许环境条件及确定性选择顺序，与解码元数据 .meta.json 严格分离。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "rules"],
+  "properties": {
+    "format": {
+      "type": "integer",
+      "const": 1,
+      "description": "变体规则文件格式版本号，V1 固定为 1。"
+    },
+    "rules": {
+      "type": "array",
+      "maxItems": 64,
+      "description": "按声明顺序求值的变体匹配规则列表（最多 64 条）；空数组 [] 合法，显式恢复原文件选择。",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["as", "variants"],
+        "properties": {
+          "as": {
+            "type": "string",
+            "enum": ["bytes", "text", "json", "texture", "stream", "font"],
+            "description": "目标交付形态，须与 asset:acquire 的 as 参数一致。"
+          },
+          "when": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "可选过滤条件；多字段之间取逻辑 AND，省略字段表示不限。",
+            "properties": {
+              "language": {
+                "type": "string",
+                "minLength": 1,
+                "description": "语言标签精确匹配（仅忽略 ASCII 大小写，不隐式构造语言回退链）。"
+              },
+              "tier": {
+                "type": "string",
+                "enum": ["unknown", "low", "standard"],
+                "description": "性能档位匹配（与 perf:tier.current() 一致，不可得时取 unknown）。"
+              }
+            }
+          },
+          "variants": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "description": "命中规则后依次尝试的变体名列表（1–16 项），会在原扩展名前拼接 @<名称>。",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    }
+  },
+  "x-invariants": [
+    {
+      "id": "INV-ASSET-001",
+      "rule": "doc.format == 1 && strictlyAllowedKeys(doc) && allRules(r => r.as in {'bytes','text','json','texture','stream','font'})",
+      "description": "规则文件须严格遵守格式版本 1 与白名单字段；未知字段与非受控交付形态一律拒绝，不以降级文件掩盖规则错误。"
+    },
+    {
+      "id": "INV-ASSET-002",
+      "rule": "utf8Bytes(doc) <= 65536 && doc.rules.length <= 64 && allRules(r => 1 <= r.variants.length <= 16)",
+      "description": "先核字节再解析：UTF-8 编码体积不超过 64 KiB、规则至多 64 条、单条变体列表 1–16 项。"
+    },
+    {
+      "id": "INV-ASSET-003",
+      "rule": "allVariants(v => safeSingleSegment(v) && !contains(v, '/') && !contains(v, '\\\\') && !contains(v, '..'))",
+      "description": "变体名必须为安全单段标识，禁止路径分隔符、目录穿越序列（..）与控制字符。"
+    },
+    {
+      "id": "INV-ASSET-004",
+      "rule": "match(doc, as, env) == uniqueOrdered(rules matching as & ASCII-ci language & tier); explicit variant bypasses rules",
+      "description": "省略 variant 时按规则顺序展开并去重，再附加原文件回落；来源栈后挂覆盖先挂整份旁文件（不跨包合并）；显式 variant 或子集始终优先且完全旁路自动规则。"
+    }
+  ],
+  "x-error-codes": [
+    {
+      "code": "ASSET_VARIANTS_SCHEMA_INVALID",
+      "condition": "缺少 format/rules、存在未知字段、format 不等于 1 或 when 条件字段类型非法。"
+    },
+    {
+      "code": "ASSET_VARIANTS_BUDGET_EXCEEDED",
+      "condition": "规则 JSON 序列化后的 UTF-8 字节数超过 64 KiB（65536 字节）上限。"
+    },
+    {
+      "code": "ASSET_VARIANTS_RULE_LIMIT_EXCEEDED",
+      "condition": "rules 数组条目数超过 64 条，或单条规则的 variants 超过 16 项。"
+    },
+    {
+      "code": "ASSET_VARIANTS_NAME_UNSAFE",
+      "condition": "变体名包含路径分隔符（/、\\）、.. 穿越序列、空白或控制字符。"
+    },
+    {
+      "code": "ASSET_VARIANTS_UNSUPPORTED_AS",
+      "condition": "规则中的 as 字段不是 bytes/text/json/texture/stream/font 之一。"
+    }
+  ]
+}

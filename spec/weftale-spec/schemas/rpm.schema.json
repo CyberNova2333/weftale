@@ -1,0 +1,342 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://weftale.dev/schemas/rpm/1.0.0.json",
+  "title": "Weftale 根插件名单（Root Plugin Manifest / RPM v1）",
+  "description": "由构建脚本扫描源码自动生成、内嵌于构建产物并经 manifestHash（JCS + SHA-256）封缄的运行期不可变名单；作为准入门禁、越权审计与 Mod 兼容判定的共同权威来源。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "buildId",
+    "buildChannel",
+    "rootPlugins",
+    "services",
+    "slots",
+    "registries",
+    "builtinPacks",
+    "manifestHash"
+  ],
+  "properties": {
+    "buildId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "当前框架构建批次的唯一版本载体。"
+    },
+    "buildChannel": {
+      "type": "string",
+      "enum": ["release", "debug"],
+      "description": "构建渠道；编译器与构建器注入，决定调试与发布门禁形态。"
+    },
+    "rootPlugins": {
+      "type": "array",
+      "description": "焊死在当前构建产物内的根插件（大插件）列表、契约版本与入口代码哈希。",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "contract", "entryHash"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "description": "大插件唯一标识。"
+          },
+          "contract": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*@[1-9][0-9]*$",
+            "description": "对外契约版本声明，格式须为 <id>@<major>。"
+          },
+          "entryHash": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "description": "大插件入口源码哈希，用于核验代码身份。"
+          }
+        }
+      }
+    },
+    "services": {
+      "type": "array",
+      "description": "大插件对外提供服务及其写入、方法级调用开放度（policy）。",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["owner", "id", "policy"],
+        "properties": {
+          "owner": {
+            "type": "string",
+            "minLength": 1,
+            "description": "声明该服务的宿主大插件 ID。"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "对外服务名（如 stage:compose）。"
+          },
+          "policy": {
+            "type": "string",
+            "enum": ["closed", "public", "trusted"],
+            "description": "服务整体写入／拦截默认开放度。"
+          },
+          "writePolicies": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "intercept": {
+                "type": "string",
+                "enum": ["closed", "public", "trusted"],
+                "description": "针对 intercept 写边的细粒度策略覆盖。"
+              },
+              "isolate-provide": {
+                "type": "string",
+                "enum": ["closed", "public", "trusted"],
+                "description": "针对 isolate 域内 provide 写边的细粒度策略覆盖。"
+              }
+            },
+            "description": "按写边类型细分服务开放度。"
+          },
+          "invokePolicy": {
+            "type": "string",
+            "enum": ["closed", "public", "trusted", "ask-on-use"],
+            "description": "服务整体调用授权策略；按契约规则严禁将服务级设为 ask-on-use（见 INV-RPM-002）。"
+          },
+          "methods": {
+            "type": "array",
+            "description": "服务方法级访问模式与单独授权策略清单。",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "mode"],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "方法名称。"
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": ["read", "write", "admin"],
+                  "description": "访问模式：读 / 写 / 管理。"
+                },
+                "policy": {
+                  "type": "string",
+                  "enum": ["closed", "public", "trusted", "ask-on-use"],
+                  "description": "方法级授权策略；ask-on-use 仅限 async === true 的异步方法。"
+                },
+                "async": {
+                  "type": "boolean",
+                  "description": "声明该方法是否为异步方法，作为 ask-on-use 合法前置。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "slots": {
+      "type": "array",
+      "description": "实现位（registry）与机制插槽（mechanism）白名单的唯一权威来源。",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["owner", "id", "policy", "kind"],
+        "properties": {
+          "owner": {
+            "type": "string",
+            "minLength": 1,
+            "description": "声明该插槽的宿主大插件 ID。"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "插槽标识（例如 asset:decoder@1）。"
+          },
+          "policy": {
+            "type": "string",
+            "enum": ["closed", "public", "trusted"],
+            "description": "插槽静态开放度声明。"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["registry", "mechanism"],
+            "description": "插槽类别：registry 为实现位，mechanism 为机制插槽。"
+          },
+          "phasePolicies": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "before": {
+                "type": "string",
+                "enum": ["closed", "public", "trusted"],
+                "description": "@before 阶段策略覆盖。"
+              },
+              "after": {
+                "type": "string",
+                "enum": ["closed", "public", "trusted"],
+                "description": "@after 阶段策略覆盖。"
+              },
+              "replace": {
+                "type": "string",
+                "enum": ["closed", "public", "trusted"],
+                "description": "@replace 阶段策略覆盖。"
+              }
+            },
+            "description": "机制插槽按阶段细分的策略覆盖。"
+          },
+          "deprecated": {
+            "type": "boolean",
+            "const": true,
+            "description": "仅用于实现位（kind === registry）：声明已进入至少一个 N-1 完整版本的弃用窗口。"
+          },
+          "replacedBy": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*:[a-z][a-z0-9]*(?:-[a-z0-9]+)*@[1-9][0-9]*$",
+            "description": "弃用实现位指向的新替代实现位 ID（须不同于当前 id）。"
+          },
+          "deprecatedSince": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*@[1-9][0-9]*$",
+            "description": "引入该弃用标记的宿主大插件契约版本。"
+          },
+          "decodePath": {
+            "type": "boolean",
+            "const": true,
+            "description": "标识该扩展点位于解码输入路径。"
+          },
+          "isolatedOnly": {
+            "type": "boolean",
+            "const": true,
+            "description": "标识仅限在隔离域内装载的单元使用。"
+          },
+          "exclusiveUnit": {
+            "type": "boolean",
+            "const": true,
+            "description": "声明单单元独占限制。"
+          },
+          "selectPolicy": {
+            "type": "string",
+            "enum": ["never", "closed", "public", "trusted"],
+            "description": "实现位切换当前选用提供者的额外策略控制。"
+          }
+        }
+      }
+    },
+    "registries": {
+      "type": "array",
+      "description": "大插件接受数据包写入的注册表边界、覆盖策略及受保护命名空间。",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["owner", "id", "policy"],
+        "properties": {
+          "owner": {
+            "type": "string",
+            "minLength": 1,
+            "description": "所属大插件 ID。"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "数据包注册表目标名称。"
+          },
+          "policy": {
+            "type": "string",
+            "enum": ["closed", "public"],
+            "description": "新建条目的缺省写入策略。"
+          },
+          "overridePolicy": {
+            "type": "string",
+            "enum": ["closed", "public", "trusted"],
+            "description": "既有条目发生覆盖写入时的策略要求。"
+          },
+          "protectedNamespaces": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "description": "受保护命名空间前缀列表，禁止外部数据包越权覆写。"
+          }
+        }
+      }
+    },
+    "builtinPacks": {
+      "type": "array",
+      "description": "随当前产物内建分发的默认包标识及其归档哈希（受 manifestHash 覆盖保护）。",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "archiveHash"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "内置包唯一标识。"
+          },
+          "archiveHash": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "description": "内置归档包整体 SHA-256 哈希。"
+          }
+        }
+      }
+    },
+    "manifestHash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "对除去 manifestHash 外全部 RPM 正文字段按 RFC 8785 JCS 规范化后的 SHA-256 摘要。"
+    }
+  },
+  "x-invariants": [
+    {
+      "id": "INV-RPM-001",
+      "rule": "forall r in rootPlugins: parseContract(r.contract).id == r.id",
+      "description": "每个根插件条目的 contract 声明前缀必须与其 id 完全一致，保证契约与身份对应。"
+    },
+    {
+      "id": "INV-RPM-002",
+      "rule": "forall s in services: s.invokePolicy != 'ask-on-use'",
+      "description": "禁止在服务整体级 invokePolicy 设立 ask-on-use，按需提权只可精确授予异步方法级。"
+    },
+    {
+      "id": "INV-RPM-003",
+      "rule": "forall m in services[].methods: m.policy == 'ask-on-use' => m.async == true",
+      "description": "仅契约显式声明 async: true 的服务方法可以使用 ask-on-use 运行期异步提权。"
+    },
+    {
+      "id": "INV-RPM-004",
+      "rule": "(slot.deprecated => slot.kind == 'registry') && ((slot.replacedBy || slot.deprecatedSince) => slot.deprecated && slot.replacedBy != slot.id)",
+      "description": "只有实现位允许携带 deprecated、replacedBy（须不同于自身且合法）与 deprecatedSince 弃用窗口元数据。"
+    },
+    {
+      "id": "INV-RPM-005",
+      "rule": "manifestHash == sha256(jcsCanonicalize(omit('manifestHash', rpm)))",
+      "description": "manifestHash 必须与除自身外完整正文的 RFC 8785 JCS 规范化 SHA-256 摘要严格相等。"
+    },
+    {
+      "id": "INV-RPM-006",
+      "rule": "failClosedUnknownFields(rpm)",
+      "description": "RPM 全结构实行额外字段严格拒绝（additionalProperties: false），防止未登记字段绕过审计。"
+    }
+  ],
+  "x-error-codes": [
+    {
+      "code": "RPM_SCHEMA_INVALID",
+      "condition": "RPM 清单缺失必填字段、包含未登记字段或格式/枚举不合法。"
+    },
+    {
+      "code": "RPM_ROOT_CONTRACT_ID_MISMATCH",
+      "condition": "rootPlugins[].contract 解析出的插件前缀与 rootPlugins[].id 不一致。"
+    },
+    {
+      "code": "RPM_SERVICE_INVOKE_FORBIDS_ASK_ON_USE",
+      "condition": "在服务级 invokePolicy 中非法配置了 ask-on-use。"
+    },
+    {
+      "code": "RPM_ASK_ON_USE_REQUIRES_ASYNC",
+      "condition": "方法级 policy 设为 ask-on-use 但该方法未显式声明 async: true。"
+    },
+    {
+      "code": "RPM_DEPRECATED_SLOT_INVALID",
+      "condition": "非实现位使用弃用标记，或 replacedBy / deprecatedSince 在未标 deprecated 时出现或指向自身。"
+    },
+    {
+      "code": "RPM_MANIFEST_HASH_MISMATCH",
+      "condition": "manifestHash 与当前 RPM 正文按 JCS 规范化计算得到的 SHA-256 摘要不一致。"
+    }
+  ]
+}

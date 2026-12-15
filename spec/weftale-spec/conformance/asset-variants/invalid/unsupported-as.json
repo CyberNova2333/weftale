@@ -1,0 +1,15 @@
+{
+  "description": "违反 INV-ASSET-001：出现受支持交付形态之外的 as 类型 video。",
+  "expectedErrorCode": "ASSET_VARIANTS_UNSUPPORTED_AS",
+  "input": {
+    "format": 1,
+    "rules": [
+      {
+        "as": "video",
+        "variants": [
+          "hd"
+        ]
+      }
+    ]
+  }
+}

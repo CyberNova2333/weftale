@@ -1,0 +1,44 @@
+{
+  "description": "机制插槽的 replace 相位已被其他在用 Mod 占用。",
+  "expectedErrorCode": "GUARD_SLOT_REPLACE_TAKEN",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "buildChannel": "release",
+    "boot": {
+      "rpmHashMatches": true,
+      "rootEntryMatches": true
+    },
+    "unit": {
+      "id": "com.example.story-plugin",
+      "kind": "mod",
+      "hasCode": true,
+      "hasSecureUiAssets": false,
+      "touchesDecodePath": false,
+      "declaresPersistence": true,
+      "contractCompatible": true,
+      "irSupported": true,
+      "budgetOk": true,
+      "isolated": false,
+      "slotDeclared": true,
+      "targetPolicy": "public",
+      "slotReplaceTaken": true,
+      "slotNameTaken": false,
+      "capAvailable": true,
+      "requiresConsent": false,
+      "indeterminate": false
+    },
+    "signature": {
+      "state": "valid",
+      "algorithm": "ml-dsa-65",
+      "revoked": false,
+      "listed": true,
+      "keyConflict": false
+    },
+    "publisherName": {
+      "raw": "Example Studio",
+      "hasForbiddenChar": false,
+      "confusable": false,
+      "charsetValid": true
+    }
+  }
+}

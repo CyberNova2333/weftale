@@ -1,0 +1,20 @@
+{
+  "description": "标准零写边代码插件：可执行但四类写边全空（policy 纵然设为允许写边，分类仍保持 plugin）。",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "unitId": "example.stage-adapter-plugin",
+    "declaredKind": "plugin",
+    "hasExecutableCode": true,
+    "contentRole": "code",
+    "writes": {
+      "hooks": [],
+      "intercepts": [],
+      "isolateProvides": [],
+      "invokes": []
+    },
+    "policy": {
+      "allowWriteEdges": true,
+      "trustedMethods": ["stage:layer#setFilter"]
+    }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "description": "违反 INV-DIST-007：standalone 封闭单机关闭 Mod 时仍尝试开启扩展商店。",
+  "expectedErrorCode": "DIST_SHOP_REQUIRES_MODS_OR_NON_STANDALONE",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "appId": "bad-shop-standalone",
+    "buildMode": "release",
+    "targetPlatforms": ["web"],
+    "shellMode": "standalone",
+    "capabilities": {
+      "mods": false,
+      "extensionShop": { "mode": "official" },
+      "skins": false,
+      "translation": false,
+      "online": false,
+      "cloudSave": false,
+      "telemetry": { "enabled": false, "requireExplicitConsent": true },
+      "devTools": false
+    },
+    "officialPlugins": {
+      "battle": false,
+      "growth": false,
+      "collection": false,
+      "explore": false,
+      "translate": false,
+      "online": false,
+      "telemetry": false
+    },
+    "signing": { "requirePostQuantum": true, "allowLegacyEd25519VerifyOnly": false }
+  }
+}

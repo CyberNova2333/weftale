@@ -1,0 +1,16 @@
+{
+  "description": "违反 INV-ORPHAN-004：summary 包含本机绝对路径特征，违反 §20.7 中性提示约束。",
+  "expectedErrorCode": "ORPHAN_SUMMARY_PATH_LEAK",
+  "input": {
+    "schema": 2,
+    "unitId": "com.example.voice-pack",
+    "unitName": "示例语音扩展包",
+    "version": "1.2.0",
+    "blockId": "[\"public\",\"cache-01\",\"voice_cache\"]",
+    "summary": "位于 C:\\Users\\demo-player\\AppData\\Local\\weftale\\cache 的缓存块",
+    "bytes": 1024,
+    "firstWrittenAt": 1765800000000,
+    "lastClaimedAt": 1765800000000,
+    "cleanable": "public"
+  }
+}

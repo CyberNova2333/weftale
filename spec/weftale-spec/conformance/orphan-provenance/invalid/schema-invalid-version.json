@@ -1,0 +1,16 @@
+{
+  "description": "违反 INV-ORPHAN-001：旧版或损坏的 schema 值未迁移即送入 v2 校验（按 GC6 不予清理）。",
+  "expectedErrorCode": "ORPHAN_SCHEMA_INVALID",
+  "input": {
+    "schema": 1,
+    "unitId": "com.example.side-story",
+    "unitName": "支线章节包",
+    "version": "2.0.1",
+    "blockId": "[\"save\",\"01\",\"side_story\"]",
+    "summary": "存档槽「01」的「side_story」进度块",
+    "bytes": 2048,
+    "firstWrittenAt": 1765800000000,
+    "lastClaimedAt": 1765800000000,
+    "cleanable": "closed"
+  }
+}

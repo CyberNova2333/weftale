@@ -1,0 +1,16 @@
+{
+  "description": "cleanable 取值不在 public / closed 范围内。",
+  "expectedErrorCode": "ORPHAN_CLEANABLE_INVALID",
+  "input": {
+    "schema": 2,
+    "unitId": "com.example.voice-pack",
+    "unitName": "示例语音扩展包",
+    "version": "1.2.0",
+    "blockId": "[\"public\",\"cache-01\",\"voice_cache\"]",
+    "summary": "可清理数据块 cache-01:voice_cache",
+    "bytes": 1024,
+    "firstWrittenAt": 1765800000000,
+    "lastClaimedAt": 1765800000000,
+    "cleanable": "ephemeral"
+  }
+}

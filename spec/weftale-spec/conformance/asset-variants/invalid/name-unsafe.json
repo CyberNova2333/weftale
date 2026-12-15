@@ -1,0 +1,15 @@
+{
+  "description": "违反 INV-ASSET-003：变体名包含路径穿越字符 ../，必须拒绝。",
+  "expectedErrorCode": "ASSET_VARIANTS_NAME_UNSAFE",
+  "input": {
+    "format": 1,
+    "rules": [
+      {
+        "as": "texture",
+        "variants": [
+          "../escape"
+        ]
+      }
+    ]
+  }
+}

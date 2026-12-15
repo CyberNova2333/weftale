@@ -1,0 +1,34 @@
+{
+  "description": "违反 INV-DIST-005：custom 商店模式缺少 trustOrigin。",
+  "expectedErrorCode": "DIST_CUSTOM_SHOP_REQUIRES_ORIGINS",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "appId": "bad-custom-shop",
+    "buildMode": "release",
+    "targetPlatforms": ["web"],
+    "shellMode": "standalone",
+    "capabilities": {
+      "mods": true,
+      "extensionShop": {
+        "mode": "custom",
+        "registryOrigin": "https://registry.example.invalid"
+      },
+      "skins": false,
+      "translation": false,
+      "online": false,
+      "cloudSave": false,
+      "telemetry": { "enabled": false, "requireExplicitConsent": true },
+      "devTools": false
+    },
+    "officialPlugins": {
+      "battle": false,
+      "growth": false,
+      "collection": false,
+      "explore": false,
+      "translate": false,
+      "online": false,
+      "telemetry": false
+    },
+    "signing": { "requirePostQuantum": true, "allowLegacyEd25519VerifyOnly": false }
+  }
+}

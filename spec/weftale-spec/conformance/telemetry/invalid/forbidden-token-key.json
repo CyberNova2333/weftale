@@ -1,0 +1,18 @@
+{
+  "description": "违反 INV-TEL-003：payload 中出现被严格禁止的凭证键名 token。",
+  "expectedErrorCode": "TELEMETRY_FORBIDDEN_KEY",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "eventId": "evt_bad_key_0003",
+    "timestamp": "2026-12-15T10:06:00Z",
+    "appId": "example-live-launcher",
+    "frameworkVersion": "0.1.0",
+    "sessionNonce": "1122334455667788",
+    "category": "crash",
+    "name": "http.request_failed",
+    "payload": {
+      "statusCode": 401,
+      "authToken": "redacted-dummy-value"
+    }
+  }
+}

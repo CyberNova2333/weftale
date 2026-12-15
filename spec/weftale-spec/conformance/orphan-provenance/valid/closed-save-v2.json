@@ -1,0 +1,15 @@
+{
+  "description": "合法的 schema 2 closed 受保护存档进度块归属记录（含相同读写时间戳）。",
+  "input": {
+    "schema": 2,
+    "unitId": "com.example.side-story",
+    "unitName": "支线章节包",
+    "version": "2.0.1",
+    "blockId": "[\"save\",\"01\",\"side_story\"]",
+    "summary": "存档槽「01」的「side_story」进度块",
+    "bytes": 2048,
+    "firstWrittenAt": 1765800000000,
+    "lastClaimedAt": 1765800000000,
+    "cleanable": "closed"
+  }
+}

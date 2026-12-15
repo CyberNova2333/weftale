@@ -1,0 +1,43 @@
+{
+  "description": "release 构建下官方清单内已通过 ML-DSA-65 验签的标准插件，直接放行。",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "buildChannel": "release",
+    "boot": {
+      "rpmHashMatches": true,
+      "rootEntryMatches": true
+    },
+    "unit": {
+      "id": "com.example.story-plugin",
+      "kind": "plugin",
+      "hasCode": true,
+      "hasSecureUiAssets": false,
+      "touchesDecodePath": false,
+      "declaresPersistence": true,
+      "contractCompatible": true,
+      "irSupported": true,
+      "budgetOk": true,
+      "isolated": false,
+      "slotDeclared": true,
+      "targetPolicy": "public",
+      "slotReplaceTaken": false,
+      "slotNameTaken": false,
+      "capAvailable": true,
+      "requiresConsent": false,
+      "indeterminate": false
+    },
+    "signature": {
+      "state": "valid",
+      "algorithm": "ml-dsa-65",
+      "revoked": false,
+      "listed": true,
+      "keyConflict": false
+    },
+    "publisherName": {
+      "raw": "Example Studio",
+      "hasForbiddenChar": false,
+      "confusable": false,
+      "charsetValid": true
+    }
+  }
+}

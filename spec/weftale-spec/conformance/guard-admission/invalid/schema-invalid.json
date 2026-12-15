@@ -1,0 +1,44 @@
+{
+  "description": "buildChannel 非法枚举值触发 Schema 结构拒绝。",
+  "expectedErrorCode": "GUARD_SCHEMA_INVALID",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "buildChannel": "nightly",
+    "boot": {
+      "rpmHashMatches": true,
+      "rootEntryMatches": true
+    },
+    "unit": {
+      "id": "com.example.story-plugin",
+      "kind": "plugin",
+      "hasCode": true,
+      "hasSecureUiAssets": false,
+      "touchesDecodePath": false,
+      "declaresPersistence": true,
+      "contractCompatible": true,
+      "irSupported": true,
+      "budgetOk": true,
+      "isolated": false,
+      "slotDeclared": true,
+      "targetPolicy": "public",
+      "slotReplaceTaken": false,
+      "slotNameTaken": false,
+      "capAvailable": true,
+      "requiresConsent": false,
+      "indeterminate": false
+    },
+    "signature": {
+      "state": "valid",
+      "algorithm": "ml-dsa-65",
+      "revoked": false,
+      "listed": true,
+      "keyConflict": false
+    },
+    "publisherName": {
+      "raw": "Example Studio",
+      "hasForbiddenChar": false,
+      "confusable": false,
+      "charsetValid": true
+    }
+  }
+}

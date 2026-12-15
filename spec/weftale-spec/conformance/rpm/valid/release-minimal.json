@@ -1,0 +1,43 @@
+{
+  "description": "最小 release 模式 RPM：包含合法 rootPlugins、closed 服务、registry/mechanism 双类插槽与精确 JCS manifestHash。",
+  "input": {
+    "buildId": "2026.12.15-min01",
+    "buildChannel": "release",
+    "rootPlugins": [
+      {
+        "id": "kernel",
+        "contract": "kernel@1",
+        "entryHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      {
+        "id": "stage",
+        "contract": "stage@1",
+        "entryHash": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+      }
+    ],
+    "services": [
+      {
+        "owner": "stage",
+        "id": "stage:compose",
+        "policy": "closed"
+      }
+    ],
+    "slots": [
+      {
+        "owner": "stage",
+        "id": "stage:cast-renderer@1",
+        "policy": "public",
+        "kind": "registry"
+      },
+      {
+        "owner": "stage",
+        "id": "stage:resolve-effect",
+        "policy": "trusted",
+        "kind": "mechanism"
+      }
+    ],
+    "registries": [],
+    "builtinPacks": [],
+    "manifestHash": "sha256:973a9d1a73f2774e209d2719222d7eb481dfde669002214b9213aae040a9c1f9"
+  }
+}

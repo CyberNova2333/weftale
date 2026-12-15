@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://weftale.dev/schemas/orphan-provenance.v2.schema.json",
+  "title": "Weftale 孤儿数据块归属登记契约（Orphan Provenance Schema v2）",
+  "description": "定义框架在写入持久数据时自动记录的归属元数据（§20.3 / TBD 22），供启动期 boot:settled 扫描与受控垃圾清理弹窗展示；严禁由扩展单元自行上报或伪造。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "unitId",
+    "unitName",
+    "version",
+    "blockId",
+    "summary",
+    "bytes",
+    "firstWrittenAt",
+    "lastClaimedAt",
+    "cleanable"
+  ],
+  "properties": {
+    "schema": {
+      "type": "integer",
+      "const": 2,
+      "description": "归属登记结构版本号；现行规范为 schema 2（读入旧 schema 1 记录时仅作向前兼容迁移）。"
+    },
+    "unitId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.-]{2,127}$",
+      "description": "产生该数据块的单元跨版本稳定标识，严禁以内容哈希充当身份（§20.4）。"
+    },
+    "unitName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "从当前已装载已审单元清单抽取的人类可读显示名，不得由单元运行期自行改写。"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$",
+      "description": "最近写入或认领该数据块时的单元 SemVer 版本号。"
+    },
+    "blockId": {
+      "type": "string",
+      "minLength": 7,
+      "description": "由 [scope, slot, namespace] 三元组序列化而成的 JSON 数组字符串，唯一标识持久块。"
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "向用户展示的中性可读数据块摘要；严禁包含任何本机绝对路径（§20.7）。"
+    },
+    "bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "该数据块估算占用字节数（非负整数），参与单单元 64 MiB 空间阈值累计。"
+    },
+    "firstWrittenAt": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "首次写入登记时间戳（UTC 毫秒安全整数）。"
+    },
+    "lastClaimedAt": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "单元最近一次装载并实际接触数据的认领时间戳（UTC 毫秒），作为 30 天闲置计算起点。"
+    },
+    "cleanable": {
+      "type": "string",
+      "enum": ["public", "closed"],
+      "description": "可清理性分档：public 为本地可重算派生数据；closed 为受保护进度块（永不自动清理，须两步二次确认手动勾选剥离）。"
+    }
+  },
+  "x-invariants": [
+    {
+      "id": "INV-ORPHAN-001",
+      "rule": "record.schema == 2 && nonEmptyTrimmed(record.unitName) && nonEmptyTrimmed(record.summary)",
+      "description": "现行落盘归属记录须符合 schema 2，并由框架在写入或刷新认领时从已审清单写入可读名称与摘要。"
+    },
+    {
+      "id": "INV-ORPHAN-002",
+      "rule": "record.lastClaimedAt >= record.firstWrittenAt && record.bytes >= 0",
+      "description": "最后认领时间不得早于首次写入时间；占用字节数与时间戳均为非负安全整数。"
+    },
+    {
+      "id": "INV-ORPHAN-003",
+      "rule": "isJsonTuple3(record.blockId) && matches(namespace, /^[a-z0-9][a-z0-9_.-]{0,63}$/)",
+      "description": "blockId 必须能解析为非空 3 元字符串数组 [scope, slot, namespace]，其中 namespace 符合命名空间安全正则。"
+    },
+    {
+      "id": "INV-ORPHAN-004",
+      "rule": "!containsAbsoluteLocalPath(record.summary) && (record.cleanable == 'closed' => neverAutoChecked)",
+      "description": "向安全关键 UI 展示的摘要严禁泄露宿主本机绝对路径；closed 块默认受保护，永不自动清理，且跨设备云同步墓碑遵循 claimed-wins + pending-confirm。"
+    }
+  ],
+  "x-error-codes": [
+    {
+      "code": "ORPHAN_SCHEMA_INVALID",
+      "condition": "归属登记缺少必需字段、schema 不等于 2、存在未知字段或时间戳／字节非非负安全整数（按 GC6 不允许清理）。"
+    },
+    {
+      "code": "ORPHAN_TIMESTAMP_REGRESSION",
+      "condition": "lastClaimedAt 小于 firstWrittenAt，归属时间序列矛盾。"
+    },
+    {
+      "code": "ORPHAN_BLOCK_ID_INVALID",
+      "condition": "blockId 无法解析为非空 3 元字符串数组 [scope, slot, namespace]，或 namespace 不合命名规范。"
+    },
+    {
+      "code": "ORPHAN_SUMMARY_PATH_LEAK",
+      "condition": "summary 或 unitName 中出现宿主绝对目录或本机文件系统路径特征。"
+    },
+    {
+      "code": "ORPHAN_CLEANABLE_INVALID",
+      "condition": "cleanable 取值既非 public 也非 closed。"
+    }
+  ]
+}

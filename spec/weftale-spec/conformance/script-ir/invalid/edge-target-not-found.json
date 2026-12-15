@@ -1,0 +1,38 @@
+{
+  "description": "违反 INV-IR-002：边指向本图不存在的节点且不含跨图前缀。",
+  "expectedErrorCode": "IR_EDGE_NODE_NOT_FOUND",
+  "input": {
+    "ir": "1.0",
+    "id": "demo.prologue:scene01",
+    "entry": "start",
+    "nodes": {
+      "start": {
+        "body": [
+          {
+            "op": "core:say",
+            "args": {
+              "speaker": "Narrator",
+              "text": "清晨的风吹过街道。"
+            }
+          },
+          {
+            "op": "core:wait",
+            "args": {
+              "ms": 250
+            }
+          },
+          {
+            "op": "core:end"
+          }
+        ]
+      }
+    },
+    "edges": [
+      {
+        "id": "bad_edge",
+        "from": "start",
+        "to": "ghost_node"
+      }
+    ]
+  }
+}

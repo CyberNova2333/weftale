@@ -1,0 +1,31 @@
+{
+  "description": "违反 Schema 约束（DIST_PROFILE_SCHEMA_INVALID）：appId 包含非法大写字符。",
+  "expectedErrorCode": "DIST_PROFILE_SCHEMA_INVALID",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "appId": "INVALID_APP_ID",
+    "buildMode": "release",
+    "targetPlatforms": ["web"],
+    "shellMode": "standalone",
+    "capabilities": {
+      "mods": false,
+      "extensionShop": { "mode": "disabled" },
+      "skins": false,
+      "translation": false,
+      "online": false,
+      "cloudSave": false,
+      "telemetry": { "enabled": false, "requireExplicitConsent": true },
+      "devTools": false
+    },
+    "officialPlugins": {
+      "battle": false,
+      "growth": false,
+      "collection": false,
+      "explore": false,
+      "translate": false,
+      "online": false,
+      "telemetry": false
+    },
+    "signing": { "requirePostQuantum": true, "allowLegacyEd25519VerifyOnly": false }
+  }
+}

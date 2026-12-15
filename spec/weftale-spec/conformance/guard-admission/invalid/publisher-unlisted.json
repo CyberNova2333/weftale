@@ -1,0 +1,44 @@
+{
+  "description": "三态裁决为待用户裁决：签名有效但发布者不在官方清单内（TOFU）。",
+  "expectedErrorCode": "GUARD_PUBLISHER_UNLISTED",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "buildChannel": "release",
+    "boot": {
+      "rpmHashMatches": true,
+      "rootEntryMatches": true
+    },
+    "unit": {
+      "id": "com.example.story-plugin",
+      "kind": "plugin",
+      "hasCode": true,
+      "hasSecureUiAssets": false,
+      "touchesDecodePath": false,
+      "declaresPersistence": true,
+      "contractCompatible": true,
+      "irSupported": true,
+      "budgetOk": true,
+      "isolated": false,
+      "slotDeclared": true,
+      "targetPolicy": "public",
+      "slotReplaceTaken": false,
+      "slotNameTaken": false,
+      "capAvailable": true,
+      "requiresConsent": false,
+      "indeterminate": false
+    },
+    "signature": {
+      "state": "valid",
+      "algorithm": "ml-dsa-65",
+      "revoked": false,
+      "listed": false,
+      "keyConflict": false
+    },
+    "publisherName": {
+      "raw": "Example Studio",
+      "hasForbiddenChar": false,
+      "confusable": false,
+      "charsetValid": true
+    }
+  }
+}

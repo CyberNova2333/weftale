@@ -10,6 +10,7 @@ import { offlinePlugin } from './build/offline-plugin.ts'
 import { isolationPlugin } from './build/isolation-plugin.ts'
 import { acgcoreWasm } from './build/acgcore-plugin.ts'
 import { parseWebOrigins, shellCsp, trustCsp, type WebOrigins } from './build/web-origins.ts'
+import { loadDistributionProfile } from './build/distribution-profile.ts'
 
 // 开发期的两个源（设计文稿 TBD 16 I1：开发服务器的第二个端口作信任页的独立源）。生产子域仍待定。
 export const DEV_SHELL_ORIGIN = 'http://localhost:5173'
@@ -64,17 +65,30 @@ export default defineConfig(({ mode }) => {
     ? parseWebOrigins(process.env.ADV_WEB_SHELL_ORIGIN, process.env.ADV_WEB_TRUST_ORIGIN) : undefined
   const origins = web ?? (channel === 'release' ? { shell: '', trust: '' } : { shell: DEV_SHELL_ORIGIN, trust: DEV_TRUST_ORIGIN })
   const pages = web !== undefined && process.env.ADV_WEB_PAGES === '1'
+  const resolvedProfile = isTest
+    ? undefined
+    : loadDistributionProfile(process.env.ADV_DISTRIBUTION_PROFILE, channel, target, pages)
   return {
     // 网页发布用相对基址，可部署到子路径（Q83）
     ...(web ? { base: './' } : {}),
     build: { manifest: pages, license: { fileName: noticeReport } },
-    plugins: [runtimeNotices(), unicodeData(), isolationPlugin(), acgcoreWasm(), ...(isTest ? [] : [rpmPlugin(channel, target)]), ...(web ? [webCspFiles(web), ...(target === 'runtime' ? [offlinePlugin(web)] : [])] : [])],
+    plugins: [runtimeNotices(), unicodeData(), isolationPlugin(), acgcoreWasm(), ...(isTest ? [] : [rpmPlugin(channel, target, resolvedProfile)]), ...(web ? [webCspFiles(web), ...(target === 'runtime' ? [offlinePlugin(web)] : [])] : [])],
     define: isTest ? {} : {
       __ADV_EDITOR__: JSON.stringify(target === 'editor'),
       __ADV_WEB_PAGES__: JSON.stringify(pages),
       __ADV_SHELL_ORIGIN__: JSON.stringify(origins.shell),
       __ADV_TRUST_ORIGIN__: JSON.stringify(origins.trust),
       __ADV_TRUST_PAGE__: JSON.stringify(origins.trust ? `${origins.trust}/trust.html` : ''),
+      ...(resolvedProfile ? {
+        __ADV_PROFILE_SHELL_MODE__: JSON.stringify(resolvedProfile.profile.shellMode),
+        __ADV_PROFILE_MODS__: JSON.stringify(resolvedProfile.profile.capabilities.mods),
+        __ADV_PROFILE_SHOP_MODE__: JSON.stringify(resolvedProfile.profile.capabilities.extensionShop.mode),
+        __ADV_PROFILE_SKINS__: JSON.stringify(resolvedProfile.profile.capabilities.skins),
+        __ADV_PROFILE_ONLINE__: JSON.stringify(resolvedProfile.profile.capabilities.online),
+        __ADV_PROFILE_CLOUD_SAVE__: JSON.stringify(resolvedProfile.profile.capabilities.cloudSave),
+        __ADV_PROFILE_TRANSLATION__: JSON.stringify(resolvedProfile.profile.capabilities.translation),
+        __ADV_PROFILE_ALLOW_LEGACY_ED25519__: JSON.stringify(resolvedProfile.profile.signing.allowLegacyEd25519VerifyOnly),
+      } : {}),
     },
     // 测试模式不加 CSP：Vitest 浏览器页自身依赖内联脚本
     server: { port: 5173, strictPort: true, headers: isTest ? {} : { 'Content-Security-Policy': WEB_CSP } },

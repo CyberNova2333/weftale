@@ -1,0 +1,22 @@
+{
+  "description": "违反 INV-IR-004：core:jump 跳转到当前节点不存在的标签。",
+  "expectedErrorCode": "IR_JUMP_LABEL_NOT_FOUND",
+  "input": {
+    "ir": "1.0",
+    "id": "demo.prologue:scene01",
+    "entry": "start",
+    "nodes": {
+      "start": {
+        "body": [
+          {
+            "op": "core:jump",
+            "args": {
+              "to": "missing_label"
+            }
+          }
+        ]
+      }
+    },
+    "edges": []
+  }
+}

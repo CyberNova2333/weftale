@@ -1,0 +1,36 @@
+{
+  "description": "纯封闭单机成品游戏：关闭全部 Mod、商店、翻译、联网与遥测，仅保留单作品最小运行时。",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "appId": "example-standalone-vn",
+    "buildMode": "release",
+    "targetPlatforms": ["web", "tauri-desktop"],
+    "shellMode": "standalone",
+    "capabilities": {
+      "mods": false,
+      "extensionShop": { "mode": "disabled" },
+      "skins": false,
+      "translation": false,
+      "online": false,
+      "cloudSave": false,
+      "telemetry": {
+        "enabled": false,
+        "requireExplicitConsent": true
+      },
+      "devTools": false
+    },
+    "officialPlugins": {
+      "battle": false,
+      "growth": false,
+      "collection": false,
+      "explore": false,
+      "translate": false,
+      "online": false,
+      "telemetry": false
+    },
+    "signing": {
+      "requirePostQuantum": true,
+      "allowLegacyEd25519VerifyOnly": false
+    }
+  }
+}

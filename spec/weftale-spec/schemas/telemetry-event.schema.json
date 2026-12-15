@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://weftale.dev/schemas/telemetry-event/1.0.0.json",
+  "title": "Weftale 轻量遥测上报事件契约（Telemetry Event v1）",
+  "description": "定义客户端向独立服务端框架上报匿名运行遥测事件的极简信封格式与隐私护栏；当发行 Profile 关闭遥测时，整个上报通道在构建期被静态剥离。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "eventId",
+    "timestamp",
+    "appId",
+    "frameworkVersion",
+    "sessionNonce",
+    "category",
+    "name",
+    "payload"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0.0",
+      "description": "遥测事件契约版本号，固定为 1.0.0。"
+    },
+    "eventId": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_-]{8,64}$",
+      "description": "单条事件的幂等去重编号。"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "事件产生时间的 ISO 8601 UTC 时间戳。"
+    },
+    "appId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{2,63}$",
+      "description": "对应发行配置中的作品唯一标识。"
+    },
+    "frameworkVersion": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$",
+      "description": "运行期框架语义化版本号。"
+    },
+    "sessionNonce": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{16,64}$",
+      "description": "单次运行期生成的随机匿名会话令牌，不关联用户长期账号。"
+    },
+    "category": {
+      "type": "string",
+      "enum": ["crash", "performance", "lifecycle", "custom"],
+      "description": "遥测事件分类。"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.:-]{2,63}$",
+      "description": "结构化事件名（例如 startup.ready、stage.fps_drop）。"
+    },
+    "payload": {
+      "type": "object",
+      "maxProperties": 32,
+      "additionalProperties": {
+        "type": ["string", "number", "boolean", "null"]
+      },
+      "description": "扁平化基础类型载荷（最多 32 个键值，严禁嵌套对象、敏感凭证、玩家存档内容与本机绝对路径）。"
+    }
+  },
+  "x-invariants": [
+    {
+      "id": "INV-TEL-001",
+      "rule": "!profile.capabilities.telemetry.enabled => in('telemetry-sink-client', prunedModules)",
+      "description": "遥测默认关闭；发行配置未启用时，遥测客户端上报模块必须在构建期从产物彻底裁除。"
+    },
+    {
+      "id": "INV-TEL-002",
+      "rule": "consentGranted && nonBlockingFireAndForget(sink)",
+      "description": "仅在取得用户显式同意后允许发送，且传输失败或离线时必须静默退让、不阻塞主线程与剧情运行。"
+    },
+    {
+      "id": "INV-TEL-003",
+      "rule": "!hasForbiddenKey(payload) && !containsLocalPath(payload)",
+      "description": "载荷键名严禁出现敏感凭证或个人识别字段，值中严禁泄露用户目录等本机绝对路径。"
+    },
+    {
+      "id": "INV-TEL-004",
+      "rule": "objectKeys(payload).length <= 32 && utf8Bytes(payload) <= 8192",
+      "description": "单次事件载荷必须为不超过 32 个扁平键的基础类型，且序列化后 UTF-8 总体积不超过 8192 字节。"
+    }
+  ],
+  "x-error-codes": [
+    {
+      "code": "TELEMETRY_SCHEMA_INVALID",
+      "condition": "遥测事件不符合 telemetry-event JSON Schema 约束。"
+    },
+    {
+      "code": "TELEMETRY_FORBIDDEN_KEY",
+      "condition": "payload 中出现被禁止的隐私、凭证或存档键名。"
+    },
+    {
+      "code": "TELEMETRY_LOCAL_PATH_LEAK",
+      "condition": "事件字符串值中检测到用户宿主目录或驱动器绝对路径特征。"
+    },
+    {
+      "code": "TELEMETRY_PAYLOAD_TOO_LARGE",
+      "condition": "payload 序列化后超出 8192 字节硬上限。"
+    }
+  ]
+}

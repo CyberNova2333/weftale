@@ -1,0 +1,7 @@
+{
+  "description": "顶层空 rules 数组合法：允许高优先级包整份覆盖以恢复原文件选择（INV-ASSET-004）。",
+  "input": {
+    "format": 1,
+    "rules": []
+  }
+}

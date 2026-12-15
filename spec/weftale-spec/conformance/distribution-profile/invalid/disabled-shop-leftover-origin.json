@@ -1,0 +1,34 @@
+{
+  "description": "违反 INV-DIST-006：禁用商店模式却仍残留 registryOrigin。",
+  "expectedErrorCode": "DIST_DISABLED_SHOP_FORBIDS_ORIGINS",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "appId": "bad-disabled-shop",
+    "buildMode": "release",
+    "targetPlatforms": ["web"],
+    "shellMode": "standalone",
+    "capabilities": {
+      "mods": false,
+      "extensionShop": {
+        "mode": "disabled",
+        "registryOrigin": "https://registry.example.invalid"
+      },
+      "skins": false,
+      "translation": false,
+      "online": false,
+      "cloudSave": false,
+      "telemetry": { "enabled": false, "requireExplicitConsent": true },
+      "devTools": false
+    },
+    "officialPlugins": {
+      "battle": false,
+      "growth": false,
+      "collection": false,
+      "explore": false,
+      "translate": false,
+      "online": false,
+      "telemetry": false
+    },
+    "signing": { "requirePostQuantum": true, "allowLegacyEd25519VerifyOnly": false }
+  }
+}

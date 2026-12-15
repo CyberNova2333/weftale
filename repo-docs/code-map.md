@@ -8,6 +8,7 @@
 | `build/pages-ui.mjs`、`build/pages-stage.mjs`、`build/pages-compose.mjs` | 共用文档主题、品牌与显示设置，按公开提交确定性组装主站首页（合并运行时／编辑器入口与扩展商店入口）、两类初始化页、离线首页与对应源码信息页 | `renderHomePage / renderBootstrapPage / renderOfflinePage / renderSourcePage` | `.github/workflows/preview-pages.yml` 与 `test/unit/pages-stage.test.ts` 调用 |
 | `build/pages-preview.py`、`.github/workflows/preview-pages.yml` | 手动更新双源预览，固定日期与构建产物、协调独立信任仓从公开提交直接确定性构建并切换主站、执行公网三引擎验收 | `inspect / promote_trust / verify_trust / verify_final` | `test/host/pages-preview-test.py`、`test/research/pages-live/verify.py`；操作见[发布运维](../build/pages-publication.md) |
 | `keys/registry-root.json`、`build/signing-list.ts`、`build/rpm-plugin.ts` | 嵌入官方扩展商店 `Root v1` 离线根锚点与客户端签名清单信任根，供构建期校验并注入独立信任通道 | `EMBEDDED_REGISTRY_ROOT / ROOT_LIST` | `src/boot/trust.ts` 与 `test/contract/signing-list.test.ts` |
+| `spec/weftale-spec/`、`spec/weftale-spec.lock.json`、`tools/sync-spec.mjs`、`build/distribution-profile.ts`、`build/json-schema-lite.ts`、`build/distribute.mjs` | 固定锁定 `weftale-spec` 的 Schema、一致性向量与求值器，在构建期校验证件并按发行配置静态裁剪可选根插件、内置包与前端模块 | `verifySpecSnapshot / validateDistributionProfile / loadDistributionProfile / filterBuiltinPacks` | `vite.config.ts`、`build/rpm-plugin.ts` 与 `test/unit/spec-conformance.test.ts` |
 | `src/boot/` | 外壳挂载、唯一宿主环境判定、60 秒总时限与信任页入口 | `src/boot/main.ts` | 应用主入口与事务回滚统筹 |
 | `build/framework-version.ts`、`src/shared/framework-version.ts`、`src/host/shared/registry-context.ts` | 核对应用发行版本并建立不可由扩展替换的 Registry 环境与 PQ 验签绑定 | `readFrameworkVersion / createRegistryHostContext` | boot 消费虚拟构建版本；原生握手核对同一发行版本 |
 | `src/boot/managed-load.ts`、`src/boot/registry-coordinator.ts`、`src/shared/managed-load.ts`、`src/shared/registry-types.ts`、`src/core/kernel/loader.ts` | 私有一次性许可、完整 ZIP 事实、受管执行边界复核与扩展商店 P3 安装协调（`handleInstallUrl` / `installFromIntent` / `restoreInstalledGraph` / 吊销巡检 / Web Locks） | `createManagedLoadAuthority / createRegistryCoordinator / loadManaged` | 保留普通与离线手动导入入口；`BootResult.registry` 与 `frame.registry` 不暴露给 `shell`、`globalThis` 或 Cordis 根上下文 |
@@ -57,6 +58,7 @@
 | 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
 | --- | --- | --- | --- |
 | `src/shared/rpm.ts` | RPM 形状防篡改校验与 JCS+SHA-256 哈希同算实现 | `isRpmShape / computeManifestHash / hashedRpmFields` | `build/rpm-plugin.ts`、`src/boot/main.ts` |
+| `src/shared/build-profile.ts` | 构建期发行能力冻结对应的纯函数 Guard 准入规则（禁 Mod、禁皮肤写入、拒收历史 Ed25519 签名） | `createProfileGuardRules / ProfileGuardOptions` | `src/boot/main.ts`、`test/unit/distribution-pruning.test.ts` |
 | `src/shared/slots.ts`、`src/core/kernel/{loader,guard/proxy}.ts` | 标准槽位先校验再按实际插入记账；清理按请求与条目身份配对，覆盖异常和同步卸载 | `ImplSlot.register / MechanismSlot.hook / WriteAuthorizer` | `test/contract/slot-write-accounting.test.ts`、`test/contract/deprecated-slot.test.ts` |
 
 相关验证：`test/unit/rpm.test.ts`、`test/unit/layering.test.ts`。
@@ -101,6 +103,7 @@
 | 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
 | --- | --- | --- | --- |
 | `test/unit/layering.test.ts` | 静态扫描源码禁止跨根插件互导、禁止核心层直接引用宿主或 `cordis` 运行时 | 五项分层依赖断言 | `pnpm run test:node` |
+| `test/unit/spec-conformance.test.ts`、`test/unit/distribution-pruning.test.ts` | 校验 `weftale-spec` 快照完整性、8 组 Schema 与 87 份向量及 `standalone-closed` 真实 Vite 静态裁剪 | `verifySpecSnapshot / loadDistributionProfile / createProfileGuardRules` | `pnpm run spec:check` 与 `pnpm run test:node` |
 | `test/unit/rpm.test.ts`、`test/unit/web-origins.test.ts` | 验证 `runtime`/`editor` 目标插件集差异、前后端哈希等价性、弃用实现位约束与网页发布回环源拒收 | `loadContracts / computeManifestHash / parseWebOrigins` | `pnpm run test:node` |
 | `test/unit/boot-deadline.test.ts` | 覆盖按时返回、异常逆序回滚与超时后滞后协程拦截 | `withDeadline / BOOT_DEADLINE_MS` | `pnpm run test:node` |
 | `test/unit/guard-policy-tree.test.ts` | 验证策略树匹配、可拓展 `GuardRule` 管线与细粒度契约/RPM 校验 | `evaluateGuard / validateContractDecl / isRpmShape` | `pnpm exec vitest run --project node` |

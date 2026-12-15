@@ -1,0 +1,19 @@
+{
+  "description": "合法匿名生命周期上报：不含隐私字段或本机绝对路径，体积远低于 8192 字节上限。",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "eventId": "evt_startup_0001",
+    "timestamp": "2026-12-15T10:00:00Z",
+    "appId": "example-live-launcher",
+    "frameworkVersion": "0.1.0",
+    "sessionNonce": "a1b2c3d4e5f60718",
+    "category": "lifecycle",
+    "name": "startup.ready",
+    "payload": {
+      "platform": "web",
+      "renderer": "pixi",
+      "coldStartMs": 412,
+      "modsLoaded": 0
+    }
+  }
+}

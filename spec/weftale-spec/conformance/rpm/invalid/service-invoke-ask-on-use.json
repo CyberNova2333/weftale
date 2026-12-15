@@ -1,0 +1,45 @@
+{
+  "description": "违反 INV-RPM-002：在服务整体级 invokePolicy 设为 ask-on-use。",
+  "expectedErrorCode": "RPM_SERVICE_INVOKE_FORBIDS_ASK_ON_USE",
+  "input": {
+    "buildId": "2026.12.15-min01",
+    "buildChannel": "release",
+    "rootPlugins": [
+      {
+        "id": "kernel",
+        "contract": "kernel@1",
+        "entryHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      {
+        "id": "stage",
+        "contract": "stage@1",
+        "entryHash": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+      }
+    ],
+    "services": [
+      {
+        "owner": "stage",
+        "id": "stage:compose",
+        "policy": "closed",
+        "invokePolicy": "ask-on-use"
+      }
+    ],
+    "slots": [
+      {
+        "owner": "stage",
+        "id": "stage:cast-renderer@1",
+        "policy": "public",
+        "kind": "registry"
+      },
+      {
+        "owner": "stage",
+        "id": "stage:resolve-effect",
+        "policy": "trusted",
+        "kind": "mechanism"
+      }
+    ],
+    "registries": [],
+    "builtinPacks": [],
+    "manifestHash": "sha256:ee828145b312c8e8225039278ba7a11b75a28d12386ed078d5985c500c985a97"
+  }
+}

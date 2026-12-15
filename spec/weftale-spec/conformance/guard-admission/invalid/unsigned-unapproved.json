@@ -1,0 +1,41 @@
+{
+  "description": "三态裁决为待用户裁决：未签名数据包首次装载或归档哈希变更等待批准。",
+  "expectedErrorCode": "GUARD_UNSIGNED_UNAPPROVED",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "buildChannel": "release",
+    "boot": {
+      "rpmHashMatches": true,
+      "rootEntryMatches": true
+    },
+    "unit": {
+      "id": "com.example.story-plugin",
+      "kind": "datapack",
+      "hasCode": false,
+      "hasSecureUiAssets": false,
+      "touchesDecodePath": false,
+      "declaresPersistence": false,
+      "contractCompatible": true,
+      "irSupported": true,
+      "budgetOk": true,
+      "isolated": false,
+      "slotDeclared": true,
+      "targetPolicy": "public",
+      "slotReplaceTaken": false,
+      "slotNameTaken": false,
+      "capAvailable": true,
+      "requiresConsent": false,
+      "indeterminate": false
+    },
+    "signature": {
+      "state": "unsigned",
+      "unsignedApproved": false
+    },
+    "publisherName": {
+      "raw": "Example Studio",
+      "hasForbiddenChar": false,
+      "confusable": false,
+      "charsetValid": true
+    }
+  }
+}

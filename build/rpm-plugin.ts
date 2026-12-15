@@ -24,6 +24,11 @@ import { readSigningConfig } from './signing-list.ts'
 import { builtinPackJson, readBuiltinPacks, type BuiltinPack } from './builtin-packs.ts'
 import { IR_V1_SCHEMA } from '../src/shared/ir.ts'
 import { FRAMEWORK_VERSION_FILES, readFrameworkVersion } from './framework-version.ts'
+import {
+  OPTIONAL_OFFICIAL_PLUGINS,
+  type DistributionProfile,
+  type ResolvedBuildProfile,
+} from './distribution-profile.ts'
 
 export { MARKERS } from './scan-release.mjs'
 export const DEV_MARKER = '__ADV_DEV_ONLY_MOUNT__'
@@ -36,6 +41,22 @@ const CORE_DIR = resolve(ROOT, 'src/core')
 const BUILTIN_DIR = resolve(ROOT, 'builtin')
 const builtinEntries = (packs: BuiltinPack[]) => packs.map((p) => ({ id: p.id, archiveHash: p.archiveHash }))
 
+function isOptionalPluginPruned(id: string, target: BuildTarget, profile?: DistributionProfile): boolean {
+  if (!profile || target !== 'runtime') return false
+  return (OPTIONAL_OFFICIAL_PLUGINS as readonly string[]).includes(id)
+    && profile.officialPlugins[id as (typeof OPTIONAL_OFFICIAL_PLUGINS)[number]] === false
+}
+
+/** 按分布配置裁剪内置数据／皮肤包，确保未启用的能力包不进入 RPM 与构建产物。 */
+export function filterBuiltinPacks(packs: BuiltinPack[], profile?: DistributionProfile): BuiltinPack[] {
+  if (!profile) return packs
+  return packs.filter((p) => {
+    if (p.id === 'framework.battle' && !profile.officialPlugins.battle) return false
+    if (p.id === 'framework.skins' && !profile.capabilities.skins) return false
+    return true
+  })
+}
+
 /** 构建目标（Q49／Q54）：游戏运行时不含编辑器，编辑器内嵌运行时。 */
 export type BuildTarget = 'runtime' | 'editor'
 /** 只进 editor 目标的根插件。 */
@@ -43,9 +64,11 @@ export const EDITOR_ONLY_ROOTS: readonly string[] = ['author']
 
 const sha256 = (data: string | Uint8Array) => 'sha256:' + createHash('sha256').update(data).digest('hex')
 
-export async function loadContracts(target: BuildTarget = 'runtime'): Promise<ContractDecl[]> {
+export async function loadContracts(target: BuildTarget = 'runtime', profile?: DistributionProfile): Promise<ContractDecl[]> {
   const ids = readdirSync(CORE_DIR, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)
-    .filter((id) => target === 'editor' || !EDITOR_ONLY_ROOTS.includes(id)).sort()
+    .filter((id) => target === 'editor' || !EDITOR_ONLY_ROOTS.includes(id))
+    .filter((id) => !isOptionalPluginPruned(id, target, profile))
+    .sort()
   const out: ContractDecl[] = []
   const errors: string[] = []
   for (const id of ids) {
@@ -91,7 +114,7 @@ function buildId(channel: BuildChannel): string {
   return `${date}-${rev}${dirty ? '-dirty' : ''}`
 }
 
-export function rpmPlugin(channel: BuildChannel, target: BuildTarget = 'runtime'): Plugin {
+export function rpmPlugin(channel: BuildChannel, target: BuildTarget = 'runtime', resolvedProfile?: ResolvedBuildProfile): Plugin {
   let contracts: ContractDecl[] = []
   let id = ''
   let server: ViteDevServer | undefined
@@ -107,14 +130,15 @@ export function rpmPlugin(channel: BuildChannel, target: BuildTarget = 'runtime'
       if (!res.ok) throw new Error(`开发服务器取不到根插件入口：${c.id}`)
       hashes[c.id] = sha256(new Uint8Array(await res.arrayBuffer()))
     }
-    return finishRpm(rpmBody(contracts, 'debug', id, hashes, builtinEntries(readBuiltinPacks(BUILTIN_DIR))))
+    const packs = filterBuiltinPacks(readBuiltinPacks(BUILTIN_DIR), resolvedProfile?.profile)
+    return finishRpm(rpmBody(contracts, 'debug', id, hashes, builtinEntries(packs)))
   }
 
   return {
     name: 'adv-rpm',
     async config(_, env) {
       readFrameworkVersion(ROOT)
-      contracts = await loadContracts(target)
+      contracts = await loadContracts(target, resolvedProfile?.profile)
       id = buildId(channel)
       signing = await readSigningConfig(resolve(ROOT, 'keys'), channel)
       if (env.command === 'build') {
@@ -165,7 +189,7 @@ export function rpmPlugin(channel: BuildChannel, target: BuildTarget = 'runtime'
       // 内置包：开发服务器按当前 builtin/ 目录即时生成（与产物同一形状）
       s.middlewares.use('/builtin/', (req, res, next) => {
         const id = decodeURIComponent((req.url ?? '').replace(/^\//, '').replace(/\.json$/, ''))
-        const pack = readBuiltinPacks(BUILTIN_DIR).find((p) => p.id === id)
+        const pack = filterBuiltinPacks(readBuiltinPacks(BUILTIN_DIR), resolvedProfile?.profile).find((p) => p.id === id)
         if (!pack) return next()
         res.setHeader('content-type', 'application/json')
         res.end(builtinPackJson(pack))
@@ -193,6 +217,31 @@ export function rpmPlugin(channel: BuildChannel, target: BuildTarget = 'runtime'
     generateBundle: {
       order: 'post',
       handler(_options, bundle) {
+        if (target === 'runtime' && bundle['core/author.js']) {
+          this.error('INV-DIST-009：runtime 产物中不得包含编辑器根插件 core/author.js')
+        }
+        const profile = resolvedProfile?.profile
+        if (profile && target === 'runtime') {
+          for (const optId of OPTIONAL_OFFICIAL_PLUGINS) {
+            if (!profile.officialPlugins[optId] && bundle[`core/${optId}.js`]) {
+              this.error(`分布配置裁剪失败：产物仍包含已禁用的官方插件 core/${optId}.js`)
+            }
+          }
+          if (profile.capabilities.extensionShop.mode === 'disabled') {
+            for (const file of Object.values(bundle)) {
+              if (file.type === 'chunk' && file.code.includes('weftale-registry-coordinator')) {
+                this.error(`分布配置裁剪失败：extensionShop 已禁用，但 ${file.fileName} 仍包含扩展商店协调器代码`)
+              }
+            }
+          }
+          if (!profile.capabilities.online) {
+            for (const file of Object.values(bundle)) {
+              if (file.type === 'chunk' && (file.code.includes('online-hub-dialog') || file.code.includes('online-hub-modal'))) {
+                this.error(`分布配置裁剪失败：online 已禁用，但 ${file.fileName} 仍包含联机中心界面代码`)
+              }
+            }
+          }
+        }
         const hashes: Record<string, string> = {}
         for (const c of contracts) {
           const chunk = bundle[`core/${c.id}.js`]
@@ -200,7 +249,7 @@ export function rpmPlugin(channel: BuildChannel, target: BuildTarget = 'runtime'
           if (chunk.code.includes(HASH_PLACEHOLDER)) this.error(`根插件 ${c.id} 的入口里出现了 boot 常量，会造成哈希循环`)
           hashes[c.id] = sha256(chunk.code)
         }
-        const packs = readBuiltinPacks(BUILTIN_DIR)
+        const packs = filterBuiltinPacks(readBuiltinPacks(BUILTIN_DIR), profile)
         const rpm = finishRpm(rpmBody(contracts, channel, id, hashes, builtinEntries(packs)))
         for (const pack of packs) this.emitFile({ type: 'asset', fileName: `builtin/${pack.id}.json`, source: builtinPackJson(pack) })
         let filled = 0
@@ -214,6 +263,32 @@ export function rpmPlugin(channel: BuildChannel, target: BuildTarget = 'runtime'
         this.emitFile({ type: 'asset', fileName: 'rpm.json', source: JSON.stringify(rpm, null, 2) + '\n' })
         // 内部剧本 IR 的 schema 随产物提供（TBD 11 A13）
         this.emitFile({ type: 'asset', fileName: 'ir-1.schema.json', source: JSON.stringify(IR_V1_SCHEMA, null, 2) + '\n' })
+        if (resolvedProfile?.explicit) {
+          this.emitFile({
+            type: 'asset',
+            fileName: 'distribution-report.json',
+            source: JSON.stringify({
+              appId: resolvedProfile.profile.appId,
+              schemaVersion: resolvedProfile.profile.schemaVersion,
+              buildMode: resolvedProfile.profile.buildMode,
+              shellMode: resolvedProfile.profile.shellMode,
+              ok: resolvedProfile.evaluation.ok,
+              activeModules: resolvedProfile.evaluation.activeModules,
+              prunedModules: resolvedProfile.evaluation.prunedModules,
+              capabilities: {
+                mods: resolvedProfile.profile.capabilities.mods,
+                extensionShop: resolvedProfile.profile.capabilities.extensionShop.mode,
+                skins: resolvedProfile.profile.capabilities.skins,
+                translation: resolvedProfile.profile.capabilities.translation,
+                online: resolvedProfile.profile.capabilities.online,
+                cloudSave: resolvedProfile.profile.capabilities.cloudSave,
+                telemetry: resolvedProfile.profile.capabilities.telemetry.enabled,
+                devTools: resolvedProfile.profile.capabilities.devTools,
+              },
+              signing: resolvedProfile.profile.signing,
+            }, null, 2) + '\n',
+          })
+        }
         if (channel === 'release') {
           for (const file of Object.values(bundle)) {
             const bytes = file.type === 'chunk' ? new TextEncoder().encode(file.code) : typeof file.source === 'string' ? new TextEncoder().encode(file.source) : file.source

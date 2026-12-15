@@ -1,0 +1,41 @@
+{
+  "description": "联网运营成品大厅：接入制作方私有商店、开启联网／云存档与显式同意遥测，使用 launcher 外壳。",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "appId": "example-live-launcher",
+    "buildMode": "release",
+    "targetPlatforms": ["web", "tauri-desktop"],
+    "shellMode": "launcher",
+    "capabilities": {
+      "mods": true,
+      "extensionShop": {
+        "mode": "custom",
+        "registryOrigin": "https://registry.example.invalid",
+        "trustOrigin": "https://trust.example.invalid"
+      },
+      "skins": true,
+      "translation": true,
+      "online": true,
+      "cloudSave": true,
+      "telemetry": {
+        "enabled": true,
+        "endpoint": "https://telemetry.example.invalid/v1/events",
+        "requireExplicitConsent": true
+      },
+      "devTools": false
+    },
+    "officialPlugins": {
+      "battle": true,
+      "growth": true,
+      "collection": true,
+      "explore": true,
+      "translate": true,
+      "online": true,
+      "telemetry": true
+    },
+    "signing": {
+      "requirePostQuantum": true,
+      "allowLegacyEd25519VerifyOnly": false
+    }
+  }
+}

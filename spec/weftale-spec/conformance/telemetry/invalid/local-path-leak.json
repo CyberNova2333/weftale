@@ -1,0 +1,17 @@
+{
+  "description": "违反 INV-TEL-003：payload 字符串值包含宿主用户目录绝对路径，导致隐私路径泄露风险。",
+  "expectedErrorCode": "TELEMETRY_LOCAL_PATH_LEAK",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "eventId": "evt_bad_path_0004",
+    "timestamp": "2026-12-15T10:07:00Z",
+    "appId": "example-live-launcher",
+    "frameworkVersion": "0.1.0",
+    "sessionNonce": "1122334455667788",
+    "category": "crash",
+    "name": "storage.read_error",
+    "payload": {
+      "errorMessage": "ENOENT: open C:\\Users\\demo-player\\Documents\\save.json"
+    }
+  }
+}

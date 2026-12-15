@@ -1,0 +1,21 @@
+{
+  "description": "违反 INV-CLASS-003：伪报为 plugin，但实际上声明了写边。",
+  "expectedErrorCode": "GUARD_CLASSIFICATION_MISMATCH",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "unitId": "bad.disguised-mod",
+    "declaredKind": "plugin",
+    "hasExecutableCode": true,
+    "contentRole": "code",
+    "writes": {
+      "hooks": ["battle:damage-pipeline@1"],
+      "intercepts": [],
+      "isolateProvides": [],
+      "invokes": []
+    },
+    "policy": {
+      "allowWriteEdges": true,
+      "trustedMethods": []
+    }
+  }
+}

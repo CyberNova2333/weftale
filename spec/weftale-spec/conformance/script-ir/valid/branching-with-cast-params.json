@@ -1,0 +1,107 @@
+{
+  "description": "合法 IR v1.1 分支剧本图：涵盖 core:cast params、core:choice、节点内 jump 与条件边。",
+  "input": {
+    "ir": "1.1",
+    "id": "demo.chapter1:branch",
+    "entry": "intro",
+    "nodes": {
+      "intro": {
+        "body": [
+          {
+            "op": "core:bg",
+            "args": {
+              "asset": "assets/demo/main/bg_street.png",
+              "ms": 300
+            }
+          },
+          {
+            "op": "core:cast",
+            "args": {
+              "id": "heroine",
+              "action": "show",
+              "asset": "assets/demo/main/hero_smile.png",
+              "position": "center",
+              "y": 0.9,
+              "scale": 1,
+              "params": {
+                "expression": "calm",
+                "blink": true
+              }
+            }
+          },
+          {
+            "op": "core:say",
+            "label": "ask",
+            "args": {
+              "text": {
+                "key": "demo.ui:prompt.choose"
+              }
+            }
+          },
+          {
+            "op": "core:choice",
+            "args": {
+              "prompt": [
+                {
+                  "text": "选择下一段对话",
+                  "bold": true,
+                  "color": "accent"
+                }
+              ],
+              "options": [
+                {
+                  "text": "前往屋顶",
+                  "edge": "to_roof"
+                },
+                {
+                  "text": "留在原地",
+                  "edge": "continue"
+                }
+              ]
+            }
+          },
+          {
+            "op": "core:jump",
+            "args": {
+              "to": "ask"
+            }
+          }
+        ]
+      },
+      "roof": {
+        "body": [
+          {
+            "op": "core:set",
+            "args": {
+              "ops": [
+                {
+                  "flag": "demo.story:visited_roof",
+                  "op": "set",
+                  "value": true
+                }
+              ]
+            }
+          },
+          {
+            "op": "core:end"
+          }
+        ]
+      }
+    },
+    "edges": [
+      {
+        "id": "to_roof",
+        "from": "intro",
+        "to": "roof",
+        "when": {
+          "flag": "demo.story:unlocked",
+          "op": "eq",
+          "value": true
+        },
+        "once": true,
+        "unmet": "disable",
+        "unmetText": "尚未解锁条件"
+      }
+    ]
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "description": "违反 INV-DIST-001：启用云存档但关闭了联网能力。",
+  "expectedErrorCode": "DIST_CLOUD_REQUIRES_ONLINE",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "appId": "bad-cloud-offline",
+    "buildMode": "release",
+    "targetPlatforms": ["web"],
+    "shellMode": "standalone",
+    "capabilities": {
+      "mods": false,
+      "extensionShop": { "mode": "disabled" },
+      "skins": false,
+      "translation": false,
+      "online": false,
+      "cloudSave": true,
+      "telemetry": { "enabled": false, "requireExplicitConsent": true },
+      "devTools": false
+    },
+    "officialPlugins": {
+      "battle": false,
+      "growth": false,
+      "collection": false,
+      "explore": false,
+      "translate": false,
+      "online": false,
+      "telemetry": false
+    },
+    "signing": { "requirePostQuantum": true, "allowLegacyEd25519VerifyOnly": false }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "description": "密码学签名核验失败（可能已被第三方篡改），严格区分于未签名。",
+  "expectedErrorCode": "GUARD_SIGNATURE_INVALID",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "buildChannel": "release",
+    "boot": {
+      "rpmHashMatches": true,
+      "rootEntryMatches": true
+    },
+    "unit": {
+      "id": "com.example.story-plugin",
+      "kind": "plugin",
+      "hasCode": true,
+      "hasSecureUiAssets": false,
+      "touchesDecodePath": false,
+      "declaresPersistence": true,
+      "contractCompatible": true,
+      "irSupported": true,
+      "budgetOk": true,
+      "isolated": false,
+      "slotDeclared": true,
+      "targetPolicy": "public",
+      "slotReplaceTaken": false,
+      "slotNameTaken": false,
+      "capAvailable": true,
+      "requiresConsent": false,
+      "indeterminate": false
+    },
+    "signature": {
+      "state": "invalid",
+      "algorithm": "ml-dsa-65",
+      "revoked": false,
+      "listed": true,
+      "keyConflict": false
+    },
+    "publisherName": {
+      "raw": "Example Studio",
+      "hasForbiddenChar": false,
+      "confusable": false,
+      "charsetValid": true
+    }
+  }
+}

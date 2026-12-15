@@ -2,6 +2,7 @@
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // guard 的输入输出词汇（设计文稿 §15、§16、TBD 10／16）：Kernel、Platform、信任页与外壳共用的纯类型。
 import type { TaggedHash } from './hash'
+import type { SignatureAlgorithm } from './signature-profile'
 
 export type Sensitivity = 'T1' | 'T2' | 'T3'
 
@@ -16,6 +17,7 @@ export interface CapDescriptor {
 
 export interface SignatureFacts {
   state: 'valid' | 'invalid' | 'unsigned'
+  algorithm?: SignatureAlgorithm
   fingerprint?: TaggedHash
 }
 

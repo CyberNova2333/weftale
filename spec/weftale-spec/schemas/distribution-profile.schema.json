@@ -1,0 +1,283 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://weftale.dev/schemas/distribution-profile/1.0.0.json",
+  "title": "Weftale 发行配置（Distribution Profile v1）",
+  "description": "定义制作方在分发与构建阶段对成品游戏开放／封闭特性矩阵、可选一等能力包、外壳形态与签名验证门禁的配置契约；分发框架据此执行构建期静态裁剪与产物封装。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "appId",
+    "buildMode",
+    "targetPlatforms",
+    "shellMode",
+    "capabilities",
+    "officialPlugins",
+    "signing"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0.0",
+      "description": "发行配置 Schema 主版本号，固定为 1.0.0。"
+    },
+    "appId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{2,63}$",
+      "description": "制作方作品或发行实例唯一标识（小写字母、数字与连字符，3 至 64 位）。"
+    },
+    "buildMode": {
+      "type": "string",
+      "enum": ["release", "debug"],
+      "description": "构建模式；release 模式强制剥离全部开发调试入口与未批准挂载。"
+    },
+    "targetPlatforms": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["web", "tauri-desktop", "tauri-mobile"]
+      },
+      "description": "目标交付宿主平台集合（纯网页 / 桌面端 Tauri / 移动端 Tauri）。"
+    },
+    "shellMode": {
+      "type": "string",
+      "enum": ["standalone", "launcher", "preview"],
+      "description": "成品外壳形态：standalone 为单一游戏封闭或精简壳，launcher 为可扩展大厅壳，preview 为公开双源体验站。"
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mods",
+        "extensionShop",
+        "skins",
+        "translation",
+        "online",
+        "cloudSave",
+        "telemetry",
+        "devTools"
+      ],
+      "description": "面向最终玩家产物开放或构建期静态裁除的核心特性开关矩阵。",
+      "properties": {
+        "mods": {
+          "type": "boolean",
+          "description": "是否允许玩家在运行期装载第三方代码扩展或 Mod 包。"
+        },
+        "extensionShop": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode"],
+          "description": "扩展商店接入策略：彻底关闭、接入官方源或指向制作方私有源。",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": ["disabled", "official", "custom"],
+              "description": "商店接入模式；disabled 会在构建期彻底剔除商店入口与托管信任页桥接。"
+            },
+            "registryOrigin": {
+              "type": "string",
+              "format": "uri",
+              "pattern": "^https://",
+              "description": "当 mode 为 custom 时必填的扩展索引 HTTPS 源地址。"
+            },
+            "trustOrigin": {
+              "type": "string",
+              "format": "uri",
+              "pattern": "^https://",
+              "description": "当 mode 为 custom 时必填的独立受托信任域 HTTPS 地址。"
+            }
+          }
+        },
+        "skins": {
+          "type": "boolean",
+          "description": "是否允许玩家切换或加载自定义皮肤包。"
+        },
+        "translation": {
+          "type": "boolean",
+          "description": "是否启用在线／增量翻译管线；关闭后在分发期静默剥离翻译客户端。"
+        },
+        "online": {
+          "type": "boolean",
+          "description": "是否启用联网运营功能（账号鉴权、在线验证、网络大厅）。"
+        },
+        "cloudSave": {
+          "type": "boolean",
+          "description": "是否启用云存档同步；必须同时开启 capabilities.online。"
+        },
+        "telemetry": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled", "requireExplicitConsent"],
+          "description": "客户端遥测开关与合规授权边界；默认关闭。",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "是否编入轻量遥测上报客户端；false 时静态裁除全部上报代码。"
+            },
+            "endpoint": {
+              "type": "string",
+              "format": "uri",
+              "pattern": "^https://",
+              "description": "当 enabled 为 true 时必填的独立服务端遥测接收 HTTPS 端点。"
+            },
+            "requireExplicitConsent": {
+              "type": "boolean",
+              "description": "启用遥测时必须为 true，表明先征得用户显式授权再上报。"
+            }
+          }
+        },
+        "devTools": {
+          "type": "boolean",
+          "description": "是否保留调试挂载符号与开发检查面板；release 模式下必须为 false。"
+        }
+      }
+    },
+    "officialPlugins": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "battle",
+        "growth",
+        "collection",
+        "explore",
+        "translate",
+        "online",
+        "telemetry"
+      ],
+      "description": "声明打入成品包的一等官方能力插件子集；未启用的模块在构建期不进入最终产物。",
+      "properties": {
+        "battle": {
+          "type": "boolean",
+          "description": "通用战斗管线一等扩展包。"
+        },
+        "growth": {
+          "type": "boolean",
+          "description": "通用养成与数值成长一等扩展包。"
+        },
+        "collection": {
+          "type": "boolean",
+          "description": "收集与图鉴一等扩展包。"
+        },
+        "explore": {
+          "type": "boolean",
+          "description": "地图与探索一等扩展包。"
+        },
+        "translate": {
+          "type": "boolean",
+          "description": "翻译客户端一等扩展包（capabilities.translation 为 true 时必选）。"
+        },
+        "online": {
+          "type": "boolean",
+          "description": "联网客户端一等扩展包（capabilities.online 为 true 时必选）。"
+        },
+        "telemetry": {
+          "type": "boolean",
+          "description": "轻量遥测上报客户端一等扩展包（capabilities.telemetry.enabled 为 true 时必选）。"
+        }
+      }
+    },
+    "signing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requirePostQuantum", "allowLegacyEd25519VerifyOnly"],
+      "description": "制品包与扩展的签名校验策略（新签发统一后量子签名，仅按配置可选兼容历史验签）。",
+      "properties": {
+        "requirePostQuantum": {
+          "type": "boolean",
+          "description": "是否强制要求后量子签名校验（ML-DSA / SLH-DSA）。"
+        },
+        "allowLegacyEd25519VerifyOnly": {
+          "type": "boolean",
+          "description": "是否保留对既有历史签名包的只读兼容验签能力（不用于新签发）。"
+        }
+      }
+    }
+  },
+  "x-invariants": [
+    {
+      "id": "INV-DIST-001",
+      "rule": "capabilities.cloudSave => capabilities.online",
+      "description": "开启云存档必须同时开启联网能力，禁止纯离线配置残留云存档入口。"
+    },
+    {
+      "id": "INV-DIST-002",
+      "rule": "capabilities.online => officialPlugins.online",
+      "description": "开启联网能力时必须显式装配官方 online 客户端插件。"
+    },
+    {
+      "id": "INV-DIST-003",
+      "rule": "capabilities.translation => officialPlugins.translate",
+      "description": "开启翻译能力时必须显式装配官方 translate 插件。"
+    },
+    {
+      "id": "INV-DIST-004",
+      "rule": "capabilities.telemetry.enabled => officialPlugins.telemetry && capabilities.telemetry.requireExplicitConsent && isHttpsUri(capabilities.telemetry.endpoint)",
+      "description": "启用遥测必须同时装配 telemetry 插件、要求用户显式授权且提供合法 HTTPS 上报端点。"
+    },
+    {
+      "id": "INV-DIST-005",
+      "rule": "capabilities.extensionShop.mode == 'custom' => isHttpsUri(registryOrigin) && isHttpsUri(trustOrigin)",
+      "description": "私有扩展商店模式必须显式给出 HTTPS registryOrigin 与 trustOrigin。"
+    },
+    {
+      "id": "INV-DIST-006",
+      "rule": "capabilities.extensionShop.mode == 'disabled' => !registryOrigin && !trustOrigin",
+      "description": "禁用扩展商店时不得残留私有商店源或独立信任源配置。"
+    },
+    {
+      "id": "INV-DIST-007",
+      "rule": "capabilities.extensionShop.mode != 'disabled' => capabilities.mods || shellMode != 'standalone'",
+      "description": "封闭单机独立壳（standalone）在关闭 Mod 时不得携带扩展商店。"
+    },
+    {
+      "id": "INV-DIST-008",
+      "rule": "buildMode == 'release' => !capabilities.devTools",
+      "description": "正式发行模式（release）禁止开启 devTools 调试入口。"
+    },
+    {
+      "id": "INV-DIST-009",
+      "rule": "disjoint(activeModules, prunedModules) && !in('editor-ide', activeModules)",
+      "description": "启用模块集与被裁除模块集严格不相交，且独立编辑器（editor-ide）永不进入任何玩家分发产物。"
+    }
+  ],
+  "x-error-codes": [
+    {
+      "code": "DIST_PROFILE_SCHEMA_INVALID",
+      "condition": "发行配置不符合 distribution-profile JSON Schema 约束（字段缺失、类型或格式非法）。"
+    },
+    {
+      "code": "DIST_CLOUD_REQUIRES_ONLINE",
+      "condition": "开启了 capabilities.cloudSave 但未开启 capabilities.online。"
+    },
+    {
+      "code": "DIST_ONLINE_REQUIRES_PLUGIN",
+      "condition": "开启了 capabilities.online 但未装配 officialPlugins.online。"
+    },
+    {
+      "code": "DIST_TRANSLATE_REQUIRES_PLUGIN",
+      "condition": "开启了 capabilities.translation 但未装配 officialPlugins.translate。"
+    },
+    {
+      "code": "DIST_TELEMETRY_REQUIRES_PLUGIN_AND_CONSENT",
+      "condition": "启用了遥测但缺少 officialPlugins.telemetry、requireExplicitConsent 或合法 HTTPS endpoint。"
+    },
+    {
+      "code": "DIST_CUSTOM_SHOP_REQUIRES_ORIGINS",
+      "condition": "extensionShop.mode 为 custom，但未提供完整的 HTTPS registryOrigin 与 trustOrigin。"
+    },
+    {
+      "code": "DIST_DISABLED_SHOP_FORBIDS_ORIGINS",
+      "condition": "extensionShop.mode 为 disabled，却仍填写了 registryOrigin 或 trustOrigin。"
+    },
+    {
+      "code": "DIST_SHOP_REQUIRES_MODS_OR_NON_STANDALONE",
+      "condition": "standalone 模式关闭 Mod 时仍尝试启用扩展商店。"
+    },
+    {
+      "code": "DIST_RELEASE_FORBIDS_DEVTOOLS",
+      "condition": "buildMode 为 release 时仍将 capabilities.devTools 设为 true。"
+    }
+  ]
+}

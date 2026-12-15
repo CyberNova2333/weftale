@@ -1,0 +1,85 @@
+{
+  "description": "带异步方法级 ask-on-use 与 N-1 弃用实现位标记的 debug 模式完整 RPM。",
+  "input": {
+    "buildId": "2026.12.15-dbg02",
+    "buildChannel": "debug",
+    "rootPlugins": [
+      {
+        "id": "kernel",
+        "contract": "kernel@1",
+        "entryHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      {
+        "id": "asset",
+        "contract": "asset@2",
+        "entryHash": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+      },
+      {
+        "id": "save",
+        "contract": "save@1",
+        "entryHash": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+      }
+    ],
+    "services": [
+      {
+        "owner": "save",
+        "id": "save:slots",
+        "policy": "closed",
+        "writePolicies": {
+          "intercept": "closed",
+          "isolate-provide": "closed"
+        },
+        "invokePolicy": "trusted",
+        "methods": [
+          {
+            "name": "readMetadata",
+            "mode": "read",
+            "policy": "public"
+          },
+          {
+            "name": "exportArchive",
+            "mode": "write",
+            "policy": "ask-on-use",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "slots": [
+      {
+        "owner": "asset",
+        "id": "asset:legacy-decoder@1",
+        "policy": "public",
+        "kind": "registry",
+        "deprecated": true,
+        "replacedBy": "asset:decoder@2",
+        "deprecatedSince": "asset@2"
+      },
+      {
+        "owner": "asset",
+        "id": "asset:decoder@2",
+        "policy": "public",
+        "kind": "registry",
+        "decodePath": true
+      }
+    ],
+    "registries": [
+      {
+        "owner": "save",
+        "id": "save:flags",
+        "policy": "public",
+        "overridePolicy": "trusted",
+        "protectedNamespaces": [
+          "core"
+        ]
+      }
+    ],
+    "builtinPacks": [
+      {
+        "id": "builtin.demo",
+        "archiveHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ],
+    "manifestHash": "sha256:2648450150eb71982a8f3ed89c05d165b4c7b6e2eecfd7aa770a0c1ca3b91d54"
+  }
+}

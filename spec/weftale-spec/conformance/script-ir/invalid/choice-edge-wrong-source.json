@@ -1,0 +1,40 @@
+{
+  "description": "违反 INV-IR-005：core:choice 引用了一条不从当前节点出发的边。",
+  "expectedErrorCode": "IR_CHOICE_EDGE_INVALID",
+  "input": {
+    "ir": "1.0",
+    "id": "demo.bad:choice",
+    "entry": "n1",
+    "nodes": {
+      "n1": {
+        "body": [
+          {
+            "op": "core:choice",
+            "args": {
+              "options": [
+                {
+                  "text": "选项A",
+                  "edge": "e_from_n2"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "n2": {
+        "body": [
+          {
+            "op": "core:end"
+          }
+        ]
+      }
+    },
+    "edges": [
+      {
+        "id": "e_from_n2",
+        "from": "n2",
+        "to": "n1"
+      }
+    ]
+  }
+}

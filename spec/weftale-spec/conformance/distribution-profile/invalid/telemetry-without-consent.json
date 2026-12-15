@@ -1,0 +1,35 @@
+{
+  "description": "违反 INV-DIST-004：启用遥测但未要求用户显式授权（requireExplicitConsent = false）。",
+  "expectedErrorCode": "DIST_TELEMETRY_REQUIRES_PLUGIN_AND_CONSENT",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "appId": "bad-telemetry-consent",
+    "buildMode": "release",
+    "targetPlatforms": ["web"],
+    "shellMode": "standalone",
+    "capabilities": {
+      "mods": false,
+      "extensionShop": { "mode": "disabled" },
+      "skins": false,
+      "translation": false,
+      "online": false,
+      "cloudSave": false,
+      "telemetry": {
+        "enabled": true,
+        "endpoint": "https://telemetry.example.invalid/events",
+        "requireExplicitConsent": false
+      },
+      "devTools": false
+    },
+    "officialPlugins": {
+      "battle": false,
+      "growth": false,
+      "collection": false,
+      "explore": false,
+      "translate": false,
+      "online": false,
+      "telemetry": true
+    },
+    "signing": { "requirePostQuantum": true, "allowLegacyEd25519VerifyOnly": false }
+  }
+}

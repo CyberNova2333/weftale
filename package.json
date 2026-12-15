@@ -18,7 +18,9 @@
     "test:tauri:linux": "node test/host/linux-webdriver.mjs --mode contract",
     "test:tauri:linux:smoke": "node test/host/linux-webdriver.mjs --mode smoke",
     "test:tauri:linux:pack-writer": "node test/host/linux-webdriver.mjs --mode pack-writer",
-    "scan:release": "node build/scan-release.mjs"
+    "scan:release": "node build/scan-release.mjs",
+    "spec:check": "node tools/sync-spec.mjs --check",
+    "build:dist": "node build/distribute.mjs"
   },
   "dependencies": {
     "@noble/ed25519": "3.2.0",

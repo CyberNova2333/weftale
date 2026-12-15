@@ -1,0 +1,19 @@
+{
+  "description": "合法性能采样遥测事件：仅包含扁平数值与布尔标记。",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "eventId": "evt_perf_0002",
+    "timestamp": "2026-12-15T10:05:30Z",
+    "appId": "example-live-launcher",
+    "frameworkVersion": "0.1.0",
+    "sessionNonce": "9988776655443322",
+    "category": "performance",
+    "name": "stage.fps_summary",
+    "payload": {
+      "avgFps": 59.8,
+      "droppedFrames": 2,
+      "webgl2": true,
+      "audioUnlocked": true
+    }
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "description": "合法的 V1 自动变体规则文件：含语言精确匹配与低配纹理降级规则。",
+  "input": {
+    "format": 1,
+    "rules": [
+      {
+        "as": "texture",
+        "when": {
+          "language": "zh-CN",
+          "tier": "low"
+        },
+        "variants": [
+          "zh_low",
+          "zh"
+        ]
+      },
+      {
+        "as": "texture",
+        "when": {
+          "tier": "low"
+        },
+        "variants": [
+          "low"
+        ]
+      },
+      {
+        "as": "stream",
+        "when": {
+          "language": "ja"
+        },
+        "variants": [
+          "ja_alt"
+        ]
+      }
+    ]
+  }
+}

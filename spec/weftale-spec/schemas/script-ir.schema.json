@@ -1,0 +1,412 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://weftale.dev/schemas/script-ir/1.0.0.json",
+  "title": "Weftale 内部剧本 IR（Script Graph v1）",
+  "description": "基于「顶层节点图 + 节点内线性指令流」的通用中立剧本中间表示；结构与预算先验分离，支撑多输入源翻译及跨版本 N-1 兼容校验。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ir", "id", "entry", "nodes", "edges"],
+  "properties": {
+    "ir": {
+      "type": "string",
+      "pattern": "^1\\.(0|[1-9][0-9]*)$",
+      "description": "剧本 IR 协议版本（v1 系列；若使用 core:cast 的 params，须写 1.1 或更高次版本）。"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}:[^\\s#]{1,256}$",
+      "description": "带命名空间前缀的剧本图全局唯一标识。"
+    },
+    "entry": {
+      "type": "string",
+      "pattern": "^[^\\s#]{1,128}$",
+      "description": "入口节点 ID（必须存在于 nodes 映射内）。"
+    },
+    "nodes": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[^\\s#]{1,128}$" },
+      "additionalProperties": { "$ref": "#/$defs/node" },
+      "description": "节点 ID 到线性指令流节点的映射表（全图节点上限 10,000，全图指令上限 1,000,000）。"
+    },
+    "edges": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/edge" },
+      "description": "节点间有向转移边集合（携带可选条件、权重与一次性标记，上限 50,000 条）。"
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[^\\s#]{1,128}$",
+      "description": "图内局部标识符（不含空白或 #）。"
+    },
+    "nsName": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}:[^\\s#]{1,256}$",
+      "description": "命名空间限定名（<ns>:<name>）。"
+    },
+    "vpath": {
+      "type": "string",
+      "pattern": "^assets/[a-z0-9][a-z0-9_.-]{0,63}/[a-z0-9][a-z0-9_.-]{0,63}/[^\\s]{1,512}$",
+      "description": "标准资产虚拟路径（assets/<domain>/<pack>/<path>）。"
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string", "description": "文本片段内容。" },
+        "bold": { "const": true, "description": "加粗语义标记。" },
+        "color": { "enum": ["accent", "success", "warning", "danger", "neutral"], "description": "语义色板令牌。" }
+      }
+    },
+    "text": {
+      "description": "台词或提示文本：支持纯字符串、富文本片段数组或资源包 lang 键引用。",
+      "oneOf": [
+        { "type": "string" },
+        { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/run" } },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["key"],
+          "properties": { "key": { "$ref": "#/$defs/nsName" } }
+        }
+      ]
+    },
+    "flagValue": {
+      "type": ["boolean", "number", "string"],
+      "description": "跨节点旗标的基础值类型。"
+    },
+    "condition": {
+      "description": "声明式条件表达式树（由 state:flags 解释，禁止内嵌脚本求值；深度上限 16）。",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["flag", "op"],
+          "properties": {
+            "flag": { "$ref": "#/$defs/nsName" },
+            "op": { "enum": ["eq", "ne", "lt", "le", "gt", "ge", "set", "unset"] },
+            "value": { "$ref": "#/$defs/flagValue" }
+          },
+          "allOf": [
+            { "if": { "properties": { "op": { "enum": ["eq", "ne"] } } }, "then": { "required": ["value"] } },
+            { "if": { "properties": { "op": { "enum": ["lt", "le", "gt", "ge"] } } }, "then": { "required": ["value"], "properties": { "value": { "type": "number" } } } },
+            { "if": { "properties": { "op": { "enum": ["set", "unset"] } } }, "then": { "not": { "required": ["value"] } } }
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["all"],
+          "properties": { "all": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/condition" } } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["any"],
+          "properties": { "any": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/condition" } } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["not"],
+          "properties": { "not": { "$ref": "#/$defs/condition" } }
+        }
+      ]
+    },
+    "flagOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["flag", "op"],
+      "properties": {
+        "flag": { "$ref": "#/$defs/nsName" },
+        "op": { "enum": ["set", "add", "toggle", "unset"] },
+        "value": { "$ref": "#/$defs/flagValue" }
+      },
+      "allOf": [
+        { "if": { "properties": { "op": { "const": "set" } } }, "then": { "required": ["value"] } },
+        { "if": { "properties": { "op": { "const": "add" } } }, "then": { "required": ["value"], "properties": { "value": { "type": "number" } } } },
+        { "if": { "properties": { "op": { "enum": ["toggle", "unset"] } } }, "then": { "not": { "required": ["value"] } } }
+      ]
+    },
+    "instruction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op"],
+      "properties": {
+        "op": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}:[a-z][a-z0-9-]{0,63}$",
+          "description": "带命名空间前缀的指令操作码（内置使用 core:*，扩展经 script:resolve-command）。"
+        },
+        "args": { "type": "object", "description": "指令参数载荷。" },
+        "label": { "$ref": "#/$defs/id", "description": "节点内可选跳转目标标签。" },
+        "optional": { "const": true, "description": "标记可选指令，解释器不支持时可按契约降级忽略。" }
+      },
+      "allOf": [
+        { "if": { "properties": { "op": { "const": "core:say" } }, "required": ["op"] }, "then": { "properties": { "args": { "$ref": "#/$defs/args-say" } }, "required": ["args"] } },
+        { "if": { "properties": { "op": { "const": "core:choice" } }, "required": ["op"] }, "then": { "properties": { "args": { "$ref": "#/$defs/args-choice" } }, "required": ["args"] } },
+        { "if": { "properties": { "op": { "const": "core:set" } }, "required": ["op"] }, "then": { "properties": { "args": { "$ref": "#/$defs/args-set" } }, "required": ["args"] } },
+        { "if": { "properties": { "op": { "const": "core:jump" } }, "required": ["op"] }, "then": { "properties": { "args": { "$ref": "#/$defs/args-jump" } }, "required": ["args"] } },
+        { "if": { "properties": { "op": { "const": "core:jump-if" } }, "required": ["op"] }, "then": { "properties": { "args": { "$ref": "#/$defs/args-jump-if" } }, "required": ["args"] } },
+        { "if": { "properties": { "op": { "const": "core:wait" } }, "required": ["op"] }, "then": { "properties": { "args": { "$ref": "#/$defs/args-wait" } }, "required": ["args"] } },
+        { "if": { "properties": { "op": { "const": "core:end" } }, "required": ["op"] }, "then": { "properties": { "args": { "$ref": "#/$defs/args-end" } } } },
+        { "if": { "properties": { "op": { "const": "core:bg" } }, "required": ["op"] }, "then": { "properties": { "args": { "$ref": "#/$defs/args-bg" } }, "required": ["args"] } },
+        { "if": { "properties": { "op": { "const": "core:cast" } }, "required": ["op"] }, "then": { "properties": { "args": { "$ref": "#/$defs/args-cast" } }, "required": ["args"] } },
+        { "if": { "properties": { "op": { "const": "core:bgm" } }, "required": ["op"] }, "then": { "properties": { "args": { "$ref": "#/$defs/args-bgm" } }, "required": ["args"] } },
+        { "if": { "properties": { "op": { "const": "core:se" } }, "required": ["op"] }, "then": { "properties": { "args": { "$ref": "#/$defs/args-se" } }, "required": ["args"] } },
+        { "if": { "properties": { "op": { "const": "core:effect" } }, "required": ["op"] }, "then": { "properties": { "args": { "$ref": "#/$defs/args-effect" } }, "required": ["args"] } },
+        { "if": { "properties": { "op": { "const": "core:transition" } }, "required": ["op"] }, "then": { "properties": { "args": { "$ref": "#/$defs/args-transition" } }, "required": ["args"] } },
+        { "if": { "properties": { "op": { "const": "core:camera" } }, "required": ["op"] }, "then": { "properties": { "args": { "$ref": "#/$defs/args-camera" } }, "required": ["args"] } }
+      ]
+    },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["body"],
+      "properties": {
+        "body": { "type": "array", "items": { "$ref": "#/$defs/instruction" }, "description": "节点内线性指令数组（上限 10,000 条）。" }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id", "description": "可选边 ID（不得取保留字 continue，图内唯一）。" },
+        "from": { "$ref": "#/$defs/id", "description": "起点节点 ID。" },
+        "to": {
+          "type": "string",
+          "pattern": "^(?:[a-z0-9][a-z0-9_.-]{0,63}:[^\\s#]{1,256}#)?[^\\s#]{1,128}$",
+          "description": "终点节点 ID，或跨图引用 <图 ID>#<节点 ID>。"
+        },
+        "when": { "$ref": "#/$defs/condition" },
+        "weight": { "type": "number", "exclusiveMinimum": 0 },
+        "once": { "type": "boolean" },
+        "unmet": { "enum": ["hide", "disable"] },
+        "unmetText": { "$ref": "#/$defs/text" }
+      }
+    },
+    "args-say": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "speaker": { "oneOf": [{ "$ref": "#/$defs/text" }, { "type": "null" }] },
+        "text": { "$ref": "#/$defs/text" },
+        "voice": { "$ref": "#/$defs/vpath" }
+      }
+    },
+    "args-choice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["options"],
+      "properties": {
+        "prompt": { "$ref": "#/$defs/text" },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text", "edge"],
+            "properties": {
+              "text": { "$ref": "#/$defs/text" },
+              "edge": { "$ref": "#/$defs/id" }
+            }
+          }
+        }
+      }
+    },
+    "args-set": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ops"],
+      "properties": {
+        "ops": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/flagOp" } }
+      }
+    },
+    "args-jump": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["to"],
+      "properties": { "to": { "$ref": "#/$defs/id" } }
+    },
+    "args-jump-if": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["when", "to"],
+      "properties": {
+        "when": { "$ref": "#/$defs/condition" },
+        "to": { "$ref": "#/$defs/id" }
+      }
+    },
+    "args-wait": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ms"],
+      "properties": { "ms": { "type": "integer", "minimum": 0 } }
+    },
+    "args-end": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "args-bg": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["asset"],
+      "properties": {
+        "asset": { "oneOf": [{ "$ref": "#/$defs/vpath" }, { "type": "null" }] },
+        "transition": { "$ref": "#/$defs/nsName" },
+        "ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "args-cast": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "action"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "action": { "enum": ["show", "hide", "change", "move"] },
+        "asset": { "$ref": "#/$defs/vpath" },
+        "position": { "oneOf": [{ "enum": ["left", "center", "right"] }, { "type": "number", "minimum": 0, "maximum": 1 }] },
+        "y": { "type": "number", "minimum": 0, "maximum": 1 },
+        "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 8 },
+        "layer": { "type": "integer" },
+        "params": { "type": "object" },
+        "transition": { "$ref": "#/$defs/nsName" },
+        "ms": { "type": "integer", "minimum": 0 }
+      },
+      "allOf": [
+        { "if": { "properties": { "action": { "const": "show" } } }, "then": { "required": ["asset"] } },
+        { "if": { "properties": { "action": { "const": "change" } } }, "then": { "anyOf": [{ "required": ["asset"] }, { "required": ["params"] }] } },
+        { "if": { "properties": { "action": { "enum": ["hide", "move"] } } }, "then": { "not": { "required": ["params"] } } }
+      ]
+    },
+    "args-bgm": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action"],
+      "properties": {
+        "action": { "enum": ["play", "stop"] },
+        "asset": { "$ref": "#/$defs/vpath" },
+        "loop": { "type": "boolean" },
+        "volume": { "type": "number", "minimum": 0, "maximum": 1 },
+        "fadeMs": { "type": "integer", "minimum": 0 }
+      },
+      "if": { "properties": { "action": { "const": "play" } } },
+      "then": { "required": ["asset"] }
+    },
+    "args-se": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["asset"],
+      "properties": {
+        "asset": { "$ref": "#/$defs/vpath" },
+        "volume": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "args-effect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "$ref": "#/$defs/nsName" },
+        "target": { "anyOf": [{ "const": "screen" }, { "$ref": "#/$defs/id" }] },
+        "params": { "type": "object" }
+      }
+    },
+    "args-transition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "$ref": "#/$defs/nsName" },
+        "ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "args-camera": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action"],
+      "properties": {
+        "action": { "enum": ["shake", "zoom", "pan", "reset"] },
+        "params": { "type": "object" },
+        "ms": { "type": "integer", "minimum": 0 }
+      }
+    }
+  },
+  "x-invariants": [
+    {
+      "id": "INV-IR-001",
+      "rule": "hasOwn(nodes, entry)",
+      "description": "剧本入口节点 entry 必须指向 nodes 中真实存在的节点。"
+    },
+    {
+      "id": "INV-IR-002",
+      "rule": "forall e in edges: hasOwn(nodes, e.from) && (!includes(e.to, '#') => hasOwn(nodes, e.to))",
+      "description": "每条边的起点必在本图 nodes 内，且未带跨图前缀的终点节点也必在本图内。"
+    },
+    {
+      "id": "INV-IR-003",
+      "rule": "forall e in edges: e.id != 'continue' && unique(definedEdgeIds)",
+      "description": "边标识不得与保留字 continue 冲突，且同一张剧本图内不得存在重复的边 ID。"
+    },
+    {
+      "id": "INV-IR-004",
+      "rule": "uniqueLabelsPerNode(nodes) && forall jump in jumps(n): hasLabel(n, jump.args.to)",
+      "description": "单节点内部标签禁止重复，且 core:jump 与 core:jump-if 的跳转目标必须存在于本节点内。"
+    },
+    {
+      "id": "INV-IR-005",
+      "rule": "forall o in coreChoice(n).options: o.edge == 'continue' || (edgeExists(o.edge) && edge(o.edge).from == n)",
+      "description": "分支选项所引用的边要么为 continue 顺序续播，要么是从当前节点出发的已登记边。"
+    },
+    {
+      "id": "INV-IR-006",
+      "rule": "hasCastParams(graph) => irMinor(graph.ir) >= 1 && utf8Bytes(params) <= 4096",
+      "description": "使用 core:cast 的自定义参数 params 时，剧本声明版本须 >= 1.1 且单次参数体积不超过 4096 字节。"
+    },
+    {
+      "id": "INV-IR-007",
+      "rule": "withinStaticIrBudgets(graph)",
+      "description": "先于结构校验执行确定性计数预算：节点/指令/边/文本字节/条件深度/选项与旗标操作数均受静态硬上限保护。"
+    }
+  ],
+  "x-error-codes": [
+    {
+      "code": "IR_SCHEMA_INVALID",
+      "condition": "剧本图不满足 script-ir JSON Schema 约束（字段缺失、类型错误、指令参数形状非法等）。"
+    },
+    {
+      "code": "IR_ENTRY_NOT_FOUND",
+      "condition": "顶层 entry 字段指向的节点不存在于 nodes 映射。"
+    },
+    {
+      "code": "IR_EDGE_NODE_NOT_FOUND",
+      "condition": "边的 from 节点或非跨图 to 节点不存在于本图 nodes。"
+    },
+    {
+      "code": "IR_EDGE_ID_INVALID_OR_DUPLICATE",
+      "condition": "边的 id 取为保留字 continue 或在同一张图内重复出现。"
+    },
+    {
+      "code": "IR_JUMP_LABEL_NOT_FOUND",
+      "condition": "节点内存在重复 label，或 core:jump / core:jump-if 跳转至当前节点不存在的 label。"
+    },
+    {
+      "code": "IR_CHOICE_EDGE_INVALID",
+      "condition": "core:choice 的选项边既非 continue，也不存在或不是从当前节点出发。"
+    },
+    {
+      "code": "IR_CAST_PARAMS_VERSION_OR_SIZE",
+      "condition": "core:cast 携带 params 时剧本 ir 次版本低于 1.1，或 params 序列化超出 4096 字节。"
+    },
+    {
+      "code": "IR_BUDGET_EXCEEDED",
+      "condition": "图规模超出静态预算（节点数、指令数、边数、16 KiB 文本上限、16 层条件深度或数组元素上限）。"
+    }
+  ]
+}

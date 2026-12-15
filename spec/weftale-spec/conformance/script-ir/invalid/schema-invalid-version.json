@@ -1,0 +1,32 @@
+{
+  "description": "违反 Schema 约束（IR_SCHEMA_INVALID）：ir 字段主版本超出 v1（2.0）。",
+  "expectedErrorCode": "IR_SCHEMA_INVALID",
+  "input": {
+    "ir": "2.0",
+    "id": "demo.prologue:scene01",
+    "entry": "start",
+    "nodes": {
+      "start": {
+        "body": [
+          {
+            "op": "core:say",
+            "args": {
+              "speaker": "Narrator",
+              "text": "清晨的风吹过街道。"
+            }
+          },
+          {
+            "op": "core:wait",
+            "args": {
+              "ms": 250
+            }
+          },
+          {
+            "op": "core:end"
+          }
+        ]
+      }
+    },
+    "edges": []
+  }
+}

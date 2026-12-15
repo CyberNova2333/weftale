@@ -1,0 +1,39 @@
+{
+  "description": "违反 INV-RPM-001：rootPlugins[].contract 前缀与 id 不匹配。",
+  "expectedErrorCode": "RPM_ROOT_CONTRACT_ID_MISMATCH",
+  "input": {
+    "buildId": "2026.12.15-min01",
+    "buildChannel": "release",
+    "rootPlugins": [
+      {
+        "id": "kernel",
+        "contract": "asset@1",
+        "entryHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      }
+    ],
+    "services": [
+      {
+        "owner": "stage",
+        "id": "stage:compose",
+        "policy": "closed"
+      }
+    ],
+    "slots": [
+      {
+        "owner": "stage",
+        "id": "stage:cast-renderer@1",
+        "policy": "public",
+        "kind": "registry"
+      },
+      {
+        "owner": "stage",
+        "id": "stage:resolve-effect",
+        "policy": "trusted",
+        "kind": "mechanism"
+      }
+    ],
+    "registries": [],
+    "builtinPacks": [],
+    "manifestHash": "sha256:c306028fa649d790f9f570bc05102ce6bbedb63cd159bbe2f157f81626a702ab"
+  }
+}

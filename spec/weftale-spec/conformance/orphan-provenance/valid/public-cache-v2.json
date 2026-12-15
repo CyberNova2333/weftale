@@ -1,0 +1,15 @@
+{
+  "description": "合法的 schema 2 public 派生缓存块归属记录。",
+  "input": {
+    "schema": 2,
+    "unitId": "com.example.voice-pack",
+    "unitName": "示例语音扩展包",
+    "version": "1.2.0",
+    "blockId": "[\"public\",\"cache-01\",\"voice_cache\"]",
+    "summary": "可清理数据块 cache-01:voice_cache",
+    "bytes": 4194304,
+    "firstWrittenAt": 1765700000000,
+    "lastClaimedAt": 1765800000000,
+    "cleanable": "public"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "description": "违反 INV-DIST-003：启用翻译能力却未装配官方 translate 插件。",
+  "expectedErrorCode": "DIST_TRANSLATE_REQUIRES_PLUGIN",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "appId": "bad-translate-no-plugin",
+    "buildMode": "release",
+    "targetPlatforms": ["web"],
+    "shellMode": "standalone",
+    "capabilities": {
+      "mods": false,
+      "extensionShop": { "mode": "disabled" },
+      "skins": false,
+      "translation": true,
+      "online": false,
+      "cloudSave": false,
+      "telemetry": { "enabled": false, "requireExplicitConsent": true },
+      "devTools": false
+    },
+    "officialPlugins": {
+      "battle": false,
+      "growth": false,
+      "collection": false,
+      "explore": false,
+      "translate": false,
+      "online": false,
+      "telemetry": false
+    },
+    "signing": { "requirePostQuantum": true, "allowLegacyEd25519VerifyOnly": false }
+  }
+}

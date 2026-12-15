@@ -1,0 +1,21 @@
+{
+  "description": "违反 INV-CLASS-003：自报为 mod，但没有任何写边。",
+  "expectedErrorCode": "GUARD_CLASSIFICATION_MISMATCH",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "unitId": "bad.empty-mod",
+    "declaredKind": "mod",
+    "hasExecutableCode": true,
+    "contentRole": "code",
+    "writes": {
+      "hooks": [],
+      "intercepts": [],
+      "isolateProvides": [],
+      "invokes": []
+    },
+    "policy": {
+      "allowWriteEdges": true,
+      "trustedMethods": []
+    }
+  }
+}

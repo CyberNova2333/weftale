@@ -48,6 +48,7 @@ jobs:
           ADV_TEST_BROWSER: chromium
         run: |
           set -eu
+          pnpm run spec:check
           pnpm run typecheck
           pnpm exec vitest run --project node test/unit/battle-auto.test.ts --maxWorkers=1 --no-file-parallelism
           pnpm test --maxWorkers=2 --exclude test/unit/battle-auto.test.ts

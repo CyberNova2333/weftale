@@ -1,0 +1,36 @@
+{
+  "description": "开放 Mod 友好成品：允许社区包、官方商店与自定义皮肤，装配通用战斗和养成插件，彻底剥离联网与遥测。",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "appId": "example-moddable-adv",
+    "buildMode": "release",
+    "targetPlatforms": ["web", "tauri-desktop", "tauri-mobile"],
+    "shellMode": "standalone",
+    "capabilities": {
+      "mods": true,
+      "extensionShop": { "mode": "official" },
+      "skins": true,
+      "translation": true,
+      "online": false,
+      "cloudSave": false,
+      "telemetry": {
+        "enabled": false,
+        "requireExplicitConsent": true
+      },
+      "devTools": false
+    },
+    "officialPlugins": {
+      "battle": true,
+      "growth": true,
+      "collection": true,
+      "explore": false,
+      "translate": true,
+      "online": false,
+      "telemetry": false
+    },
+    "signing": {
+      "requirePostQuantum": true,
+      "allowLegacyEd25519VerifyOnly": true
+    }
+  }
+}

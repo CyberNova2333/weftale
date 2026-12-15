@@ -1,0 +1,8 @@
+{
+  "description": "违反 INV-ASSET-001：format 版本不为 1。",
+  "expectedErrorCode": "ASSET_VARIANTS_SCHEMA_INVALID",
+  "input": {
+    "format": 2,
+    "rules": []
+  }
+}

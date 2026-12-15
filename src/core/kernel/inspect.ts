@@ -5,6 +5,7 @@
 
 import { fromBase64, utf8Decode } from '../../shared/bytes'
 import { verifySignature } from '../../shared/signature'
+import { isSignatureAlgorithm } from '../../shared/signature-profile'
 import { publicKeyFingerprint } from '../../shared/ed25519'
 import { sha256, type TaggedHash } from '../../shared/hash'
 import { canonicalize } from '../../shared/jcs'
@@ -105,12 +106,13 @@ async function inspectInner(reader: PackReader, nested: boolean): Promise<Inspec
     signature.state = 'invalid'
     try {
       const s = JSON.parse(utf8Decode(signatureBytes!)) as Record<string, unknown>
-      if (typeof s.publicKey === 'string' && typeof s.signature === 'string' && Object.keys(s).length === 3) {
+      if (typeof s.publicKey === 'string' && typeof s.signature === 'string' && Object.keys(s).length === 3 && isSignatureAlgorithm(s.alg)) {
         const publicKey = fromBase64(s.publicKey)
         if (await verifySignature(s.alg, publicKey, fromBase64(s.signature), canonicalize(raw))) {
           // 签名覆盖 pack.json（含 files 表）；文件与表不符说明已被动过（§16.2：核验失败）
           if (consistent) {
             signature.state = 'valid'
+            signature.algorithm = s.alg
             signature.publicKey = publicKey
             signature.fingerprint = await publicKeyFingerprint(publicKey)
           }

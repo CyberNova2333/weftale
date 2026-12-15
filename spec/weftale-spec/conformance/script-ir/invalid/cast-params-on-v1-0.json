@@ -1,0 +1,29 @@
+{
+  "description": "违反 INV-IR-006：剧本图版本声明为 1.0，但 core:cast 携带了 params。",
+  "expectedErrorCode": "IR_CAST_PARAMS_VERSION_OR_SIZE",
+  "input": {
+    "ir": "1.0",
+    "id": "demo.bad:cast_params",
+    "entry": "start",
+    "nodes": {
+      "start": {
+        "body": [
+          {
+            "op": "core:cast",
+            "args": {
+              "id": "c1",
+              "action": "change",
+              "params": {
+                "mood": "happy"
+              }
+            }
+          },
+          {
+            "op": "core:end"
+          }
+        ]
+      }
+    },
+    "edges": []
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "description": "违反 INV-IR-007：条件树嵌套深度（18 层）超出 16 层硬预算。",
+  "expectedErrorCode": "IR_BUDGET_EXCEEDED",
+  "input": {
+    "ir": "1.0",
+    "id": "demo.bad:deep_cond",
+    "entry": "start",
+    "nodes": {
+      "start": {
+        "body": [
+          {
+            "op": "core:end"
+          }
+        ]
+      }
+    },
+    "edges": [
+      {
+        "id": "e_deep",
+        "from": "start",
+        "to": "start",
+        "when": {
+          "not": {
+            "not": {
+              "not": {
+                "not": {
+                  "not": {
+                    "not": {
+                      "not": {
+                        "not": {
+                          "not": {
+                            "not": {
+                              "not": {
+                                "not": {
+                                  "not": {
+                                    "not": {
+                                      "not": {
+                                        "not": {
+                                          "not": {
+                                            "not": {
+                                              "flag": "demo.story:ready",
+                                              "op": "set"
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

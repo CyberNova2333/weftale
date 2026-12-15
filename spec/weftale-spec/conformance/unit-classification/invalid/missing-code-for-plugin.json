@@ -1,0 +1,21 @@
+{
+  "description": "违反 INV-CLASS-005：自报为 plugin，但 hasExecutableCode 为 false。",
+  "expectedErrorCode": "GUARD_MISSING_CODE_FOR_CODE_UNIT",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "unitId": "bad.no-code-plugin",
+    "declaredKind": "plugin",
+    "hasExecutableCode": false,
+    "contentRole": "code",
+    "writes": {
+      "hooks": [],
+      "intercepts": [],
+      "isolateProvides": [],
+      "invokes": []
+    },
+    "policy": {
+      "allowWriteEdges": false,
+      "trustedMethods": []
+    }
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "description": "违反 INV-RPM-003：方法级 policy 设为 ask-on-use 但未声明 async: true。",
+  "expectedErrorCode": "RPM_ASK_ON_USE_REQUIRES_ASYNC",
+  "input": {
+    "buildId": "2026.12.15-min01",
+    "buildChannel": "release",
+    "rootPlugins": [
+      {
+        "id": "kernel",
+        "contract": "kernel@1",
+        "entryHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      {
+        "id": "stage",
+        "contract": "stage@1",
+        "entryHash": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+      }
+    ],
+    "services": [
+      {
+        "owner": "stage",
+        "id": "stage:compose",
+        "policy": "closed",
+        "methods": [
+          {
+            "name": "syncWrite",
+            "mode": "write",
+            "policy": "ask-on-use",
+            "async": false
+          }
+        ]
+      }
+    ],
+    "slots": [
+      {
+        "owner": "stage",
+        "id": "stage:cast-renderer@1",
+        "policy": "public",
+        "kind": "registry"
+      },
+      {
+        "owner": "stage",
+        "id": "stage:resolve-effect",
+        "policy": "trusted",
+        "kind": "mechanism"
+      }
+    ],
+    "registries": [],
+    "builtinPacks": [],
+    "manifestHash": "sha256:773210f7fa211a9b5eaf27c64cbb17d409da6b6980724203e722da30fc16582f"
+  }
+}

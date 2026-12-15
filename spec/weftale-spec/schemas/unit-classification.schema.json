@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://weftale.dev/schemas/unit-classification/1.0.0.json",
+  "title": "Weftale 单元四档分类与写边判据（Unit Classification v1）",
+  "description": "定义数据包、资源包、插件与 Mod 的唯一客观判别输入结构；写边是区分插件与 Mod 的唯一依据，policy 永不参与档次判定。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "unitId",
+    "declaredKind",
+    "hasExecutableCode",
+    "contentRole",
+    "writes",
+    "policy"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0.0",
+      "description": "单元分类 Schema 版本号，固定为 1.0.0。"
+    },
+    "unitId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,80}$",
+      "description": "内容包或代码单元唯一标识。"
+    },
+    "declaredKind": {
+      "type": "string",
+      "enum": ["data-pack", "resource-pack", "plugin", "mod"],
+      "description": "单元清单自报的四档分类，须与内核客观计算结果一致。"
+    },
+    "hasExecutableCode": {
+      "type": "boolean",
+      "description": "包内是否包含可被内核装载执行的代码入口（非代码包必须为 false）。"
+    },
+    "contentRole": {
+      "type": "string",
+      "enum": ["data", "resource", "code"],
+      "description": "内容载体角色：data 为剧本／配置数据，resource 为音画资源，code 为可执行扩展。"
+    },
+    "writes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hooks", "intercepts", "isolateProvides", "invokes"],
+      "description": "代码单元声明的全部写边集合；只要四项中任一非空，即客观判为 mod。",
+      "properties": {
+        "hooks": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "挂接机制槽位的写边列表。"
+        },
+        "intercepts": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "拦截或替换既有服务行为的写边列表。"
+        },
+        "isolateProvides": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "向隔离命名空间注册提供能力的写边列表。"
+        },
+        "invokes": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "需装载期批准的受控（trusted）服务方法调用声明。"
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["allowWriteEdges", "trustedMethods"],
+      "description": "准入策略决策；只决定写边或受控调用是否被放行，绝不改写四档分类判定。",
+      "properties": {
+        "allowWriteEdges": {
+          "type": "boolean",
+          "description": "策略层是否允许该单元执行写边（仅控制授权结果，不影响分类）。"
+        },
+        "trustedMethods": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "策略层批准的受控方法白名单（仅控制调用放行，不影响分类）。"
+        }
+      }
+    }
+  },
+  "x-invariants": [
+    {
+      "id": "INV-CLASS-001",
+      "rule": "hasWriteEdge(writes) && hasExecutableCode => computedKind == 'mod'; !hasWriteEdge(writes) && hasExecutableCode => computedKind == 'plugin'",
+      "description": "写边（hooks / intercepts / isolateProvides / invokes 任一非空）是区分 plugin 与 mod 的唯一依据。"
+    },
+    {
+      "id": "INV-CLASS-002",
+      "rule": "forall p1, p2: classify({ ...m, policy: p1 }).computedKind == classify({ ...m, policy: p2 }).computedKind",
+      "description": "policy 只决定能不能写／怎么授权，绝不决定单元是什么档次。"
+    },
+    {
+      "id": "INV-CLASS-003",
+      "rule": "computedKind == m.declaredKind",
+      "description": "清单自报 declaredKind 与客观计算档次不一致时，准入器必须以 GUARD_CLASSIFICATION_MISMATCH 拒绝。"
+    },
+    {
+      "id": "INV-CLASS-004",
+      "rule": "contentRole in {'data', 'resource'} => !hasExecutableCode && !hasWriteEdge(writes)",
+      "description": "纯数据包或资源包不得携带可执行代码或任何写边声明。"
+    },
+    {
+      "id": "INV-CLASS-005",
+      "rule": "declaredKind in {'plugin', 'mod'} => hasExecutableCode && contentRole == 'code'",
+      "description": "插件与 Mod 必须同时满足可执行且内容角色为 code。"
+    }
+  ],
+  "x-error-codes": [
+    {
+      "code": "GUARD_CLASSIFICATION_MISMATCH",
+      "condition": "declaredKind 与基于 contentRole、hasExecutableCode 及 writes 计算的真实档次不符。"
+    },
+    {
+      "code": "GUARD_CODE_IN_NON_CODE_PACK",
+      "condition": "data-pack 或 resource-pack 携带了可执行代码或写边声明。"
+    },
+    {
+      "code": "GUARD_MISSING_CODE_FOR_CODE_UNIT",
+      "condition": "declaredKind 为 plugin 或 mod，但缺少可执行代码标识或 contentRole 不为 code。"
+    }
+  ]
+}

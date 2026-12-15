@@ -1,0 +1,20 @@
+{
+  "description": "标准 Mod：声明了 hooks 与 invokes 写边，哪怕 policy 暂不放行写边，客观档次仍判为 mod。",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "unitId": "example.damage-formula-mod",
+    "declaredKind": "mod",
+    "hasExecutableCode": true,
+    "contentRole": "code",
+    "writes": {
+      "hooks": ["battle:damage-pipeline@1"],
+      "intercepts": [],
+      "isolateProvides": [],
+      "invokes": ["save:slots#readMetadata"]
+    },
+    "policy": {
+      "allowWriteEdges": false,
+      "trustedMethods": []
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "description": "违反 INV-RPM-005：manifestHash 与正文 JCS SHA-256 计算摘要不符。",
+  "expectedErrorCode": "RPM_MANIFEST_HASH_MISMATCH",
+  "input": {
+    "buildId": "2026.12.15-min01",
+    "buildChannel": "release",
+    "rootPlugins": [
+      {
+        "id": "kernel",
+        "contract": "kernel@1",
+        "entryHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      {
+        "id": "stage",
+        "contract": "stage@1",
+        "entryHash": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+      }
+    ],
+    "services": [
+      {
+        "owner": "stage",
+        "id": "stage:compose",
+        "policy": "closed"
+      }
+    ],
+    "slots": [
+      {
+        "owner": "stage",
+        "id": "stage:cast-renderer@1",
+        "policy": "public",
+        "kind": "registry"
+      },
+      {
+        "owner": "stage",
+        "id": "stage:resolve-effect",
+        "policy": "trusted",
+        "kind": "mechanism"
+      }
+    ],
+    "registries": [],
+    "builtinPacks": [],
+    "manifestHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  }
+}

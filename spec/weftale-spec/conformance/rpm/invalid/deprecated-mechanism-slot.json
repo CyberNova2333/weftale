@@ -1,0 +1,39 @@
+{
+  "description": "违反 INV-RPM-004：对 mechanism 机制插槽非法设置 deprecated: true。",
+  "expectedErrorCode": "RPM_DEPRECATED_SLOT_INVALID",
+  "input": {
+    "buildId": "2026.12.15-min01",
+    "buildChannel": "release",
+    "rootPlugins": [
+      {
+        "id": "kernel",
+        "contract": "kernel@1",
+        "entryHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      {
+        "id": "stage",
+        "contract": "stage@1",
+        "entryHash": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+      }
+    ],
+    "services": [
+      {
+        "owner": "stage",
+        "id": "stage:compose",
+        "policy": "closed"
+      }
+    ],
+    "slots": [
+      {
+        "owner": "stage",
+        "id": "stage:resolve-effect",
+        "policy": "trusted",
+        "kind": "mechanism",
+        "deprecated": true
+      }
+    ],
+    "registries": [],
+    "builtinPacks": [],
+    "manifestHash": "sha256:7d91d040e1292a78ab6099350d46ebd1f191bca132ec713599c0951386f5a886"
+  }
+}

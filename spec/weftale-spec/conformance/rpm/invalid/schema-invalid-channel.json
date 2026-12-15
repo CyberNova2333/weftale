@@ -1,0 +1,44 @@
+{
+  "description": "违反 Schema 约束（RPM_SCHEMA_INVALID）：buildChannel 非法枚举 staging。",
+  "expectedErrorCode": "RPM_SCHEMA_INVALID",
+  "input": {
+    "buildId": "2026.12.15-min01",
+    "buildChannel": "staging",
+    "rootPlugins": [
+      {
+        "id": "kernel",
+        "contract": "kernel@1",
+        "entryHash": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      {
+        "id": "stage",
+        "contract": "stage@1",
+        "entryHash": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+      }
+    ],
+    "services": [
+      {
+        "owner": "stage",
+        "id": "stage:compose",
+        "policy": "closed"
+      }
+    ],
+    "slots": [
+      {
+        "owner": "stage",
+        "id": "stage:cast-renderer@1",
+        "policy": "public",
+        "kind": "registry"
+      },
+      {
+        "owner": "stage",
+        "id": "stage:resolve-effect",
+        "policy": "trusted",
+        "kind": "mechanism"
+      }
+    ],
+    "registries": [],
+    "builtinPacks": [],
+    "manifestHash": "sha256:9d918c8955fcadd483712288a8a7b7753063b7270a453b4a13564fee354d1d92"
+  }
+}

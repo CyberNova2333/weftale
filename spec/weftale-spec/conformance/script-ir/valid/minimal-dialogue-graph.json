@@ -1,0 +1,31 @@
+{
+  "description": "最小合法 IR v1.0 线性对话剧本图。",
+  "input": {
+    "ir": "1.0",
+    "id": "demo.prologue:scene01",
+    "entry": "start",
+    "nodes": {
+      "start": {
+        "body": [
+          {
+            "op": "core:say",
+            "args": {
+              "speaker": "Narrator",
+              "text": "清晨的风吹过街道。"
+            }
+          },
+          {
+            "op": "core:wait",
+            "args": {
+              "ms": 250
+            }
+          },
+          {
+            "op": "core:end"
+          }
+        ]
+      }
+    },
+    "edges": []
+  }
+}

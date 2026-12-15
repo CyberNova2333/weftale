@@ -1,0 +1,31 @@
+{
+  "description": "违反 INV-DIST-008：正式 release 构建将 capabilities.devTools 设为 true。",
+  "expectedErrorCode": "DIST_RELEASE_FORBIDS_DEVTOOLS",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "appId": "bad-release-devtools",
+    "buildMode": "release",
+    "targetPlatforms": ["tauri-desktop"],
+    "shellMode": "standalone",
+    "capabilities": {
+      "mods": false,
+      "extensionShop": { "mode": "disabled" },
+      "skins": false,
+      "translation": false,
+      "online": false,
+      "cloudSave": false,
+      "telemetry": { "enabled": false, "requireExplicitConsent": true },
+      "devTools": true
+    },
+    "officialPlugins": {
+      "battle": false,
+      "growth": false,
+      "collection": false,
+      "explore": false,
+      "translate": false,
+      "online": false,
+      "telemetry": false
+    },
+    "signing": { "requirePostQuantum": true, "allowLegacyEd25519VerifyOnly": false }
+  }
+}

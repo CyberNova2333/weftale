@@ -20,10 +20,11 @@ import type { SaveAutoQuickControl, SaveCloudControl, SaveGcControl } from '../c
 import type { ZipSource } from '../shared/pack-source'
 import type { TrustFrame } from '../host/shared/trust-frame'
 import { watchDynamicCode } from '../host/shared/dynamic-code'
-import { createRegistryHostContext, type RegistryHostContext } from '../host/shared/registry-context'
-import { createManagedLoadAuthority } from './managed-load'
-import { createRegistryCoordinator, type RegistryCoordinator } from './registry-coordinator'
+import type { RegistryHostContext } from '../host/shared/registry-context'
+import type { createManagedLoadAuthority } from './managed-load'
+import type { RegistryCoordinator } from './registry-coordinator'
 import type { TrustRegistryClient } from '../shared/registry-types'
+import { createProfileGuardRules } from '../shared/build-profile'
 import { mountShell, type PackPicker } from '../shell/index'
 import { createStoryKeyboard } from '../shell/story-keyboard'
 import { createInputSchemePreference } from '../shell/input-scheme'
@@ -36,11 +37,28 @@ declare const __ADV_WEB_PAGES__: boolean
 declare const __ADV_BUILD_CHANNEL__: BuildChannel
 declare const __ADV_TRUST_ORIGIN__: string
 declare const __ADV_TRUST_PAGE__: string
+declare const __ADV_PROFILE_SHELL_MODE__: string
+declare const __ADV_PROFILE_MODS__: boolean
+declare const __ADV_PROFILE_SHOP_MODE__: string
+declare const __ADV_PROFILE_SKINS__: boolean
+declare const __ADV_PROFILE_ONLINE__: boolean
+declare const __ADV_PROFILE_CLOUD_SAVE__: boolean
+declare const __ADV_PROFILE_TRANSLATION__: boolean
+declare const __ADV_PROFILE_ALLOW_LEGACY_ED25519__: boolean
+
+const MODS_ENABLED = typeof __ADV_PROFILE_MODS__ !== 'undefined' ? __ADV_PROFILE_MODS__ : true
+const SHOP_ENABLED = typeof __ADV_PROFILE_SHOP_MODE__ !== 'undefined' ? __ADV_PROFILE_SHOP_MODE__ !== 'disabled' : true
+const SKINS_ENABLED = typeof __ADV_PROFILE_SKINS__ !== 'undefined' ? __ADV_PROFILE_SKINS__ : true
+const ONLINE_ENABLED = typeof __ADV_PROFILE_ONLINE__ !== 'undefined' ? __ADV_PROFILE_ONLINE__ : true
+const CLOUD_SAVE_ENABLED = typeof __ADV_PROFILE_CLOUD_SAVE__ !== 'undefined' ? __ADV_PROFILE_CLOUD_SAVE__ : true
+const TRANSLATION_ENABLED = typeof __ADV_PROFILE_TRANSLATION__ !== 'undefined' ? __ADV_PROFILE_TRANSLATION__ : true
+const ALLOW_LEGACY_ED25519 = typeof __ADV_PROFILE_ALLOW_LEGACY_ED25519__ !== 'undefined' ? __ADV_PROFILE_ALLOW_LEGACY_ED25519__ : true
+void (typeof __ADV_PROFILE_SHELL_MODE__ !== 'undefined' ? __ADV_PROFILE_SHELL_MODE__ : 'launcher')
 
 /** P2／P3：只交给受信启动调用方；Registry 通道与协调器不进入外壳、全局或 Cordis 实现位。 */
 export interface BootResult {
   readonly control: KernelControl
-  readonly registry: {
+  readonly registry?: {
     readonly host: RegistryHostContext
     readonly issueManaged: ReturnType<typeof createManagedLoadAuthority>['issue']
     readonly coordinator: RegistryCoordinator
@@ -212,7 +230,7 @@ async function bootSteps(run: BootRun): Promise<BootResult> {
   setState('verifying')
   // 首帧／用户扩展挂载前同步抓取并清除 /install#... 碎片，避免后续还原的扩展观察到安装片段
   let pendingWebInstallUrl: string | undefined
-  if (typeof location !== 'undefined' && location.pathname.endsWith('/install') && location.hash.length > 1) {
+  if (SHOP_ENABLED && typeof location !== 'undefined' && location.pathname.endsWith('/install') && location.hash.length > 1) {
     pendingWebInstallUrl = location.href
     try {
       if (typeof history !== 'undefined' && typeof history.replaceState === 'function') {
@@ -244,8 +262,17 @@ async function bootSteps(run: BootRun): Promise<BootResult> {
   run.live()
 
   const { host, hostKind, trust: frame, picker, openHotfixHostPack, prepareOffline } = await selectHost(rpm)
-  const managedAuthority = createManagedLoadAuthority()
-  const registryHost = createRegistryHostContext(frameworkVersion, hostKind)
+  const shopAuthority = SHOP_ENABLED
+    ? await Promise.all([
+      import('./managed-load'),
+      import('../host/shared/registry-context'),
+      import('./registry-coordinator'),
+    ]).then(([m, r, c]) => ({
+      managed: m.createManagedLoadAuthority(),
+      host: r.createRegistryHostContext(frameworkVersion, hostKind),
+      createCoordinator: c.createRegistryCoordinator,
+    }))
+    : undefined
   run.add(() => frame.dispose())
   run.live()
   const trust = frame.binding
@@ -276,9 +303,9 @@ async function bootSteps(run: BootRun): Promise<BootResult> {
         ? { config: { allowLoopbackHttp: __ADV_BUILD_CHANNEL__ === 'debug', rpm, onAuthorControl: (control: AuthorControl) => { author = control } } }
         : {}),
       ...(p.id === 'platform' ? { config: { host, surface: shell.surface, screens: shell.screens, storyKeys: shell.storyKeys } } : {}),
-      ...(p.id === 'translate' ? { config: { onControl: (control: TranslateControl) => { translation = control } } } : {}),
+      ...(TRANSLATION_ENABLED && p.id === 'translate' ? { config: { onControl: (control: TranslateControl) => { translation = control } } } : {}),
       ...(p.id === 'save' ? { config: { hostKind, onGcControl: (gc: SaveGcControl) => { saveGc = gc }, onCloudControl: (cloud: SaveCloudControl) => { saveCloud = cloud }, onAutoQuickControl: (aq: SaveAutoQuickControl) => { saveAutoQuick = aq } } } : {}),
-      ...(p.id === 'online'
+      ...(ONLINE_ENABLED && p.id === 'online'
         ? {
           config: {
             vault: frame.onlineVault,
@@ -306,7 +333,12 @@ async function bootSteps(run: BootRun): Promise<BootResult> {
   const root = new Context()
   const config: KernelConfig = {
     rpm, channel: __ADV_BUILD_CHANNEL__, host, trust,
-    managedLoad: managedAuthority.binding,
+    ...(shopAuthority ? { managedLoad: shopAuthority.managed.binding } : {}),
+    guardRules: createProfileGuardRules({
+      allowMods: MODS_ENABLED,
+      allowSkins: SKINS_ENABLED,
+      allowLegacyEd25519: ALLOW_LEGACY_ED25519,
+    }),
     signingList: () => trust.signingList(),
     roots,
     onControl: (c) => {
@@ -340,23 +372,27 @@ async function bootSteps(run: BootRun): Promise<BootResult> {
         text: playbackModules.text!, asset: playbackModules.asset!, scriptplay: playbackModules.scriptplay!, stage: playbackModules.stage!, audio: playbackModules.audio!, author: playbackModules.author!,
       }, control), picker) : undefined
   run.live()
-  const coordinator = createRegistryCoordinator({
-    control,
-    host: registryHost,
-    issueManaged: managedAuthority.issue,
-    trustRegistry: frame.registry,
-    ...(typeof location !== 'undefined' ? { getLocationHref: () => location.href } : {}),
-    ...(typeof history !== 'undefined' ? { replaceUrl: (url) => history.replaceState(null, '', url) } : {}),
-    ...(typeof navigator !== 'undefined' && 'locks' in navigator ? { locks: navigator.locks } : {}),
-  })
-  run.add(() => coordinator.dispose())
-  await coordinator.restoreInstalledGraph().catch(() => {})
-  run.live()
-  const registry = Object.freeze({
-    host: registryHost,
-    issueManaged: managedAuthority.issue,
-    coordinator,
-  })
+  let registry: BootResult['registry']
+  let coordinator: RegistryCoordinator | undefined
+  if (SHOP_ENABLED && shopAuthority) {
+    coordinator = shopAuthority.createCoordinator({
+      control,
+      host: shopAuthority.host,
+      issueManaged: shopAuthority.managed.issue,
+      trustRegistry: frame.registry,
+      ...(typeof location !== 'undefined' ? { getLocationHref: () => location.href } : {}),
+      ...(typeof history !== 'undefined' ? { replaceUrl: (url) => history.replaceState(null, '', url) } : {}),
+      ...(typeof navigator !== 'undefined' && 'locks' in navigator ? { locks: navigator.locks } : {}),
+    })
+    run.add(() => coordinator!.dispose())
+    await coordinator.restoreInstalledGraph().catch(() => {})
+    run.live()
+    registry = Object.freeze({
+      host: shopAuthority.host,
+      issueManaged: shopAuthority.managed.issue,
+      coordinator,
+    })
+  }
   const shellTrust: TrustFrame = {
     binding: frame.binding,
     onlineVault: frame.onlineVault,
@@ -365,7 +401,20 @@ async function bootSteps(run: BootRun): Promise<BootResult> {
     ui: frame.ui,
     dispose: frame.dispose,
   }
-  shell.attach({ editorDraftPanel, context: root, control, trust: shellTrust, build: { buildId: rpm.buildId, channel: rpm.buildChannel }, tier: host.tier, picker, gc: saveGc, cloud: saveCloud, autoQuick: saveAutoQuick, online: onlineControl, translation })
+  shell.attach({
+    editorDraftPanel,
+    context: root,
+    control,
+    trust: shellTrust,
+    build: { buildId: rpm.buildId, channel: rpm.buildChannel },
+    tier: host.tier,
+    picker,
+    gc: saveGc,
+    cloud: CLOUD_SAVE_ENABLED ? saveCloud : undefined,
+    autoQuick: saveAutoQuick,
+    online: ONLINE_ENABLED ? onlineControl : undefined,
+    translation: TRANSLATION_ENABLED ? translation : undefined,
+  })
   setState('ready')
   if (prepareOffline) {
     shell.setOfflineStatus('正在准备离线使用')
@@ -380,16 +429,18 @@ async function bootSteps(run: BootRun): Promise<BootResult> {
     document.documentElement.dataset.advBootSettled = 'true'
     root.emit('boot:settled')
     shell.settle?.()
-    coordinator.startBackgroundMonitoring()
-    if (hostKind === 'web' && pendingWebInstallUrl) {
-      void coordinator.handleInstallUrl(pendingWebInstallUrl)
-    } else if (hostKind === 'tauri') {
-      void frame.registry.takeLaunchIntent().then((u) => {
-        if (u) return coordinator.handleInstallUrl(u)
-      }).catch(() => {})
+    if (SHOP_ENABLED && coordinator) {
+      coordinator.startBackgroundMonitoring()
+      if (hostKind === 'web' && pendingWebInstallUrl) {
+        void coordinator.handleInstallUrl(pendingWebInstallUrl)
+      } else if (hostKind === 'tauri') {
+        void frame.registry.takeLaunchIntent().then((u) => {
+          if (u) return coordinator!.handleInstallUrl(u)
+        }).catch(() => {})
+      }
     }
   })
-  return Object.freeze({ control, registry })
+  return Object.freeze(registry ? { control, registry } : { control })
 }
 
 boot().catch((e: unknown) => {

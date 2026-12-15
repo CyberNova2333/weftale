@@ -1,0 +1,399 @@
+{
+  "description": "违反 INV-ASSET-002：rules 规则数量超过 64 条上限（共 65 条）。",
+  "expectedErrorCode": "ASSET_VARIANTS_RULE_LIMIT_EXCEEDED",
+  "input": {
+    "format": 1,
+    "rules": [
+      {
+        "as": "texture",
+        "variants": [
+          "v0"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v1"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v2"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v3"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v4"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v5"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v6"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v7"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v8"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v9"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v10"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v11"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v12"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v13"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v14"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v15"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v16"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v17"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v18"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v19"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v20"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v21"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v22"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v23"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v24"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v25"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v26"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v27"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v28"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v29"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v30"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v31"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v32"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v33"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v34"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v35"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v36"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v37"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v38"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v39"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v40"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v41"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v42"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v43"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v44"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v45"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v46"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v47"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v48"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v49"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v50"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v51"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v52"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v53"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v54"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v55"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v56"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v57"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v58"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v59"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v60"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v61"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v62"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v63"
+        ]
+      },
+      {
+        "as": "texture",
+        "variants": [
+          "v64"
+        ]
+      }
+    ]
+  }
+}

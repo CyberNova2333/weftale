@@ -1,0 +1,17 @@
+{
+  "description": "违反 Schema 约束（TELEMETRY_SCHEMA_INVALID）：category 不在枚举内。",
+  "expectedErrorCode": "TELEMETRY_SCHEMA_INVALID",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "eventId": "evt_bad_cat_0006",
+    "timestamp": "2026-12-15T10:09:00Z",
+    "appId": "example-live-launcher",
+    "frameworkVersion": "0.1.0",
+    "sessionNonce": "abcdef0123456789",
+    "category": "billing",
+    "name": "payment.attempted",
+    "payload": {
+      "status": "unknown"
+    }
+  }
+}
