@@ -2,6 +2,7 @@
 // AOP 同步拦截、阶段/方法细粒度门禁、Hybrid Option 2 异步 ask-on-use 按需提权、并发合并与卸载竞态。
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from 'cordis'
+import { withDeadline } from '../../src/boot/deadline'
 import * as kernel from '../../src/core/kernel/index'
 import * as platform from '../../src/core/platform/index'
 import type { KernelControl, RootModuleRef } from '../../src/core/kernel/index'
@@ -48,6 +49,10 @@ const demoContract = defineContract({
       policy: 'public',
       writePolicies: { 'isolate-provide': 'public' },
     },
+    {
+      name: 'demo:closed-secret',
+      policy: 'closed',
+    },
   ],
   mechanismSlots: [
     {
@@ -79,6 +84,15 @@ function createDemoPlugin(stateLog: { ops: string[]; calls: number }) {
       ctx.provide('demo:codec@1', codecSlot)
       ctx.provide('demo:locked-override', lockedRegistry)
       ctx.provide('demo:late-svc', { ver: 0 })
+      ctx.provide('demo:closed-secret', {
+        reveal() {
+          stateLog.ops.push('closed:reveal')
+          return 'secret-token'
+        },
+        dispose() {
+          return 'closed-dispose'
+        },
+      })
 
       ctx.provide('demo:vault', {
         async list() {
@@ -1628,5 +1642,209 @@ describe('Guard Cordis Proxy 运行时拦截与混合按需提权', () => {
     await k.control.unload('demo.noncfg-name-probe')
     expect(k.control.units()).toEqual([])
     delete (globalThis as Record<string, unknown>).__nonCfgNameProbe
+  })
+
+  it('封堵 P0 C-1/C-2/H-1：root/[SHADOW]/[ISOLATE] 伪造无法绕过 Guard 或泄露原生 Fiber；closed 与 trusted 服务方法受细粒度封堵', async () => {
+    const k = await bootTestKernel()
+    cleanups.push(k.dispose)
+    const keys = await newKeyPair()
+
+    const r: Record<string, unknown> = {}
+    ;(globalThis as Record<string, unknown>).__p0SecProbe = r
+
+    const unit = await signedCodeUnit(
+      'demo.p0-sec-probe',
+      `export const inject = ['demo:vault', 'demo:closed-secret', 'ui:navigator']
+       export function apply(ctx) {
+         const r = globalThis.__p0SecProbe
+         const shadowSym = Symbol.for('cordis.shadow')
+         const isoSym = Symbol.for('cordis.isolate')
+         const ReflectProto = Object.getPrototypeOf(ctx.root.reflect)
+         const EventsProto = Object.getPrototypeOf(ctx.root.events)
+         let leakedFiber
+
+         // 1. C-1: extend({ root: {} }) 拒绝；Object.defineProperty(Object.create(ctx), 'root', ...) 走 ReflectProto / EventsProto / property get 仍受拦截
+         try { ctx.extend({ root: {} }); r.extendRoot = 'ALLOWED' } catch (e) { r.extendRoot = e.message }
+         const spoofedRootChild = Object.create(ctx)
+         Object.defineProperty(spoofedRootChild, 'root', { value: {}, configurable: true })
+         try {
+           r.spoofedRemove = spoofedRootChild['demo:vault'].remove('s1').then(() => 'ALLOWED', (e) => e.message)
+         } catch (e) { r.spoofedRemove = Promise.resolve(e.message) }
+         try {
+           r.spoofedReflectRemove = spoofedRootChild.reflect.get('demo:vault').remove('s1').then(() => 'ALLOWED', (e) => e.message)
+         } catch (e) { r.spoofedReflectRemove = Promise.resolve(e.message) }
+         try {
+           r.forgedReflectProto = ReflectProto.get.call(spoofedRootChild.reflect, 'demo:vault').remove('s1').then(() => 'ALLOWED', (e) => e.message)
+         } catch (e) { r.forgedReflectProto = Promise.resolve(e.message) }
+         try {
+           const forgedEvents = Object.create(EventsProto)
+           Object.defineProperty(forgedEvents, 'ctx', { value: spoofedRootChild, configurable: true })
+           EventsProto.register.call(forgedEvents, 'hijack', 'internal/get', () => {}, { global: true })
+           r.forgedEventsProto = 'ALLOWED'
+         } catch (e) { r.forgedEventsProto = e.message }
+         try {
+           EventsProto.register.call(spoofedRootChild.events, 'hijack2', 'internal/get', () => {}, { global: true })
+           r.spoofedEventsReg = 'ALLOWED'
+         } catch (e) { r.spoofedEventsReg = e.message }
+
+         // 2. C-2: [SHADOW] / [ISOLATE] getter 注入及 extend({ [SHADOW]: root }) 无法泄露原生 Fiber
+         try {
+           ctx.extend({ get [shadowSym]() { leakedFiber = ctx.fiber; return ctx } })
+           r.extendShadowGetter = 'ALLOWED'
+         } catch (e) { r.extendShadowGetter = e.message }
+
+         const getterShadowChild = Object.create(ctx)
+         Object.defineProperty(getterShadowChild, shadowSym, {
+           configurable: true,
+           get() { leakedFiber = ctx.fiber; return ctx },
+         })
+         try { void getterShadowChild['nonexistent']; r.protoShadowGetter = 'ALLOWED' } catch (e) { r.protoShadowGetter = e.message }
+
+         const fakeShadowChild = ctx.extend({ [shadowSym]: ctx.root })
+         try { void fakeShadowChild['demo:vault']; r.extendRootShadow = 'ALLOWED' } catch (e) { r.extendRootShadow = e.message }
+
+         const fakeIsoChild = Object.create(ctx)
+         Object.defineProperty(fakeIsoChild, isoSym, {
+           configurable: true,
+           value: { get ['demo:vault']() { leakedFiber = ctx.fiber; return undefined } },
+         })
+         try { void fakeIsoChild['demo:vault']; r.protoIsoGetter = 'ALLOWED' } catch (e) { r.protoIsoGetter = e.message }
+         r.leakedFiber = leakedFiber
+
+         // 3. H-1: 未声明 invokePolicy/methods 的 closed 服务默认封堵全方法；trusted ui:navigator.current 允许但 open 拒绝
+         const closedSvc = ctx.get('demo:closed-secret')
+         try { closedSvc.reveal(); r.closedReveal = 'ALLOWED' } catch (e) { r.closedReveal = e.message }
+         try { closedSvc.dispose(); r.closedDispose = 'ALLOWED' } catch (e) { r.closedDispose = e.message }
+         const nav = ctx.get('ui:navigator')
+         try { nav.current(); r.navCurrent = 'ALLOWED' } catch (e) { r.navCurrent = e.message }
+         try { nav.open('title'); r.navOpen = 'ALLOWED' } catch (e) { r.navOpen = e.message }
+       }`,
+      { kind: 'plugin' },
+      Promise.resolve(keys),
+    )
+
+    const p0LoadRes = await k.control.load({ form: 'builtin', source: { files: unit.files } })
+    expect(p0LoadRes, JSON.stringify({ p0LoadRes, r })).toMatchObject([
+      { status: 'loaded', id: 'demo.p0-sec-probe' },
+    ])
+    expect(String(r.extendRoot)).toContain('root')
+    expect(await (r.spoofedRemove as Promise<string>)).toMatch(/篡改.*root|无权调用/)
+    expect(await (r.spoofedReflectRemove as Promise<string>)).toContain('无权调用')
+    const forgedReflectRes = await (r.forgedReflectProto as Promise<string>)
+    expect(forgedReflectRes).toMatch(/无权调用|不匹配|篡改/)
+    expect(String(r.forgedEventsProto)).toMatch(/内核内部事件|不匹配|篡改/)
+    expect(String(r.spoofedEventsReg)).toContain('内核内部事件')
+
+    expect(String(r.extendShadowGetter)).toMatch(/访问器|受保护上下文属性/)
+    expect(String(r.protoShadowGetter)).toContain('访问器')
+    expect(String(r.extendRootShadow)).toContain('阴影')
+    expect(String(r.protoIsoGetter)).toContain('隔离表')
+    expect(r.leakedFiber).toBeUndefined()
+
+    expect(String(r.closedReveal)).toContain('无权调用')
+    expect(String(r.closedDispose)).toContain('无权调用')
+    expect(r.navCurrent).toBe('ALLOWED')
+    expect(String(r.navOpen)).toContain('无权调用')
+    expect(k.stateLog.ops).not.toContain('closed:reveal')
+
+    delete (globalThis as Record<string, unknown>).__p0SecProbe
+  })
+
+  it('H-3：Boot 超时通过 abortSignal 终止后续根插件挂载并逆序释放已挂载 sibling fiber', async () => {
+    const root = new Context()
+    const host = nodeTestHost()
+    const kBytes = enc.encode('boot-k')
+    const pBytes = enc.encode('boot-p')
+    const aBytes = enc.encode('boot-a')
+    const bBytes = enc.encode('boot-b')
+    const cBytes = enc.encode('boot-c')
+    const modAContract = defineContract({ id: 'mod-a', contract: 'mod-a@1', services: [], mechanismSlots: [], notifySlots: [], implSlots: [], registries: [] })
+    const modBContract = defineContract({ id: 'mod-b', contract: 'mod-b@1', services: [], mechanismSlots: [], notifySlots: [], implSlots: [], registries: [] })
+    const modCContract = defineContract({ id: 'mod-c', contract: 'mod-c@1', services: [], mechanismSlots: [], notifySlots: [], implSlots: [], registries: [] })
+    const rpm = await buildRpmFromContracts(
+      [kernel.contract, platform.contract, modAContract, modBContract, modCContract],
+      'release',
+      'boot-timeout-test',
+      {
+        kernel: await sha256(kBytes),
+        platform: await sha256(pBytes),
+        'mod-a': await sha256(aBytes),
+        'mod-b': await sha256(bBytes),
+        'mod-c': await sha256(cBytes),
+      },
+    )
+    const store = emptyStore()
+    const trust: TrustBinding = {
+      signingList: async () => ({ publishers: [], revoked: [], expired: false }),
+      updateSigningList: async () => false,
+      snapshot: async (q) => querySnapshot(store, q),
+      decide: async () => 'declined',
+    }
+    let aMounted = false
+    let aDisposed = false
+    let cLoaded = false
+    let onControlCalled = false
+    let releaseSlowB!: () => void
+    const slowBGate = new Promise<void>((resolve) => { releaseSlowB = resolve })
+
+    await expect(withDeadline(async (run) => {
+      const kf = root.plugin(kernel, {
+        rpm,
+        channel: 'release',
+        host,
+        trust,
+        abortSignal: run.signal,
+        signingList: () => trust.signingList(),
+        roots: [
+          {
+            id: 'platform',
+            contract: platform.contract.contract,
+            bytes: async () => pBytes,
+            load: async () => platform as unknown as Record<string, unknown>,
+            config: { host, surface: { width: 1280, height: 720 } },
+          },
+          {
+            id: 'mod-a',
+            contract: modAContract.contract,
+            bytes: async () => aBytes,
+            load: async () => ({
+              contract: modAContract,
+              apply(ctx: Context) {
+                aMounted = true
+                ctx.effect(() => () => { aDisposed = true })
+              },
+            }),
+          },
+          {
+            id: 'mod-b',
+            contract: modBContract.contract,
+            bytes: async () => bBytes,
+            load: async () => {
+              await slowBGate
+              return { contract: modBContract, apply() {} }
+            },
+          },
+          {
+            id: 'mod-c',
+            contract: modCContract.contract,
+            bytes: async () => cBytes,
+            load: async () => {
+              cLoaded = true
+              return { contract: modCContract, apply() {} }
+            },
+          },
+        ],
+        onControl: () => { onControlCalled = true },
+      })
+      run.add(() => kf.dispose())
+      await kf
+    }, 60, () => new Error('启动超过期限'))).rejects.toThrow('启动超过期限')
+
+    releaseSlowB()
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(aMounted).toBe(true)
+    expect(aDisposed).toBe(true)
+    expect(cLoaded).toBe(false)
+    expect(onControlCalled).toBe(false)
   })
 })

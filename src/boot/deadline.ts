@@ -16,7 +16,13 @@ const runUndo = async (undo: () => unknown) => {
 /** 一次启动的撤销步骤与检查点。 */
 export class BootRun {
   readonly #undo: Array<() => unknown> = []
+  readonly #ac = new AbortController()
   #over: unknown
+
+  /** 与本次启动期限绑定的中止信号；超时或失败撤销时同步中止。 */
+  get signal(): AbortSignal {
+    return this.#ac.signal
+  }
 
   /** 登记撤销步骤；启动已结束（失败或超时）之后才登记的，登记即执行。 */
   add(undo: () => unknown): void {
@@ -33,6 +39,7 @@ export class BootRun {
   async abort(reason: unknown): Promise<void> {
     if (this.#over !== undefined) return
     this.#over = reason ?? new Error('启动已结束')
+    this.#ac.abort(this.#over)
     for (const undo of this.#undo.splice(0).reverse()) await runUndo(undo)
   }
 }

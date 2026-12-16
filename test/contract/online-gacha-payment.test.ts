@@ -1398,4 +1398,154 @@ describe('Online 扭蛋与宿主持有凭据支付通道（共用契约）', () 
     expect((await control!.payment.orders.list()).items).toHaveLength(0)
     delete (globalThis as Record<string, unknown>).__SPOOF_PAY_PROVIDER__
   })
+
+  it('P0 H-4/H-5：支付回调无秘钥或缺 orderId 时 fail-closed 403、二次回调重试保留 HMAC、账号路径与幂等键严格隔离', async () => {
+    const mem = memoryVaultStore()
+    let verifyCalls = 0
+    let fetchCalls = 0
+    const mockFetch: typeof fetch = async (input, init) => {
+      fetchCalls++
+      const url = new URL(typeof input === 'string' ? input : String(input))
+      if (url.pathname === '/v1/account/login') {
+        return jsonResp({ token: 'tok-h4h5', refreshToken: 'ref-h4h5', account: { id: 'u-h4h5' } })
+      }
+      if (url.pathname === '/v1/payment/orders') {
+        return jsonResp({
+          order: {
+            orderId: 'ord-retry-hmac',
+            productId: 'gem-1',
+            status: 'pending',
+            priceMinor: 100,
+            currency: 'CNY',
+            checkoutUrl: 'https://pay.example.invalid/checkout/ord-retry-hmac',
+            callbackSecret: 'sec-retry-hmac',
+          },
+        })
+      }
+      if (url.pathname === '/v1/payment/orders/verify') {
+        verifyCalls++
+        return jsonResp({
+          order: {
+            orderId: 'ord-retry-hmac',
+            productId: 'gem-1',
+            status: 'paid',
+            priceMinor: 100,
+            currency: 'CNY',
+          },
+          balances: [{ currencyId: 'gem', amount: 1 }],
+        })
+      }
+      if (url.pathname === '/v1/liveops/schedule') {
+        return jsonResp({ ok: true, gotMethod: init?.method })
+      }
+      return jsonResp({}, 404)
+    }
+
+    const v = createIsolatedOnlineVault({ store: mem.store, fetchImpl: mockFetch })
+    const loggedIn = await v.login({
+      endpointId: 'account.login',
+      url: 'https://api.example.invalid/v1/account/login',
+      username: 'alice',
+      password: 'pw',
+      deviceId: 'd1',
+    })
+    expect(loggedIn.ok).toBe(true)
+
+    // 1. H-5：所有账号路由拒绝 /v1/payment/*、%2e/%2f/;、// 等异常路径（不发 HTTP）
+    const beforeAccountProbe = fetchCalls
+    const badLogin = await v.login({ endpointId: 'account.login', url: 'https://api.example.invalid/v1/payment/orders', username: 'a', password: 'b', deviceId: 'c' })
+    const badSession = await v.session({ endpointId: 'account.session', url: 'https://api.example.invalid/v1/payment/orders' })
+    const badRefresh = await v.refresh({ endpointId: 'account.refresh', url: 'https://api.example.invalid/v1/account/session' })
+    const badTransferIssue = await v.issueTransfer({ endpointId: 'account.transfer.issue', url: 'https://api.example.invalid/v1/account/transfer/issue;admin=1', transferPassword: 'tp' })
+    const badRealname = await v.submitRealname({ endpointId: 'account.realname.submit', url: 'https://api.example.invalid/v1/account/%2e%2e/payment/orders', legalName: '张三', idNumber: '110101199001011234', idType: 'national_id' })
+    expect([badLogin, badSession, badRefresh, badTransferIssue, badRealname].every((res) => !res.ok && res.error.code === 'ONLINE_ENDPOINT_INVALID')).toBe(true)
+    expect(fetchCalls).toBe(beforeAccountProbe)
+
+    // 2. H-5：含回车换行的 idempotencyKey 直接被拒绝（ONLINE_INVALID_REQUEST）
+    const badIdem = await v.authedRequest({
+      endpointId: 'gacha.draw',
+      method: 'GET',
+      url: 'https://api.example.invalid/v1/liveops/schedule',
+      headers: {},
+      timeoutMs: 5_000,
+      idempotencyKey: 'key-1\r\nX-Injected: 1',
+    })
+    expect(badIdem.ok).toBe(false)
+    if (!badIdem.ok) expect(badIdem.error.code).toBe('ONLINE_INVALID_REQUEST')
+    expect(fetchCalls).toBe(beforeAccountProbe)
+
+    // 3. H-4：无预置 callbackSecret 直接启动回调并投递必须 fail-closed 403 且 0 verify
+    const noSecretCb = await v.paymentCallbackStart({
+      orderId: 'ord-no-secret',
+      verifyUrl: 'https://api.example.invalid/v1/payment/orders/verify',
+      timeoutMs: 30_000,
+    })
+    expect(noSecretCb.ok).toBe(true)
+    if (!noSecretCb.ok) return
+    const noSecretRes = await v.deliverIsolatedPaymentCallback!(
+      noSecretCb.data.callbackId,
+      JSON.stringify({ orderId: 'ord-no-secret', nonce: noSecretCb.data.callbackNonce }),
+    )
+    expect(noSecretRes.status).toBe(403)
+    const noSecretPoll = await v.paymentCallbackPoll({ callbackId: noSecretCb.data.callbackId })
+    expect(noSecretPoll.ok && noSecretPoll.data.status === 'failed' && noSecretPoll.data.error?.code === 'PAYMENT_VERIFY_FAILED').toBe(true)
+    expect(verifyCalls).toBe(0)
+
+    // 4. H-4：下单取得 secret -> 首次启动发缺 orderId 被拒 403 -> 第二次启动重试仍强制 HMAC（无签名拒 403，合法 HMAC 放行 200）
+    const created = await v.paymentRequest({
+      endpointId: 'payment.order.create',
+      method: 'POST',
+      url: 'https://api.example.invalid/v1/payment/orders',
+      headers: {},
+      timeoutMs: 5_000,
+      idempotencyKey: 'idem-create-retry-1',
+      body: { productId: 'gem-1' },
+    })
+    expect(created.ok).toBe(true)
+
+    const cbFirst = await v.paymentCallbackStart({
+      orderId: 'ord-retry-hmac',
+      verifyUrl: 'https://api.example.invalid/v1/payment/orders/verify',
+      timeoutMs: 30_000,
+    })
+    expect(cbFirst.ok).toBe(true)
+    if (!cbFirst.ok) return
+    const missingOrderRes = await v.deliverIsolatedPaymentCallback!(
+      cbFirst.data.callbackId,
+      JSON.stringify({ nonce: cbFirst.data.callbackNonce }),
+      { 'x-payment-signature': '00'.repeat(32) },
+    )
+    expect(missingOrderRes.status).toBe(403)
+    expect(verifyCalls).toBe(0)
+
+    const cbSecond = await v.paymentCallbackStart({
+      orderId: 'ord-retry-hmac',
+      verifyUrl: 'https://api.example.invalid/v1/payment/orders/verify',
+      timeoutMs: 30_000,
+    })
+    expect(cbSecond.ok).toBe(true)
+    if (!cbSecond.ok) return
+    const unsignedRetry = await v.deliverIsolatedPaymentCallback!(
+      cbSecond.data.callbackId,
+      JSON.stringify({ orderId: 'ord-retry-hmac', nonce: cbSecond.data.callbackNonce }),
+    )
+    expect(unsignedRetry.status).toBe(403)
+    expect(verifyCalls).toBe(0)
+
+    const cbThird = await v.paymentCallbackStart({
+      orderId: 'ord-retry-hmac',
+      verifyUrl: 'https://api.example.invalid/v1/payment/orders/verify',
+      timeoutMs: 30_000,
+    })
+    expect(cbThird.ok).toBe(true)
+    if (!cbThird.ok) return
+    const rawOk = JSON.stringify({ orderId: 'ord-retry-hmac', nonce: cbThird.data.callbackNonce })
+    const validSig = await hmacSha256Hex(
+      'sec-retry-hmac',
+      `${cbThird.data.callbackId}:ord-retry-hmac:${cbThird.data.callbackNonce}:${rawOk}`,
+    )
+    const okRes = await v.deliverIsolatedPaymentCallback!(cbThird.data.callbackId, rawOk, { 'x-payment-signature': validSig })
+    expect(okRes.status).toBe(200)
+    expect(verifyCalls).toBe(1)
+  })
 })

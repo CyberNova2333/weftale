@@ -68,6 +68,8 @@ export interface KernelConfig {
   watchDynamicCode?(record: (source: string) => void): void
   /** 可选扩展 Guard 规则（组合进 Rule Pipeline）。 */
   guardRules?: readonly GuardRule[]
+  /** 可选启动期限中止信号；超时或释放时阻止继续挂载剩余根插件。 */
+  abortSignal?: AbortSignal
 }
 
 /** 启动期拒绝（拒绝启动）。 */
@@ -109,7 +111,41 @@ export const name = 'kernel'
 
 export async function apply(ctx: Context, config: KernelConfig): Promise<void> {
   let loader: Loader | undefined
+  let disposed = false
   const rootFibers = new Set<Fiber>([ctx.fiber])
+  const spawnedRootFibers = new Set<Fiber>()
+  const ensureAlive = () => {
+    if (disposed || config.abortSignal?.aborted) {
+      throw new StartupRejected('GUARD_INDETERMINATE', '启动已中止或超时')
+    }
+  }
+  const raceAbort = async <T>(promise: Promise<T>): Promise<T> => {
+    ensureAlive()
+    const signal = config.abortSignal
+    if (!signal) return promise
+    let onAbort: (() => void) | undefined
+    const aborted = new Promise<never>((_, reject) => {
+      onAbort = () => reject(new StartupRejected('GUARD_INDETERMINATE', '启动已中止或超时'))
+      signal.addEventListener('abort', onAbort, { once: true })
+    })
+    promise.catch(() => undefined)
+    try {
+      return await Promise.race([promise, aborted])
+    } finally {
+      if (onAbort) signal.removeEventListener('abort', onAbort)
+    }
+  }
+  ctx.effect(() => () => {
+    disposed = true
+    for (const fiber of [...spawnedRootFibers].reverse()) {
+      try {
+        fiber.dispose()
+      } catch {
+        // 清理已挂根插件时的二次异常不阻断逆序撤销
+      }
+    }
+    spawnedRootFibers.clear()
+  })
   const readers = new ImplSlot<PackReaderEntry>(implSlot('kernel:pack-reader@1'), () => loader)
   for (const form of [zipForm, directoryForm, builtinForm]) readers.registerBuiltin(form.form, form)
 
@@ -141,16 +177,31 @@ export async function apply(ctx: Context, config: KernelConfig): Promise<void> {
   const given = new Map(config.roots.map((r) => [r.id, r]))
   for (const r of config.roots) if (!expected.some((p) => p.id === r.id)) throw new StartupRejected('GUARD_ROOT_ENTRY_MISMATCH', r.id)
   for (const p of expected) {
+    ensureAlive()
     const ref = given.get(p.id)
     if (!ref) throw new StartupRejected('GUARD_INDETERMINATE', p.id)
-    const verdict = judge({ target: 'root', rpm: config.rpm, id: ref.id, contract: ref.contract, actualEntryHash: await sha256(await ref.bytes()) })
+    const entryHash = await sha256(await raceAbort(ref.bytes()))
+    ensureAlive()
+    const verdict = judge({ target: 'root', rpm: config.rpm, id: ref.id, contract: ref.contract, actualEntryHash: entryHash })
     if (verdict.decision !== 'allow') throw new StartupRejected(verdict.decision === 'reject' ? verdict.code : 'GUARD_INDETERMINATE', p.id)
-    const mod = await ref.load()
+    const mod = await raceAbort(ref.load())
+    ensureAlive()
     const fiber = ctx.root.plugin(mod as never, ref.config as never)
+    spawnedRootFibers.add(fiber)
     rootFibers.add(fiber.ctx.fiber)
-    await fiber
+    try {
+      await raceAbort(Promise.resolve(fiber))
+    } finally {
+      if (disposed || config.abortSignal?.aborted) {
+        try {
+          fiber.dispose()
+        } catch {}
+      }
+    }
+    ensureAlive()
   }
 
+  ensureAlive()
   config.onControl({
     openOnlineSession: (options) => l.openOnlineSession(options),
     openEditor: (ctx, roots) => l.openEditor(ctx, roots),

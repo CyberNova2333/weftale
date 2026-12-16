@@ -37,10 +37,30 @@ const FIBER_UNLOADING = 5
 
 const ORIGINAL = Symbol.for('cordis.original')
 const ISOLATE = Symbol.for('cordis.isolate')
+const SHADOW = Symbol.for('cordis.shadow')
 const CORDIS_FILTER = Symbol.for('cordis.filter')
 const GUARD_WRAPPED = Symbol('weftale.guard.wrapped')
+const BLOCKED_EXTEND_KEYS = new Set<PropertyKey>([
+  ISOLATE,
+  Symbol.for('cordis.receiver'),
+  Symbol.for('cordis.caller'),
+  CORDIS_FILTER,
+  ORIGINAL,
+  Symbol.for('cordis.intercept'),
+  'root',
+  'fiber',
+  'reflect',
+  'events',
+  'registry',
+  'intercept',
+  'baseUrl',
+  'logger',
+  '__proto__',
+  'constructor',
+  'prototype',
+])
 const HIDDEN_SERVICE_SYMBOLS = new Set<PropertyKey>([
-  Symbol.for('cordis.shadow'),
+  SHADOW,
   Symbol.for('cordis.tracker'),
 ])
 const BLOCKED_SERVICE_SYMBOLS = new Set<PropertyKey>([
@@ -71,6 +91,18 @@ function assertAllowedUnitEventName(unitId: string, name: unknown, actionDesc = 
 
 /** 根 Context → 所属 KernelGuard：保证多个并发/顺序 Kernel 实例之间严格隔离。 */
 const rootGuards = new WeakMap<object, KernelGuard>()
+/** 已加护的单元/衍生/提供者 Context → 所属 KernelGuard，禁止经可覆写的 .root 反查。 */
+const knownContexts = new WeakMap<object, KernelGuard>()
+/** 已加护的单元 Fiber → 所属 KernelGuard，作为 Context 原型绕过时的次级私有映射。 */
+const knownFibers = new WeakMap<object, KernelGuard>()
+/** 单元拿到的 traceable reflect/events/registry 实例 → { guard, state }。 */
+const guardedServiceOwners = new WeakMap<object, { guard: KernelGuard; state: GuardedUnitState }>()
+/** 本框架安装的受信任 Context.fiber getter（用于零副作用校验，防假 getter 趁 internalFiberDepth>0 窃取）。 */
+const trustedFiberGetters = new WeakSet<Function>()
+/** 本框架安装的受信任 reflect/events/registry getter。 */
+const trustedContextAccessors = new WeakSet<Function>()
+/** 本框架安装的只读 [ISOLATE] 代理对象集合。 */
+const trustedIsolateProxies = new WeakSet<object>()
 /** 单元侧 reflect/events/fiber/registry 防护代理 → 底层 Cordis 原生对象，仅在受控原型/内核内部解包。 */
 const guardedProxyTargets = new WeakMap<object, object>()
 /** 单元事件派发时包装的 thisArg 代理 → 原始 thisArg，仅在 _resolve 返回前解包以保持 this 语义且隔离 Context.filter。 */
@@ -119,6 +151,7 @@ let internalPluginEventDepth = 0
 let internalCordisEventDepth = 0
 let internalIsolateDepth = 0
 let internalExtendDepth = 0
+let activeFiberReadGuard: KernelGuard | undefined
 let restorePrototypeHooks: (() => void) | undefined
 
 function runWithZeroedInternalDepths<R>(fn: () => R): R {
@@ -133,6 +166,7 @@ function runWithZeroedInternalDepths<R>(fn: () => R): R {
   const savedCordisEvent = internalCordisEventDepth
   const savedIsolate = internalIsolateDepth
   const savedExtend = internalExtendDepth
+  const savedActiveFiberGuard = activeFiberReadGuard
   internalGetImplDepth = 0
   oneShotGetImplTokens = 0
   internalEventsDepth = 0
@@ -144,9 +178,11 @@ function runWithZeroedInternalDepths<R>(fn: () => R): R {
   internalCordisEventDepth = 0
   internalIsolateDepth = 0
   internalExtendDepth = 0
+  activeFiberReadGuard = undefined
   try {
     return fn()
   } finally {
+    activeFiberReadGuard = savedActiveFiberGuard
     internalExtendDepth = savedExtend
     internalIsolateDepth = savedIsolate
     internalCordisEventDepth = savedCordisEvent
@@ -271,16 +307,136 @@ function patchPrototypeMethod(
   }
 }
 
+function findGuardForContextObject(caller: object): KernelGuard | undefined {
+  let cur: object | null = caller
+  while (cur && cur !== Object.prototype) {
+    const hit = knownContexts.get(cur)
+    if (hit) return hit
+    cur = Object.getPrototypeOf(cur) as object | null
+  }
+  const fiberDesc = readChainPropertyDescriptor(caller, 'fiber')
+  if (fiberDesc && !('get' in fiberDesc) && !('set' in fiberDesc)) {
+    const rawFiber = unwrapGuardedTarget(fiberDesc.value)
+    if (rawFiber && typeof rawFiber === 'object') {
+      const hit = knownFibers.get(rawFiber)
+      if (hit) return hit
+    }
+  }
+  const rootDesc = readChainPropertyDescriptor(caller, 'root')
+  if (rootDesc && !('get' in rootDesc) && !('set' in rootDesc) && rootDesc.value && typeof rootDesc.value === 'object') {
+    const hit = rootGuards.get(rootDesc.value)
+    if (hit) return hit
+  }
+  return rootGuards.get(caller)
+}
+
+function readChainPropertyDescriptor(obj: object, prop: PropertyKey): PropertyDescriptor | undefined {
+  let cur: object | null = obj
+  while (cur !== null) {
+    const desc = Reflect.getOwnPropertyDescriptor(cur, prop)
+    if (desc) return desc
+    cur = Object.getPrototypeOf(cur) as object | null
+  }
+  return undefined
+}
+
+function assertChainDataOnly(obj: object, prop: PropertyKey): unknown {
+  let cur: object | null = obj
+  let found = false
+  let nearest: unknown
+  while (cur !== null && cur !== Object.prototype) {
+    const desc = Reflect.getOwnPropertyDescriptor(cur, prop)
+    if (desc) {
+      if ('get' in desc || 'set' in desc) {
+        throw new SlotError(`不得在受保护上下文属性 ${String(prop)} 上定义自定义访问器`)
+      }
+      if (!found) {
+        found = true
+        nearest = desc.value
+      }
+    }
+    cur = Object.getPrototypeOf(cur) as object | null
+  }
+  return nearest
+}
+
+function assertContextSafeForInternalRead(guard: KernelGuard, targetCtx: unknown, expectedState: GuardedUnitState): void {
+  const checked = new Set<object>()
+  const checkContext = (ctxObj: unknown): void => {
+    if (!ctxObj || typeof ctxObj !== 'object') {
+      throw new SlotError('无效的上下文读取目标')
+    }
+    if (checked.has(ctxObj)) return
+    checked.add(ctxObj)
+    if (guard.resolveStateForContext(ctxObj) !== expectedState) {
+      throw new SlotError('上下文权限状态与受保护读取不匹配')
+    }
+    assertChainDataOnly(ctxObj, Symbol.for('cordis.receiver'))
+    const shadow = assertChainDataOnly(ctxObj, SHADOW)
+
+    const fiberDesc = readChainPropertyDescriptor(ctxObj, 'fiber')
+    if (!fiberDesc) {
+      throw new SlotError('上下文缺少受信任的 fiber 描述符')
+    }
+    if ('get' in fiberDesc || 'set' in fiberDesc) {
+      if (typeof fiberDesc.get !== 'function' || fiberDesc.set !== undefined || !trustedFiberGetters.has(fiberDesc.get)) {
+        throw new SlotError('不得在受保护上下文属性 fiber 上定义自定义访问器')
+      }
+    } else if (!guard.isKnownUnitFiber(fiberDesc.value, expectedState)) {
+      throw new SlotError('不得覆写受保护上下文属性 fiber')
+    }
+
+    for (const prop of ['events', 'reflect', 'registry'] as const) {
+      const desc = readChainPropertyDescriptor(ctxObj, prop)
+      if (!desc || !('get' in desc) || desc.set !== undefined || typeof desc.get !== 'function' || !trustedContextAccessors.has(desc.get)) {
+        throw new SlotError(`不得篡改或覆写受保护上下文属性：${prop}`)
+      }
+    }
+
+    const rootVal = assertChainDataOnly(ctxObj, 'root')
+    if (rootVal !== undefined && rootVal !== guard.rootContext) {
+      throw new SlotError('不得篡改受保护上下文属性：root')
+    }
+
+    const iso = assertChainDataOnly(ctxObj, ISOLATE)
+    if (iso !== undefined) {
+      if (
+        typeof iso !== 'object'
+        || iso === null
+        || (!trustedIsolateProxies.has(iso) && iso !== isolateOf(guard.rootContext))
+      ) {
+        throw new SlotError('不得篡改受保护上下文隔离表')
+      }
+    }
+
+    if (shadow !== undefined) {
+      if (!shadow || typeof shadow !== 'object' || guard.resolveStateForContext(shadow) !== expectedState) {
+        throw new SlotError('上下文阴影目标权限状态不匹配')
+      }
+      if (shadow !== ctxObj) checkContext(shadow)
+    }
+  }
+  checkContext(targetCtx)
+}
+
 function guardFromContext(caller: unknown): { guard: KernelGuard; caller: Context; state: GuardedUnitState } | undefined {
   if (!caller || typeof caller !== 'object') return undefined
-  const root = (caller as { root?: object }).root
-  const guard = (root ? rootGuards.get(root) : undefined) ?? rootGuards.get(caller as object)
+  const guard = findGuardForContextObject(caller)
   if (!guard) return undefined
   const state = guard.resolveStateForContext(caller)
   return state ? { guard, caller: caller as Context, state } : undefined
 }
 
 function guardFromServiceThis(self: unknown): { guard: KernelGuard; caller: Context; state: GuardedUnitState } | undefined {
+  if (!self || typeof self !== 'object') return undefined
+  const owner = guardedServiceOwners.get(self) ?? guardedServiceOwners.get(unwrapGuardedTarget(self))
+  if (owner) {
+    const caller = (self as { ctx?: Context }).ctx ?? (unwrapGuardedTarget(self) as { ctx?: Context }).ctx
+    if (caller && typeof caller === 'object' && owner.guard.resolveStateForContext(caller) === owner.state) {
+      return { guard: owner.guard, caller, state: owner.state }
+    }
+    throw new SlotError(`单元 ${owner.state.unitId} 的服务宿主上下文已被篡改`)
+  }
   const caller = (self as { ctx?: Context } | undefined)?.ctx
   return guardFromContext(caller)
 }
@@ -366,19 +522,28 @@ function acquirePrototypeGuards(root: Context): () => void {
       ...(reflectHandler
         ? [
             patchPrototypeMethod(reflectHandler, 'get', (orig) => function (this: unknown, target: unknown, prop: unknown, receiver: unknown) {
-              const rootCtx = (target as { root?: object } | undefined)?.root
-              const guard = (rootCtx ? rootGuards.get(rootCtx) : undefined)
-                ?? (target && typeof target === 'object' ? rootGuards.get(target) : undefined)
+              const guard = target && typeof target === 'object' ? findGuardForContextObject(target) : undefined
               if (guard && receiver && typeof receiver === 'object' && !isCordisSpecial(prop) && prop !== 'fiber' && !Reflect.has(target as object, prop as string)) {
                 const props = (target as { reflect?: { props?: Record<string, { type?: string }> } }).reflect?.props
                 if (props?.[prop as string]?.type !== 'accessor') {
+                  const unitState = guard.resolveStateForContext(receiver)
+                  const directCtx = unitState !== undefined
+                  if (unitState) {
+                    assertContextSafeForInternalRead(guard, receiver, unitState)
+                  }
                   internalCordisEventDepth++
-                  const directCtx = guard.resolveStateForContext(receiver) !== undefined
-                  if (directCtx) internalFiberDepth++
+                  const savedActiveGuard = activeFiberReadGuard
+                  if (directCtx) {
+                    activeFiberReadGuard = guard
+                    internalFiberDepth++
+                  }
                   try {
                     return orig.call(this, target, prop, receiver)
                   } finally {
-                    if (directCtx) internalFiberDepth--
+                    if (directCtx) {
+                      internalFiberDepth--
+                      activeFiberReadGuard = savedActiveGuard
+                    }
                     internalCordisEventDepth--
                   }
                 }
@@ -404,16 +569,28 @@ function acquirePrototypeGuards(root: Context): () => void {
         : []),
       patchPrototypeMethod(contextProto, 'extend', (orig) => function (this: unknown, meta?: unknown) {
         const hit = guardFromContext(this)
-        if (hit && internalExtendDepth === 0 && internalIsolateDepth === 0 && meta && typeof meta === 'object') {
-          if (
-            Object.hasOwn(meta, ISOLATE)
-            || Object.hasOwn(meta, 'fiber')
-            || Object.hasOwn(meta, 'reflect')
-            || Object.hasOwn(meta, 'events')
-            || Object.hasOwn(meta, 'registry')
-            || Object.hasOwn(meta, 'intercept')
-          ) {
-            throw new SlotError(`单元 ${hit.state.unitId} 不得经 extend 覆写受保护上下文属性`)
+        if (hit && internalExtendDepth === 0 && internalIsolateDepth === 0 && meta !== undefined) {
+          if (meta === null || typeof meta !== 'object') {
+            throw new SlotError(`单元 ${hit.state.unitId} 的 extend 参数必须为普通对象`)
+          }
+          const ownKeys = Reflect.ownKeys(meta)
+          const isInternalShadowMeta = ownKeys.length === 1 && ownKeys[0] === SHADOW && (() => {
+            const desc = Reflect.getOwnPropertyDescriptor(meta, SHADOW)
+            if (!desc || 'get' in desc || 'set' in desc) return false
+            const val = desc.value as unknown
+            return val !== null && typeof val === 'object'
+              && (val === hit.guard.rootContext || hit.guard.resolveStateForContext(val) === hit.state)
+          })()
+          if (!isInternalShadowMeta) {
+            for (const key of ownKeys) {
+              if (key === SHADOW || BLOCKED_EXTEND_KEYS.has(key)) {
+                throw new SlotError(`单元 ${hit.state.unitId} 不得经 extend 覆写受保护上下文属性：${String(key)}`)
+              }
+              const desc = Reflect.getOwnPropertyDescriptor(meta, key)
+              if (desc && ('get' in desc || 'set' in desc)) {
+                throw new SlotError(`单元 ${hit.state.unitId} 不得经 extend 定义上下文访问器：${String(key)}`)
+              }
+            }
           }
         }
         const res = orig.call(this, meta) as object
@@ -1053,11 +1230,20 @@ export class KernelGuard implements WriteAuthorizer {
     return this.#byUnit.get(unitId)
   }
 
+  get rootContext(): object | undefined {
+    return this.#root as unknown as object | undefined
+  }
+
+  isKnownUnitFiber(fiber: unknown, state: GuardedUnitState): boolean {
+    return Boolean(fiber && typeof fiber === 'object' && this.#byFiber.get(fiber) === state)
+  }
+
   hasDirectContext(ctx: object): boolean {
     return this.#byContext.has(ctx)
   }
 
   registerProviderContext(ctx: object, state: GuardedUnitState): void {
+    knownContexts.set(ctx, this)
     this.#byContext.set(ctx, state)
   }
 
@@ -1119,6 +1305,7 @@ export class KernelGuard implements WriteAuthorizer {
       defineProperty() { return false },
       deleteProperty() { return false },
     })
+    trustedIsolateProxies.add(proxy)
     return proxy
   }
 
@@ -1278,11 +1465,15 @@ export class KernelGuard implements WriteAuthorizer {
       const state = typeof prop === 'string' ? this.resolveStateForContext(callerCtx) : undefined
       let value: unknown
       if (state) {
+        assertContextSafeForInternalRead(this, callerCtx, state)
+        const savedActiveGuard = activeFiberReadGuard
+        activeFiberReadGuard = this
         internalFiberDepth++
         try {
           value = next()
         } finally {
           internalFiberDepth--
+          activeFiberReadGuard = savedActiveGuard
         }
       } else {
         value = next()
@@ -1390,6 +1581,7 @@ export class KernelGuard implements WriteAuthorizer {
     const cached = this.#reflectProxyCache.get(callerCtx as unknown as object)
     if (cached) return cached
     const traceable = Reflect.get(this.#root, 'reflect', callerCtx) as object
+    guardedServiceOwners.set(traceable, { guard: this, state })
     const guard = this
     const proxy = new Proxy(Object.create(null) as object, {
       getPrototypeOf() {
@@ -1460,6 +1652,7 @@ export class KernelGuard implements WriteAuthorizer {
     const cached = this.#eventsProxyCache.get(callerCtx as unknown as object)
     if (cached) return cached
     const traceable = Reflect.get(this.#root, 'events', callerCtx) as object
+    guardedServiceOwners.set(traceable, { guard: this, state })
     const proxy = new Proxy(Object.create(null) as object, {
       getPrototypeOf() {
         return null
@@ -1505,6 +1698,7 @@ export class KernelGuard implements WriteAuthorizer {
     const cached = this.#registryProxyCache.get(callerCtx as unknown as object)
     if (cached) return cached
     const traceable = Reflect.get(this.#root, 'registry', callerCtx) as object
+    guardedServiceOwners.set(traceable, { guard: this, state })
     const raw = unwrapCordisOriginal(traceable) as { get?: (p: unknown) => unknown }
     const blocked = new Set<PropertyKey>(['_internal', '_counter', 'size', 'resolve', 'get', 'keys', 'values', 'entries', 'forEach'])
     const guard = this
@@ -1700,10 +1894,10 @@ export class KernelGuard implements WriteAuthorizer {
 
   /** 为 unitCtx.extend / isolate / plugin 创建的子上下文继承私有映射与受限 Fiber 访问。 */
   hardenChildContext(ctx: object, state: GuardedUnitState, _parentCtx?: object): void {
+    knownContexts.set(ctx, this)
     this.#byContext.set(ctx, state)
-    if (Object.hasOwn(ctx, 'fiber')) {
-      this.#installFiberGetter(ctx, state)
-    }
+    this.#installFiberGetter(ctx, state)
+    this.#installContextAccessors(ctx, state)
   }
 
   #installFiberGetter(ctx: object, state: GuardedUnitState): void {
@@ -1711,18 +1905,59 @@ export class KernelGuard implements WriteAuthorizer {
     if (desc && !desc.configurable) return
     const rawFiber = unwrapGuardedTarget((ctx as { fiber?: unknown }).fiber)
     if (!rawFiber || typeof rawFiber !== 'object' || rawFiber === this.#rootFiber) return
+    knownFibers.set(rawFiber, this)
     this.#byFiber.set(rawFiber, state)
     const guard = this
+    const fiberGetter = function (this: Context) {
+      if (guard.resolveStateForContext(this) !== state) {
+        throw new SlotError(`单元 ${state.unitId} 的 fiber 上下文与当前权限状态不匹配`)
+      }
+      if (internalFiberDepth > 0 && (activeFiberReadGuard === undefined || activeFiberReadGuard === guard)) {
+        return rawFiber
+      }
+      return guard.guardedFiberFor(rawFiber, state)
+    }
+    trustedFiberGetters.add(fiberGetter)
     Object.defineProperty(ctx, 'fiber', {
       enumerable: true,
       configurable: false,
-      get(this: Context) {
-        if (guard.resolveStateForContext(this) !== state) {
-          throw new SlotError(`单元 ${state.unitId} 的 fiber 上下文与当前权限状态不匹配`)
-        }
-        if (internalFiberDepth > 0) return rawFiber
-        return guard.guardedFiberFor(rawFiber, state)
-      },
+      get: fiberGetter,
+    })
+  }
+
+  #installContextAccessors(ctx: object, state: GuardedUnitState): void {
+    if (!this.#root) return
+    const guard = this
+    const installGetter = (prop: 'reflect' | 'events' | 'registry', getterFn: (this: Context) => unknown) => {
+      const desc = Object.getOwnPropertyDescriptor(ctx, prop)
+      if (desc && !desc.configurable) return
+      trustedContextAccessors.add(getterFn)
+      Object.defineProperty(ctx, prop, {
+        enumerable: true,
+        configurable: false,
+        get: getterFn,
+      })
+    }
+    installGetter('reflect', function (this: Context) {
+      if (guard.resolveStateForContext(this) !== state) {
+        throw new SlotError(`单元 ${state.unitId} 的 reflect 上下文与当前权限状态不匹配`)
+      }
+      return guard.#guardedReflectFor(this, state)
+    })
+    installGetter('events', function (this: Context) {
+      if (guard.resolveStateForContext(this) !== state) {
+        throw new SlotError(`单元 ${state.unitId} 的 events 上下文与当前权限状态不匹配`)
+      }
+      return guard.#guardedEventsFor(this, state)
+    })
+    installGetter('registry', function (this: Context) {
+      if (guard.resolveStateForContext(this) !== state) {
+        throw new SlotError(`单元 ${state.unitId} 的 registry 上下文与当前权限状态不匹配`)
+      }
+      if (internalRegistryDepth > 0) {
+        return Reflect.get(guard.#root!, 'registry', this)
+      }
+      return guard.#guardedRegistryFor(this, state)
     })
   }
 
@@ -1760,9 +1995,13 @@ export class KernelGuard implements WriteAuthorizer {
     const rawFiber = unwrapGuardedTarget(ctx.fiber as unknown as object | undefined)
     // 只登记扩展单元自身 Fiber，严禁登记 base（非隔离单元的 scopeCtx 即为 root），以免污染内核根上下文
     if (rawFiber && typeof rawFiber === 'object' && rawFiber !== this.#rootFiber) {
+      knownFibers.set(rawFiber, this)
       this.#byFiber.set(rawFiber, state)
     }
+    knownContexts.set(ctx as unknown as object, this)
     this.#byContext.set(ctx as unknown as object, state)
+    this.#installFiberGetter(ctx as unknown as object, state)
+    this.#installContextAccessors(ctx as unknown as object, state)
     if (Object.hasOwn(ctx, 'intercept')) return
 
     const guard = this
@@ -1780,7 +2019,12 @@ export class KernelGuard implements WriteAuthorizer {
       state.runtimeWritten.push(rec)
       options.onPerformed?.(rec, k)
       if (state.grant.trustedActionNodes.includes(action)) state.onAudit('AUDIT_TRUSTED_WRITE_ON', name, action, k)
-      return origIntercept.call(this, name, config)
+      internalExtendDepth++
+      try {
+        return origIntercept.call(this, name, config)
+      } finally {
+        internalExtendDepth--
+      }
     }
 
     Object.defineProperty(ctx, 'intercept', {
@@ -1789,42 +2033,6 @@ export class KernelGuard implements WriteAuthorizer {
       configurable: false,
       writable: false,
     })
-    this.#installFiberGetter(ctx as unknown as object, state)
-    if (this.#root) {
-      Object.defineProperty(ctx, 'reflect', {
-        enumerable: true,
-        configurable: false,
-        get(this: Context) {
-          if (guard.resolveStateForContext(this) !== state) {
-            throw new SlotError(`单元 ${state.unitId} 的 reflect 上下文与当前权限状态不匹配`)
-          }
-          return guard.#guardedReflectFor(this, state)
-        },
-      })
-      Object.defineProperty(ctx, 'events', {
-        enumerable: true,
-        configurable: false,
-        get(this: Context) {
-          if (guard.resolveStateForContext(this) !== state) {
-            throw new SlotError(`单元 ${state.unitId} 的 events 上下文与当前权限状态不匹配`)
-          }
-          return guard.#guardedEventsFor(this, state)
-        },
-      })
-      Object.defineProperty(ctx, 'registry', {
-        enumerable: true,
-        configurable: false,
-        get(this: Context) {
-          if (guard.resolveStateForContext(this) !== state) {
-            throw new SlotError(`单元 ${state.unitId} 的 registry 上下文与当前权限状态不匹配`)
-          }
-          if (internalRegistryDepth > 0) {
-            return Reflect.get(guard.#root!, 'registry', this)
-          }
-          return guard.#guardedRegistryFor(this, state)
-        },
-      })
-    }
   }
 
   /** 为单个扩展单元构建裁剪后的 Cordis 上下文代理层。 */

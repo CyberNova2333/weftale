@@ -8,9 +8,43 @@ export default defineContract({
   id: 'scriptplay',
   contract: 'scriptplay@1',
   services: [
-    { name: 'script:vm', policy: 'trusted' },
-    { name: 'script:flow', policy: 'trusted' },
-    { name: 'state:flags', policy: 'trusted' },
+    {
+      name: 'script:vm',
+      policy: 'trusted',
+      invokePolicy: 'public',
+      methods: [
+        { name: 'snapshot', mode: 'read', policy: 'public' },
+        { name: 'notices', mode: 'read', policy: 'public' },
+        { name: 'start', mode: 'write', policy: 'trusted' },
+        { name: 'play', mode: 'write', policy: 'trusted', async: true },
+        { name: 'stop', mode: 'write', policy: 'trusted', async: true },
+        { name: 'restore', mode: 'admin', policy: 'closed' },
+      ],
+    },
+    {
+      name: 'script:flow',
+      policy: 'trusted',
+      invokePolicy: 'public',
+      methods: [
+        { name: 'chapters', mode: 'read', policy: 'public' },
+        { name: 'hidden', mode: 'read', policy: 'public' },
+        { name: 'play', mode: 'write', policy: 'trusted', async: true },
+        { name: 'resume', mode: 'write', policy: 'trusted', async: true },
+      ],
+    },
+    {
+      name: 'state:flags',
+      policy: 'trusted',
+      invokePolicy: 'public',
+      methods: [
+        { name: 'get', mode: 'read', policy: 'public' },
+        { name: 'has', mode: 'read', policy: 'public' },
+        { name: 'snapshot', mode: 'read', policy: 'public' },
+        { name: 'subscribe', mode: 'read', policy: 'public' },
+        { name: 'apply', mode: 'write', policy: 'trusted' },
+        { name: 'restore', mode: 'admin', policy: 'closed' },
+      ],
+    },
   ],
   mechanismSlots: [
     { name: 'script:resolve-command', policy: 'trusted' },

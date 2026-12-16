@@ -391,4 +391,22 @@ describe('策略节点树与契约细粒度约束', () => {
     expect(evaluatePermissionTree(grant.tree, subject, { kind: 'service.invoke.admin', target: 'save:slots', method: 'dangerousSync' }).effect).toBe('deny')
     expect(evaluatePermissionTree(grant.tree, subject, { kind: 'impl.select', target: 'custom:worker@1' }).effect).toBe('deny')
   })
+
+  it('H-1：未显式声明 invokePolicy/methods 的 closed 服务在 compileUnitGrant 中默认按 * 全方法封堵', () => {
+    const manifest = makeManifest()
+    const subject = buildPermissionSubject(manifest, 'valid', false, true, false)
+    const baseRpm = makeRpm()
+    const rpmWithClosedOnly: Rpm = {
+      ...baseRpm,
+      services: [
+        ...baseRpm.services,
+        { owner: 'custom', id: 'custom:closed-only', policy: 'closed' },
+      ],
+    }
+    const grant = compileUnitGrant(subject, manifest, rpmWithClosedOnly)
+    expect(grant.serviceMethods['custom:closed-only']?.['*']).toEqual({ policy: 'closed', mode: 'admin' })
+    expect(evaluatePermissionTree(grant.tree, subject, { kind: 'service.invoke.read', target: 'custom:closed-only', method: 'reveal' }).effect).toBe('deny')
+    expect(evaluatePermissionTree(grant.tree, subject, { kind: 'service.invoke.write', target: 'custom:closed-only', method: 'apply' }).effect).toBe('deny')
+    expect(evaluatePermissionTree(grant.tree, subject, { kind: 'service.invoke.admin', target: 'custom:closed-only', method: 'restore' }).effect).toBe('deny')
+  })
 })

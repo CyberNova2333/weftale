@@ -648,9 +648,7 @@ const PAYMENT_CREDENTIAL_RESPONSE_KEYS = new Set([
 
 function isSafePathShape(pathname: unknown): pathname is string {
   if (typeof pathname !== 'string' || !pathname.startsWith('/')) return false
-  if (pathname.includes('..') || pathname.includes('\\') || /[\x00-\x1f\x7f\r\n]/.test(pathname)) return false
-  const lower = pathname.toLowerCase()
-  if (lower.includes('%2e') || lower.includes('%2f') || lower.includes('%5c')) return false
+  if (pathname.includes('..') || pathname.includes('\\') || pathname.includes('%') || pathname.includes(';') || pathname.includes('//') || /[\x00-\x1f\x7f\r\n]/.test(pathname)) return false
   return true
 }
 

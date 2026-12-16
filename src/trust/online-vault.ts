@@ -210,7 +210,20 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
     }
     if (params.method === 'POST') headers['Content-Type'] = 'application/json'
     if (params.bearer) headers.Authorization = `Bearer ${params.bearer}`
-    if (params.idempotencyKey) headers['Idempotency-Key'] = params.idempotencyKey
+    if (params.idempotencyKey !== undefined) {
+      const idem = typeof params.idempotencyKey === 'string' ? params.idempotencyKey.trim() : ''
+      if (idem) {
+        if (
+          typeof params.idempotencyKey !== 'string'
+          || /[\x00-\x1f\x7f\r\n]/.test(params.idempotencyKey)
+          || idem.length > 128
+          || !/^[\x21-\x7e]+$/.test(idem)
+        ) {
+          throw new OnlineError('ONLINE_INVALID_REQUEST', '幂等键 Idempotency-Key 格式无效', { status: 400, endpointId: params.endpointId })
+        }
+        headers['Idempotency-Key'] = idem
+      }
+    }
 
     const timeoutMs = finiteClamped(params.timeoutMs, 15_000, 1_000, 30_000)
     const controller = typeof AbortController === 'function' ? new AbortController() : undefined
@@ -367,6 +380,21 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
       ...(expiresAt !== undefined ? { expiresAt } : {}),
       ...(rawRealname && typeof rawRealname === 'object' ? { realname: sanitizeRealnameStatus(rawRealname) } : {}),
       updatedAt: now(),
+    }
+  }
+
+  function assertExactPath(href: string, expected: string, endpointId: string): void {
+    const pathname = new URL(href).pathname
+    if (
+      pathname.includes('..')
+      || pathname.includes('\\')
+      || pathname.includes('%')
+      || pathname.includes(';')
+      || pathname.includes('//')
+      || /[\x00-\x1f\x7f\r\n]/.test(pathname)
+      || pathname !== expected
+    ) {
+      throw new OnlineError('ONLINE_ENDPOINT_INVALID', `请求路径与账号端点声明不匹配：${pathname}`, { endpointId })
     }
   }
 
@@ -637,6 +665,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
 
     login: (req) => wrap(() => serial(async () => {
       const valid = validateEndpointUrl(req.url, { allowLoopbackHttp, endpointId: req.endpointId })
+      assertExactPath(valid.href, '/v1/account/login', req.endpointId)
       const username = req.username?.trim()
       const password = req.password?.trim()
       const deviceId = req.deviceId?.trim()
@@ -660,6 +689,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
 
     session: (req) => wrap(() => serial(async () => {
       const valid = validateEndpointUrl(req.url, { allowLoopbackHttp, endpointId: req.endpointId })
+      assertExactPath(valid.href, '/v1/account/session', req.endpointId)
       const current = await requireBoundSession(valid.origin, req.endpointId)
       const reply = await sendHttp({
         endpointId: req.endpointId,
@@ -700,6 +730,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
 
     refresh: (req) => wrap(() => serial(async () => {
       const valid = validateEndpointUrl(req.url, { allowLoopbackHttp, endpointId: req.endpointId })
+      assertExactPath(valid.href, '/v1/account/refresh', req.endpointId)
       const current = await requireBoundSession(valid.origin, req.endpointId)
       if (!current.refreshToken) {
         throw new OnlineError('AUTH_TOKEN_EXPIRED', '当前会话没有可用的刷新令牌，请重新登录', { status: 401, endpointId: req.endpointId })
@@ -745,6 +776,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
       if (current && req.url) {
         try {
           const valid = validateEndpointUrl(req.url, { allowLoopbackHttp, endpointId: req.endpointId })
+          assertExactPath(valid.href, '/v1/account/logout', req.endpointId)
           if (valid.origin === current.apiOrigin) {
             await sendHttp({
               endpointId: req.endpointId,
@@ -765,6 +797,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
 
     issueTransfer: (req) => wrap(() => serial(async () => {
       const valid = validateEndpointUrl(req.url, { allowLoopbackHttp, endpointId: req.endpointId })
+      assertExactPath(valid.href, '/v1/account/transfer/issue', req.endpointId)
       const transferPassword = req.transferPassword?.trim()
       if (!transferPassword) throw new OnlineError('ONLINE_INVALID_REQUEST', '签发引继码须提供引继密码', { endpointId: req.endpointId })
       const current = await requireBoundSession(valid.origin, req.endpointId)
@@ -796,6 +829,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
 
     redeemTransfer: (req) => wrap(() => serial(async () => {
       const valid = validateEndpointUrl(req.url, { allowLoopbackHttp, endpointId: req.endpointId })
+      assertExactPath(valid.href, '/v1/account/transfer/redeem', req.endpointId)
       const transferCode = req.transferCode?.trim()
       const transferPassword = req.transferPassword?.trim()
       const deviceId = req.deviceId?.trim()
@@ -819,6 +853,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
 
     realnameStatus: (req) => wrap(() => serial(async () => {
       const valid = validateEndpointUrl(req.url, { allowLoopbackHttp, endpointId: req.endpointId })
+      assertExactPath(valid.href, '/v1/account/realname', req.endpointId)
       const current = await requireBoundSession(valid.origin, req.endpointId)
       const reply = await sendHttp({
         endpointId: req.endpointId,
@@ -845,6 +880,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
 
     submitRealname: (req) => wrap(() => serial(async () => {
       const valid = validateEndpointUrl(req.url, { allowLoopbackHttp, endpointId: req.endpointId })
+      assertExactPath(valid.href, '/v1/account/realname', req.endpointId)
       const legalName = req.legalName?.trim()
       const idNumber = req.idNumber?.trim()
       if (!legalName || !idNumber) {
@@ -983,9 +1019,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
       const orderId = typeof req.orderId === 'string' ? req.orderId.trim() : ''
       if (!orderId) throw new OnlineError('ONLINE_INVALID_REQUEST', '缺少合法的订单标识 orderId')
       const valid = validateEndpointUrl(req.verifyUrl, { allowLoopbackHttp, endpointId: 'payment.order.verify' })
-      if (new URL(valid.href).pathname !== '/v1/payment/orders/verify') {
-        throw new OnlineError('ONLINE_ENDPOINT_INVALID', '支付回调仅允许直连 /v1/payment/orders/verify', { endpointId: 'payment.order.verify' })
-      }
+      assertExactPath(valid.href, '/v1/payment/orders/verify', 'payment.order.verify')
       const session = await requireBoundSession(valid.origin, 'payment.order.verify')
       const ts = now()
       sweepCallbacks(ts)
@@ -1003,7 +1037,6 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
         throw new OnlineError('ONLINE_INVALID_REQUEST', '支付回调过期时间无效')
       }
       const secretEntry = pendingPaymentSecrets.get(orderId)
-      if (secretEntry) pendingPaymentSecrets.delete(orderId)
       const matchedSecret = secretEntry?.origin === valid.origin && secretEntry.accountId === session.accountId
         ? secretEntry
         : undefined
@@ -1070,8 +1103,8 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
         parsed = JSON.parse(rawBody) as Record<string, unknown>
       } catch {}
       const gotNonce = String(parsed.nonce ?? parsed.callbackNonce ?? readHeaderCaseInsensitive(headers, 'x-payment-nonce') ?? '').trim()
-      const gotOrder = typeof parsed.orderId === 'string' ? parsed.orderId.trim() : undefined
-      if (!constantTimeEqualAscii(gotNonce, job.nonce) || (gotOrder !== undefined && gotOrder !== job.orderId)) {
+      const gotOrder = typeof parsed.orderId === 'string' ? parsed.orderId.trim() : ''
+      if (!constantTimeEqualAscii(gotNonce, job.nonce) || gotOrder !== job.orderId) {
         job.status = 'failed'
         job.error = { code: 'PAYMENT_VERIFY_FAILED', message: '支付回调防重放口令或订单标识校验失败', status: 422 }
         job.callbackSecret = undefined
@@ -1079,21 +1112,26 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
         return { status: 403 }
       }
       // 在进入异步 HMAC 验签前同步锁定为 verifying，防止并发回调重复核验下单
-      const callbackSecret = job.callbackSecret
+      const callbackSecret = typeof job.callbackSecret === 'string' ? job.callbackSecret.trim() : ''
+      if (!callbackSecret) {
+        job.status = 'failed'
+        job.error = { code: 'PAYMENT_VERIFY_FAILED', message: '缺少支付回调验签秘钥，拒绝未验签回调', status: 403 }
+        job.callbackSecret = undefined
+        job.providerToken = undefined
+        return { status: 403 }
+      }
       job.status = 'verifying'
       job.callbackSecret = undefined
-      if (callbackSecret) {
-        const providedSig = String(readHeaderCaseInsensitive(headers, 'x-payment-signature') ?? '')
-          .trim()
-          .replace(/^sha256=/i, '')
-          .toLowerCase()
-        const expectedSig = await hmacSha256Hex(callbackSecret, `${job.callbackId}:${job.orderId}:${job.nonce}:${rawBody}`)
-        if (!constantTimeEqualAscii(providedSig, expectedSig)) {
-          job.status = 'failed'
-          job.error = { code: 'PAYMENT_VERIFY_FAILED', message: '支付回调 HMAC-SHA256 签名校验未通过', status: 422 }
-          job.providerToken = undefined
-          return { status: 403 }
-        }
+      const providedSig = String(readHeaderCaseInsensitive(headers, 'x-payment-signature') ?? '')
+        .trim()
+        .replace(/^sha256=/i, '')
+        .toLowerCase()
+      const expectedSig = await hmacSha256Hex(callbackSecret, `${job.callbackId}:${job.orderId}:${job.nonce}:${rawBody}`)
+      if (!constantTimeEqualAscii(providedSig, expectedSig)) {
+        job.status = 'failed'
+        job.error = { code: 'PAYMENT_VERIFY_FAILED', message: '支付回调 HMAC-SHA256 签名校验未通过', status: 422 }
+        job.providerToken = undefined
+        return { status: 403 }
       }
       try {
         const current = await requireBoundSession(job.origin, 'payment.order.verify')
@@ -1146,6 +1184,7 @@ export function createIsolatedOnlineVault(options: IsolatedVaultOptions): TrustO
       } finally {
         job.callbackSecret = undefined
         job.providerToken = undefined
+        pendingPaymentSecrets.delete(job.orderId)
       }
     },
 

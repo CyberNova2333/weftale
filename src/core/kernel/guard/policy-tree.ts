@@ -385,8 +385,15 @@ export function compileUnitGrant(
   const serviceMethods: Record<string, Readonly<Record<string, ServiceMethodPolicyRule>>> = {}
   for (const service of rpm.services) {
     const methodMap: Record<string, ServiceMethodPolicyRule> = {}
-    if (service.invokePolicy !== undefined) {
-      const wildcardRule: ServiceMethodPolicyRule = { policy: service.invokePolicy, mode: 'read' }
+    const effectiveInvokePolicy =
+      service.invokePolicy === undefined
+        && (service.methods?.length ?? 0) === 0
+        && service.policy === 'closed'
+        ? ('closed' as const)
+        : service.invokePolicy
+    if (effectiveInvokePolicy !== undefined) {
+      const wildcardMode = effectiveInvokePolicy === 'closed' ? ('admin' as const) : ('read' as const)
+      const wildcardRule: ServiceMethodPolicyRule = { policy: effectiveInvokePolicy, mode: wildcardMode }
       methodMap['*'] = Object.freeze(wildcardRule)
       for (const mode of ['read', 'write', 'admin'] as const) {
         const node = `${INVOKE_MODE_ACTION[mode]}:${service.id}#*`
@@ -395,7 +402,7 @@ export function compileUnitGrant(
       }
     }
     for (const m of service.methods ?? []) {
-      const policy = m.policy ?? service.invokePolicy ?? 'public'
+      const policy = m.policy ?? effectiveInvokePolicy ?? 'public'
       const rule: ServiceMethodPolicyRule = {
         policy,
         mode: m.mode,

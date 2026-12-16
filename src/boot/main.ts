@@ -341,6 +341,7 @@ async function bootSteps(run: BootRun): Promise<BootResult> {
     }),
     signingList: () => trust.signingList(),
     roots,
+    abortSignal: run.signal,
     onControl: (c) => {
       control = c
     },

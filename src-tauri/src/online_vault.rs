@@ -12,11 +12,11 @@ use crate::{fsguard, limits, packs, HostState};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -183,6 +183,47 @@ fn optional_str<'a>(map: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
         .filter(|s| !s.is_empty())
 }
 
+fn validate_idempotency_key(raw: &str) -> Result<&str, VaultError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 128
+        || raw.bytes().any(|b| b < 0x20 || b == 0x7f)
+        || !trimmed.bytes().all(|b| (0x21..=0x7e).contains(&b))
+    {
+        return Err(VaultError::new(
+            "ONLINE_INVALID_REQUEST",
+            "幂等键 Idempotency-Key 格式无效",
+            400,
+        ));
+    }
+    Ok(trimmed)
+}
+
+fn optional_idempotency_key<'a>(map: &'a Map<String, Value>) -> Result<Option<&'a str>, VaultError> {
+    match map.get("idempotencyKey") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(raw)) => {
+            if raw.bytes().any(|b| b < 0x20 || b == 0x7f) {
+                return Err(VaultError::new(
+                    "ONLINE_INVALID_REQUEST",
+                    "幂等键 Idempotency-Key 格式无效",
+                    400,
+                ));
+            }
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Ok(None);
+            }
+            validate_idempotency_key(raw).map(Some)
+        }
+        Some(_) => Err(VaultError::new(
+            "ONLINE_INVALID_REQUEST",
+            "幂等键 Idempotency-Key 须为字符串",
+            400,
+        )),
+    }
+}
+
 fn timeout_from(map: &Map<String, Value>) -> Duration {
     let ms = map
         .get("timeoutMs")
@@ -192,13 +233,110 @@ fn timeout_from(map: &Map<String, Value>) -> Duration {
     Duration::from_millis(ms)
 }
 
+fn strip_ipv6_brackets(host: &str) -> &str {
+    host.strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(host)
+}
+
 fn is_loopback_host(host: &str) -> bool {
-    let lower = host.to_ascii_lowercase();
-    if lower == "localhost" || lower == "::1" || lower == "[::1]" {
+    let clean = strip_ipv6_brackets(host).trim_end_matches('.').to_ascii_lowercase();
+    if clean == "localhost" || clean == "::1" {
         return true;
     }
-    if let Ok(ip) = lower.parse::<std::net::Ipv4Addr>() {
-        return ip.is_loopback();
+    if let Ok(ip) = clean.parse::<IpAddr>() {
+        return match ip {
+            IpAddr::V4(v4) => v4.is_loopback(),
+            IpAddr::V6(v6) => v6.is_loopback(),
+        };
+    }
+    false
+}
+
+fn is_forbidden_ipv4(v4: Ipv4Addr, allow_loopback: bool) -> bool {
+    if !allow_loopback && v4.is_loopback() {
+        return true;
+    }
+    if v4.is_private()
+        || v4.is_link_local()
+        || v4.is_unspecified()
+        || v4.is_broadcast()
+        || v4.is_multicast()
+        || v4.is_documentation()
+    {
+        return true;
+    }
+    let o = v4.octets();
+    if o[0] == 0 {
+        return true;
+    }
+    // 100.64.0.0/10 (CGNAT)
+    if o[0] == 100 && (o[1] & 0b1100_0000) == 64 {
+        return true;
+    }
+    // 192.0.0.0/24 (IETF 协议保留)
+    if o[0] == 192 && o[1] == 0 && o[2] == 0 {
+        return true;
+    }
+    // 198.18.0.0/15 (基准测试网络)
+    if o[0] == 198 && (o[1] == 18 || o[1] == 19) {
+        return true;
+    }
+    // 240.0.0.0/4 (保留与受限广播)
+    if o[0] >= 240 {
+        return true;
+    }
+    false
+}
+
+fn is_forbidden_ipv6(v6: Ipv6Addr, allow_loopback: bool) -> bool {
+    if let Some(mapped) = v6.to_ipv4_mapped() {
+        return is_forbidden_ipv4(mapped, allow_loopback);
+    }
+    if !v6.is_loopback() && !v6.is_unspecified() {
+        if let Some(compat) = v6.to_ipv4() {
+            return is_forbidden_ipv4(compat, allow_loopback);
+        }
+    }
+    if !allow_loopback && v6.is_loopback() {
+        return true;
+    }
+    if v6.is_unspecified() || v6.is_multicast() {
+        return true;
+    }
+    let seg0 = v6.segments()[0];
+    // ULA fc00::/7 与 link-local fe80::/10、site-local fec0::/10
+    if (seg0 & 0xfe00) == 0xfc00 || (seg0 & 0xffc0) == 0xfe80 || (seg0 & 0xffc0) == 0xfec0 {
+        return true;
+    }
+    false
+}
+
+fn is_forbidden_ip(ip: IpAddr, allow_loopback: bool) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_forbidden_ipv4(v4, allow_loopback),
+        IpAddr::V6(v6) => is_forbidden_ipv6(v6, allow_loopback),
+    }
+}
+
+fn is_forbidden_socket_addr(
+    addr: &SocketAddr,
+    allow_loopback: bool,
+    blocked_loopback_ports: &[u16],
+) -> bool {
+    if is_forbidden_ip(addr.ip(), allow_loopback) {
+        return true;
+    }
+    if blocked_loopback_ports.contains(&addr.port()) {
+        let is_lb = match addr.ip() {
+            IpAddr::V4(v4) => v4.is_loopback(),
+            IpAddr::V6(v6) => {
+                v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+            }
+        };
+        if is_lb {
+            return true;
+        }
     }
     false
 }
@@ -207,7 +345,14 @@ fn allow_loopback_http() -> bool {
     cfg!(any(test, feature = "debug-channel"))
 }
 
-fn validate_url(raw: &str) -> Result<(String, String), VaultError> {
+fn validate_url_with_loopback(raw: &str, allow_loopback: bool) -> Result<(String, String), VaultError> {
+    if raw.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        return Err(VaultError::new(
+            "ONLINE_ENDPOINT_INVALID",
+            "端点地址包含非法控制字符",
+            0,
+        ));
+    }
     let parsed = Url::parse(raw)
         .map_err(|_| VaultError::new("ONLINE_ENDPOINT_INVALID", "端点地址格式无效", 0))?;
     if !parsed.username().is_empty() || parsed.password().is_some() {
@@ -221,18 +366,33 @@ fn validate_url(raw: &str) -> Result<(String, String), VaultError> {
     let host = parsed
         .host_str()
         .ok_or_else(|| VaultError::new("ONLINE_ENDPOINT_INVALID", "端点缺少主机名", 0))?;
-    let allowed = scheme == "https"
-        || (scheme == "http" && allow_loopback_http() && is_loopback_host(host));
+    let host_is_loopback = is_loopback_host(host);
+    let allowed = match scheme {
+        "https" => allow_loopback || !host_is_loopback,
+        "http" => allow_loopback && host_is_loopback,
+        _ => false,
+    };
     if !allowed {
         return Err(VaultError::new(
             "ONLINE_ENDPOINT_INVALID",
             if scheme == "http" {
                 "生产端点必须使用 https，拒绝明文 http"
+            } else if scheme == "https" {
+                "生产环境禁止向本机回环地址发起在线请求"
             } else {
                 "不支持的端点协议"
             },
             0,
         ));
+    }
+    if let Ok(ip) = strip_ipv6_brackets(host).parse::<IpAddr>() {
+        if is_forbidden_ip(ip, allow_loopback && host_is_loopback) {
+            return Err(VaultError::new(
+                "ONLINE_ENDPOINT_INVALID",
+                "安全策略禁止向内网、链路本地或非法回环 IP 发起在线请求",
+                0,
+            ));
+        }
     }
     let origin = parsed.origin().ascii_serialization();
     if origin == "null" {
@@ -243,6 +403,10 @@ fn validate_url(raw: &str) -> Result<(String, String), VaultError> {
         ));
     }
     Ok((parsed.into(), origin))
+}
+
+fn validate_url(raw: &str) -> Result<(String, String), VaultError> {
+    validate_url_with_loopback(raw, allow_loopback_http())
 }
 
 fn sanitize_headers(map: &Map<String, Value>) -> Vec<(String, String)> {
@@ -550,6 +714,55 @@ struct HttpReply {
     body: Value,
 }
 
+#[derive(Debug)]
+struct SafeResolver {
+    allow_loopback: bool,
+    blocked_loopback_ports: Vec<u16>,
+}
+
+impl ureq::unversioned::resolver::Resolver for SafeResolver {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &ureq::config::Config,
+        timeout: ureq::unversioned::transport::NextTimeout,
+    ) -> Result<ureq::unversioned::resolver::ResolvedSocketAddrs, ureq::Error> {
+        let addrs =
+            ureq::unversioned::resolver::DefaultResolver::default().resolve(uri, config, timeout)?;
+        if addrs
+            .iter()
+            .any(|addr| is_forbidden_socket_addr(addr, self.allow_loopback, &self.blocked_loopback_ports))
+        {
+            return Err(ureq::Error::Io(std::io::Error::new(
+                ErrorKind::PermissionDenied,
+                "目标地址解析到被安全策略禁止的内网或本机回环 IP",
+            )));
+        }
+        Ok(addrs)
+    }
+}
+
+fn build_http_agent(
+    config: ureq::config::Config,
+    raw_url: &str,
+    blocked_loopback_ports: &[u16],
+) -> Result<ureq::Agent, VaultError> {
+    let parsed = Url::parse(raw_url)
+        .map_err(|_| VaultError::new("ONLINE_ENDPOINT_INVALID", "端点地址格式无效", 0))?;
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| VaultError::new("ONLINE_ENDPOINT_INVALID", "端点缺少主机名", 0))?;
+    let allow_loopback = allow_loopback_http() && is_loopback_host(host);
+    Ok(ureq::Agent::with_parts(
+        config,
+        ureq::unversioned::transport::DefaultConnector::default(),
+        SafeResolver {
+            allow_loopback,
+            blocked_loopback_ports: blocked_loopback_ports.to_vec(),
+        },
+    ))
+}
+
 fn send_http(
     method: &str,
     url: &str,
@@ -558,14 +771,19 @@ fn send_http(
     idempotency_key: Option<&str>,
     json_payload: Option<&Value>,
     timeout: Duration,
+    blocked_loopback_ports: &[u16],
 ) -> Result<HttpReply, VaultError> {
+    let checked_idem = match idempotency_key {
+        Some(raw) => Some(validate_idempotency_key(raw)?),
+        None => None,
+    };
     let config = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(10).min(timeout)))
         .timeout_global(Some(timeout))
         .max_redirects(0)
         .http_status_as_error(false)
         .build();
-    let agent = ureq::Agent::new_with_config(config);
+    let agent = build_http_agent(config, url, blocked_loopback_ports)?;
 
     let result = match method {
         "GET" => {
@@ -576,7 +794,7 @@ fn send_http(
             if let Some(tok) = bearer {
                 req = req.header("Authorization", &format!("Bearer {tok}"));
             }
-            if let Some(key) = idempotency_key {
+            if let Some(key) = checked_idem {
                 req = req.header("Idempotency-Key", key);
             }
             for (k, v) in headers {
@@ -593,7 +811,7 @@ fn send_http(
             if let Some(tok) = bearer {
                 req = req.header("Authorization", &format!("Bearer {tok}"));
             }
-            if let Some(key) = idempotency_key {
+            if let Some(key) = checked_idem {
                 req = req.header("Idempotency-Key", key);
             }
             for (k, v) in headers {
@@ -617,6 +835,13 @@ fn send_http(
         ureq::Error::Timeout(_) => VaultError::new("ONLINE_TIMEOUT", "在线请求超时", 504),
         ureq::Error::Tls(_) => {
             VaultError::new("ONLINE_ENDPOINT_INVALID", "TLS 握手或证书校验失败", 0)
+        }
+        ureq::Error::Io(io_err) if io_err.kind() == ErrorKind::PermissionDenied => {
+            VaultError::new(
+                "ONLINE_ENDPOINT_INVALID",
+                "目标地址解析到被安全策略禁止的内网或本机回环地址",
+                0,
+            )
         }
         _ => VaultError::new("ONLINE_OFFLINE", "网络不可达或连接被中断", 0),
     })?;
@@ -780,17 +1005,28 @@ pub fn login(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     finish((|| {
         let map = json_body(body)?;
         let (url, origin) = validate_url(required_str(map, "url")?)?;
+        assert_exact_path(&url, "/v1/account/login")?;
         let username = required_str(map, "username")?;
         let password = required_str(map, "password")?;
         let device_id = required_str(map, "deviceId")?;
         let headers = sanitize_headers(map);
         let timeout = timeout_from(map);
+        let blocked_ports = active_callback_ports(state);
         let payload = json!({
             "username": username,
             "password": password,
             "deviceId": device_id,
         });
-        let reply = send_http("POST", &url, &headers, None, None, Some(&payload), timeout)?;
+        let reply = send_http(
+            "POST",
+            &url,
+            &headers,
+            None,
+            None,
+            Some(&payload),
+            timeout,
+            &blocked_ports,
+        )?;
         check_reply_ok(&reply)?;
         let record = parse_auth_vault_record(&reply.body, origin, Some(username))?;
         with_vault_lock(state, |file| {
@@ -807,8 +1043,10 @@ pub fn session(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     finish((|| {
         let map = json_body(body)?;
         let (url, origin) = validate_url(required_str(map, "url")?)?;
+        assert_exact_path(&url, "/v1/account/session")?;
         let headers = sanitize_headers(map);
         let timeout = timeout_from(map);
+        let blocked_ports = active_callback_ports(state);
         let vault = with_vault_lock(state, |file| require_bound_session(file, &origin))?;
         let snap_token = vault.access_token.clone();
         let snap_account = vault.account_id.clone();
@@ -820,6 +1058,7 @@ pub fn session(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
             None,
             None,
             timeout,
+            &blocked_ports,
         )?;
         if let Err(err) = check_reply_ok(&reply) {
             if err.code == "AUTH_TOKEN_REVOKED" {
@@ -874,9 +1113,11 @@ pub fn refresh(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     finish((|| {
         let map = json_body(body)?;
         let (url, origin) = validate_url(required_str(map, "url")?)?;
+        assert_exact_path(&url, "/v1/account/refresh")?;
         let headers = sanitize_headers(map);
-        let idempotency_key = optional_str(map, "idempotencyKey");
+        let idempotency_key = optional_idempotency_key(map)?;
         let timeout = timeout_from(map);
+        let blocked_ports = active_callback_ports(state);
         let vault = with_vault_lock(state, |file| require_bound_session(file, &origin))?;
         let snap_token = vault.access_token.clone();
         let snap_account = vault.account_id.clone();
@@ -896,6 +1137,7 @@ pub fn refresh(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
             idempotency_key,
             Some(&payload),
             timeout,
+            &blocked_ports,
         )?;
         if let Err(err) = check_reply_ok(&reply) {
             if err.code == "AUTH_TOKEN_REVOKED" {
@@ -945,8 +1187,12 @@ pub fn logout(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     finish((|| {
         let map = json_body(body)?;
         let maybe_url = optional_str(map, "url").map(validate_url).transpose()?;
+        if let Some((ref url, _)) = maybe_url {
+            assert_exact_path(url, "/v1/account/logout")?;
+        }
         let headers = sanitize_headers(map);
         let timeout = timeout_from(map);
+        let blocked_ports = active_callback_ports(state);
         let existing = with_vault_lock(state, |file| {
             let cur = read_vault_unlocked(file)?;
             clear_vault_unlocked(file);
@@ -963,6 +1209,7 @@ pub fn logout(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
                     None,
                     Some(&json!({})),
                     timeout,
+                    &blocked_ports,
                 );
             }
         }
@@ -975,10 +1222,12 @@ pub fn issue_transfer(state: &HostState, body: &InvokeBody) -> Result<Value, Str
     finish((|| {
         let map = json_body(body)?;
         let (url, origin) = validate_url(required_str(map, "url")?)?;
+        assert_exact_path(&url, "/v1/account/transfer/issue")?;
         let transfer_password = required_str(map, "transferPassword")?;
-        let idempotency_key = optional_str(map, "idempotencyKey");
+        let idempotency_key = optional_idempotency_key(map)?;
         let headers = sanitize_headers(map);
         let timeout = timeout_from(map);
+        let blocked_ports = active_callback_ports(state);
         let vault = with_vault_lock(state, |file| require_bound_session(file, &origin))?;
         let snap_token = vault.access_token.clone();
         let payload = json!({ "transferPassword": transfer_password });
@@ -990,6 +1239,7 @@ pub fn issue_transfer(state: &HostState, body: &InvokeBody) -> Result<Value, Str
             idempotency_key,
             Some(&payload),
             timeout,
+            &blocked_ports,
         )?;
         if let Err(err) = check_reply_ok(&reply) {
             if err.code == "AUTH_TOKEN_REVOKED" {
@@ -1023,17 +1273,28 @@ pub fn redeem_transfer(state: &HostState, body: &InvokeBody) -> Result<Value, St
     finish((|| {
         let map = json_body(body)?;
         let (url, origin) = validate_url(required_str(map, "url")?)?;
+        assert_exact_path(&url, "/v1/account/transfer/redeem")?;
         let transfer_code = required_str(map, "transferCode")?;
         let transfer_password = required_str(map, "transferPassword")?;
         let device_id = required_str(map, "deviceId")?;
         let headers = sanitize_headers(map);
         let timeout = timeout_from(map);
+        let blocked_ports = active_callback_ports(state);
         let payload = json!({
             "transferCode": transfer_code,
             "transferPassword": transfer_password,
             "deviceId": device_id,
         });
-        let reply = send_http("POST", &url, &headers, None, None, Some(&payload), timeout)?;
+        let reply = send_http(
+            "POST",
+            &url,
+            &headers,
+            None,
+            None,
+            Some(&payload),
+            timeout,
+            &blocked_ports,
+        )?;
         check_reply_ok(&reply)?;
         let record = parse_auth_vault_record(&reply.body, origin, None)?;
         with_vault_lock(state, |file| {
@@ -1050,8 +1311,10 @@ pub fn realname_status(state: &HostState, body: &InvokeBody) -> Result<Value, St
     finish((|| {
         let map = json_body(body)?;
         let (url, origin) = validate_url(required_str(map, "url")?)?;
+        assert_exact_path(&url, "/v1/account/realname")?;
         let headers = sanitize_headers(map);
         let timeout = timeout_from(map);
+        let blocked_ports = active_callback_ports(state);
         let vault = with_vault_lock(state, |file| require_bound_session(file, &origin))?;
         let snap_token = vault.access_token.clone();
         let snap_account = vault.account_id.clone();
@@ -1063,6 +1326,7 @@ pub fn realname_status(state: &HostState, body: &InvokeBody) -> Result<Value, St
             None,
             None,
             timeout,
+            &blocked_ports,
         )?;
         if let Err(err) = check_reply_ok(&reply) {
             if err.code == "AUTH_TOKEN_REVOKED" {
@@ -1090,12 +1354,14 @@ pub fn realname_submit(state: &HostState, body: &InvokeBody) -> Result<Value, St
     finish((|| {
         let map = json_body(body)?;
         let (url, origin) = validate_url(required_str(map, "url")?)?;
+        assert_exact_path(&url, "/v1/account/realname")?;
         let legal_name = required_str(map, "legalName")?;
         let id_number = required_str(map, "idNumber")?;
         let id_type = optional_str(map, "idType").unwrap_or("national_id");
-        let idempotency_key = optional_str(map, "idempotencyKey");
+        let idempotency_key = optional_idempotency_key(map)?;
         let headers = sanitize_headers(map);
         let timeout = timeout_from(map);
+        let blocked_ports = active_callback_ports(state);
         let vault = with_vault_lock(state, |file| require_bound_session(file, &origin))?;
         let snap_token = vault.access_token.clone();
         let snap_account = vault.account_id.clone();
@@ -1112,6 +1378,7 @@ pub fn realname_submit(state: &HostState, body: &InvokeBody) -> Result<Value, St
             idempotency_key,
             Some(&payload),
             timeout,
+            &blocked_ports,
         )?;
         if let Err(err) = check_reply_ok(&reply) {
             if err.code == "AUTH_TOKEN_REVOKED" {
@@ -1135,16 +1402,26 @@ pub fn realname_submit(state: &HostState, body: &InvokeBody) -> Result<Value, St
 }
 
 /// 公开非鉴权协议请求（如 GET /v1/routes、GET /v1/trust/signing-list、GET /v1/hotfix/manifest、GET /v1/liveops/schedule），绝不附加本地会话令牌。
-pub fn public_request(_state: &HostState, body: &InvokeBody) -> Result<Value, String> {
+pub fn public_request(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     finish((|| {
         let map = json_body(body)?;
         let method = required_str(map, "method")?;
         let (url, _origin) = validate_url(required_str(map, "url")?)?;
         let headers = sanitize_headers(map);
-        let idempotency_key = optional_str(map, "idempotencyKey");
+        let idempotency_key = optional_idempotency_key(map)?;
         let timeout = timeout_from(map);
+        let blocked_ports = active_callback_ports(state);
         let payload = map.get("body").filter(|v| !v.is_null());
-        let reply = send_http(method, &url, &headers, None, idempotency_key, payload, timeout)?;
+        let reply = send_http(
+            method,
+            &url,
+            &headers,
+            None,
+            idempotency_key,
+            payload,
+            timeout,
+            &blocked_ports,
+        )?;
         Ok(json!({
             "status": reply.status,
             "headers": reply.headers,
@@ -1159,12 +1436,28 @@ fn is_safe_path_shape(path: &str) -> bool {
     }
     if path.contains("..")
         || path.contains('\\')
+        || path.contains('%')
+        || path.contains(';')
+        || path.contains("//")
         || path.bytes().any(|b| b < 0x20 || b == 0x7f)
     {
         return false;
     }
-    let lower = path.to_ascii_lowercase();
-    !lower.contains("%2e") && !lower.contains("%2f") && !lower.contains("%5c")
+    true
+}
+
+fn assert_exact_path(url: &str, expected: &str) -> Result<(), VaultError> {
+    let parsed = Url::parse(url)
+        .map_err(|_| VaultError::new("ONLINE_ENDPOINT_INVALID", "端点地址格式无效", 0))?;
+    let path = parsed.path();
+    if !is_safe_path_shape(path) || path != expected {
+        return Err(VaultError::new(
+            "ONLINE_ENDPOINT_INVALID",
+            format!("请求路径与账号端点声明不匹配：{path}"),
+            0,
+        ));
+    }
+    Ok(())
 }
 
 fn is_allowed_authed_path(path: &str) -> bool {
@@ -1253,8 +1546,9 @@ pub fn authed_request(state: &HostState, body: &InvokeBody) -> Result<Value, Str
             ));
         }
         let headers = sanitize_headers(map);
-        let idempotency_key = optional_str(map, "idempotencyKey");
+        let idempotency_key = optional_idempotency_key(map)?;
         let timeout = timeout_from(map);
+        let blocked_ports = active_callback_ports(state);
         let empty_obj = json!({});
         let payload = if method == "POST" {
             Some(map.get("body").filter(|v| !v.is_null()).unwrap_or(&empty_obj))
@@ -1270,6 +1564,7 @@ pub fn authed_request(state: &HostState, body: &InvokeBody) -> Result<Value, Str
             idempotency_key,
             payload,
             timeout,
+            &blocked_ports,
         )?;
         if reply.status == 401 {
             let err_obj = reply
@@ -1334,9 +1629,21 @@ pub struct PaymentSessions {
     secret_order: VecDeque<String>,
     callbacks: HashMap<String, Arc<PaymentCallbackJob>>,
     callback_order: VecDeque<String>,
+    callback_ports: HashMap<String, u16>,
 }
 
 impl PaymentSessions {
+    fn active_ports(&self) -> Vec<u16> {
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for &port in self.callback_ports.values() {
+            if seen.insert(port) {
+                out.push(port);
+            }
+        }
+        out
+    }
+
     fn active_count(&self) -> usize {
         self.callbacks
             .values()
@@ -1390,12 +1697,30 @@ impl PaymentSessions {
     pub fn clear_all(&mut self) {
         self.pending_secrets.clear();
         self.secret_order.clear();
+        self.callback_ports.clear();
         for job in self.callbacks.values() {
             job.cancel.store(true, Ordering::Relaxed);
             let mut g = job.phase.lock().unwrap();
             if matches!(*g, CallbackPhase::Pending) {
                 *g = CallbackPhase::Cancelled;
             }
+        }
+    }
+}
+
+fn active_callback_ports(state: &HostState) -> Vec<u16> {
+    state.payment_sessions.lock().unwrap().active_ports()
+}
+
+struct CallbackPortGuard {
+    sessions: Arc<Mutex<PaymentSessions>>,
+    callback_id: String,
+}
+
+impl Drop for CallbackPortGuard {
+    fn drop(&mut self) {
+        if let Ok(mut sessions) = self.sessions.lock() {
+            sessions.callback_ports.remove(&self.callback_id);
         }
     }
 }
@@ -1507,8 +1832,9 @@ pub fn payment_request(state: &HostState, body: &InvokeBody) -> Result<Value, St
             ));
         }
         let headers = sanitize_headers(map);
-        let idempotency_key = optional_str(map, "idempotencyKey");
+        let idempotency_key = optional_idempotency_key(map)?;
         let timeout = timeout_from(map);
+        let blocked_ports = active_callback_ports(state);
         let empty_obj = json!({});
         let payload = if method == "POST" {
             Some(map.get("body").filter(|v| !v.is_null()).unwrap_or(&empty_obj))
@@ -1524,6 +1850,7 @@ pub fn payment_request(state: &HostState, body: &InvokeBody) -> Result<Value, St
             idempotency_key,
             payload,
             timeout,
+            &blocked_ports,
         )?;
         if reply.status == 401 {
             let err_obj = reply
@@ -1679,7 +2006,9 @@ pub fn payment_callback_start(state: &HostState, body: &InvokeBody) -> Result<Va
         let (verify_url, origin) = validate_url(required_str(map, "verifyUrl")?)?;
         let parsed_verify = Url::parse(&verify_url)
             .map_err(|_| VaultError::new("ONLINE_ENDPOINT_INVALID", "核验地址格式无效", 0))?;
-        if parsed_verify.path() != "/v1/payment/orders/verify" {
+        if !is_safe_path_shape(parsed_verify.path())
+            || parsed_verify.path() != "/v1/payment/orders/verify"
+        {
             return Err(VaultError::new(
                 "ONLINE_ENDPOINT_INVALID",
                 "支付回调仅允许直连 /v1/payment/orders/verify",
@@ -1753,10 +2082,11 @@ pub fn payment_callback_start(state: &HostState, body: &InvokeBody) -> Result<Va
                 .get(&order_id)
                 .is_some_and(|s| s.origin == origin && s.account_id == expected_account);
             let secret = if matched {
-                sessions.pending_secrets.remove(&order_id)
+                sessions.pending_secrets.get(&order_id).cloned()
             } else {
                 None
             };
+            sessions.callback_ports.insert(callback_id.clone(), port);
             sessions.callback_order.push_back(callback_id.clone());
             sessions.callbacks.insert(callback_id.clone(), job.clone());
             secret
@@ -1777,6 +2107,11 @@ pub fn payment_callback_start(state: &HostState, body: &InvokeBody) -> Result<Va
         let vault_lock_bg = state.online_vault_lock.clone();
         let payment_sessions_bg = state.payment_sessions.clone();
         std::thread::spawn(move || {
+            let _port_guard = CallbackPortGuard {
+                sessions: payment_sessions_bg.clone(),
+                callback_id: cb_id_bg.clone(),
+            };
+            let listener = listener;
             let expected_path = format!("/payment-callback/{cb_id_bg}");
             loop {
                 if job_bg.cancel.load(Ordering::Relaxed) {
@@ -1815,7 +2150,6 @@ pub fn payment_callback_start(state: &HostState, body: &InvokeBody) -> Result<Va
                             );
                             continue;
                         }
-                        let raw_str = String::from_utf8_lossy(&raw_body).to_string();
                         let cb_json: Value = serde_json::from_slice(&raw_body).unwrap_or(Value::Null);
                         let got_nonce = cb_json
                             .get("nonce")
@@ -1829,9 +2163,10 @@ pub fn payment_callback_start(state: &HostState, body: &InvokeBody) -> Result<Va
                         let got_order = cb_json
                             .get("orderId")
                             .and_then(Value::as_str)
-                            .map(str::trim);
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty());
                         if !constant_time_eq(got_nonce.as_bytes(), cb_nonce_bg.as_bytes())
-                            || got_order.is_some_and(|o| o != order_id_bg)
+                            || got_order != Some(order_id_bg.as_str())
                         {
                             write_loopback_http_response(
                                 &mut stream,
@@ -1845,16 +2180,9 @@ pub fn payment_callback_start(state: &HostState, body: &InvokeBody) -> Result<Va
                             ));
                             break;
                         }
-                        if let Some(ref secret) = callback_secret {
-                            let provided_sig = cb_headers
-                                .get("x-payment-signature")
-                                .map(|s| normalize_sig_hex(s))
-                                .unwrap_or_default();
-                            let signing_msg =
-                                format!("{cb_id_bg}:{order_id_bg}:{cb_nonce_bg}:{raw_str}");
-                            let expected_sig =
-                                hmac_sha256_hex(secret.as_bytes(), signing_msg.as_bytes());
-                            if !constant_time_eq(provided_sig.as_bytes(), expected_sig.as_bytes()) {
+                        let secret = match callback_secret.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                            Some(s) => s,
+                            None => {
                                 write_loopback_http_response(
                                     &mut stream,
                                     403,
@@ -1864,12 +2192,43 @@ pub fn payment_callback_start(state: &HostState, body: &InvokeBody) -> Result<Va
                                 *job_bg.phase.lock().unwrap() = CallbackPhase::Failed(
                                     VaultError::new(
                                         "PAYMENT_VERIFY_FAILED",
-                                        "支付回调 HMAC-SHA256 签名校验未通过",
-                                        422,
+                                        "缺少支付回调验签秘钥，拒绝未验签回调",
+                                        403,
                                     ),
                                 );
                                 break;
                             }
+                        };
+                        let provided_sig = cb_headers
+                            .get("x-payment-signature")
+                            .map(|s| normalize_sig_hex(s))
+                            .unwrap_or_default();
+                        let mut signing_bytes = Vec::with_capacity(
+                            cb_id_bg.len() + order_id_bg.len() + cb_nonce_bg.len() + 3 + raw_body.len(),
+                        );
+                        signing_bytes.extend_from_slice(cb_id_bg.as_bytes());
+                        signing_bytes.push(b':');
+                        signing_bytes.extend_from_slice(order_id_bg.as_bytes());
+                        signing_bytes.push(b':');
+                        signing_bytes.extend_from_slice(cb_nonce_bg.as_bytes());
+                        signing_bytes.push(b':');
+                        signing_bytes.extend_from_slice(&raw_body);
+                        let expected_sig = hmac_sha256_hex(secret.as_bytes(), &signing_bytes);
+                        if !constant_time_eq(provided_sig.as_bytes(), expected_sig.as_bytes()) {
+                            write_loopback_http_response(
+                                &mut stream,
+                                403,
+                                &json!({ "error": { "code": "PAYMENT_VERIFY_FAILED" } })
+                                    .to_string(),
+                            );
+                            *job_bg.phase.lock().unwrap() = CallbackPhase::Failed(
+                                VaultError::new(
+                                    "PAYMENT_VERIFY_FAILED",
+                                    "支付回调 HMAC-SHA256 签名校验未通过",
+                                    422,
+                                ),
+                            );
+                            break;
                         }
 
                         *job_bg.phase.lock().unwrap() = CallbackPhase::Verifying;
@@ -1903,6 +2262,7 @@ pub fn payment_callback_start(state: &HostState, body: &InvokeBody) -> Result<Va
                             let vault = vault_res?;
                             let snap_token = vault.access_token.clone();
                             let idem = format!("pay-verify-{}", &cb_id_bg[..16]);
+                            let blocked_ports = payment_sessions_bg.lock().unwrap().active_ports();
                             let reply = send_http(
                                 "POST",
                                 &verify_url,
@@ -1911,6 +2271,7 @@ pub fn payment_callback_start(state: &HostState, body: &InvokeBody) -> Result<Va
                                 Some(&idem),
                                 Some(&Value::Object(verify_body)),
                                 Duration::from_millis(15_000),
+                                &blocked_ports,
                             )?;
                             if let Err(err) = check_reply_ok(&reply) {
                                 if err.code == "AUTH_TOKEN_REVOKED" {
@@ -1929,6 +2290,11 @@ pub fn payment_callback_start(state: &HostState, body: &InvokeBody) -> Result<Va
                             Ok((order_val, balances_val))
                         })();
 
+                        payment_sessions_bg
+                            .lock()
+                            .unwrap()
+                            .pending_secrets
+                            .remove(&order_id_bg);
                         match verify_outcome {
                             Ok((order, balances)) => {
                                 write_loopback_http_response(
@@ -2255,6 +2621,7 @@ fn run_download_job(
     timeout: Duration,
     staging_root: &Path,
     destination_root: &Path,
+    blocked_loopback_ports: &[u16],
 ) -> Result<DownloadPhase, VaultError> {
     if job.cancel.load(Ordering::SeqCst) {
         return Ok(DownloadPhase::Cancelled);
@@ -2266,7 +2633,7 @@ fn run_download_job(
         .max_redirects(0)
         .http_status_as_error(false)
         .build();
-    let agent = ureq::Agent::new_with_config(config);
+    let agent = build_http_agent(config, url, blocked_loopback_ports)?;
 
     let mut req = agent
         .get(url)
@@ -2284,6 +2651,13 @@ fn run_download_job(
             ureq::Error::Timeout(_) => VaultError::new("ONLINE_TIMEOUT", "热更新下载超时", 504),
             ureq::Error::Tls(_) => {
                 VaultError::new("ONLINE_ENDPOINT_INVALID", "TLS 握手或证书校验失败", 0)
+            }
+            ureq::Error::Io(io_err) if io_err.kind() == ErrorKind::PermissionDenied => {
+                VaultError::new(
+                    "ONLINE_ENDPOINT_INVALID",
+                    "目标地址解析到被安全策略禁止的内网或本机回环地址",
+                    0,
+                )
             }
             _ => VaultError::new("ONLINE_OFFLINE", "下载连接失败或网络不可达", 0),
         }
@@ -2583,6 +2957,7 @@ pub fn download_start(state: &HostState, body: &InvokeBody) -> Result<Value, Str
             table.jobs.insert(id.clone(), job.clone());
         }
 
+        let blocked_ports = active_callback_ports(state);
         std::thread::spawn(move || {
             let outcome = run_download_job(
                 &job,
@@ -2594,6 +2969,7 @@ pub fn download_start(state: &HostState, body: &InvokeBody) -> Result<Value, Str
                 timeout,
                 &staging_root,
                 &destination_root,
+                &blocked_ports,
             );
             let mut g = job.progress.lock().unwrap();
             match outcome {
@@ -3899,6 +4275,239 @@ mod tests {
         assert!(packs_dir.join("user-pack.zip").exists());
         assert!(packs_dir.join("hotfix-new.zip").exists());
         assert!(staging_dir.join("hotfix-new.zip.part").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn p0_h4_h5_callback_fail_closed_retry_hmac_account_routes_ssrf_and_idempotency() {
+        let verify_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let verify_calls_srv = verify_calls.clone();
+        let (base, _seen) = spawn_mock_server(move |req| {
+            let line = req.request_line.as_str();
+            if line.starts_with("POST /v1/account/login ") {
+                (
+                    200,
+                    vec![("X-Api-Version".into(), "1".into())],
+                    json!({ "token": "tok-p0", "account": { "id": "u-p0" } }).to_string(),
+                )
+            } else if line.starts_with("POST /v1/payment/orders ") {
+                (
+                    200,
+                    vec![("X-Api-Version".into(), "1".into())],
+                    json!({
+                        "order": {
+                            "orderId": "ord-p0-retry",
+                            "productId": "prod-1",
+                            "status": "pending",
+                            "priceMinor": 100,
+                            "currency": "CNY",
+                            "checkoutUrl": "https://pay.example.invalid/checkout/ord-p0-retry",
+                            "callbackSecret": "p0-hmac-secret"
+                        }
+                    })
+                    .to_string(),
+                )
+            } else if line.starts_with("POST /v1/payment/orders/verify ") {
+                verify_calls_srv.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                (
+                    200,
+                    vec![("X-Api-Version".into(), "1".into())],
+                    json!({
+                        "order": {
+                            "orderId": "ord-p0-retry",
+                            "productId": "prod-1",
+                            "status": "paid",
+                            "priceMinor": 100,
+                            "currency": "CNY"
+                        },
+                        "balances": [{ "currencyId": "gem", "amount": 10 }]
+                    })
+                    .to_string(),
+                )
+            } else {
+                (404, vec![], "{}".into())
+            }
+        });
+
+        let (state, dir) = temp_vault_state();
+        login(
+            &state,
+            &InvokeBody::Json(json!({
+                "url": format!("{base}/v1/account/login"),
+                "username": "u-p0",
+                "password": "pw",
+                "deviceId": "dev-p0"
+            })),
+        )
+        .unwrap();
+
+        // H-5: SSRF / release 回环限制与私有网段拒绝
+        assert_eq!(validate_url_with_loopback("https://127.0.0.1/v1/routes", false).unwrap_err().code, "ONLINE_ENDPOINT_INVALID");
+        assert_eq!(validate_url_with_loopback("https://localhost/v1/routes", false).unwrap_err().code, "ONLINE_ENDPOINT_INVALID");
+        assert_eq!(validate_url_with_loopback("https://[::ffff:127.0.0.1]/v1/routes", false).unwrap_err().code, "ONLINE_ENDPOINT_INVALID");
+        assert_eq!(validate_url("https://169.254.169.254/latest/meta-data").unwrap_err().code, "ONLINE_ENDPOINT_INVALID");
+        assert_eq!(validate_url("https://10.0.0.1/v1/routes").unwrap_err().code, "ONLINE_ENDPOINT_INVALID");
+        assert_eq!(validate_url("https://[::ffff:127.0.0.1]/v1/routes").unwrap_err().code, "ONLINE_ENDPOINT_INVALID");
+
+        // H-5: 账号路由严格精确路径匹配与非法幂等键拒绝
+        let bad_sess = session(&state, &InvokeBody::Json(json!({ "url": format!("{base}/v1/payment/orders") }))).unwrap();
+        assert_eq!(bad_sess["error"]["code"], "ONLINE_ENDPOINT_INVALID");
+        let bad_rn = realname_submit(
+            &state,
+            &InvokeBody::Json(json!({
+                "url": format!("{base}/v1/account/realname;evil=1"),
+                "legalName": "张三",
+                "idNumber": "110101199001011234"
+            })),
+        )
+        .unwrap();
+        assert_eq!(bad_rn["error"]["code"], "ONLINE_ENDPOINT_INVALID");
+        let bad_dbl = login(
+            &state,
+            &InvokeBody::Json(json!({
+                "url": format!("{base}/v1/account//login"),
+                "username": "a",
+                "password": "b",
+                "deviceId": "c"
+            })),
+        )
+        .unwrap();
+        assert_eq!(bad_dbl["error"]["code"], "ONLINE_ENDPOINT_INVALID");
+
+        let bad_idem = issue_transfer(
+            &state,
+            &InvokeBody::Json(json!({
+                "url": format!("{base}/v1/account/transfer/issue"),
+                "transferPassword": "tp",
+                "idempotencyKey": "bad-key\r\nX-Injected: 1"
+            })),
+        )
+        .unwrap();
+        assert_eq!(bad_idem["error"]["code"], "ONLINE_INVALID_REQUEST");
+
+        // H-4: 无 secret 启动回调并投递必须 fail-closed 403 且 0 verify
+        let no_sec = payment_callback_start(
+            &state,
+            &InvokeBody::Json(json!({
+                "orderId": "ord-no-sec",
+                "verifyUrl": format!("{base}/v1/payment/orders/verify"),
+                "timeoutMs": 10_000
+            })),
+        )
+        .unwrap();
+        let no_sec_url = no_sec["data"]["callbackUrl"].as_str().unwrap().to_string();
+        let no_sec_nonce = no_sec["data"]["callbackNonce"].as_str().unwrap().to_string();
+
+        // H-5: public_request 尝试碰撞活跃回调回环端口时必须被 SafeResolver 阻止
+        let active_probe = public_request(
+            &state,
+            &InvokeBody::Json(json!({
+                "method": "POST",
+                "url": no_sec_url,
+                "body": { "orderId": "ord-no-sec", "nonce": no_sec_nonce }
+            })),
+        )
+        .unwrap();
+        assert_eq!(active_probe["ok"], Value::Bool(false));
+        assert_eq!(active_probe["error"]["code"], "ONLINE_ENDPOINT_INVALID");
+
+        let no_sec_http = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .build()
+            .new_agent()
+            .post(&no_sec_url)
+            .header("Content-Type", "application/json")
+            .send(json!({ "orderId": "ord-no-sec", "nonce": no_sec_nonce }).to_string().as_bytes())
+            .unwrap();
+        assert_eq!(no_sec_http.status().as_u16(), 403);
+        assert_eq!(verify_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+        // H-4: 下单取得 secret -> 首次缺 orderId 回调拒 403 -> 第二次重试回调保留秘钥（无签名拒 403）-> 第三次正确 HMAC 验签成功
+        let created = payment_request(
+            &state,
+            &InvokeBody::Json(json!({
+                "method": "POST",
+                "url": format!("{base}/v1/payment/orders"),
+                "idempotencyKey": "p0-idem-create",
+                "body": { "productId": "prod-1", "quantity": 1 }
+            })),
+        )
+        .unwrap();
+        assert_eq!(created["ok"], Value::Bool(true));
+
+        let cb1 = payment_callback_start(
+            &state,
+            &InvokeBody::Json(json!({
+                "orderId": "ord-p0-retry",
+                "verifyUrl": format!("{base}/v1/payment/orders/verify"),
+                "timeoutMs": 10_000
+            })),
+        )
+        .unwrap();
+        let cb1_url = cb1["data"]["callbackUrl"].as_str().unwrap();
+        let cb1_nonce = cb1["data"]["callbackNonce"].as_str().unwrap();
+        let missing_order_res = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .build()
+            .new_agent()
+            .post(cb1_url)
+            .header("Content-Type", "application/json")
+            .send(json!({ "nonce": cb1_nonce }).to_string().as_bytes())
+            .unwrap();
+        assert_eq!(missing_order_res.status().as_u16(), 403);
+        assert_eq!(verify_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+        let cb2 = payment_callback_start(
+            &state,
+            &InvokeBody::Json(json!({
+                "orderId": "ord-p0-retry",
+                "verifyUrl": format!("{base}/v1/payment/orders/verify"),
+                "timeoutMs": 10_000
+            })),
+        )
+        .unwrap();
+        let cb2_url = cb2["data"]["callbackUrl"].as_str().unwrap();
+        let cb2_nonce = cb2["data"]["callbackNonce"].as_str().unwrap();
+        let unsigned_res = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .build()
+            .new_agent()
+            .post(cb2_url)
+            .header("Content-Type", "application/json")
+            .send(json!({ "orderId": "ord-p0-retry", "nonce": cb2_nonce }).to_string().as_bytes())
+            .unwrap();
+        assert_eq!(unsigned_res.status().as_u16(), 403);
+        assert_eq!(verify_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+        let cb3 = payment_callback_start(
+            &state,
+            &InvokeBody::Json(json!({
+                "orderId": "ord-p0-retry",
+                "verifyUrl": format!("{base}/v1/payment/orders/verify"),
+                "timeoutMs": 10_000
+            })),
+        )
+        .unwrap();
+        let cb3_id = cb3["data"]["callbackId"].as_str().unwrap();
+        let cb3_url = cb3["data"]["callbackUrl"].as_str().unwrap();
+        let cb3_nonce = cb3["data"]["callbackNonce"].as_str().unwrap();
+        let ok_body = json!({ "orderId": "ord-p0-retry", "nonce": cb3_nonce }).to_string();
+        let ok_sig = hmac_sha256_hex(
+            b"p0-hmac-secret",
+            format!("{cb3_id}:ord-p0-retry:{cb3_nonce}:{ok_body}").as_bytes(),
+        );
+        let ok_res = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .build()
+            .new_agent()
+            .post(cb3_url)
+            .header("Content-Type", "application/json")
+            .header("X-Payment-Signature", &ok_sig)
+            .send(ok_body.as_bytes())
+            .unwrap();
+        assert_eq!(ok_res.status().as_u16(), 200);
+        assert_eq!(verify_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+
         let _ = fs::remove_dir_all(&dir);
     }
 }

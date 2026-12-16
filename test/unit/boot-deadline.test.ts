@@ -43,4 +43,22 @@ describe('启动期限', () => {
     expect(undone).toEqual(['frame', 'kernel'])
     expect(reached).toBe(false)
   })
+  it('H-3：withDeadline 在到期与异常撤销时中止 run.signal，按时完成时不触发 abort', async () => {
+    let okSignalAborted = true
+    await withDeadline(async (run) => {
+      okSignalAborted = run.signal.aborted
+      return 1
+    }, 1000, () => new Error('超时'))
+    expect(okSignalAborted).toBe(false)
+
+    let abortedOnTimeout = false
+    let capturedSignal: AbortSignal | undefined
+    await expect(withDeadline(async (run) => {
+      capturedSignal = run.signal
+      run.signal.addEventListener('abort', () => { abortedOnTimeout = true })
+      await new Promise(() => {})
+    }, 30, () => new Error('启动超过期限'))).rejects.toThrow('启动超过期限')
+    expect(abortedOnTimeout).toBe(true)
+    expect(capturedSignal?.aborted).toBe(true)
+  })
 })

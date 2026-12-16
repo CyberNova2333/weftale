@@ -26,7 +26,17 @@ export default defineContract({
     { name: 'input:route', policy: 'closed', invokePolicy: 'public', methods: [{ name: 'resolve', mode: 'read', policy: 'public' }] },
     { name: 'perf:tier', policy: 'closed', invokePolicy: 'public', methods: [{ name: 'current', mode: 'read', policy: 'public' }] },
     { name: 'a11y:reduced-motion', policy: 'closed', invokePolicy: 'public', methods: [{ name: 'current', mode: 'read', policy: 'public' }] },
-    { name: 'ui:navigator', policy: 'trusted' },
+    {
+      name: 'ui:navigator',
+      policy: 'trusted',
+      invokePolicy: 'public',
+      methods: [
+        { name: 'current', mode: 'read', policy: 'public' },
+        { name: 'subscribe', mode: 'read', policy: 'public' },
+        { name: 'open', mode: 'write', policy: 'trusted' },
+        { name: 'back', mode: 'write', policy: 'trusted' },
+      ],
+    },
   ],
   mechanismSlots: [{ name: 'platform:resolve-asset-url', policy: 'trusted' }],
   notifySlots: [
