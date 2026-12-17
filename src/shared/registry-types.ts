@@ -480,6 +480,8 @@ export interface RegistryInstallPreview {
   readonly permissionDiff: RegistryPermissionDiff | null
   readonly existingGeneration: number
   readonly missingBlobPackageIds: readonly string[]
+  readonly existingUnitIdsByManifest?: Readonly<Record<RegistryDigest, readonly string[]>>
+  readonly unitIdsOwnedByOtherRoots?: readonly string[]
 }
 
 export type RegistryConfirmResult =

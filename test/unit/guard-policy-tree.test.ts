@@ -409,4 +409,17 @@ describe('策略节点树与契约细粒度约束', () => {
     expect(evaluatePermissionTree(grant.tree, subject, { kind: 'service.invoke.write', target: 'custom:closed-only', method: 'apply' }).effect).toBe('deny')
     expect(evaluatePermissionTree(grant.tree, subject, { kind: 'service.invoke.admin', target: 'custom:closed-only', method: 'restore' }).effect).toBe('deny')
   })
+
+  it('H-13：datapack 声明 writes.invokes 触发 GUARD_CLASSIFICATION_MISMATCH，plugin 合法 invokes 放行', () => {
+    const dpWithInvokes = makeManifest({
+      kind: 'datapack',
+      ir: '^1',
+      targets: ['save@1'],
+      writes: { hooks: [], intercepts: [], isolateProvides: [], invokes: ['save:slots#list'] },
+    })
+    expect(evaluateGuard(makeInput({
+      manifest: dpWithInvokes,
+      content: { hasCode: false, hasData: true, hasAssets: false, hasSecureUiAssets: false, totalBytes: 10, fileCount: 1, largestFile: 10 },
+    })).verdict).toEqual({ decision: 'reject', code: 'GUARD_CLASSIFICATION_MISMATCH' })
+  })
 })

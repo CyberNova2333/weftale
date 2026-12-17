@@ -69,8 +69,12 @@
         },
         "kind": {
           "type": "string",
-          "enum": ["datapack", "resourcepack", "plugin", "mod", "codec"],
-          "description": "单元类型；codec 为强制跨 Realm 隔离运行的编解码插件。"
+          "enum": ["datapack", "resourcepack", "plugin", "mod"],
+          "description": "单元四档类型；隔离编解码器以 plugin 形态配合 isolatedOnly 槽位登记区分。"
+        },
+        "requiresIsolation": {
+          "type": "boolean",
+          "description": "该单元是否登记了 isolatedOnly 槽位（如 translate:codec@1）或声明需强制隔离执行。"
         },
         "hasCode": {
           "type": "boolean",
@@ -198,7 +202,7 @@
   "x-invariants": [
     {
       "id": "INV-GUARD-001",
-      "rule": "buildChannel == 'release' && (unit.hasCode || unit.kind in {'plugin','mod','codec'}) => signature.state != 'unsigned'",
+      "rule": "buildChannel == 'release' && (unit.hasCode || unit.kind in {'plugin','mod'}) => signature.state != 'unsigned'",
       "description": "release 构建绝对禁止未签名代码单元，必须以 GUARD_UNSIGNED_IN_RELEASE 拒绝（不设豁免档）。"
     },
     {

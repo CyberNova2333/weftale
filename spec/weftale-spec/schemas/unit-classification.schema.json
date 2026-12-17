@@ -27,7 +27,7 @@
     },
     "declaredKind": {
       "type": "string",
-      "enum": ["data-pack", "resource-pack", "plugin", "mod"],
+      "enum": ["datapack", "resourcepack", "plugin", "mod"],
       "description": "单元清单自报的四档分类，须与内核客观计算结果一致。"
     },
     "hasExecutableCode": {
@@ -43,7 +43,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["hooks", "intercepts", "isolateProvides", "invokes"],
-      "description": "代码单元声明的全部写边集合；只要四项中任一非空，即客观判为 mod。",
+      "description": "代码单元声明的对外影响能力集合；其中 hooks / intercepts / isolateProvides 三类写边任一非空即客观判为 mod，invokes 为受控（trusted）服务方法预声明调用，允许 plugin 声明但严禁非代码包声明。",
       "properties": {
         "hooks": {
           "type": "array",
@@ -63,7 +63,7 @@
         "invokes": {
           "type": "array",
           "items": { "type": "string", "minLength": 1 },
-          "description": "需装载期批准的受控（trusted）服务方法调用声明。"
+          "description": "需装载期批准的受控（trusted）服务方法调用预声明；允许 plugin 与 mod 声明，不单独触发 mod 升档，但严禁非代码包（或隔离编解码器）声明。"
         }
       }
     },
@@ -89,7 +89,7 @@
     {
       "id": "INV-CLASS-001",
       "rule": "hasWriteEdge(writes) && hasExecutableCode => computedKind == 'mod'; !hasWriteEdge(writes) && hasExecutableCode => computedKind == 'plugin'",
-      "description": "写边（hooks / intercepts / isolateProvides / invokes 任一非空）是区分 plugin 与 mod 的唯一依据。"
+      "description": "写边（hooks / intercepts / isolateProvides 任一非空）是区分 plugin 与 mod 的唯一依据；invokes 预声明不单独触发 mod。"
     },
     {
       "id": "INV-CLASS-002",
@@ -103,8 +103,8 @@
     },
     {
       "id": "INV-CLASS-004",
-      "rule": "contentRole in {'data', 'resource'} => !hasExecutableCode && !hasWriteEdge(writes)",
-      "description": "纯数据包或资源包不得携带可执行代码或任何写边声明。"
+      "rule": "contentRole in {'data', 'resource'} => !hasExecutableCode && !hasWriteEdge(writes) && length(writes.invokes) == 0",
+      "description": "纯数据包或资源包不得携带可执行代码、任何写边声明或受控服务 invokes 声明。"
     },
     {
       "id": "INV-CLASS-005",
@@ -119,7 +119,7 @@
     },
     {
       "code": "GUARD_CODE_IN_NON_CODE_PACK",
-      "condition": "data-pack 或 resource-pack 携带了可执行代码或写边声明。"
+      "condition": "datapack 或 resourcepack 携带了可执行代码、写边或 invokes 声明。"
     },
     {
       "code": "GUARD_MISSING_CODE_FOR_CODE_UNIT",

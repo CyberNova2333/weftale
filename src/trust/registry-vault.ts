@@ -159,6 +159,7 @@ export function createRegistryVault(options: CreateRegistryVaultOptions): TrustR
         storage: options.storage,
         now: nowFn,
         crypto: { fallback: options.host.verifyFallback },
+        ...(options.retiredApprovals ? { retiredApprovals: options.retiredApprovals } : {}),
       })
     : undefined
 
@@ -232,7 +233,7 @@ export function createRegistryVault(options: CreateRegistryVaultOptions): TrustR
     if (!node) {
       throw new RegistryProtocolError('INVALID_INPUT', `候选闭包中不存在包：${packageId}`)
     }
-    const verified = await extractAndVerifyZipFacts(bytes, node.manifest)
+    const verified = await extractAndVerifyZipFacts(bytes, node.manifest, { environment: registryEnv })
     await options.storage.putBlob(verified.facts.zipHash, verified.bytes)
     proposal.stagedBlobs.add(verified.facts.zipHash)
     proposal.missingBlobPackageIds.delete(packageId)
@@ -249,6 +250,36 @@ export function createRegistryVault(options: CreateRegistryVaultOptions): TrustR
       if (!state.catalog || !state.revocations) {
         throw new RegistryProtocolError('METADATA_EXPIRED', '尚未同步完整的商店目录与吊销列表')
       }
+      const existingUnitOwners: Record<string, string> = {}
+      const existingPackageSpecs: Record<string, { readonly version: string; readonly manifestSha256: RegistryDigest }> = {}
+      const unitIdsOwnedByOtherRoots = new Set<string>()
+      const existingUnitIdsByManifest: Record<RegistryDigest, readonly string[]> = {}
+      for (const receipt of Object.values(state.receipts)) {
+        if (receipt.packageId === intent.id || state.quarantined[receipt.packageId]) continue
+        for (const node of receipt.graph) {
+          existingPackageSpecs[node.id] = { version: node.version, manifestSha256: node.manifest.sha256 }
+          const manifest = state.manifests[node.manifest.sha256]
+          if (manifest) {
+            for (const unit of manifest.signed.units) {
+              existingUnitOwners[unit.id] = node.id
+              unitIdsOwnedByOtherRoots.add(unit.id)
+            }
+          } else {
+            existingUnitOwners[node.id] = node.id
+            unitIdsOwnedByOtherRoots.add(node.id)
+          }
+        }
+      }
+      const selfReceipt = state.receipts[intent.id] ?? null
+      if (selfReceipt) {
+        for (const node of selfReceipt.graph) {
+          const manifest = state.manifests[node.manifest.sha256]
+          if (manifest) {
+            existingUnitIdsByManifest[node.manifest.sha256] = Object.freeze(manifest.signed.units.map((u) => u.id))
+          }
+        }
+      }
+
       const closure = await resolveInstallClosure({
         target: intent,
         environment: registryEnv,
@@ -260,6 +291,8 @@ export function createRegistryVault(options: CreateRegistryVaultOptions): TrustR
         fetchObject: fetchObjectByRef,
         previousHead: state.catalog.document,
         previousRevocations: state.revocations.document,
+        existingUnitOwners,
+        existingPackageSpecs,
         now: nowFn(),
         fallback: options.host.verifyFallback,
       })
@@ -287,7 +320,7 @@ export function createRegistryVault(options: CreateRegistryVaultOptions): TrustR
           const existingBytes = await options.storage.readBlob(node.zipSha256)
           if (existingBytes) {
             try {
-              await extractAndVerifyZipFacts(existingBytes, node.manifest)
+              await extractAndVerifyZipFacts(existingBytes, node.manifest, { environment: registryEnv })
               blobReady = true
             } catch {
               blobReady = false
@@ -334,6 +367,8 @@ export function createRegistryVault(options: CreateRegistryVaultOptions): TrustR
         permissionDiff,
         existingGeneration: existingReceipt?.generation ?? 0,
         missingBlobPackageIds: [...missingBlobPackageIds],
+        existingUnitIdsByManifest,
+        unitIdsOwnedByOtherRoots: [...unitIdsOwnedByOtherRoots],
       }
 
       proposals.set(proposalId, {
@@ -403,7 +438,7 @@ export function createRegistryVault(options: CreateRegistryVaultOptions): TrustR
                 existing = await options.storage.readBlob(node.zipSha256)
               }
               if (!existing) throw new RegistryProtocolError('HASH_MISMATCH', `未能读取已校验归档：${node.id}`)
-              await extractAndVerifyZipFacts(existing, node.manifest)
+              await extractAndVerifyZipFacts(existing, node.manifest, { environment: registryEnv })
               proposal.stagedBlobs.add(node.zipSha256)
               proposal.missingBlobPackageIds.delete(node.id)
             }
@@ -489,7 +524,7 @@ export function createRegistryVault(options: CreateRegistryVaultOptions): TrustR
       }
       const raw = await options.storage.readBlob(sha256)
       if (!raw) throw new RegistryProtocolError('HASH_MISMATCH', '本地归档缓存缺失')
-      const verified = await extractAndVerifyZipFacts(raw, manifest)
+      const verified = await extractAndVerifyZipFacts(raw, manifest, { environment: registryEnv })
       return { sha256: verified.facts.zipHash, bytes: verified.bytes, facts: verified.facts }
     }),
 
@@ -549,6 +584,7 @@ export function createRegistryVault(options: CreateRegistryVaultOptions): TrustR
         receipt,
         previousReceipt: proposal.existingReceipt,
         manifests: manifestsToPersist,
+        ...(options.retiredApprovals ? { retiredApprovals: options.retiredApprovals } : {}),
         clearedQuarantineIds: [closure.packageId],
       })
       approvals.delete(approvalId)

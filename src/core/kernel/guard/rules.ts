@@ -146,7 +146,7 @@ export const classificationAndDataRule: GuardRule = {
           return 'GUARD_DECODE_PATH_FORBIDDEN'
         }
       }
-      if (content.hasCode || touched.length > 0 || m.caps.length > 0) return 'GUARD_CLASSIFICATION_MISMATCH'
+      if (content.hasCode || touched.length > 0 || (m.writes.invokes?.length ?? 0) > 0 || m.caps.length > 0) return 'GUARD_CLASSIFICATION_MISMATCH'
       if (m.kind === 'datapack' && content.hasAssets) return 'GUARD_CLASSIFICATION_MISMATCH'
       if (m.kind === 'resourcepack' && content.hasData) return 'GUARD_CLASSIFICATION_MISMATCH'
       for (const w of ctx.input.dataWrites ?? []) {

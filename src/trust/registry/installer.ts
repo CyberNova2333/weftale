@@ -349,6 +349,8 @@ export interface ResolveClosureOptions extends CryptoVerifyOptions {
   readonly fetchObject: FetchObjectFn
   readonly previousHead?: RegistryHeadDocument
   readonly previousRevocations?: RegistryRevocationsDocument
+  readonly existingUnitOwners?: Readonly<Record<string, string>>
+  readonly existingPackageSpecs?: Readonly<Record<string, { readonly version: string; readonly manifestSha256: RegistryDigest }>>
 }
 
 export async function resolveInstallClosure(options: ResolveClosureOptions): Promise<RegistryClosurePlan> {
@@ -381,6 +383,33 @@ export async function resolveInstallClosure(options: ResolveClosureOptions): Pro
   const card = pageDoc.items.find((item) => item.id === intent.id)
   if (!card) fail('HOST_REJECTED', `对应分片中不存在扩展卡片：${intent.id}`)
   const detailDoc = await loadVerifiedObject<RegistryCatalogDetail>({ fetchObject, ref: card.detail, kind: 'catalog-detail', crypto: cryptoOpts })
+  const pageDocCache = new Map<string, RegistryCatalogPage>([[pageRef.sha256, pageDoc]])
+  const detailDocCache = new Map<string, RegistryCatalogDetail | null>([[intent.id, detailDoc]])
+
+  async function lookupCatalogVersionRow(pkgId: string, ver: string) {
+    if (detailDocCache.has(pkgId)) {
+      return detailDocCache.get(pkgId)?.versions.find((v) => v.version === ver) ?? null
+    }
+    const pRef = findCatalogPageForId(dirDoc, pkgId)
+    if (!pRef) {
+      detailDocCache.set(pkgId, null)
+      return null
+    }
+    let pDoc = pageDocCache.get(pRef.sha256)
+    if (!pDoc) {
+      pDoc = await loadVerifiedObject<RegistryCatalogPage>({ fetchObject, ref: pRef, kind: 'catalog-page', crypto: cryptoOpts })
+      pageDocCache.set(pRef.sha256, pDoc)
+    }
+    const itemCard = pDoc.items.find((item) => item.id === pkgId)
+    if (!itemCard) {
+      detailDocCache.set(pkgId, null)
+      return null
+    }
+    const dDoc = await loadVerifiedObject<RegistryCatalogDetail>({ fetchObject, ref: itemCard.detail, kind: 'catalog-detail', crypto: cryptoOpts })
+    detailDocCache.set(pkgId, dDoc)
+    return dDoc.versions.find((v) => v.version === ver) ?? null
+  }
+
   const versionRow = detailDoc.versions.find((v) => v.version === intent.version)
   if (!versionRow) fail('HOST_REJECTED', `详情中不存在目标版本：${intent.id}@${intent.version}`)
   if (versionRow.state !== 'listed') fail('HOST_REJECTED', `目标版本 ${intent.id}@${intent.version} 已被撤架（${versionRow.state}）`)
@@ -411,7 +440,8 @@ export async function resolveInstallClosure(options: ResolveClosureOptions): Pro
 
   const resolvedNodes = new Map<string, RegistryClosureNode>()
   const visiting = new Set<string>()
-  const activeUnitOwners = new Map<string, string>()
+  const activeUnitOwners = new Map<string, string>(Object.entries(options.existingUnitOwners ?? {}))
+  const existingPackageSpecs = options.existingPackageSpecs ?? {}
   const droppedOptional: Array<{ readonly id: string; readonly version: string; readonly reason: string; readonly ruleIds?: readonly string[] }> = []
   const loadOrder: RegistryClosureNode[] = []
 
@@ -420,6 +450,11 @@ export async function resolveInstallClosure(options: ResolveClosureOptions): Pro
     const body = loaded.manifest.signed
     const pkgId = body.id
     if (visiting.has(pkgId)) fail('DEPENDENCY_CONFLICT', `依赖闭包存在环：${pkgId}`)
+
+    const existingSpec = existingPackageSpecs[pkgId]
+    if (existingSpec && (existingSpec.version !== body.version || existingSpec.manifestSha256 !== loaded.manifestRef.sha256)) {
+      fail('DEPENDENCY_CONFLICT', `扩展 ${pkgId} 与其他已启用根占用的版本或摘要冲突 (${existingSpec.version} vs ${body.version})`)
+    }
 
     const existing = resolvedNodes.get(pkgId)
     if (existing) {
@@ -440,6 +475,23 @@ export async function resolveInstallClosure(options: ResolveClosureOptions): Pro
     const chosenDepIds: string[] = []
     for (const dep of body.dependencies) {
       if (!dep.environments.includes(environment)) continue
+      const depRow = await lookupCatalogVersionRow(dep.id, dep.version)
+      if (!depRow || depRow.state !== 'listed') {
+        const reason = depRow?.state === 'yanked' ? 'YANKED' : 'UNLISTED'
+        if (dep.optional) {
+          droppedOptional.push({ id: dep.id, version: dep.version, reason })
+          continue
+        }
+        fail(
+          'HOST_REJECTED',
+          depRow?.state === 'yanked'
+            ? `必需依赖 ${dep.id}@${dep.version} 已被撤架（${depRow.reason ?? 'yanked'}）`
+            : `目录中不存在必需依赖：${dep.id}@${dep.version}`,
+        )
+      }
+      if (depRow.manifest.sha256 !== dep.manifest.sha256 || depRow.manifest.bytes !== dep.manifest.bytes) {
+        fail('HASH_MISMATCH', `依赖 ${dep.id}@${dep.version} 声明的清单引用与目录当前签发不一致`)
+      }
       const depLoaded = await loadAndVerifyManifest(dep.manifest, dep.id, dep.version)
       const depBody = depLoaded.manifest.signed
       if (!satisfiesSemver(depBody.version, dep.range)) fail('DEPENDENCY_CONFLICT', `依赖 ${dep.id}@${depBody.version} 不满足声明区间 ${dep.range}`)
@@ -742,15 +794,35 @@ export function planUninstall(params: {
   if (directDependents.length > 0 && !cascadeApproved) {
     fail('REVERSE_DEPENDENCY_BLOCKED', `扩展 ${packageId} 仍被以下已启用扩展依赖：${directDependents.join(', ')}`)
   }
-  const removedRoots = new Set([packageId, ...(cascadeApproved ? directDependents : [])])
+  const removedRoots = new Set<string>([packageId])
+  if (cascadeApproved) {
+    let changed = true
+    while (changed) {
+      changed = false
+      for (const r of activeReceipts) {
+        if (removedRoots.has(r.packageId)) continue
+        if (r.graph.some((node) => removedRoots.has(node.id))) {
+          removedRoots.add(r.packageId)
+          changed = true
+        }
+      }
+    }
+  }
   const remainingReceipts = activeReceipts.filter((r) => !removedRoots.has(r.packageId))
 
   const remainingZipShas = new Set<string>()
   const remainingPkgVersions = new Set<string>()
+  const remainingUnitIds = new Set<string>()
   for (const r of remainingReceipts) {
     for (const node of r.graph) {
       remainingZipShas.add(node.zipSha256)
       remainingPkgVersions.add(`${node.id}@${node.version}`)
+      const manifest = manifestsBySha256[node.manifest.sha256]
+      if (manifest) {
+        for (const unit of manifest.signed.units) remainingUnitIds.add(unit.id)
+      } else {
+        remainingUnitIds.add(node.id)
+      }
     }
   }
 
@@ -771,10 +843,14 @@ export function planUninstall(params: {
         if (manifest) {
           if (highestExecutionTier(manifest) === 'trusted-realm') requiresCleanRestart = true
           for (const unit of [...manifest.signed.units].reverse()) {
-            if (!unloadUnitIds.includes(unit.id)) unloadUnitIds.push(unit.id)
+            if (!remainingUnitIds.has(unit.id) && !unloadUnitIds.includes(unit.id)) {
+              unloadUnitIds.push(unit.id)
+            }
           }
         } else {
-          if (!unloadUnitIds.includes(node.id)) unloadUnitIds.push(node.id)
+          if (!remainingUnitIds.has(node.id) && !unloadUnitIds.includes(node.id)) {
+            unloadUnitIds.push(node.id)
+          }
         }
       }
       if (!remainingZipShas.has(node.zipSha256)) reclaimableZipShas.add(node.zipSha256)

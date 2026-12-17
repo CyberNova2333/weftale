@@ -309,14 +309,14 @@ function permissions(value: unknown, path: string) {
   unique(hooksArr, (item) => `${String(item.slot)}\0${String(item.phase)}`, `${path}.writes.hooks`)
   const intercepts = strings(writes.intercepts, `${path}.writes.intercepts`)
   const isolateProvides = strings(writes.isolateProvides, `${path}.writes.isolateProvides`)
-  strings(writes.invokes, `${path}.writes.invokes`)
+  const invokes = strings(writes.invokes, `${path}.writes.invokes`)
   strings(value.flagNamespaces, `${path}.flagNamespaces`)
   requireValue(
     value.persistence === 'none' || value.persistence === 'closed' || value.persistence === 'public' || value.persistence === null,
     '持久化等级不受支持',
     `${path}.persistence`,
   )
-  return { caps: capsArr, registers: regsArr, hooks: hooksArr, intercepts, isolateProvides, persistence: value.persistence }
+  return { caps: capsArr, registers: regsArr, hooks: hooksArr, intercepts, isolateProvides, invokes, persistence: value.persistence }
 }
 
 function validateUnit(value: unknown, path: string): { id: string; dir: string; version: string; kind: string } {
@@ -335,8 +335,8 @@ function validateUnit(value: unknown, path: string): { id: string; dir: string; 
     text(value.ir, `${path}.ir`)
     requireValue(perm.caps.length === 0 && perm.registers.length === 0, '数据单元不得声明代码能力或登记位', `${path}.permissions`)
     requireValue(
-      perm.hooks.length === 0 && perm.intercepts.length === 0 && perm.isolateProvides.length === 0,
-      '数据单元不得声明代码写边',
+      perm.hooks.length === 0 && perm.intercepts.length === 0 && perm.isolateProvides.length === 0 && perm.invokes.length === 0,
+      '数据单元不得声明代码写边或受控调用',
       `${path}.permissions.writes`,
     )
   } else {
@@ -399,6 +399,10 @@ function validateManifestBody(value: unknown, path: string): { publisherKeyId: `
     const only = parsedUnits[0]!
     requireValue(only.dir === '.' && only.id === pkgId && only.version === pkgVer && only.kind === pkgKind, '独立单元与外层发行身份不一致', `${path}.units[0]`)
   } else {
+    const pkgNs = pkgId.split('.')[0]!
+    parsedUnits.forEach((item, i) => {
+      requireValue(item.id.split('.')[0] === pkgNs, '组合包所有子单元 ID 必须与外层包同属同一命名空间', `${path}.units[${i}].id`)
+    })
     const dirs = parsedUnits.map((item) => item.dir.replaceAll('/', '\0')).sort()
     dirs.forEach((dir, i) => {
       requireValue(dir !== '.', '组合包单元须处于独立子目录', `${path}.units`)

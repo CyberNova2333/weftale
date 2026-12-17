@@ -1,10 +1,10 @@
 {
-  "description": "违反 INV-CLASS-004：data-pack 非法携带可执行代码。",
+  "description": "违反 INV-CLASS-004：datapack 非法携带可执行代码。",
   "expectedErrorCode": "GUARD_CODE_IN_NON_CODE_PACK",
   "input": {
     "schemaVersion": "1.0.0",
     "unitId": "bad.code-in-data",
-    "declaredKind": "data-pack",
+    "declaredKind": "datapack",
     "hasExecutableCode": true,
     "contentRole": "data",
     "writes": {

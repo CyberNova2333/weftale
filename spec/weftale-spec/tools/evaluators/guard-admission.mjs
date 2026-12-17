@@ -20,8 +20,7 @@ export function evaluateGuardAdmission(input) {
   const isCodeUnit =
     unit.hasCode === true ||
     unit.kind === 'plugin' ||
-    unit.kind === 'mod' ||
-    unit.kind === 'codec';
+    unit.kind === 'mod';
 
   // 0. 启动完整性自检
   if (boot.rpmHashMatches === false) {
@@ -59,7 +58,7 @@ export function evaluateGuardAdmission(input) {
   if (unit.budgetOk === false) {
     rejectErrors.add('GUARD_BUDGET_EXCEEDED');
   }
-  if (unit.kind === 'codec' && unit.isolated !== true) {
+  if (unit.requiresIsolation === true && unit.isolated !== true) {
     rejectErrors.add('GUARD_ISOLATION_REQUIRED');
   }
   if (isCodeUnit && unit.declaresPersistence !== true) {

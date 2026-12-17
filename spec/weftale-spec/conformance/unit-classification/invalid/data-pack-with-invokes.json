@@ -1,0 +1,21 @@
+{
+  "description": "违反 INV-CLASS-004：datapack 非法声明受控服务 invokes。",
+  "expectedErrorCode": "GUARD_CODE_IN_NON_CODE_PACK",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "unitId": "bad.invokes-in-datapack",
+    "declaredKind": "datapack",
+    "hasExecutableCode": false,
+    "contentRole": "data",
+    "writes": {
+      "hooks": [],
+      "intercepts": [],
+      "isolateProvides": [],
+      "invokes": ["save:slots#read"]
+    },
+    "policy": {
+      "allowWriteEdges": false,
+      "trustedMethods": []
+    }
+  }
+}

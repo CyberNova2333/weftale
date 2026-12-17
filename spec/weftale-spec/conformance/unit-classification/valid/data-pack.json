@@ -1,9 +1,9 @@
 {
-  "description": "标准纯数据包：无写边、无代码，客观判为 data-pack。",
+  "description": "标准纯数据包：无写边、无代码，客观判为 datapack。",
   "input": {
     "schemaVersion": "1.0.0",
     "unitId": "example.chapter-one",
-    "declaredKind": "data-pack",
+    "declaredKind": "datapack",
     "hasExecutableCode": false,
     "contentRole": "data",
     "writes": {

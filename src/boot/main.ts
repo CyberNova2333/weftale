@@ -386,7 +386,9 @@ async function bootSteps(run: BootRun): Promise<BootResult> {
       ...(typeof navigator !== 'undefined' && 'locks' in navigator ? { locks: navigator.locks } : {}),
     })
     run.add(() => coordinator!.dispose())
-    await coordinator.restoreInstalledGraph().catch(() => {})
+    await coordinator.restoreInstalledGraph().catch((err) => {
+      console.warn('[weftale/boot] 恢复已安装商店扩展失败', err)
+    })
     run.live()
     registry = Object.freeze({
       host: shopAuthority.host,

@@ -278,8 +278,8 @@ export function createRegistryCoordinator(options: RegistryCoordinatorOptions): 
       const unloadedOldReleases: LockedRelease[] = []
       const packageById = new Map(preview.packages.map((p) => [p.id, p]))
       const loadedUnitsBefore = new Set(control.units().map((u) => u.id))
-      // 记录本包之外其它仍活动根回执占用的单元，避免更新时误卸他包共享单元
-      const ownedByOtherRoots = new Set<string>()
+      // 记录本包之外其它仍活动根回执占用的单元（优先使用真实展开单元清单），避免更新或误卸他包共享单元
+      const ownedByOtherRoots = new Set<string>(preview.unitIdsOwnedByOtherRoots ?? [])
       for (const other of Object.values(snapshotBefore.receipts)) {
         if (other.packageId === preview.packageId) continue
         for (const node of other.graph) ownedByOtherRoots.add(node.id)
@@ -293,7 +293,7 @@ export function createRegistryCoordinator(options: RegistryCoordinatorOptions): 
           stagedPayloads.set(gNode.id, { bytes: blob.bytes, facts: blob.facts })
         }
 
-        // 2. 若本次安装/更新替换旧图中的包或单元，先逆序卸载旧图独有单元
+        // 2. 若本次安装/更新替换旧图中的包或单元，按真实单元清单逆序卸载旧图独有单元
         if (existingReceipt) {
           const nextMap = new Map(preview.graph.map((n) => [n.id, n]))
           for (const oldNode of [...existingReceipt.graph].reverse()) {
@@ -301,8 +301,15 @@ export function createRegistryCoordinator(options: RegistryCoordinatorOptions): 
             if (nextMatch && nextMatch.version === oldNode.version && nextMatch.zipSha256 === oldNode.zipSha256) {
               continue
             }
-            if (loadedUnitsBefore.has(oldNode.id) && !ownedByOtherRoots.has(oldNode.id)) {
-              await control.unload(oldNode.id)
+            const oldUnitIds = preview.existingUnitIdsByManifest?.[oldNode.manifest.sha256] ?? [oldNode.id]
+            let unloadedAny = false
+            for (const oldUid of [...oldUnitIds].reverse()) {
+              if (loadedUnitsBefore.has(oldUid) && !ownedByOtherRoots.has(oldUid)) {
+                await control.unload(oldUid)
+                unloadedAny = true
+              }
+            }
+            if (unloadedAny) {
               unloadedOldReleases.push(oldNode)
             }
           }
@@ -320,8 +327,11 @@ export function createRegistryCoordinator(options: RegistryCoordinatorOptions): 
             continue
           }
 
-          // 若同 ID 旧单元仍在加载中（例如此前未关联回执的同 ID 版本），先清理再装载
+          // 若同 ID 旧单元仍在加载中，先核对未侵占其他活动根再卸载并重载
           for (const uid of pkgMeta.unitIds) {
+            if (ownedByOtherRoots.has(uid)) {
+              throw new RegistryProtocolError('DEPENDENCY_CONFLICT', `单元 ID (${uid}) 已被其它已启用扩展根占用，拒绝覆盖装载`)
+            }
             if (control.units().some((u) => u.id === uid)) {
               await control.unload(uid)
             }
@@ -331,14 +341,14 @@ export function createRegistryCoordinator(options: RegistryCoordinatorOptions): 
           const permit = issueManaged(payload.facts, liveLeaseCtrl.lease)
           const outcomes = await control.loadManaged(new Uint8Array(payload.bytes), permit)
           for (const outcome of outcomes) {
-            if (outcome.status !== 'loaded') {
-              const errCode = rejectCodeToFailure(outcome.code)
-              const err = new RegistryProtocolError(errCode, `受管单元 ${outcome.id ?? gNode.id} 装载被拒：${outcome.code}`)
-              throw err
-            }
-            if (!loadedUnitIdsThisTx.includes(outcome.id)) {
+            if (outcome.status === 'loaded' && !loadedUnitIdsThisTx.includes(outcome.id)) {
               loadedUnitIdsThisTx.push(outcome.id)
             }
+          }
+          const rejectedOutcome = outcomes.find((o) => o.status !== 'loaded')
+          if (rejectedOutcome) {
+            const errCode = rejectCodeToFailure(rejectedOutcome.code)
+            throw new RegistryProtocolError(errCode, `受管单元 ${rejectedOutcome.id ?? gNode.id} 装载被拒：${rejectedOutcome.code}`)
           }
         }
 
@@ -475,11 +485,31 @@ export function createRegistryCoordinator(options: RegistryCoordinatorOptions): 
   }
 
   async function restoreInstalledGraph() {
-    const snapshot = await trustRegistry.listReceipts()
-    const quarantinedIds = Object.keys(snapshot.quarantined)
-    for (const qId of quarantinedIds) {
+    const preSnapshot = await trustRegistry.listReceipts()
+    const preQuarantined = new Set(Object.keys(preSnapshot.quarantined))
+    for (const qId of preQuarantined) {
       emitStatus({ kind: 'quarantined', packageId: qId, message: `扩展 ${qId} 已处于吊销隔离状态，干净启动中已跳过加载` })
     }
+    if (Object.keys(preSnapshot.receipts).length > 0) {
+      try {
+        const offlineSweep = await trustRegistry.checkRuntimeRevocations({ offline: true })
+        for (const hit of offlineSweep.affectedPackages) {
+          emitStatus({
+            kind: 'quarantined',
+            packageId: hit.packageId,
+            message: `扩展 ${hit.packageId} 命中本地吊销清单，已在冷启动恢复前隔离拦截`,
+          })
+        }
+      } catch (err) {
+        emitStatus({
+          kind: 'error',
+          message: `冷启动离线吊销复核失败，已阻止加载已安装扩展：${err instanceof Error ? err.message : '核验异常'}`,
+        })
+        return { restoredCount: 0, skippedQuarantined: [...preQuarantined], requiresCleanRestart: false }
+      }
+    }
+    const snapshot = await trustRegistry.listReceipts()
+    const quarantinedIds = Object.keys(snapshot.quarantined)
     const receipts = Object.values(snapshot.receipts)
     if (receipts.length === 0) {
       return { restoredCount: 0, skippedQuarantined: quarantinedIds, requiresCleanRestart: false }
@@ -591,12 +621,15 @@ export function createRegistryCoordinator(options: RegistryCoordinatorOptions): 
 
   function startBackgroundMonitoring(): void {
     if (disposed || pollHandle !== undefined) return
-    const setInt = options.setIntervalFn ?? ((fn, ms) => setInterval(fn, ms))
-    pollHandle = setInt(() => {
+    const triggerImmediateSweep = () => {
       void trustRegistry.listReceipts()
         .then((s) => (Object.keys(s.receipts).length > 0 ? runRevocationSweep() : undefined))
         .catch(() => {})
-    }, REVOCATION_POLL_MS)
+    }
+    // 启动后台监控即刻安排首轮吊销巡检，避免已持久化但新发布的吊销等待 5 分钟才首次拉取
+    triggerImmediateSweep()
+    const setInt = options.setIntervalFn ?? ((fn, ms) => setInterval(fn, ms))
+    pollHandle = setInt(triggerImmediateSweep, REVOCATION_POLL_MS)
 
     if (options.addOnlineListener) {
       offOnline = options.addOnlineListener(() => {

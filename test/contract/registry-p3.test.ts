@@ -3,6 +3,7 @@
 // 商店 P3 跨端宿主集成契约测试：覆盖双签闭包装载、Web ZIP 校验、Web Locks 互斥与延后、
 // 失败逆序回滚、离线启动恢复、运行期吊销与 trusted-realm 持久化隔离、安全卸载与三种非特权入口。
 
+import { getPublicKeyAsync, signAsync } from '@noble/ed25519'
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js'
 import { slh_dsa_sha2_192s } from '@noble/post-quantum/slh-dsa.js'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -28,7 +29,17 @@ import {
 import { writeZip } from '../../src/shared/zip'
 import { serveTrustPage } from '../../src/trust/page'
 import { createRegistryVault, type PendingRegistryConfirm } from '../../src/trust/registry-vault'
-import { canonicalBytes, encodeBase64Url, signatureMessage, verifyRegistrySignature } from '../../src/trust/registry/index'
+import {
+  canonicalBytes,
+  createRegistryTrust,
+  encodeBase64Url,
+  extractAndVerifyZipFacts,
+  planUninstall,
+  resolveInstallClosure,
+  signatureMessage,
+  validateDocument,
+  verifyRegistrySignature,
+} from '../../src/trust/registry/index'
 import { startKernel, type Harness } from '../helpers/kernel-harness'
 import { baseManifest, makeUnit, type FileMap } from '../helpers/packs'
 
@@ -1301,5 +1312,628 @@ describe('商店 P3 跨端宿主集成契约', () => {
       ).rejects.toMatchObject({ code: 'SIGNATURE_INVALID' })
       expect(calls).toBe(0)
     }
+  }, 30_000)
+
+  it('11. H-13：ZIP 查验拦截 ed25519 / 缺失代码签名 / 指纹不匹配，且支持 retiredApprovals 完整提交', async () => {
+    const shop = await createShopFixtureHarness(sharedKeys)
+    const pluginPkg = await shop.publishPackage({
+      id: 'demo.p1zip',
+      version: '1.0.0',
+      kind: 'plugin',
+      name: 'P1 Zip Check',
+      code: 'export function activate() {}',
+    })
+
+    // 1) 无 signature.json 的 plugin ZIP 须被拒绝为 SIGNATURE_INVALID
+    const codeBytes = toBytes('export function activate() {}')
+    const unsignedPack = {
+      ...baseManifest,
+      id: 'demo.unsigned',
+      version: '1.0.0',
+      name: 'Unsigned',
+      publisher: 'ShopDev',
+      kind: 'plugin',
+      budget: {},
+      entry: 'code/index.js',
+      persistence: 'none',
+      files: { 'code/index.js': await sha256Tag(codeBytes) },
+    }
+    const unsignedFiles: FileMap = {
+      'code/index.js': codeBytes,
+      'pack.json': toBytes(JSON.stringify(unsignedPack)),
+    }
+    const unsignedArchiveHash = await sha256Tag(toBytes(hostCanonicalize({
+      'code/index.js': await sha256Tag(codeBytes),
+      'pack.json': await sha256Tag(unsignedFiles['pack.json']!),
+    })))
+    const unsignedZip = writeZip(unsignedFiles)
+    const unsignedZipSha = await sha256Tag(unsignedZip)
+    const fakePluginManifest: RegistryPackageManifestDocument = {
+      ...pluginPkg.manifest,
+      signed: {
+        ...pluginPkg.manifest.signed,
+        id: 'demo.unsigned',
+        units: [{
+          ...pluginPkg.manifest.signed.units[0]!,
+          id: 'demo.unsigned',
+          archiveHash: unsignedArchiveHash,
+        }],
+        artifact: {
+          ...pluginPkg.manifest.signed.artifact,
+          sha256: unsignedZipSha,
+          bytes: unsignedZip.byteLength,
+          url: `/v1/blobs/sha256/${unsignedZipSha.slice(7)}.zip`,
+        },
+      },
+    }
+    await expect(extractAndVerifyZipFacts(unsignedZip, fakePluginManifest, { environment: 'desktop' })).rejects.toMatchObject({
+      code: 'SIGNATURE_INVALID',
+    })
+
+    // 2) ed25519 signature.json 须被拒绝为 SIGNATURE_INVALID
+    const edPriv = new Uint8Array(32).fill(7)
+    const edPub = await getPublicKeyAsync(edPriv)
+    const edSig = await signAsync(toBytes(hostCanonicalize(unsignedPack)), edPriv)
+    const edSigBytes = toBytes(JSON.stringify({ alg: 'ed25519', publicKey: toBase64(edPub), signature: toBase64(edSig) }))
+    const edFiles: FileMap = { ...unsignedFiles, 'signature.json': edSigBytes }
+    const edArchiveHash = await sha256Tag(toBytes(hostCanonicalize({
+      'code/index.js': await sha256Tag(codeBytes),
+      'pack.json': await sha256Tag(edFiles['pack.json']!),
+      'signature.json': await sha256Tag(edSigBytes),
+    })))
+    const edZip = writeZip(edFiles)
+    const edZipSha = await sha256Tag(edZip)
+    await expect(extractAndVerifyZipFacts(edZip, {
+      ...fakePluginManifest,
+      signed: {
+        ...fakePluginManifest.signed,
+        units: [{ ...fakePluginManifest.signed.units[0]!, archiveHash: edArchiveHash }],
+        artifact: { ...fakePluginManifest.signed.artifact, sha256: edZipSha, bytes: edZip.byteLength, url: `/v1/blobs/sha256/${edZipSha.slice(7)}.zip` },
+      },
+    })).rejects.toMatchObject({ code: 'SIGNATURE_INVALID' })
+
+    // 3) 合法 ML-DSA signature.json 但密钥指纹与清单 publisher.keyId 不一致时拒绝
+    const otherMl = ml_dsa65.keygen()
+    const mismatchSigBytes = toBytes(JSON.stringify({
+      alg: 'ml-dsa-65',
+      publicKey: toBase64(otherMl.publicKey),
+      signature: toBase64(ml_dsa65.sign(toBytes(hostCanonicalize(unsignedPack)), otherMl.secretKey)),
+    }))
+    const mismatchFiles: FileMap = { ...unsignedFiles, 'signature.json': mismatchSigBytes }
+    const mismatchArchiveHash = await sha256Tag(toBytes(hostCanonicalize({
+      'code/index.js': await sha256Tag(codeBytes),
+      'pack.json': await sha256Tag(mismatchFiles['pack.json']!),
+      'signature.json': await sha256Tag(mismatchSigBytes),
+    })))
+    const mismatchZip = writeZip(mismatchFiles)
+    const mismatchZipSha = await sha256Tag(mismatchZip)
+    await expect(extractAndVerifyZipFacts(mismatchZip, {
+      ...fakePluginManifest,
+      signed: {
+        ...fakePluginManifest.signed,
+        units: [{ ...fakePluginManifest.signed.units[0]!, archiveHash: mismatchArchiveHash }],
+        artifact: { ...fakePluginManifest.signed.artifact, sha256: mismatchZipSha, bytes: mismatchZip.byteLength, url: `/v1/blobs/sha256/${mismatchZipSha.slice(7)}.zip` },
+      },
+    })).rejects.toMatchObject({ code: 'SIGNATURE_INVALID' })
+
+    // 4) retiredApprovals 透传至 state.commitInstall 完成退役密钥签名包安装
+    const retiredRelKp = ml_dsa65.keygen()
+    const retiredRel = { publicKey: retiredRelKp.publicKey, secretKey: retiredRelKp.secretKey, keyId: await sha256Tag(retiredRelKp.publicKey) }
+    const dpFiles = await makeUnit({
+      ...baseManifest,
+      id: 'demo.retired',
+      version: '1.0.0',
+      name: 'Retired Sig Pack',
+      publisher: 'ShopDev',
+      kind: 'datapack',
+      ir: '^1',
+    }, { 'data/sample/entries/demo/r.json': JSON.stringify({ value: 'ok' }) })
+    const dpArchiveHash = await sha256Tag(toBytes(hostCanonicalize({
+      'data/sample/entries/demo/r.json': await sha256Tag(dpFiles['data/sample/entries/demo/r.json']!),
+      'pack.json': await sha256Tag(dpFiles['pack.json']!),
+    })))
+    const dpZip = writeZip(dpFiles)
+    const dpZipSha = await sha256Tag(dpZip)
+    const retiredManifestBody = {
+      schema: 1 as const,
+      registry: 'weftale.official' as const,
+      type: 'manifest' as const,
+      id: 'demo.retired',
+      version: '1.0.0',
+      kind: 'datapack' as const,
+      name: 'Retired Sig Pack',
+      summary: 'retired approval test',
+      category: 'gameplay',
+      tags: ['test'],
+      license: 'MIT',
+      publisher: {
+        name: 'ShopDev',
+        key: { keyId: sharedKeys.publisher.keyId, alg: 'ml-dsa-65' as const, publicKey: encodeBase64Url(sharedKeys.publisher.publicKey) },
+      },
+      hostRange: '>=0.1.0 <1.0.0',
+      environments: ['browser', 'desktop'] as const,
+      units: [{
+        dir: '.',
+        id: 'demo.retired',
+        version: '1.0.0',
+        targets: [],
+        archiveHash: dpArchiveHash,
+        kind: 'datapack' as const,
+        execution: 'data' as const,
+        ir: '^1',
+        permissions: { caps: [], registers: [], writes: { hooks: [], intercepts: [], isolateProvides: [], invokes: [] }, flagNamespaces: [], persistence: null },
+      }] as [RegistryPackageManifestDocument['signed']['units'][number]],
+      dependencies: [],
+      artifact: { sha256: dpZipSha, bytes: dpZip.byteLength, url: `/v1/blobs/sha256/${dpZipSha.slice(7)}.zip` as const, mediaType: 'application/zip' as const },
+      source: { repository: 'https://github.com/CyberNova2333/weftale-extension-shop', commit: 'a'.repeat(40), mode: 'prebuilt' as const, url: `https://github.com/CyberNova2333/weftale-extension-shop/releases/download/ext-demo.retired-release/${dpZipSha.slice(7)}.zip` },
+    }
+    const retiredManifestDoc: RegistryPackageManifestDocument = {
+      signed: retiredManifestBody,
+      signatures: [
+        signBody('publisher', retiredManifestBody, sharedKeys.publisher, 'ml-dsa-65'),
+        signBody('release', retiredManifestBody, retiredRel, 'ml-dsa-65'),
+      ],
+    }
+    const retiredManifestBytes = canonicalBytes(retiredManifestDoc)
+    const retiredManifestRef = { sha256: await sha256Tag(retiredManifestBytes), bytes: retiredManifestBytes.byteLength }
+    const approvalDoc = {
+      schema: 1 as const,
+      registry: 'weftale.official' as const,
+      type: 'retired-approvals' as const,
+      keyId: retiredRel.keyId,
+      manifestDigests: [retiredManifestRef.sha256],
+    }
+    const approvalBytes = canonicalBytes(approvalDoc)
+    const approvalSha = await sha256Tag(approvalBytes)
+    const retiredRootBody = {
+      ...sharedTrustedRoot.signed,
+      retiredReleaseKeys: [{
+        key: { keyId: retiredRel.keyId, alg: 'ml-dsa-65' as const, publicKey: encodeBase64Url(retiredRel.publicKey) },
+        accepted: { sha256: approvalSha, bytes: approvalBytes.byteLength },
+      }],
+    }
+    const retiredRootDoc: RegistryRootDocument = {
+      signed: retiredRootBody,
+      signatures: [
+        signBody('root', retiredRootBody, sharedKeys.roots[0]!, 'slh-dsa-sha2-192s'),
+        signBody('root', retiredRootBody, sharedKeys.roots[1]!, 'slh-dsa-sha2-192s'),
+      ] as unknown as RegistryRootDocument['signatures'],
+    }
+    const rObjects = new Map(shop.objects)
+    const refStore = async (obj: unknown) => {
+      const b = canonicalBytes(obj)
+      const r = { sha256: await sha256Tag(b), bytes: b.byteLength }
+      rObjects.set(`v1/objects/sha256/${r.sha256.slice(7)}.json`, new TextDecoder().decode(b))
+      return r
+    }
+    await refStore(retiredManifestDoc)
+    const rDetailRef = await refStore({
+      schema: 1,
+      registry: 'weftale.official',
+      type: 'catalog-detail',
+      id: 'demo.retired',
+      versions: [{ state: 'listed', version: '1.0.0', environments: ['browser', 'desktop'], hostRange: '>=0.1.0 <1.0.0', manifest: retiredManifestRef }],
+    })
+    const rCard = {
+      id: 'demo.retired',
+      name: 'Retired Sig Pack',
+      summary: 'retired approval test',
+      kind: 'datapack',
+      category: 'gameplay',
+      tags: ['test'],
+      environments: ['browser', 'desktop'],
+      latestStable: '1.0.0',
+      listed: true,
+      detail: rDetailRef,
+    }
+    const rPageRef = await refStore({ schema: 1, registry: 'weftale.official', type: 'catalog-page', items: [rCard] })
+    const rDirRef = await refStore({ schema: 1, registry: 'weftale.official', type: 'catalog-directory', pages: [{ firstId: 'demo.retired', lastId: 'demo.retired', page: rPageRef }] })
+    const rIdxRef = await refStore({ schema: 1, registry: 'weftale.official', type: 'catalog-index', listedCount: 1, featured: [rCard], directory: rDirRef })
+    const rHeadBody = {
+      schema: 1,
+      registry: 'weftale.official',
+      type: 'catalog-head',
+      sequence: 1,
+      rootVersion: 1,
+      issuedAt: FIXED_NOW_ISO,
+      expiresAt: FIXED_EXP_ISO,
+      minRevocationSequence: 1,
+      index: rIdxRef,
+    }
+    rObjects.set('v1/head.json', new TextDecoder().decode(canonicalBytes({ signed: rHeadBody, signatures: [signBody('catalog', rHeadBody, sharedKeys.catalog, 'ml-dsa-65')] })))
+
+    const rStorage = createMemoryRegistryStorage()
+    await rStorage.putBlob(dpZipSha, dpZip)
+    const rVault = createRegistryVault({
+      host: createRegistryHostContext('0.1.0', 'tauri'),
+      storage: rStorage,
+      trustedRoot: retiredRootDoc,
+      retiredApprovals: [approvalDoc],
+      fetchMeta: async (p) => {
+        const txt = rObjects.get(p)
+        return txt !== undefined ? { status: 200, text: txt } : { status: 404, text: 'Not Found' }
+      },
+      onConfirm: (pending) => { void pending.approve({ trustedRealmApproved: false }) },
+      now: () => NOW_MS,
+    })
+    const previewRes = await rVault.inspectIntent({ schema: 1, registry: 'weftale.official', type: 'install-intent', id: 'demo.retired', version: '1.0.0' })
+    expect(previewRes.ok).toBe(true)
+    if (!previewRes.ok) throw new Error('expected inspect ok')
+    const confirmRes = await rVault.confirmOperation({ proposalId: previewRes.data.proposalId })
+    expect(confirmRes.ok).toBe(true)
+    if (!confirmRes.ok || !confirmRes.data.approved) throw new Error('expected approved')
+    const commitRes = await rVault.commitReceipt({ approvalId: confirmRes.data.approvalId, expectedEpoch: confirmRes.data.securityEpoch })
+    expect(commitRes.ok).toBe(true)
+    if (commitRes.ok) expect(Object.keys(commitRes.data.receipts)).toEqual(['demo.retired'])
+  }, 30_000)
+
+  it('12. C-3/C-4：拦截跨命名空间组合包/单元冲突、依赖撤架与可选 YANKED，并验证跨根卸载保护与级联引用计数', async () => {
+    const shop = await createShopFixtureHarness(sharedKeys)
+    const listedBase = await shop.publishPackage({
+      id: 'demo.c3base',
+      version: '1.0.0',
+      kind: 'datapack',
+      name: 'C3 Base',
+      dataFile: { path: 'data/sample/entries/demo/c3b.json', value: { name: 'Base' } },
+    })
+    const reqTarget = await shop.publishPackage({
+      id: 'demo.yankreq',
+      version: '1.0.0',
+      kind: 'datapack',
+      name: 'Yank Req',
+      dataFile: { path: 'data/sample/entries/demo/yr.json', value: { name: 'YR' } },
+    })
+    const optTarget = await shop.publishPackage({
+      id: 'demo.yankopt',
+      version: '1.0.0',
+      kind: 'datapack',
+      name: 'Yank Opt',
+      dataFile: { path: 'data/sample/entries/demo/yo.json', value: { name: 'YO' } },
+    })
+    const rootWithReqYank = await shop.publishPackage({
+      id: 'demo.rootreqyank',
+      version: '1.0.0',
+      kind: 'datapack',
+      name: 'Root Req Yank',
+      dataFile: { path: 'data/sample/entries/demo/rry.json', value: { name: 'RRY' } },
+      dependencies: [{ pkg: reqTarget, optional: false }],
+    })
+    const rootWithOptYank = await shop.publishPackage({
+      id: 'demo.rootoptyank',
+      version: '1.0.0',
+      kind: 'datapack',
+      name: 'Root Opt Yank',
+      dataFile: { path: 'data/sample/entries/demo/roy.json', value: { name: 'ROY' } },
+      dependencies: [{ pkg: listedBase, optional: false }, { pkg: optTarget, optional: true }],
+    })
+
+    // 1) bundle 跨命名空间子单元须被 validateDocument 拒绝
+    const badBundle = {
+      ...listedBase.manifest,
+      signed: {
+        ...listedBase.manifest.signed,
+        kind: 'bundle' as const,
+        units: [{ ...listedBase.manifest.signed.units[0]!, dir: 'sub', id: 'alien.hijack' }] as unknown as RegistryPackageManifestDocument['signed']['units'],
+      },
+    }
+    expect(() => validateDocument(badBundle, { kind: 'manifest' })).toThrow()
+
+    // 2) existingUnitOwners 冲突须返回 DEPENDENCY_CONFLICT
+    const fetchObj = async (ref: { readonly sha256: RegistryDigest }) => {
+      const txt = shop.objects.get(`v1/objects/sha256/${ref.sha256.slice(7)}.json`)
+      if (!txt) throw new Error(`missing ${ref.sha256}`)
+      return txt
+    }
+    const headRaw = JSON.parse(shop.objects.get('v1/head.json')!)
+    const revRaw = JSON.parse(shop.objects.get('v1/revocations.json')!)
+    await expect(resolveInstallClosure({
+      target: { schema: 1, registry: 'weftale.official', type: 'install-intent', id: 'demo.c3base', version: '1.0.0' },
+      environment: 'browser',
+      hostVersion: '0.1.0',
+      trustedRoot: shop.trustedRoot,
+      signedHead: headRaw,
+      signedRevocationList: revRaw,
+      fetchObject: fetchObj,
+      existingUnitOwners: { 'demo.c3base': 'demo.other-holder' },
+      now: NOW_MS,
+      fallback: createRegistryHostContext('0.1.0', 'web').verifyFallback,
+    })).rejects.toMatchObject({ code: 'DEPENDENCY_CONFLICT' })
+
+    // 3) C-4：修改索引详情使 demo.yankreq 与 demo.yankopt 变为 state: 'yanked'
+    const modObjects = new Map(shop.objects)
+    const storeMod = async (obj: unknown) => {
+      const b = canonicalBytes(obj)
+      const r = { sha256: await sha256Tag(b), bytes: b.byteLength }
+      modObjects.set(`v1/objects/sha256/${r.sha256.slice(7)}.json`, new TextDecoder().decode(b))
+      return r
+    }
+    const cardOf = async (pkg: PublishedPkg, yanked: boolean) => {
+      const dRef = await storeMod({
+        schema: 1,
+        registry: 'weftale.official',
+        type: 'catalog-detail',
+        id: pkg.id,
+        versions: [{
+          state: yanked ? 'yanked' : 'listed',
+          version: pkg.version,
+          environments: ['browser', 'desktop'],
+          hostRange: '>=0.1.0 <1.0.0',
+          manifest: pkg.manifestRef,
+          ...(yanked ? { reason: 'yanked dep test' } : {}),
+        }],
+      })
+      return {
+        id: pkg.id,
+        name: pkg.manifest.signed.name,
+        summary: pkg.manifest.signed.summary,
+        kind: pkg.manifest.signed.kind,
+        category: 'gameplay',
+        tags: ['test'],
+        environments: yanked ? [] : ['browser', 'desktop'],
+        latestStable: yanked ? null : pkg.version,
+        listed: !yanked,
+        detail: dRef,
+      }
+    }
+    const cards = [
+      await cardOf(listedBase, false),
+      await cardOf(rootWithOptYank, false),
+      await cardOf(rootWithReqYank, false),
+      await cardOf(optTarget, true),
+      await cardOf(reqTarget, true),
+    ].sort((a, b) => (a.id < b.id ? -1 : 1))
+    const pRef = await storeMod({ schema: 1, registry: 'weftale.official', type: 'catalog-page', items: cards })
+    const dirRef = await storeMod({ schema: 1, registry: 'weftale.official', type: 'catalog-directory', pages: [{ firstId: cards[0]!.id, lastId: cards[cards.length - 1]!.id, page: pRef }] })
+    const idxRef = await storeMod({ schema: 1, registry: 'weftale.official', type: 'catalog-index', listedCount: 3, featured: cards.filter((c) => c.listed), directory: dirRef })
+    const yHeadBody = { ...headRaw.signed, sequence: 99, index: idxRef }
+    const yHead = { signed: yHeadBody, signatures: [signBody('catalog', yHeadBody, sharedKeys.catalog, 'ml-dsa-65')] }
+    const yFetch = async (ref: { readonly sha256: RegistryDigest }) => {
+      const txt = modObjects.get(`v1/objects/sha256/${ref.sha256.slice(7)}.json`)
+      if (!txt) throw new Error(`missing ${ref.sha256}`)
+      return txt
+    }
+
+    await expect(resolveInstallClosure({
+      target: { schema: 1, registry: 'weftale.official', type: 'install-intent', id: 'demo.rootreqyank', version: '1.0.0' },
+      environment: 'browser',
+      hostVersion: '0.1.0',
+      trustedRoot: shop.trustedRoot,
+      signedHead: yHead,
+      signedRevocationList: revRaw,
+      fetchObject: yFetch,
+      now: NOW_MS,
+      fallback: createRegistryHostContext('0.1.0', 'web').verifyFallback,
+    })).rejects.toMatchObject({ code: 'HOST_REJECTED' })
+
+    const optClosure = await resolveInstallClosure({
+      target: { schema: 1, registry: 'weftale.official', type: 'install-intent', id: 'demo.rootoptyank', version: '1.0.0' },
+      environment: 'browser',
+      hostVersion: '0.1.0',
+      trustedRoot: shop.trustedRoot,
+      signedHead: yHead,
+      signedRevocationList: revRaw,
+      fetchObject: yFetch,
+      now: NOW_MS,
+      fallback: createRegistryHostContext('0.1.0', 'web').verifyFallback,
+    })
+    expect(optClosure.loadOrder.map((n) => n.id)).toEqual(['demo.c3base', 'demo.rootoptyank'])
+    expect(optClosure.droppedOptional).toEqual([{ id: 'demo.yankopt', version: '1.0.0', reason: 'YANKED' }])
+
+    // 4) planUninstall 传递级联与共享单元保留
+    const withSingleUnit = (pkgId: string, unitId: string): RegistryPackageManifestDocument => ({
+      ...listedBase.manifest,
+      signed: {
+        ...listedBase.manifest.signed,
+        id: pkgId,
+        units: [{ ...listedBase.manifest.signed.units[0]!, id: unitId }] as unknown as RegistryPackageManifestDocument['signed']['units'],
+      },
+    })
+    const fakeBundleA = withSingleUnit('demo.sharedholder', 'demo.shared.unit')
+    const fakeBundleB = withSingleUnit('demo.otherholder', 'demo.shared.unit')
+    const shaA = `sha256:${'1'.repeat(64)}` as RegistryDigest
+    const shaB = `sha256:${'2'.repeat(64)}` as RegistryDigest
+    const shaMid = `sha256:${'3'.repeat(64)}` as RegistryDigest
+    const shaTop = `sha256:${'4'.repeat(64)}` as RegistryDigest
+    const uninstallManifests: Record<RegistryDigest, RegistryPackageManifestDocument> = {
+      [shaA]: fakeBundleA,
+      [shaB]: fakeBundleB,
+      [shaMid]: withSingleUnit('demo.mid', 'demo.mid'),
+      [shaTop]: withSingleUnit('demo.top', 'demo.top'),
+    }
+    const uninstallPlan = planUninstall({
+      packageId: 'demo.sharedholder',
+      cascadeApproved: true,
+      activeReceipts: [
+        {
+          registry: 'weftale.official',
+          packageId: 'demo.sharedholder',
+          generation: 1,
+          environment: 'desktop',
+          graph: [{ id: 'demo.sharedholder', version: '1.0.0', manifest: { sha256: shaA, bytes: 10 }, zipSha256: shaA, dependencies: [] }],
+          grantedPermissionsSha256: shaA,
+          rootVersion: 1,
+          catalogSequence: 1,
+          revocationSequence: 1,
+        },
+        {
+          registry: 'weftale.official',
+          packageId: 'demo.mid',
+          generation: 1,
+          environment: 'desktop',
+          graph: [
+            { id: 'demo.sharedholder', version: '1.0.0', manifest: { sha256: shaA, bytes: 10 }, zipSha256: shaA, dependencies: [] },
+            { id: 'demo.mid', version: '1.0.0', manifest: { sha256: shaMid, bytes: 10 }, zipSha256: shaMid, dependencies: ['demo.sharedholder'] },
+          ],
+          grantedPermissionsSha256: shaMid,
+          rootVersion: 1,
+          catalogSequence: 1,
+          revocationSequence: 1,
+        },
+        {
+          registry: 'weftale.official',
+          packageId: 'demo.top',
+          generation: 1,
+          environment: 'desktop',
+          graph: [
+            { id: 'demo.sharedholder', version: '1.0.0', manifest: { sha256: shaA, bytes: 10 }, zipSha256: shaA, dependencies: [] },
+            { id: 'demo.mid', version: '1.0.0', manifest: { sha256: shaMid, bytes: 10 }, zipSha256: shaMid, dependencies: ['demo.sharedholder'] },
+            { id: 'demo.top', version: '1.0.0', manifest: { sha256: shaTop, bytes: 10 }, zipSha256: shaTop, dependencies: ['demo.mid'] },
+          ],
+          grantedPermissionsSha256: shaTop,
+          rootVersion: 1,
+          catalogSequence: 1,
+          revocationSequence: 1,
+        },
+        {
+          registry: 'weftale.official',
+          packageId: 'demo.otherholder',
+          generation: 1,
+          environment: 'desktop',
+          graph: [{ id: 'demo.otherholder', version: '1.0.0', manifest: { sha256: shaB, bytes: 10 }, zipSha256: shaB, dependencies: [] }],
+          grantedPermissionsSha256: shaB,
+          rootVersion: 1,
+          catalogSequence: 1,
+          revocationSequence: 1,
+        },
+      ],
+      manifestsBySha256: uninstallManifests,
+    })
+    expect(uninstallPlan.removedRootIds).toContain('demo.top')
+    expect(uninstallPlan.unloadUnitIds).not.toContain('demo.shared.unit')
+    expect(uninstallPlan.unloadUnitIds).toContain('demo.mid')
+    expect(uninstallPlan.unloadUnitIds).toContain('demo.top')
+  }, 30_000)
+
+  it('13. H-2：restoreInstalledGraph 启动前先离线复核本地吊销表隔离放行，startBackgroundMonitoring 立即触发首轮巡检', async () => {
+    const shop = await createShopFixtureHarness(sharedKeys)
+    await shop.publishPackage({
+      id: 'demo.h2tr',
+      version: '1.0.0',
+      kind: 'mod',
+      name: 'H2 Trusted Mod',
+      hooks: [{ slot: 'sample:resolve-value', phase: 'after' }],
+      code: 'export function apply(ctx) { ctx["sample:resolve-value"].hook("after", (v) => v) }',
+    })
+
+    const storage = createMemoryRegistryStorage()
+    const auth1 = createManagedLoadAuthority()
+    const k1 = await startKernel({ channel: 'release', managedLoad: auth1.binding, signingList: shop.signingListView() })
+    cleanups.push(() => k1.dispose())
+
+    const client1 = connectVaultViaMessageChannel({
+      env: 'tauri',
+      storage,
+      trustedRoot: shop.trustedRoot,
+      fetchMeta: shop.fetchMeta,
+      downloadBlob: async ({ sha256 }) => {
+        await storage.putBlob(sha256, shop.blobs.get(sha256)!)
+        return { sha256, bytes: shop.blobs.get(sha256)!.byteLength, cached: false }
+      },
+      onConfirm: (p) => { void p.approve({ trustedRealmApproved: true }) },
+    })
+    const c1 = createRegistryCoordinator({
+      control: k1.control,
+      host: createRegistryHostContext('0.1.0', 'tauri'),
+      issueManaged: auth1.issue,
+      trustRegistry: client1,
+    })
+    cleanups.push(() => c1.dispose())
+
+    const inst = await c1.installFromIntent({ schema: 1, registry: 'weftale.official', type: 'install-intent', id: 'demo.h2tr', version: '1.0.0' })
+    expect(inst.status).toBe('installed')
+
+    // 生成吊销列表并直接写入持久态（模拟重启前/离线已同步吊销列表、重启时必须先隔离再恢复加载）
+    await shop.publishRevocation({
+      ruleId: 'rev-h2-coldstart',
+      selector: { kind: 'id', id: 'demo.h2tr' },
+      reason: 'vulnerability',
+      notice: 'Cold start revocation block',
+      issuedAt: FIXED_NOW_ISO,
+    })
+    const revJson = JSON.parse(shop.objects.get('v1/revocations.json')!)
+    const trustDirect = createRegistryTrust({
+      anchor: shop.trustedRoot,
+      storage,
+      now: () => NOW_MS,
+      crypto: { fallback: createRegistryHostContext('0.1.0', 'tauri').verifyFallback },
+    })
+    await trustDirect.acceptRevocations(revJson)
+
+    const auth2 = createManagedLoadAuthority()
+    const k2 = await startKernel({ channel: 'release', managedLoad: auth2.binding, signingList: shop.signingListView() })
+    cleanups.push(() => k2.dispose())
+
+    let metaCalls = 0
+    const client2 = connectVaultViaMessageChannel({
+      env: 'tauri',
+      storage,
+      trustedRoot: shop.trustedRoot,
+      fetchMeta: async (path) => {
+        metaCalls++
+        return shop.fetchMeta(path)
+      },
+      onConfirm: (p) => { void p.approve({ trustedRealmApproved: true }) },
+    })
+    const statusEvents: string[] = []
+    const c2 = createRegistryCoordinator({
+      control: k2.control,
+      host: createRegistryHostContext('0.1.0', 'tauri'),
+      issueManaged: auth2.issue,
+      trustRegistry: client2,
+      onStatus: (ev) => { statusEvents.push(`${ev.kind}:${ev.packageId ?? ''}`) },
+      setIntervalFn: () => 1 as unknown as ReturnType<typeof setInterval>,
+      clearIntervalFn: () => {},
+    })
+    cleanups.push(() => c2.dispose())
+
+    const restored = await c2.restoreInstalledGraph()
+    expect(restored.restoredCount).toBe(0)
+    expect(restored.skippedQuarantined).toContain('demo.h2tr')
+    expect(k2.control.units()).toEqual([])
+    expect(statusEvents.some((s) => s === 'quarantined:demo.h2tr')).toBe(true)
+    expect(metaCalls).toBe(0)
+
+    // 再安装一个干净包，验证 startBackgroundMonitoring 在启动后立即执行首轮吊销巡检（无需等待定时器）
+    const storage3 = createMemoryRegistryStorage()
+    const auth3 = createManagedLoadAuthority()
+    const k3 = await startKernel({ channel: 'release', managedLoad: auth3.binding, signingList: shop.signingListView() })
+    cleanups.push(() => k3.dispose())
+    await shop.publishPackage({
+      id: 'demo.h2live',
+      version: '1.0.0',
+      kind: 'datapack',
+      name: 'H2 Live Pack',
+      dataFile: { path: 'data/sample/entries/demo/h2l.json', value: { name: 'Live' } },
+    })
+    let revChecks = 0
+    const client3 = connectVaultViaMessageChannel({
+      env: 'tauri',
+      storage: storage3,
+      trustedRoot: shop.trustedRoot,
+      fetchMeta: async (path) => {
+        if (path === 'v1/revocations.json') revChecks++
+        return shop.fetchMeta(path)
+      },
+      downloadBlob: async ({ sha256 }) => {
+        await storage3.putBlob(sha256, shop.blobs.get(sha256)!)
+        return { sha256, bytes: shop.blobs.get(sha256)!.byteLength, cached: false }
+      },
+      onConfirm: (p) => { void p.approve({ trustedRealmApproved: false }) },
+    })
+    const c3 = createRegistryCoordinator({
+      control: k3.control,
+      host: createRegistryHostContext('0.1.0', 'tauri'),
+      issueManaged: auth3.issue,
+      trustRegistry: client3,
+      setIntervalFn: () => 99 as unknown as ReturnType<typeof setInterval>,
+      clearIntervalFn: () => {},
+    })
+    cleanups.push(() => c3.dispose())
+    await c3.installFromIntent({ schema: 1, registry: 'weftale.official', type: 'install-intent', id: 'demo.h2live', version: '1.0.0' })
+    const beforeMonitor = revChecks
+    c3.startBackgroundMonitoring()
+    await vi.waitFor(() => {
+      expect(revChecks).toBeGreaterThan(beforeMonitor)
+    })
   }, 30_000)
 })

@@ -3,20 +3,38 @@
 // 在独立信任源内校验商店 ZIP 归档（SHA-256、字节数、逐单元 archiveHash 与签名指纹）并构造 ManagedLoadFacts。
 // 注意：为保持 SUI1 隔离边界，不引入 pack-source 或 VPath 模块。
 
-import { fromBase64, utf8Decode } from '../../shared/bytes'
+import { fromBase64 } from '../../shared/bytes'
 import { publicKeyFingerprint } from '../../shared/ed25519'
 import { sha256, type TaggedHash } from '../../shared/hash'
 import { canonicalize as hostCanonicalize } from '../../shared/jcs'
 import { MANAGED_ZIP_BYTES, type ManagedLoadFacts, type ManagedUnitFact } from '../../shared/managed-load'
-import type { RegistryPackageManifestDocument } from '../../shared/registry-types'
+import type { RegistryEnvironment, RegistryPackageManifestDocument } from '../../shared/registry-types'
 import { verifySignature } from '../../shared/signature'
 import { copyPlainBytes } from './bytes'
 import { fail } from './errors'
+import { parseStrictJSON } from './json'
 
-const ZIP_LIMIT_ARCHIVE_BYTES = 1024 * 1024 * 1024
-const ZIP_LIMIT_FILE_COUNT = 100_000
-const ZIP_LIMIT_FILE_BYTES = 256 * 1024 * 1024
-const ZIP_LIMIT_RATIO = 100
+interface ZipBudgetLimits {
+  readonly archiveBytes: number
+  readonly extractedBytes: number
+  readonly fileBytes: number
+  readonly fileCount: number
+  readonly ratio: number
+}
+
+function zipLimitsForEnv(environment?: RegistryEnvironment): ZipBudgetLimits {
+  const env = environment === 'desktop' ? 'desktop' : 'browser'
+  return {
+    archiveBytes: env === 'desktop' ? 256 * 1024 * 1024 : 64 * 1024 * 1024,
+    extractedBytes: env === 'desktop' ? 512 * 1024 * 1024 : 256 * 1024 * 1024,
+    fileBytes: 64 * 1024 * 1024,
+    fileCount: 10_000,
+    ratio: 50,
+  }
+}
+
+const MAX_PACK_JSON_BYTES = 8 * 1024 * 1024
+const MAX_SIG_JSON_BYTES = 128 * 1024
 const CD_ENTRY_MAX = 46 + 3 * 0xffff
 const EOCD_SIG = 0x06054b50
 const CDH_SIG = 0x02014b50
@@ -79,8 +97,8 @@ async function inflateRawZip(input: Uint8Array, expected: number): Promise<Uint8
   return offset === expected ? out : out.subarray(0, offset)
 }
 
-function parseZipDirectoryFromBytes(bytes: Uint8Array): ZipEntry[] {
-  if (bytes.length > ZIP_LIMIT_ARCHIVE_BYTES) fail('HASH_MISMATCH', '归档超出体积上限')
+function parseZipDirectoryFromBytes(bytes: Uint8Array, limits: ZipBudgetLimits): ZipEntry[] {
+  if (bytes.length > limits.archiveBytes) fail('HASH_MISMATCH', '归档超出体积上限')
   if (bytes.length < 22) fail('HASH_MISMATCH', '不是有效的 ZIP 归档')
   const tailLen = Math.min(bytes.length, 22 + 0xffff)
   const tail = bytes.subarray(bytes.length - tailLen)
@@ -101,7 +119,7 @@ function parseZipDirectoryFromBytes(bytes: Uint8Array): ZipEntry[] {
   if (disk !== 0 || cdDisk !== 0) fail('HASH_MISMATCH', '不支持分卷归档')
   if (total === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) fail('HASH_MISMATCH', '不支持 ZIP64')
   if (cdOffset + cdSize > bytes.length || cdSize > total * CD_ENTRY_MAX) fail('HASH_MISMATCH', 'ZIP 中央目录结构异常')
-  if (total > ZIP_LIMIT_FILE_COUNT) fail('HASH_MISMATCH', 'ZIP 文件数超出上限')
+  if (total > limits.fileCount) fail('HASH_MISMATCH', 'ZIP 文件数超出上限')
 
   const cd = bytes.subarray(cdOffset, cdOffset + cdSize)
   const v = new DataView(cd.buffer, cd.byteOffset, cd.byteLength)
@@ -140,10 +158,10 @@ function parseZipDirectoryFromBytes(bytes: Uint8Array): ZipEntry[] {
     seen.add(path)
     if (method !== 0 && method !== 8) fail('HASH_MISMATCH', `不支持的 ZIP 压缩方式：${method}`)
     if (method === 0 && compressedSize !== size) fail('HASH_MISMATCH', 'ZIP 存储条目大小不一致')
-    if (size > ZIP_LIMIT_FILE_BYTES) fail('HASH_MISMATCH', 'ZIP 单个文件超出上限')
-    if (compressedSize === 0 ? size > 0 : size / compressedSize > ZIP_LIMIT_RATIO) fail('HASH_MISMATCH', 'ZIP 解压比超出上限')
+    if (size > limits.fileBytes) fail('HASH_MISMATCH', 'ZIP 单个文件超出上限')
+    if (compressedSize === 0 ? size > 0 : size / compressedSize > limits.ratio) fail('HASH_MISMATCH', 'ZIP 解压比超出上限')
     sum += size
-    if (sum > ZIP_LIMIT_ARCHIVE_BYTES) fail('HASH_MISMATCH', 'ZIP 解压后总量超出上限')
+    if (sum > limits.extractedBytes) fail('HASH_MISMATCH', 'ZIP 解压后总量超出上限')
     if (localHeaderOffset + 30 + compressedSize > bytes.length) fail('HASH_MISMATCH', 'ZIP 条目数据越界')
     entries.push({ path, size, compressedSize, method: method as 0 | 8, crc32, localHeaderOffset })
   }
@@ -179,7 +197,7 @@ async function computeUnitFacts(
   const packBytes = await readFile('pack.json')
   let packRaw: Record<string, unknown>
   try {
-    packRaw = JSON.parse(utf8Decode(packBytes)) as Record<string, unknown>
+    packRaw = parseStrictJSON(packBytes, { maxBytes: MAX_PACK_JSON_BYTES }) as Record<string, unknown>
   } catch {
     fail('HASH_MISMATCH', 'ZIP 单元 pack.json 不是合法 UTF-8 JSON')
   }
@@ -220,8 +238,16 @@ async function computeUnitFacts(
   if (signatureBytes) {
     let valid = false
     try {
-      const s = JSON.parse(utf8Decode(signatureBytes)) as Record<string, unknown>
-      if (typeof s.publicKey === 'string' && typeof s.signature === 'string' && Object.keys(s).length === 3) {
+      const s = parseStrictJSON(signatureBytes, { maxBytes: MAX_SIG_JSON_BYTES }) as Record<string, unknown> | null
+      if (
+        s &&
+        typeof s === 'object' &&
+        !Array.isArray(s) &&
+        (s.alg === 'ml-dsa-65' || s.alg === 'slh-dsa-sha2-192s') &&
+        typeof s.publicKey === 'string' &&
+        typeof s.signature === 'string' &&
+        Object.keys(s).length === 3
+      ) {
         const publicKey = fromBase64(s.publicKey)
         if (await verifySignature(s.alg, publicKey, fromBase64(s.signature), hostCanonicalize(packRaw))) {
           valid = true
@@ -249,8 +275,11 @@ async function computeUnitFacts(
 export async function extractAndVerifyZipFacts(
   inputBytes: unknown,
   manifest: RegistryPackageManifestDocument,
+  options?: { readonly environment?: RegistryEnvironment },
 ): Promise<Readonly<{ bytes: Uint8Array; facts: ManagedLoadFacts }>> {
-  const bytes = copyPlainBytes(inputBytes, MANAGED_ZIP_BYTES)
+  const env: RegistryEnvironment = options?.environment ?? (manifest.signed.environments.includes('browser') ? 'browser' : 'desktop')
+  const limits = zipLimitsForEnv(env)
+  const bytes = copyPlainBytes(inputBytes, Math.min(MANAGED_ZIP_BYTES, limits.archiveBytes))
   const expectedArtifact = manifest.signed.artifact
   if (bytes.byteLength !== expectedArtifact.bytes) {
     fail('HASH_MISMATCH', `ZIP 字节数不符：预期 ${expectedArtifact.bytes}，实际 ${bytes.byteLength}`)
@@ -260,7 +289,7 @@ export async function extractAndVerifyZipFacts(
     fail('HASH_MISMATCH', 'ZIP SHA-256 摘要与已签名清单不符')
   }
 
-  const entries = parseZipDirectoryFromBytes(bytes)
+  const entries = parseZipDirectoryFromBytes(bytes, limits)
   const byPath = new Map(entries.map((e) => [e.path, e]))
   const readZipPath = async (p: string) => {
     const entry = byPath.get(p)
@@ -272,9 +301,12 @@ export async function extractAndVerifyZipFacts(
   if (!allPaths.includes('pack.json')) fail('HASH_MISMATCH', 'ZIP 根目录缺少 pack.json')
   let rootPack: Record<string, unknown>
   try {
-    rootPack = JSON.parse(utf8Decode(await readZipPath('pack.json'))) as Record<string, unknown>
+    rootPack = parseStrictJSON(await readZipPath('pack.json'), { maxBytes: MAX_PACK_JSON_BYTES }) as Record<string, unknown>
   } catch {
     fail('HASH_MISMATCH', 'ZIP 根 pack.json 不是合法 UTF-8 JSON')
+  }
+  if (!rootPack || typeof rootPack !== 'object' || Array.isArray(rootPack)) {
+    fail('HASH_MISMATCH', 'ZIP 根 pack.json 不是合法 JSON 对象')
   }
 
   const unitFacts: ManagedUnitFact[] = []
@@ -320,11 +352,18 @@ export async function extractAndVerifyZipFacts(
     fail('HASH_MISMATCH', `ZIP 内单元数 (${unitFacts.length}) 与清单声明 (${expectedUnits.length}) 不符`)
   }
   const byDir = new Map(expectedUnits.map((u) => [u.dir, u]))
+  const expectedPubKeyId = manifest.signed.publisher.key.keyId
   for (const actual of unitFacts) {
     const exp = byDir.get(actual.dir)
     if (!exp || exp.id !== actual.id || exp.version !== actual.version ||
         exp.kind !== actual.kind || exp.archiveHash !== actual.archiveHash) {
       fail('HASH_MISMATCH', `ZIP 单元 ${actual.dir} (${actual.id}@${actual.version}) 与清单归档摘要不符`)
+    }
+    if ((exp.kind === 'plugin' || exp.kind === 'mod') && actual.signatureState !== 'valid') {
+      fail('SIGNATURE_INVALID', `代码单元 ${actual.id}@${actual.version} 缺少有效的后量子 signature.json 签名`)
+    }
+    if (actual.signatureState === 'valid' && actual.fingerprint !== expectedPubKeyId) {
+      fail('SIGNATURE_INVALID', `ZIP 单元 ${actual.id}@${actual.version} 内签名密钥指纹与已签名清单发布者密钥不一致`)
     }
   }
 

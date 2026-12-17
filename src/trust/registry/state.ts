@@ -358,6 +358,7 @@ export interface RegistryTrustControllerOptions {
   readonly anchor: RegistryRootDocument | unknown
   readonly storage: RegistryStateStorage
   readonly crypto?: CryptoVerifyOptions
+  readonly retiredApprovals?: readonly unknown[]
   readonly now?: () => number
 }
 
@@ -613,6 +614,7 @@ export function createRegistryTrust(options: RegistryTrustControllerOptions) {
       readonly receipt: InstallReceipt
       readonly previousReceipt: InstallReceipt | null
       readonly manifests: Readonly<Record<RegistryDigest, RegistryPackageManifestDocument>>
+      readonly retiredApprovals?: readonly unknown[]
       readonly clearedQuarantineIds?: readonly string[]
     }): Promise<RegistryTrustState> {
       const validatedReceipt = validateDocument<InstallReceipt>(params.receipt, { kind: 'install-receipt' })
@@ -625,6 +627,7 @@ export function createRegistryTrust(options: RegistryTrustControllerOptions) {
           const checked = await verifyManifest(doc, {
             ...cryptoOpts,
             trustedRoot: previous.root.document,
+            retiredApprovals: params.retiredApprovals ?? options.retiredApprovals,
             now: time,
           })
           if (checked.sha256 !== sha) fail('HASH_MISMATCH', '待提交回执携带的清单摘要不匹配')

@@ -1,5 +1,5 @@
 {
-  "description": "标准 Mod：声明了 hooks 与 invokes 写边，哪怕 policy 暂不放行写边，客观档次仍判为 mod。",
+  "description": "标准 Mod：声明了 hooks 写边（同时附带 invokes 预声明），哪怕 policy 暂不放行写边，客观档次仍判为 mod。",
   "input": {
     "schemaVersion": "1.0.0",
     "unitId": "example.damage-formula-mod",

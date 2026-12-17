@@ -1,0 +1,20 @@
+{
+  "description": "合规 Plugin：声明了 invokes 预声明受控调用，但 hooks / intercepts / isolateProvides 全空，客观仍判为 plugin（H-13 对齐）。",
+  "input": {
+    "schemaVersion": "1.0.0",
+    "unitId": "example.trusted-invoker-plugin",
+    "declaredKind": "plugin",
+    "hasExecutableCode": true,
+    "contentRole": "code",
+    "writes": {
+      "hooks": [],
+      "intercepts": [],
+      "isolateProvides": [],
+      "invokes": ["save:slots#remove"]
+    },
+    "policy": {
+      "allowWriteEdges": false,
+      "trustedMethods": ["save:slots#remove"]
+    }
+  }
+}
