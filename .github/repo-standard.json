@@ -1,0 +1,36 @@
+{
+  "schemaVersion": "1.0.0",
+  "repository": "CyberNova2333/weftale",
+  "visibility": "public",
+  "category": "framework",
+  "description": "用 Cordis 做插件管理的视觉小说（ADV）开发框架，同一套前端代码可以直接在浏览器里跑，也可以用 Tauri 2 打包成桌面或移动端应用。",
+  "topics": [
+    "cordis",
+    "pixijs",
+    "tauri",
+    "visual-novel",
+    "adv-engine",
+    "internationalization",
+    "plugin-system",
+    "rust",
+    "typescript",
+    "webassembly"
+  ],
+  "homepage": "https://weftale.cbnv.me",
+  "license": "AGPL-3.0-only",
+  "readme": {
+    "primary": "zh-CN",
+    "languages": [
+      "zh-CN",
+      "en"
+    ]
+  },
+  "docsSite": {
+    "path": "docs-site",
+    "url": "https://docs.cbnv.me/weftale/"
+  },
+  "workflows": {
+    "ci": ".github/workflows/ci.yml",
+    "docsPages": ".github/workflows/docs-pages.yml"
+  }
+}

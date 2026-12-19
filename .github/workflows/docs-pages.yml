@@ -57,6 +57,7 @@ jobs:
           pnpm --dir docs-site run docs:build --base /weftale/
 
   snapshot:
+    name: 发布文档站快照
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
