@@ -45,9 +45,12 @@ export const inject = ['kernel:loader']
 
 export function apply(ctx: Context): void {
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
-  const entries = new Registry<ArchiveEntry>(contract.registries[0]!, auth, { validate: validateArchiveEntry })
-  const quests = new Registry<QuestDefinition>(contract.registries[1]!, auth, { validate: validateQuest, crossCheck: questTrackingProblem })
-  const products = new Registry<ProductData>(contract.registries[2]!, auth, { validate: validateProduct })
+  let entryOwners: ReadonlyMap<string, string> = new Map()
+  let questOwners: ReadonlyMap<string, string> = new Map()
+  let productOwners: ReadonlyMap<string, string> = new Map()
+  const entries = new Registry<ArchiveEntry>(contract.registries[0]!, auth, { validate: validateArchiveEntry, owners: (m) => { entryOwners = m } })
+  const quests = new Registry<QuestDefinition>(contract.registries[1]!, auth, { validate: validateQuest, crossCheck: questTrackingProblem, owners: (m) => { questOwners = m } })
+  const products = new Registry<ProductData>(contract.registries[2]!, auth, { validate: validateProduct, owners: (m) => { productOwners = m } })
   const completion = new MechanismSlot<{ quest: string; state: import('./data').QuestState; when: QuestDefinition['when'] }, { eligible: boolean }>(contract.mechanismSlots[0]!, auth)
   const price = new MechanismSlot<{ product: string; price: readonly Price[] }, { price: readonly Price[] }>(contract.mechanismSlots[1]!, auth)
   const layouts = new ImplSlot<GalleryLayout>(contract.implSlots[0]!, auth)
@@ -55,9 +58,14 @@ export function apply(ctx: Context): void {
   layouts.registerBuiltin('builtin', builtinLayout)
   trackers.registerBuiltin('builtin', builtinTracker)
   const flags = () => ctx.get('state:flags') as { get(name: string): import('../../shared/ir').FlagValue | undefined; apply(op: import('../../shared/ir').FlagOp): void } | undefined
+  const loaderUnits = () => (ctx.get('kernel:loader') as { units(): Array<{ id: string; flagNamespaces?: readonly string[] }> }).units()
   const services = createCollectionLogic({
     entries, quests, products, flags,
-    owners: () => new Set((ctx.get('kernel:loader') as { units(): Array<{ flagNamespaces?: readonly string[] }> }).units().flatMap((unit) => unit.flagNamespaces ?? [])),
+    owners: () => new Set(loaderUnits().flatMap((unit) => unit.flagNamespaces ?? [])),
+    entryOwner: (id) => entryOwners.get(id),
+    questOwner: (id) => questOwners.get(id),
+    productOwner: (id) => productOwners.get(id),
+    unitOwnsNamespace: (unitId, ns) => loaderUnits().find((u) => u.id === unitId)?.flagNamespaces?.includes(ns) === true,
     resolveCompletion: (input) => completion.run(input, (value) => ({ eligible: evaluateCondition(value.when, flags()!) })),
     resolvePrice: (input) => price.run(input, (value) => ({ price: structuredClone(value.price) })),
     completed: (quest) => notify(ctx, 'quest:on-complete', { quest }),

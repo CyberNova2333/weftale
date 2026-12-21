@@ -433,7 +433,7 @@ function applyDamage(e: Engine, events: readonly BattleEvent[], s: Strike): void
     if (event.type !== 'damage' || event.target === undefined || event.amount === undefined) continue
     const target = unit(e, event.target)
     if (!alive(target)) continue
-    const gross = Math.max(0, Math.floor(event.amount))
+    const gross = Math.min(e.state.ruleset.damage.max, Math.max(0, Math.floor(event.amount)))
     const hit = e.expected ? s.hit[target.id] ?? 1 : 1
     let amount = gross * hit
     let absorbed = 0

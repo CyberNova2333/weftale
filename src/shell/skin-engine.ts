@@ -10,7 +10,7 @@
 // 选择器只由合法皮肤名拼成，不拼接任何皮肤文件原文。不合格的项逐项拒绝并记降级，其余照常生效；切换或撤下即全部撤回。
 // 焦点框、交互与键盘顺序不随皮肤改变（焦点框样式不在可写属性之内）。信任页等安全关键界面不读皮肤（SUI1–SUI3）。
 import { parseControls, parseSlices, parseThemedTokens, resolveControl, skinFallbacks, type SkinControl, type SkinEntry, type SkinSlice, type ThemedTokens } from '../shared/skin'
-import { controlDeclarations, HIT_AREA, HIT_HOST, placeControl, placementFor } from '../shared/skin-style'
+import { colorAlpha, controlDeclarations, HIT_AREA, HIT_HOST, isSensitiveSkinName, MIN_SENSITIVE_OPACITY, placeControl, placementFor } from '../shared/skin-style'
 import { SKIN_NAMES, type SkinNameEntry } from '../shared/skin-names'
 
 /** 状态 → 选择器后缀（内置界面按这里标出状态，Q74 的六种）。 */
@@ -205,7 +205,17 @@ export function createSkinEngine(deps: SkinEngineDeps): SkinEngine {
         }
         const control = resolveControl(controlValues, full)
         // 界面层按 1:1 用皮肤数值（Q91）：内置界面随窗口自适应，缩放档位由外壳整体缩放
-        if (control) Object.assign(declarations, controlDeclarations(control, { interactive, scale: 1, url }))
+        if (control) {
+          const sensitive = isSensitiveSkinName(name)
+          if (sensitive) {
+            // 高敏控件与警示文案（A3）：定位与层级由引擎忽略、透明颜色被拒绝时逐项记降级，其余照常套用
+            if (control.position !== undefined) deps.degrade(`皮肤「${entry.name}」controls.json：高敏控件 ${name} 不接受位置声明，保持内置排版`)
+            if (control.layer !== undefined) deps.degrade(`皮肤「${entry.name}」controls.json：高敏控件 ${name} 不接受层级声明，保持内置层级`)
+            if (control.color !== undefined && colorAlpha(control.color) < MIN_SENSITIVE_OPACITY) deps.degrade(`皮肤「${entry.name}」controls.json：高敏控件 ${name} 的文字色透明度过低，保持内置颜色`)
+            if (control.background !== undefined && colorAlpha(control.background) < MIN_SENSITIVE_OPACITY) deps.degrade(`皮肤「${entry.name}」controls.json：高敏控件 ${name} 的背景透明度过低，保持内置底色`)
+          }
+          Object.assign(declarations, controlDeclarations(control, { interactive, sensitive, scale: 1, url }))
+        }
         for (const selector of selectors(name, state)) rule(sheet, selector, declarations, true)
         if (control?.icon && url(control.icon)) {
           for (const selector of selectors(name, state)) rule(sheet, `${selector} [data-skin-icon]`, {
@@ -218,14 +228,14 @@ export function createSkinEngine(deps: SkinEngineDeps): SkinEngine {
     place()
   }
 
-  /** 位置（Q85）：按横竖屏取锚点＋偏移，算出后夹回所在容器（父元素）；列表项不接受位置（Q87）。 */
+  /** 位置（Q85）：按横竖屏取锚点＋偏移，算出后夹回所在容器（父元素）；列表项不接受位置（Q87）；高敏控件不接受位置（A3）。 */
   function place() {
     unplace()
     if (current === undefined) return
     const view = doc.defaultView
     const orientation = view && view.innerHeight > view.innerWidth ? 'portrait' : 'landscape'
     for (const [name, meta] of SKIN_NAMES) {
-      if (meta.kind === 'list') continue
+      if (meta.kind === 'list' || isSensitiveSkinName(name)) continue
       const control = resolveControl(controls, name)
       const placement = control && placementFor(control, orientation)
       if (!placement) continue

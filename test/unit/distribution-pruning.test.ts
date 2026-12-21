@@ -284,4 +284,9 @@ describe('Distribution Profile 构建裁剪与准入规则', () => {
       rmSync(work, { recursive: true, force: true })
     }
   }, 30_000)
+
+  it('build/web.mjs 强制锁定 ADV_BUILD_TARGET=runtime，不受外层环境变量污染（H-12）', () => {
+    const source = readFileSync(resolve(ROOT, 'build/web.mjs'), 'utf8')
+    expect(source).toMatch(/process\.env\.ADV_BUILD_TARGET\s*=\s*['"]runtime['"]/)
+  })
 })

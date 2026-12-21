@@ -254,7 +254,16 @@ export function createGachaManager(deps: GachaManagerDeps): {
           .filter((p): p is GachaPoolEntry => Boolean(p))
           .slice(0, MAX_POOLS)
           .map((p) => {
-            if (!preserveAccountCounters) return p
+            if (!preserveAccountCounters) {
+              // 刷新期间切号：响应携带的是旧账号的保底、天井与兑换进度，
+              // 与 clearAccountState 同口径清零，不得串进新账号视图
+              return Object.freeze({
+                ...p,
+                pityCount: 0,
+                sparkPt: 0,
+                exchangeItems: Object.freeze(p.exchangeItems.map((item) => Object.freeze({ ...item, redeemed: 0 }))),
+              })
+            }
             const saved = accountPoolCounters.get(p.poolId)
             if (!saved) return p
             const exchangeItems = saved.redeemedByItem.size > 0

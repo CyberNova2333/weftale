@@ -49,6 +49,11 @@ export interface CollectionLogicDeps {
   products: { ids(): string[]; get(id: string): ProductData | undefined }
   flags(): { get(name: string): FlagValue | undefined; apply(op: FlagOp): void } | undefined
   owners(): ReadonlySet<string>
+  /** 按数据条目所属单元校验旗标写入命名空间所有权（防止跨包数据写他包旗标）。 */
+  entryOwner?(id: string): string | undefined
+  questOwner?(id: string): string | undefined
+  productOwner?(id: string): string | undefined
+  unitOwnsNamespace?(unitId: string, namespace: string): boolean
   resolveCompletion(input: { quest: string; state: QuestState; when: QuestDefinition['when'] }): unknown
   resolvePrice(input: { product: string; price: readonly Price[] }): unknown
   completed(quest: string): void
@@ -62,14 +67,20 @@ const count = (value: FlagValue | undefined, label: string): number => {
   if (!Number.isSafeInteger(value) || (value as number) < 0) throw new Error(`${label} 须为非负安全整数`)
   return value as number
 }
-const own = (deps: CollectionLogicDeps, flags: readonly string[]): void => {
+const own = (deps: CollectionLogicDeps, flags: readonly string[], ownerUnitId?: string): void => {
   const owners = deps.owners()
-  for (const flag of flags) if (!owners.has(namespace(flag))) throw new Error(`旗标命名空间没有已装载的所有者：${namespace(flag)}`)
+  for (const flag of flags) {
+    const ns = namespace(flag)
+    if (!owners.has(ns)) throw new Error(`旗标命名空间没有已装载的所有者：${ns}`)
+    if (ownerUnitId !== undefined && deps.unitOwnsNamespace && !deps.unitOwnsNamespace(ownerUnitId, ns)) {
+      throw new Error(`数据条目所属单元 ${ownerUnitId} 未声明旗标命名空间：${ns}`)
+    }
+  }
 }
-const write = (deps: CollectionLogicDeps, flags: { get(name: string): FlagValue | undefined; apply(op: FlagOp): void }, ops: readonly FlagOp[]): void => {
+const write = (deps: CollectionLogicDeps, flags: { get(name: string): FlagValue | undefined; apply(op: FlagOp): void }, ops: readonly FlagOp[], ownerUnitId?: string): void => {
   const names = ops.map((op) => op.flag)
   if (new Set(names).size !== names.length) throw new Error('一次操作的写入旗标必须互不相同')
-  own(deps, names)
+  own(deps, names, ownerUnitId)
   for (const op of ops) flags.apply(op)
 }
 const object = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -122,7 +133,7 @@ export function createCollectionLogic(deps: CollectionLogicDeps) {
       if (unlocked === true) return { id, unlocked: true, changed: false }
       if (unlocked !== undefined && typeof unlocked !== 'boolean') throw new Error(`图鉴解锁旗标 ${entry.unlocked} 须为布尔值`)
       if (entry.when !== undefined && !evaluateCondition(entry.when, service)) throw new Error(`图鉴条目尚不可解锁：${id}`)
-      write(deps, service, [{ flag: entry.unlocked, op: 'set', value: true }])
+      write(deps, service, [{ flag: entry.unlocked, op: 'set', value: true }], deps.entryOwner?.(id))
       return { id, unlocked: true, changed: true }
     },
   })
@@ -195,7 +206,7 @@ export function createCollectionLogic(deps: CollectionLogicDeps) {
         const current = view(id)
         if (current.state !== 'pending') return quests.read(id)
         if (!current.eligible) throw new Error(`任务条件尚未满足：${id}`)
-        write(deps, flags(), [{ flag: deps.quests.get(id)!.state, op: 'set', value: 'completed' }])
+        write(deps, flags(), [{ flag: deps.quests.get(id)!.state, op: 'set', value: 'completed' }], deps.questOwner?.(id))
         deps.completed(id)
         return quests.read(id)
       } finally {
@@ -240,7 +251,7 @@ export function createCollectionLogic(deps: CollectionLogicDeps) {
           writeFlags.push(initialDef.state)
           ops.push({ flag: initialDef.state, op: 'set', value: 'claimed' })
           if (new Set(writeFlags).size !== writeFlags.length) throw new Error('一次操作的写入旗标必须互不相同')
-          own(deps, writeFlags)
+          own(deps, writeFlags, deps.questOwner?.(id))
           return { ops, rawBalances }
         }
         const planned = initialState === 'completed' ? prepareCommit() : undefined
@@ -265,7 +276,7 @@ export function createCollectionLogic(deps: CollectionLogicDeps) {
         ) {
           throw new Error(`任务奖励余额在领取预检期间发生变化：${id}`)
         }
-        write(deps, service, planned.ops)
+        write(deps, service, planned.ops, deps.questOwner?.(id))
         return {
           id: preView.id,
           title: structuredClone(preView.title),
@@ -286,7 +297,7 @@ export function createCollectionLogic(deps: CollectionLogicDeps) {
         const definition = deps.quests.get(id)
         if (!definition) throw new Error(`任务不存在：${id}`)
         if (!definition.tracking) throw new Error(`任务不支持追踪：${id}`)
-        write(deps, flags(), [{ flag: definition.tracking, op: 'set', value: id }])
+        write(deps, flags(), [{ flag: definition.tracking, op: 'set', value: id }], deps.questOwner?.(id))
         return quests.read(id)
       } finally {
         questMutating = false
@@ -299,32 +310,47 @@ export function createCollectionLogic(deps: CollectionLogicDeps) {
     const service = flags()
     return { id, name: structuredClone(definition.name), ...(definition.description === undefined ? {} : { description: structuredClone(definition.description) }), price: structuredClone(definition.price), owned: count(service.get(definition.grant), `交付旗标 ${definition.grant}`), ...(definition.stock === undefined ? {} : { remaining: count(service.get(definition.stock), `余量旗标 ${definition.stock}`) }) }
   }
+  let shopMutating = false
   const shop = Object.freeze({
     list: (): ProductView[] => deps.products.ids().map((id) => product(id)),
     read: (id: string): ProductView => product(id),
     purchase(id: string): PurchaseResult {
-      const current = product(id)
-      const definition = deps.products.get(id)!
-      const service = flags()
-      const resolved = deps.resolvePrice({ product: id, price: structuredClone(current.price) })
-      const price = object(resolved) ? resolved.price : undefined
-      const problem = validatePrice(price, '价格机制输出')
-      if (problem) throw new Error(problem)
-      const ops: FlagOp[] = []
-      for (const entry of price as readonly Price[]) {
-        const balance = count(service.get(entry.flag), `货币旗标 ${entry.flag}`)
-        if (balance < entry.count) throw new Error(`货币不足：${entry.flag} 需要 ${entry.count}，持有 ${balance}`)
-        ops.push({ flag: entry.flag, op: 'set', value: balance - entry.count })
+      if (shopMutating) throw new Error('商店交易进行中，禁止重入调用商店服务')
+      shopMutating = true
+      try {
+        const current = product(id)
+        const initialDef = deps.products.get(id)!
+        const service = flags()
+        const resolved = deps.resolvePrice({ product: id, price: structuredClone(current.price) })
+        const price = object(resolved) ? resolved.price : undefined
+        const problem = validatePrice(price, '价格机制输出')
+        if (problem) throw new Error(problem)
+        // 价格机制执行完毕后重核商品定义、余量、货币与持有数，防止钩子期间状态漂移（H-10）
+        const definition = deps.products.get(id)
+        if (!definition || !sameJsonValue(definition, initialDef)) {
+          throw new Error(`商品定义在价格结算期间发生变化：${id}`)
+        }
+        const remainingNow = definition.stock === undefined
+          ? undefined
+          : count(service.get(definition.stock), `余量旗标 ${definition.stock}`)
+        if (definition.stock !== undefined && remainingNow === 0) throw new Error(`商品已售罄：${id}`)
+        const ops: FlagOp[] = []
+        for (const entry of price as readonly Price[]) {
+          const balance = count(service.get(entry.flag), `货币旗标 ${entry.flag}`)
+          if (balance < entry.count) throw new Error(`货币不足：${entry.flag} 需要 ${entry.count}，持有 ${balance}`)
+          ops.push({ flag: entry.flag, op: 'set', value: balance - entry.count })
+        }
+        const owned = count(service.get(definition.grant), `交付旗标 ${definition.grant}`)
+        if (!Number.isSafeInteger(owned + 1)) throw new Error('交付数量超出可精确表示的范围')
+        if (definition.stock !== undefined) ops.push({ flag: definition.stock, op: 'set', value: remainingNow! - 1 })
+        ops.push({ flag: definition.grant, op: 'set', value: owned + 1 })
+        write(deps, service, ops, deps.productOwner?.(id))
+        const result: PurchaseResult = { product: id, price: structuredClone(price as readonly Price[]), ...(definition.stock === undefined ? {} : { remaining: remainingNow! - 1 }), granted: 1 }
+        deps.purchased(result)
+        return structuredClone(result)
+      } finally {
+        shopMutating = false
       }
-      if (definition.stock !== undefined && current.remaining === 0) throw new Error(`商品已售罄：${id}`)
-      const owned = count(service.get(definition.grant), `交付旗标 ${definition.grant}`)
-      if (!Number.isSafeInteger(owned + 1)) throw new Error('交付数量超出可精确表示的范围')
-      if (definition.stock !== undefined) ops.push({ flag: definition.stock, op: 'set', value: current.remaining! - 1 })
-      ops.push({ flag: definition.grant, op: 'set', value: owned + 1 })
-      write(deps, service, ops)
-      const result: PurchaseResult = { product: id, price: structuredClone(price as readonly Price[]), ...(definition.stock === undefined ? {} : { remaining: current.remaining! - 1 }), granted: 1 }
-      deps.purchased(result)
-      return structuredClone(result)
     },
   })
   return { gallery, quests, shop }

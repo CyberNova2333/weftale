@@ -7,10 +7,10 @@
 import type { Condition, Edge, Instruction, IrText, ScriptGraph } from '../../shared/ir'
 import { pushBounded } from '../../shared/records'
 import type { MechanismSlot } from '../../shared/slots'
-import type { FlagsService } from './flags'
 import { copySaveState, type SaveState } from '../../shared/save-state'
 import { nextRandom } from '../../shared/random'
-import { assertActive, interruptible, timedWaitCount } from './abort'
+import { assertActive, interruptible, waitForDelay } from './abort'
+import { FlagError, type FlagsService } from './flags'
 import { evaluateCondition } from '../../shared/conditions'
 export { evaluateCondition } from '../../shared/conditions'
 
@@ -47,6 +47,8 @@ export interface VmContext {
   choose(prompt: IrText | undefined, options: ReadonlyArray<{ text: IrText; edge: string }>): Promise<number>
   /** 演出类指令：有执行者即执行，否则留降级提示照常推进（TBD 11）。 */
   present(ins: Instruction): Promise<void>
+  /** 延时等待（ms > 0 时重置单实例连续步数预算；wait(0) 只让出宏任务）。 */
+  wait?(ms: number): Promise<void>
   readonly position: Position
 }
 
@@ -88,6 +90,10 @@ export interface VmDeps {
   dialog(): DialogRenderer | undefined
   choice(): ChoiceRenderer | undefined
   flags: FlagsService & { setInternal(name: string, value: boolean | number | string): void }
+  /** 返回剧本图所属单元 ID（只来自内置 Registry 内部追踪，不经公共服务暴露）。 */
+  graphOwner?(id: string): string | undefined
+  /** 校验数据条目所属单元是否声明目标旗标命名空间。 */
+  assertFlagOwner?(ownerUnitId: string, flag: string): void
   emit(event: 'script:on-command' | 'script:on-scene-enter' | 'script:on-choice' | 'script:on-advance', payload: unknown): void
 }
 
@@ -306,7 +312,8 @@ export class ScriptVm {
           edge = defaultFlow(edges, rng)
           if (!edge) return { status: 'ended', at: { ...at } }
         }
-        this.#take(frame, graph, edge)
+        const takeErr = this.#take(frame, graph, edge)
+        if (takeErr) return { status: 'error', detail: takeErr, at: { ...at } }
         enteredNode = true
         continue
       }
@@ -325,8 +332,8 @@ export class ScriptVm {
         return { status: 'halted', code: 'SCRIPT_UNKNOWN_COMMAND', op: ins.op, at: { ...at } }
       }
       let directive: void | Directive
-      // 这一步里有过真实等待（对话、选项、演出执行者或计时到点），连续同步推进的计数归零（Q78）
-      const waitsBefore = frame.waits + timedWaitCount()
+      // 这一步里有过真实等待（对话、选项、演出执行者或 ms > 0 计时到点），仅针对本帧计数归零（Q78）
+      const waitsBefore = frame.waits
       frame.commandDepth++
       try {
         // 扩展可以用自己的参数副本作临时计算；同一预览图的重播或自环仍读取原指令。
@@ -338,7 +345,7 @@ export class ScriptVm {
       } finally {
         frame.commandDepth--
       }
-      if (frame.waits + timedWaitCount() !== waitsBefore) steps = 0
+      if (frame.waits !== waitsBefore) steps = 0
       if (signal.aborted) return { status: 'stopped', at: { ...frame.position! } }
       if (!directive) {
         at.pc++
@@ -356,7 +363,8 @@ export class ScriptVm {
         const edge = graph.edges.find((e) => e.id === directive.edge)
         if (!edge) return { status: 'error', detail: `边不存在：${directive.edge}`, at: { ...at } }
         if (deps.singleNode) return { status: 'ended', at: { ...at } }
-        this.#take(frame, graph, edge)
+        const takeErr = this.#take(frame, graph, edge)
+        if (takeErr) return { status: 'error', detail: takeErr, at: { ...at } }
         enteredNode = true
       }
     }
@@ -367,15 +375,28 @@ export class ScriptVm {
     this.deps.onNotice?.(notice, detail)
   }
 
-  #take(frame: VmFrame, graph: ScriptGraph, edge: Edge): void {
+  #take(frame: VmFrame, graph: ScriptGraph, edge: Edge): string | undefined {
+    const hash = edge.to.indexOf('#')
+    if (hash >= 0) {
+      const targetGraph = edge.to.slice(0, hash)
+      const targetNode = edge.to.slice(hash + 1)
+      const srcOwner = this.deps.graphOwner?.(graph.id)
+      const dstOwner = this.deps.graphOwner?.(targetGraph)
+      if (srcOwner !== undefined && dstOwner !== undefined && srcOwner !== dstOwner) {
+        const dest = this.deps.graph(targetGraph)
+        if (!dest || targetNode !== dest.entry) {
+          return `跨单元跨图跳转只允许指向目标图入口节点：${edge.to}`
+        }
+      }
+    }
     const index = graph.edges.indexOf(edge)
     if (edge.once) frame.visited.add(edgeKey(frame.position!.graph, edge, index))
-    const hash = edge.to.indexOf('#')
     const chapter = frame.position!.chapter
     frame.position = hash >= 0
       ? { graph: edge.to.slice(0, hash), node: edge.to.slice(hash + 1), pc: 0 }
       : { graph: frame.position!.graph, node: edge.to, pc: 0 }
     if (chapter !== undefined) frame.position.chapter = chapter
+    return undefined
   }
 
   #random(frame: VmFrame): number {
@@ -404,9 +425,18 @@ export class ScriptVm {
       flags: {
         get(name) { assertActive(signal); return deps.flags.get(name) },
         has(name) { assertActive(signal); return deps.flags.has(name) },
-        apply(op) { assertActive(signal); deps.flags.apply(op) },
+        apply(op) {
+          assertActive(signal)
+          const owner = deps.graphOwner?.(graph.id)
+          if (owner !== undefined) deps.assertFlagOwner?.(owner, op.flag)
+          deps.flags.apply(op)
+        },
         snapshot() { assertActive(signal); return deps.flags.snapshot() },
-        restore(data) { assertActive(signal); deps.flags.restore(data) },
+        restore(data) {
+          assertActive(signal)
+          if (deps.graphOwner?.(graph.id) !== undefined) throw new FlagError('剧本指令不允许经 restore 覆盖全局旗标状态')
+          deps.flags.restore(data)
+        },
         subscribe(listener) {
           assertActive(signal)
           const remove = deps.flags.subscribe((name) => { if (!signal.aborted) listener(name) })
@@ -488,6 +518,10 @@ export class ScriptVm {
           console.warn('[scriptplay] 演出执行者报错，已跳过：' + ins.op, error)
           vm.#notice({ kind: 'presentation-degraded', op: ins.op, at: { ...frame.position! } }, error instanceof Error ? error.message : String(error))
         }
+      },
+      async wait(ms) {
+        assertActive(signal)
+        await waitForDelay(ms, signal, () => { frame.waits++ })
       },
       get position() {
         assertActive(signal)

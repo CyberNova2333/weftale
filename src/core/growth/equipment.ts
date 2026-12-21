@@ -20,6 +20,7 @@ export interface EquipmentDeps {
   definitions: Source<GrowthEquipment>
   flags(): { get(name: string): FlagValue | undefined; apply(op: FlagOp): void }
   owned(names: readonly string[]): void
+  checkOwners?(checks: ReadonlyArray<{ readonly kind: 'profile' | 'equipment'; readonly id: string; readonly flag: string }>): void
   /** 用候选穿戴列表求属性；在修改旗标前验证合成结果。 */
   preview(target: string, equipped: readonly string[]): void
 }
@@ -65,6 +66,7 @@ export function createEquipments(deps: EquipmentDeps): GrowthEquipments {
     if (value && balance(item) < uses + 1) throw new Error('持有份数不足')
     const after = value ? [...current, item] : current.filter(id => id !== item)
     deps.owned([flag, definition(item).count])
+    deps.checkOwners?.([{ kind: 'profile', id: target, flag }])
     deps.preview(target, after)
     deps.flags().apply({ flag, op: 'set', value })
     return after
@@ -78,6 +80,7 @@ export function createEquipments(deps: EquipmentDeps): GrowthEquipments {
       if (!Number.isSafeInteger(total)) throw new Error('装备数量超出可精确表示的范围')
       const flag = definition(item).count
       deps.owned([flag])
+      deps.checkOwners?.([{ kind: 'equipment', id: item, flag }])
       deps.flags().apply({ flag, op: 'set', value: total })
       return total
     },

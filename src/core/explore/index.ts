@@ -65,16 +65,30 @@ export const inject = ['kernel:loader']
 
 export function apply(ctx: Context): void {
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
-  const maps = new Registry<MapData>(contract.registries[0]!, auth, { validate: validateMap })
+  let mapOwners: ReadonlyMap<string, string> = new Map()
+  let itemOwners: ReadonlyMap<string, string> = new Map()
+  const maps = new Registry<MapData>(contract.registries[0]!, auth, { validate: validateMap, owners: (m) => { mapOwners = m } })
   const presentations = new Registry<PresentationData>(contract.registries[1]!, auth, { validate: validatePresentation })
-  const items = new Registry<ItemData>(contract.registries[2]!, auth, { validate: validateItem })
+  const items = new Registry<ItemData>(contract.registries[2]!, auth, { validate: validateItem, owners: (m) => { itemOwners = m } })
   const hotspot = new MechanismSlot<Parameters<typeof defaultHotspot>[0], ReturnType<typeof defaultHotspot>>(contract.mechanismSlots[0]!, auth)
   const trigger = new MechanismSlot<{ item: string; remaining: number; action: import('./data').ExploreAction }, { action: import('./data').ExploreAction }>(contract.mechanismSlots[1]!, auth)
   const pathfinder = new ImplSlot<Pathfinder>(contract.implSlots[0]!, auth)
   pathfinder.registerBuiltin('builtin', Object.freeze({ find: findPath }))
   const flags = () => ctx.get('state:flags') as { get(name: string): import('../../shared/ir').FlagValue | undefined; apply(op: import('../../shared/ir').FlagOp): void } | undefined
+  const loaderUnits = () => (ctx.get('kernel:loader') as { units(): Array<{ id: string; flagNamespaces?: readonly string[] }> }).units()
   const services = createExploreLogic({
     maps, presentations, items, flags,
+    mapOwner: (id) => mapOwners.get(id),
+    itemOwner: (id) => itemOwners.get(id),
+    assertFlagOwner: (ownerUnitId, flag) => {
+      const sep = flag.indexOf(':')
+      if (sep <= 0) throw new Error(`旗标名不合法：${flag}`)
+      const ns = flag.slice(0, sep)
+      const owner = loaderUnits().find((u) => u.id === ownerUnitId)
+      if (!owner?.flagNamespaces?.includes(ns)) {
+        throw new Error(`数据条目所属单元 ${ownerUnitId} 未声明旗标命名空间：${ns}`)
+      }
+    },
     resolveHotspot: (input) => hotspot.run(input, (value) => defaultHotspot(value, flags)),
     resolveTrigger: (input) => trigger.run(input, (value) => ({ action: structuredClone(value.action) })),
     pathfinder: () => pathfinder.current()?.impl,

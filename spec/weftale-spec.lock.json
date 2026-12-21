@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "CyberNova2333/weftale-spec",
-  "commit": "05d2f3526f62dbc186ecffda7f2a6a540a1030d5",
+  "commit": "18a0ff8085a22b5ee13c6a7e83efb0f8336d317c",
   "license": "Apache-2.0",
   "files": {
     "conformance/asset-variants/invalid/budget-exceeded.json": "sha256:cb0168a40bf16f0fb055ce33627f0540cf509b30f8f158f3f6f8a2f92939015d",
@@ -98,7 +98,7 @@
     "schemas/distribution-profile.schema.json": "sha256:bfdfa3cf486fafb59696d86ecb9cc95cb89e24d3940358478a1fb73d0e30383a",
     "schemas/guard-admission.schema.json": "sha256:647bd10175e127057f6159c26bf6f3f2b44f6312e434c8b992429e6f549c9ac7",
     "schemas/orphan-provenance.schema.json": "sha256:4f4f91a9ef46ed57da1078f826c47a0fdc78b30ad0a373b2f097b8c00ccc4bc6",
-    "schemas/rpm.schema.json": "sha256:7cb6dd80ea8ff904c08041478baaca70434dbc60b619c1e5e60486e2bda254d8",
+    "schemas/rpm.schema.json": "sha256:835b8b592dcdcb9634a03d887c525f26e92ff22f809a8052bf4d74b26e8d95fe",
     "schemas/script-ir.schema.json": "sha256:62705985a8578938eba1c0e30167ed1e6f6854d18c38cddf16a4acf3aad95828",
     "schemas/telemetry-event.schema.json": "sha256:f69f323ba7cb807697832b8994b14fa10d027739b12743ba9386d24881ff5eba",
     "schemas/unit-classification.schema.json": "sha256:2b9da22aa9685404f62bc9da5b7d699e9d3c18a0086ef389af925e974b35b38b",

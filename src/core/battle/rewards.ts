@@ -20,6 +20,8 @@ export interface RewardLogicDeps {
   get(id: string): RewardEntry | undefined
   flags(): { get(name: string): FlagValue | undefined; apply(op: FlagOp): void } | undefined
   owners(): ReadonlySet<string>
+  ownerOf?(rewardId: string): string | undefined
+  unitOwnsNamespace?(unitId: string, namespace: string): boolean
   resolve(input: { reward: string; result: BattleResult; items: readonly RewardItem[] }): unknown
 }
 
@@ -88,9 +90,13 @@ export function createRewards(deps: RewardLogicDeps): { claim(reward: string, re
       const names = writes.map((op) => op.flag)
       if (new Set(names).size !== names.length) throw new Error('奖励的领取旗标与进度旗标必须互不相同')
       const owners = deps.owners()
+      const entryOwner = deps.ownerOf?.(reward)
       for (const name of names) {
         const namespace = name.slice(0, name.indexOf(':'))
         if (!owners.has(namespace)) throw new Error(`旗标命名空间没有已装载的所有者：${namespace}`)
+        if (entryOwner !== undefined && deps.unitOwnsNamespace && !deps.unitOwnsNamespace(entryOwner, namespace)) {
+          throw new Error(`奖励条目所属单元 ${entryOwner} 未声明旗标命名空间：${namespace}`)
+        }
       }
       for (const op of writes) service.apply(op)
       return { reward, granted: true, claimed: true, items: actual }

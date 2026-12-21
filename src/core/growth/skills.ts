@@ -22,16 +22,16 @@ export interface SkillDeps {
   checkProgress(target: string, skill?: string): void
   flags(): { get(name: string): FlagValue | undefined; apply(op: FlagOp): void }
   /** 校验素材、余额、所有者、与所有进度字段的冲突，并准备写入。 */
-  prepare(cost: readonly Cost[], level: string, value: number): FlagOp[]
+  prepare(cost: readonly Cost[], level: string, value: number, skillUpId?: string): FlagOp[]
 }
 export function createSkills(deps: SkillDeps): GrowthSkills {
   const entries = (target: string) => {
     deps.checkTarget(target)
-    return deps.definitions.ids().map(id => deps.definitions.get(id)!).filter(entry => entry.target === target)
+    return deps.definitions.ids().map(id => ({ id, entry: deps.definitions.get(id)! })).filter(({ entry }) => entry.target === target)
   }
   const definition = (target: string, skill: string) => {
     deps.checkProgress(target, skill)
-    const matches = entries(target).filter(entry => entry.skill === skill)
+    const matches = entries(target).filter(({ entry }) => entry.skill === skill)
     if (matches.length !== 1) throw new Error(`技能强化条目缺失或重复：${target} / ${skill}`)
     return matches[0]!
   }
@@ -44,14 +44,14 @@ export function createSkills(deps: SkillDeps): GrowthSkills {
   }
   const readEntry = (entry: GrowthSkillUp) => at(entry, (deps.flags().get(entry.level) ?? 1) as number)
   return Object.freeze({
-    read: (target: string, skill: string) => readEntry(definition(target, skill)),
-    list(target: string) { deps.checkProgress(target); return entries(target).map(readEntry) },
+    read: (target: string, skill: string) => readEntry(definition(target, skill).entry),
+    list(target: string) { deps.checkProgress(target); return entries(target).map(({ entry }) => readEntry(entry)) },
     enhance(target: string, skill: string) {
-      const entry = definition(target, skill)
+      const { id, entry } = definition(target, skill)
       const before = readEntry(entry)
       if (!before.next) throw new Error('技能已达等级上限')
       const after = at(entry, before.next.level)
-      const writes = deps.prepare(before.next.cost, entry.level, after.level)
+      const writes = deps.prepare(before.next.cost, entry.level, after.level, id)
       const flags = deps.flags()
       for (const op of writes) flags.apply(op)
       return after

@@ -145,13 +145,17 @@ export function apply(ctx: Context): void {
   const units = new Registry<UnitData>(registryDecl('battle:units'), auth, { validate: validateUnit })
   const rulesets = new Registry<Ruleset>(registryDecl('battle:rulesets'), auth, { validate: validateRuleset })
   const formations = new Registry<FormationData>(registryDecl('battle:formations'), auth, { validate: validateFormation })
-  const rewardEntries = new Registry<RewardEntry>(registryDecl('battle:rewards'), auth, { validate: validateReward })
+  let rewardOwners: ReadonlyMap<string, string> = new Map()
+  const rewardEntries = new Registry<RewardEntry>(registryDecl('battle:rewards'), auth, { validate: validateReward, owners: (m) => { rewardOwners = m } })
   const growthLinks = new Registry<GrowthLink>(registryDecl('battle:growth-links'), auth, { validate: validateGrowthLink })
   const resolveReward = new MechanismSlot<{ reward: string; result: BattleResult; items: readonly RewardItem[] }, { items: readonly RewardItem[] }>(mechDecl('battle:resolve-reward'), auth)
+  const loaderUnits = () => (ctx.get('kernel:loader') as { units(): Array<{ id: string; flagNamespaces?: readonly string[] }> }).units()
   const rewards = new RewardService(rewardEntries, createRewards({
     get: (id) => rewardEntries.get(id),
     flags: () => ctx.get('state:flags') as { get(name: string): import('../../shared/ir').FlagValue | undefined; apply(op: import('../../shared/ir').FlagOp): void } | undefined,
-    owners: () => new Set((ctx.get('kernel:loader') as { units(): Array<{ flagNamespaces?: readonly string[] }> }).units().flatMap((unit) => unit.flagNamespaces ?? [])),
+    owners: () => new Set(loaderUnits().flatMap((unit) => unit.flagNamespaces ?? [])),
+    ownerOf: (id) => rewardOwners.get(id),
+    unitOwnsNamespace: (unitId, ns) => loaderUnits().find((u) => u.id === unitId)?.flagNamespaces?.includes(ns) === true,
     resolve: (input) => resolveReward.run(input, (value) => ({ items: structuredClone(value.items) })),
   }))
 

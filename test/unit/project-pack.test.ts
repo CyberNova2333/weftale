@@ -20,6 +20,7 @@ import type { PackOutput } from '../../src/shared/pack-output'
 import { LISTING_LIMIT, PACK_BYTES, PACK_FILE_BYTES, type DirectorySource, type PackReader } from '../../src/shared/pack-source'
 import { bytesAccess, crc32, readZipDirectory, readZipEntry } from '../../src/shared/zip'
 import { newKeyPair } from '../helpers/packs'
+import { newPublisherKey } from '../helpers/test-keys'
 
 function localOutputStore() {
   const published: DirectorySource[] = []
@@ -160,6 +161,16 @@ async function outputFiles(output: PackOutput): Promise<Record<string, Uint8Arra
 }
 
 async function signText(manifest: string): Promise<string> {
+  const keys = await newPublisherKey()
+  const sig = await keys.sign(toBytes(manifest))
+  return JSON.stringify({
+    alg: 'ml-dsa-65',
+    publicKey: toBase64(keys.raw),
+    signature: toBase64(sig),
+  })
+}
+
+async function signTextLegacyEd25519(manifest: string): Promise<string> {
   const keys = await newKeyPair()
   const sig = await keys.sign(toBytes(manifest))
   return JSON.stringify({
@@ -402,6 +413,62 @@ describe('project-pack 整项目多图多章节工作区、紧凑 bundle 导出�
       code: plugin.code,
       signatureJson: await signText(badManifest),
     })).rejects.toThrow('editor:resolve-node')
+
+    // H-12：拒绝非空 caps、非 script:command-set@1 槽位、任意其他写边及新发布 ed25519 签名
+    const parsedPluginManifest = JSON.parse(utf8Decode(toBytes(plugin.manifest))) as Record<string, unknown>
+    const withCaps = JSON.stringify({ ...parsedPluginManifest, caps: [{ name: 'caps:net-fetch', optional: false }] })
+    await expect(ws.attachSignedPlugin({
+      manifest: withCaps,
+      code: plugin.code,
+      signatureJson: await signText(withCaps),
+    })).rejects.toThrow('caps')
+
+    const withOtherSlot = JSON.stringify({
+      ...parsedPluginManifest,
+      registers: [{ slot: 'script:command-set@1', name: 'studio' }, { slot: 'ui:screen@1', name: 'demo:evil' }],
+    })
+    await expect(ws.attachSignedPlugin({
+      manifest: withOtherSlot,
+      code: plugin.code,
+      signatureJson: await signText(withOtherSlot),
+    })).rejects.toThrow('script:command-set@1')
+
+    const withIntercept = JSON.stringify({
+      ...parsedPluginManifest,
+      writes: { hooks: [], intercepts: ['save:slots'], isolateProvides: [], invokes: [] },
+    })
+    await expect(ws.attachSignedPlugin({
+      manifest: withIntercept,
+      code: plugin.code,
+      signatureJson: await signText(withIntercept),
+    })).rejects.toThrow('writes')
+
+    const withInvoke = JSON.stringify({
+      ...parsedPluginManifest,
+      writes: { hooks: [], intercepts: [], isolateProvides: [], invokes: ['state:flags#apply'] },
+    })
+    await expect(ws.attachSignedPlugin({
+      manifest: withInvoke,
+      code: plugin.code,
+      signatureJson: await signText(withInvoke),
+    })).rejects.toThrow('writes')
+
+    // 新附带/发布禁用历史 Ed25519 签名
+    await expect(ws.attachSignedPlugin({
+      manifest: plugin.manifest,
+      code: plugin.code,
+      signatureJson: await signTextLegacyEd25519(typeof plugin.manifest === 'string' ? plugin.manifest : utf8Decode(plugin.manifest)),
+    })).rejects.toThrow('ML-DSA-65')
+
+    // 历史项目包（readProjectBundle）仍可兼容读回合法 Ed25519 签名插件（旧数据可恢复性）
+    await ws.attachSignedPlugin(plugin)
+    const publishedBundle = await ws.publish(sampleIdentity, 'zip')
+    const legacyFiles = await outputFiles(publishedBundle)
+    const legacyPluginManifestText = utf8Decode(legacyFiles['units/plugins/demo.ext.cmd/pack.json']!)
+    legacyFiles['units/plugins/demo.ext.cmd/signature.json'] = toBytes(await signTextLegacyEd25519(legacyPluginManifestText))
+    const legacyReopened = await readProjectBundle(mapReader(legacyFiles))
+    expect(legacyReopened.signedPlugins.map((p) => p.id)).toEqual(['demo.ext.cmd'])
+    ws.removeSignedPlugin('demo.ext.cmd')
 
     // ID 与 .data 冲突拒绝
     const colliding = await makeSignedWorkshopInputs({ pluginId: `${sampleIdentity.id}.data` })

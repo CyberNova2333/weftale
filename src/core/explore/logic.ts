@@ -44,6 +44,9 @@ export interface ExploreLogicDeps {
   presentations: EntrySource<PresentationData>
   items: EntrySource<import('./data').ItemData>
   flags(): Flags | undefined
+  mapOwner?(id: string): string | undefined
+  itemOwner?(id: string): string | undefined
+  assertFlagOwner?(ownerUnitId: string, flag: string): void
   resolveHotspot(input: { map: string; node: string; hotspot: string; when?: HotspotData['when']; action: ExploreAction }): unknown
   resolveTrigger(input: { item: string; remaining: number; action: ExploreAction }): unknown
   pathfinder(): Pathfinder | undefined
@@ -108,10 +111,13 @@ export function createExploreLogic(deps: ExploreLogicDeps): { map: MapLogic; ite
     const map = data(session.map)
     return { at: session, map, node: node(map, session.node) }
   }
-  const perform = (action: ExploreAction): void => {
+  const perform = (action: ExploreAction, ownerUnitId?: string): void => {
     if (action.type === 'flags') {
       const flags = deps.flags()
       if (!flags) throw new Error('旗标服务不可用，不能执行地图或道具动作')
+      if (ownerUnitId !== undefined && deps.assertFlagOwner) {
+        for (const op of action.ops) deps.assertFlagOwner(ownerUnitId, op.flag)
+      }
       for (const op of action.ops) flags.apply(structuredClone(op))
     } else if (action.type === 'move') {
       const active = current()
@@ -138,7 +144,7 @@ export function createExploreLogic(deps: ExploreLogicDeps): { map: MapLogic; ite
       if (typeof result !== 'object' || result === null || Array.isArray(result) || typeof (result as { enabled?: unknown }).enabled !== 'boolean') throw new Error('热区机制输出的 enabled 须为布尔值')
       const action = checkedAction(result)
       if (!(result as HotspotResolution).enabled) return { action, applied: false }
-      perform(action)
+      perform(action, deps.mapOwner?.(active.at.map))
       deps.hotspotEntered({ map: active.at.map, node: active.at.node, hotspot, action: structuredClone(action) })
       return { action, applied: true }
     },
@@ -153,6 +159,7 @@ export function createExploreLogic(deps: ExploreLogicDeps): { map: MapLogic; ite
       return [...path]
     },
   })
+  let itemMutating = false
   const itemService: ExploreItems = Object.freeze({
     list: () => [...inventory].map(([item, count]) => ({ item, count })),
     grant(item: string, count = 1) {
@@ -164,18 +171,34 @@ export function createExploreLogic(deps: ExploreLogicDeps): { map: MapLogic; ite
       return total
     },
     use(item: string) {
-      const definition = deps.items.get(item)
-      if (!definition) throw new Error(`道具不存在：${item}`)
-      const remaining = inventory.get(item) ?? 0
-      if (remaining <= 0) throw new Error(`没有道具库存：${item}`)
-      const original = definition.action ?? { type: 'inspect', text: definition.description ?? definition.name } satisfies ExploreAction
-      const action = checkedAction(deps.resolveTrigger({ item, remaining, action: structuredClone(original) }))
-      perform(action)
-      const after = definition.consumable === true ? remaining - 1 : remaining
-      if (after === 0) inventory.delete(item)
-      else inventory.set(item, after)
-      deps.itemUsed({ item, remaining: after, action: structuredClone(action) })
-      return action
+      if (itemMutating) throw new Error('道具使用进行中，禁止重入调用道具服务')
+      itemMutating = true
+      try {
+        const definition = deps.items.get(item)
+        if (!definition) throw new Error(`道具不存在：${item}`)
+        const remaining = inventory.get(item) ?? 0
+        if (remaining <= 0) throw new Error(`没有道具库存：${item}`)
+        const original = definition.action ?? { type: 'inspect', text: definition.description ?? definition.name } satisfies ExploreAction
+        const action = checkedAction(deps.resolveTrigger({ item, remaining, action: structuredClone(original) }))
+        // 触发机制执行完后重核库存；消耗品先扣减再执行动作，动作失败则回滚（H-10）
+        const currentRemaining = inventory.get(item) ?? 0
+        if (currentRemaining <= 0) throw new Error(`没有道具库存：${item}`)
+        const after = definition.consumable === true ? currentRemaining - 1 : currentRemaining
+        if (definition.consumable === true) {
+          if (after === 0) inventory.delete(item)
+          else inventory.set(item, after)
+        }
+        try {
+          perform(action, deps.itemOwner?.(item))
+        } catch (error) {
+          if (definition.consumable === true) inventory.set(item, currentRemaining)
+          throw error
+        }
+        deps.itemUsed({ item, remaining: after, action: structuredClone(action) })
+        return action
+      } finally {
+        itemMutating = false
+      }
     },
     reset() { inventory.clear() },
   })

@@ -18,20 +18,21 @@ export function interruptible<Value>(signal: AbortSignal, operation: () => Value
   })
 }
 
-/** 计时等待到点的次数（附录 D Q78）：VM 据此判断两步之间是否有过真实等待，不新增对外接口。 */
-let timedWaits = 0
-export const timedWaitCount = (): number => timedWaits
-
-export function waitForDelay(milliseconds: number, signal: AbortSignal): Promise<void> {
+/** 计时等待（附录 D Q78）：仅当 milliseconds > 0 的真实延时到点时触发 onRealWait 通知 VM 清零连续步数预算；ms === 0 作为标签锚点不调度 4ms 钳制定时器，由 VM_YIELD_INTERVAL 负责让出宏任务。 */
+export function waitForDelay(milliseconds: number, signal: AbortSignal, onRealWait?: () => void): Promise<void> {
+  if (!Number.isFinite(milliseconds) || milliseconds < 0) {
+    return Promise.reject(new Error('等待时长须为非负有限数'))
+  }
+  if (signal.aborted) return Promise.reject(new DOMException('剧本已停止', 'AbortError'))
+  if (milliseconds === 0) return Promise.resolve()
   return new Promise((resolve, reject) => {
-    if (signal.aborted) return reject(new DOMException('剧本已停止', 'AbortError'))
     const abort = () => {
       clearTimeout(timer)
       reject(new DOMException('剧本已停止', 'AbortError'))
     }
     const timer = setTimeout(() => {
       signal.removeEventListener('abort', abort)
-      timedWaits++
+      onRealWait?.()
       resolve()
     }, milliseconds)
     signal.addEventListener('abort', abort, { once: true })

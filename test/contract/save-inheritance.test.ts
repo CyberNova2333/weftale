@@ -1,6 +1,6 @@
 // 以真实数据包登记起点，通过玩家使用的槽位服务走完预览、建槽、读回与再次继承。
 import { afterEach, describe, expect, it } from 'vitest'
-import { growthSaveHarness, type GrowthSaveHarness } from '../helpers/growth-save-pack'
+import { awakeningDependency, growthSaveHarness, skillDependency, type GrowthSaveHarness } from '../helpers/growth-save-pack'
 import { baseManifest, makeUnit, newKeyPair, rawPublicKey } from '../helpers/packs'
 import { startKernel } from '../helpers/kernel-harness'
 import { publicKeyFingerprint } from '../../src/shared/ed25519'
@@ -46,7 +46,7 @@ describe.skipIf(typeof indexedDB === 'undefined')('新周目槽位契约', () =>
     const { vm, slots, backend, h } = await fixture()
     const from = newSlot(), to = newSlot(), later = newSlot()
     vm.restore({ position: { graph: 'demo:story', node: 'end', pc: 4 }, rng: 7, visited: ['once'],
-      flags: { 'demo:ending': true, 'demo:awakened': true, 'demo:skill-level': 2, 'demo:stones': 8, 'demo:quest': 'claimed' } })
+      flags: { 'demo:ending': true, [awakeningDependency.flag]: true, [skillDependency.flag]: 2, 'demo:stones': 8, 'demo:quest': 'claimed' } })
     await slots.save(from)
     const original = await backend.read(from)
     const before = vm.snapshot()
@@ -63,7 +63,7 @@ describe.skipIf(typeof indexedDB === 'undefined')('新周目槽位契约', () =>
     expect(await backend.read(from)).toEqual(original)
     const next = await backend.read(to)
     expect(next?.position).toEqual({ graph: graph.id, chapter: rule.startChapter, node: 'opening', pc: 0 })
-    expect(next?.flags).toEqual({ 'demo:ending': true, 'demo:awakened': true, 'demo:skill-level': 2 })
+    expect(next?.flags).toEqual({ 'demo:ending': true, [awakeningDependency.flag]: true, [skillDependency.flag]: 2 })
     expect(next?.growth).toMatchObject({ awakenings: [{ id: 'demo:first' }], skillUps: [{ id: 'demo:training' }] })
     expect(next?.visited).toEqual([])
     expect(next?.stage?.cast).toEqual([])

@@ -6,9 +6,9 @@ import { baseManifest, makeUnit } from './packs'
 import { RULESET, UNITS } from './battle-pack'
 import { grownUnit, skillEncounter } from './battle-skill-growth'
 
-export async function loadBattleSkills(h: Harness, unit: UnitData = grownUnit, extra: Record<string, string> = {}) {
+export async function loadBattleSkills(h: Harness, unit: UnitData = grownUnit, extra: Record<string, string> = {}, flagNamespaces: string[] = []) {
   const entry = (value: unknown) => JSON.stringify({ value })
-  const files = await makeUnit({ ...baseManifest, id: 'demo.skill-battle', kind: 'datapack', ir: '^1' }, {
+  const files = await makeUnit({ ...baseManifest, id: 'demo.skill-battle', kind: 'datapack', ir: '^1', ...(flagNamespaces.length ? { flagNamespaces } : {}) }, {
     'data/battle/rulesets/test/rules.json': entry(RULESET),
     'data/battle/formations/test/plain.json': entry({ cells: {} }),
     'data/battle/units/test/ember.json': entry(unit),

@@ -32,6 +32,10 @@ export interface KernelControl extends EditorExtensionControl {
   /** 内置包（附录 D Q42）：只由 boot 在根插件之后调用；与 RPM 登记不符即 GUARD_RPM_HASH_MISMATCH。 */
   loadBuiltin(id: string, ref: PackSourceRef): Promise<LoadOutcome>
   unload(id: string): Promise<void>
+  /** 某稳定 ID 当前是否为商店受管装载；热更新等非商店渠道据此拒绝替换受管单元。 */
+  isManaged(id: string): boolean
+  /** 热更新替换装载：先完整判定新单元，全部通过后才卸旧装新；受管单元拒绝且不卸任何东西。 */
+  replace(ref: PackSourceRef, options: { replaceIds: readonly string[] }): Promise<LoadOutcome[]>
   units(): UnitInfo[]
   pending(): string[]
   report(): readonly ReportEntry[]
@@ -211,6 +215,8 @@ export async function apply(ctx: Context, config: KernelConfig): Promise<void> {
     loadManaged: (bytes, permit) => l.loadManaged(bytes, permit),
     loadBuiltin: (id, ref) => l.loadBuiltin(id, ref),
     unload: (id) => l.unload(id),
+    isManaged: (id) => l.isManaged(id),
+    replace: (ref, options) => l.replace(ref, options),
     units: () => l.units(),
     pending: () => l.pending(),
     report: () => l.report(),

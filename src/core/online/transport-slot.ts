@@ -8,11 +8,8 @@
 // - 扩展单元直接调用 select／restore 一律经装载器核验拒绝。
 
 import { ImplSlot, SlotError } from '../../shared/slots'
-import type { NetTransport } from '../../shared/online-types'
-
-const TRANSPORT_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/
-export const isNetTransportName = (value: unknown): value is string =>
-  typeof value === 'string' && TRANSPORT_NAME.test(value)
+import { isNetTransportName, type NetTransport } from '../../shared/online-types'
+export { isNetTransportName }
 
 export interface NetTransportCandidate {
   readonly name: string

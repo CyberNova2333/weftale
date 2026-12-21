@@ -238,8 +238,8 @@
           },
           "policy": {
             "type": "string",
-            "enum": ["closed", "public"],
-            "description": "新建条目的缺省写入策略。"
+            "enum": ["closed", "public", "trusted"],
+            "description": "新建条目的缺省写入策略；设为 trusted 时写入须经 Guard 阶段 A 用户授权确认。"
           },
           "overridePolicy": {
             "type": "string",

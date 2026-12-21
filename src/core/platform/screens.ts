@@ -39,6 +39,9 @@ export interface ScreenDefault {
 
 const IMPL_NAME = /^[a-z0-9][a-z0-9._:-]{0,127}$/
 
+/** 保留前缀实现名（H-9 决策 A2）：core:／sui: 开头的界面实现名只有框架本体可用，第三方单元不得冒充官方界面。 */
+export const isReservedScreenImpl = (name: string): boolean => name.startsWith('core:') || name.startsWith('sui:')
+
 /** ui:screen-defaults 的条目校验；合格返回 undefined，否则返回原因。 */
 export function validateScreenDefault(value: unknown): string | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return '界面声明须为对象'
@@ -94,7 +97,15 @@ export class ScreenSlot extends ImplSlot<ScreenEntry> {
   /** declared：数据包声明（Q84）；只由 Platform 在构造时交入，不经服务对外。 */
   constructor(decl: ConstructorParameters<typeof ImplSlot<ScreenEntry>>[0], authorizer: ConstructorParameters<typeof ImplSlot<ScreenEntry>>[1],
     declared: (screen: string) => string | undefined = () => undefined, changed?: () => void) {
-    super(decl, authorizer, changed)
+    super(decl, authorizer, (registration) => {
+      if (registration) {
+        // 装载器对框架根插件（scriptplay/battle/explore/collection/growth）返回 owner=undefined，对单元返回其 ID
+        if (registration.owner === undefined && authorizer()) this.#builtin.add(registration.name)
+      } else {
+        for (const n of [...this.#builtin]) if (!this.has(n)) this.#builtin.delete(n)
+      }
+      changed?.()
+    })
     this.#declared = declared
     this.#authorizer = authorizer
   }
@@ -112,13 +123,27 @@ export class ScreenSlot extends ImplSlot<ScreenEntry> {
 
   override register(name: string, entry: ScreenEntry, options: { tiers?: readonly string[] } = {}): () => void {
     checkEntry(entry)
+    // 保留前缀实现名只有框架本体可用（A2）：调用方身份经装载器核对——装载器对框架根插件返回 undefined、
+    // 对单元返回其 ID；核对不了的一律按第三方拒绝。单元（identity 为字符串）冒充官方界面即拒绝。
+    if (isReservedScreenImpl(name)) {
+      const self = original(this)
+      const authorizer = self.#authorizer()
+      if (!authorizer) throw new SlotError(`无法核对调用方身份，拒绝保留前缀实现名：${name}`)
+      const caller = this.ctx
+      if (!caller) throw new SlotError('只能经服务代理调用 register')
+      const identity = authorizer.authorize(caller as never, { kind: 'register', slot: self.name, name }, 'check')
+      if (typeof identity === 'string') {
+        throw new SlotError(`单元 ${identity} 不得登记保留前缀的界面实现名：${name}`)
+      }
+    }
     return super.register(name, entry, options)
   }
 
-  /** 某界面名下的全部条目（供设置界面列出可选项），按登记先后；declared 标出数据包声明的那一条（Q86「由数据包指定」）。 */
+  /** 某界面名下的全部条目（供设置界面列出可选项），按登记先后；declared 标出数据包声明的那一条（Q86「由数据包指定」）。
+   *  core:* 内置界面忽略数据包的默认声明（A2）：只有用户显式 choose／restore 才能替换内置界面。 */
   candidates(screen: string): Array<{ name: string; builtin: boolean; declared: boolean }> {
     const self = original(this)
-    const declared = self.#declared(screen)
+    const declared = screen.startsWith('core:') ? undefined : self.#declared(screen)
     return this.names().filter((n) => this.get(n)?.screen === screen).map((n) => ({ name: n, builtin: self.#builtin.has(n), declared: n === declared }))
   }
 
@@ -149,12 +174,12 @@ export class ScreenSlot extends ImplSlot<ScreenEntry> {
   }
 
   /** 当前充当某界面的条目；没有即 undefined。① 用户选择 ＞ ② 数据包声明 ＞ ④ 内置条目，所选或所声明的实现未登记即往下回落。 */
-  resolve(screen: string): { name: string; impl: ScreenEntry } | undefined {
+  resolve(screen: string): { name: string; impl: ScreenEntry; builtin: boolean } | undefined {
     const self = original(this)
     const candidates = this.candidates(screen)
     const picked = self.#picks.get(screen)
     const chosen = candidates.find((c) => c.name === picked) ?? candidates.find((c) => c.declared) ?? candidates.find((c) => c.builtin) ?? candidates[0]
-    return chosen ? { name: chosen.name, impl: this.get(chosen.name)! } : undefined
+    return chosen ? { name: chosen.name, impl: this.get(chosen.name)!, builtin: chosen.builtin } : undefined
   }
 }
 

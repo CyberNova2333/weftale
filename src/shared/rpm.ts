@@ -49,11 +49,11 @@ export interface RpmSlot {
   selectPolicy?: 'never' | Policy
 }
 
-/** 数据包可写入的 registry（TBD 5，doc-v1.17.0）；policy 为新建条目的缺省值，只取 closed／public。 */
+/** 数据包可写入的 registry（TBD 5，doc-v1.17.0）；policy 支持 closed／public／trusted（H-10）。 */
 export interface RpmRegistry {
   owner: string
   id: string
-  policy: 'closed' | 'public'
+  policy: Policy
   overridePolicy?: Policy
   protectedNamespaces?: string[]
 }
@@ -211,7 +211,7 @@ function isServiceMethod(x: unknown): x is RpmServiceMethod {
 function isRegistry(x: unknown): x is RpmRegistry {
   if (!isPlainObject(x) || !onlyAllowedKeys(x, ['owner', 'id', 'policy'], ['overridePolicy', 'protectedNamespaces'])) return false
   const s = x as Record<string, unknown>
-  if (typeof s.owner !== 'string' || typeof s.id !== 'string' || (s.policy !== 'closed' && s.policy !== 'public')) return false
+  if (typeof s.owner !== 'string' || typeof s.id !== 'string' || !POLICIES.includes(s.policy as string)) return false
   if (s.overridePolicy !== undefined && !POLICIES.includes(s.overridePolicy as string)) return false
   if (s.protectedNamespaces !== undefined && (!Array.isArray(s.protectedNamespaces) || !s.protectedNamespaces.every((n) => typeof n === 'string' && n.length > 0))) return false
   return true

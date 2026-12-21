@@ -22,7 +22,7 @@ it.skipIf(!phase)('进程重启后觉醒依赖仍可诊断；缺包另存与装�
       await f.slots.load(phase === 'missing' ? first : second)
       expect(() => f.stats.read('demo:hero')).toThrow('已觉醒条目缺失')
       expect(f.stats.read('demo:other').tier).toBe(0)
-      expect(f.flags.get('demo:awakened')).toBe(true)
+      expect(f.flags.get(awakeningDependency.flag)).toBe(true)
       expect(f.items.balance('demo:stone')).toBe(0)
       if (phase === 'missing') {
         await f.slots.save(second)

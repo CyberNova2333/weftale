@@ -27,7 +27,7 @@ export const CORE_COMMAND_SET: CommandSet = {
     },
     jump: (args) => ({ jump: args.to as string }),
     'jump-if': (args, vm) => (vm.evaluate(args.when as Condition) ? { jump: args.to as string } : undefined),
-    wait: (args, vm) => waitForDelay(args.ms as number, vm.signal),
+    wait: (args, vm) => (typeof vm.wait === 'function' ? vm.wait(args.ms as number) : waitForDelay(args.ms as number, vm.signal)),
     end: () => ({ end: true }),
     ...Object.fromEntries(PRESENTATION_OPS.map((op) => [op.slice('core:'.length), present(op)])),
   },

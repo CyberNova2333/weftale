@@ -40,7 +40,7 @@ export default defineContract({
       ],
     },
   ],
-  registries: [{ name: 'save:inheritance', policy: 'public' }],
+  registries: [{ name: 'save:inheritance', policy: 'trusted' }],
   mechanismSlots: [{ name: 'save:resolve-field', policy: 'trusted' }],
   notifySlots: [
     { name: 'save:on-save' },

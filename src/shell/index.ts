@@ -532,7 +532,7 @@ export function mountShell(
 
   // 界面实现位（Q74）：外壳持控制面，代用户选择、长期保存选择（Q86、Q88）
   interface ScreenSlotView {
-    resolve(screen: string): { name: string; impl: ScreenEntry } | undefined
+    resolve(screen: string): { name: string; impl: ScreenEntry; builtin: boolean } | undefined
     candidates(screen: string): Array<{ name: string; builtin: boolean; declared: boolean }>
     picked(screen: string): string | undefined
     choose(screen: string, name: string | undefined): void

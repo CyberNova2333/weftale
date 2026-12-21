@@ -85,9 +85,14 @@ export const inject = ['kernel:loader']
 
 export function apply(ctx: Context): void {
   const auth = () => ctx.get('kernel:loader') as WriteAuthorizer | undefined
-  const profiles = new Registry<GrowthProfile>(contract.registries[0]!, auth, { validate: validateProfile })
+  let profileOwners: ReadonlyMap<string, string> = new Map()
+  let itemOwners: ReadonlyMap<string, string> = new Map()
+  let awakeningOwners: ReadonlyMap<string, string> = new Map()
+  let equipmentOwners: ReadonlyMap<string, string> = new Map()
+  let skillUpOwners: ReadonlyMap<string, string> = new Map()
+  const profiles = new Registry<GrowthProfile>(contract.registries[0]!, auth, { validate: validateProfile, owners: (m) => { profileOwners = m } })
   const tables = new Registry<GrowthTable>(contract.registries[1]!, auth, { validate: validateTable })
-  const items = new Registry<GrowthItem>(contract.registries[2]!, auth, { validate: validateItem })
+  const items = new Registry<GrowthItem>(contract.registries[2]!, auth, { validate: validateItem, owners: (m) => { itemOwners = m } })
   const awakenings = new Registry<GrowthAwakening>(contract.registries[3]!, auth, {
     validate: validateAwakening,
     crossCheck(entries) {
@@ -100,8 +105,9 @@ export function apply(ctx: Context): void {
       }
       return undefined
     },
+    owners: (m) => { awakeningOwners = m },
   })
-  const equipments = new Registry<GrowthEquipment>(contract.registries[4]!, auth, { validate: validateEquipment })
+  const equipments = new Registry<GrowthEquipment>(contract.registries[4]!, auth, { validate: validateEquipment, owners: (m) => { equipmentOwners = m } })
   const skillUps = new Registry<GrowthSkillUp>(contract.registries[5]!, auth, {
     validate: validateSkillUp,
     crossCheck(entries) {
@@ -114,19 +120,34 @@ export function apply(ctx: Context): void {
       }
       return undefined
     },
+    owners: (m) => { skillUpOwners = m },
   })
   const cost = new MechanismSlot<CostInput, { cost: readonly Cost[] }>(contract.mechanismSlots[0]!, auth)
   const cap = new MechanismSlot<CapInput, { cap: number }>(contract.mechanismSlots[1]!, auth)
   const formula = new ImplSlot<Formula>(contract.implSlots[0]!, auth)
   formula.registerBuiltin('table', tableFormula)
+  const loaderUnits = () => (ctx.get('kernel:loader') as { units(): Array<{ id: string; version: string; flagNamespaces?: readonly string[] }> }).units()
   const services = createGrowthLogic({
-    units: () => (ctx.get('kernel:loader') as { units(): Array<{ id: string; version: string }> }).units(),
+    units: loaderUnits,
     profiles, tables, items, equipments, skillUps,
     awakenings,
     flags: () => ctx.get('state:flags') as ReturnType<Parameters<typeof createGrowthLogic>[0]['flags']>,
-    owners: () => {
-      const loader = ctx.get('kernel:loader') as { units(): Array<{ flagNamespaces?: readonly string[] }> }
-      return new Set(loader.units().flatMap((unit) => unit.flagNamespaces ?? []))
+    owners: () => new Set(loaderUnits().flatMap((unit) => unit.flagNamespaces ?? [])),
+    ownersByEntry: {
+      profile: (id) => profileOwners.get(id),
+      item: (id) => itemOwners.get(id),
+      awakening: (id) => awakeningOwners.get(id),
+      equipment: (id) => equipmentOwners.get(id),
+      skillUp: (id) => skillUpOwners.get(id),
+    },
+    assertFlagOwner: (ownerUnitId, flag) => {
+      const sep = flag.indexOf(':')
+      if (sep <= 0) throw new Error(`旗标名不合法：${flag}`)
+      const ns = flag.slice(0, sep)
+      const owner = loaderUnits().find((u) => u.id === ownerUnitId)
+      if (!owner?.flagNamespaces?.includes(ns)) {
+        throw new Error(`数据条目所属单元 ${ownerUnitId} 未声明旗标命名空间：${ns}`)
+      }
     },
     formula: () => formula.current(),
     resolveCap: (input) => cap.run(input, defaultCap),

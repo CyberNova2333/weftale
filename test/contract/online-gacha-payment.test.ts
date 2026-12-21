@@ -564,7 +564,10 @@ describe('Online 扭蛋与宿主持有凭据支付通道（共用契约）', () 
     })
     expect(coBadSig.callback.channelKind).toBe('trust-origin-redirect')
     expect(JSON.stringify(coBadSig)).not.toMatch(/hmac-secret-|ptok-|csec-|wsec-/)
-    expect(launchedUrls[0]).toContain('callbackUrl=')
+    // 收银台与 API 线路跨源（pay.example.invalid ≠ api.example.invalid）：只打开原始 URL，不外发回调地址与 nonce（A4）
+    expect(launchedUrls[0]).toContain('https://pay.example.invalid/checkout?orderId=ord-1')
+    expect(launchedUrls[0]).not.toContain('callbackUrl=')
+    expect(launchedUrls[0]).not.toContain('callbackNonce=')
     expect(launchedUrls[0]).not.toContain('hmac-secret-')
 
     const badSigRes = await vaultHandler.deliverIsolatedPaymentCallback!(
@@ -980,12 +983,20 @@ describe('Online 扭蛋与宿主持有凭据支付通道（共用契约）', () 
       await new Promise((r) => setTimeout(r, 40))
       expect(fetchHits).toBe(0)
 
+      const waitForEl = async (selector: string) => {
+        for (let i = 0; i < 50; i++) {
+          const found = hostEl.querySelector(selector)
+          if (found) return found
+          await new Promise((r) => setTimeout(r, 10))
+        }
+        return hostEl.querySelector(selector)
+      }
+
       const gachaBtn = hostEl.querySelector('[data-skin="shell.capsule.gacha"]') as HTMLButtonElement
       expect(gachaBtn).toBeTruthy()
       expect(gachaBtn.disabled).toBe(false)
       gachaBtn.click()
-      await new Promise((r) => setTimeout(r, 25))
-      expect(hostEl.querySelector('[data-skin="gacha.frame"]')).toBeTruthy()
+      expect(await waitForEl('[data-skin="gacha.frame"]')).toBeTruthy()
       expect(hostEl.querySelector('[data-skin="gacha.status"]')?.textContent).toContain('未配置（离线单机不受影响）')
       ;(hostEl.querySelector('[data-skin="modal.button.close"]') as HTMLButtonElement).click()
       await new Promise((r) => setTimeout(r, 15))
@@ -994,8 +1005,7 @@ describe('Online 扭蛋与宿主持有凭据支付通道（共用契约）', () 
       expect(payBtn).toBeTruthy()
       expect(payBtn.disabled).toBe(false)
       payBtn.click()
-      await new Promise((r) => setTimeout(r, 25))
-      expect(hostEl.querySelector('[data-skin="payment.frame"]')).toBeTruthy()
+      expect(await waitForEl('[data-skin="payment.frame"]')).toBeTruthy()
       expect(hostEl.querySelector('[data-skin="payment.save-boundary"]')?.textContent).toContain('Save 存档')
       expect(hostEl.querySelector('[data-skin="payment.realname-hint"]')).toBeTruthy()
       ;(hostEl.querySelector('[data-skin="modal.button.close"]') as HTMLButtonElement).click()
@@ -1350,15 +1360,14 @@ describe('Online 扭蛋与宿主持有凭据支付通道（共用契约）', () 
     )
     await h.control.load({ form: 'builtin', source: { files: spoofPlug } })
 
-    // 1. 发布态 builtin host-loopback 回调允许 openExternal，且 checkoutUrl 仍遵循 strict HTTPS
+    // 1. 发布态 builtin host-loopback 回调允许 openExternal；跨源收银台只打开原始 URL，不外发回调参数（A4）
     let openedUrl: string | undefined
     orderCheckoutUrl = 'https://cashier.example.invalid/pay'
     const okBuiltin = await control!.payment.orders.checkout({
       productId: 'gem-pack',
       openExternal: async (url) => { openedUrl = url },
     })
-    expect(openedUrl).toContain('https://cashier.example.invalid/pay?')
-    expect(openedUrl).toContain('callbackUrl=http%3A%2F%2F127.0.0.1%3A49152%2Fpay-cb')
+    expect(openedUrl).toBe('https://cashier.example.invalid/pay')
 
     // 2. openExternal 抛出异常：自动取消已启动回调且绝不写 pending 或发出 checkout 事件
     orderCheckoutUrl = undefined

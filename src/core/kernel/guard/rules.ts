@@ -157,6 +157,16 @@ export const classificationAndDataRule: GuardRule = {
         const existingPolicy = runtime.registryPolicies?.get(`${w.registry}#${w.id}`)
         if (existingPolicy === 'closed') return 'GUARD_POLICY_CLOSED'
         if (existingPolicy !== undefined && reg.overridePolicy === 'closed') return 'GUARD_POLICY_CLOSED'
+        if (reg.policy === 'trusted' || (existingPolicy !== undefined && reg.overridePolicy === 'trusted')) {
+          const kind = existingPolicy !== undefined ? 'registry.override' : 'registry.create'
+          if (!ctx.trustedTargets.includes(reg.id)) ctx.trustedTargets.push(reg.id)
+          ctx.consentActions.push({
+            node: formatActionNode({ kind, target: reg.id, ...(w.namespace ? { namespace: w.namespace } : {}) }),
+            kind,
+            target: reg.id,
+            ...(w.namespace ? { namespace: w.namespace } : {}),
+          })
+        }
       }
       return
     }
@@ -379,7 +389,8 @@ export const consentRule: GuardRule = {
   order: 90,
   evaluate(ctx) {
     const { input, consentCaps, trustedTargets } = ctx
-    if (!ctx.inList && (consentCaps.length > 0 || trustedTargets.length > 0)) {
+    const isBuiltinData = input.builtinPack === true && (input.manifest.kind === 'datapack' || input.manifest.kind === 'resourcepack')
+    if (!ctx.inList && !isBuiltinData && (consentCaps.length > 0 || trustedTargets.length > 0)) {
       const c = input.trust.consent
       const covered = !!c
         && c.archiveHash === input.archiveHash

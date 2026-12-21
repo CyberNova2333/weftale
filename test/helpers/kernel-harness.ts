@@ -89,6 +89,7 @@ async function baseFixtureRpm(channel: BuildChannel, builtinPacks: RpmBuiltinPac
       { owner: 'sample', id: 'sample:renderer@1', policy: 'public', kind: 'registry' },
       { owner: 'platform', id: 'host:backend@1', policy: 'public', kind: 'registry', selectPolicy: 'never' },
       { owner: 'platform', id: 'input:scheme@1', policy: 'public', kind: 'registry', selectPolicy: 'never' },
+      { owner: 'platform', id: 'ui:screen@1', policy: 'public', kind: 'registry' },
       { owner: 'platform', id: 'platform:resolve-asset-url', policy: 'trusted', kind: 'mechanism' },
     ],
     registries: [
@@ -193,11 +194,7 @@ export async function startKernel(options: { managedLoad?: KernelConfig['managed
               updateSigningList: (raw: unknown) => effectiveTrust.updateSigningList(raw),
               installHotfixPack: async (_pkg: unknown, source: unknown, unitIds: readonly string[]) => {
                 if (!control) return [{ status: 'rejected' as const, code: 'GUARD_INDETERMINATE', detail: '内核控制面尚未就绪' }]
-                const existing = new Set(control.units().map((u) => u.id))
-                for (const unitId of unitIds) {
-                  if (existing.has(unitId)) await control.unload(unitId)
-                }
-                return control.load({ form: 'zip', source: source as never })
+                return control.replace({ form: 'zip', source: source as never }, { replaceIds: unitIds })
               },
               ...options.onlineConfig,
             },

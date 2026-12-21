@@ -108,10 +108,14 @@ export function readTargets(input: TargetingInput, output: unknown): TargetingOu
   return Object.freeze(random ? { targets: Object.freeze(targets), random } : { targets: Object.freeze(targets) })
 }
 
+/** 单次公式结算事件数组上限（H-12）：防止恶意机制输出海量事件放大扣血循环。 */
+export const MAX_FORMULA_EVENTS = 256
+
 /** 结算事件：字段越界、外来目标或重复标记都整次拒绝；顺序保持原样。 */
 export function readEvents(input: FormulaInput, output: unknown): FormulaOutput {
   if (!isObject(output)) throw new Error('FormulaOutput 须为对象')
   if (!Array.isArray(output.events)) throw new Error('FormulaOutput.events 须为数组')
+  if (output.events.length > MAX_FORMULA_EVENTS) throw new Error(`FormulaOutput.events 数量超过上限：${MAX_FORMULA_EVENTS}`)
   const targets = new Set(input.targets)
   const events = output.events.map((one, index) => {
     const label = `FormulaOutput.events[${index}]`

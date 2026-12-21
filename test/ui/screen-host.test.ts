@@ -112,4 +112,43 @@ describe('界面容器', () => {
     expect(visible(t.area)).toBe('demo home')
     expect(t.log.slice(-3)).toEqual(['dispose settings', 'dispose home', 'render demo home {}'])
   })
+  it('H-9：非内置界面不得直接导航到 core:*，且卸载后或非栈顶层的 navigate／back 无效', () => {
+    const t = setup()
+    let customNav!: (name: string, params?: Record<string, unknown>) => void
+    let customBack!: () => boolean
+    ;(t.slot as unknown as { ctx: unknown }).ctx = { effect: (run: () => () => void) => run() }
+    t.slot.register('demo:custom', {
+      screen: 'demo:custom',
+      render(container, { navigate, back }) {
+        customNav = navigate
+        customBack = back
+        ;(container as HTMLElement).append('custom')
+        return () => {}
+      },
+    })
+    t.slot.register('demo:other', t.entry('demo:other', 'other'))
+
+    t.navigator.open('demo:custom')
+    expect(t.navigator.current()?.name).toBe('demo:custom')
+    // 1. 非内置界面禁止直接导航到 core:* 特权界面
+    expect(() => customNav('core:story', { chapter: 'demo:c1' })).toThrow('非内置界面不得直接导航到内置核心界面')
+    expect(() => customNav('core:settings')).toThrow('非内置界面不得直接导航到内置核心界面')
+    expect(t.navigator.current()?.name).toBe('demo:custom')
+
+    // 2. 允许导航到非 core:* 界面；被盖住（非栈顶）后旧回调 navigate / back 静默失效
+    customNav('demo:other')
+    expect(t.navigator.current()?.name).toBe('demo:other')
+    expect(customBack()).toBe(false)
+    customNav('demo:custom')
+    expect(t.navigator.current()?.name).toBe('demo:other')
+
+    // 3. 退回 demo:custom 后可正常 back，卸载后再次调用 navigate / back 均无效
+    expect(t.navigator.back()).toBe(true)
+    expect(t.navigator.current()?.name).toBe('demo:custom')
+    expect(customBack()).toBe(true)
+    expect(t.navigator.current()?.name).toBe('core:home')
+    expect(customBack()).toBe(false)
+    customNav('demo:other')
+    expect(t.navigator.current()?.name).toBe('core:home')
+  })
 })

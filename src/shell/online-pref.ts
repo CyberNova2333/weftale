@@ -3,7 +3,7 @@
 // Online 线路与传输适配器本机偏好（非敏感配置；绝不保存任何会话令牌、密码或证件号）。
 // 与 host-backend.ts 相同：采用 IndexedDB 严格事务持久化，读不到时安全回落默认离线＋内置传输。
 
-import { isNetTransportName } from '../core/online/transport-slot'
+import { isNetTransportName } from '../shared/online-types'
 
 export interface OnlinePreferenceData {
   readonly customBaseUrl?: string

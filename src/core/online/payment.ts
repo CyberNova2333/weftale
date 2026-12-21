@@ -411,6 +411,8 @@ export function createPaymentManager(deps: PaymentManagerDeps): {
       }
       const spec = ONLINE_ENDPOINTS['payment.products']
       const myPublicGen = publicGen
+      const myAccountGen = accountGen
+      const myProviderGen = providerGen
       const myRefreshGen = ++catalogRefreshGen
       try {
         const data = await executeWithRetry(spec, async () => {
@@ -424,15 +426,28 @@ export function createPaymentManager(deps: PaymentManagerDeps): {
           })
           return assertWireSuccess(res, spec.id)
         }, { sleep: deps.sleep })
+        if (disposed || myProviderGen !== providerGen) {
+          // 提供方已变：整份商品目录属于旧提供方，直接丢弃响应，不污染新提供方目录。
+          return catalogSnapshot()
+        }
         if (disposed || myPublicGen !== publicGen || myRefreshGen !== catalogRefreshGen) {
           return catalogSnapshot()
         }
         const obj = data && typeof data === 'object' ? (data as Record<string, unknown>) : {}
         const rawList = Array.isArray(obj.products) ? obj.products : Array.isArray(obj.items) ? obj.items : []
-        productsList = rawList
+        let sanitized = rawList
           .map((item) => sanitizePaymentProduct(item, { allowLoopbackHttp: deps.allowLoopbackHttp }))
           .filter((p): p is PaymentProduct => Boolean(p))
           .slice(0, MAX_PRODUCTS)
+        if (myAccountGen !== accountGen) {
+          // 刷新期间切号：商品目录与账号无关仍可采信，但已购数量是旧账号数据，逐项剥离防串号。
+          sanitized = sanitized.map((p) => {
+            if (p.purchasedCount === undefined) return p
+            const { purchasedCount: _pc, ...rest } = p
+            return Object.freeze(rest)
+          })
+        }
+        productsList = sanitized
         catalogSyncedAt = deps.now()
         emit('catalog')
         return catalogSnapshot()
@@ -574,140 +589,155 @@ export function createPaymentManager(deps: PaymentManagerDeps): {
         productId: input.productId,
         quantity: input.quantity,
       })
-      if (
-        disposed
-        || myAccountGen !== accountGen
-        || myProviderGen !== providerGen
-        || deps.currentProvider().name !== pinnedProvider.name
-        || deps.isUsingExternalTransport() !== pinnedExternalTransport
-      ) {
-        throw new OnlineError('ONLINE_CONFLICT', '账号或支付提供方状态已变更，结算已中止', {
-          endpointId: 'payment.order.verify',
-        })
-      }
-
       const verifySpec = ONLINE_ENDPOINTS['payment.order.verify']
       const verifyEp = deps.resolveEndpoint(verifySpec.id)
-      const cbReq: PaymentCallbackStartRequest = {
-        orderId: order.orderId,
-        verifyUrl: verifyEp.url,
-        headers: verifyEp.headers,
-        ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
-      }
+      try {
+        if (
+          disposed
+          || myAccountGen !== accountGen
+          || myProviderGen !== providerGen
+          || deps.currentProvider().name !== pinnedProvider.name
+          || deps.isUsingExternalTransport() !== pinnedExternalTransport
+        ) {
+          throw new OnlineError('ONLINE_CONFLICT', '账号或支付提供方状态已变更，结算已中止', {
+            endpointId: verifySpec.id,
+          })
+        }
 
-      let rawCallback: PaymentCallbackStartResult
-      if (pinnedProvider.name !== 'builtin') {
-        if (typeof pinnedProvider.impl.startCheckout !== 'function') {
+        const cbReq: PaymentCallbackStartRequest = {
+          orderId: order.orderId,
+          verifyUrl: verifyEp.url,
+          headers: verifyEp.headers,
+          ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+        }
+
+        let rawCallback: PaymentCallbackStartResult
+        if (pinnedProvider.name !== 'builtin') {
+          if (typeof pinnedProvider.impl.startCheckout !== 'function') {
+            throw new OnlineError(
+              'PAYMENT_PROVIDER_UNSUPPORTED',
+              `所选第三方支付提供方「${pinnedProvider.name}」未实现 startCheckout（且绝不启动宿主支付回调通道）`,
+              { endpointId: verifySpec.id },
+            )
+          }
+          rawCallback = await pinnedProvider.impl.startCheckout(cbReq)
+        } else if (pinnedExternalTransport) {
           throw new OnlineError(
             'PAYMENT_PROVIDER_UNSUPPORTED',
-            `所选第三方支付提供方「${pinnedProvider.name}」未实现 startCheckout（且绝不启动宿主支付回调通道）`,
+            '当前已切换第三方网络传输适配器，禁止启动内置宿主支付回调监听',
             { endpointId: verifySpec.id },
           )
+        } else {
+          rawCallback = await deps.vaultPaymentCallbackStart(cbReq)
         }
-        rawCallback = await pinnedProvider.impl.startCheckout(cbReq)
-      } else if (pinnedExternalTransport) {
-        throw new OnlineError(
-          'PAYMENT_PROVIDER_UNSUPPORTED',
-          '当前已切换第三方网络传输适配器，禁止启动内置宿主支付回调监听',
-          { endpointId: verifySpec.id },
-        )
-      } else {
-        rawCallback = await deps.vaultPaymentCallbackStart(cbReq)
-      }
 
-      const forcedChannelKind: PaymentChannelKind | undefined =
-        pinnedProvider.name !== 'builtin' || pinnedExternalTransport ? 'external-adapter' : undefined
-      let callback: PaymentCallbackStartResult
-      try {
-        callback = sanitizeCallbackStartResult(rawCallback, forcedChannelKind)
-      } catch (err) {
-        const rawCid = rawCallback && typeof rawCallback === 'object' && typeof (rawCallback as { callbackId?: unknown }).callbackId === 'string'
-          ? (rawCallback as { callbackId: string }).callbackId.trim()
-          : ''
-        if (rawCid) {
+        const forcedChannelKind: PaymentChannelKind | undefined =
+          pinnedProvider.name !== 'builtin' || pinnedExternalTransport ? 'external-adapter' : undefined
+        let callback: PaymentCallbackStartResult
+        try {
+          callback = sanitizeCallbackStartResult(rawCallback, forcedChannelKind)
+        } catch (err) {
+          const rawCid = rawCallback && typeof rawCallback === 'object' && typeof (rawCallback as { callbackId?: unknown }).callbackId === 'string'
+            ? (rawCallback as { callbackId: string }).callbackId.trim()
+            : ''
+          if (rawCid) {
+            if (pinnedProvider.name === 'builtin' && !pinnedExternalTransport) {
+              await deps.vaultPaymentCallbackPoll({ callbackId: rawCid, action: 'cancel' }).catch(() => {})
+            } else if (pinnedProvider.name !== 'builtin' && typeof pinnedProvider.impl.pollCheckout === 'function') {
+              await pinnedProvider.impl.pollCheckout({ callbackId: rawCid, action: 'cancel' }).catch(() => {})
+            }
+          }
+          throw err
+        }
+
+        const cancelStartedCallback = async () => {
           if (pinnedProvider.name === 'builtin' && !pinnedExternalTransport) {
-            await deps.vaultPaymentCallbackPoll({ callbackId: rawCid, action: 'cancel' }).catch(() => {})
+            await deps.vaultPaymentCallbackPoll({ callbackId: callback.callbackId, action: 'cancel' }).catch(() => {})
           } else if (pinnedProvider.name !== 'builtin' && typeof pinnedProvider.impl.pollCheckout === 'function') {
-            await pinnedProvider.impl.pollCheckout({ callbackId: rawCid, action: 'cancel' }).catch(() => {})
+            await pinnedProvider.impl.pollCheckout({ callbackId: callback.callbackId, action: 'cancel' }).catch(() => {})
           }
         }
-        throw err
-      }
 
-      const cancelStartedCallback = async () => {
-        if (pinnedProvider.name === 'builtin' && !pinnedExternalTransport) {
-          await deps.vaultPaymentCallbackPoll({ callbackId: callback.callbackId, action: 'cancel' }).catch(() => {})
-        } else if (pinnedProvider.name !== 'builtin' && typeof pinnedProvider.impl.pollCheckout === 'function') {
-          await pinnedProvider.impl.pollCheckout({ callbackId: callback.callbackId, action: 'cancel' }).catch(() => {})
-        }
-      }
-
-      try {
-        if (
-          disposed
-          || myAccountGen !== accountGen
-          || myProviderGen !== providerGen
-          || deps.currentProvider().name !== pinnedProvider.name
-          || deps.isUsingExternalTransport() !== pinnedExternalTransport
-        ) {
-          throw new OnlineError('ONLINE_CONFLICT', '账号或支付提供方状态已变更，已取消新启动的支付回调', {
-            endpointId: verifySpec.id,
-          })
-        }
-
-        // 仅允许内置原生回环回调使用 127.0.0.1；第三方适配器和外部收银台 URL 始终遵守全局 allowLoopbackHttp
-        const allowCallbackLoopback = deps.allowLoopbackHttp
-          || (pinnedProvider.name === 'builtin' && !pinnedExternalTransport && callback.channelKind === 'host-loopback')
-        const safeCallbackUrl = validateEndpointUrl(callback.callbackUrl, {
-          allowLoopbackHttp: allowCallbackLoopback,
-          endpointId: 'payment.order.verify',
-        }).href
-
-        const updatedOrder: PaymentOrderSummary = Object.freeze({
-          ...order,
-          status: order.status === 'created' ? 'pending' : order.status,
-          channelKind: callback.channelKind,
-          providerName: order.providerName ?? pinnedProvider.name,
-          updatedAt: deps.now(),
-        })
-
-        if (input.openExternal) {
-          let targetUrl = safeCallbackUrl
-          if (updatedOrder.checkoutUrl) {
-            const validatedCheckout = validateEndpointUrl(updatedOrder.checkoutUrl, {
-              allowLoopbackHttp: deps.allowLoopbackHttp,
-              endpointId: 'payment.order.verify',
+        try {
+          if (
+            disposed
+            || myAccountGen !== accountGen
+            || myProviderGen !== providerGen
+            || deps.currentProvider().name !== pinnedProvider.name
+            || deps.isUsingExternalTransport() !== pinnedExternalTransport
+          ) {
+            throw new OnlineError('ONLINE_CONFLICT', '账号或支付提供方状态已变更，已取消新启动的支付回调', {
+              endpointId: verifySpec.id,
             })
-            const urlObj = new URL(validatedCheckout.href)
-            urlObj.searchParams.set('callbackUrl', safeCallbackUrl)
-            urlObj.searchParams.set('callbackNonce', callback.callbackNonce)
-            targetUrl = urlObj.href
           }
-          await input.openExternal(targetUrl)
-        }
 
-        if (
-          disposed
-          || myAccountGen !== accountGen
-          || myProviderGen !== providerGen
-          || deps.currentProvider().name !== pinnedProvider.name
-          || deps.isUsingExternalTransport() !== pinnedExternalTransport
-        ) {
-          throw new OnlineError('ONLINE_CONFLICT', '账号或支付提供方状态已变更，已取消本次结算', {
-            endpointId: verifySpec.id,
+          // 仅允许内置原生回环回调使用 127.0.0.1；第三方适配器和外部收银台 URL 始终遵守全局 allowLoopbackHttp
+          const allowCallbackLoopback = deps.allowLoopbackHttp
+            || (pinnedProvider.name === 'builtin' && !pinnedExternalTransport && callback.channelKind === 'host-loopback')
+          const safeCallbackUrl = validateEndpointUrl(callback.callbackUrl, {
+            allowLoopbackHttp: allowCallbackLoopback,
+            endpointId: 'payment.order.verify',
+          }).href
+
+          const updatedOrder: PaymentOrderSummary = Object.freeze({
+            ...order,
+            status: order.status === 'created' ? 'pending' : order.status,
+            channelKind: callback.channelKind,
+            providerName: order.providerName ?? pinnedProvider.name,
+            updatedAt: deps.now(),
           })
+
+          if (input.openExternal) {
+            let targetUrl = safeCallbackUrl
+            if (updatedOrder.checkoutUrl) {
+              const validatedCheckout = validateEndpointUrl(updatedOrder.checkoutUrl, {
+                allowLoopbackHttp: deps.allowLoopbackHttp,
+                endpointId: 'payment.order.verify',
+              })
+              // 只把回调地址与 nonce 带给与当前在线 API 线路同源的收银台（H-7 决策 A4）：
+              // 跨源第三方页面拿不到回调也不能验证 nonce，不应把宿主回环回调地址明文外发给不可信站点。
+              if (validatedCheckout.origin === verifyEp.origin) {
+                const urlObj = new URL(validatedCheckout.href)
+                urlObj.searchParams.set('callbackUrl', safeCallbackUrl)
+                urlObj.searchParams.set('callbackNonce', callback.callbackNonce)
+                targetUrl = urlObj.href
+              } else {
+                targetUrl = validatedCheckout.href
+              }
+            }
+            await input.openExternal(targetUrl)
+          }
+
+          if (
+            disposed
+            || myAccountGen !== accountGen
+            || myProviderGen !== providerGen
+            || deps.currentProvider().name !== pinnedProvider.name
+            || deps.isUsingExternalTransport() !== pinnedExternalTransport
+          ) {
+            throw new OnlineError('ONLINE_CONFLICT', '账号或支付提供方状态已变更，已取消本次结算', {
+              endpointId: verifySpec.id,
+            })
+          }
+
+          recordCallbackMapping(order.orderId, callback.callbackId, pinnedProvider.name)
+          upsertOrder(updatedOrder)
+          emit('checkout', { order: updatedOrder })
+
+          return Object.freeze({
+            order: updatedOrder,
+            callback,
+          })
+        } catch (err) {
+          await cancelStartedCallback()
+          throw err
         }
-
-        recordCallbackMapping(order.orderId, callback.callbackId, pinnedProvider.name)
-        upsertOrder(updatedOrder)
-        emit('checkout', { order: updatedOrder })
-
-        return Object.freeze({
-          order: updatedOrder,
-          callback,
-        })
       } catch (err) {
-        await cancelStartedCallback()
+        // create 之后的任何失败/中止路径：尽力取消服务端已建订单，避免孤儿订单滞留；
+        // 取消失败（离线、切号、提供方已切换等）不掩盖原始错误。
+        try {
+          await ordersService.cancel(order.orderId)
+        } catch { /* 尽力而为 */ }
         throw err
       }
     },
@@ -949,6 +979,9 @@ export function createPaymentManager(deps: PaymentManagerDeps): {
       balancesSyncedAt = undefined
       ordersList = []
       ordersSyncedAt = undefined
+      // 提供方切换后商品目录与同步时间一并作废：残留会让新提供方目录展示旧价目与旧购买入口
+      productsList = []
+      catalogSyncedAt = undefined
       orderToCallback.clear()
       callbackToProvider.clear()
       inflightCreates.clear()

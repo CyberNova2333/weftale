@@ -9,7 +9,7 @@ import type { ImplSlotDecl, MechanismSlotDecl } from '../../shared/contract-decl
 import { Registry } from '../../shared/registry'
 import { validateIr, type ScriptGraph } from '../../shared/ir'
 import { chapterCycle, orderChapters, validateChapter, type Chapter } from './chapters'
-import { createFlags, type FlagsService } from './flags'
+import { createFlags, FlagError, type FlagsService } from './flags'
 import { CORE_COMMAND_SET } from './core-commands'
 import { builtinRenderers } from './renderers'
 import { builtinAutoplay, type AutoplayPolicy } from './autoplay'
@@ -107,6 +107,7 @@ export function apply(ctx: Context, config: { source?: PlaybackSource; onNotice?
   const resolvePresentation = mech('script:resolve-presentation')
   const resolveFlow = mech('script:resolve-flow')
 
+  let graphOwners: ReadonlyMap<string, string> = new Map()
   const graphs = new Registry<ScriptGraph>(contract.registries[0]!, auth, {
     validate: (v) => {
       const r = validateIr(v)
@@ -114,6 +115,7 @@ export function apply(ctx: Context, config: { source?: PlaybackSource; onNotice?
     },
     // 剧本图正文的 id 必须与条目 ID（由 data/ 路径决定）一致，跨图引用「<图 ID>#<节点 ID>」才不会指错
     crossCheck: (entries) => ([...entries].some(([id, g]) => (g as ScriptGraph).id !== id) ? 'LOADER_MANIFEST_INVALID' : undefined),
+    owners: (owners) => { graphOwners = owners },
   })
   const chapters = new Registry<Chapter>(contract.registries[1]!, auth, { validate: validateChapter, crossCheck: chapterCycle })
 
@@ -130,10 +132,19 @@ export function apply(ctx: Context, config: { source?: PlaybackSource; onNotice?
   ctx.provide('script:graphs', graphs)
   ctx.provide('script:chapters', chapters)
 
+  const loaderService = () => ctx.get('kernel:loader') as { units(): Array<{ id: string; flagNamespaces?: readonly string[] }> }
+  const assertUnitFlagOwner = (ownerUnitId: string, flag: string) => {
+    const sep = flag.indexOf(':')
+    if (sep <= 0) throw new FlagError(`旗标名不合法：${flag}`)
+    const namespace = flag.slice(0, sep)
+    const owner = loaderService().units().find((unit) => unit.id === ownerUnitId)
+    if (!owner?.flagNamespaces?.includes(namespace)) {
+      throw new FlagError(`数据条目所属单元 ${ownerUnitId} 未声明旗标命名空间：${namespace}`)
+    }
+  }
   const flags = createFlags((flag) => {
     const namespace = flag.slice(0, flag.indexOf(':'))
-    const loader = ctx.get('kernel:loader') as { units(): Array<{ flagNamespaces?: readonly string[] }> }
-    if (!loader.units().some((unit) => unit.flagNamespaces?.includes(namespace))) throw new Error(`旗标命名空间没有已装载的所有者：${namespace}`)
+    if (!loaderService().units().some((unit) => unit.flagNamespaces?.includes(namespace))) throw new Error(`旗标命名空间没有已装载的所有者：${namespace}`)
   })
   const flagsService: FlagsService = {
     get: (n) => flags.get(n), has: (n) => flags.has(n), apply: (op) => flags.apply(op),
@@ -154,6 +165,8 @@ export function apply(ctx: Context, config: { source?: PlaybackSource; onNotice?
     dialog: () => dialog.current()?.impl,
     choice: () => choice.current()?.impl,
     flags,
+    graphOwner: config.source ? undefined : (id) => graphOwners.get(id),
+    assertFlagOwner: assertUnitFlagOwner,
     emit: (event, payload) => notify(ctx, event, payload),
     autoplay: () => autoplay.current()?.impl,
     progress: () => ctx.get('progress:stats') as ReturnType<NonNullable<VmDeps['progress']>>,
@@ -206,9 +219,17 @@ export function apply(ctx: Context, config: { source?: PlaybackSource; onNotice?
           if (signal?.aborted || epoch !== flowEpoch) {
             return { result: { status: 'stopped', at: vm.position ?? { graph: current, node: '', pc: 0, chapter: current } }, chapter: current }
           }
-          const { all, order } = listed()
+          const { all, order, hidden } = listed()
           const chapter = all.get(current)
           if (!chapter) throw new Error(`没有这个章节：${current}`)
+          if (first) {
+            if (hidden.includes(current) || !order.includes(current)) {
+              throw new Error(`章节不可直接进入（隐藏或锚点缺失）：${current}`)
+            }
+            if (!evaluate(chapter.requires)) {
+              throw new Error(`章节前置条件尚未满足：${current}`)
+            }
+          }
           if (first && nested) {
             popNested = vm.startNested(chapter.entry, seed, current)
             if (signal) {

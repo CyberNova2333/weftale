@@ -77,6 +77,31 @@ const timestamp = (value: number) => Number.isSafeInteger(value) && value >= 0
 
 const unit01 = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1
 
+const STAGE_PARAMS_MAX_DEPTH = 32
+const FORBIDDEN_PARAM_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+/** 递归校验并复制立绘 params：限制嵌套深度并拒绝原型污染保留键（H-11）。 */
+function sanitizeStageParams(value: unknown, depth = 0): unknown {
+  if (depth > STAGE_PARAMS_MAX_DEPTH) throw new Error('舞台快照立绘参数嵌套过深')
+  if (value === null || typeof value !== 'object') return value
+  if (Array.isArray(value)) return value.map((item) => sanitizeStageParams(item, depth + 1))
+  for (const key of Object.getOwnPropertyNames(value)) {
+    if (FORBIDDEN_PARAM_KEYS.has(key)) throw new Error(`舞台快照立绘参数包含禁止的原型键：${key}`)
+  }
+  const src = value as Record<string, unknown>
+  const out: Record<string, unknown> = {}
+  for (const key of Object.keys(src)) {
+    if (FORBIDDEN_PARAM_KEYS.has(key)) throw new Error(`舞台快照立绘参数包含禁止的原型键：${key}`)
+    Object.defineProperty(out, key, {
+      value: sanitizeStageParams(src[key], depth + 1),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    })
+  }
+  return out
+}
+
 /** 校验并复制舞台快照；形状不对即视为存档损坏。 */
 export function copyStageSnapshot(input: unknown): StageSnapshotData {
   const s = input as StageSnapshotData | null
@@ -91,7 +116,7 @@ export function copyStageSnapshot(input: unknown): StageSnapshotData {
   if (!cam || typeof cam.zoom !== 'number' || !Number.isFinite(cam.zoom) || cam.zoom <= 0 || !unit01(cam.x) || !unit01(cam.y)) throw new Error('舞台快照的镜头不合法')
   return {
     bg: s.bg,
-    cast: s.cast.map((c) => ({ id: c.id, asset: c.asset, position: c.position, ...(c.y !== undefined ? { y: c.y } : {}), ...(c.scale !== undefined ? { scale: c.scale } : {}), layer: c.layer, ...(c.params !== undefined ? { params: structuredClone(c.params) } : {}) })),
+    cast: s.cast.map((c) => ({ id: c.id, asset: c.asset, position: c.position, ...(c.y !== undefined ? { y: c.y } : {}), ...(c.scale !== undefined ? { scale: c.scale } : {}), layer: c.layer, ...(c.params !== undefined ? { params: sanitizeStageParams(c.params) as Record<string, unknown> } : {}) })),
     camera: { zoom: cam.zoom, x: cam.x, y: cam.y },
   }
 }

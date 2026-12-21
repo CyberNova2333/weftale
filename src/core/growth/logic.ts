@@ -76,6 +76,14 @@ export interface GrowthLogicDeps {
   flags(): Flags | undefined
   /** 当前有已装载所有者的旗标命名空间。 */
   owners(): ReadonlySet<string>
+  ownersByEntry?: {
+    profile(id: string): string | undefined
+    item(id: string): string | undefined
+    awakening(id: string): string | undefined
+    equipment(id: string): string | undefined
+    skillUp(id: string): string | undefined
+  }
+  assertFlagOwner?(ownerUnitId: string, flag: string): void
   formula(): { readonly name: string; readonly impl: Formula } | undefined
   resolveCap(input: CapInput): unknown
   resolveCost(input: CostInput): unknown
@@ -108,6 +116,7 @@ interface State {
   readonly table: GrowthTable
   readonly tableId: string
   readonly tier: number
+  readonly tierEntryId?: string
   readonly levelFlag: string
   readonly read: GrowthRead
 }
@@ -180,19 +189,27 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
     const owners = deps.owners()
     for (const name of names) if (!owners.has(namespaceOf(name))) throw new Error(`旗标命名空间没有已装载的所有者：${namespaceOf(name)}`)
   }
+  const checkEntryOwners = (checks: ReadonlyArray<{ readonly owner: string | undefined; readonly flag: string }>) => {
+    if (!deps.assertFlagOwner) return
+    for (const c of checks) {
+      if (c.owner !== undefined) deps.assertFlagOwner(c.owner, c.flag)
+    }
+  }
   /** 同一目标的觉醒条目按阶归位；重复阶即拒绝（Q117）。 */
   const progress = createGrowthProgress({ entries: deps.awakenings, skills: deps.skillUps, flag: name => flags().get(name), units: deps.units })
-  const awakeningEntries = (target: string): Map<number, GrowthAwakening> => {
+  const awakeningEntries = (target: string): { byTier: Map<number, GrowthAwakening>; idByTier: Map<number, string> } => {
     progress.check(target)
     const byTier = new Map<number, GrowthAwakening>()
+    const idByTier = new Map<number, string>()
     for (const id of deps.awakenings.ids()) {
       const entry = deps.awakenings.get(id)
       if (!entry) continue
       if (entry.profile !== target) continue
       if (byTier.has(entry.tier)) throw new Error(`觉醒条目 ${id} 的阶 ${entry.tier} 与其他条目重复`)
       byTier.set(entry.tier, entry)
+      idByTier.set(entry.tier, id)
     }
-    return byTier
+    return { byTier, idByTier }
   }
 
   /** 在给定等级上求上限、属性与下一级消耗；只读，不写任何东西。 */
@@ -222,7 +239,7 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
   const state = (target: string, worn?: readonly string[]): State => {
     const profile = deps.profiles.get(target)
     if (!profile) throw new Error(`养成目标不存在：${target}`)
-    const byTier = awakeningEntries(target)
+    const { byTier, idByTier } = awakeningEntries(target)
     const tier = currentTier(flags(), byTier)
     const eff = effective(profile, byTier, tier)
     const table = deps.tables.get(eff.table)
@@ -237,18 +254,26 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
       table,
       tableId: eff.table,
       tier,
+      ...(tier > 0 ? { tierEntryId: idByTier.get(tier) } : {}),
       levelFlag: eff.levelFlag,
       read: { ...read, tier, ...(awaken ? { awaken } : {}) },
     }
   }
 
   const equipments = createEquipments({ profiles: deps.profiles, definitions: deps.equipments, flags, owned,
+    checkOwners: (checks) => {
+      if (!deps.ownersByEntry) return
+      checkEntryOwners(checks.map((c) => ({
+        owner: c.kind === 'profile' ? deps.ownersByEntry!.profile(c.id) : deps.ownersByEntry!.equipment(c.id),
+        flag: c.flag,
+      })))
+    },
     preview: (target, worn) => { state(target, worn) } })
   const stats: GrowthStats = Object.freeze({
     read: (target: string) => structuredClone(state(target).read),
     enhance(target: string) {
       const service = flags()
-      const { profile, table, tableId, levelFlag, read: before } = state(target)
+      const { profile, table, tableId, tier, tierEntryId, levelFlag, read: before } = state(target)
       if (!before.next) throw new Error(`已达等级上限：${target}`)
       const { level, cost } = before.next
       const writes: FlagOp[] = []
@@ -262,6 +287,15 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
       const names = writes.map((op) => op.flag)
       if (new Set(names).size !== names.length) throw new Error('一次强化涉及的等级旗标与素材数量旗标须互不相同')
       owned(names)
+      if (deps.ownersByEntry) {
+        const levelOwner = tier === 0
+          ? deps.ownersByEntry.profile(target)
+          : (tierEntryId !== undefined ? deps.ownersByEntry.awakening(tierEntryId) : undefined)
+        checkEntryOwners([
+          { owner: levelOwner, flag: levelFlag },
+          ...cost.map(({ item }) => ({ owner: deps.ownersByEntry!.item(item), flag: definition(item).count })),
+        ])
+      }
       // 新等级的上限、属性与再下一级先算好：机制或公式出错时一项也不写
       const after = { ...before, ...at(target, profile, table, tableId, level) }
       for (const op of writes) service.apply(op)
@@ -273,8 +307,9 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
       const { profile, tier, read: current } = state(target)
       // 前置（Q117 裁定五）：当前阶满级才能觉醒
       if (current.level < current.cap) throw new Error(`当前阶未满级：等级 ${current.level} / ${current.cap}`)
-      const byTier = awakeningEntries(target)
+      const { byTier, idByTier } = awakeningEntries(target)
       const next = byTier.get(tier + 1)
+      const nextEntryId = idByTier.get(tier + 1)
       if (!next) throw new Error('已达觉醒上限')
       const nextTable = deps.tables.get(next.table)
       if (!nextTable) throw new Error(`属性表不存在：${next.table}`)
@@ -288,6 +323,14 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
       writes.push({ flag: next.flag, op: 'set', value: true })
       awakenClash(writes.map((op) => op.flag), [profile.level, ...[...byTier.values()].map((entry) => entry.level)])
       owned(writes.map((op) => op.flag))
+      if (deps.ownersByEntry && nextEntryId !== undefined) {
+        const awakenOwner = deps.ownersByEntry.awakening(nextEntryId)
+        checkEntryOwners([
+          { owner: awakenOwner, flag: next.flag },
+          { owner: awakenOwner, flag: next.level },
+          ...next.cost.map(({ item }) => ({ owner: deps.ownersByEntry!.item(item), flag: definition(item).count })),
+        ])
+      }
       // 新阶第 1 级的属性先算好：机制或公式在新阶表出错时一项也不写
       const newLevel = levelOf(service, next.level)
       const computed = at(target, profile, nextTable, next.table, newLevel)
@@ -327,6 +370,7 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
       const total = countOf(service, entry) + count
       if (!Number.isSafeInteger(total)) throw new Error('素材数量超出可精确表示的范围')
       owned([entry.count])
+      if (deps.ownersByEntry) checkEntryOwners([{ owner: deps.ownersByEntry.item(item), flag: entry.count }])
       service.apply({ flag: entry.count, op: 'set', value: total })
       return total
     },
@@ -334,7 +378,7 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
   const skills = createSkills({ definitions: deps.skillUps, flags,
     checkProgress: progress.checkSkill,
     checkTarget(target) { if (!deps.profiles.get(target)) throw new Error(`养成目标不存在：${target}`) },
-    prepare(cost, level, value) {
+    prepare(cost, level, value, skillUpId) {
       const service = flags()
       const writes: FlagOp[] = cost.map(({ item, count }) => {
         const entry = definition(item)
@@ -346,6 +390,12 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
       const names = writes.map(op => op.flag)
       if (new Set(names).size !== names.length) throw new Error('技能等级与消耗旗标不得复用')
       owned(names)
+      if (deps.ownersByEntry) {
+        checkEntryOwners([
+          ...(skillUpId !== undefined ? [{ owner: deps.ownersByEntry.skillUp(skillUpId), flag: level }] : []),
+          ...cost.map(({ item }) => ({ owner: deps.ownersByEntry!.item(item), flag: definition(item).count })),
+        ])
+      }
       return writes
     },
   })

@@ -498,14 +498,22 @@ export function rebuildProvenanceForRecord(
       ?? existingRecords.find((r) => blockLocation(r.blockId)[2] === ns)
     const hinted = hintedProvenances.find((r) => blockLocation(r.blockId)[2] === ns && blockLocation(r.blockId)[1] === record.slot)
       ?? hintedProvenances.find((r) => blockLocation(r.blockId)[2] === ns)
+    const prefixHits = missingRecordUnits.filter((u) => u.id === ns || u.id.startsWith(`${ns}.`))
+    const safeNs = ns.toLowerCase().replace(/[^a-z0-9.-]/g, '-').replace(/^-+/, '') || 'ns'
     const matchedUnit = existing
       ? { id: existing.unitId, version: existing.version, unitName: existing.unitName }
       : hinted
         ? { id: hinted.unitId, version: hinted.version, unitName: hinted.unitName }
         : missingRecordUnits.length === 1
           ? { id: missingRecordUnits[0]!.id, version: missingRecordUnits[0]!.version, unitName: missingRecordUnits[0]!.id }
-          : undefined
-    if (!matchedUnit) continue
+          : prefixHits.length === 1
+            ? { id: prefixHits[0]!.id, version: prefixHits[0]!.version, unitName: prefixHits[0]!.id }
+            : {
+                // 多未装载单元且无历史线索时绝不丢弃归属，以保守 closed 未归属记录纳入 GC 审计视野（H-11）
+                id: `unattributed.${safeNs}`.slice(0, 128),
+                version: '0.0.0',
+                unitName: `未归属数据（${ns}）`.slice(0, 128),
+              }
     out.push({
       schema: 2,
       unitId: matchedUnit.id,

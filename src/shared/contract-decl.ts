@@ -69,8 +69,8 @@ export interface ImplSlotDecl {
 /** 接受数据包写入的 registry（TBD 5，doc-v1.17.0）：以同名服务对外只读（附录 D Q43）。 */
 export interface RegistryDecl {
   name: string
-  /** 新建条目的缺省 policy；数据条目只取 closed／public（TBD 7）。 */
-  policy: 'closed' | 'public'
+  /** 新建条目的写入开放度；设为 trusted 时写入须经 Guard 阶段 A 用户授权确认（H-10）。 */
+  policy: Policy
   /** 条目校验所用 schema 的名字，由所属大插件提供校验函数。 */
   schema?: string
   /** 覆盖既有条目的策略，默认为 closed（只许新增，不许改写其他单元条目）。 */
@@ -183,7 +183,7 @@ export function validateContractDecl(decl: ContractDecl): string[] {
     // registry 可与同名服务并列：服务一项承载其只读查询服务的 policy（§18 Translate：translate:rules 的查询服务为 trusted）
     if (!decl.services.some((s) => s.name === r.name)) unique(r.name)
     if (!SERVICE.test(r.name) || NOTIFY.test(r.name)) errors.push(`registry 名须为 <域>:<名>：${r.name}`)
-    if (r.policy !== 'closed' && r.policy !== 'public') errors.push(`registry 条目的 policy 只取 closed 或 public：${r.name}`)
+    if (!VALID_POLICIES.has(r.policy)) errors.push(`registry 条目的 policy 不合法：${r.name}`)
     if (r.overridePolicy !== undefined && !VALID_POLICIES.has(r.overridePolicy)) {
       errors.push(`registry 的 overridePolicy 不合法：${r.name}`)
     }

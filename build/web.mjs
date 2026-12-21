@@ -8,6 +8,7 @@ import { build } from 'vite'
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3)
 const profile = arg('profile')
 if (profile) process.env.ADV_DISTRIBUTION_PROFILE = profile
+process.env.ADV_BUILD_TARGET = 'runtime'
 process.env.ADV_BUILD_HOST = 'web'
 process.env.ADV_WEB_PAGES = process.argv.includes('--pages') ? '1' : '0'
 process.env.ADV_WEB_SHELL_ORIGIN = arg('shell-origin') ?? process.env.ADV_WEB_SHELL_ORIGIN ?? ''

@@ -11,6 +11,10 @@ import type { SerializedOnlineError } from './online-errors'
 
 export const ONLINE_PROTOCOL_VERSION = 1 as const
 
+const NET_TRANSPORT_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/
+export const isNetTransportName = (value: unknown): value is string =>
+  typeof value === 'string' && NET_TRANSPORT_NAME.test(value)
+
 /** 宿主持有凭据保险库的隔离等级（§22.3 R2、§16.10、§32.2 #6）。 */
 export type OnlineVaultIsolation =
   /** Tauri Rust 原生保险库：令牌持久化在应用数据目录，鉴权与 HTTPS 在 Rust 侧完成，令牌永不进入 WebView JS。 */

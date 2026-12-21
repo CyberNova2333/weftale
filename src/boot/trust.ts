@@ -5,16 +5,9 @@
 import '../trust/trust.css'
 import { pagesScopeReady, preparedTrustVersion } from '../host/web/offline'
 import { serveTrustPage } from '../trust/page'
-import { createIsolatedOnlineVault } from '../trust/online-vault'
 import { startTrustUi } from '../trust/ui/app'
 import { indexedDbTrustStorage } from '../host/web/trust-store'
-import { indexedDbOnlineVaultStore } from '../host/web/online-vault'
-import { indexedDbRegistryStorage } from '../host/web/registry-store'
 import { tauriTrustStorage } from '../host/tauri/trust-store'
-import { tauriTrustOnlineVault } from '../host/tauri/online-vault'
-import { tauriRegistryHost } from '../host/tauri/registry-store'
-import { createRegistryHostContext } from '../host/shared/registry-context'
-import { createRegistryVault } from '../trust/registry-vault'
 import { hasTauri, invoke, tauriOrigin } from '../host/tauri/ipc'
 import { EMBEDDED_REGISTRY_ROOT, EMBEDDED_SIGNING_LIST, PREVIOUS_SIGNING_ROOT_KEY, SIGNING_ROOT_KEY, frameworkVersion } from 'virtual:adv-build'
 import { decodeRootPublicKey } from '../shared/signing-list'
@@ -22,6 +15,11 @@ import { decodeRootPublicKey } from '../shared/signing-list'
 declare const __ADV_SHELL_ORIGIN__: string
 declare const __ADV_BUILD_CHANNEL__: string
 declare const __ADV_WEB_PAGES__: boolean
+declare const __ADV_PROFILE_SHOP_MODE__: string
+declare const __ADV_PROFILE_ONLINE__: boolean
+
+const SHOP_ENABLED = typeof __ADV_PROFILE_SHOP_MODE__ !== 'undefined' ? __ADV_PROFILE_SHOP_MODE__ !== 'disabled' : true
+const ONLINE_ENABLED = typeof __ADV_PROFILE_ONLINE__ !== 'undefined' ? __ADV_PROFILE_ONLINE__ : true
 
 // 信任页自己的运行环境判断（本文档唯一一处）
 async function start() {
@@ -32,33 +30,60 @@ async function start() {
   }
   const ui = startTrustUi(document.body)
   const allowLoopbackHttp = typeof __ADV_BUILD_CHANNEL__ !== 'undefined' && __ADV_BUILD_CHANNEL__ === 'debug'
-  const tauriRegistry = tauri ? tauriRegistryHost() : undefined
-  let trustedRoot: unknown = EMBEDDED_REGISTRY_ROOT
-  if (trustedRoot === undefined && tauri && typeof __ADV_BUILD_CHANNEL__ !== 'undefined' && __ADV_BUILD_CHANNEL__ === 'debug') {
-    try {
-      const debugRoot = await invoke<unknown>('host.debug.registry.root')
-      if (debugRoot !== null && debugRoot !== undefined) trustedRoot = debugRoot
-    } catch {}
+
+  let registryVault: import('../trust/registry-vault').TrustRegistryVaultHandler | undefined
+  if (SHOP_ENABLED) {
+    const [
+      { indexedDbRegistryStorage },
+      { tauriRegistryHost },
+      { createRegistryHostContext },
+      { createRegistryVault },
+    ] = await Promise.all([
+      import('../host/web/registry-store'),
+      import('../host/tauri/registry-store'),
+      import('../host/shared/registry-context'),
+      import('../trust/registry-vault'),
+    ])
+    const tauriRegistry = tauri ? tauriRegistryHost() : undefined
+    let trustedRoot: unknown = EMBEDDED_REGISTRY_ROOT
+    if (trustedRoot === undefined && tauri && typeof __ADV_BUILD_CHANNEL__ !== 'undefined' && __ADV_BUILD_CHANNEL__ === 'debug') {
+      try {
+        const debugRoot = await invoke<unknown>('host.debug.registry.root')
+        if (debugRoot !== null && debugRoot !== undefined) trustedRoot = debugRoot
+      } catch {}
+    }
+    registryVault = createRegistryVault({
+      host: createRegistryHostContext(frameworkVersion, tauri ? 'tauri' : 'web'),
+      storage: tauriRegistry ? tauriRegistry.storage : indexedDbRegistryStorage(),
+      ...(trustedRoot !== undefined ? { trustedRoot } : {}),
+      ...(tauriRegistry ? {
+        fetchMeta: tauriRegistry.fetchMeta,
+        downloadBlob: tauriRegistry.downloadBlob,
+        takeLaunchIntent: tauriRegistry.takeLaunchIntent,
+      } : {}),
+      onConfirm: (pending) => ui.registryConfirm(pending),
+    })
   }
-  const registryVault = createRegistryVault({
-    host: createRegistryHostContext(frameworkVersion, tauri ? 'tauri' : 'web'),
-    storage: tauriRegistry ? tauriRegistry.storage : indexedDbRegistryStorage(),
-    ...(trustedRoot !== undefined ? { trustedRoot } : {}),
-    ...(tauriRegistry ? {
-      fetchMeta: tauriRegistry.fetchMeta,
-      downloadBlob: tauriRegistry.downloadBlob,
-      takeLaunchIntent: tauriRegistry.takeLaunchIntent,
-    } : {}),
-    onConfirm: (pending) => ui.registryConfirm(pending),
-  })
+
+  let onlineVault: import('../trust/online-vault').TrustOnlineVaultHandler | undefined
+  if (ONLINE_ENABLED) {
+    if (tauri) {
+      const { tauriTrustOnlineVault } = await import('../host/tauri/online-vault')
+      onlineVault = tauriTrustOnlineVault()
+    } else {
+      const [{ createIsolatedOnlineVault }, { indexedDbOnlineVaultStore }] = await Promise.all([
+        import('../trust/online-vault'),
+        import('../host/web/online-vault'),
+      ])
+      onlineVault = createIsolatedOnlineVault({ store: indexedDbOnlineVaultStore(), allowLoopbackHttp })
+    }
+  }
 
   serveTrustPage({
     shellOrigin: tauri ? tauriOrigin('tauri') : __ADV_SHELL_ORIGIN__,
     storage: tauri ? tauriTrustStorage() : indexedDbTrustStorage(),
-    onlineVault: tauri
-      ? tauriTrustOnlineVault()
-      : createIsolatedOnlineVault({ store: indexedDbOnlineVaultStore(), allowLoopbackHttp }),
-    registryVault,
+    ...(onlineVault ? { onlineVault } : {}),
+    ...(registryVault ? { registryVault } : {}),
     rootKey: SIGNING_ROOT_KEY === undefined ? undefined : decodeRootPublicKey(SIGNING_ROOT_KEY),
     previousRootKey: PREVIOUS_SIGNING_ROOT_KEY === undefined ? undefined : decodeRootPublicKey(PREVIOUS_SIGNING_ROOT_KEY),
     embeddedSigningList: EMBEDDED_SIGNING_LIST,

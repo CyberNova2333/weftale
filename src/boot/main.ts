@@ -316,11 +316,8 @@ async function bootSteps(run: BootRun): Promise<BootResult> {
             ...(openHotfixHostPack ? { openHostPack: openHotfixHostPack } : {}),
             installHotfixPack: async (_pkg: unknown, source: ZipSource, unitIds: readonly string[]) => {
               if (!control) return [{ status: 'rejected' as const, code: 'GUARD_INDETERMINATE', detail: '内核控制面尚未就绪' }]
-              const existing = new Set(control.units().map((u) => u.id))
-              for (const id of unitIds) {
-                if (existing.has(id)) await control.unload(id)
-              }
-              return control.load({ form: 'zip', source })
+              // 热更新替换装载：判定与用户裁决全部通过之后才卸旧装新；失败或拒绝时旧单元保持原状
+              return control.replace({ form: 'zip', source }, { replaceIds: unitIds })
             },
             onOnlineControl: (online: OnlineControl) => { onlineControl = online },
           },

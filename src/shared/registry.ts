@@ -47,6 +47,10 @@ export interface RegistryOptions {
    * 「最后装载者」取舍（如 ui:screen-defaults，附录 D Q84）。不含单元身份，也不经服务对外（Q43）。
    */
   layers?(order: ReadonlyArray<readonly string[]>): void
+  /**
+   * 仅交给创建 registry 的大插件校验条目所属单元（如旗标命名空间归属），不经服务对外暴露（Q43）。
+   */
+  owners?(owners: ReadonlyMap<string, string>): void
 }
 
 interface Layer {
@@ -56,7 +60,7 @@ interface Layer {
   byId: ReadonlyMap<string, readonly LayerEntry[]>
 }
 
-type Effective = { value: unknown; policy: EntryPolicy }
+type Effective = { value: unknown; policy: EntryPolicy; owner: string }
 
 function indexLayer(unitId: string, entries: LayerEntry[]): Layer {
   const byId = new Map<string, LayerEntry[]>()
@@ -131,7 +135,7 @@ export class Registry<T = unknown> {
   readonly #authorizer: () => WriteAuthorizer | undefined
   readonly #options: RegistryOptions
   readonly #layers: Layer[] = []
-  #effective = new Map<string, { value: unknown; policy: EntryPolicy }>()
+  #effective = new Map<string, Effective>()
   readonly #listeners = new Set<(changed: readonly string[]) => void>()
 
   constructor(decl: RegistryDecl, authorizer: () => WriteAuthorizer | undefined, options: RegistryOptions = {}) {
@@ -228,7 +232,8 @@ export class Registry<T = unknown> {
             const problem = this.#options.validate?.(value)
             if (typeof problem === 'string') throw new RegistryError('LOADER_MANIFEST_INVALID', `${e.id}：${problem}`)
             if (problem) throw new RegistryError(problem.code, `${e.id}：${problem.detail}`)
-            current = { value, policy: prev?.policy ?? e.policy ?? this.#decl.policy }
+            const defaultPolicy: EntryPolicy = this.#decl.policy === 'closed' ? 'closed' : 'public'
+            current = { value, policy: prev?.policy ?? e.policy ?? defaultPolicy, owner: layer.unitId }
           } catch (error) {
             if (strict && layer === last) throw error
             // 重算或旧层：该条目在本层之后失效，暂不出现
@@ -271,6 +276,14 @@ export class Registry<T = unknown> {
     }
   }
 
+  #reportOwners(): void {
+    try {
+      this.#options.owners?.(new Map([...this.#effective].map(([k, v]) => [k, v.owner])))
+    } catch (error) {
+      console.warn(`[registry] ${this.#decl.name} 的所有者回调出错`, error)
+    }
+  }
+
   /** 提交新的生效表；只比较受影响的条目，其余条目沿用同一份生效值、不会变化。 */
   #commit(next: Map<string, Effective>, affected: ReadonlySet<string>): void {
     const changed: string[] = []
@@ -279,16 +292,18 @@ export class Registry<T = unknown> {
       const b = next.get(id)
       let equal = false
       try {
-        equal = JSON.stringify(a) === JSON.stringify(b)
+        equal = JSON.stringify(a ? { value: a.value, policy: a.policy } : undefined)
+          === JSON.stringify(b ? { value: b.value, policy: b.policy } : undefined)
       } catch {
         // A generic registry value may contain a cycle or a non-JSON primitive.
         // It is still a valid state transition; comparison must not throw after
         // mountLayer has accepted the new layer.
-        equal = a === b
+        equal = a?.value === b?.value && a?.policy === b?.policy
       }
       if (!equal) changed.push(id)
     }
     this.#effective = next
+    this.#reportOwners()
     if (changed.length === 0) return
     for (const l of [...this.#listeners]) {
       try {

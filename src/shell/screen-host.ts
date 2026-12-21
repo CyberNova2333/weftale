@@ -9,7 +9,7 @@ import type { NavigatorService, ScreenEntry, ScreenState } from '../core/platfor
 
 export interface ScreenHostDeps {
   navigator: NavigatorService
-  resolve(screen: string): { name: string; impl: ScreenEntry } | undefined
+  resolve(screen: string): { name: string; impl: ScreenEntry; builtin?: boolean } | undefined
   /** 界面名 → 挂载它的容器。 */
   container(screen: string): HTMLElement
   /** 栈顶换成这个界面之后（外壳据此切换播放区与主内容区的显隐、返回胶囊等）。 */
@@ -30,6 +30,7 @@ export interface ScreenHost {
 interface Layer {
   readonly state: ScreenState
   readonly impl: ScreenEntry
+  readonly deactivate: () => void
   readonly dispose: () => void
   readonly element: HTMLElement
 }
@@ -38,6 +39,7 @@ export function mountScreenHost(deps: ScreenHostDeps, bottom: { screen: string; 
   /** 按压栈顺序排列；与导航栈的前缀一一对应。 */
   const layers: Layer[] = []
   const drop = (layer: Layer) => {
+    layer.deactivate()
     try {
       layer.dispose()
     } catch (error) {
@@ -60,19 +62,30 @@ export function mountScreenHost(deps: ScreenHostDeps, bottom: { screen: string; 
       deps.mounted(top.state)
     }
   }
-  const mount = (state: ScreenState, resolved: { impl: ScreenEntry }): Layer | undefined => {
+  const mount = (state: ScreenState, resolved: { impl: ScreenEntry; builtin?: boolean }): Layer | undefined => {
     const element = document.createElement('div')
     element.className = 'screen-layer'
     element.dataset.screen = state.name
     deps.container(state.name).append(element)
+    let active = true
+    const isBuiltin = resolved.builtin === true
+    const isTop = () => active && layers.at(-1)?.state === state
     try {
       const dispose = resolved.impl.render(element, {
         params: state.params,
-        navigate: (name, params) => deps.navigator.open(name, params),
-        back: () => deps.navigator.back(),
+        navigate: (name, params) => {
+          if (!active) return
+          if (!isBuiltin) {
+            if (!isTop()) return
+            if (name.startsWith('core:')) throw new Error(`非内置界面不得直接导航到内置核心界面：${name}`)
+          }
+          deps.navigator.open(name, params)
+        },
+        back: () => (isTop() ? deps.navigator.back() : false),
       })
-      return { state, impl: resolved.impl, dispose, element }
+      return { state, impl: resolved.impl, deactivate: () => { active = false }, dispose, element }
     } catch (error) {
+      active = false
       element.remove()
       deps.failed(error, state)
       if (deps.navigator.current() === state) deps.navigator.back()

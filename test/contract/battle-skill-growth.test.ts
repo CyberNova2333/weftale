@@ -88,11 +88,12 @@ it('坏等级表和重复强化定义整包装载拒绝；缺目标与上限不�
 
 it('技能独立于基础属性映射；可与觉醒换表和装备加算共同进入同一开局', async () => {
   f = await growthSaveHarness(true, true)
+  // 覆写的 profile 与新增装备按「最后修改者拥有条目」归属本包，旗标须落在自声明命名空间。
   const spec = await loadBattleSkills(f.h, grownUnit, {
-    'data/growth/profiles/demo/hero.json': value({ table: 'demo:base', level: 'demo:level', equipments: { 'demo:band': 'demo:equipped' } }),
-    'data/growth/equipments/demo/band.json': value({ name: '护环', stats: { power: 5 }, count: 'demo:bands' }),
+    'data/growth/profiles/demo/hero.json': value({ table: 'demo:base', level: 'armory:level', equipments: { 'demo:band': 'armory:equipped' } }),
+    'data/growth/equipments/demo/band.json': value({ name: '护环', stats: { power: 5 }, count: 'armory:bands' }),
     'data/battle/growth-links/demo/hero.json': value({ unit: 'test:ember', target: 'demo:hero', stats: { atk: 'power' } }),
-  })
+  }, ['armory'])
   const equipment = f.h.root.get('growth:equipments') as GrowthEquipments
   equipment.grant('demo:band'); equipment.equip('demo:hero', 'demo:band')
   f.items.grant('demo:stone', 2)

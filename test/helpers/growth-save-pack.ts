@@ -8,18 +8,18 @@ import type { SaveSlotsService } from '../../src/core/save/index'
 import type { SaveBackend } from '../../src/core/save/data'
 import type { ImplSlot } from '../../src/shared/slots'
 
-export const awakeningDependency = { id: 'demo:first', profile: 'demo:hero', tier: 1, flag: 'demo:awakened' }
-export const skillDependency = { id: 'demo:training', target: 'demo:hero', skill: 'demo:focus', flag: 'demo:skill-level' }
+export const awakeningDependency = { id: 'demo:first', profile: 'demo:hero', tier: 1, flag: 'awaken:awakened' }
+export const skillDependency = { id: 'demo:training', target: 'demo:hero', skill: 'demo:focus', flag: 'skill:level' }
 const value = (data: unknown) => JSON.stringify({ value: data })
-export async function loadAwakening(h: Harness, version = '1.0.0', flag = 'demo:awakened', tier = 1) {
-  const files = await makeUnit({ ...baseManifest, id: 'demo.awakening', version, kind: 'datapack', ir: '^1' }, {
-    'data/growth/awakenings/demo/first.json': value({ profile: 'demo:hero', tier, flag, table: 'demo:next', level: 'demo:next-level', cost: [{ item: 'demo:stone', count: 1 }] }),
+export async function loadAwakening(h: Harness, version = '1.0.0', flag = 'awaken:awakened', tier = 1) {
+  const files = await makeUnit({ ...baseManifest, id: 'demo.awakening', version, kind: 'datapack', ir: '^1', flagNamespaces: ['awaken'] }, {
+    'data/growth/awakenings/demo/first.json': value({ profile: 'demo:hero', tier, flag, table: 'demo:next', level: 'awaken:next-level', cost: [{ item: 'demo:stone', count: 1 }] }),
   })
   const result = await h.control.load({ form: 'builtin', source: { files } })
   if (result[0]?.status !== 'loaded') throw new Error(`觉醒夹具装载失败：${JSON.stringify(result)}`)
 }
 export async function loadSkillUpgrade(h: Harness, version = '1.0.0', flag = skillDependency.flag) {
-  const files = await makeUnit({ ...baseManifest, id: 'demo.skill-data', version, kind: 'datapack', ir: '^1' }, {
+  const files = await makeUnit({ ...baseManifest, id: 'demo.skill-data', version, kind: 'datapack', ir: '^1', flagNamespaces: ['skill'] }, {
     'data/growth/skill-ups/demo/training.json': value({ target: 'demo:hero', skill: 'demo:focus', level: flag, cap: 2, costs: { 1: [{ item: 'demo:stone', count: 1 }] } }),
   })
   const result = await h.control.load({ form: 'builtin', source: { files } })

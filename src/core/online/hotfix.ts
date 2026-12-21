@@ -483,7 +483,7 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
       if (outcomes.length === 0 || failedOutcome) {
         const code = failedOutcome?.code ?? 'GUARD_INDETERMINATE'
         const msg = failedOutcome?.detail ?? `准入装载未通过：${code}`
-        task.state = code === 'GUARD_USER_DECLINED' ? 'error-retry' : 'error-fatal'
+        task.state = code === 'LOADER_USER_DECLINED' ? 'error-retry' : 'error-fatal'
         task.errorCode = code
         task.detail = msg
         notifyAll()
@@ -584,8 +584,9 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
     if (!deps.updateSigningList) {
       return Object.freeze({ updated: false, error: '当前运行未挂载官方签名清单更新通道' })
     }
+    let payload: unknown
     try {
-      const payload = await executeWithRetry(spec, async () => {
+      payload = await executeWithRetry(spec, async () => {
         const ep = deps.resolveEndpoint(spec.id)
         const wireRes = await deps.sendPublic({
           endpointId: spec.id,
@@ -596,17 +597,6 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
         })
         return assertWireSuccess(wireRes, spec.id)
       }, { sleep: deps.sleep })
-      if (disposed) {
-        return Object.freeze({ updated: false, skippedOffline: true })
-      }
-      const updated = await deps.updateSigningList(payload)
-      if (disposed) {
-        return Object.freeze({ updated: false, skippedOffline: true })
-      }
-      signingListUpdated = updated
-      signingListSyncedAt = deps.now()
-      notifyAll()
-      return Object.freeze({ updated })
     } catch (error) {
       const err = error instanceof OnlineError
         ? error
@@ -616,6 +606,24 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
       }
       throw err
     }
+    if (disposed) {
+      return Object.freeze({ updated: false, skippedOffline: true })
+    }
+    // 取网络与更新签名名单分开：名单校验或回滚失败是数据问题，不是离线问题，
+    // 不能落成 ONLINE_OFFLINE（否则 check() 的 silentOffline 会把它吞掉）。
+    let updated: boolean
+    try {
+      updated = await deps.updateSigningList(payload)
+    } catch (error) {
+      throw new OnlineError('HOTFIX_MANIFEST_INVALID', error instanceof Error ? error.message : String(error), { endpointId: spec.id })
+    }
+    if (disposed) {
+      return Object.freeze({ updated: false, skippedOffline: true })
+    }
+    signingListUpdated = updated
+    signingListSyncedAt = deps.now()
+    notifyAll()
+    return Object.freeze({ updated })
   }
 
   const service: HotfixService = {
@@ -658,8 +666,16 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
       if (!options?.skipSigningList && deps.updateSigningList) {
         try {
           await syncSigningList({ silentOffline: true })
-        } catch {
-          // 签名清单校验失败不阻断检查热更新清单（可单独调用 syncSigningList 排查）
+        } catch (error) {
+          // syncSigningList 的 silentOffline 已把离线类失败转为静默返回；能抛到这里的是验签或回滚失败，
+          // 必须浮出：记入 lastError 并重抛，不再空吞（否则被篡改的远程签名清单会被当成正常离线）。
+          const err = error instanceof OnlineError ? error : new OnlineError(
+            'ONLINE_OFFLINE', error instanceof Error ? error.message : String(error), { endpointId: 'online.signing-list' })
+          lastError = err.message
+          lastErrorCode = err.code
+          phase = 'error'
+          notifyAll()
+          throw err
         }
       }
       if (disposed || myCheckGen !== checkGen) {
@@ -722,8 +738,11 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
             })
             continue
           }
-          const existing = loaded.find((u) => u.id === pkg.id)
-          const sameVersion = existing !== undefined && existing.version === pkg.version
+          // 安装进行中的单元不按已装载快照判定（非阻塞对账）：快照读到的是安装中途的陈旧版本，
+          // 会让「已存在 · 本轮未核验哈希」或版本箭头误报；保持「等待下载」，安装结束后由下一轮 check() 给出准确状态。
+          const installing = activeInstalls.has(pkg.id)
+          const existing = installing ? undefined : loaded.find((u) => u.id === pkg.id)
+          const sameVersion = !installing && existing !== undefined && existing.version === pkg.version
           nextTasks.push({
             key: `hotfix:${pkg.id}@${pkg.version}`,
             entry: pkg,

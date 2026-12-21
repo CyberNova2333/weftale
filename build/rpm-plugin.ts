@@ -217,14 +217,30 @@ export function rpmPlugin(channel: BuildChannel, target: BuildTarget = 'runtime'
     generateBundle: {
       order: 'post',
       handler(_options, bundle) {
-        if (target === 'runtime' && bundle['core/author.js']) {
-          this.error('INV-DIST-009：runtime 产物中不得包含编辑器根插件 core/author.js')
+        const chunkModules = (file: { readonly type: string; readonly modules?: Readonly<Record<string, unknown>> }) =>
+          file.type === 'chunk' ? Object.keys(file.modules ?? {}).map((m) => m.replaceAll('\\', '/')) : []
+        const assertNoModule = (pattern: string, message: string) => {
+          for (const file of Object.values(bundle)) {
+            if (file.type !== 'chunk') continue
+            if (chunkModules(file).some((m) => m.includes(pattern))) {
+              this.error(`${message}（位于 ${file.fileName}，匹配 ${pattern}）`)
+            }
+          }
+        }
+        if (target === 'runtime') {
+          if (bundle['core/author.js']) {
+            this.error('INV-DIST-009：runtime 产物中不得包含编辑器根插件 core/author.js')
+          }
+          assertNoModule('/src/core/author/', 'INV-DIST-009：runtime 产物模块图仍包含编辑器代码')
         }
         const profile = resolvedProfile?.profile
         if (profile && target === 'runtime') {
           for (const optId of OPTIONAL_OFFICIAL_PLUGINS) {
-            if (!profile.officialPlugins[optId] && bundle[`core/${optId}.js`]) {
-              this.error(`分布配置裁剪失败：产物仍包含已禁用的官方插件 core/${optId}.js`)
+            if (!profile.officialPlugins[optId]) {
+              if (bundle[`core/${optId}.js`]) {
+                this.error(`分布配置裁剪失败：产物仍包含已禁用的官方插件 core/${optId}.js`)
+              }
+              assertNoModule(`/src/core/${optId}/`, `分布配置裁剪失败：产物模块图仍包含已禁用的官方插件 ${optId}`)
             }
           }
           if (profile.capabilities.extensionShop.mode === 'disabled') {
@@ -233,6 +249,8 @@ export function rpmPlugin(channel: BuildChannel, target: BuildTarget = 'runtime'
                 this.error(`分布配置裁剪失败：extensionShop 已禁用，但 ${file.fileName} 仍包含扩展商店协调器代码`)
               }
             }
+            assertNoModule('/src/boot/registry-coordinator', '分布配置裁剪失败：extensionShop 已禁用，模块图仍包含扩展商店协调器')
+            assertNoModule('/src/trust/registry-vault', '分布配置裁剪失败：extensionShop 已禁用，模块图仍包含扩展商店保险库')
           }
           if (!profile.capabilities.online) {
             for (const file of Object.values(bundle)) {
@@ -240,6 +258,8 @@ export function rpmPlugin(channel: BuildChannel, target: BuildTarget = 'runtime'
                 this.error(`分布配置裁剪失败：online 已禁用，但 ${file.fileName} 仍包含联机中心界面代码`)
               }
             }
+            assertNoModule('/src/core/online/', '分布配置裁剪失败：online 已禁用，模块图仍包含联机根插件代码')
+            assertNoModule('/src/shell/online-hub', '分布配置裁剪失败：online 已禁用，模块图仍包含联机中心界面模块')
           }
         }
         const hashes: Record<string, string> = {}

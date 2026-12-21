@@ -236,6 +236,7 @@ function validateGraphsCollection(graphs: ReadonlyMap<string, Draft>, declaredNa
 async function verifySignedPluginUnit(
   input: AttachedSignedPluginInput,
   pathPrefix = '',
+  newPublication = false,
 ): Promise<AttachedSignedPlugin> {
   const manifestBytes = toBytes(input.manifest)
   const signatureBytesRaw = toBytes(input.signatureJson)
@@ -257,13 +258,31 @@ async function verifySignedPluginUnit(
   if (identity.id.includes('..') || identity.id.endsWith('.') || !isPortablePath(`units/plugins/${identity.id}/pack.json`)) {
     throw new Error('附带插件 ID 无法作为安全的子单元目录名：' + identity.id)
   }
+  if (manifestObj.caps !== undefined && (!Array.isArray(manifestObj.caps) || manifestObj.caps.length > 0)) {
+    throw new Error('整项目分发包附带的工坊插件禁止声明能力请求（caps）：' + identity.id)
+  }
   const writes = manifestObj.writes
   if (isPlainObject(writes) && Array.isArray(writes.hooks) && writes.hooks.some((h) => isPlainObject(h) && h.slot === 'editor:resolve-node')) {
     throw new Error('整项目分发包禁止附带包含编辑器节点钩子（editor:resolve-node）的扩展。')
   }
+  if (writes !== undefined) {
+    if (!isPlainObject(writes)) {
+      throw new Error('整项目分发包附带的工坊插件 writes 字段格式不合法：' + identity.id)
+    }
+    for (const field of ['hooks', 'intercepts', 'isolateProvides', 'invokes'] as const) {
+      const val = writes[field]
+      if (val !== undefined && (!Array.isArray(val) || val.length > 0)) {
+        throw new Error('整项目分发包附带的工坊插件禁止声明任何写边（writes）：' + identity.id)
+      }
+    }
+  }
   const registers = manifestObj.registers
-  if (!Array.isArray(registers) || !registers.some((r) => isPlainObject(r) && r.slot === 'script:command-set@1' && typeof r.name === 'string' && r.name.length > 0)) {
-    throw new Error('附带插件必须登记至少一个 script:command-set@1 命令集：' + identity.id)
+  if (
+    !Array.isArray(registers)
+    || registers.length === 0
+    || !registers.every((r) => isPlainObject(r) && r.slot === 'script:command-set@1' && typeof r.name === 'string' && r.name.length > 0)
+  ) {
+    throw new Error('附带插件仅允许登记非空的 script:command-set@1 命令集：' + identity.id)
   }
   const files = manifestObj.files
   if (!isPlainObject(files) || Object.keys(files).length !== 1 || typeof files['code/index.js'] !== 'string') {
@@ -278,7 +297,7 @@ async function verifySignedPluginUnit(
     throw new Error(`附带插件 ${identity.id} 的 code/index.js 哈希与 pack.json 不符，请重新构建并签名。`)
   }
   const canonicalManifestText = canonicalize(manifestObj)
-  const verifiedSigBytes = await verifyWorkshopSignature(utf8Decode(signatureBytesRaw), canonicalManifestText)
+  const verifiedSigBytes = await verifyWorkshopSignature(utf8Decode(signatureBytesRaw), canonicalManifestText, newPublication)
   return Object.freeze({
     id: identity.id,
     name: identity.name,
@@ -405,7 +424,7 @@ function editableProject(state: ProjectState, hooks: ProjectWorkspaceHooks = {})
       .map((p) => Object.freeze({ id: p.id, name: p.name, version: p.version, publisher: p.publisher, entryHash: p.entryHash })),
     rawSignedPlugins: (): AttachedSignedPlugin[] => [...state.plugins.values()].sort((a, b) => compareText(a.id, b.id)),
     async attachSignedPlugin(input: AttachedSignedPluginInput): Promise<AttachedSignedPlugin> {
-      const verified = await verifySignedPluginUnit(input)
+      const verified = await verifySignedPluginUnit(input, '', true)
       state.plugins.set(verified.id, verified)
       return verified
     },
@@ -498,7 +517,7 @@ function editableProject(state: ProjectState, hooks: ProjectWorkspaceHooks = {})
           manifest: attached.manifestBytes,
           code: attached.codeBytes,
           signatureJson: attached.signatureBytes,
-        })
+        }, '', true)
         if (seenUnitIds.has(rechecked.id)) throw new Error(`附带插件 ID ${rechecked.id} 与项目子单元 ID 冲突。`)
         seenUnitIds.add(rechecked.id)
         verifiedPlugins.push(rechecked)

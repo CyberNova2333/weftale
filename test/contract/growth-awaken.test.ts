@@ -10,7 +10,8 @@ import { validateAwakening } from '../../src/core/growth/data'
 
 let h: Harness | undefined
 afterEach(async () => { await h?.dispose(); h = undefined })
-const awakening = { profile: 'demo:hero', tier: 1, table: 'demo:next', level: 'demo:next-level', flag: 'demo:awakened', cost: [{ item: 'demo:stone', count: 2 }] }
+// 觉醒包独立声明 awaken 命名空间：旗标归属校验要求写入方单元声明目标命名空间。
+const awakening = { profile: 'demo:hero', tier: 1, table: 'demo:next', level: 'awaken:next-level', flag: 'awaken:awakened', cost: [{ item: 'demo:stone', count: 2 }] }
 async function setup(save = false) {
   h = await startKernel({ growth: true, save })
   const e = (value: unknown) => JSON.stringify({ value })
@@ -21,7 +22,7 @@ async function setup(save = false) {
     'data/growth/items/demo/stone.json': e({ name: '石', count: 'demo:stones' }),
   })
   expect(await h.control.load({ form: 'builtin', source: { files } })).toMatchObject([{ status: 'loaded' }])
-  const extension = await makeUnit({ ...baseManifest, id: 'demo.awakening', kind: 'datapack', ir: '^1' }, {
+  const extension = await makeUnit({ ...baseManifest, id: 'demo.awakening', kind: 'datapack', ir: '^1', flagNamespaces: ['awaken'] }, {
     'data/growth/awakenings/demo/first.json': e(awakening),
   })
   expect(await h.control.load({ form: 'builtin', source: { files: extension } })).toMatchObject([{ status: 'loaded' }])
@@ -45,13 +46,13 @@ it('满级才能觉醒；扣款一次、独立等级未预写、旧阶封存，�
   expect(flags.snapshot()).toEqual(before)
   stats.enhance('demo:hero')
   expect(stats.awaken('demo:hero')).toMatchObject({ tier: 1, level: 1, cap: 1, stats: { power: 30 } })
-  expect(flags.snapshot()).toEqual({ 'demo:stones': 0, 'demo:level': 2, 'demo:awakened': true })
+  expect(flags.snapshot()).toEqual({ 'demo:stones': 0, 'demo:level': 2, 'awaken:awakened': true })
   expect(notices).toHaveLength(1)
   expect(() => stats.awaken('demo:hero')).toThrow('觉醒上限')
   expect(notices).toHaveLength(1)
   await h!.control.unload('demo.awakening')
   expect(() => stats.read('demo:hero')).toThrow('已觉醒条目缺失')
-  expect(flags.get('demo:awakened')).toBe(true)
+  expect(flags.get('awaken:awakened')).toBe(true)
 })
 
 it('余额不足和新阶等级异常在写入前拒绝', async () => {
@@ -59,7 +60,7 @@ it('余额不足和新阶等级异常在写入前拒绝', async () => {
   flags.apply({ flag: 'demo:level', op: 'set', value: 2 })
   expect(() => stats.awaken('demo:hero')).toThrow('素材不足')
   items.grant('demo:stone', 2)
-  flags.apply({ flag: 'demo:next-level', op: 'set', value: 99 })
+  flags.apply({ flag: 'awaken:next-level', op: 'set', value: 99 })
   const before = flags.snapshot()
   expect(() => stats.awaken('demo:hero')).toThrow('没有数据')
   expect(flags.snapshot()).toEqual(before)
@@ -85,7 +86,7 @@ it.skipIf(typeof indexedDB === 'undefined')('真实 Save 恢复觉醒旗标与�
     stats.enhance('demo:hero'); stats.awaken('demo:hero')
     const saved = flags.snapshot()
     await slots.save(slot)
-    flags.apply({ flag: 'demo:awakened', op: 'set', value: false })
+    flags.apply({ flag: 'awaken:awakened', op: 'set', value: false })
     await slots.load(slot)
     expect(flags.snapshot()).toEqual(saved)
     expect(stats.read('demo:hero').tier).toBe(1)

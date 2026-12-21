@@ -11,10 +11,60 @@ import type { SkinAnchor, SkinControl, SkinPlacement } from './skin'
 export const MIN_HIT_PX = 44
 /** 交互控件不透明度的下限（Q85）。 */
 export const MIN_INTERACTIVE_OPACITY = 0.6
+/** 高敏控件与警示文案的不透明度下限（H-8 决策 A3）：警示必须清晰可见，也防止透明覆盖实施点击劫持。 */
+export const MIN_SENSITIVE_OPACITY = 0.85
+
+/** 决策 A3 的高敏控件与警示文案（精确基名）。 */
+const SENSITIVE_SKIN_EXACT: ReadonlySet<string> = new Set([
+  'gc.warning', 'gc.item.checkbox', 'gacha.exchange.btn', 'gacha.status', 'gacha.feedback',
+  'gacha.pool.rates', 'gacha.pool.pity', 'translate.warning', 'translate.budget', 'home.button.trust',
+])
+/** 决策 A3 的高敏控件与警示文案（前缀，含全部子级）。 */
+const SENSITIVE_SKIN_PREFIXES: readonly string[] = [
+  'modal.button.', 'gc.button.', 'gc.tag.', 'settings.gc.', 'gacha.draw.',
+  'payment.', 'translate.button.', 'trust.',
+]
+
+/** 是否为决策 A3 的高敏控件或警示文案（自动剥离可选 :state 后缀再按基名匹配）。 */
+export function isSensitiveSkinName(name: string): boolean {
+  const colon = name.indexOf(':')
+  const base = colon < 0 ? name : name.slice(0, colon)
+  if (SENSITIVE_SKIN_EXACT.has(base)) return true
+  return SENSITIVE_SKIN_PREFIXES.some((p) => base.startsWith(p))
+}
+
+/** 解析颜色值（#rgb／#rgba／#rrggbb／#rrggbbaa／rgb()／rgba()／transparent）的 alpha 分量（0–1）；不认识的格式按 0 保守拒绝。 */
+export function colorAlpha(value: string): number {
+  const raw = value.trim()
+  if (raw.toLowerCase() === 'transparent') return 0
+  if (raw.startsWith('#')) {
+    if (raw.length === 4 || raw.length === 7) return 1
+    if (raw.length === 5) {
+      const nibble = Number.parseInt(raw[4]!, 16)
+      return Number.isFinite(nibble) ? nibble / 15 : 0
+    }
+    if (raw.length === 9) {
+      const alpha = Number.parseInt(raw.slice(7), 16)
+      return Number.isFinite(alpha) ? alpha / 255 : 0
+    }
+    return 0
+  }
+  const lower = raw.toLowerCase()
+  if (!lower.startsWith('rgb(') && !lower.startsWith('rgba(')) return 0
+  const open = raw.indexOf('(')
+  if (open < 0 || !raw.endsWith(')')) return 0
+  const parts = raw.slice(open + 1, -1).split(',')
+  if (parts.length === 3) return 1
+  if (parts.length !== 4) return 0
+  const alpha = Number(parts[3])
+  return Number.isFinite(alpha) ? Math.min(1, Math.max(0, alpha)) : 0
+}
 
 export interface StyleContext {
   /** 带交互的控件（按钮、输入、滑块、开关、可点卡片）：不透明度与可点区域有下限。 */
   readonly interactive: boolean
+  /** 高敏控件与警示文案（决策 A3）：忽略层级声明、宽高加 100% 上限、不透明度与颜色 alpha 下限 0.85、低透明颜色保持内置。 */
+  readonly sensitive: boolean
   /** 皮肤数值 → CSS 像素的倍数。界面层按 1:1（Q91）：内置界面随窗口自适应，外壳的缩放档位另由外壳整体缩放生效。 */
   readonly scale: number
   /** 皮肤图片的 blob: 地址；取不到的图片即不套用该项。 */
@@ -61,9 +111,16 @@ export const HIT_HOST: Readonly<Record<string, string>> = Object.freeze({ positi
  */
 export function controlDeclarations(control: SkinControl, ctx: StyleContext): Record<string, string> {
   const out: Record<string, string> = {}
-  const { scale } = ctx
-  if (control.width !== undefined) out.width = px(control.width * scale)
-  if (control.height !== undefined) out.height = px(control.height * scale)
+  const { scale, sensitive } = ctx
+  if (control.width !== undefined) {
+    out.width = px(control.width * scale)
+    // 高敏控件宽高不越出所在容器（A3）
+    if (sensitive) out['max-width'] = '100%'
+  }
+  if (control.height !== undefined) {
+    out.height = px(control.height * scale)
+    if (sensitive) out['max-height'] = '100%'
+  }
   if (control.fill) {
     const url = ctx.url(control.fill.image)
     if (url) {
@@ -74,11 +131,19 @@ export function controlDeclarations(control: SkinControl, ctx: StyleContext): Re
     }
   }
   if (control.background !== undefined) {
-    out['background-color'] = control.background
-    if (!out['background-image']) out['background-image'] = 'none'
+    if (sensitive && colorAlpha(control.background) < MIN_SENSITIVE_OPACITY) {
+      // 高敏控件拒绝透明背景（A3）：保持内置底色，防透明覆盖实施点击劫持
+    } else {
+      out['background-color'] = control.background
+      if (!out['background-image']) out['background-image'] = 'none'
+    }
   }
   if (control.borderColor !== undefined) out['border-color'] = control.borderColor
-  if (control.color !== undefined) out.color = control.color
+  if (control.color !== undefined) {
+    if (sensitive && colorAlpha(control.color) < MIN_SENSITIVE_OPACITY) {
+      // 高敏警示文案拒绝透明文字色（A3）：保持内置颜色，防警示被视觉抹除
+    } else out.color = control.color
+  }
   if (control.borderWidth !== undefined) {
     out['border-width'] = px(control.borderWidth * scale)
     out['border-style'] = 'solid'
@@ -92,8 +157,12 @@ export function controlDeclarations(control: SkinControl, ctx: StyleContext): Re
     const s = control.shadow
     out['box-shadow'] = `${px(s.x * scale)} ${px(s.y * scale)} ${px(s.blur * scale)} ${s.color}`
   }
-  if (control.opacity !== undefined) out.opacity = String(ctx.interactive ? Math.max(MIN_INTERACTIVE_OPACITY, control.opacity) : control.opacity)
-  if (control.layer !== undefined) out['z-index'] = String(control.layer)
+  if (control.opacity !== undefined) {
+    const floor = sensitive ? MIN_SENSITIVE_OPACITY : ctx.interactive ? MIN_INTERACTIVE_OPACITY : 0
+    out.opacity = String(Math.max(floor, control.opacity))
+  }
+  // 高敏控件不接受层级声明（A3）：不得盖到同容器的其他警示或操作之上
+  if (control.layer !== undefined && !sensitive) out['z-index'] = String(control.layer)
   return out
 }
 

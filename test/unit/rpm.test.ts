@@ -39,7 +39,7 @@ describe('RPM 生成', () => {
       { owner: 'growth', id: 'growth:skill-ups', policy: 'public' },
       { owner: 'platform', id: 'ui:skins', policy: 'public' },
       { owner: 'platform', id: 'ui:screen-defaults', policy: 'public' },
-      { owner: 'save', id: 'save:inheritance', policy: 'public' },
+      { owner: 'save', id: 'save:inheritance', policy: 'trusted' },
       { owner: 'scriptplay', id: 'script:graphs', policy: 'public' },
       { owner: 'scriptplay', id: 'script:chapters', policy: 'public' },
       { owner: 'text', id: 'text:fonts', policy: 'public' },

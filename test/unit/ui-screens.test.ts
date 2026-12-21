@@ -71,7 +71,7 @@ describe('选择的长期保存与控制面（Q88、TBD 6 ①）', () => {
   })
 })
 
-describe('ui:screen-defaults：数据包声明（Q84）', () => {
+describe('ui:screen-defaults：数据包声明（Q84、H-9 决策 A2）', () => {
   /** 与 Platform 相同的接法：registry 的层次只交给 ScreenDefaults。 */
   function setup() {
     let registry: Registry<ScreenDefault> | undefined
@@ -80,35 +80,48 @@ describe('ui:screen-defaults：数据包声明（Q84）', () => {
     ;(registry as unknown as { ctx: unknown }).ctx = {}
     const slot = new ScreenSlot(decl, () => undefined, (screen) => defaults.declared(screen))
     slot.registerBuiltin('core:home', entry('core:home', '内置主页'))
+    slot.registerBuiltin('demo:lobby', entry('demo:lobby', '内置大厅'))
     const plugin = asPlugin(slot)
     slot.register('demo:home-a', entry('core:home', 'A'))
     slot.register('demo:home-b', entry('core:home', 'B'))
+    slot.register('demo:lobby-a', entry('demo:lobby', '大厅 A'))
+    slot.register('demo:lobby-b', entry('demo:lobby', '大厅 B'))
     return { registry, slot, plugin }
   }
-  it('最后装载的声明为准，卸载即还原；用户选择优先于声明', () => {
+  it('非 core:* 界面按最后装载的声明为准，卸载即还原；用户选择优先于声明', () => {
     const { registry, slot } = setup()
-    expect(slot.resolve('core:home')!.name).toBe('core:home')
-    registry.mountLayer('demo.pack-a', [{ id: 'demo:home', value: { screen: 'core:home', impl: 'demo:home-a' } }])
-    expect(slot.resolve('core:home')!.name).toBe('demo:home-a')
-    registry.mountLayer('demo.pack-b', [{ id: 'other:home', value: { screen: 'core:home', impl: 'demo:home-b' } }])
-    expect(slot.resolve('core:home')!.name).toBe('demo:home-b')
-    expect(slot.candidates('core:home').filter((c) => c.declared).map((c) => c.name)).toEqual(['demo:home-b'])
-    slot.choose('core:home', 'core:home')
-    expect(slot.resolve('core:home')!.name).toBe('core:home')
-    slot.choose('core:home', undefined)
+    expect(slot.resolve('demo:lobby')!.name).toBe('demo:lobby')
+    registry.mountLayer('demo.pack-a', [{ id: 'demo:lobby', value: { screen: 'demo:lobby', impl: 'demo:lobby-a' } }])
+    expect(slot.resolve('demo:lobby')!.name).toBe('demo:lobby-a')
+    registry.mountLayer('demo.pack-b', [{ id: 'other:lobby', value: { screen: 'demo:lobby', impl: 'demo:lobby-b' } }])
+    expect(slot.resolve('demo:lobby')!.name).toBe('demo:lobby-b')
+    expect(slot.candidates('demo:lobby').filter((c) => c.declared).map((c) => c.name)).toEqual(['demo:lobby-b'])
+    slot.choose('demo:lobby', 'demo:lobby')
+    expect(slot.resolve('demo:lobby')!.name).toBe('demo:lobby')
+    slot.choose('demo:lobby', undefined)
     registry.removeLayer('demo.pack-b')
-    expect(slot.resolve('core:home')!.name).toBe('demo:home-a')
+    expect(slot.resolve('demo:lobby')!.name).toBe('demo:lobby-a')
     registry.removeLayer('demo.pack-a')
-    expect(slot.resolve('core:home')!.name).toBe('core:home')
+    expect(slot.resolve('demo:lobby')!.name).toBe('demo:lobby')
+  })
+  it('core:* 内置界面忽略外部 ui:screen-defaults 静默替换，仅用户显式 choose 生效', () => {
+    const { registry, slot } = setup()
+    registry.mountLayer('demo.pack-a', [{ id: 'demo:home', value: { screen: 'core:home', impl: 'demo:home-a' } }])
+    expect(slot.resolve('core:home')).toMatchObject({ name: 'core:home', builtin: true })
+    expect(slot.candidates('core:home').filter((c) => c.declared)).toEqual([])
+    slot.choose('core:home', 'demo:home-a')
+    expect(slot.resolve('core:home')).toMatchObject({ name: 'demo:home-a', builtin: false })
+    slot.choose('core:home', undefined)
+    expect(slot.resolve('core:home')).toMatchObject({ name: 'core:home', builtin: true })
   })
   it('所声明的实现未登记或已卸载即回落内置；条目形状不对即拒绝', () => {
     const { registry, slot, plugin } = setup()
-    registry.mountLayer('demo.pack', [{ id: 'demo:home', value: { screen: 'core:home', impl: 'demo:missing' } }])
-    expect(slot.resolve('core:home')!.name).toBe('core:home')
+    registry.mountLayer('demo.pack', [{ id: 'demo:lobby', value: { screen: 'demo:lobby', impl: 'demo:missing' } }])
+    expect(slot.resolve('demo:lobby')!.name).toBe('demo:lobby')
     registry.removeLayer('demo.pack')
-    registry.mountLayer('demo.pack', [{ id: 'demo:home', value: { screen: 'core:home', impl: 'demo:home-a' } }])
+    registry.mountLayer('demo.pack', [{ id: 'demo:lobby', value: { screen: 'demo:lobby', impl: 'demo:lobby-a' } }])
     plugin.unload()
-    expect(slot.resolve('core:home')!.name).toBe('core:home')
+    expect(slot.resolve('demo:lobby')!.name).toBe('demo:lobby')
     for (const bad of [{ screen: 'core:home' }, { screen: '主页', impl: 'demo:a' }, { screen: 'core:home', impl: 'demo:a', extra: 1 }, { screen: 'core:home', impl: 'Demo A' }]) {
       expect(validateScreenDefault(bad)).toBeDefined()
     }

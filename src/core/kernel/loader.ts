@@ -770,9 +770,10 @@ export class Loader implements WriteAuthorizer {
     return this.#loadUnit(unit, host, true)
   }
 
-  async unload(id: string): Promise<void> {
-    // 装载进行中（判定、裁决、执行入口或挂载期间）：记下撤销，不再吞掉这次请求（Q76）
-    if (this.#pending.has(id)) this.#cancelled.add(id)
+  async unload(id: string, internal?: { replacing?: boolean }): Promise<void> {
+    // 装载进行中（判定、裁决、执行入口或挂载期间）：记下撤销，不再吞掉这次请求（Q76）。
+    // 热更新替换自身的卸载例外：它不是「收到卸载请求」，不能把进行中的替换流程标记为取消。
+    if (this.#pending.has(id) && !internal?.replacing) this.#cancelled.add(id)
     const record = this.#units.get(id)
     if (!record) return
     this.#units.delete(id)
@@ -789,6 +790,64 @@ export class Loader implements WriteAuthorizer {
     if (editorChanged) this.#editorChanged()
     notify(this.config.ctx, 'kernel:on-unit-unloaded', this.#copyInfo(record.info))
     this.#changed()
+  }
+
+  /** 某稳定 ID 当前是否为商店受管装载（loadManaged 产物）：热更新等非商店渠道据此拒绝替换，避免吊销与重启分裂。 */
+  isManaged(id: string): boolean {
+    return this.#units.get(id)?.managed === true
+  }
+
+  /**
+   * 热更新替换装载：先按正式准入完整判定新单元，判定与用户裁决全部通过之后才卸载旧单元、挂载新单元；
+   * Guard 拒绝或用户拒绝时旧单元保持原状（不再「先卸后装」）。任一替换目标是商店受管单元时
+   * 以 LOADER_MANAGED_DENIED 拒绝且不卸任何东西。replaceIds 必须与包内全部成员的稳定 ID 一一对应；
+   * 未装载的成员按普通装载处理（热更新首次发布的新单元）。
+   */
+  async replace(ref: PackSourceRef, options: { replaceIds: readonly string[] }): Promise<LoadOutcome[]> {
+    const replaceIds = [...new Set(options?.replaceIds ?? [])]
+    if (replaceIds.length === 0) return [this.#reject(undefined, 'LOADER_MANIFEST_INVALID')]
+    let host: HostBackend | undefined
+    try {
+      host = this.config.host()
+    } catch {
+      return [this.#reject(undefined, 'GUARD_INDETERMINATE')]
+    }
+    if (!host) return [this.#reject(undefined, 'GUARD_INDETERMINATE')]
+    const entry = this.config.readers().get(ref.form)
+    if (!entry) return [this.#reject(undefined, 'LOADER_MANIFEST_INVALID')]
+    let inspected: InspectResult
+    try {
+      inspected = await inspect(await entry.open(ref.source))
+    } catch (error) {
+      return [this.#reject(undefined, error instanceof PackError || error instanceof ZipError ? error.code : 'LOADER_MANIFEST_INVALID')]
+    }
+    if (!inspected.ok) return [this.#reject(undefined, inspected.code)]
+    const members: InspectedUnit[] = []
+    const outcomes: Array<LoadOutcome | undefined> = []
+    const collect = (result: InspectResult): void => {
+      if (!result.ok) { outcomes.push(this.#reject(undefined, result.code)); return }
+      if (result.kind === 'unit') { members.push(result.unit); outcomes.push(undefined); return }
+      for (const nested of result.units) collect(nested)
+    }
+    collect(inspected)
+    if (outcomes.some((o) => o !== undefined)) return outcomes.filter((o): o is LoadOutcome => o !== undefined)
+    const memberIds = new Set(members.map(({ manifest }) => manifest.id))
+    // 声明要替换的集合必须与包内成员一一对应：多声明、少声明或重名成员一律拒绝（fail-closed）。
+    if (memberIds.size !== members.length || memberIds.size !== replaceIds.length || replaceIds.some((id) => !memberIds.has(id))) {
+      return members.map(({ manifest }) => this.#reject(manifest.id, 'LOADER_MANIFEST_INVALID'))
+    }
+    // 全部目标先核验再开始装载：受管单元拒绝且不卸任何东西；判定中的同 ID 不允许被替换抢先。
+    for (const id of replaceIds) {
+      if (this.#pending.has(id)) return members.map(({ manifest }) => this.#reject(manifest.id, 'LOADER_VERSION_UNSATISFIED'))
+      const existing = this.#units.get(id)
+      if (existing?.managed) return members.map(({ manifest }) => this.#reject(manifest.id, 'LOADER_MANAGED_DENIED'))
+    }
+    const out: LoadOutcome[] = []
+    for (const unit of members) {
+      const existing = this.#units.get(unit.manifest.id)
+      out.push(await this.#loadUnit(unit, host, false, undefined, undefined, existing))
+    }
+    return out
   }
 
   /**
@@ -837,13 +896,14 @@ export class Loader implements WriteAuthorizer {
     return taken
   }
 
-  async #loadUnit(unit: InspectedUnit, host: HostBackend, builtin = false, ticket?: OnlineLoadTicket, managed?: ManagedExecution): Promise<LoadOutcome> {
+  async #loadUnit(unit: InspectedUnit, host: HostBackend, builtin = false, ticket?: OnlineLoadTicket, managed?: ManagedExecution, replaceExisting?: UnitRecord): Promise<LoadOutcome> {
     const m = unit.manifest
     const signal = ticket?.signal
     const onlineOwner = ticket?.owner
     if (signal?.aborted) return this.#reject(m.id, 'LOADER_UNLOADED')
-    // 同一稳定 ID 已装载或正在判定：版本求解失败（②）
-    if (this.#units.has(m.id) || this.#pending.has(m.id)) return this.#reject(m.id, 'LOADER_VERSION_UNSATISFIED')
+    // 同一稳定 ID 已装载或正在判定：版本求解失败（②）。热更新替换例外：只放行它要替换的同一旧单元记录。
+    const loadedRecord = this.#units.get(m.id)
+    if (this.#pending.has(m.id) || (loadedRecord && loadedRecord !== replaceExisting)) return this.#reject(m.id, 'LOADER_VERSION_UNSATISFIED')
     if ((m.flagNamespaces ?? []).some((namespace) => this.#takenFlagNamespaces(m.id).has(namespace))) return this.#reject(m.id, 'LOADER_MANIFEST_INVALID')
     this.#pending.set(m.id, m.flagNamespaces ?? [])
     if (onlineOwner) this.#pendingOnline.set(m.id, onlineOwner)
@@ -866,7 +926,7 @@ export class Loader implements WriteAuthorizer {
       execution?.assertCurrent()
       let evaluation: GuardEvaluation
       try {
-        evaluation = await abortable(() => this.#judge(unit, host, builtin), signal)
+        evaluation = await abortable(() => this.#judge(unit, host, builtin, replaceExisting?.info.id), signal)
       } catch {
         return this.#reject(m.id, signal?.aborted ? 'LOADER_UNLOADED' : 'GUARD_INDETERMINATE')
       }
@@ -899,7 +959,7 @@ export class Loader implements WriteAuthorizer {
         if (this.#cancelled.has(m.id) || signal?.aborted) return this.#reject(m.id, 'LOADER_UNLOADED')
         if (answer !== 'approved') return this.#reject(m.id, 'LOADER_USER_DECLINED')
         try {
-          evaluation = await abortable(() => this.#judge(unit, host, builtin), signal)
+          evaluation = await abortable(() => this.#judge(unit, host, builtin, replaceExisting?.info.id), signal)
         } catch {
           return this.#reject(m.id, signal?.aborted ? 'LOADER_UNLOADED' : 'GUARD_INDETERMINATE')
         }
@@ -910,6 +970,12 @@ export class Loader implements WriteAuthorizer {
       if (evaluation.verdict.decision === 'reject') return this.#reject(m.id, evaluation.verdict.code)
       // 用户批准和 Guard 重判之后重新读取协调者状态；个人批准不是商店执行许可。
       if (execution) await execution.recheck()
+      // 热更新替换：判定与用户裁决全部通过之后才卸旧装新；目标旧单元已被外部卸载或撤销请求时中止替换。
+      if (replaceExisting) {
+        if (this.#units.get(m.id) !== replaceExisting || this.#cancelled.has(m.id)) return this.#reject(m.id, 'LOADER_UNLOADED')
+        await this.unload(m.id, { replacing: true })
+        if (this.#cancelled.has(m.id) || this.#units.has(m.id)) return this.#reject(m.id, 'LOADER_UNLOADED')
+      }
       return await this.#mount(unit, evaluation, host, sourceInfo, ticket, execution)
     } catch (error) {
       if (!managed) throw error
@@ -924,7 +990,7 @@ export class Loader implements WriteAuthorizer {
     }
   }
 
-  async #judge(unit: InspectedUnit, host: HostBackend, builtin = false): Promise<GuardEvaluation> {
+  async #judge(unit: InspectedUnit, host: HostBackend, builtin = false, replaceUnitId?: string): Promise<GuardEvaluation> {
     const m = unit.manifest
     const name = checkPublisherName(m.publisher)
     // 信任快照：每次判定前经宿主绑定读取一次，只含与待判单元相关的记录（G3、TBD 16）
@@ -932,19 +998,32 @@ export class Loader implements WriteAuthorizer {
       ? await this.config.trust.snapshot({ publisher: { normalized: name.normalized, skeleton: name.skeleton }, stableId: m.id })
       : { publishers: [] }
     const root = this.config.ctx.root
+    // 热更新替换：被替换单元自己占用的实现名不算冲突（判定通过后即卸载让出）
+    const oldRecord = replaceUnitId ? this.#units.get(replaceUnitId) : undefined
     const takenImplNames = new Map<string, Set<string>>()
     for (const r of m.registers) {
       const slot = root.get(r.slot) as ImplSlot<unknown> | undefined
-      if (slot && typeof slot.names === 'function') takenImplNames.set(r.slot, new Set(slot.names()))
+      if (slot && typeof slot.names === 'function') {
+        const names = new Set(slot.names())
+        if (oldRecord) for (const implName of names) if (this.implSource(r.slot, implName)?.id === replaceUnitId) names.delete(implName)
+        takenImplNames.set(r.slot, names)
+      }
     }
     const takenReplace = new Set<string>()
     for (const h of m.writes.hooks) {
       const slot = root.get(h.slot) as MechanismSlot<unknown, unknown> | undefined
       if (slot && slot.replaced) takenReplace.add(h.slot)
     }
-    // 数据包要写的条目：查出已存在者的生效 policy（Q43）
+    // 被替换单元自己占的 replace 位同样不算冲突
+    if (oldRecord) for (const h of m.writes.hooks) if (oldRecord.performed.has(`hook:${h.slot}@replace`)) takenReplace.delete(h.slot)
+    // 数据包要写的条目：查出已存在者的生效 policy（Q43）。
+    // 热更新替换：仅被替换单元自己写过的条目不算他人已存在（它的层卸载后即让出）。
     const registryPolicies = new Map<string, 'closed' | 'public'>()
     for (const w of unit.dataWrites) {
+      if (oldRecord) {
+        const sources = this.registrySources(w.registry, w.entry.id)
+        if (sources.length === 1 && sources[0]!.id === replaceUnitId) continue
+      }
       const policy = this.#registry(w.registry)?.policyOf(w.entry.id)
       if (policy) registryPolicies.set(`${w.registry}#${w.entry.id}`, policy)
     }
