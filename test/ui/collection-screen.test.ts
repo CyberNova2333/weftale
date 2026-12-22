@@ -363,4 +363,65 @@ describe('Collection 真实根插件', () => {
     expect(statusEl.textContent).toContain('刷新视图失败：订阅列表刷新异常')
     expect(errFlags.get('demo:coins')).toBe(4)
   })
+
+  it('H-18: 图鉴 ResizeObserver 仅就地更新网格列数，不销毁重建卡片 DOM 或重复拉取图标', async () => {
+    let observerCb: ((entries: Array<{ contentRect: { width: number } }>) => void) | undefined
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: (entries: Array<{ contentRect: { width: number } }>) => void) { observerCb = cb }
+      observe() {}
+      disconnect() {}
+    })
+    const flags = createFlags()
+    flags.apply({ flag: 'demo:allow', op: 'set', value: true })
+    const services = createCollectionLogic({
+      entries: {
+        ids: () => ['demo:a', 'demo:b', 'demo:c'],
+        get: (id) => ({ title: id, presentation: 'demo:icon', unlocked: `${id}.unlocked` }),
+      },
+      quests: { ids: () => [], get: () => undefined },
+      products: { ids: () => [], get: () => undefined },
+      flags: () => flags,
+      owners: () => new Set(['demo']),
+      resolveCompletion: () => ({ eligible: false }),
+      resolvePrice: (input) => ({ price: input.price }),
+      completed: () => {},
+      purchased: () => {},
+      tracker: () => builtinTracker,
+    })
+    let iconFetches = 0
+    const host = document.createElement('div')
+    host.style.width = '600px'
+    document.body.append(host)
+    nodes.push(host)
+    const dispose = galleryScreen({
+      layouts: () => ({ layout: ({ width, count }) => ({ columns: Math.max(1, Math.min(count, Math.floor(width / 200))) }) }),
+      presentations: { get: () => ({ icon: 'assets/demo/image/memo.png' }) },
+      icon: async () => {
+        iconFetches++
+        return { url: `data:image/png;base64,${PIXEL}`, dispose: () => {} }
+      },
+      flags: () => flags,
+      text: () => undefined,
+      warn: () => {},
+    }, services.gallery).render(host, { params: {}, back: () => true })
+    disposers.push(dispose)
+    await tick()
+
+    const gridBefore = host.querySelector<HTMLElement>('.adv-collection-grid')!
+    const cardsBefore = [...host.querySelectorAll('.adv-collection-card')]
+    expect(cardsBefore).toHaveLength(3)
+    expect(iconFetches).toBe(1)
+
+    // 多次尺寸变化仅修改 gridTemplateColumns，保留原 DOM 节点且不重新请求图标
+    observerCb!([{ contentRect: { width: 220 } }])
+    expect(host.querySelector('.adv-collection-grid')).toBe(gridBefore)
+    expect([...host.querySelectorAll('.adv-collection-card')]).toEqual(cardsBefore)
+    expect(gridBefore.style.gridTemplateColumns).toContain('repeat(1')
+
+    observerCb!([{ contentRect: { width: 650 } }])
+    expect(host.querySelector('.adv-collection-grid')).toBe(gridBefore)
+    expect([...host.querySelectorAll('.adv-collection-card')]).toEqual(cardsBefore)
+    expect(gridBefore.style.gridTemplateColumns).toContain('repeat(3')
+    expect(iconFetches).toBe(1)
+  })
 })

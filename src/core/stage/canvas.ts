@@ -153,6 +153,7 @@ export const canvasBgRenderer: StageBackgroundRenderer = {
     return handleFor(node)
   },
   update: (handle, bg) => drawBg((handle as CanvasHandle).node, bg.texture),
+  reparent: (handle, layer) => { element(layer).append((handle as CanvasHandle).node) },
   unmount: (handle) => (handle as CanvasHandle).node.remove(),
 }
 
@@ -167,6 +168,7 @@ export const canvasCastRenderer: StageCastRenderer = {
     return handleFor(node)
   },
   update: (handle, cast) => drawCast((handle as CanvasHandle).node, cast),
+  reparent: (handle, layer) => { element(layer).append((handle as CanvasHandle).node) },
   unmount: (handle) => (handle as CanvasHandle).node.remove(),
 }
 

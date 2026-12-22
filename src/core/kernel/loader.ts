@@ -1093,9 +1093,16 @@ export class Loader implements WriteAuthorizer {
       }
     }
     if (m.kind === 'datapack' || m.kind === 'resourcepack') {
-      // 数据包：按 registry 分组挂层，任一层失败即回滚已挂的层（Q43）
+      // 数据包：按 registry 分组挂层，任一层失败即回滚已挂的层（Q43）；原地 push 避免 O(N^2) 展开复制（H-15）
       const groups = new Map<string, LayerEntry[]>()
-      for (const w of unit.dataWrites) groups.set(w.registry, [...(groups.get(w.registry) ?? []), w.entry])
+      for (const w of unit.dataWrites) {
+        let list = groups.get(w.registry)
+        if (!list) {
+          list = []
+          groups.set(w.registry, list)
+        }
+        list.push(w.entry)
+      }
       const mounted: string[] = []
       for (const [name, entries] of groups) {
         const registry = this.#registry(name)

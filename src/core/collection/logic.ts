@@ -190,11 +190,23 @@ export function createCollectionLogic(deps: CollectionLogicDeps) {
       if (current !== undefined && typeof current !== 'string') throw new Error('任务追踪旗标须为字符串')
       const tracker = deps.tracker()
       if (!tracker) throw new Error('没有可用的任务追踪实现')
-      const selected = tracker.select({ quests: views.map((entry) => structuredClone({ ...entry, tracked: false })), ...(current === undefined ? {} : { current }) })
+      // 内置追踪实现只读任务 ID；仅在外部自定义实现时再额外深拷贝一次，避免重复 O(Q) 深拷贝（H-18）
+      const selected = tracker === builtinTracker
+        ? (current !== undefined && views.some((entry) => entry.id === current) ? current : undefined)
+        : tracker.select({ quests: views.map((entry) => structuredClone({ ...entry, tracked: false })), ...(current === undefined ? {} : { current }) })
       if (selected !== undefined && !views.some((entry) => entry.id === selected)) throw new Error('追踪实现输出了不存在的任务')
       return views.map((entry) => ({ ...entry, tracked: entry.id === selected }))
     },
     read(id: string): QuestView {
+      const tracker = deps.tracker()
+      if (!tracker) throw new Error('没有可用的任务追踪实现')
+      if (tracker === builtinTracker) {
+        const tracking = resolveTrackingFlag()
+        const entry = view(id, () => tracking)
+        const current = tracking === undefined ? undefined : flags().get(tracking)
+        if (current !== undefined && typeof current !== 'string') throw new Error('任务追踪旗标须为字符串')
+        return { ...entry, tracked: current === id }
+      }
       const found = quests.list().find((entry) => entry.id === id)
       if (!found) throw new Error(`任务不存在：${id}`)
       return found

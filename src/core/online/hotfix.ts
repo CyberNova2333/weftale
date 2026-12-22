@@ -276,9 +276,14 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
     })
   }
 
-  const notifyAll = () => {
+  const notifyProgressOnly = () => {
     const status = buildStatus()
     deps.emitProgress(Object.freeze({ status, at: deps.now() }))
+    return status
+  }
+
+  const notifyAll = () => {
+    const status = notifyProgressOnly()
     deps.emitUiChange()
     return status
   }
@@ -416,7 +421,8 @@ export function createHotfixManager(deps: HotfixManagerDeps): {
             task.lastSampleBytes = prog.receivedBytes
             task.sampledSeconds = Math.max(0, (t - startTs) / 1000)
           }
-          notifyAll()
+          // 下载进行中的字节进度仅推送轻量 update:on-progress，不触发全局 emitUiChange 避免设置页整页重绘与 gc.scan 风暴（H-17）
+          notifyProgressOnly()
         },
         controller.signal,
       )

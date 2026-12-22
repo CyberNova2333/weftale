@@ -70,7 +70,7 @@ export function readSkillAction(state: { readonly units: readonly UnitState[] },
 export function triggerPassives(e: Engine, owner: UnitState, trigger: PassiveTrigger, context: PassiveContext): void {
   for (const passive of owner.passives) {
     if (passive.trigger !== trigger) continue
-    e.state.log.push({ t: 'passive', unit: owner.id, passive: passive.id })
+    log(e, { t: 'passive', unit: owner.id, passive: passive.id })
     applyEffects(e, owner, passive.effects, context, 'passive')
   }
 }
@@ -140,7 +140,7 @@ export function useSkill(e: Engine, action: SkillAction): void {
   triggerPassives(e, actor, 'before-action', { target: actor.id, targets: involved })
   skill.remaining = skill.cooldown
   applyEffects(e, actor, skill.effects, context, 'active')
-  e.state.log.push({ t: 'skill', unit: actor.id, skill: skill.id, targets: context.targets })
+  log(e, { t: 'skill', unit: actor.id, skill: skill.id, targets: context.targets })
   if (!e.expected) e.state.stats.skills += 1
   triggerPassives(e, actor, 'after-action', { target: actor.id, targets: involved })
 }

@@ -66,7 +66,7 @@ export const frameOf = (state: PackState, random: number): BattleFrame => ({
   random: { algorithm: 'mulberry32', state: random },
 })
 export const snapshot = (e: Engine): BattleFrame => structuredClone(frameOf(e.state, e.random))
-export const log = (e: Engine, entry: LogEntry) => { e.state.log.push(entry) }
+export const log = (e: Engine, entry: LogEntry) => { if (!e.quiet) e.state.log.push(entry) }
 export const adopt = (e: Engine, random: { state: number } | undefined) => { if (random) e.random = random.state }
 
 /** MP 获得量的倍率＝1 ＋ MP 获得量 ＋ MP 达到秘技消耗以上时的 MP 获得量（聚能三连的固定 MP 不受影响）。 */
@@ -97,9 +97,10 @@ export function hurt(e: Engine, target: UnitState, amount: number, source: 'pois
   }
 }
 
-/** 各单位状态的指纹：前后比对，有变化的记一条 status。 */
+/** 各单位状态的指纹：前后比对，有变化的记一条 status（静默推演模式跳过日志记录，免去热路径序列化）。 */
 export const statusMarks = (state: PackState) => state.units.map((u) => JSON.stringify(u.statuses))
 export function logStatusChanges(e: Engine, marks: readonly string[]): void {
+  if (e.quiet) return
   e.state.units.forEach((u, i) => {
     if (JSON.stringify(u.statuses) !== marks[i]) log(e, { t: 'status', unit: u.id, statuses: structuredClone(u.statuses) })
   })

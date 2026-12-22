@@ -658,3 +658,70 @@ it('外壳重挂载：launchModal 令牌防误解锁、showImport 迟到导入�
     await h2.dispose()
   }
 })
+
+it('H-17: 设置页无关重绘复用当次会话的 gc.scan() 快照，仅在配置修改或手动扫描时失效刷新', async () => {
+  const el = document.createElement('div')
+  document.body.append(el)
+  nodes.push(el)
+  let notifySettings!: () => void
+  let gcCfg = { enabled: true, maxAgeDays: 30, maxBytes: 64 * 1024 * 1024, cooldownDays: 7 }
+  const scanFn = vi.fn(async () => ({
+    all: [],
+    triggered: [],
+    totalOrphanBytes: 0,
+    shouldPrompt: false,
+    evaluatedAt: Date.now(),
+  }))
+  const setConfigFn = vi.fn(async (patch: Partial<typeof gcCfg>) => {
+    gcCfg = { ...gcCfg, ...patch }
+    return gcCfg
+  })
+  const openGc = vi.fn()
+  const gcControl: SaveGcControl = {
+    config: async () => gcCfg,
+    setConfig: setConfigFn,
+    resetConfig: async () => { gcCfg = { enabled: true, maxAgeDays: 30, maxBytes: 64 * 1024 * 1024, cooldownDays: 7 }; return gcCfg },
+    scan: scanFn,
+    purge: async () => ({ purged: [], failed: [], freedBytes: 0 }),
+    snooze: async () => {},
+  }
+  const settings: PlaybackSettings = structuredClone({ ...DEFAULT_SETTINGS, volumes: { ...DEFAULT_SETTINGS.volumes } })
+  const dispose = settingsScreen({
+    ctx: () => undefined,
+    settings: () => settings,
+    theme: () => 'light',
+    setTheme() {},
+    scale: () => 100,
+    setScale() {},
+    scales: [100],
+    screens: { screens: () => [], candidates: () => [], picked: () => undefined, resolve: () => undefined, choose() {}, source: () => undefined },
+    languages: { available: async () => [], chosen: () => undefined, system: () => 'zh-CN', set() {} },
+    skins: { list: () => [], chosen: () => undefined, active: () => undefined, choose() {}, reset() {} },
+    confirm: (_t, _b, run) => run(),
+    subscribe: (listener) => { notifySettings = listener; return () => {} },
+    gc: gcControl,
+    openGc,
+  }).render(el, { params: {}, navigate() {}, back: () => false })
+  nodes.push({ remove: dispose } as unknown as Element)
+
+  await vi.waitFor(() => expect(el.querySelector('[data-skin="settings.gc.toggle"]')).not.toBeNull())
+  expect(scanFn).toHaveBeenCalledTimes(1)
+
+  // 多次无关整页重绘均复用缓存，不重复触发 gc.scan()
+  notifySettings()
+  notifySettings()
+  notifySettings()
+  await new Promise((r) => setTimeout(r, 20))
+  expect(scanFn).toHaveBeenCalledTimes(1)
+
+  // 修改 GC 开关后失效缓存并重新扫描一次
+  const toggle = el.querySelector<HTMLInputElement>('[data-skin="settings.gc.toggle"]')!
+  toggle.click()
+  await vi.waitFor(() => expect(scanFn).toHaveBeenCalledTimes(2))
+
+  // 点击手工扫描按钮后失效缓存，下次重绘再刷新扫描
+  el.querySelector<HTMLButtonElement>('[data-skin="settings.gc.button.scan"]')!.click()
+  expect(openGc).toHaveBeenCalledTimes(1)
+  notifySettings()
+  await vi.waitFor(() => expect(scanFn).toHaveBeenCalledTimes(3))
+})

@@ -167,7 +167,7 @@ const currentOf = (e: Engine, s: Strike, rolls?: AttackRolls): CurrentAttack => 
   ...(s.range ? { range: s.range } : {}),
   target: s.target,
   ...(s.targetCell !== undefined ? { targetCell: s.targetCell } : {}),
-  ...(Object.keys(s.hitCells).length > 0 ? { hitCells: structuredClone(s.hitCells) } : {}),
+  ...(Object.keys(s.hitCells).length > 0 ? { hitCells: Object.fromEntries(Object.entries(s.hitCells).map(([k, cells]) => [k, [...cells]])) } : {}),
   position: s.position,
   combo: s.combo,
   chain: s.chain,
@@ -180,7 +180,9 @@ const currentOf = (e: Engine, s: Strike, rolls?: AttackRolls): CurrentAttack => 
 /** 第 1 步 挑衅：防守方各自独立判定，多人通过时随机取一；攻击方无视挑衅成立则作罢（只对普通攻击）。 */
 const provokeStep: Step = (e, s) => {
   const attacker = unit(e, s.actor)
-  const candidates = sideOf(e.state, opposite(attacker.side)).sort((a, b) => a.cell - b.cell).map((u) => ({ u, entries: enhances(u, 'provoke') })).filter((c) => c.entries.length > 0)
+  const opponents = sideOf(e.state, opposite(attacker.side))
+  if (!opponents.some((u) => u.statuses.length > 0)) return
+  const candidates = opponents.sort((a, b) => a.cell - b.cell).map((u) => ({ u, entries: enhances(u, 'provoke') })).filter((c) => c.entries.length > 0)
   if (candidates.length === 0) return
   const ignore = enhances(attacker, 'provoke-ignore')
   const set = (id: string) => (st: Strike, en: Engine) => {
@@ -248,6 +250,7 @@ const afterAction: Step = (e, s) => triggerPassives(e, unit(e, s.actor), 'after-
 /** 第 3–5 步 回避无效、雾系 miss、回避（只对普通攻击）：处于任何异常时不能回避；回避无效对每个目标都有效。 */
 const evadeStep: Step = (e, s) => {
   const attacker = unit(e, s.actor)
+  if (attacker.statuses.length === 0 && s.targets.every((id) => unit(e, id).statuses.length === 0)) return
   const rules = e.state.ruleset
   const sure = anyPass(e, enhances(attacker, 'sure-hit')).p
   const fogs = missRolls(attacker, rules)
@@ -282,9 +285,10 @@ function guardScore(e: Engine, u: UnitState, attacker: UnitState): number {
 /** 第 6 步 保护（只对普通攻击）：先指定保护、再濒死保护、再普通保护；保护者替被保护者受伤。 */
 const protectStep: Step = (e, s) => {
   const attacker = unit(e, s.actor)
-  const list = s.damaged.map((id) => unit(e, id))
-  if (list.length === 0) return
+  if (s.damaged.length === 0) return
   const others = sideOf(e.state, opposite(attacker.side)).filter((u) => !s.damaged.includes(u.id) && !controlled(u))
+  if (!others.some((u) => u.statuses.length > 0)) return
+  const list = s.damaged.map((id) => unit(e, id))
   const swap = (protector: string, guarded: string) => (st: Strike, en: Engine) => {
     st.damaged = st.damaged.map((id) => (id === guarded ? protector : id))
     st.hit[protector] = st.hit[guarded] ?? 1
@@ -354,6 +358,9 @@ function rollsFor(e: Engine, attacker: UnitState, ids: readonly string[], kind: 
     const t = unit(e, id)
     pre(t, cutKinds)
     const makeRoll = (): AttackRolls['targets'][string] => {
+      if (attacker.statuses.length === 0 && t.statuses.length === 0) {
+        return { crit: 0, ignoreDef: 0, variable: 0, ignoreCut: 0 }
+      }
       const ignoreDef = card ? anyPass(e, enhances(attacker, 'ignore-def')).p : 0
       const variable = anyPass(e, enhances(attacker, 'variable')).p
       const hasCut = cutKinds.some((k) => enhances(t, k).length > 0)
@@ -361,7 +368,7 @@ function rollsFor(e: Engine, attacker: UnitState, ids: readonly string[], kind: 
       let crit = card ? judge(e, maxChance(attacker, 'crit')) : 0
       if (crit > 0) {
         // 暴击无效：逐格独立判定，成立即消耗一次（按主动→接力→被动）
-        const guard = anyPass(e, enhances(t, 'crit-guard').sort(byOrigin))
+        const guard = anyPass(e, [...enhances(t, 'crit-guard')].sort(byOrigin))
         if (guard.hit && guard.p > 0) {
           consume(t, guard.hit.i, crit * guard.p)
           crit *= 1 - guard.p
@@ -408,7 +415,9 @@ const damageStep: Step = (e, s) => {
   const input = { frame: expectedFrame(e), action, actor: s.actor, targets: ids }
   let source: FormulaSource = { kind: 'replace' }
   const resolved = e.slots.damage?.(input, e.expected)
-  const out = resolved?.output ?? readDamageOutput(input, e.slots.formula(structuredClone(input), (value) => {
+  // 推演模式下 input.frame 已由 expectedFrame(e) 轻量复制（共享只读 ruleset），不再全帧 structuredClone（C-6）
+  const formulaInput = e.expected ? { ...input, targets: [...ids] } : structuredClone(input)
+  const out = resolved?.output ?? readDamageOutput(input, e.slots.formula(formulaInput, (value) => {
     source = { kind: 'implementation', name: 'builtin' }
     return defaultFormula(value, e.expected)
   }), e.expected)
@@ -468,7 +477,7 @@ function lethal(e: Engine, ids: readonly string[], actorId: string, involved: re
       log(e, { t: 'survive', unit: id })
       continue
     }
-    const endure = anyPass(e, enhances(u, 'endure').sort(byOrigin))
+    const endure = anyPass(e, [...enhances(u, 'endure')].sort(byOrigin))
     if (endure.hit && endure.p > 0) {
       consume(u, endure.hit.i, endure.p)
       u.hp = endure.p
@@ -536,6 +545,7 @@ function hitExtras(e: Engine, s: Strike): void {
 
 /** 反击、追击的人选：各自独立判定，系数取通过的最大值；多人通过时取「有效 ATK × 系数」最高者。 */
 function strikers(e: Engine, us: readonly UnitState[], kind: 'counter' | 'chase') {
+  if (!us.some((u) => u.statuses.length > 0)) return []
   const rules = e.state.ruleset
   return us
     .filter((u) => alive(u) && !controlled(u))
@@ -605,6 +615,7 @@ const CARD_STEPS: readonly Step[] = [provokeStep, targetStep, beforeAction, evad
 /** 一击结束后的整理：倒下的清空状态；用完次数的一次性状态与打空的屏障撤下（记 status）。 */
 function cleanup(e: Engine): void {
   for (const u of e.state.units) {
+    if (u.statuses.length === 0) continue
     if (!alive(u)) {
       u.statuses = []
       continue

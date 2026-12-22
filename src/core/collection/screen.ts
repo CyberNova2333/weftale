@@ -95,6 +95,28 @@ function collectionScreen(kind: 'gallery' | 'quests' | 'shop', deps: CollectionS
       const shop = kind === 'shop' ? service as VendorShop : undefined
       let claimNotice: string | undefined
       let claimNoticePendingClear = false
+      let activeGalleryGrid: HTMLElement | undefined
+      let activeGalleryCount = 0
+      const applyGalleryColumns = (measuredWidth?: number) => {
+        if (!live() || !activeGalleryGrid) return
+        try {
+          const layout = deps.layouts()
+          if (!layout) throw new Error('没有可用的图鉴布局实现')
+          if (activeGalleryCount > 0) {
+            const width = measuredWidth !== undefined && Number.isFinite(measuredWidth)
+              ? measuredWidth
+              : activeGalleryGrid.getBoundingClientRect().width
+            const result = layout.layout({ width, count: activeGalleryCount })
+            if (!result || !Number.isSafeInteger(result.columns) || result.columns < 1 || result.columns > activeGalleryCount) throw new Error('布局实现输出的列数不合法')
+            const nextCols = `repeat(${result.columns}, minmax(0, 1fr))`
+            if (activeGalleryGrid.style.gridTemplateColumns !== nextCols) activeGalleryGrid.style.gridTemplateColumns = nextCols
+          } else if (activeGalleryGrid.style.gridTemplateColumns !== '1fr') {
+            activeGalleryGrid.style.gridTemplateColumns = '1fr'
+          }
+        } catch (error) {
+          showError(error)
+        }
+      }
       const drawGallery = () => {
         if (!gallery) return
         const entries = gallery.list()
@@ -131,6 +153,8 @@ function collectionScreen(kind: 'gallery' | 'quests' | 'shop', deps: CollectionS
         }
         if (entries.length === 0) grid.append(el(doc, 'p', { class: 'adv-collection-empty', 'data-skin': 'collection.empty' }, '没有已装载的图鉴条目。'))
         content.append(grid)
+        activeGalleryGrid = grid
+        activeGalleryCount = entries.length
         const layout = deps.layouts()
         if (!layout) throw new Error('没有可用的图鉴布局实现')
         if (entries.length > 0) {
@@ -249,11 +273,15 @@ function collectionScreen(kind: 'gallery' | 'quests' | 'shop', deps: CollectionS
       let resize: (() => void) | undefined
       if (gallery) {
         if (typeof ResizeObserver === 'function') {
-          const observerValue = new ResizeObserver(() => { if (live()) draw() })
+          // 尺寸变化仅更新列数样式（直接取 contentRect.width，不摧毁重建图鉴 DOM 与强排布局，H-18）
+          const observerValue = new ResizeObserver((entries) => {
+            if (!live()) return
+            applyGalleryColumns(entries?.[0]?.contentRect?.width)
+          })
           observerValue.observe(content)
           observer = observerValue
         } else if (doc.defaultView) {
-          resize = () => { if (live()) draw() }
+          resize = () => { if (live()) applyGalleryColumns() }
           doc.defaultView.addEventListener('resize', resize)
         }
       }

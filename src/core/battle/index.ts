@@ -137,8 +137,12 @@ export function apply(ctx: Context): void {
   const resolveFormula: MechanismSlot<FormulaInput, FormulaOutput> = new MechanismSlot(mechDecl('battle:resolve-formula'), auth)
   const resolveTurnOrder = new MechanismSlot<TurnOrderInput, TurnOrderOutput>(mechDecl('battle:resolve-turn-order'), auth)
   const resolveTargeting = new MechanismSlot<TargetingInput, TargetingOutput>(mechDecl('battle:resolve-targeting'), auth)
-  const formulas = damageResolver = createDamageResolver(() => damage.current(), (input, impl) =>
-    resolveFormula.run(input, impl))
+  const formulas = damageResolver = createDamageResolver(
+    () => damage.current(),
+    (input, impl) => resolveFormula.run(input, impl),
+    () => resolveFormula.hooked,
+    (input) => defaultFormula(input, true),
+  )
   damage.registerBuiltin('builtin', Object.freeze({ resolve: (input: import('./damage').DamageInput) => defaultFormula(input, input.expected) }))
   const encounters = new Registry<Encounter>(registryDecl('battle:encounters'), auth, { validate: validateEncounter })
   const sequences = new Registry<BattleSequence>(registryDecl('battle:sequences'), auth, { validate: validateSequence })

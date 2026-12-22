@@ -86,89 +86,76 @@ export function autoOptions(state: PackState): PlayerPlan[] {
   return options
 }
 
-interface CachedPostEnemy {
-  readonly turn: number
-  readonly enemyTurn: number
+interface CachedEnemyPhase {
   readonly outcome: PackState['outcome']
   readonly random: number
-  readonly hand: readonly HandCard[]
-  readonly previous: PackState['previous']
   readonly units: ReadonlyArray<{
     readonly hp: number
     readonly mp10: number
     readonly stacks: number
-    readonly gauge: number
     readonly skillRemaining: ReadonlyArray<number | 'pending'>
     readonly statuses: UnitState['statuses']
   }>
-  readonly log: readonly LogEntry[]
 }
 
-function postPlayerKey(copy: Engine): string {
+/** 敌方回合只读取回合计数、胜负、随机状态及各单位的血量／MP／蓄势／技能冷却／状态，与接力槽及上回合出卡记录无关（C-6）。 */
+function enemyPhaseKey(copy: Engine): string {
   const st = copy.state
-  return JSON.stringify([
-    st.turn,
-    st.enemyTurn,
-    st.outcome ?? null,
-    copy.random,
-    st.previous.solo ?? null,
-    st.previous.owners,
-    st.units.map((u) => [u.hp, u.mp10, u.stacks, u.gauge, u.skills.map((s) => s.remaining), u.statuses]),
-  ])
+  let out = `${st.turn}|${st.enemyTurn}|${st.outcome ?? ''}|${copy.random}`
+  for (let i = 0; i < st.units.length; i++) {
+    const u = st.units[i]!
+    out += `;${u.hp},${u.mp10},${u.stacks}`
+    if (u.skills.length > 0) {
+      out += ':s'
+      for (let j = 0; j < u.skills.length; j++) out += `,${u.skills[j]!.remaining}`
+    }
+    if (u.statuses.length > 0) {
+      out += `:t${JSON.stringify(u.statuses)}`
+    }
+  }
+  return out
 }
 
-/** 与真实提交相同地走我方、敌方结算／行动和回合结束，但只在副本上取期望；同后手态复用敌方与回合结算推演。 */
-function previewAuto(e: Engine, plan: PlayerPlan, cache?: Map<string, CachedPostEnemy>): PackState {
-  const copy: Engine = { ...e, state: clonePackState(e.state, true), expected: true }
+/** 与真实提交相同地走我方、敌方结算／行动和回合结束，但只在副本上取期望；同敌方初态复用敌方回合推演。 */
+function previewAuto(e: Engine, plan: PlayerPlan, cache?: Map<string, CachedEnemyPhase>): PackState {
+  const copy: Engine = { ...e, state: clonePackState(e.state, true), expected: true, quiet: true }
   playTurn(copy, plan.picks as readonly Pick[])
   enemySettle(copy)
-  if (!cache) {
-    if (!copy.state.outcome) enemyPhase(copy)
-    roundEnd(copy)
-    return copy.state
-  }
-  const key = postPlayerKey(copy)
-  const hit = cache.get(key)
-  if (hit) {
-    copy.state.turn = hit.turn
-    copy.state.enemyTurn = hit.enemyTurn
-    copy.state.outcome = hit.outcome
-    copy.random = hit.random
-    copy.state.hand = [...hit.hand]
-    copy.state.previous = { owners: [...hit.previous.owners], ...(hit.previous.solo !== undefined ? { solo: hit.previous.solo } : {}) }
-    for (let i = 0; i < copy.state.units.length; i++) {
-      const target = copy.state.units[i]!
-      const saved = hit.units[i]!
-      target.hp = saved.hp
-      target.mp10 = saved.mp10
-      target.stacks = saved.stacks
-      target.gauge = saved.gauge
-      for (let j = 0; j < target.skills.length; j++) target.skills[j]!.remaining = saved.skillRemaining[j]!
-      target.statuses = saved.statuses.map((s) => ({ ...s }))
+  if (!copy.state.outcome) {
+    if (!cache) {
+      enemyPhase(copy)
+    } else {
+      const key = enemyPhaseKey(copy)
+      const hit = cache.get(key)
+      if (hit) {
+        copy.state.outcome = hit.outcome
+        copy.random = hit.random
+        for (let i = 0; i < copy.state.units.length; i++) {
+          const target = copy.state.units[i]!
+          const saved = hit.units[i]!
+          target.hp = saved.hp
+          target.mp10 = saved.mp10
+          target.stacks = saved.stacks
+          for (let j = 0; j < target.skills.length; j++) target.skills[j]!.remaining = saved.skillRemaining[j]!
+          target.statuses = saved.statuses.length > 0 ? saved.statuses.map((s) => ({ ...s })) : []
+        }
+      } else {
+        enemyPhase(copy)
+        cache.set(key, {
+          outcome: copy.state.outcome,
+          random: copy.random,
+          units: copy.state.units.map((u) => ({
+            hp: u.hp,
+            mp10: u.mp10,
+            stacks: u.stacks,
+            skillRemaining: u.skills.map((s) => s.remaining),
+            statuses: u.statuses.length > 0 ? u.statuses.map((s) => ({ ...s })) : [],
+          })),
+        })
+      }
     }
-    copy.state.log.push(...hit.log)
-    return copy.state
   }
-  const baseLog = copy.state.log.length
-  if (!copy.state.outcome) enemyPhase(copy)
   roundEnd(copy)
-  cache.set(key, {
-    turn: copy.state.turn,
-    enemyTurn: copy.state.enemyTurn,
-    outcome: copy.state.outcome,
-    random: copy.random,
-    hand: [...copy.state.hand],
-    previous: { owners: [...copy.state.previous.owners], ...(copy.state.previous.solo !== undefined ? { solo: copy.state.previous.solo } : {}) },
-    units: copy.state.units.map((u) => ({
-      hp: u.hp,
-      mp10: u.mp10,
-      stacks: u.stacks,
-      gauge: u.gauge,
-      skillRemaining: u.skills.map((s) => s.remaining),
-      statuses: u.statuses.map((s) => ({ ...s })),
-    })),
-    log: copy.state.log.slice(baseLog),
-  })
   return copy.state
 }
 
@@ -176,7 +163,7 @@ function previewAuto(e: Engine, plan: PlayerPlan, cache?: Map<string, CachedPost
 export function decideAuto(e: Engine): PlayerPlan['picks'] {
   const options = autoOptions(e.state)
   if (options.length === 0) throw new Error('AUTO 没有合法的整组行动')
-  const cache = new Map<string, CachedPostEnemy>()
+  const cache = new Map<string, CachedEnemyPhase>()
   const input: AiInput = { frame: snapshot(e), side: 'ally', options, preview: (plan) => previewAuto(e, plan, cache) }
   const decision = e.ai(input, e.defaultAi)
   if (typeof decision !== 'object' || decision === null) throw new Error('AUTO 的 AI 输出须为对象')

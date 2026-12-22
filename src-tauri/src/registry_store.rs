@@ -9,13 +9,93 @@
 use crate::{fsguard, HostState};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 use tauri::ipc::InvokeBody;
 use tauri::Url;
+
+const VERIFIED_BLOB_CACHE_MAX: usize = 16;
+const VERIFIED_BLOB_TTL: Duration = Duration::from_secs(60);
+
+#[derive(Clone, PartialEq, Eq)]
+struct BlobFileFingerprint {
+    size: u64,
+    modified: Option<SystemTime>,
+    #[cfg(unix)]
+    unix_id: (u64, u64, i64, i64),
+}
+
+impl BlobFileFingerprint {
+    fn from_meta(meta: &fs::Metadata) -> Self {
+        #[cfg(unix)]
+        let unix_id = {
+            use std::os::unix::fs::MetadataExt;
+            (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec())
+        };
+        Self {
+            size: meta.len(),
+            modified: meta.modified().ok(),
+            #[cfg(unix)]
+            unix_id,
+        }
+    }
+}
+
+struct VerifiedBlobEntry {
+    fingerprint: BlobFileFingerprint,
+    verified_at: Instant,
+}
+
+/// 已通过单句柄整文件 SHA-256 校验的本地归档指纹缓存（H-15）：
+/// 避免 16 MiB 分块读每片重哈希整包（256 MiB 放大至 4 GiB），且不滞留任何 OS 文件句柄。
+#[derive(Default)]
+pub struct VerifiedBlobs {
+    entries: HashMap<String, VerifiedBlobEntry>,
+    #[cfg(test)]
+    pub full_hash_count: u64,
+}
+
+impl VerifiedBlobs {
+    fn is_valid(&self, hex: &str, fp: &BlobFileFingerprint) -> bool {
+        self.entries
+            .get(hex)
+            .map(|e| e.fingerprint == *fp && e.verified_at.elapsed() < VERIFIED_BLOB_TTL)
+            .unwrap_or(false)
+    }
+
+    fn record(&mut self, hex: String, fp: BlobFileFingerprint) {
+        self.entries.retain(|_, v| v.verified_at.elapsed() < VERIFIED_BLOB_TTL);
+        if self.entries.len() >= VERIFIED_BLOB_CACHE_MAX && !self.entries.contains_key(&hex) {
+            if let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, v)| v.verified_at)
+                .map(|(k, _)| k.clone())
+            {
+                self.entries.remove(&oldest);
+            }
+        }
+        self.entries.insert(
+            hex,
+            VerifiedBlobEntry {
+                fingerprint: fp,
+                verified_at: Instant::now(),
+            },
+        );
+    }
+
+    fn invalidate(&mut self, hex: &str) {
+        self.entries.remove(hex);
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+    }
+}
 
 pub const MAX_REGISTRY_STATE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_META_BYTES: u64 = 4 * 1024 * 1024;
@@ -308,8 +388,7 @@ pub fn meta_fetch(_state: &HostState, body: &InvokeBody) -> Result<Value, String
     meta_fetch_from_base(DEFAULT_META_BASE, path)
 }
 
-fn sha256_file_exact(path: &Path, expected_len: Option<u64>, expected_hex: &str) -> Result<u64, String> {
-    let mut f = fsguard::open_exact(path)?;
+fn sha256_open_file_exact(f: &mut fs::File, expected_len: Option<u64>, expected_hex: &str) -> Result<u64, String> {
     let meta = f.metadata().map_err(|e| e.to_string())?;
     let len = meta.len();
     if len == 0 || len > MAX_BLOB_BYTES {
@@ -320,20 +399,34 @@ fn sha256_file_exact(path: &Path, expected_len: Option<u64>, expected_hex: &str)
             return Err("归档长度与预期不符".into());
         }
     }
+    f.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; DOWNLOAD_CHUNK_BYTES];
+    let mut hashed = 0u64;
     loop {
         let n = f.read(&mut buf).map_err(|e| e.to_string())?;
         if n == 0 {
             break;
         }
+        hashed = hashed.saturating_add(n as u64);
+        if hashed > MAX_BLOB_BYTES {
+            return Err("归档大小超出限制".into());
+        }
         hasher.update(&buf[..n]);
+    }
+    if hashed != len {
+        return Err("缓存归档在校验期间长度发生变化".into());
     }
     let actual_hex: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if actual_hex != expected_hex {
         return Err("缓存归档 SHA-256 校验未通过".into());
     }
     Ok(len)
+}
+
+fn sha256_file_exact(path: &Path, expected_len: Option<u64>, expected_hex: &str) -> Result<u64, String> {
+    let mut f = fsguard::open_exact(path)?;
+    sha256_open_file_exact(&mut f, expected_len, expected_hex)
 }
 
 fn download_verified_blob_inner(
@@ -517,6 +610,9 @@ pub fn blob_download(state: &HostState, body: &InvokeBody) -> Result<Value, Stri
     let Some(blobs_dir) = &state.registry_blobs_dir else {
         return Err("取不到应用本地归档缓存目录".into());
     };
+    if let Ok(mut cache) = state.registry_verified_blobs.lock() {
+        cache.invalidate(&hex);
+    }
     #[cfg(feature = "debug-channel")]
     if let Some(base) = debug_loopback_base("ADV_DEBUG_REGISTRY_RELEASE_BASE")? {
         let url = format!("{}/ext-{id}-release/{hex}.zip", base.trim_end_matches('/'));
@@ -584,12 +680,39 @@ pub fn blob_read(state: &HostState, body: &InvokeBody) -> Result<Value, String> 
         }
         Err(err) => return Err(format!("读取缓存归档失败：{err}")),
     }
-    let total_size = sha256_file_exact(&target, None, &hex)?;
+    // 单句柄打开并在同一句柄上完成 SHA-256 校验与分块读取（消除二次 open TOCTOU 且避免分片重复全盘哈希，H-15）
+    let mut f = fsguard::open_exact(&target)?;
+    let meta = f.metadata().map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("缓存归档须为普通文件".into());
+    }
+    let fp = BlobFileFingerprint::from_meta(&meta);
+    let cache_hit = offset > 0
+        && state
+            .registry_verified_blobs
+            .lock()
+            .map(|c| c.is_valid(&hex, &fp))
+            .unwrap_or(false);
+    let total_size = if cache_hit {
+        if fp.size == 0 || fp.size > MAX_BLOB_BYTES {
+            return Err("归档大小超出限制".into());
+        }
+        fp.size
+    } else {
+        let verified_len = sha256_open_file_exact(&mut f, None, &hex)?;
+        if let Ok(mut cache) = state.registry_verified_blobs.lock() {
+            #[cfg(test)]
+            {
+                cache.full_hash_count += 1;
+            }
+            cache.record(hex.clone(), fp);
+        }
+        verified_len
+    };
     if offset > total_size {
         return Err("读取偏移越界".into());
     }
     let read_len = req_len.min(total_size - offset);
-    let mut f = fsguard::open_exact(&target)?;
     f.seek(SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
     let mut buf = vec![0u8; read_len as usize];
     f.read_exact(&mut buf).map_err(|e| e.to_string())?;
@@ -656,6 +779,11 @@ pub fn blob_gc(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
                     }
                 }
             }
+        }
+    }
+    if removed > 0 {
+        if let Ok(mut cache) = state.registry_verified_blobs.lock() {
+            cache.clear();
         }
     }
     Ok(json!({ "removed": removed, "kept": kept }))
@@ -818,15 +946,28 @@ mod tests {
             .collect();
         assert!(leftover_parts.is_empty());
 
-        // 3. blob_read 读取并重核篡改，blob_gc 清理未引用归档
+        // 3. blob_read 单句柄读取与多分片单次哈希（H-15）+ 篡改拦截，blob_gc 清理未引用归档
         let mut st = crate::tests::state();
         st.registry_blobs_dir = Some(dir.clone());
+        let c0 = blob_read(&st, &InvokeBody::Json(json!({ "sha256": format!("sha256:{hex}"), "offset": 0, "length": 10 }))).unwrap();
+        let c1 = blob_read(&st, &InvokeBody::Json(json!({ "sha256": format!("sha256:{hex}"), "offset": 10, "length": 10 }))).unwrap();
+        let c2 = blob_read(&st, &InvokeBody::Json(json!({ "sha256": format!("sha256:{hex}"), "offset": 20, "length": 64 }))).unwrap();
+        assert_eq!(c0["eof"], false);
+        assert_eq!(c1["eof"], false);
+        assert_eq!(c2["eof"], true);
+        assert_eq!(c0["bytes"], base64_encode(&payload[..10]));
+        assert_eq!(c1["bytes"], base64_encode(&payload[10..20]));
+        assert_eq!(c2["bytes"], base64_encode(&payload[20..]));
+        // 三片顺序读取仅执行一次全文件 SHA-256 哈希
+        assert_eq!(st.registry_verified_blobs.lock().unwrap().full_hash_count, 1);
+
         let read_res = blob_read(&st, &InvokeBody::Json(json!({ "sha256": format!("sha256:{hex}") }))).unwrap();
         assert_eq!(read_res["size"], len);
         assert_eq!(read_res["bytes"], base64_encode(&payload));
+        assert_eq!(st.registry_verified_blobs.lock().unwrap().full_hash_count, 2);
         assert!(blob_read(&st, &InvokeBody::Json(json!({ "sha256": "../trust-store.json" }))).is_err());
 
-        // 篡改磁盘文件后 blob_read 立即拒绝
+        // 篡改磁盘文件后 blob_read 立即拒绝（不论 offset=0 或变更后分片读）
         let mut tampered = payload.clone();
         tampered[0] ^= 1;
         fs::write(dir.join(format!("{hex}.zip")), &tampered).unwrap();

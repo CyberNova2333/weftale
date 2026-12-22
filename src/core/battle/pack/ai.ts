@@ -22,7 +22,7 @@ function statusValue(before: PackState, after: PackState, side: 'ally' | 'enemy'
   let value = 0
   for (let i = 0; i < after.units.length; i++) {
     const u = after.units[i]!
-    if (!alive(u)) continue
+    if (!alive(u) || u.statuses.length === 0) continue
     // 按身份（种类、施加方、到期、来源）比对出这一手新挂上的；数值变化（屏障被打薄、次数用掉）不算新挂上
     const id = (s: Status) => `${s.effect}|${s.key}|${s.by}|${s.expires}|${s.origin ?? ''}|${s.ailment ?? ''}`
     const prev = before.units[i]?.id === u.id ? before.units[i]! : before.units.find((x) => x.id === u.id)!

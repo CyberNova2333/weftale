@@ -6,6 +6,7 @@ import { projectGrowth } from './inheritance'
 import { createGrowthProgress } from './progress'
 import type { GrowthSaveService, GrowthSaveUnit } from '../../shared/growth-save'
 // Growth 等级与素材服务（Q113 等级；Q117 觉醒）：长期状态只在条目写明的旗标里；任一检查或机制异常都不写旗标、不发通知。
+import { deepFreeze } from '../../shared/freeze'
 import type { FlagOp, FlagValue } from '../../shared/ir'
 import type { Cost, GrowthSkillUp, GrowthEquipment, GrowthAwakening, GrowthItem, GrowthProfile, GrowthTable, StatTable } from './data'
 import { maxLevel, validateCost, validateStats } from './data'
@@ -212,23 +213,24 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
     return { byTier, idByTier }
   }
 
-  /** 在给定等级上求上限、属性与下一级消耗；只读，不写任何东西。 */
-  const at = (target: string, profile: GrowthProfile, table: GrowthTable, tableId: string, level: number, worn?: readonly string[]): GrowthBase => {
+  /** 在给定等级上求上限、属性与下一级消耗；只读，不写任何东西。单次操作共用同一份冻结属性表副本避免 6 次重复深拷贝（H-18）。 */
+  const at = (target: string, profile: GrowthProfile, table: GrowthTable, tableId: string, level: number, worn?: readonly string[], frozenTable?: GrowthTable): GrowthBase => {
     if (!Object.hasOwn(table.levels, String(level))) throw new Error(`当前等级 ${level} 在属性表 ${tableId} 中没有数据`)
-    const capOut = deps.resolveCap({ target, level, table: structuredClone(table) })
+    const tableView = frozenTable ?? deepFreeze(structuredClone(table))
+    const capOut = deps.resolveCap({ target, level, table: tableView })
     if (!object(capOut) || !Number.isSafeInteger(capOut.cap) || (capOut.cap as number) < 1) throw new Error('上限机制输出的 cap 须为正整数')
     const cap = capOut.cap as number
     if (cap < level) throw new Error(`等级上限 ${cap} 小于当前等级 ${level}：${target}`)
     const formula = deps.formula()
     if (!formula) throw new Error('没有可用的养成公式实现')
     if (profile.formula !== undefined && profile.formula !== formula.name) throw new Error(`养成目标 ${target} 指定公式 ${profile.formula}，当前生效的是 ${formula.name}`)
-    const base = formula.impl.calculate({ target, level, table: structuredClone(table) })
+    const base = formula.impl.calculate({ target, level, table: tableView })
     const statsProblem = validateStats(base, '公式输出')
     if (statsProblem) throw new Error(statsProblem)
     const stats = addEquipment(base, worn ?? equipments.equipped(target), deps.equipments)
     let next: GrowthNext | undefined
     if (level < cap) {
-      const costOut = deps.resolveCost({ target, level, nextLevel: level + 1, table: structuredClone(table) })
+      const costOut = deps.resolveCost({ target, level, nextLevel: level + 1, table: tableView })
       const cost = object(costOut) ? costOut.cost : undefined
       const costProblem = validateCost(cost, '消耗机制输出')
       if (costProblem) throw new Error(costProblem)
@@ -236,7 +238,7 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
     }
     return { target, level, cap, stats: structuredClone(stats), ...(next ? { next } : {}) }
   }
-  const state = (target: string, worn?: readonly string[]): State => {
+  const state = (target: string, worn?: readonly string[]): State & { readonly frozenTable: GrowthTable } => {
     const profile = deps.profiles.get(target)
     if (!profile) throw new Error(`养成目标不存在：${target}`)
     const { byTier, idByTier } = awakeningEntries(target)
@@ -244,7 +246,8 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
     const eff = effective(profile, byTier, tier)
     const table = deps.tables.get(eff.table)
     if (!table) throw new Error(`属性表不存在：${eff.table}`)
-    const read = at(target, profile, table, eff.table, levelOf(flags(), eff.levelFlag), worn)
+    const frozenTable = deepFreeze(structuredClone(table))
+    const read = at(target, profile, table, eff.table, levelOf(flags(), eff.levelFlag), worn, frozenTable)
     const nextEntry = byTier.get(tier + 1)
     const awaken = nextEntry
       ? { tier: nextEntry.tier, table: nextEntry.table, cost: structuredClone(nextEntry.cost) as readonly Cost[] }
@@ -252,6 +255,7 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
     return {
       profile,
       table,
+      frozenTable,
       tableId: eff.table,
       tier,
       ...(tier > 0 ? { tierEntryId: idByTier.get(tier) } : {}),
@@ -273,7 +277,7 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
     read: (target: string) => structuredClone(state(target).read),
     enhance(target: string) {
       const service = flags()
-      const { profile, table, tableId, tier, tierEntryId, levelFlag, read: before } = state(target)
+      const { profile, table, frozenTable, tableId, tier, tierEntryId, levelFlag, read: before } = state(target)
       if (!before.next) throw new Error(`已达等级上限：${target}`)
       const { level, cost } = before.next
       const writes: FlagOp[] = []
@@ -297,7 +301,7 @@ export function createGrowthLogic(deps: GrowthLogicDeps): { stats: GrowthStats; 
         ])
       }
       // 新等级的上限、属性与再下一级先算好：机制或公式出错时一项也不写
-      const after = { ...before, ...at(target, profile, table, tableId, level) }
+      const after = { ...before, ...at(target, profile, table, tableId, level, undefined, frozenTable) }
       for (const op of writes) service.apply(op)
       deps.enhanced({ target, previous: before.level, level, stats: structuredClone(after.stats), cost: structuredClone(cost) })
       return structuredClone(after)

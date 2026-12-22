@@ -67,6 +67,7 @@ pub struct HostState {
     pub registry_file: Option<PathBuf>,
     pub registry_lock: Mutex<()>,
     pub registry_blobs_dir: Option<PathBuf>,
+    pub registry_verified_blobs: Mutex<registry_store::VerifiedBlobs>,
     pub registry_launch_intent: Mutex<Option<String>>,
     /// Online 宿主持有凭据保险库文件（仅 TrustFrame 路由可达，doc-v1.129.0）。
     pub online_vault_file: Option<PathBuf>,
@@ -327,6 +328,7 @@ pub fn run() {
                     .app_local_data_dir()
                     .ok()
                     .map(|d| d.join("registry-blobs")),
+                registry_verified_blobs: Mutex::default(),
                 registry_launch_intent: Mutex::new(
                     registry_store::collect_launch_intent_from_args(std::env::args()),
                 ),
@@ -393,6 +395,7 @@ mod tests {
             registry_file: None,
             registry_lock: Mutex::new(()),
             registry_blobs_dir: None,
+            registry_verified_blobs: Mutex::default(),
             registry_launch_intent: Mutex::new(None),
             online_vault_file: None,
             online_vault_lock: Arc::new(Mutex::new(())),

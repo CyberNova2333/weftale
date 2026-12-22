@@ -10,11 +10,15 @@ import type { PackState, Side, UnitState } from './state'
 const weightOf = (s: Status) => s.weight ?? 1
 const clamp = (v: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, v))
 
+const EMPTY_ENHANCES: readonly { readonly s: Status; readonly i: number }[] = Object.freeze([])
+const EMPTY_NUMBERS: number[] = []
+
 /**
  * 某一项的叠加值：增益为正、减益为负、代数相加；受击方弱体（WEAKNESSES）取减益值之和（正数＝更容易受伤）。
  * 12 类再限定在 status.cap 之内；其余不设限（Q99）。
  */
 export function stat(u: UnitState, key: Stat, rules: Ruleset): number {
+  if (u.statuses.length === 0) return CAPPED.includes(key) ? clamp(0, rules.status.cap) : 0
   const weakness = WEAKNESSES.includes(key)
   let sum = 0
   for (const s of u.statuses) {
@@ -26,6 +30,7 @@ export function stat(u: UnitState, key: Stat, rules: Ruleset): number {
 
 /** 至少带有其中一种异常的概率（真实结算里只有 0 或 1）。 */
 export function presence(u: UnitState, kinds: readonly Ailment[]): number {
+  if (u.statuses.length === 0) return 0
   let none = 1
   for (const s of u.statuses) if (s.effect === 'ailment' && kinds.includes(s.key as Ailment)) none *= 1 - Math.min(1, weightOf(s))
   return 1 - none
@@ -33,7 +38,7 @@ export function presence(u: UnitState, kinds: readonly Ailment[]): number {
 
 /** 确定带有（不看推演里折算的状态）：用于能否行动、能否放必杀等真实判定。 */
 export const has = (u: UnitState, kinds: readonly Ailment[]) =>
-  u.statuses.some((s) => s.effect === 'ailment' && s.weight === undefined && kinds.includes(s.key as Ailment))
+  u.statuses.length > 0 && u.statuses.some((s) => s.effect === 'ailment' && s.weight === undefined && kinds.includes(s.key as Ailment))
 export const controlled = (u: UnitState) => has(u, CONTROL)
 export const finisherSealed = (u: UnitState) => has(u, ['finisher-seal'])
 
@@ -42,25 +47,30 @@ export const dying = (u: UnitState, rules: Ruleset) => u.hp < u.maxHp * rules.st
 
 /** 有效 ATK 的倍率＝1 ＋ 攻击（限定）＋ 本属性攻击 ＋ 濒死时攻击（濒死时）。 */
 export function atkRate(u: UnitState, rules: Ruleset): number {
+  if (u.statuses.length === 0) return 1 + clamp(0, rules.status.cap)
   const element = u.element === 'none' ? 0 : stat(u, `atk-${u.element}` as Stat, rules)
   return 1 + stat(u, 'atk', rules) + element + (dying(u, rules) ? stat(u, 'dying-atk', rules) : 0)
 }
 
 /** 有效 DEF 的倍率＝1 ＋ 防御（限定）＋ 濒死时防御（濒死时）。 */
-export const defRate = (u: UnitState, rules: Ruleset) => 1 + stat(u, 'def', rules) + (dying(u, rules) ? stat(u, 'dying-def', rules) : 0)
+export const defRate = (u: UnitState, rules: Ruleset) =>
+  u.statuses.length === 0 ? 1 + clamp(0, rules.status.cap) : 1 + stat(u, 'def', rules) + (dying(u, rules) ? stat(u, 'dying-def', rules) : 0)
 
 /** 受击方对攻击方属性的属性弱体（只有水、光、暗、木四种），限定在 status.elementWeak 之内。 */
 export function elementWeakness(target: UnitState, attacker: UnitState, rules: Ruleset): number {
+  if (target.statuses.length === 0) return clamp(1, rules.status.elementWeak)
   const key = `resist-${attacker.element}` as Stat
   const weak = WEAKNESSES.includes(key) ? stat(target, key, rules) : 0
   return clamp(1 + weak, rules.status.elementWeak)
 }
 
 /** 来自不利属性的伤害上升（受击方带中高级异常、攻击方克制受击方时才乘）。 */
-export const exposedRate = (target: UnitState, rules: Ruleset) => 1 + (rules.status.exposed - 1) * presence(target, EXPOSING)
+export const exposedRate = (target: UnitState, rules: Ruleset) =>
+  target.statuses.length === 0 ? 1 : 1 + (rules.status.exposed - 1) * presence(target, EXPOSING)
 
 /** 虚弱加伤＝虚弱效果值（多个取最大）× 异常种类数（同种只算 1，虚弱本身也算）。 */
 export function weakBonus(target: UnitState): number {
+  if (target.statuses.length === 0) return 0
   let value = 0
   for (const s of target.statuses) if (s.effect === 'ailment' && s.key === 'weak') value = Math.max(value, s.value)
   if (value === 0) return 0
@@ -71,6 +81,7 @@ export function weakBonus(target: UnitState): number {
 
 /** 攻击方带的雾系异常各自独立判定，任一判定通过即 miss：miss 的概率。 */
 export function missChance(attacker: UnitState, rules: Ruleset): number {
+  if (attacker.statuses.length === 0) return 0
   let hit = 1
   for (const s of attacker.statuses) {
     if (s.effect !== 'ailment' || !FOGS.includes(s.key as Ailment)) continue
@@ -81,10 +92,13 @@ export function missChance(attacker: UnitState, rules: Ruleset): number {
 
 /** 雾系的各条 miss 概率（真实结算按顺序逐条掷骰）。 */
 export const missRolls = (attacker: UnitState, rules: Ruleset): number[] =>
-  attacker.statuses.filter((s) => s.effect === 'ailment' && FOGS.includes(s.key as Ailment)).map((s) => rules.status.miss[s.key as 'fog' | 'darkness' | 'illusion'])
+  attacker.statuses.length === 0
+    ? EMPTY_NUMBERS
+    : attacker.statuses.filter((s) => s.effect === 'ailment' && FOGS.includes(s.key as Ailment)).map((s) => rules.status.miss[s.key as 'fog' | 'darkness' | 'illusion'])
 
 /** 回合结算时的毒系掉血量＝round（各条比例之和［合计上限］× 最大 HP）［单次上限］。 */
 export function poisonDamage(u: UnitState, rules: Ruleset): number {
+  if (u.statuses.length === 0) return 0
   let rate = 0
   for (const s of u.statuses) {
     if (s.effect !== 'ailment' || !POISONS.includes(s.key as Ailment)) continue
@@ -111,22 +125,29 @@ export const usable = (u: UnitState, s: Status) =>
   s.effect === 'enhance' && (s.times === undefined || s.times > 1e-9) && !(controlled(u) && (s.origin ?? 'active') === 'active')
 
 /** 某种强化状态里此刻能触发的各条（带下标，按获得先后）。 */
-export function enhances(u: UnitState, kind: string): Array<{ readonly s: Status; readonly i: number }> {
-  const out: Array<{ s: Status; i: number }> = []
-  u.statuses.forEach((s, i) => { if (s.key === kind && usable(u, s)) out.push({ s, i }) })
-  return out
+export function enhances(u: UnitState, kind: string): readonly { readonly s: Status; readonly i: number }[] {
+  if (u.statuses.length === 0) return EMPTY_ENHANCES
+  let out: Array<{ s: Status; i: number }> | undefined
+  for (let i = 0; i < u.statuses.length; i++) {
+    const s = u.statuses[i]!
+    if (s.key === kind && usable(u, s)) (out ??= []).push({ s, i })
+  }
+  return out ?? EMPTY_ENHANCES
 }
 
 /** 带有任何一种异常的概率（处于异常时不能回避；敌方异常时伤害上升）。 */
-export const anyAilment = (u: UnitState) => presence(u, AILMENTS)
+export const anyAilment = (u: UnitState) => (u.statuses.length === 0 ? 0 : presence(u, AILMENTS))
 
 /**
  * 线性叠加类强化状态的合计：效果值相加；非必定的逐一判定（判定结果由引擎事先写在 linear 里，键为「单位标识#下标」，
  * 没写的按概率折算）。match 可再筛选（如对带某标签的敌人）。
  */
 export function linearSum(u: UnitState, kind: string, linear: Readonly<Record<string, number>> | undefined, match?: (s: Status) => boolean): number {
+  if (u.statuses.length === 0) return 0
+  const list = enhances(u, kind)
+  if (list.length === 0) return 0
   let sum = 0
-  for (const { s, i } of enhances(u, kind)) {
+  for (const { s, i } of list) {
     if (match && !match(s)) continue
     const factor = linear?.[`${u.id}#${i}`] ?? (s.chance ?? 1)
     sum += s.value * factor * weightOf(s)
@@ -135,6 +156,9 @@ export function linearSum(u: UnitState, kind: string, linear: Readonly<Record<st
 }
 
 /** 独立判定类至少一条成立的概率；最大概率类取最大的一条；概率求和类相加（上限 1）。 */
-export const independentChance = (u: UnitState, kind: string) => 1 - enhances(u, kind).reduce((none, { s }) => none * (1 - Math.min(1, (s.chance ?? 1) * weightOf(s))), 1)
-export const maxChance = (u: UnitState, kind: string) => enhances(u, kind).reduce((best, { s }) => Math.max(best, (s.chance ?? 1) * weightOf(s)), 0)
-export const sumChance = (u: UnitState, kind: string) => Math.min(1, enhances(u, kind).reduce((sum, { s }) => sum + (s.chance ?? 1) * weightOf(s), 0))
+export const independentChance = (u: UnitState, kind: string) =>
+  u.statuses.length === 0 ? 0 : 1 - enhances(u, kind).reduce((none, { s }) => none * (1 - Math.min(1, (s.chance ?? 1) * weightOf(s))), 1)
+export const maxChance = (u: UnitState, kind: string) =>
+  u.statuses.length === 0 ? 0 : enhances(u, kind).reduce((best, { s }) => Math.max(best, (s.chance ?? 1) * weightOf(s)), 0)
+export const sumChance = (u: UnitState, kind: string) =>
+  u.statuses.length === 0 ? 0 : Math.min(1, enhances(u, kind).reduce((sum, { s }) => sum + (s.chance ?? 1) * weightOf(s), 0))

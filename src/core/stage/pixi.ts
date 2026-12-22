@@ -146,6 +146,10 @@ export const pixiBgRenderer: StageBackgroundRenderer = {
     retexture(handle as PixiHandle, bg.texture)
     placeBg(handle as PixiHandle)
   },
+  reparent(handle, layer) {
+    moduleOf(layer)
+    ;(layer as Pixi.Container).addChild((handle as PixiHandle).sprite)
+  },
   unmount: (handle) => (handle as PixiHandle).sprite.destroy({ texture: true }),
 }
 
@@ -160,6 +164,10 @@ export const pixiCastRenderer: StageCastRenderer = {
   update(handle, cast) {
     retexture(handle as PixiHandle, cast.texture)
     placeCast(handle as PixiHandle, cast)
+  },
+  reparent(handle, layer) {
+    moduleOf(layer)
+    ;(layer as Pixi.Container).addChild((handle as PixiHandle).sprite)
   },
   unmount: (handle) => (handle as PixiHandle).sprite.destroy({ texture: true }),
 }

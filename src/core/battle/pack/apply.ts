@@ -48,7 +48,8 @@ export function applyAilment(e: Engine, by: Side, u: UnitState, kind: Ailment, c
   const immune = anyPass(e, enhances(u, 'immune').filter((x) => x.s.ailment === kind))
   if (!e.expected && immune.p === 1) return log(e, { t: 'resist', unit: u.id, kind, by: 'immune' })
   w *= 1 - (e.expected ? immune.p : 0)
-  const guard = anyPass(e, enhances(u, 'ailment-guard').sort(byOrigin))
+  const guardList = enhances(u, 'ailment-guard')
+  const guard = anyPass(e, guardList.length > 1 ? [...guardList].sort(byOrigin) : guardList)
   if (guard.hit && guard.p > 0) {
     if (!e.expected) {
       consume(u, guard.hit.i)
@@ -77,7 +78,8 @@ function applyDebuff(e: Engine, source: UnitState, u: UnitState, effect: Extract
       return
     }
   }
-  const guard = anyPass(e, enhances(u, 'debuff-guard').sort(byOrigin))
+  const guardList = enhances(u, 'debuff-guard')
+  const guard = anyPass(e, guardList.length > 1 ? [...guardList].sort(byOrigin) : guardList)
   if (guard.hit && guard.p > 0) {
     if (!e.expected) {
       consume(u, guard.hit.i)
@@ -175,7 +177,7 @@ function applySupport(e: Engine, source: UnitState, effect: Extract<Effect, { ef
  */
 export function applyEffects(e: Engine, source: UnitState, effects: readonly Effect[], ctx: EffectContext, origin: Origin, only?: (effect: Effect) => boolean): void {
   const rules = e.state.ruleset
-  const marks = statusMarks(e.state)
+  const marks = e.quiet ? [] : statusMarks(e.state)
   for (const effect of effects) {
     if (only && !only(effect)) continue
     if (effect.effect === 'support') {
@@ -209,7 +211,7 @@ export function inflictOnHit(e: Engine, attacker: UnitState, ids: readonly strin
   const rules = e.state.ruleset
   const sources = enhances(attacker, 'inflict')
   if (sources.length === 0) return
-  const marks = statusMarks(e.state)
+  const marks = e.quiet ? [] : statusMarks(e.state)
   for (const id of ids) {
     const u = unitOf(e.state, id)!
     for (const { s } of sources) {

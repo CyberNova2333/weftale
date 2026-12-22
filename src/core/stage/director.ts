@@ -666,11 +666,31 @@ export class StageDirector {
       shown.handle = undefined
       try {
         if (shown.bgRenderer) {
-          this.#unmount({ ...shown, handle: oldHandle })
-          shown.handle = shown.bgRenderer.mount(scene.layer('bg', order), { asset: shown.asset, texture: shown.texture })
+          if (typeof shown.bgRenderer.reparent === 'function') {
+            try {
+              shown.bgRenderer.reparent(oldHandle, scene.layer('bg', order))
+            } catch (err) {
+              this.#unmount({ ...shown, handle: oldHandle })
+              throw err
+            }
+            shown.handle = oldHandle
+          } else {
+            this.#unmount({ ...shown, handle: oldHandle })
+            shown.handle = shown.bgRenderer.mount(scene.layer('bg', order), { asset: shown.asset, texture: shown.texture })
+          }
         } else {
-          this.#unmount({ ...shown, handle: oldHandle })
-          shown.handle = shown.castRenderer!.mount(scene.layer('cast', order), this.#view(shown as Actor))
+          if (typeof shown.castRenderer!.reparent === 'function') {
+            try {
+              shown.castRenderer!.reparent(oldHandle, scene.layer('cast', order))
+            } catch (err) {
+              this.#unmount({ ...shown, handle: oldHandle })
+              throw err
+            }
+            shown.handle = oldHandle
+          } else {
+            this.#unmount({ ...shown, handle: oldHandle })
+            shown.handle = shown.castRenderer!.mount(scene.layer('cast', order), this.#view(shown as Actor))
+          }
         }
         shown.handle.opacity = opacity
       } catch (error) {

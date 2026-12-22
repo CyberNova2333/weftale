@@ -7,11 +7,17 @@
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
 
+/** JCS 规范化递归深度与节点总数硬上限（H-16）：防御畸形深嵌套包引发栈溢出或 CPU 放大。 */
+export const MAX_JCS_DEPTH = 128
+export const MAX_JCS_NODES = 500_000
+
 export function canonicalize(value: unknown): string {
-  return serialize(value, '$')
+  return serialize(value, '$', 0, { nodes: 0 })
 }
 
-function serialize(value: unknown, path: string): string {
+function serialize(value: unknown, path: string, depth: number, state: { nodes: number }): string {
+  if (depth > MAX_JCS_DEPTH) throw new RangeError(`${path}：JCS 嵌套深度超过上限（${MAX_JCS_DEPTH}）`)
+  if (++state.nodes > MAX_JCS_NODES) throw new RangeError(`${path}：JCS 节点总数超过上限（${MAX_JCS_NODES}）`)
   if (value === null) return 'null'
   switch (typeof value) {
     case 'boolean':
@@ -23,7 +29,13 @@ function serialize(value: unknown, path: string): string {
     case 'string':
       return JSON.stringify(value)
     case 'object': {
-      if (Array.isArray(value)) return `[${value.map((v, i) => serialize(v, `${path}[${i}]`)).join(',')}]`
+      if (Array.isArray(value)) {
+        const items: string[] = new Array(value.length)
+        for (let i = 0; i < value.length; i++) {
+          items[i] = serialize(value[i], `${path}[${i}]`, depth + 1, state)
+        }
+        return `[${items.join(',')}]`
+      }
       const proto = Object.getPrototypeOf(value)
       if (proto !== Object.prototype && proto !== null) throw new TypeError(`${path}：JCS 只接受普通对象`)
       const keys = Object.keys(value).sort(compareUtf16)
@@ -31,7 +43,7 @@ function serialize(value: unknown, path: string): string {
       for (const key of keys) {
         const v = (value as Record<string, unknown>)[key]
         if (v === undefined) throw new TypeError(`${path}.${key}：JCS 不接受 undefined`)
-        parts.push(`${JSON.stringify(key)}:${serialize(v, `${path}.${key}`)}`)
+        parts.push(`${JSON.stringify(key)}:${serialize(v, `${path}.${key}`, depth + 1, state)}`)
       }
       return `{${parts.join(',')}}`
     }

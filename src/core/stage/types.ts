@@ -62,6 +62,8 @@ export interface StageBackgroundRenderer {
   readonly kinds: readonly string[]
   mount(layer: unknown, bg: StageBackground): StageHandle
   update(handle: StageHandle, bg: StageBackground): void
+  /** 仅变更合成图层序号时原地切换父图层，避免销毁重传 GPU 纹理或重绘画布（可选，缺失时回退 unmount + mount，H-18）。 */
+  reparent?(handle: StageHandle, layer: unknown): void
   unmount(handle: StageHandle): void
 }
 
@@ -71,6 +73,8 @@ export interface StageCastRenderer {
   readonly kinds: readonly string[]
   mount(layer: unknown, cast: StageCast): StageHandle
   update(handle: StageHandle, cast: StageCast): void
+  /** 仅变更合成图层序号时原地切换父图层，避免销毁重传 GPU 纹理或重绘画布（可选，缺失时回退 unmount + mount，H-18）。 */
+  reparent?(handle: StageHandle, layer: unknown): void
   unmount(handle: StageHandle): void
 }
 

@@ -13,57 +13,57 @@ function isValidHttpsOrigin(value) {
 const CAPABILITY_MODULES = [
   {
     id: 'runtime-mods-loader',
-    isActive: (p) => p.capabilities.mods === true,
+    isActive: (p) => p?.capabilities?.mods === true,
   },
   {
     id: 'runtime-shop-client',
-    isActive: (p) => p.capabilities.extensionShop.mode !== 'disabled',
+    isActive: (p) => p?.capabilities?.extensionShop?.mode !== undefined && p?.capabilities?.extensionShop?.mode !== 'disabled',
   },
   {
     id: 'runtime-skin-loader',
-    isActive: (p) => p.capabilities.skins === true,
+    isActive: (p) => p?.capabilities?.skins === true,
   },
   {
     id: 'official-plugin-battle',
-    isActive: (p) => p.officialPlugins.battle === true,
+    isActive: (p) => p?.officialPlugins?.battle === true,
   },
   {
     id: 'official-plugin-growth',
-    isActive: (p) => p.officialPlugins.growth === true,
+    isActive: (p) => p?.officialPlugins?.growth === true,
   },
   {
     id: 'official-plugin-collection',
-    isActive: (p) => p.officialPlugins.collection === true,
+    isActive: (p) => p?.officialPlugins?.collection === true,
   },
   {
     id: 'official-plugin-explore',
-    isActive: (p) => p.officialPlugins.explore === true,
+    isActive: (p) => p?.officialPlugins?.explore === true,
   },
   {
     id: 'official-plugin-translate',
     isActive: (p) =>
-      p.capabilities.translation === true || p.officialPlugins.translate === true,
+      p?.capabilities?.translation === true || p?.officialPlugins?.translate === true,
   },
   {
     id: 'official-plugin-online',
-    isActive: (p) => p.capabilities.online === true || p.officialPlugins.online === true,
+    isActive: (p) => p?.capabilities?.online === true || p?.officialPlugins?.online === true,
   },
   {
     id: 'cloud-save-sync',
-    isActive: (p) => p.capabilities.cloudSave === true,
+    isActive: (p) => p?.capabilities?.cloudSave === true,
   },
   {
     id: 'telemetry-sink-client',
     isActive: (p) =>
-      p.capabilities.telemetry.enabled === true || p.officialPlugins.telemetry === true,
+      p?.capabilities?.telemetry?.enabled === true || p?.officialPlugins?.telemetry === true,
   },
   {
     id: 'debug-mount-devtools',
-    isActive: (p) => p.capabilities.devTools === true && p.buildMode === 'debug',
+    isActive: (p) => p?.capabilities?.devTools === true && p?.buildMode === 'debug',
   },
   {
     id: 'shell-launcher-hub',
-    isActive: (p) => p.shellMode !== 'standalone',
+    isActive: (p) => p?.shellMode !== undefined && p?.shellMode !== 'standalone',
   },
 ];
 
@@ -72,11 +72,19 @@ const CAPABILITY_MODULES = [
  * 独立编辑器 IDE（editor-ide）恒定归入被排除集合。
  */
 export function evaluateDistributionProfile(profile) {
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)) {
+    return {
+      ok: false,
+      errors: ['DIST_PROFILE_SCHEMA_INVALID'],
+      activeModules: [],
+      prunedModules: ['editor-ide', ...CAPABILITY_MODULES.map((mod) => mod.id)],
+    };
+  }
   const errors = [];
-  const caps = profile?.capabilities ?? {};
-  const shop = caps.extensionShop ?? {};
-  const telemetry = caps.telemetry ?? {};
-  const plugins = profile?.officialPlugins ?? {};
+  const caps = profile.capabilities && typeof profile.capabilities === 'object' ? profile.capabilities : {};
+  const shop = caps.extensionShop && typeof caps.extensionShop === 'object' ? caps.extensionShop : {};
+  const telemetry = caps.telemetry && typeof caps.telemetry === 'object' ? caps.telemetry : {};
+  const plugins = profile.officialPlugins && typeof profile.officialPlugins === 'object' ? profile.officialPlugins : {};
 
   if (caps.cloudSave && !caps.online) {
     errors.push('DIST_CLOUD_REQUIRES_ONLINE');

@@ -186,9 +186,14 @@ function budgetProblem(doc: unknown): string | undefined {
     }
   }
   if (Array.isArray(doc.edges) && doc.edges.length > IR_BUDGET.edges) return `边数超过 ${IR_BUDGET.edges}`
+  const MAX_STRUCT_DEPTH = 64
   let problem: string | undefined
-  const walk = (v: unknown, depth: number) => {
+  const walk = (v: unknown, depth: number, structDepth = 0) => {
     if (problem) return
+    if (structDepth > MAX_STRUCT_DEPTH) {
+      problem = `剧本数据结构嵌套深度超过 ${MAX_STRUCT_DEPTH}`
+      return
+    }
     if (typeof v === 'string') {
       if (utf8Length(v) > IR_BUDGET.textBytes) problem = '单条文本超过 16 KiB'
       return
@@ -198,7 +203,7 @@ function budgetProblem(doc: unknown): string | undefined {
       if (v.length > 0 && v.every((r) => isObj(r) && typeof r.text === 'string')) {
         if (v.reduce((n, r) => n + utf8Length((r as TextRun).text), 0) > IR_BUDGET.textBytes) problem = '单条文本超过 16 KiB'
       }
-      for (const x of v) walk(x, depth)
+      for (const x of v) walk(x, depth, structDepth + 1)
       return
     }
     if (isObj(v)) {
@@ -208,10 +213,10 @@ function budgetProblem(doc: unknown): string | undefined {
         problem = `条件嵌套深度超过 ${IR_BUDGET.conditionDepth}`
         return
       }
-      for (const x of Object.values(v)) walk(x, d)
+      for (const x of Object.values(v)) walk(x, d, structDepth + 1)
     }
   }
-  walk(doc, 0)
+  walk(doc, 0, 0)
   return problem
 }
 

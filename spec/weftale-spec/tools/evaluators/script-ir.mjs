@@ -55,9 +55,14 @@ function checkStaticBudget(doc) {
     return `边数量超过 ${IR_BUDGET.edges}`;
   }
 
+  const MAX_STRUCT_DEPTH = 64;
   let problem;
-  const walk = (val, depth) => {
+  const walk = (val, depth, structDepth = 0) => {
     if (problem) return;
+    if (structDepth > MAX_STRUCT_DEPTH) {
+      problem = `数据结构嵌套深度超过 ${MAX_STRUCT_DEPTH}`;
+      return;
+    }
     if (typeof val === 'string') {
       if (utf8Bytes(val) > IR_BUDGET.textBytes) {
         problem = `单条文本超过 ${IR_BUDGET.textBytes} 字节`;
@@ -71,7 +76,7 @@ function checkStaticBudget(doc) {
           problem = `富文本数组总长度超过 ${IR_BUDGET.textBytes} 字节`;
         }
       }
-      for (const item of val) walk(item, depth);
+      for (const item of val) walk(item, depth, structDepth + 1);
       return;
     }
     if (isObj(val)) {
@@ -82,10 +87,10 @@ function checkStaticBudget(doc) {
         problem = `条件嵌套深度超过 ${IR_BUDGET.conditionDepth}`;
         return;
       }
-      for (const child of Object.values(val)) walk(child, nextDepth);
+      for (const child of Object.values(val)) walk(child, nextDepth, structDepth + 1);
     }
   };
-  walk(doc, 0);
+  walk(doc, 0, 0);
   return problem;
 }
 

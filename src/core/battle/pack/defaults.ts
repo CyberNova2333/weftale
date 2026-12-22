@@ -56,6 +56,10 @@ const clamp = (v: number, [lo, hi]: readonly [number, number]) => Math.min(hi, M
 
 /** 四个判定（无视防御、全属性有利、无视伤害削减、暴击）成立与否的各种组合及其概率；真实结算里只有一种组合。 */
 function combos(flags: readonly [number, number, number, number]): Array<{ readonly p: number; readonly on: readonly boolean[] }> {
+  const [f0, f1, f2, f3] = flags
+  if ((f0 === 0 || f0 === 1) && (f1 === 0 || f1 === 1) && (f2 === 0 || f2 === 1) && (f3 === 0 || f3 === 1)) {
+    return [{ p: 1, on: [f0 === 1, f1 === 1, f2 === 1, f3 === 1] }]
+  }
   const out: Array<{ p: number; on: boolean[] }> = []
   for (let mask = 0; mask < 16; mask++) {
     let p = 1

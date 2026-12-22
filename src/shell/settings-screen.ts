@@ -391,6 +391,27 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
         skinList(),
         implementations())
 
+      type GcSnapshot = readonly [
+        Awaited<ReturnType<SaveGcControl['config']>>,
+        { scan: GcScanResult | undefined; scanError: string | undefined },
+      ]
+      let gcSnapshotPromise: Promise<GcSnapshot> | undefined
+      const invalidateGcSnapshot = () => { gcSnapshotPromise = undefined }
+      const loadGcSnapshot = (gc: SaveGcControl): Promise<GcSnapshot> => {
+        if (!gcSnapshotPromise) {
+          const scanState = gc.scan().then(
+            (scan) => ({ scan, scanError: undefined as string | undefined }),
+            (err: unknown) => ({ scan: undefined as GcScanResult | undefined, scanError: err instanceof Error ? err.message : String(err) }),
+          )
+          const pending: Promise<GcSnapshot> = Promise.all([gc.config(), scanState])
+          gcSnapshotPromise = pending
+          void pending.catch(() => {
+            if (gcSnapshotPromise === pending) gcSnapshotPromise = undefined
+          })
+        }
+        return gcSnapshotPromise
+      }
+
       const storageGroup = () => {
         const gc = deps.gc
         const autoQuick = deps.autoQuick
@@ -403,6 +424,7 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
                 ? '确定恢复开启自动存档总开关、进入新场景与分支选择前触发吗？'
                 : '确定恢复为：开启自动提醒、30 天未认领阈值、64 MiB 空间阈值与 7 天提醒冷却吗？',
             run: () => {
+              invalidateGcSnapshot()
               void Promise.all([
                 gc ? gc.resetConfig() : Promise.resolve(),
                 autoQuick ? autoQuick.resetConfig() : Promise.resolve(),
@@ -531,16 +553,18 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
 
         if (!gc) return section
 
-        const scanState = gc.scan().then(
-          (scan) => ({ scan, scanError: undefined as string | undefined }),
-          (err: unknown) => ({ scan: undefined as GcScanResult | undefined, scanError: err instanceof Error ? err.message : String(err) }),
-        )
-        void Promise.all([gc.config(), scanState]).then(([cfg, { scan, scanError }]) => {
+        // 复用当次设置页会话的 GC 扫描快照，避免无关 draw() 重绘反复触发全量 gc.scan()（H-17）
+        void loadGcSnapshot(gc).then(([cfg, { scan, scanError }]) => {
           if (!section.isConnected) return
           const MIB = 1024 * 1024
           const statusText = scanError
             ? `归属登记校验失败（按 fail-closed 禁止清理）：${scanError}`
             : `当前已记录孤儿块 ${scan!.all.length} 项（达阈值候选 ${scan!.triggered.length} 项），总占用 ${formatBytes(scan!.totalOrphanBytes) ?? `${scan!.totalOrphanBytes} B`}`
+
+          const updateGcConfig = (patch: Parameters<SaveGcControl['setConfig']>[0]) => {
+            invalidateGcSnapshot()
+            void gc.setConfig(patch).then(() => { if (!disposed && root.isConnected) draw() })
+          }
 
           const toggle = h('input', {
             type: 'checkbox',
@@ -548,9 +572,7 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
             class: 'cs-gc-check',
             checked: cfg.enabled,
             'data-skin': 'settings.gc.toggle',
-            onchange: () => {
-              void gc.setConfig({ enabled: toggle.checked }).then(() => { if (!disposed && root.isConnected) draw() })
-            },
+            onchange: () => updateGcConfig({ enabled: toggle.checked }),
           })
 
           const ageChoices: ReadonlyArray<[number, string, string]> = [
@@ -580,15 +602,15 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
             h('div', { class: 'settings-row cs-row' },
               h('span', { class: 'settings-label' }, '孤儿时长阈值'),
               h('span', { class: 'settings-hint' }, '自最后一次认领起算'),
-              choiceButtons(ageChoices, cfg.maxAgeDays, (maxAgeDays) => { void gc.setConfig({ maxAgeDays }).then(() => { if (!disposed && root.isConnected) draw() }) })),
+              choiceButtons(ageChoices, cfg.maxAgeDays, (maxAgeDays) => updateGcConfig({ maxAgeDays }))),
             h('div', { class: 'settings-row cs-row' },
               h('span', { class: 'settings-label' }, '空间占用阈值'),
               h('span', { class: 'settings-hint' }, '单单元孤儿累计字节达到上限时列入候选'),
-              choiceButtons(sizeChoices, cfg.maxBytes, (maxBytes) => { void gc.setConfig({ maxBytes }).then(() => { if (!disposed && root.isConnected) draw() }) })),
+              choiceButtons(sizeChoices, cfg.maxBytes, (maxBytes) => updateGcConfig({ maxBytes }))),
             h('div', { class: 'settings-row cs-row' },
               h('span', { class: 'settings-label' }, '提醒冷却频率'),
               h('span', { class: 'settings-hint' }, '用户暂不处理后在冷却期内不重复打扰'),
-              choiceButtons(cooldownChoices, cfg.cooldownDays, (cooldownDays) => { void gc.setConfig({ cooldownDays }).then(() => { if (!disposed && root.isConnected) draw() }) })),
+              choiceButtons(cooldownChoices, cfg.cooldownDays, (cooldownDays) => updateGcConfig({ cooldownDays }))),
             h('div', { class: 'settings-row cs-row' },
               h('span', { class: 'settings-label' }, '手工检查与清除'),
               h('span', { class: 'settings-hint' }, statusText),
@@ -597,7 +619,10 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
                 type: 'button',
                 disabled: !deps.openGc,
                 'data-skin': 'settings.gc.button.scan',
-                onclick: () => deps.openGc?.(),
+                onclick: () => {
+                  invalidateGcSnapshot()
+                  deps.openGc?.()
+                },
               }, '立即扫描并管理孤儿数据…')))
         }).catch(() => {
           if (!section.isConnected) return

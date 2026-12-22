@@ -121,7 +121,7 @@ function resolveRef(root: JsonSchemaNode, ref: string): JsonSchemaNode | undefin
   if (ref === '#') return root
   if (ref.startsWith('#/$defs/')) {
     const key = ref.slice('#/$defs/'.length)
-    return root.$defs?.[key]
+    return root.$defs && Object.hasOwn(root.$defs, key) ? root.$defs[key] : undefined
   }
   return undefined
 }

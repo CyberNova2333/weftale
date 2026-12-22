@@ -73,6 +73,8 @@ export interface Engine {
   state: PackState
   random: number
   readonly expected: boolean
+  /** 仅 AUTO／AI 内部推演置 true：跳过不会消费的运行日志与状态指纹序列化（C-6）。 */
+  readonly quiet?: boolean
   readonly slots: Slots
   readonly ai: (input: AiInput, impl: Ai) => unknown
   readonly defaultAi: Ai
@@ -342,31 +344,33 @@ export function enemyAct(e: Engine, actor: UnitState, move: EnemyMove): void {
 
 /** 推演用轻量状态复制：保留只读 ruleset 与静态定义引用，仅复制可变战斗字段。 */
 export function clonePackState(state: PackState, emptyLog = false): PackState {
+  const units = new Array<UnitState>(state.units.length)
+  for (let i = 0; i < state.units.length; i++) {
+    const u = state.units[i]!
+    units[i] = {
+      ...u,
+      skills: u.skills.length > 0 ? u.skills.map((s) => ({ ...s })) : [],
+      statuses: u.statuses.length > 0 ? u.statuses.map((s) => ({ ...s })) : [],
+    }
+  }
   return {
     ...state,
-    units: state.units.map((u) => ({
-      ...u,
-      skills: u.skills.map((s) => ({ ...s })),
-      statuses: u.statuses.map((s) => ({ ...s })),
-    })),
-    hand: [...state.hand],
-    previous: {
-      owners: [...state.previous.owners],
-      ...(state.previous.solo !== undefined ? { solo: state.previous.solo } : {}),
-    },
+    units,
+    hand: state.hand,
+    previous: state.previous,
     ...(state.current !== undefined ? { current: { ...state.current } } : {}),
     log: emptyLog ? [] : [...state.log],
-    stats: { ...state.stats },
+    stats: state.stats,
   }
 }
 
-/** 推演时免去 ruleset 等静态数据的重复深拷贝；真实结算仍交完整快照。 */
+/** 推演时免去 ruleset 等静态数据及运行日志的重复深拷贝；真实结算仍交完整快照。 */
 export const expectedFrame = (e: Engine): BattleFrame =>
-  (e.expected ? frameOf(clonePackState(e.state), e.random) : snapshot(e))
+  (e.expected ? frameOf(clonePackState(e.state, true), e.random) : snapshot(e))
 
 /** 推演：在副本上按期望值走一遍，返回推演后的状态（不动真实状态与随机状态）。 */
 export function previewMove(e: Engine, actorId: string, move: EnemyMove): PackState {
-  const copy: Engine = { ...e, state: clonePackState(e.state, true), random: e.random, expected: true }
+  const copy: Engine = { ...e, state: clonePackState(e.state, true), random: e.random, expected: true, quiet: true }
   enemyAct(copy, unitOf(copy.state, actorId)!, move)
   return copy.state
 }
@@ -400,8 +404,12 @@ export function enemyPhase(e: Engine): void {
 function readMove(options: readonly EnemyMove[], decision: unknown): EnemyMove {
   if (typeof decision !== 'object' || decision === null) throw new Error('AI 的输出须为对象')
   const d = decision as Record<string, unknown>
-  const key = JSON.stringify(d.action)
-  const move = options.find((o) => JSON.stringify(o) === key)
+  const move = options.includes(d.action as EnemyMove)
+    ? (d.action as EnemyMove)
+    : (() => {
+        const key = JSON.stringify(d.action)
+        return options.find((o) => JSON.stringify(o) === key)
+      })()
   if (!move) throw new Error('AI 选的行动不在合法行动之内')
   if (d.random !== undefined) {
     const r = d.random as Record<string, unknown>

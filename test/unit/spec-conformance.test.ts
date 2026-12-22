@@ -163,4 +163,23 @@ describe('weftale-spec 只读契约与黄金向量一致性', () => {
     expect(isRpmShape(hashMismatch.input)).toBe(true)
     expect(await computeManifestHash(hashMismatch.input)).not.toBe(hashMismatch.input.manifestHash)
   })
+
+  it('H-16: json-schema-lite 拒绝原型链 $ref 逃逸，distribution-profile 校验器对畸形输入零崩溃', () => {
+    const schemaWithDefs: JsonSchemaNode = {
+      $defs: { valid: { type: 'string' } },
+      $ref: '#/$defs/toString',
+    }
+    const protoRefRes = validateJsonSchema(schemaWithDefs, 'hello')
+    expect(protoRefRes.ok).toBe(false)
+    expect(protoRefRes.errors.join(' ')).toContain('无法解析 Schema 引用')
+
+    const ctorRefRes = validateJsonSchema({ $defs: {}, $ref: '#/$defs/constructor' }, {})
+    expect(ctorRefRes.ok).toBe(false)
+
+    for (const malformed of [null, undefined, 42, 'bad', [], {}, { capabilities: null, officialPlugins: null }]) {
+      const res = validateDistributionProfile(malformed)
+      expect(res.ok).toBe(false)
+      expect(res.errors.length).toBeGreaterThan(0)
+    }
+  })
 })
