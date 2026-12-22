@@ -497,13 +497,18 @@ fn with_vault_lock_path<T>(
         fs::create_dir_all(dir)
             .map_err(|e| VaultError::new("ONLINE_VAULT_LOCKED", e.to_string(), 0))?;
     }
-    let lock_file = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
+    let mut lock_opts = fs::OpenOptions::new();
+    lock_opts.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        lock_opts.mode(0o600);
+    }
+    let lock_file = fsguard::no_follow(&mut lock_opts)
         .open(file.with_extension("json.lock"))
         .map_err(|e| VaultError::new("ONLINE_VAULT_LOCKED", e.to_string(), 0))?;
+    fsguard::check_regular(&lock_file)
+        .map_err(|e| VaultError::new("ONLINE_VAULT_LOCKED", e, 0))?;
     lock_file
         .lock()
         .map_err(|e| VaultError::new("ONLINE_VAULT_LOCKED", e.to_string(), 0))?;
@@ -4509,5 +4514,30 @@ mod tests {
         assert_eq!(verify_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlink_vault_lock() {
+        use std::os::unix::fs::symlink;
+        let dir = std::env::temp_dir().join(format!(
+            "adv-vault-m3-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("online-vault.json");
+        let decoy = dir.join("decoy.txt");
+        fs::write(&decoy, "decoy").unwrap();
+        let lock = file.with_extension("json.lock");
+        symlink(&decoy, &lock).unwrap();
+        let mut st = crate::tests::state();
+        st.online_vault_file = Some(file);
+        let res = status(&st, &InvokeBody::Json(json!({}))).unwrap();
+        assert_eq!(res["ok"], false);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

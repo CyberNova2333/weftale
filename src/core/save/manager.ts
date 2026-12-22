@@ -97,6 +97,7 @@ export interface SaveDependencies {
   stage?(): { snapshot(): unknown; restore(snapshot: StageSnapshotData): Promise<void> } | undefined
   growth?(): GrowthSaveService | undefined
   cloud?(): { name: string; impl: SaveCloudTransport } | undefined
+  cloudSaveEnabled?: boolean
   hostKind?(): string | undefined
   resolveField(input: { name: string; value: FlagValue }): FlagValue
   emit(
@@ -120,6 +121,10 @@ export class SaveManager {
     this.#cloudStorage = dependencies.storage.cloud ?? createMemoryCloudStorage(dependencies.storage)
   }
 
+  #cloudEnabled(): boolean {
+    return this.dependencies.cloudSaveEnabled !== false
+  }
+
   #syncHostDeps(): SyncHostDeps {
     return {
       storage: this.dependencies.storage,
@@ -127,6 +132,7 @@ export class SaveManager {
       backend: () => this.dependencies.backend(),
       units: () => this.dependencies.units(),
       hostKind: () => this.dependencies.hostKind?.(),
+      cloudSaveEnabled: this.#cloudEnabled(),
       emitSync: (outcome) => this.dependencies.emit('save:on-sync', structuredClone(outcome)),
       emitConflict: (payload) => this.dependencies.emit('save:on-conflict', structuredClone(payload)),
     }
@@ -262,7 +268,7 @@ export class SaveManager {
       return Promise.reject(error)
     }
     if (!captured) return Promise.reject(new Error('尚未开始播放，不能保存进度'))
-    return this.#serial(() => this.#commitSnapshot(slot, captured, { syncToCloud: isCloudSyncedSlot(slot) }))
+    return this.#serial(() => this.#commitSnapshot(slot, captured, { syncToCloud: this.#cloudEnabled() && isCloudSyncedSlot(slot) }))
   }
 
   async #inheritancePlans(slot: string, ruleId?: string) {
@@ -480,7 +486,7 @@ export class SaveManager {
     return this.#serial(async () => {
       const deps = this.dependencies
       const backend = deps.backend()
-      if (!isCloudSyncedSlot(slot)) {
+      if (!this.#cloudEnabled() || !isCloudSyncedSlot(slot)) {
         if (backend.name !== 'indexeddb') await backend.impl.remove(slot)
         await deps.storage.remove(slot, backend.name)
         return
@@ -706,7 +712,7 @@ export class SaveManager {
       let tombBatch: ReturnType<typeof buildPurgeTombstonesAndQueue> | undefined
       const slotCommits: CloudSlotCommit[] = []
       if (purgedClosedTargets.length > 0) {
-        if (cloudPurgedTargets.length > 0) {
+        if (this.#cloudEnabled() && cloudPurgedTargets.length > 0) {
           const [meta, slotStates, existingTombs] = await Promise.all([
             this.#cloudStorage.meta(),
             this.#cloudStorage.slotStates(),
@@ -923,7 +929,7 @@ export class SaveManager {
     return this.#serial(async () => {
       const existingQuick = (await this.#listUnserialized()).filter((item) => isFixedQuickSlot(item.slot))
       const target = pickNextRotatingSlot(QUICK_SLOTS, existingQuick)
-      return this.#commitSnapshot(target, captured, { syncToCloud: true })
+      return this.#commitSnapshot(target, captured, { syncToCloud: this.#cloudEnabled() })
     })
   }
 

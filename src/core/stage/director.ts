@@ -31,6 +31,8 @@ export interface DirectorDeps {
   onTransition(payload: { readonly kind: 'bg' | 'cast' | 'screen'; readonly name: string; readonly state: 'start' | 'end' }): void
   onCastChange(payload: { readonly id: string; readonly action: CastCommand['action'] }): void
   warn(message: string): void
+  /** 可选演出超时保底上限（毫秒，M-10）；未提供时自动按请求时长推导上限（最长 30 秒）。 */
+  readonly maxTransitionWaitMs?: number
 }
 
 export type StageErrorReason = 'invalid' | 'unsupported' | 'unavailable' | 'not-found'
@@ -426,8 +428,14 @@ export class StageDirector {
     if (!effect) throw new StageError('unsupported', `没有效果执行者：${name}`)
     const { scene } = await this.#scene()
     const ctl = this.#track(`effect:${name}`)
+    const duration = ms ?? 0
     try {
-      await effect.run(this.#proxy(scene), { target: query.target, params: query.params, ms: ms ?? 0, signal: ctl.signal })
+      await this.#awaitWithTimeout(
+        effect.run(this.#proxy(scene), { target: query.target, params: query.params, ms: duration, signal: ctl.signal }),
+        ctl,
+        `效果 ${name}`,
+        duration,
+      )
     } finally {
       this.#untrack(`effect:${name}`, ctl)
     }
@@ -561,11 +569,43 @@ export class StageDirector {
     try {
       // 开始通知本身也放进清理范围：观察者抛错时，这个目标的 AbortController 也不能一直留着
       this.deps.onTransition(Object.freeze({ kind, name, state: 'start' }))
-      await t.run(this.#proxy(scene), Object.freeze({ target: kind, ...(from ? { from: proxy(from) } : {}), ...(to ? { to: proxy(to) } : {}), ms, signal: ctl.signal }))
+      await this.#awaitWithTimeout(
+        t.run(this.#proxy(scene), Object.freeze({ target: kind, ...(from ? { from: proxy(from) } : {}), ...(to ? { to: proxy(to) } : {}), ms, signal: ctl.signal })),
+        ctl,
+        `过渡 ${name}`,
+        ms,
+      )
     } finally {
       ended = true
       this.#untrack(key, ctl)
       this.deps.onTransition(Object.freeze({ kind, name, state: 'end' }))
+    }
+  }
+
+  #deadlineMs(ms: number): number {
+    const cap = this.deps.maxTransitionWaitMs
+    if (typeof cap === 'number' && Number.isFinite(cap) && cap > 0) return cap
+    return ms === 0 ? 1_000 : Math.min(30_000, Math.max(5_000, ms + 5_000))
+  }
+
+  /** 为第三方过渡／效果加有界超时保底，防止悬空 Promise 永久阻塞脚本 VM（M-10）。 */
+  async #awaitWithTimeout(task: Promise<void>, ctl: AbortController, label: string, ms: number): Promise<void> {
+    const limit = this.#deadlineMs(ms)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let timedOut = false
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        timedOut = true
+        ctl.abort()
+        this.deps.warn(`${label} 超过 ${limit}ms 超时上限，已强制中止并放行脚本推进`)
+        resolve()
+      }, limit)
+    })
+    try {
+      await Promise.race([task, timeout])
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
+      if (timedOut) void task.catch(() => {})
     }
   }
 

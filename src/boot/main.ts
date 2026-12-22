@@ -290,6 +290,7 @@ async function bootSteps(run: BootRun): Promise<BootResult> {
   const playbackModules: Record<string, Record<string, unknown>> = {}
   const roots: RootModuleRef[] = rpm.rootPlugins
     .filter((p) => p.id !== 'kernel')
+    .filter((p) => (ONLINE_ENABLED || p.id !== 'online') && (TRANSLATION_ENABLED || p.id !== 'translate'))
     .map((p) => ({
       id: p.id,
       contract: p.contract,
@@ -304,7 +305,7 @@ async function bootSteps(run: BootRun): Promise<BootResult> {
         : {}),
       ...(p.id === 'platform' ? { config: { host, surface: shell.surface, screens: shell.screens, storyKeys: shell.storyKeys } } : {}),
       ...(TRANSLATION_ENABLED && p.id === 'translate' ? { config: { onControl: (control: TranslateControl) => { translation = control } } } : {}),
-      ...(p.id === 'save' ? { config: { hostKind, onGcControl: (gc: SaveGcControl) => { saveGc = gc }, onCloudControl: (cloud: SaveCloudControl) => { saveCloud = cloud }, onAutoQuickControl: (aq: SaveAutoQuickControl) => { saveAutoQuick = aq } } } : {}),
+      ...(p.id === 'save' ? { config: { hostKind, cloudSaveEnabled: CLOUD_SAVE_ENABLED, onGcControl: (gc: SaveGcControl) => { saveGc = gc }, onCloudControl: (cloud: SaveCloudControl) => { saveCloud = cloud }, onAutoQuickControl: (aq: SaveAutoQuickControl) => { saveAutoQuick = aq } } } : {}),
       ...(ONLINE_ENABLED && p.id === 'online'
         ? {
           config: {
@@ -411,6 +412,7 @@ async function bootSteps(run: BootRun): Promise<BootResult> {
     picker,
     gc: saveGc,
     cloud: CLOUD_SAVE_ENABLED ? saveCloud : undefined,
+    saveBundle: saveCloud,
     autoQuick: saveAutoQuick,
     online: ONLINE_ENABLED ? onlineControl : undefined,
     translation: TRANSLATION_ENABLED ? translation : undefined,

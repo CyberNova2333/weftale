@@ -204,9 +204,26 @@ function commit(value: unknown, path: string): void {
   requireValue(typeof value === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value), '须为完整 Git 对象 ID', path)
 }
 
-function isPrivateIPv4(hostname: string): boolean {
-  if (!/^\d+\.\d+\.\d+\.\d+$/.test(hostname)) return false
+const BIDI_OR_INVISIBLE_RE = /[\u0000-\u001F\u007F-\u009F\u00AD\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF\uE000-\uF8FF]/u
+const HAS_LATIN_RE = /\p{Script=Latin}/u
+const HAS_CYRILLIC_OR_GREEK_RE = /(?:\p{Script=Cyrillic}|\p{Script=Greek})/u
+
+function safeDisplayName(value: unknown, path: string, maxLen = 128): string {
+  const s = text(value, path)
+  requireValue(s.length <= maxLen && s === s.trim(), '显示名称长度越界或存在首尾空白', path)
+  requireValue(!BIDI_OR_INVISIBLE_RE.test(s), '显示名称禁止包含控制字符、方向控制符或零宽字符', path)
+  requireValue(!(HAS_LATIN_RE.test(s) && HAS_CYRILLIC_OR_GREEK_RE.test(s)), '显示名称禁止混用拉丁字母与西里尔／希腊形近脚本', path)
+  return s
+}
+
+function parseIPv4Octets(hostname: string): number[] | null {
+  if (!/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)) return null
   const parts = hostname.split('.').map(Number)
+  if (parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null
+  return parts
+}
+
+function isPrivateIPv4Octets(parts: readonly number[]): boolean {
   const a = parts[0] ?? 0
   const b = parts[1] ?? 0
   const c = parts[2] ?? 0
@@ -217,19 +234,78 @@ function isPrivateIPv4(hostname: string): boolean {
     (a === 203 && b === 0 && c === 113)
 }
 
-function isPrivateIPv6(hostname: string): boolean {
-  if (!hostname.startsWith('[')) return false
-  const address = hostname.slice(1, -1).toLowerCase()
-  if (address === '::' || address === '::1') return true
-  const first = Number.parseInt(address.split(':')[0] || '0', 16)
-  if ((first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 || (first & 0xff00) === 0xff00) return true
-  if (address.startsWith('::ffff:')) {
-    const tail = address.slice(7).split(':')
-    if (tail.length === 2) {
-      const a = Number.parseInt(tail[0]!, 16)
-      const b = Number.parseInt(tail[1]!, 16)
-      return isPrivateIPv4([a >> 8, a & 255, b >> 8, b & 255].join('.'))
+function isPrivateIPv4(hostname: string): boolean {
+  const parts = parseIPv4Octets(hostname)
+  return parts !== null && isPrivateIPv4Octets(parts)
+}
+
+function parseIPv6Hextets(raw: string): number[] | null {
+  const ip = raw.toLowerCase()
+  const doubleColon = ip.indexOf('::')
+  if (doubleColon !== -1 && ip.indexOf('::', doubleColon + 2) !== -1) return null
+  const expandSide = (part: string): number[] | null => {
+    if (!part) return []
+    const pieces = part.split(':')
+    const out: number[] = []
+    for (let i = 0; i < pieces.length; i++) {
+      const piece = pieces[i]!
+      if (i === pieces.length - 1 && piece.includes('.')) {
+        const octets = parseIPv4Octets(piece)
+        if (!octets) return null
+        out.push((octets[0]! << 8) | octets[1]!, (octets[2]! << 8) | octets[3]!)
+      } else {
+        if (!/^[0-9a-f]{1,4}$/.test(piece)) return null
+        out.push(Number.parseInt(piece, 16))
+      }
     }
+    return out
+  }
+  if (doubleColon === -1) {
+    const groups = expandSide(ip)
+    return groups && groups.length === 8 ? groups : null
+  }
+  const left = expandSide(ip.slice(0, doubleColon))
+  const right = expandSide(ip.slice(doubleColon + 2))
+  if (!left || !right || left.length + right.length >= 8) return null
+  return [...left, ...new Array<number>(8 - left.length - right.length).fill(0), ...right]
+}
+
+function isPrivateIPv6(hostname: string): boolean {
+  if (!hostname.startsWith('[') || !hostname.endsWith(']')) return false
+  const groups = parseIPv6Hextets(hostname.slice(1, -1))
+  if (!groups) return true
+  const g0 = groups[0]!
+  const g1 = groups[1]!
+  const g2 = groups[2]!
+  const g3 = groups[3]!
+  const g4 = groups[4]!
+  const g5 = groups[5]!
+  const g6 = groups[6]!
+  const g7 = groups[7]!
+  const firstFiveZero = g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0
+  // 未指定 :: 与回环 ::1
+  if (firstFiveZero && g5 === 0 && g6 === 0 && (g7 === 0 || g7 === 1)) return true
+  // IPv4 映射 ::ffff:0:0/96（含完整 8 段展开）与兼容 ::/96
+  if (firstFiveZero && (g5 === 0xffff || g5 === 0)) {
+    return isPrivateIPv4Octets([g6 >> 8, g6 & 0xff, g7 >> 8, g7 & 0xff])
+  }
+  // IPv4-Translated ::ffff:0:0:0/96
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0xffff && g5 === 0) {
+    return isPrivateIPv4Octets([g6 >> 8, g6 & 0xff, g7 >> 8, g7 & 0xff])
+  }
+  // NAT64 Well-Known Prefix 64:ff9b::/96 与 Local-Use Prefix 64:ff9b:1::/48
+  if (g0 === 0x0064 && g1 === 0xff9b && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) {
+    return isPrivateIPv4Octets([g6 >> 8, g6 & 0xff, g7 >> 8, g7 & 0xff])
+  }
+  if (g0 === 0x0064 && g1 === 0xff9b && g2 === 0x0001) return true
+  // Discard 0100::/64、Teredo 2001:0000::/32、Documentation 2001:0db8::/32
+  if (g0 === 0x0100 && g1 === 0 && g2 === 0 && g3 === 0) return true
+  if (g0 === 0x2001 && (g1 === 0x0000 || g1 === 0x0db8)) return true
+  // 6to4 2002::/16 内嵌私有 IPv4
+  if (g0 === 0x2002 && isPrivateIPv4Octets([g1 >> 8, g1 & 0xff, g2 >> 8, g2 & 0xff])) return true
+  // ULA fc00::/7、Link-Local fe80::/10、Site-Local fec0::/10、Multicast ff00::/8
+  if ((g0 & 0xfe00) === 0xfc00 || (g0 & 0xffc0) === 0xfe80 || (g0 & 0xffc0) === 0xfec0 || (g0 & 0xff00) === 0xff00) {
+    return true
   }
   return false
 }
@@ -382,11 +458,12 @@ function validateManifestBody(value: unknown, path: string): { publisherKeyId: `
   const pkgId = stableId(body.id, `${path}.id`)
   const pkgVer = version(body.version, `${path}.version`)
   const pkgKind = choice(body.kind, KINDS, `${path}.kind`)
-  for (const field of ['name', 'category', 'license']) text(body[field], `${path}.${field}`)
+  safeDisplayName(body.name, `${path}.name`)
+  for (const field of ['category', 'license']) text(body[field], `${path}.${field}`)
   text(body.summary, `${path}.summary`, 0)
   strings(body.tags, `${path}.tags`)
   shape(body.publisher, ['name', 'key'], [], `${path}.publisher`)
-  text(body.publisher.name, `${path}.publisher.name`)
+  safeDisplayName(body.publisher.name, `${path}.publisher.name`)
   const pubKey = publicKey(body.publisher.key, `${path}.publisher.key`, DAILY)
   range(body.hostRange, `${path}.hostRange`)
   const pkgEnvs = environments(body.environments, `${path}.environments`)
@@ -571,7 +648,7 @@ function validateRevocations(value: unknown, path: string): void {
 function validateCard(value: unknown, path: string): string {
   shape(value, ['id', 'name', 'summary', 'kind', 'category', 'tags', 'environments', 'latestStable', 'listed', 'detail'], [], path)
   const cid = stableId(value.id, `${path}.id`)
-  text(value.name, `${path}.name`)
+  safeDisplayName(value.name, `${path}.name`)
   text(value.summary, `${path}.summary`, 0)
   choice(value.kind, KINDS, `${path}.kind`)
   text(value.category, `${path}.category`)

@@ -4,7 +4,7 @@
 // 好友与公开名片／助战（social:friends、social:profile）、受限鉴权代理（host.online.authed）、
 // Guard 权限边界、离线静默 BS2 与顶栏「在线中心」三页签界面（doc-v1.131.0）。
 
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { startKernel, type Harness } from '../helpers/kernel-harness'
 import { baseManifest, makeUnit, newKeyPair } from '../helpers/packs'
 import { sha256 } from '../../src/shared/hash'
@@ -823,19 +823,15 @@ describe('Online 活动日程、邮箱与社交及受限鉴权代理（共用契
       expect(hubBtn).toBeTruthy()
       expect(hubBtn.disabled).toBe(false)
       hubBtn.click()
-      await new Promise((r) => setTimeout(r, 30))
-
-      expect(hostEl.querySelector('[data-skin="online-hub.frame"]')).toBeTruthy()
+      await vi.waitFor(() => expect(hostEl.querySelector('[data-skin="online-hub.frame"]')).toBeTruthy())
       const statusText = hostEl.querySelector('[data-skin="online-hub.status"]')?.textContent ?? ''
       expect(statusText).toContain('未配置在线服务线路')
       const mailTab = hostEl.querySelector('[data-skin="online-hub.tab.mail"]') as HTMLButtonElement
       mailTab.click()
-      await new Promise((r) => setTimeout(r, 15))
-      expect(hostEl.querySelector('[data-skin="online-hub.status"]')?.textContent).toContain('未配置在线服务线路')
+      await vi.waitFor(() => expect(hostEl.querySelector('[data-skin="online-hub.status"]')?.textContent).toContain('未配置在线服务线路'))
       const socialTab = hostEl.querySelector('[data-skin="online-hub.tab.social"]') as HTMLButtonElement
       socialTab.click()
-      await new Promise((r) => setTimeout(r, 15))
-      expect(hostEl.querySelector('[data-skin="online-hub.status"]')?.textContent).toContain('未配置在线服务线路')
+      await vi.waitFor(() => expect(hostEl.querySelector('[data-skin="online-hub.status"]')?.textContent).toContain('未配置在线服务线路'))
     }
   })
 

@@ -20,14 +20,40 @@ async function prepare() {
 self.addEventListener('install', event => event.waitUntil(prepare()))
 self.addEventListener('message', event => {
   if (event.data !== 'offline-ready' || !event.ports[0]) return
+  const srcUrl = event.source && 'url' in event.source ? String(event.source.url || '') : ''
+  if (!srcUrl || !srcUrl.startsWith(scope)) return
   const port = event.ports[0]
   event.waitUntil(prepare().then(() => port.postMessage(true), () => port.postMessage(false)))
 })
 self.addEventListener('activate', event => {
-  // 浏览器会等旧版所有窗口关闭后再替换外壳。信任页按版本分作用域，旧外壳仍能打开对应页。
-  event.waitUntil(caches.keys().then(names => Promise.all(names
-    .filter(name => name.startsWith(prefix) && name !== cacheName)
-    .map(name => caches.delete(name)))))
+  // 浏览器会等旧版所有窗口关闭后再替换外壳。信任页按版本分作用域，同时回收已无活跃客户端引用的旧 trust 缓存（M-5）。
+  event.waitUntil((async () => {
+    const names = await caches.keys()
+    const activeTrustPrefixes = new Set()
+    if (release.trustCachePrefix && self.clients && typeof self.clients.matchAll === 'function') {
+      const list = await self.clients.matchAll({ includeUncontrolled: true })
+      for (const client of list) {
+        if (typeof client.url !== 'string' || !client.url.startsWith(release.origin + '/offline-trust/')) continue
+        try {
+          const match = /^(\/offline-trust\/[a-f0-9]{64}\/)/.exec(new URL(client.url).pathname)
+          if (match) activeTrustPrefixes.add('weftale-offline:' + release.origin + match[1] + ':')
+        } catch { /* 忽略格式异常的客户端地址 */ }
+      }
+    }
+    await Promise.all(names
+      .filter(name => {
+        if (name === cacheName) return false
+        if (name.startsWith(prefix)) return true
+        if (release.trustCachePrefix && name.startsWith(release.trustCachePrefix)) {
+          for (const keepPrefix of activeTrustPrefixes) {
+            if (name.startsWith(keepPrefix)) return false
+          }
+          return true
+        }
+        return false
+      })
+      .map(name => caches.delete(name)))
+  })())
 })
 self.addEventListener('fetch', event => {
   const request = event.request
@@ -45,6 +71,9 @@ self.addEventListener('fetch', event => {
       return await caches.match(entry, lookup) ?? response ?? Response.error()
     })())
   } else if (entries.has(request.url)) {
-    event.respondWith(caches.match(request.url, lookup).then(hit => hit ?? fetch(request)))
+    const integrity = entries.get(request.url)
+    event.respondWith(caches.match(request.url, lookup).then(hit => hit ?? fetch(new Request(request.url, {
+      integrity, redirect: 'error', credentials: 'same-origin',
+    }))))
   }
 })

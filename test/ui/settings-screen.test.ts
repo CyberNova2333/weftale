@@ -3,6 +3,7 @@
 import { Context } from 'cordis'
 import { afterEach, expect, it, vi } from 'vitest'
 import { mountShell } from '../../src/shell/index'
+import { mountPlayback } from '../../src/shell/playback'
 import { settingsScreen } from '../../src/shell/settings-screen'
 import { openOnlineHubModal } from '../../src/shell/online-hub-modal'
 import { openGachaModal } from '../../src/shell/gacha-modal'
@@ -724,4 +725,143 @@ it('H-17: 设置页无关重绘复用当次会话的 gc.scan() 快照，仅在�
   expect(openGc).toHaveBeenCalledTimes(1)
   notifySettings()
   await vi.waitFor(() => expect(scanFn).toHaveBeenCalledTimes(3))
+})
+
+it('M-2 & M-8: cloud 禁用保留本地包互通；外部切号清反馈与线路提示；登出→登录清在线中心草稿；音频已解锁零冗余定时器', async () => {
+  // 1. M-2：cloud 未提供时仍展示导出／导入存档包按钮，不展示云同步按钮
+  const el = document.createElement('div')
+  document.body.append(el)
+  nodes.push(el)
+  const openExport = vi.fn()
+  const openImport = vi.fn()
+  let authed = false
+  let accountId: string | undefined
+  const onlineListeners = new Set<() => void>()
+  const disposeSettings = settingsScreen({
+    ctx: () => undefined,
+    settings: () => structuredClone({ ...DEFAULT_SETTINGS, volumes: { ...DEFAULT_SETTINGS.volumes } }),
+    theme: () => 'light',
+    setTheme() {},
+    scale: () => 100,
+    setScale() {},
+    scales: [100],
+    screens: { screens: () => [], candidates: () => [], picked: () => undefined, resolve: () => undefined, choose() {}, source: () => undefined },
+    languages: { available: async () => [], chosen: () => undefined, system: () => 'zh-CN', set() {} },
+    skins: { list: () => [], chosen: () => undefined, active: () => undefined, choose() {}, reset() {} },
+    confirm: (_t, _b, run) => run(),
+    subscribe: () => () => {},
+    openExport,
+    openImport,
+    online: {
+      control: {
+        session: async () => ({ authenticated: authed, ...(accountId ? { accountId } : {}), vaultIsolation: 'host-native' as const, updatedAt: 1 }),
+        activeRoute: async () => ({
+          activeRouteId: 'main',
+          activeBaseUrl: 'https://api.example.invalid',
+          routes: [{ id: 'main', label: '主线', baseUrl: 'https://api.example.invalid' }],
+          activeTransport: 'builtin',
+          vaultIsolation: 'host-native' as const,
+          protocolVersion: 1 as const,
+        }),
+        transports: () => [{ name: 'builtin', label: '内置', builtin: true, supportsAccount: true }],
+        pickedTransport: () => undefined,
+        activeTransport: () => 'builtin',
+        gachaRngs: () => [{ name: 'builtin', label: '内置', builtin: true }],
+        pickedGachaRng: () => undefined,
+        activeGachaRng: () => 'builtin',
+        paymentProviders: () => [{ name: 'builtin', label: '内置', builtin: true, channelKind: 'host-loopback' as const }],
+        pickedPaymentProvider: () => undefined,
+        activePaymentProvider: () => 'builtin',
+        login: async () => { authed = true; accountId = 'acc-a'; return { authenticated: true, accountId: 'acc-a', vaultIsolation: 'host-native' as const, updatedAt: 2 } },
+        selectRoute: async () => ({ activeRouteId: 'main', activeBaseUrl: 'https://api.example.invalid', routes: [], activeTransport: 'builtin', vaultIsolation: 'host-native' as const, protocolVersion: 1 as const }),
+        subscribe: (fn: () => void) => { onlineListeners.add(fn); return () => onlineListeners.delete(fn) },
+      } as unknown as OnlineControl,
+      transportSource: () => undefined,
+      saveRoutePref: async () => undefined,
+      saveTransportPref: async () => undefined,
+    },
+  }).render(el, { params: {}, navigate() {}, back: () => false })
+  nodes.push({ remove: disposeSettings } as unknown as Element)
+
+  await vi.waitFor(() => expect(el.querySelector('[data-skin="settings.cloud.export"]')).not.toBeNull())
+  expect(el.querySelector('[data-skin="settings.cloud.sync"]')).toBeNull()
+  el.querySelector<HTMLButtonElement>('[data-skin="settings.cloud.export"]')!.click()
+  el.querySelector<HTMLButtonElement>('[data-skin="settings.cloud.import"]')!.click()
+  expect(openExport).toHaveBeenCalledTimes(1)
+  expect(openImport).toHaveBeenCalledTimes(1)
+
+  // 2. M-8：先等在线线路加载完毕后再登录产生 accountFeedback，外部切至 acc-b 时清空旧 accountFeedback
+  await vi.waitFor(() => expect(el.querySelector<HTMLButtonElement>('[data-skin="settings.account.login"]')?.disabled).toBe(false))
+  el.querySelector<HTMLButtonElement>('[data-skin="settings.account.login"]')!.click()
+  await vi.waitFor(() => expect(el.textContent).toContain('登录成功：acc-a'))
+  accountId = 'acc-b'
+  for (const fn of onlineListeners) fn()
+  await vi.waitFor(() => expect(el.textContent).toContain('acc-b'))
+  expect(el.textContent).not.toContain('登录成功：acc-a')
+
+  // 3. M-8：在线中心从登出态转为登录态也清空登出态草稿与旧提示
+  const hubHost = document.createElement('div')
+  document.body.append(hubHost)
+  nodes.push(hubHost)
+  let hubAuthed = false
+  let hubAccount: string | undefined
+  const hubListeners = new Set<() => void>()
+  await openOnlineHubModal({
+    online: {
+      activeRoute: async () => ({ activeRouteId: 'main', activeBaseUrl: 'https://api.example.invalid', routes: [], activeTransport: 'builtin', vaultIsolation: 'host-native', protocolVersion: 1 }),
+      session: async () => ({ authenticated: hubAuthed, ...(hubAccount ? { accountId: hubAccount } : {}), vaultIsolation: 'host-native', updatedAt: 1 }),
+      liveops: {
+        schedule: { status: async () => ({ events: [], announcements: [] }) },
+        mail: { list: async () => ({ total: 0, unreadCount: 0, unclaimedCount: 0, items: [] }) },
+      },
+      social: {
+        profile: { mine: async () => (hubAuthed ? { accountId: hubAccount!, displayName: '新旅人', bio: '', updatedAt: 1, supports: [] } : undefined) },
+        friends: { list: async () => ({ friends: [], incoming: [], outgoing: [], blocked: [] }) },
+      },
+      subscribe: (fn: () => void) => { hubListeners.add(fn); return () => hubListeners.delete(fn) },
+    } as unknown as OnlineControl,
+    addLog() {},
+    openModal(_t, body, _a, opts) {
+      hubHost.append(body)
+      nodes.push({ remove: () => opts?.onClose?.() } as unknown as Element)
+      return () => opts?.onClose?.()
+    },
+  }, 'social')
+  const hubName = hubHost.querySelector<HTMLInputElement>('[data-skin="online-hub.profile.name"]')!
+  const hubSearch = hubHost.querySelector<HTMLInputElement>('[data-skin="online-hub.social.search-input"]')!
+  hubName.value = '登出态遗留草稿'
+  hubSearch.value = '遗留搜索词'
+  hubAuthed = true
+  hubAccount = 'acc-new'
+  for (const fn of hubListeners) fn()
+  await vi.waitFor(() => expect(hubName.value).toBe('新旅人'))
+  expect(hubSearch.value).toBe('')
+
+  // 4. M-8：playback 在音频已解锁后收到点击／按键不调度任何 setTimeout
+  const stageEl = document.createElement('div')
+  const homeEl = document.createElement('div')
+  document.body.append(stageEl, homeEl)
+  nodes.push(stageEl, homeEl)
+  const pCtx = new Context()
+  pCtx.provide('script:vm', { notices: () => [], snapshot: () => undefined, stop: async () => {} })
+  pCtx.provide('save:slots', { list: async () => [], save: async () => {}, load: async () => {} })
+  pCtx.provide('script:graphs', { get: () => undefined })
+  pCtx.provide('text:view', { setSpeed: () => {}, speed: () => 40, render: async () => {} })
+  pCtx.provide('i18n:runtime', { notices: () => [], subscribe: () => () => {} })
+  pCtx.provide('audio:mixer', { setVolume: () => {}, volumes: () => ({}), unlocked: () => true })
+  const pb = mountPlayback(
+    pCtx,
+    stageEl,
+    homeEl,
+    () => () => {},
+    { units: () => [] } as never,
+    { open() {}, active: () => true, leave() {} },
+  )
+  nodes.push({ remove: () => pb.dispose() } as unknown as Element)
+  pb.setPlaying(true)
+  const timerSpy = vi.spyOn(globalThis, 'setTimeout')
+  document.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  expect(timerSpy).not.toHaveBeenCalled()
+  timerSpy.mockRestore()
 })

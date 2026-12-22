@@ -48,6 +48,7 @@ export function mountPlayback(
   story: StoryNavigation,
   cloudUi?: () => CloudUiDeps | undefined,
   autoQuick?: () => SaveAutoQuickControl | undefined,
+  bundleUi?: () => CloudUiDeps | undefined,
 ) {
   const vm = ctx.get('script:vm') as VmService
   const saves = ctx.get('save:slots') as SaveSlotsService
@@ -208,14 +209,28 @@ export function mountPlayback(
   /** 外壳在每次用户操作后重新查询 audio:mixer.unlocked()（Q59）；恢复上下文是异步的，故稍后再查几次。 */
   let disposed = false
   const unlockTimers = new Set<ReturnType<typeof setTimeout>>()
+  const clearUnlockTimers = () => {
+    for (const id of unlockTimers) clearTimeout(id)
+    unlockTimers.clear()
+  }
   const recheckUnlock = () => {
     if (!playing || disposed) return
+    const currentMixer = mixer()
+    if (!currentMixer || currentMixer.unlocked() !== false) {
+      clearUnlockTimers()
+      const capsule = stage.querySelector<HTMLElement>('.stage-unlock')
+      if (capsule) capsule.hidden = true
+      return
+    }
+    clearUnlockTimers()
     for (const ms of [0, 100, 400, 1200]) {
       const id = setTimeout(() => {
         unlockTimers.delete(id)
         if (disposed) return
+        const unlocked = mixer()?.unlocked() !== false
         const capsule = stage.querySelector<HTMLElement>('.stage-unlock')
-        if (capsule) capsule.hidden = mixer()?.unlocked() !== false
+        if (capsule) capsule.hidden = unlocked
+        if (unlocked) clearUnlockTimers()
       }, ms)
       unlockTimers.add(id)
     }
@@ -331,6 +346,7 @@ export function mountPlayback(
     const list = h('div', { class: 'save-grid', 'data-skin': 'save.grid' }, h('p', { role: 'status' }, '正在读取存档…'))
     const tabNote = h('p', { class: 'note save-tab-note', hidden: true })
     const cloudDeps = cloudUi?.()
+    const bundleDeps = bundleUi?.() ?? cloudDeps
     const syncBtn = cloudDeps
       ? h('button', {
           class: 'btn',
@@ -348,20 +364,20 @@ export function mountPlayback(
           onclick: () => { void openConflictModal(cloudDeps, { manual: true, onDone: () => void renderList() }) },
         }, '解决冲突') as HTMLButtonElement
       : undefined
-    const exportBtn = cloudDeps
+    const exportBtn = bundleDeps
       ? h('button', {
           class: 'btn',
           type: 'button',
           'data-skin': 'save.button.export',
-          onclick: () => { void downloadSaveBundle(cloudDeps).catch((e) => showError(e)) },
+          onclick: () => { void downloadSaveBundle(bundleDeps).catch((e) => showError(e)) },
         }, '导出存档包…')
       : undefined
-    const importBtn = cloudDeps
+    const importBtn = bundleDeps
       ? h('button', {
           class: 'btn',
           type: 'button',
           'data-skin': 'save.button.import',
-          onclick: () => openImportBundleModal(cloudDeps, () => void renderList()),
+          onclick: () => openImportBundleModal(bundleDeps, () => void renderList()),
         }, '导入存档包…')
       : undefined
     const switchTab = (tab: SaveTab) => {

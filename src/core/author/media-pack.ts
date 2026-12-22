@@ -44,6 +44,8 @@ export interface AudioHeaderInfo {
 }
 
 const AUDIO_DECODE_RATE = 48_000
+/** 压缩音频容器在未能精确确定总采样数前的单文件安全上限（避免压缩静音炸弹直接送入 decodeAudioData 导致 OOM，M-9）。 */
+const MAX_COMPRESSED_AUDIO_BYTES = 32 * 1024 * 1024
 const LANG_DIR = /^assets\/[^/]+\/lang\//iu
 
 interface DecodedBitmap {
@@ -150,33 +152,108 @@ function checkWav(bytes: Uint8Array): AudioHeaderInfo {
   return { durationSec: frames / fmt.sampleRate, sampleRate: fmt.sampleRate, channels: fmt.channels }
 }
 
-/** 对标准音频容器做头校验与 WAV 预算预检，拦截伪装或截断文件。 */
+function checkFlac(bytes: Uint8Array): AudioHeaderInfo | undefined {
+  if (bytes.byteLength < 42 || ascii(bytes, 0, 4) !== 'fLaC') {
+    throw new Error('文件不是有效的 FLAC 音频。')
+  }
+  const blockType = bytes[4]! & 0x7f
+  const blockLength = (bytes[5]! << 16) | (bytes[6]! << 8) | bytes[7]!
+  if (blockType !== 0 || blockLength !== 34) {
+    throw new Error('FLAC 音频缺少有效的 STREAMINFO 元数据头。')
+  }
+  const sampleRate = (bytes[18]! << 12) | (bytes[19]! << 4) | (bytes[20]! >> 4)
+  const channels = ((bytes[20]! >> 1) & 0x07) + 1
+  if (sampleRate < 8000 || sampleRate > 192_000) {
+    throw new Error('FLAC 采样率超出支持范围（8000–192000 Hz）。')
+  }
+  if (channels < 1 || channels > 8) {
+    throw new Error('FLAC 声道数不受支持。')
+  }
+  const totalSamplesHi = bytes[21]! & 0x0f
+  const totalSamplesLo = ((bytes[22]! << 24) | (bytes[23]! << 16) | (bytes[24]! << 8) | bytes[25]!) >>> 0
+  const totalSamples = totalSamplesHi * 0x1_0000_0000 + totalSamplesLo
+  if (totalSamples > 0) {
+    const decodedBytes = channels * Math.ceil(totalSamples * Math.max(1, AUDIO_DECODE_RATE / sampleRate)) * 4
+    if (decodedBytes > DECODED_ASSET_BYTES) {
+      throw new Error('FLAC 音频解码体积超出资源预算。')
+    }
+    return { durationSec: totalSamples / sampleRate, sampleRate, channels }
+  }
+  if (bytes.byteLength > MAX_COMPRESSED_AUDIO_BYTES) {
+    throw new Error('未声明总采样数的压缩 FLAC 音频超出预检体积上限。')
+  }
+  return undefined
+}
+
+function checkOgg(bytes: Uint8Array): AudioHeaderInfo | undefined {
+  if (bytes.byteLength < 27 || ascii(bytes, 0, 4) !== 'OggS') {
+    throw new Error('文件不是有效的 OGG 音频。')
+  }
+  if (bytes.byteLength > MAX_COMPRESSED_AUDIO_BYTES) {
+    throw new Error('OGG 音频文件超出压缩音频预检上限。')
+  }
+  const segCount = bytes[26]!
+  const payloadOffset = 27 + segCount
+  let channels: number | undefined
+  let sampleRate: number | undefined
+  if (payloadOffset + 16 <= bytes.byteLength) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    if (bytes[payloadOffset] === 0x01 && ascii(bytes, payloadOffset + 1, 6) === 'vorbis') {
+      channels = bytes[payloadOffset + 11]
+      sampleRate = view.getUint32(payloadOffset + 12, true)
+    } else if (ascii(bytes, payloadOffset, 8) === 'OpusHead' && payloadOffset + 10 <= bytes.byteLength) {
+      channels = bytes[payloadOffset + 9]
+      sampleRate = 48_000
+    }
+  }
+  if (channels !== undefined && sampleRate !== undefined && channels >= 1 && channels <= 8 && sampleRate >= 8000 && sampleRate <= 192_000) {
+    // 扫描尾部最多 64 KiB 中最后一个 OggS 页的 granulePosition，拦截压缩静音炸弹（M-9）
+    const scanStart = Math.max(0, bytes.byteLength - 65_536)
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    for (let i = bytes.byteLength - 14; i >= scanStart; i--) {
+      if (bytes[i] === 0x4f && bytes[i + 1] === 0x67 && bytes[i + 2] === 0x67 && bytes[i + 3] === 0x53) {
+        const lo = view.getUint32(i + 6, true)
+        const hi = view.getUint32(i + 10, true)
+        if (hi === 0xffffffff && lo === 0xffffffff) continue
+        const granule = hi * 0x1_0000_0000 + lo
+        if (granule > 0) {
+          const decodedBytes = channels * Math.ceil(granule * Math.max(1, AUDIO_DECODE_RATE / sampleRate)) * 4
+          if (decodedBytes > DECODED_ASSET_BYTES) {
+            throw new Error('OGG 音频解码体积超出资源预算。')
+          }
+          return { durationSec: granule / sampleRate, sampleRate, channels }
+        }
+        break
+      }
+    }
+  }
+  return undefined
+}
+
+/** 对标准音频容器做头校验与解码预算预检，拦截伪装、截断或压缩静音炸弹文件（M-9）。 */
 export function checkAudio(bytes: Uint8Array, ext: string): AudioHeaderInfo | undefined {
   if (!bytes.byteLength || bytes.byteLength > PACK_FILE_BYTES) throw new Error('音频文件为空或超出单文件预算。')
   const normalized = ext.toLowerCase()
   if (normalized === '.wav') return checkWav(bytes)
-  if (normalized === '.ogg') {
-    if (bytes.byteLength < 27 || ascii(bytes, 0, 4) !== 'OggS') throw new Error('文件不是有效的 OGG 音频。')
-    return undefined
-  }
+  if (normalized === '.ogg') return checkOgg(bytes)
   if (normalized === '.mp3') {
     const hasId3 = ascii(bytes, 0, 3) === 'ID3'
     const hasSync = bytes[0] === 0xff && (bytes[1]! & 0xe0) === 0xe0
     if (bytes.byteLength < 16 || (!hasId3 && !hasSync)) throw new Error('文件不是有效的 MP3 音频。')
+    if (bytes.byteLength > MAX_COMPRESSED_AUDIO_BYTES) throw new Error('MP3 音频文件超出压缩音频预检上限。')
     return undefined
   }
-  if (normalized === '.flac') {
-    if (bytes.byteLength < 42 || ascii(bytes, 0, 4) !== 'fLaC') throw new Error('文件不是有效的 FLAC 音频。')
-    return undefined
-  }
+  if (normalized === '.flac') return checkFlac(bytes)
   if (normalized === '.m4a') {
     if (bytes.byteLength < 16 || ascii(bytes, 4, 4) !== 'ftyp') throw new Error('文件不是有效的 M4A 音频。')
+    if (bytes.byteLength > MAX_COMPRESSED_AUDIO_BYTES) throw new Error('M4A 音频文件超出压缩音频预检上限。')
     return undefined
   }
   if (normalized === '.webm') {
     if (bytes.byteLength < 16 || bytes[0] !== 0x1a || bytes[1] !== 0x45 || bytes[2] !== 0xdf || bytes[3] !== 0xa3) {
       throw new Error('文件不是有效的 WebM 音频。')
     }
+    if (bytes.byteLength > MAX_COMPRESSED_AUDIO_BYTES) throw new Error('WebM 音频文件超出压缩音频预检上限。')
     return undefined
   }
   throw new Error('不支持的音频扩展名：' + ext)

@@ -39,7 +39,7 @@ import type { HotfixStatusSnapshot, OnlineControl } from '../core/online/index'
 import type { SaveAutoQuickControl, SaveCloudControl, SaveGcControl } from '../core/save/index'
 import type { LoadOutcome, PackSourceRef, ReportEntry } from '../core/kernel/loader'
 import { openGcModal } from './gc-modal'
-import { downloadSaveBundle, openImportBundleModal, type CloudUiDeps } from './cloud-modal'
+import type { CloudUiDeps } from './cloud-modal'
 import type { TrustFrame } from '../host/shared/trust-frame'
 import { renderDock, renderSlot, type SlotModel } from './overlay'
 import type { HostBackendCandidate, NavigatorService, ScreenEntry } from '../core/platform/index'
@@ -80,8 +80,10 @@ export interface ShellAttach {
   picker: PackPicker
   /** §20 孤儿清理封闭控制面（仅 boot 传入，不进入 ctx）。 */
   gc?: SaveGcControl
-  /** §28 云存档与跨端包互通控制面（仅 boot 传入，不进入 ctx）。 */
+  /** §28 云存档控制面（仅 boot 传入，关闭 cloudSave 时为 undefined）。 */
   cloud?: SaveCloudControl
+  /** 本地跨端存档包导出／导入控制面（独立于云同步开关，关闭 cloudSave 时仍可用于本地换机互通）。 */
+  saveBundle?: SaveCloudControl
   /** Q125 自动与快速存档控制面（仅 boot 传入，不进入 ctx）。 */
   autoQuick?: SaveAutoQuickControl
   /** §29 Phase 5 Online 线路、传输与账号封闭控制面（仅 boot 传入，不进入 ctx）。 */
@@ -579,6 +581,18 @@ export function mountShell(
         onChanged: screensChanged,
       }
     : undefined
+  const bundleUi = (): CloudUiDeps | undefined => {
+    const target = attached?.saveBundle ?? attached?.cloud
+    return target
+      ? {
+          cloud: target,
+          openModal,
+          confirm: confirmAction,
+          addLog,
+          onChanged: screensChanged,
+        }
+      : undefined
+  }
   const inflightModals = new Map<string, symbol>()
   const launchModal = (key: string, openFn: (a: ShellAttach) => Promise<void>) => {
     const a = attached
@@ -770,12 +784,12 @@ export function mountShell(
       if (ui) void import('./cloud-modal').then(({ openConflictModal }) => openConflictModal(ui, { manual: true }))
     },
     openExport: () => {
-      const ui = cloudUi()
-      if (ui) void downloadSaveBundle(ui).catch((e: unknown) => addLog(`导出存档包失败：${errorText(e)}`, true))
+      const ui = bundleUi()
+      if (ui) void import('./cloud-modal').then(({ downloadSaveBundle }) => downloadSaveBundle(ui)).catch((e: unknown) => addLog(`导出存档包失败：${errorText(e)}`, true))
     },
     openImport: () => {
-      const ui = cloudUi()
-      if (ui) openImportBundleModal(ui)
+      const ui = bundleUi()
+      if (ui) void import('./cloud-modal').then(({ openImportBundleModal }) => openImportBundleModal(ui))
     },
     get online() {
       const control = attached?.online
@@ -1231,7 +1245,7 @@ export function mountShell(
         panel.setActive(true)
         attachCleanups.push(() => { panel.setActive(false); panel.remove() })
       }
-      playback = mountPlayback(a.context, surface, main, openModal, a.control, storyNavigation, cloudUi, () => attached?.autoQuick)
+      playback = mountPlayback(a.context, surface, main, openModal, a.control, storyNavigation, cloudUi, () => attached?.autoQuick, bundleUi)
       attachCleanups.push(() => { playback?.dispose(); playback = undefined })
       if (TRANSLATION_ENABLED) {
         void import('./translate').then(({ mountTranslateBoard }) => {

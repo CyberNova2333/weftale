@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Weftale · 织叙 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 import { createHash } from 'node:crypto'
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, relative, resolve, sep } from 'node:path'
 import type { Plugin } from 'vite'
 import type { WebOrigins } from './web-origins.ts'
 
@@ -27,8 +27,23 @@ export function offlinePlugin(origins: WebOrigins): Plugin {
           copyFileSync(resolve(root, name), to)
         }
       }
-      const writeWorker = (path: string, origin: string, files: Files, entry?: string) =>
-        writeFileSync(resolve(root, path), 'const release = ' + JSON.stringify({ origin, files, entry }) + '\n' + worker)
+      const writeWorker = (path: string, origin: string, files: Files, entry?: string, extra?: Record<string, unknown>) =>
+        writeFileSync(resolve(root, path), 'const release = ' + JSON.stringify({ origin, files, entry, ...(extra ?? {}) }) + '\n' + worker)
+      const listDirRel = (subDir: string): string[] => {
+        const start = resolve(root, subDir)
+        if (!existsSync(start)) return []
+        const out: string[] = []
+        const walk = (dir: string) => {
+          for (const item of readdirSync(dir, { withFileTypes: true })) {
+            if (item.isSymbolicLink()) continue
+            const full = resolve(dir, item.name)
+            if (item.isDirectory()) walk(full)
+            else if (item.isFile()) out.push(relative(root, full).split(sep).join('/'))
+          }
+        }
+        walk(start)
+        return out.sort()
+      }
 
       // 信任源只部署本页及其静态依赖。CSS 的字体也是离线裁决时要用的资源。
       function dependencies(page: string, roots: string[] = []) {
@@ -55,11 +70,20 @@ export function offlinePlugin(origins: WebOrigins): Plugin {
       const trustId = revision(trust, 'trust')
       const trustDir = 'offline-trust/' + trustId
       copy(trustDir, trust)
-      writeWorker(trustDir + '/worker.js', origins.trust, trust)
+      writeWorker(trustDir + '/worker.js', origins.trust, trust, undefined, {
+        trustCachePrefix: 'weftale-offline:' + origins.trust + '/offline-trust/',
+      })
 
-      // 根插件和内置包按 RPM 读取，隔离页和图标也由运行时按名称读取。
+      // 根插件和内置包按 RPM 读取，隔离页、图标、许可文本与离线字体也由运行时按名称读取（M-5）。
       const roots = Object.keys(bundle).filter(name => name.startsWith('core/') || name.startsWith('builtin/'))
-      roots.push('rpm.json', 'ir-1.schema.json', 'codec-sandbox.html', 'brand/weftale.png')
+      roots.push(
+        'rpm.json',
+        'ir-1.schema.json',
+        'codec-sandbox.html',
+        'brand/weftale.png',
+        ...listDirRel('licenses'),
+        ...listDirRel('fonts'),
+      )
       const shell = hashes(dependencies('index.html', roots))
       const id = revision(shell, trustId)
       const folder = 'offline-app/' + id

@@ -23,6 +23,12 @@ import { verifyWorkshopSignature } from './workshop'
 const NS_RE = /^[a-z0-9][a-z0-9_.-]{0,63}$/u
 const MAX_PROJECT_BUNDLE_ID = 112
 const TEXT = new TextEncoder()
+const PROTO_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype'])
+
+function setOwn<T>(target: Record<string, T>, key: string, value: T): void {
+  if (PROTO_KEYS.has(key)) throw new Error('禁止使用保留原型键作为路径：' + key)
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true })
+}
 
 const CHAPTER_SCHEMA = {
   $defs: IR_V1_SCHEMA.$defs,
@@ -474,8 +480,8 @@ function editableProject(state: ProjectState, hooks: ProjectWorkspaceHooks = {})
         ? await buildSkinPayloadFromSnapshot(skinWs.snapshot())
         : undefined
 
-      const assetFiles: Record<string, Uint8Array> = {}
-      const assetHashes: Record<string, string> = {}
+      const assetFiles: Record<string, Uint8Array> = Object.create(null) as Record<string, Uint8Array>
+      const assetHashes: Record<string, string> = Object.create(null) as Record<string, string>
       const assetLower = new Set<string>()
       const putAsset = (path: string, bytes: Uint8Array, hash: string) => {
         if (!isSafeRelativePath(path) || !isPortablePath(path)) throw new Error('资源路径不合法：' + path)
@@ -484,8 +490,8 @@ function editableProject(state: ProjectState, hooks: ProjectWorkspaceHooks = {})
         const lower = path.toLowerCase()
         if (assetLower.has(lower)) throw new Error('整项目资源包存在跨类或大小写重名路径：' + path)
         assetLower.add(lower)
-        assetFiles[path] = bytes
-        assetHashes[path] = hash
+        setOwn(assetFiles, path, bytes)
+        setOwn(assetHashes, path, hash)
       }
 
       if (skinPayload) {
@@ -507,6 +513,7 @@ function editableProject(state: ProjectState, hooks: ProjectWorkspaceHooks = {})
 
       const verifiedPlugins: AttachedSignedPlugin[] = []
       const seenUnitIds = new Set<string>([`${identity.id}.data`])
+      const seenPluginDirsLower = new Set<string>()
       const hasAssets = Object.keys(assetFiles).length > 0
       if (hasAssets) {
         if (seenUnitIds.has(`${identity.id}.assets`)) throw new Error('项目子单元 ID 冲突。')
@@ -519,15 +526,22 @@ function editableProject(state: ProjectState, hooks: ProjectWorkspaceHooks = {})
           signatureJson: attached.signatureBytes,
         }, '', true)
         if (seenUnitIds.has(rechecked.id)) throw new Error(`附带插件 ID ${rechecked.id} 与项目子单元 ID 冲突。`)
+        const lowerDir = rechecked.id.toLowerCase()
+        if (seenPluginDirsLower.has(lowerDir)) throw new Error(`附带插件目录存在大小写重名冲突：${rechecked.id}`)
+        seenPluginDirsLower.add(lowerDir)
         seenUnitIds.add(rechecked.id)
         verifiedPlugins.push(rechecked)
       }
 
-      const dataFiles: Record<string, Uint8Array> = {}
-      const dataHashes: Record<string, string> = {}
+      const dataFiles: Record<string, Uint8Array> = Object.create(null) as Record<string, Uint8Array>
+      const dataHashes: Record<string, string> = Object.create(null) as Record<string, string>
+      const dataLower = new Set<string>()
       const putData = async (path: string, bytes: Uint8Array, precomputedHash?: string) => {
-        dataFiles[path] = bytes
-        dataHashes[path] = precomputedHash ?? await sha256(bytes)
+        const lower = path.toLowerCase()
+        if (dataLower.has(lower)) throw new Error('数据包子单元存在大小写重名路径：' + path)
+        dataLower.add(lower)
+        setOwn(dataFiles, path, bytes)
+        setOwn(dataHashes, path, precomputedHash ?? await sha256(bytes))
       }
       for (const graph of graphs) {
         await putData(entryPath('graphs', graph.id), jsonBytes({ value: graph }, `剧图 ${graph.id}`))
@@ -548,12 +562,12 @@ function editableProject(state: ProjectState, hooks: ProjectWorkspaceHooks = {})
       }
 
       const units: string[] = []
-      const allFiles: Record<string, Uint8Array> = {}
+      const allFiles: Record<string, Uint8Array> = Object.create(null) as Record<string, Uint8Array>
 
       if (hasAssets) {
         const dir = 'units/assets'
         units.push(dir)
-        allFiles[`${dir}/pack.json`] = jsonBytes({
+        setOwn(allFiles, `${dir}/pack.json`, jsonBytes({
           format: 1,
           kind: 'resourcepack',
           ir: '^' + IR_CURRENT,
@@ -562,21 +576,21 @@ function editableProject(state: ProjectState, hooks: ProjectWorkspaceHooks = {})
           name: `${identity.name}（资源）`,
           publisher: identity.publisher,
           files: assetHashes,
-        }, '资源包子单元清单')
-        for (const [rel, bytes] of Object.entries(assetFiles)) allFiles[`${dir}/${rel}`] = bytes
+        }, '资源包子单元清单'))
+        for (const [rel, bytes] of Object.entries(assetFiles)) setOwn(allFiles, `${dir}/${rel}`, bytes)
       }
 
       for (const p of verifiedPlugins) {
         const dir = `units/plugins/${p.id}`
         units.push(dir)
-        allFiles[`${dir}/pack.json`] = p.manifestBytes
-        allFiles[`${dir}/code/index.js`] = p.codeBytes
-        allFiles[`${dir}/signature.json`] = p.signatureBytes
+        setOwn(allFiles, `${dir}/pack.json`, p.manifestBytes)
+        setOwn(allFiles, `${dir}/code/index.js`, p.codeBytes)
+        setOwn(allFiles, `${dir}/signature.json`, p.signatureBytes)
       }
 
       const dataDir = 'units/data'
       units.push(dataDir)
-      allFiles[`${dataDir}/pack.json`] = jsonBytes({
+      setOwn(allFiles, `${dataDir}/pack.json`, jsonBytes({
         format: 1,
         kind: 'datapack',
         ir: '^' + IR_CURRENT,
@@ -586,10 +600,10 @@ function editableProject(state: ProjectState, hooks: ProjectWorkspaceHooks = {})
         publisher: identity.publisher,
         ...(declaredNamespaces.length ? { flagNamespaces: declaredNamespaces } : {}),
         files: dataHashes,
-      }, '数据包子单元清单')
-      for (const [rel, bytes] of Object.entries(dataFiles)) allFiles[`${dataDir}/${rel}`] = bytes
+      }, '数据包子单元清单'))
+      for (const [rel, bytes] of Object.entries(dataFiles)) setOwn(allFiles, `${dataDir}/${rel}`, bytes)
 
-      allFiles['pack.json'] = jsonBytes({
+      setOwn(allFiles, 'pack.json', jsonBytes({
         format: 1,
         kind: 'bundle',
         id: identity.id,
@@ -597,7 +611,7 @@ function editableProject(state: ProjectState, hooks: ProjectWorkspaceHooks = {})
         name: identity.name,
         publisher: identity.publisher,
         units,
-      }, '项目分发包根清单')
+      }, '项目分发包根清单'))
 
       const entries = Object.values(allFiles)
       if (entries.length > LISTING_LIMIT) throw new Error('整项目分发包文件数量超出 100,000 上限。')
@@ -645,12 +659,13 @@ function assertUnitManifestFiles(
   if (typeof id !== 'string' || typeof name !== 'string' || typeof version !== 'string' || typeof publisher !== 'string') {
     throw new Error(`${path} 缺少有效子单元身份字段。`)
   }
-  const out: Record<string, string> = {}
-  for (const [filePath, hash] of Object.entries(files)) {
-    if (!isSafeRelativePath(filePath) || filePath === 'pack.json' || filePath === 'signature.json' || typeof hash !== 'string') {
+  const out: Record<string, string> = Object.create(null) as Record<string, string>
+  for (const filePath of Object.getOwnPropertyNames(files)) {
+    const hash = files[filePath]
+    if (PROTO_KEYS.has(filePath) || !isSafeRelativePath(filePath) || filePath === 'pack.json' || filePath === 'signature.json' || typeof hash !== 'string') {
       throw new Error(`${path} 中包含非法文件路径或摘要：${filePath}`)
     }
-    out[filePath] = hash
+    setOwn(out, filePath, hash)
   }
   return { files: out, ...(flagNamespaces !== undefined ? { flagNamespaces: validateNamespaces(flagNamespaces as string[]) } : {}) }
 }
@@ -700,13 +715,13 @@ export async function readProjectBundle(
     throw new Error('整项目分发包的 units 目录列表无效。')
   }
   const normalizedUnits = units.map((u) => u.replace(/\/+$/u, ''))
-  if (new Set(normalizedUnits).size !== normalizedUnits.length) {
-    throw new Error('整项目分发包的 units 目录存在重复项。')
+  if (new Set(normalizedUnits.map((u) => u.toLowerCase())).size !== normalizedUnits.length) {
+    throw new Error('整项目分发包的 units 目录存在重复或大小写冲突项。')
   }
   for (let i = 0; i < normalizedUnits.length; i++) {
     for (let j = i + 1; j < normalizedUnits.length; j++) {
-      const a = normalizedUnits[i]! + '/'
-      const b = normalizedUnits[j]! + '/'
+      const a = normalizedUnits[i]!.toLowerCase() + '/'
+      const b = normalizedUnits[j]!.toLowerCase() + '/'
       if (a.startsWith(b) || b.startsWith(a)) throw new Error('整项目分发包的子单元目录不允许相互嵌套。')
     }
   }

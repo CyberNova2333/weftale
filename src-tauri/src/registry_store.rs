@@ -250,13 +250,17 @@ fn with_state_lock<T>(
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    let lock_file = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
+    let mut lock_opts = fs::OpenOptions::new();
+    lock_opts.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        lock_opts.mode(0o600);
+    }
+    let lock_file = fsguard::no_follow(&mut lock_opts)
         .open(file.with_extension("json.lock"))
         .map_err(|e| e.to_string())?;
+    fsguard::check_regular(&lock_file)?;
     lock_file.lock().map_err(|e| e.to_string())?;
     f(file)
 }
@@ -985,5 +989,29 @@ mod tests {
         let missing_dir_err =
             blob_read(&st, &InvokeBody::Json(json!({ "sha256": format!("sha256:{hex}") }))).unwrap_err();
         assert!(missing_dir_err.contains("缓存归档不存在"), "{missing_dir_err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlink_state_lock() {
+        use std::os::unix::fs::symlink;
+        let dir = std::env::temp_dir().join(format!(
+            "adv-reg-m3-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("registry-state.json");
+        let decoy = dir.join("decoy.txt");
+        fs::write(&decoy, "decoy").unwrap();
+        let lock = file.with_extension("json.lock");
+        symlink(&decoy, &lock).unwrap();
+        let mut st = crate::tests::state();
+        st.registry_file = Some(file);
+        assert!(state_load(&st, &InvokeBody::Json(json!({}))).is_err());
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

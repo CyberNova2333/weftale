@@ -65,6 +65,12 @@ export interface SkinWorkspaceSnapshot {
 
 const NAMESPACE = /^[a-z0-9][a-z0-9_.-]{0,63}$/u
 const MAX_BUNDLE_ID = 120
+const PROTO_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype'])
+
+function setOwn<T>(target: Record<string, T>, key: string, value: T): void {
+  if (PROTO_KEYS.has(key)) throw new Error('禁止使用保留原型键作为路径：' + key)
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true })
+}
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -408,11 +414,12 @@ function editableSkin(state: SkinState, currentHost?: () => HostBackend | undefi
         units: ['units/assets', 'units/data'],
       }, 'bundle 根清单')
 
-      const allFiles: Record<string, Uint8Array> = { 'pack.json': rootManifestBytes }
-      for (const [relPath, bytes] of Object.entries(built.assetFiles)) allFiles[`units/assets/${relPath}`] = bytes
-      allFiles['units/assets/pack.json'] = assetManifestBytes
-      allFiles[`units/data/${built.dataRelPath}`] = built.dataBytes
-      allFiles['units/data/pack.json'] = dataManifestBytes
+      const allFiles: Record<string, Uint8Array> = Object.create(null) as Record<string, Uint8Array>
+      setOwn(allFiles, 'pack.json', rootManifestBytes)
+      for (const [relPath, bytes] of Object.entries(built.assetFiles)) setOwn(allFiles, `units/assets/${relPath}`, bytes)
+      setOwn(allFiles, 'units/assets/pack.json', assetManifestBytes)
+      setOwn(allFiles, `units/data/${built.dataRelPath}`, built.dataBytes)
+      setOwn(allFiles, 'units/data/pack.json', dataManifestBytes)
 
       const entries = Object.values(allFiles)
       if (entries.length > LISTING_LIMIT) throw new Error('皮肤分发包文件数量超出上限。')
@@ -484,20 +491,20 @@ export async function buildSkinPayloadFromSnapshot(snapshot: SkinWorkspaceSnapsh
   const problem = validateSkinEntry(skinEntry)
   if (problem) throw new Error(problem)
 
-  const assetFiles: Record<string, Uint8Array> = {}
-  const assetHashes: Record<string, string> = {}
+  const assetFiles: Record<string, Uint8Array> = Object.create(null) as Record<string, Uint8Array>
+  const assetHashes: Record<string, string> = Object.create(null) as Record<string, string>
   async function putAssetJson(relPath: string, payload: unknown, label: string) {
     const bytes = jsonBytes(payload, label)
-    assetFiles[relPath] = bytes
-    assetHashes[relPath] = await sha256(bytes)
+    setOwn(assetFiles, relPath, bytes)
+    setOwn(assetHashes, relPath, await sha256(bytes))
   }
   if (tokens && skinEntry.tokens) await putAssetJson(skinEntry.tokens, tokens, 'tokens.json')
   if (slices && skinEntry.slices) await putAssetJson(skinEntry.slices, slices, 'slices.json')
   if (controls && skinEntry.controls) await putAssetJson(skinEntry.controls, controls, 'controls.json')
   for (const tex of [...snapshot.textures].sort((a, b) => compareText(a.path, b.path))) {
     const bytes = new Uint8Array(await tex.blob.arrayBuffer())
-    assetFiles[tex.path] = bytes
-    assetHashes[tex.path] = tex.hash
+    setOwn(assetFiles, tex.path, bytes)
+    setOwn(assetHashes, tex.path, tex.hash)
   }
 
   const dataRelPath = `data/ui/skins/${meta.namespace}/${meta.skinKey}.json`
@@ -523,12 +530,13 @@ function assertExactManifest(
   if (typeof id !== 'string' || typeof name !== 'string' || typeof version !== 'string' || typeof publisher !== 'string') {
     throw new Error(`${path} 缺少有效子单元身份字段。`)
   }
-  const out: Record<string, string> = {}
-  for (const [filePath, hash] of Object.entries(files)) {
-    if (!isSafeRelativePath(filePath) || filePath === 'pack.json' || filePath === 'signature.json' || typeof hash !== 'string') {
+  const out: Record<string, string> = Object.create(null) as Record<string, string>
+  for (const filePath of Object.getOwnPropertyNames(files)) {
+    const hash = files[filePath]
+    if (PROTO_KEYS.has(filePath) || !isSafeRelativePath(filePath) || filePath === 'pack.json' || filePath === 'signature.json' || typeof hash !== 'string') {
       throw new Error(`${path} 中包含非法文件路径或摘要：${filePath}`)
     }
-    out[filePath] = hash
+    setOwn(out, filePath, hash)
   }
   return out
 }

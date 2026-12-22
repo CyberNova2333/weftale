@@ -4,8 +4,9 @@ const SEMVER_RE =
 const NAMESPACE_RE = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 
 const LOCAL_PATH_PATTERNS = [
+  /\bfile:\/\/[^\s"'<>]*/iu,
   /(?:^|[\s"'(=:])\/(?:home|Users|root|var|etc|opt|mnt)\/[A-Za-z0-9._-]+/u,
-  /(?:^|[\s"'(=:])[A-Za-z]:\\(?:Users|Windows|Program Files)\\[^\\/:*?"<>|\r\n]+/iu,
+  /(?:^|[\s"'(=:])[A-Za-z]:[\\/](?:Users|Windows|Program Files)[\\/][^\\/:*?"<>|\r\n]+/iu,
 ];
 
 function isNonNegSafeInt(v) {

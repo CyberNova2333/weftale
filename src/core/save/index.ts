@@ -131,6 +131,8 @@ export interface SaveAutoQuickControl {
 
 export interface SavePluginConfig {
   hostKind?: string
+  /** 构建期 Distribution Profile 控制：为 false 时不暴露 save:cloud 与 save:cloud@1，且不向同步队列堆积离线任务（M-2）。 */
+  cloudSaveEnabled?: boolean
   onGcControl?(control: SaveGcControl): void
   onCloudControl?(control: SaveCloudControl): void
   onAutoQuickControl?(control: SaveAutoQuickControl): void
@@ -273,6 +275,7 @@ export function apply(ctx: Context, config?: SavePluginConfig): void {
     stage: () => stageServices(ctx),
     growth: () => ctx.get('growth:save') as GrowthSaveService | undefined,
     cloud: cloudTransport,
+    cloudSaveEnabled: config?.cloudSaveEnabled !== false,
     hostKind: () => config?.hostKind,
     resolveField: (input) => resolveField.run(input, (field) => field.value),
     emit: (event, payload) => {
@@ -293,10 +296,11 @@ export function apply(ctx: Context, config?: SavePluginConfig): void {
   }))
   const orphans: SaveOrphansService = { list: () => manager.orphans() }
   stores.registerBuiltin('indexeddb', Object.freeze(orphans))
+  const cloudSaveEnabled = config?.cloudSaveEnabled !== false
   ctx.provide('save:backend@1', backends)
   ctx.provide('save:codec-impl@1', codecs)
   ctx.provide('save:orphan-store@1', stores)
-  ctx.provide('save:cloud@1', clouds)
+  if (cloudSaveEnabled) ctx.provide('save:cloud@1', clouds)
   ctx.provide('save:resolve-field', resolveField)
   ctx.provide('save:codec', { encode: (data) => codec().encode(data), decode: (text) => codec().decode(text) } satisfies SaveCodec)
   ctx.provide('save:orphans', orphans)
@@ -310,7 +314,7 @@ export function apply(ctx: Context, config?: SavePluginConfig): void {
     syncNow: (now) => manager.syncNow(now),
     resolveConflict: (slot, resolution, now) => manager.resolveConflict(slot, resolution, now),
   }
-  ctx.provide('save:cloud', cloudService)
+  if (cloudSaveEnabled) ctx.provide('save:cloud', cloudService)
   const progress = new ProgressStats(indexedDbReadMarks(), (message) => console.warn(`[save] ${message}`))
   ctx.provide('progress:stats', Object.freeze({ isRead: (key: string) => progress.isRead(key), markRead: (key: string) => progress.markRead(key) }) satisfies ProgressStatsService)
   // 本地事务提交后再尝试推送。合并同一轮的请求，离线或传输失败时保留队列。
@@ -318,7 +322,7 @@ export function apply(ctx: Context, config?: SavePluginConfig): void {
   let disposed = false
   let requested = false
   function scheduleSync(): void {
-    if (disposed || !cloudTransport() || globalThis.navigator?.onLine === false) return
+    if (!cloudSaveEnabled || disposed || !cloudTransport() || globalThis.navigator?.onLine === false) return
     requested = true
     if (scheduled !== undefined) return
     scheduled = setTimeout(async () => {
@@ -335,11 +339,11 @@ export function apply(ctx: Context, config?: SavePluginConfig): void {
     }, 0)
   }
   ctx.effect(() => {
-    globalThis.addEventListener?.('online', scheduleSync)
+    if (cloudSaveEnabled) globalThis.addEventListener?.('online', scheduleSync)
     return () => {
       disposed = true
       clearTimeout(scheduled)
-      globalThis.removeEventListener?.('online', scheduleSync)
+      if (cloudSaveEnabled) globalThis.removeEventListener?.('online', scheduleSync)
     }
   })
   ctx.provide('save:slots', {

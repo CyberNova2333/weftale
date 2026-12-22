@@ -17,7 +17,10 @@ export interface ProfileGuardEvalContext {
   readonly input: {
     readonly builtinPack?: boolean
     readonly content: { readonly hasCode: boolean }
-    readonly manifest: { readonly kind: string }
+    readonly manifest: {
+      readonly kind: string
+      readonly registers?: ReadonlyArray<{ readonly slot: string }>
+    }
     readonly signature: SignatureFacts
     readonly dataWrites?: ReadonlyArray<{ readonly registry: string }>
   }
@@ -57,8 +60,17 @@ export function createProfileGuardRules(opts: ProfileGuardOptions): readonly Pro
       order: 36,
       evaluate(ctx) {
         if (ctx.input.builtinPack) return
-        const touchesSkinRegistry = (ctx.input.dataWrites ?? []).some((w) => w.registry === 'ui:skins')
-        if (touchesSkinRegistry || ctx.writeTargets.includes('ui:skins')) {
+        const touchesSkinOrScreen = (ctx.input.dataWrites ?? []).some(
+          (w) => w.registry === 'ui:skins' || w.registry === 'ui:screen-defaults',
+        )
+        const registersScreen = (ctx.input.manifest.registers ?? []).some((r) => r.slot === 'ui:screen@1')
+        if (
+          touchesSkinOrScreen
+          || registersScreen
+          || ctx.writeTargets.includes('ui:skins')
+          || ctx.writeTargets.includes('ui:screen-defaults')
+          || ctx.writeTargets.includes('ui:screen@1')
+        ) {
           return 'GUARD_POLICY_CLOSED'
         }
       },

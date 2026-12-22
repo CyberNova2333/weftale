@@ -162,7 +162,10 @@ export function sanitizeTelemetryInput(input: TelemetryEventInput, nowMs: number
   if (!ACTION_RE.test(action)) {
     throw new Error(`埋点动作标识不合法：${action}`)
   }
-  const ts = Math.max(0, Math.floor(nowMs))
+  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs) || nowMs < 0) {
+    throw new Error('埋点时间戳必须是非负有限数值。')
+  }
+  const ts = Math.floor(nowMs)
   const ok = typeof input.ok === 'boolean' ? input.ok : undefined
   const codeRaw = typeof input.code === 'string' ? input.code.trim() : ''
   const code = codeRaw && CODE_RE.test(codeRaw) ? codeRaw : undefined
@@ -264,6 +267,7 @@ function sanitizeStoredAudit(raw: unknown): TelemetryAuditEntry | undefined {
 }
 
 function sanitizeStoredEvent(raw: unknown, nowMs: number): TelemetryEvent | undefined {
+  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs) || nowMs < 0) return undefined
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
   const obj = raw as Record<string, unknown>
   if (typeof obj.ts !== 'number' || !Number.isFinite(obj.ts) || obj.ts < 0) return undefined
@@ -295,7 +299,11 @@ export function createTelemetryManager(deps: TelemetryManagerDeps): {
   dispose(): void
 } {
   const storage = deps.storage ?? createIndexedDbTelemetryStorage()
-  const now = deps.now ?? (() => Date.now())
+  const rawNow = deps.now ?? (() => Date.now())
+  const now = () => {
+    const v = rawNow()
+    return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : Date.now()
+  }
 
   let disposed = false
   let enabled = false

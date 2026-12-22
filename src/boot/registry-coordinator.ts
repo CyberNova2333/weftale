@@ -411,7 +411,7 @@ export function createRegistryCoordinator(options: RegistryCoordinatorOptions): 
         const parsed = new URL(rawUrl)
         if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.pathname.endsWith('/install')) {
           if (!currentHref || currentHref === rawUrl) {
-            options.replaceUrl('/install')
+            options.replaceUrl(`${parsed.pathname}${parsed.search}`)
           }
         }
       } catch {}

@@ -2,7 +2,7 @@
 // 从上游独立规范仓（weftale-spec）以只读锁版本方式同步 Schema、黄金向量与判定器。
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -13,11 +13,26 @@ const LOCK_FILE = resolve(ROOT, 'spec/weftale-spec.lock.json')
 const sha256 = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`
 const toPosix = (p) => p.split(sep).join('/')
 
+function assertWithin(baseDir, targetPath, label) {
+  const base = resolve(baseDir)
+  const target = resolve(targetPath)
+  if (target !== base && !target.startsWith(base + sep)) {
+    throw new Error(`${label} 越出允许目录边界：${targetPath}`)
+  }
+  return target
+}
+
 function walkFiles(dir) {
   if (!existsSync(dir)) return []
+  if (lstatSync(dir).isSymbolicLink()) {
+    throw new Error(`规范同步目录禁止符号链接：${dir}`)
+  }
   const out = []
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name)
+    if (entry.isSymbolicLink()) {
+      throw new Error(`规范快照禁止符号链接：${full}`)
+    }
     if (entry.isDirectory()) out.push(...walkFiles(full))
     else if (entry.isFile()) out.push(full)
   }
@@ -36,8 +51,9 @@ function collectSourceFiles(srcRoot) {
   pushTree('schemas', '.schema.json')
   pushTree('conformance', '.json')
   pushTree('tools/evaluators', '.mjs')
-  const apache = resolve(srcRoot, 'LICENSES/Apache-2.0.txt')
+  const apache = assertWithin(srcRoot, resolve(srcRoot, 'LICENSES/Apache-2.0.txt'), '上游许可文件')
   if (!existsSync(apache)) throw new Error(`上游规范仓缺少 Apache-2.0 许可文件：${apache}`)
+  if (lstatSync(apache).isSymbolicLink()) throw new Error(`上游许可文件禁止为符号链接：${apache}`)
   candidates.push({ src: apache, rel: 'LICENSES/Apache-2.0.txt' })
   candidates.sort((a, b) => a.rel.localeCompare(b.rel))
   return candidates
@@ -56,7 +72,8 @@ export function syncFrom(srcRootRaw) {
 
   const files = {}
   for (const item of sources) {
-    const dst = resolve(SPEC_DIR, item.rel)
+    assertWithin(srcRoot, item.src, '上游源文件')
+    const dst = assertWithin(SPEC_DIR, resolve(SPEC_DIR, item.rel), '目标快照文件')
     mkdirSync(dirname(dst), { recursive: true })
     copyFileSync(item.src, dst)
     files[item.rel] = sha256(readFileSync(dst))
@@ -91,8 +108,9 @@ export function verifySpecSnapshot() {
   }
   for (const [rel, expectedHash] of expectedEntries) {
     if (!actualSet.has(rel)) throw new Error(`spec/weftale-spec/ 缺少锁定文件：${rel}`)
-    const dst = resolve(SPEC_DIR, rel)
-    if (!statSync(dst).isFile()) throw new Error(`非普通文件：${rel}`)
+    const dst = assertWithin(SPEC_DIR, resolve(SPEC_DIR, rel), '锁定规范文件')
+    const st = lstatSync(dst)
+    if (st.isSymbolicLink() || !st.isFile()) throw new Error(`非普通文件或含符号链接：${rel}`)
     const actualHash = sha256(readFileSync(dst))
     if (actualHash !== expectedHash) {
       throw new Error(`规范快照哈希不一致：${rel}（期望 ${expectedHash}，实际 ${actualHash}）`)

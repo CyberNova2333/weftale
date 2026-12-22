@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "CyberNova2333/weftale-spec",
-  "commit": "d6b389acb10d76857080fc5dca8d3afb1e7eea90",
+  "commit": "173762f2e6f558611e12da4687058d87f6f7fc59",
   "license": "Apache-2.0",
   "files": {
     "conformance/asset-variants/invalid/budget-exceeded.json": "sha256:cb0168a40bf16f0fb055ce33627f0540cf509b30f8f158f3f6f8a2f92939015d",
@@ -94,7 +94,7 @@
     "conformance/unit-classification/valid/plugin-with-invokes.json": "sha256:6ab736c3c7a62b3cb8d3bf9f729780f3c51bfff9bb0ee571497f3a2fde5a9a65",
     "conformance/unit-classification/valid/resource-pack.json": "sha256:5eff33e81b3c2de56bb87e9ce32e7684cd984bc5d383424b8da4a92289c812b7",
     "LICENSES/Apache-2.0.txt": "sha256:363727a1bc130b847082eaaa646b7cd8ceceb2b3edd2da5ad0ae91226e1fc71f",
-    "schemas/asset-variants.schema.json": "sha256:aa24e48c09eefd0455b490e605b0f1a666df565d1df86e933d01f1ffe497f3bb",
+    "schemas/asset-variants.schema.json": "sha256:3b2604c0f39ad543783e4a12ee63f6e44a0022286c69e1ad02c9a8e3af5dd633",
     "schemas/distribution-profile.schema.json": "sha256:bfdfa3cf486fafb59696d86ecb9cc95cb89e24d3940358478a1fb73d0e30383a",
     "schemas/guard-admission.schema.json": "sha256:647bd10175e127057f6159c26bf6f3f2b44f6312e434c8b992429e6f549c9ac7",
     "schemas/orphan-provenance.schema.json": "sha256:4f4f91a9ef46ed57da1078f826c47a0fdc78b30ad0a373b2f097b8c00ccc4bc6",
@@ -103,12 +103,12 @@
     "schemas/telemetry-event.schema.json": "sha256:f69f323ba7cb807697832b8994b14fa10d027739b12743ba9386d24881ff5eba",
     "schemas/unit-classification.schema.json": "sha256:2b9da22aa9685404f62bc9da5b7d699e9d3c18a0086ef389af925e974b35b38b",
     "tools/evaluators/asset-variants.mjs": "sha256:17197a742916ded017750fadecd49af11c2da45f777215f785698e8e0176d75d",
-    "tools/evaluators/distribution-profile.mjs": "sha256:983a6419a14cf6e08d621643697450343908ca3d855ce89b2db151285ed7e698",
+    "tools/evaluators/distribution-profile.mjs": "sha256:5ef284980aebe503fbeaeed32e8676ca8fed0790fb479a249b9fa701dfb18f73",
     "tools/evaluators/guard-admission.mjs": "sha256:808223ccebb9bec8424e3984b868c86720230301de2020f409e5028df8d668e7",
-    "tools/evaluators/orphan-provenance.mjs": "sha256:5398282439bc08ffcde10883fa040b2891cc749ea833a3c980bb88bcc3da889b",
+    "tools/evaluators/orphan-provenance.mjs": "sha256:724b6f377a78afc29730675369199ac7d741f5381aed285d1904749653791796",
     "tools/evaluators/rpm.mjs": "sha256:74fdc4a87a04555e250c3cba8d9d32251a9c47d509c8b8fcc6a6f53d4f50fb85",
     "tools/evaluators/script-ir.mjs": "sha256:980f63d4812d7a35f757f573bdbf08711d2c6ba82d8cfe8919dacee0152b84c8",
-    "tools/evaluators/telemetry-event.mjs": "sha256:61a031492f512d14d3bcf2536ee2e1c4e048dbe4ffd3802946a7e913388c018c",
+    "tools/evaluators/telemetry-event.mjs": "sha256:4b0e18ea50f81911174739a27b981edbe2cc5b6a5a10ac07c7b408b0c5ff0834",
     "tools/evaluators/unit-classification.mjs": "sha256:a04bca3815a66a8cf509ae41cd085a2c9be3da8ad722dbaa78913b398c671fe3"
   }
 }

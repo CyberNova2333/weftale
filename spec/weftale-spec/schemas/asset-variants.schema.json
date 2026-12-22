@@ -50,7 +50,9 @@
             "description": "命中规则后依次尝试的变体名列表（1–16 项），会在原扩展名前拼接 @<名称>。",
             "items": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^(?!.*\\.\\.)(?!\\.$)[A-Za-z0-9._-]+$"
             }
           }
         }

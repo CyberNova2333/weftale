@@ -526,29 +526,34 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
                     disabled: !deps.openConflicts || st.conflictCount === 0,
                     'data-skin': 'settings.cloud.conflicts',
                     onclick: () => deps.openConflicts?.(),
-                  }, st.conflictCount > 0 ? `裁决冲突 (${st.conflictCount})…` : '无待裁决冲突'))),
-              h('div', { class: 'settings-row cs-row' },
-                h('span', { class: 'settings-label' }, 'Web ↔ Tauri 跨端存档包互通'),
-                h('span', { class: 'settings-hint' }, '导入支持 SHA-256 完整性校验，冲突槽默认另存为副本，绝不静默覆盖'),
-                h('div', { class: 'cloud-actions-row' },
-                  h('button', {
-                    class: 'btn',
-                    type: 'button',
-                    disabled: !deps.openExport,
-                    'data-skin': 'settings.cloud.export',
-                    onclick: () => deps.openExport?.(),
-                  }, '导出存档包…'),
-                  h('button', {
-                    class: 'btn',
-                    type: 'button',
-                    disabled: !deps.openImport,
-                    'data-skin': 'settings.cloud.import',
-                    onclick: () => deps.openImport?.(),
-                  }, '导入存档包…'))))
+                  }, st.conflictCount > 0 ? `裁决冲突 (${st.conflictCount})…` : '无待裁决冲突'))))
           }).catch(() => {
             if (!section.isConnected) return
             replace(cloudBox, h('p', { class: 'note' }, '读取云存档状态失败'))
           })
+        }
+
+        // 本地跨端存档包导出／导入独立于云存档开关，单机封闭构建仍可用于本地换机互通（M-2）
+        if (deps.openExport || deps.openImport) {
+          section.append(
+            h('div', { class: 'settings-row cs-row' },
+              h('span', { class: 'settings-label' }, 'Web ↔ Tauri 跨端存档包互通'),
+              h('span', { class: 'settings-hint' }, '导入支持 SHA-256 完整性校验，冲突槽默认另存为副本，绝不静默覆盖'),
+              h('div', { class: 'cloud-actions-row' },
+                h('button', {
+                  class: 'btn',
+                  type: 'button',
+                  disabled: !deps.openExport,
+                  'data-skin': 'settings.cloud.export',
+                  onclick: () => deps.openExport?.(),
+                }, '导出存档包…'),
+                h('button', {
+                  class: 'btn',
+                  type: 'button',
+                  disabled: !deps.openImport,
+                  'data-skin': 'settings.cloud.import',
+                  onclick: () => deps.openImport?.(),
+                }, '导入存档包…'))))
         }
 
         if (!gc) return section
@@ -689,7 +694,10 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
       }) as HTMLInputElement
       const persistentOnlineInputs = [urlInput, userInput, passInput, trfCodeInput, trfPassInput, issuePassInput, rnNameInput, rnIdInput] as const
 
-      const syncAccountInputCleanup = (sess: AccountSessionSummary | undefined) => {
+      const syncAccountInputCleanup = (
+        sess: AccountSessionSummary | undefined,
+        opts?: { preserveAccountFeedback?: boolean; preserveRouteStatus?: boolean },
+      ) => {
         const authed = sess?.authenticated === true
         const nextId = authed ? sess?.accountId : undefined
         if (lastAuthState !== undefined && (authed !== lastAuthState || (authed && lastAccountId !== nextId))) {
@@ -701,6 +709,8 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
           rnNameInput.value = ''
           rnIdInput.value = ''
           transferResult = ''
+          if (!opts?.preserveAccountFeedback) accountFeedback = ''
+          if (!opts?.preserveRouteStatus) routeStatus = ''
         }
         lastAuthState = authed
         lastAccountId = nextId
@@ -753,7 +763,7 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
             if (!disposed && gen === onlineGen) {
               routeSnapshot = snap
               accountSession = sess
-              syncAccountInputCleanup(sess)
+              syncAccountInputCleanup(sess, { preserveRouteStatus: true })
             }
           } catch (error) {
             if (!disposed) routeStatus = error instanceof Error ? error.message : String(error)
@@ -1051,7 +1061,7 @@ export function settingsScreen(deps: SettingsScreenDeps, keyboard = createStoryK
             ])
             if (!disposed && gen === onlineGen) {
               accountSession = sess
-              syncAccountInputCleanup(accountSession)
+              syncAccountInputCleanup(accountSession, { preserveAccountFeedback: true })
               routeSnapshot = snap
             }
           } catch (error) {

@@ -1,10 +1,114 @@
+function isPrivateOrLoopbackIPv4(octets) {
+  const [a, b] = octets;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
+function parseIPv4Octets(host) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return null;
+  const nums = m.slice(1).map((part) => Number(part));
+  if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+  return nums;
+}
+
+function parseIPv6Hextets(raw) {
+  const ip = raw.toLowerCase();
+  const doubleColon = ip.indexOf('::');
+  if (doubleColon !== -1 && ip.indexOf('::', doubleColon + 2) !== -1) return null;
+  const expandSide = (part) => {
+    if (!part) return [];
+    const pieces = part.split(':');
+    const out = [];
+    for (let i = 0; i < pieces.length; i++) {
+      const piece = pieces[i];
+      if (i === pieces.length - 1 && piece.includes('.')) {
+        const octets = parseIPv4Octets(piece);
+        if (!octets) return null;
+        out.push((octets[0] << 8) | octets[1], (octets[2] << 8) | octets[3]);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/.test(piece)) return null;
+        out.push(Number.parseInt(piece, 16));
+      }
+    }
+    return out;
+  };
+  if (doubleColon === -1) {
+    const groups = expandSide(ip);
+    return groups && groups.length === 8 ? groups : null;
+  }
+  const left = expandSide(ip.slice(0, doubleColon));
+  const right = expandSide(ip.slice(doubleColon + 2));
+  if (!left || !right || left.length + right.length >= 8) return null;
+  return [...left, ...new Array(8 - left.length - right.length).fill(0), ...right];
+}
+
+function isPrivateOrLoopbackHost(hostname) {
+  const raw = hostname.toLowerCase().replace(/\.$/, '');
+  if (!raw || raw === 'localhost' || raw.endsWith('.localhost')) return true;
+  if (raw.startsWith('[') && raw.endsWith(']')) {
+    const groups = parseIPv6Hextets(raw.slice(1, -1));
+    if (!groups) return true;
+    const allZeroPrefix = groups.slice(0, 5).every((g) => g === 0);
+    if (allZeroPrefix && groups[5] === 0 && groups[6] === 0 && (groups[7] === 0 || groups[7] === 1)) {
+      return true;
+    }
+    if (allZeroPrefix && groups[5] === 0xffff) {
+      const octets = [groups[6] >> 8, groups[6] & 0xff, groups[7] >> 8, groups[7] & 0xff];
+      return isPrivateOrLoopbackIPv4(octets);
+    }
+    if ((groups[0] & 0xfe00) === 0xfc00) return true;
+    if ((groups[0] & 0xffc0) === 0xfe80) return true;
+    if (groups[0] === 0x0064 && groups[1] === 0xff9b && groups[2] === 0 && groups[3] === 0 && groups[4] === 0 && groups[5] === 0) {
+      const octets = [groups[6] >> 8, groups[6] & 0xff, groups[7] >> 8, groups[7] & 0xff];
+      return isPrivateOrLoopbackIPv4(octets);
+    }
+    if ((groups[0] & 0xff00) === 0xff00) return true;
+    return false;
+  }
+  const v4 = parseIPv4Octets(raw);
+  if (v4) return isPrivateOrLoopbackIPv4(v4);
+  return false;
+}
+
 function isValidHttpsOrigin(value) {
   if (typeof value !== 'string' || !value.startsWith('https://')) {
     return false;
   }
   try {
     const parsed = new URL(value);
-    return parsed.protocol === 'https:' && parsed.hostname.length > 0;
+    return (
+      parsed.protocol === 'https:' &&
+      parsed.hostname.length > 0 &&
+      parsed.username === '' &&
+      parsed.password === '' &&
+      parsed.origin === value &&
+      !isPrivateOrLoopbackHost(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isValidHttpsEndpoint(value) {
+  if (typeof value !== 'string' || !value.startsWith('https://')) {
+    return false;
+  }
+  try {
+    const parsed = new URL(value);
+    return (
+      parsed.protocol === 'https:' &&
+      parsed.hostname.length > 0 &&
+      parsed.username === '' &&
+      parsed.password === '' &&
+      parsed.hash === '' &&
+      !isPrivateOrLoopbackHost(parsed.hostname)
+    );
   } catch {
     return false;
   }
@@ -99,7 +203,7 @@ export function evaluateDistributionProfile(profile) {
     telemetry.enabled &&
     (!plugins.telemetry ||
       telemetry.requireExplicitConsent !== true ||
-      !isValidHttpsOrigin(telemetry.endpoint))
+      !isValidHttpsEndpoint(telemetry.endpoint))
   ) {
     errors.push('DIST_TELEMETRY_REQUIRES_PLUGIN_AND_CONSENT');
   }

@@ -18,6 +18,8 @@ export interface PendingDecision {
   request: DecisionRequest
   /** 本页存储中该稳定 ID 的上次未签名批准（重新批准时逐文件比对，UA2–UA4）；首次批准时缺省。 */
   previousApproval?: ApprovalEntry
+  /** 排队请求真正切到前台展示前刷新比对快照，避免同源并发裁决被前序写入误判为陈旧快照（M-7）。 */
+  refreshSnapshot?(): Promise<void>
   /** 仅供本页界面在用户点击后调用。 */
   approve(): Promise<void>
   decline(): void
@@ -52,13 +54,22 @@ export interface TrustPageOptions {
   previousRootKey?: Uint8Array
   rootKey?: Uint8Array
   embeddedSigningList?: unknown
+  /** Distribution Profile 历史 Ed25519 校验开关（M-2）；默认 true。 */
+  allowLegacyEd25519?: boolean
 }
 
 export function serveTrustPage(options: TrustPageOptions): void {
   let connected = false
   // 一次批准的读改写不可与另一批准交错，否则后保存的旧快照会覆盖先前记录。
   let writes = Promise.resolve()
-  const signing = signingListAccess(options.storage, options.rootKey, options.embeddedSigningList, undefined, options.previousRootKey)
+  const signing = signingListAccess(
+    options.storage,
+    options.rootKey,
+    options.embeddedSigningList,
+    undefined,
+    options.previousRootKey,
+    options.allowLegacyEd25519 === false ? { allowLegacyEd25519: false } : undefined,
+  )
   /** 串行化的比较后保存：update 基于最新快照计算新数据，冲突即重读重算。 */
   const serialWrite = (update: (previous: TrustStoreData) => TrustStoreData): Promise<void> => {
     const write = writes.then(async () => {
@@ -177,13 +188,34 @@ export function serveTrustPage(options: TrustPageOptions): void {
           publisher: { normalized: request.request.publisher.normalized, skeleton: request.publisherSkeleton },
           stableId: request.unit.id,
         }
+        await writes
         const current = await options.storage.load()
-        const shown = canonicalize(querySnapshot(current, query))
+        let shown = canonicalize(querySnapshot(current, query))
         const previousApproval = current.approvals[request.unit.id]
         let settled = false
-        options.onDecision({
+        const pending: PendingDecision = {
           request,
           ...(previousApproval ? { previousApproval: structuredClone(previousApproval) } : {}),
+          async refreshSnapshot() {
+            if (settled) return
+            await writes
+            const fresh = await options.storage.load()
+            // 安全守卫：若前序裁决为同一发布者录入了不同密钥，严禁静默更新 TOFU 快照以防掩盖同名异钥冲突。
+            if (
+              request.codes.includes('GUARD_PUBLISHER_UNLISTED')
+              && !request.codes.includes('GUARD_PUBLISHER_KEY_CONFLICT')
+              && request.request.publisher.fingerprint
+            ) {
+              const existingPub = fresh.publishers.find((p) => p.name === request.request.publisher.normalized)
+              if (existingPub && existingPub.fingerprint !== request.request.publisher.fingerprint) {
+                return
+              }
+            }
+            shown = canonicalize(querySnapshot(fresh, query))
+            const nextPrev = fresh.approvals[request.unit.id]
+            if (nextPrev) pending.previousApproval = structuredClone(nextPrev)
+            else delete pending.previousApproval
+          },
           async approve() {
             if (settled) return
             settled = true
@@ -211,7 +243,8 @@ export function serveTrustPage(options: TrustPageOptions): void {
             settled = true
             reply('declined')
           },
-        })
+        }
+        options.onDecision(pending)
       } else {
         fail('未知请求')
       }

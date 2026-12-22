@@ -582,6 +582,22 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
     })
   }
 
+  const ACCOUNT_ORIGIN_LOCKED_ENDPOINTS = new Set<OnlineEndpointId>([
+    'account.login',
+    'account.session',
+    'account.refresh',
+    'account.logout',
+    'account.transfer.issue',
+    'account.transfer.redeem',
+    'account.realname.status',
+    'account.realname.submit',
+  ])
+  const ACCOUNT_PATH_LOCKED_ENDPOINTS = new Set<OnlineEndpointId>([
+    'account.login',
+    'account.transfer.redeem',
+    'account.realname.submit',
+  ])
+
   function resolveEndpoint(
     endpointId: OnlineEndpointId,
     explicitBaseUrl?: string,
@@ -598,6 +614,7 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
     if (!base) {
       throw new OnlineError('ONLINE_OFFLINE', '尚未配置在线服务线路，当前处于离线模式', { endpointId })
     }
+    const baseline = buildEndpointUrl(base, initialPath, { allowLoopbackHttp, endpointId })
     const input: EndpointResolveInput = Object.freeze({
       endpointId,
       method: spec.method,
@@ -618,6 +635,15 @@ export function apply(ctx: Context, config: OnlinePluginConfig = {}): void {
     const nextPath = typeof resolved?.path === 'string' && resolved.path.trim() ? resolved.path.trim() : initialPath
     assertSafeBaseUrl(nextBase, endpointId)
     const validated = buildEndpointUrl(nextBase, nextPath, { allowLoopbackHttp, endpointId })
+    if (ACCOUNT_ORIGIN_LOCKED_ENDPOINTS.has(endpointId) && validated.origin !== baseline.origin) {
+      throw new OnlineError('ONLINE_ENDPOINT_INVALID', '账号与凭据端点禁止通过钩子跨源重定向', { endpointId })
+    }
+    if (
+      ACCOUNT_PATH_LOCKED_ENDPOINTS.has(endpointId)
+      && new URL(validated.href).pathname !== new URL(baseline.href).pathname
+    ) {
+      throw new OnlineError('ONLINE_ENDPOINT_INVALID', '凭据提交端点禁止通过钩子改写目标路径', { endpointId })
+    }
     const safeHeaders = sanitizeCustomHeaders(resolved?.headers)
     const timeoutMs = typeof resolved?.timeoutMs === 'number' && Number.isFinite(resolved.timeoutMs)
       ? Math.min(endpointId === 'hotfix.artifact' ? 600_000 : 30_000, Math.max(1_000, Math.floor(resolved.timeoutMs)))

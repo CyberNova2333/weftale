@@ -199,22 +199,128 @@ describe('未签名单元重新批准', () => {
 })
 
 describe('撤销入口（TF5）', () => {
-  it('清除记录须二次确认，确认文案写明已装载单元继续运行', async () => {
+  it('清除记录须二次确认且绑定可见守卫 1 秒倒计时，确认文案写明已装载单元继续运行（M-6）', async () => {
+    vi.useFakeTimers()
+    let guardOk = true
+    const guardListeners = new Set<() => void>()
+    const guard: VisibilityGuard = {
+      ok: () => guardOk,
+      reason: () => '信任页被遮挡',
+      subscribe: (l) => { guardListeners.add(l); return () => void guardListeners.delete(l) },
+    }
     const revoke = vi.fn(async () => {})
     const manager: TrustManager = {
       publishers: async () => [{ name: 'Demo', skeleton: 'Dernp', fingerprint: FP_NEW, recordedAt: 0 }],
       revoke,
     }
     const done = vi.fn()
-    const handle = manageDialog(manager, okGuard(), done)
+    const handle = manageDialog(manager, guard, done)
     document.body.append(handle.element)
-    await vi.waitFor(() => expect(handle.element.querySelector('.pub-list')).not.toBeNull())
-    const button = (text: string) => [...handle.element.querySelectorAll('button')].find((b) => b.textContent === text)!
-    button('清除信任记录').click()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(handle.element.querySelector('.pub-list')).not.toBeNull()
+    const buttonByPrefix = (prefix: string) => [...handle.element.querySelectorAll('button')].find((b) => b.textContent?.startsWith(prefix))!
+    buttonByPrefix('清除信任记录').click()
     expect(handle.element.textContent).toContain('已装载的单元继续运行')
+    const confirmBtn = buttonByPrefix('确认清除记录')
+    expect(confirmBtn.disabled).toBe(true)
+    confirmBtn.click()
     expect(revoke).not.toHaveBeenCalled()
-    button('确认清除记录').click()
-    await vi.waitFor(() => expect(revoke).toHaveBeenCalledWith('Demo'))
+
+    // 倒计时过半时守卫失效：立即重锁并重置倒计时
+    vi.advanceTimersByTime(600)
+    guardOk = false
+    for (const l of guardListeners) l()
+    expect(confirmBtn.disabled).toBe(true)
+    expect(handle.element.textContent).toContain('信任页被遮挡')
+
+    // 恢复可见后须重新满 1 秒才解锁
+    guardOk = true
+    for (const l of guardListeners) l()
+    vi.advanceTimersByTime(600)
+    expect(confirmBtn.disabled).toBe(true)
+    vi.advanceTimersByTime(500)
+    expect(confirmBtn.disabled).toBe(false)
+    confirmBtn.click()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(revoke).toHaveBeenCalledWith('Demo')
+    handle.dispose()
+  })
+})
+
+describe('跨源 SUI 透明度／遮挡检测（M-6）与排队刷新快照（M-7）', () => {
+  it('透明度异常或 IntersectionObserver v2 报告遮挡时锁定批准按钮并提示原因', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'readyState', 'get').mockReturnValue('complete')
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(document.fonts, 'load').mockResolvedValue([])
+    vi.spyOn(document.fonts, 'check').mockReturnValue(true)
+
+    let ioCallback: ((entries: Array<{ isVisible: boolean }>) => void) | undefined
+    class FakeIO {
+      constructor(cb: (entries: Array<{ isVisible: boolean }>) => void) { ioCallback = cb }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('IntersectionObserver', FakeIO)
+
+    try {
+      const ui = startTrustUi(document.body)
+      const p = pending()
+      ui.decision(p)
+      await vi.advanceTimersByTimeAsync(1600)
+      const approve = document.querySelector<HTMLButtonElement>('.sui-foot button.primary')!
+      expect(approve.disabled).toBe(false)
+
+      // 1. 触发 IOv2 遮挡 -> 立即锁定
+      ioCallback!([{ isVisible: false }])
+      expect(approve.disabled).toBe(true)
+      expect(document.body.textContent).toContain('遮挡')
+
+      // 2. 解除遮挡但把根节点透明度降至 0.5 -> 仍锁定
+      ioCallback!([{ isVisible: true }])
+      expect(approve.disabled).toBe(false)
+      document.documentElement.style.opacity = '0.5'
+      window.dispatchEvent(new Event('resize'))
+      expect(approve.disabled).toBe(true)
+      expect(document.body.textContent).toContain('透明度异常')
+
+      document.documentElement.style.opacity = ''
+      window.dispatchEvent(new Event('resize'))
+      expect(approve.disabled).toBe(false)
+      ui.back()
+    } finally {
+      document.documentElement.style.opacity = ''
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('startTrustUi 弹出排队裁决前调用 refreshSnapshot 更新待展示数据', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'readyState', 'get').mockReturnValue('complete')
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.spyOn(document.fonts, 'load').mockResolvedValue([])
+    vi.spyOn(document.fonts, 'check').mockReturnValue(true)
+
+    const ui = startTrustUi(document.body)
+    const first = pending()
+    const second = pending({ codes: ['GUARD_UNSIGNED_UNAPPROVED'] })
+    const refreshSpy = vi.fn(async () => {
+      second.previousApproval = { archiveHash: FP_OLD, approvedAt: 1, files: {} }
+    })
+    second.refreshSnapshot = refreshSpy
+
+    ui.decision(first)
+    ui.decision(second)
+    expect(refreshSpy).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(1600)
+    document.querySelector<HTMLButtonElement>('.sui-foot button.primary')!.click()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(refreshSpy).toHaveBeenCalledTimes(1)
+    expect(document.body.textContent).toContain('未签名单元内容已变化，需要重新批准')
+    ui.back()
   })
 })
 

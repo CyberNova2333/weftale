@@ -337,11 +337,15 @@ const VALID_POOL_KINDS: ReadonlySet<string> = new Set(['limited', 'standard', 's
 const CURRENCY_CODE_RE = /^[A-Z]{3,16}$/
 const FORBIDDEN_SECRET_KEY_NORMALIZED: ReadonlySet<string> = new Set([
   'password',
+  'passwd',
+  'passphrase',
   'token',
   'accesstoken',
   'refreshtoken',
+  'idtoken',
   'secret',
   'apikey',
+  'xapikey',
   'authorization',
   'cookie',
   'privatekey',
@@ -353,9 +357,25 @@ const FORBIDDEN_SECRET_KEY_NORMALIZED: ReadonlySet<string> = new Set([
   'receiptraw',
   'callbackpayload',
   'sessiontoken',
+  'sessionsecret',
+  'sessionid',
   'operatortoken',
   'bearer',
+  'jwt',
+  'hmackey',
+  'signingkey',
+  'signingsecret',
+  'authkey',
+  'credentials',
 ])
+const FORBIDDEN_SECRET_KEY_SUBSTRING = /(?:password|passwd|passphrase|secret|apikey|token|authorization|cookie|privatekey|hmackey|signingkey|authkey|credentials|sessionid|jwt|bearer)/i
+const FORBIDDEN_SECRET_VALUE_PATTERNS: readonly RegExp[] = [
+  /^[a-z][a-z0-9+.-]*:\/\/[^/\s@]+:[^/\s@]+@/i,
+  /[?&](?:access_?token|refresh_?token|id_?token|token|secret|api_?key|password|passwd|sig|signature|auth|jwt|session_?id)=/i,
+  /\bBearer\s+[A-Za-z0-9._~+/-]{12,}/i,
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/,
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/,
+]
 const PROTO_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype'])
 
 function deepFreeze<T>(value: T): T {
@@ -374,9 +394,20 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return proto === null || proto === Object.prototype
 }
 
-/** 递归检测任何配置载荷中是否混入密码、令牌、支付私钥等禁止入页敏感字段。 */
+function hasForbiddenSecretValue(value: string): boolean {
+  for (const pattern of FORBIDDEN_SECRET_VALUE_PATTERNS) {
+    if (pattern.test(value)) return true
+  }
+  return false
+}
+
+/** 递归检测任何配置载荷中是否混入密码、令牌、JWT、HMAC 密钥、URL 查询凭据或私钥等禁止入页敏感信息（M-9）。 */
 export function findForbiddenSecretPaths(value: unknown, prefix = '$', depth = 0): string[] {
-  if (depth > 32 || !value || typeof value !== 'object') return []
+  if (depth > 32) return []
+  if (typeof value === 'string') {
+    return hasForbiddenSecretValue(value) ? [prefix] : []
+  }
+  if (!value || typeof value !== 'object') return []
   const found: string[] = []
   if (Array.isArray(value)) {
     for (let i = 0; i < value.length; i++) {
@@ -391,7 +422,7 @@ export function findForbiddenSecretPaths(value: unknown, prefix = '$', depth = 0
       continue
     }
     const normalizedKey = key.replace(/[-_]/g, '').toLowerCase()
-    if (FORBIDDEN_SECRET_KEY_NORMALIZED.has(normalizedKey)) {
+    if (FORBIDDEN_SECRET_KEY_NORMALIZED.has(normalizedKey) || FORBIDDEN_SECRET_KEY_SUBSTRING.test(normalizedKey)) {
       found.push(`${prefix}.${key}`)
     }
     const child = (value as Record<string, unknown>)[key]

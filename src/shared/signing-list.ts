@@ -66,10 +66,22 @@ function isEnvelope(value: unknown): value is SignedSigningList {
  * 返回验签时的独立快照，调用方在异步验签期间修改输入不会改变已验证的内容。
  * 过期不是验签失败：离线继续沿用名单，仅由视图上报过期提示。
  */
-export async function verifySigningList(input: unknown, rootKey: Uint8Array): Promise<SignedSigningList> {
+export interface SigningListVerifyOptions {
+  /** Distribution Profile 关闭历史 Ed25519 时设为 false，拒绝 ed25519 签名清单并过滤 32 字节历史发布者公钥（M-2）。 */
+  readonly allowLegacyEd25519?: boolean
+}
+
+export async function verifySigningList(
+  input: unknown,
+  rootKey: Uint8Array,
+  options?: SigningListVerifyOptions,
+): Promise<SignedSigningList> {
   const copy: unknown = structuredClone(input)
   const root = rootKey.slice()
   if (!isEnvelope(copy)) throw new TypeError('签名清单格式不正确')
+  if (options?.allowLegacyEd25519 === false && copy.alg === 'ed25519') {
+    throw new Error('当前发行配置已禁用历史 Ed25519 签名清单')
+  }
   const signature = base64Bytes(copy.signature, signatureProfiles[copy.alg].signature)
   if (!await verifySignature(copy.alg, root, signature, canonicalize(copy.list))) throw new Error('签名清单根签名核验失败')
   for (const publisher of copy.list.publishers) {
@@ -80,9 +92,19 @@ export async function verifySigningList(input: unknown, rootKey: Uint8Array): Pr
 }
 
 /** 只从已验证清单生成准入所需的名单视图；now 与清单时间都使用 UTC 秒。 */
-export function signingListView(verified: SignedSigningList, now: number): SigningListView {
+export function signingListView(
+  verified: SignedSigningList,
+  now: number,
+  options?: SigningListVerifyOptions,
+): SigningListView {
+  const allowLegacy = options?.allowLegacyEd25519 !== false
   return {
-    publishers: verified.list.publishers.map(({ name, fingerprint }) => ({ name, fingerprint })),
+    publishers: verified.list.publishers
+      .filter(({ publicKey }) => {
+        if (allowLegacy) return true
+        return fromBase64(publicKey).length !== signatureProfiles.ed25519.publicKey
+      })
+      .map(({ name, fingerprint }) => ({ name, fingerprint })),
     revoked: verified.list.revoked.map(({ fingerprint }) => fingerprint),
     expired: now >= verified.list.expiresAt,
   }

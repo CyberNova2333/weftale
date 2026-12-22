@@ -27,24 +27,57 @@ export interface TrustUi {
 }
 
 export function startTrustUi(root: HTMLElement): TrustUi {
-  const queue: Job[] = []
-  let current: { job: Job; handle: DialogHandle } | undefined
+  const queue: Array<Job & { queued?: boolean }> = []
+  let current: { job: Job; handle: DialogHandle; observed?: Element } | undefined
+  let preparing: { job: Job; cancelled: boolean } | undefined
 
-  // —— 自检：可见区域、页面可见性、内置字体 ——
+  // —— 自检：可见区域、页面可见性、透明度／遮挡（M-6）、内置字体 ——
   let fontsReady = false
   let fontsFailed = false
+  let occluded = false
   const listeners = new Set<() => void>()
   const notify = () => { for (const l of listeners) l() }
-  const visible = () => window.innerWidth >= MIN_WIDTH && window.innerHeight >= MIN_HEIGHT && document.visibilityState === 'visible'
+  const stylesVisible = () => {
+    if (typeof getComputedStyle !== 'function') return true
+    for (const el of [document.documentElement, document.body, root]) {
+      if (!el) continue
+      const cs = getComputedStyle(el)
+      if (cs.display === 'none' || cs.visibility !== 'visible') return false
+      const opacity = Number.parseFloat(cs.opacity)
+      if (Number.isFinite(opacity) && opacity < 1) return false
+    }
+    return true
+  }
+  const visible = () => window.innerWidth >= MIN_WIDTH
+    && window.innerHeight >= MIN_HEIGHT
+    && document.visibilityState === 'visible'
+    && stylesVisible()
+    && !occluded
   const guard: VisibilityGuard = {
     ok: () => fontsReady && visible(),
     reason: () => fontsFailed ? '内置字体加载失败，已锁定写操作（安全关键界面不得使用其他字体）。'
       : !fontsReady ? '正在加载内置字体，写操作暂时锁定。'
-        : '信任页可见区域不足或当前不可见，已锁定写操作。',
+        : occluded || !stylesVisible() ? '信任页被遮挡、透明度异常或不可见，已锁定写操作。'
+          : '信任页可见区域不足或当前不可见，已锁定写操作。',
     subscribe(l) {
       listeners.add(l)
       return () => void listeners.delete(l)
     },
+  }
+  // 浏览器支持 IntersectionObserver v2（trackVisibility）时检测跨源遮挡与视觉篡改（M-6）。
+  let observer: IntersectionObserver | undefined
+  if (typeof IntersectionObserver === 'function') {
+    try {
+      observer = new IntersectionObserver((entries) => {
+        const nextOccluded = entries.some((entry) => (entry as IntersectionObserverEntry & { isVisible?: boolean }).isVisible === false)
+        if (nextOccluded !== occluded) {
+          occluded = nextOccluded
+          notify()
+        }
+      }, { trackVisibility: true, delay: 100 } as IntersectionObserverInit)
+    } catch {
+      observer = undefined
+    }
   }
   window.addEventListener('resize', notify)
   document.addEventListener('visibilitychange', notify)
@@ -61,16 +94,21 @@ export function startTrustUi(root: HTMLElement): TrustUi {
   if (document.readyState === 'complete') loadFonts()
   else window.addEventListener('load', loadFonts, { once: true })
 
-  const show = () => {
-    if (current || queue.length === 0) return
-    const job = queue.shift()!
+  const updatePendingCount = () => {
+    const activeCount = current || preparing ? 1 : 0
+    document.documentElement.dataset.advTrustPending = String(queue.length + activeCount)
+  }
+
+  const mountJob = (job: Job) => {
     const finish = () => {
       if (!current || current.job !== job) return
+      if (current.observed) observer?.unobserve(current.observed)
+      occluded = false
       current.handle.dispose()
       current.handle.element.remove()
       current = undefined
       if (job.kind === 'manage') job.closed()
-      document.documentElement.dataset.advTrustPending = String(queue.length)
+      updatePendingCount()
       show()
     }
     const handle = job.kind === 'decision'
@@ -78,20 +116,57 @@ export function startTrustUi(root: HTMLElement): TrustUi {
       : job.kind === 'registry'
         ? registryConfirmDialog(job.pending, guard, finish)
         : manageDialog(job.manager, guard, finish)
-    current = { job, handle }
+    occluded = false
     root.appendChild(handle.element)
+    const observed = handle.element.querySelector('.sui-frame') ?? handle.element
+    observer?.observe(observed)
+    current = { job, handle, observed }
     handle.focus()
+  }
+
+  const show = () => {
+    if (current || preparing || queue.length === 0) return
+    const job = queue.shift()!
+    if (job.kind === 'decision' && job.queued && typeof job.pending.refreshSnapshot === 'function') {
+      const slot = { job, cancelled: false }
+      preparing = slot
+      updatePendingCount()
+      void job.pending.refreshSnapshot().then(
+        () => {
+          if (preparing !== slot) return
+          preparing = undefined
+          if (slot.cancelled) {
+            updatePendingCount()
+            show()
+            return
+          }
+          mountJob(job)
+        },
+        () => {
+          if (preparing !== slot) return
+          preparing = undefined
+          if (slot.cancelled) {
+            updatePendingCount()
+            show()
+            return
+          }
+          mountJob(job)
+        },
+      )
+      return
+    }
+    mountJob(job)
   }
 
   return {
     decision(pending) {
-      queue.push({ kind: 'decision', pending })
-      document.documentElement.dataset.advTrustPending = String(queue.length + (current ? 1 : 0))
+      queue.push({ kind: 'decision', pending, queued: Boolean(current || preparing || queue.length > 0) })
+      updatePendingCount()
       show()
     },
     registryConfirm(pending) {
       queue.push({ kind: 'registry', pending })
-      document.documentElement.dataset.advTrustPending = String(queue.length + (current ? 1 : 0))
+      updatePendingCount()
       show()
     },
     manage(manager) {
@@ -104,9 +179,22 @@ export function startTrustUi(root: HTMLElement): TrustUi {
       document.documentElement.classList.toggle('theme-dark', theme === 'dark')
     },
     back() {
-      if (!current) return false
-      current.handle.back()
-      return true
+      if (current) {
+        current.handle.back()
+        return true
+      }
+      if (preparing) {
+        const slot = preparing
+        slot.cancelled = true
+        preparing = undefined
+        if (slot.job.kind === 'decision') slot.job.pending.decline()
+        else if (slot.job.kind === 'registry') slot.job.pending.decline()
+        else slot.job.closed()
+        updatePendingCount()
+        show()
+        return true
+      }
+      return false
     },
   }
 }

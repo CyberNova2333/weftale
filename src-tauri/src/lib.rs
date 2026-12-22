@@ -203,7 +203,11 @@ fn serve_trust<R: tauri::Runtime>(
         200,
         &a.mime_type,
         a.bytes,
-        &[("Content-Security-Policy", csp)],
+        &[
+            ("Content-Security-Policy", csp),
+            ("X-Content-Type-Options", "nosniff".to_string()),
+            ("Cache-Control", "no-store".to_string()),
+        ],
     )
 }
 
@@ -226,7 +230,11 @@ fn serve_module<R: tauri::Runtime>(
         200,
         "text/javascript",
         bytes,
-        &[("Access-Control-Allow-Origin", origin("tauri"))],
+        &[
+            ("Access-Control-Allow-Origin", origin("tauri")),
+            ("X-Content-Type-Options", "nosniff".to_string()),
+            ("Cache-Control", "no-store".to_string()),
+        ],
     )
 }
 
@@ -435,5 +443,20 @@ mod tests {
             sha256_tagged(b""),
             "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
+    }
+
+    #[test]
+    fn serve_responses_include_security_headers() {
+        let resp = respond(
+            200,
+            "text/javascript",
+            Vec::new(),
+            &[
+                ("X-Content-Type-Options", "nosniff".to_string()),
+                ("Cache-Control", "no-store".to_string()),
+            ],
+        );
+        assert_eq!(resp.headers().get("X-Content-Type-Options").unwrap(), "nosniff");
+        assert_eq!(resp.headers().get("Cache-Control").unwrap(), "no-store");
     }
 }

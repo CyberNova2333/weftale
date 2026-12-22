@@ -58,10 +58,15 @@ internal class HostBridge(private val host: AppCompatActivity, private val webVi
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
         WebViewCompat.addWebMessageListener(
             webView, CHANNEL, setOf("http://tauri.localhost", "http://trust.localhost"),
-        ) { _, message, sourceOrigin, _, replyProxy ->
+        ) { _, message, sourceOrigin, isMainFrame, replyProxy ->
             if (!bound) return@addWebMessageListener
             val payload = message.data ?: return@addWebMessageListener
             val origin = sourceOrigin.toString()
+            // 主壳（tauri.localhost）仅允许顶层主框架访问原生桥，防止同源子帧越权（M-4）；独立信任页（trust.localhost）运行于受控跨源 iframe。
+            if (origin == "http://tauri.localhost" && !isMainFrame) {
+                replyProxy.postMessage(failure(payload, "拒绝非主框架来源访问外壳原生桥"))
+                return@addWebMessageListener
+            }
             val size = payload.length.toLong()
             if (inflight.addAndGet(size) > INFLIGHT_LIMIT) {
                 inflight.addAndGet(-size)

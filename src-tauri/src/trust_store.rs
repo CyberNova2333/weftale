@@ -73,14 +73,18 @@ pub fn save(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
         .trust_write
         .lock()
         .map_err(|_| "信任存储写入锁不可用".to_string())?;
-    // 同一应用的多个进程也须共用锁；锁文件保持不删除，避免进程持有不同文件的锁。
-    let lock_file = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
+    // 同一应用的多个进程也须共用锁；锁文件禁止跟随符号链接并收紧 Unix 权限（M-3）。
+    let mut lock_opts = fs::OpenOptions::new();
+    lock_opts.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        lock_opts.mode(0o600);
+    }
+    let lock_file = fsguard::no_follow(&mut lock_opts)
         .open(file.with_extension("json.lock"))
         .map_err(|e| e.to_string())?;
+    fsguard::check_regular(&lock_file)?;
     lock_file.lock().map_err(|e| e.to_string())?;
     let current = read(file)?;
     let current = if current.is_null() {
@@ -95,14 +99,25 @@ pub fn save(state: &HostState, body: &InvokeBody) -> Result<Value, String> {
     if bytes.len() as u64 > MAX_STORE_BYTES {
         return Err("信任存储超过大小上限".into());
     }
-    // 每次使用随机的独占临时文件；即使应用数据目录中已有恶意链接，也不会被跟随或覆盖。
+    // 每次使用随机的独占临时文件并收紧 Unix 0o600 权限（M-3）；即使应用数据目录中已有恶意链接，也不会被跟随或覆盖。
     let tmp = file.with_extension(format!("json.tmp.{}", crate::random_token()));
     let result = (|| -> std::io::Result<()> {
-        let mut out =
-            fsguard::no_follow(fs::OpenOptions::new().write(true).create_new(true)).open(&tmp)?;
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut out = fsguard::no_follow(&mut opts).open(&tmp)?;
         out.write_all(&bytes)?;
         out.sync_all()?;
         drop(out);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
+        }
         fs::rename(&tmp, file)
     })();
     if let Err(e) = result {
@@ -218,5 +233,38 @@ mod tests {
         fs::remove_file(file.with_extension("json.lock")).unwrap();
         fs::remove_file(file).unwrap();
         fs::remove_dir(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlink_lock_and_sets_0600_mode() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let dir = std::env::temp_dir().join(format!(
+            "adv-trust-m3-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("trust-store.json");
+        let decoy = dir.join("decoy.txt");
+        fs::write(&decoy, "decoy").unwrap();
+        let mut state = crate::tests::state();
+        state.trust_file = Some(file.clone());
+        let payload = InvokeBody::Json(json!({ "data": empty_store(), "expected": empty_store() }));
+
+        // 1. 符号链接 .json.lock 必须被拒
+        let lock = file.with_extension("json.lock");
+        symlink(&decoy, &lock).unwrap();
+        assert!(save(&state, &payload).is_err());
+        fs::remove_file(&lock).unwrap();
+
+        // 2. 正常写入后 trust-store.json 权限为 0o600
+        assert_eq!(save(&state, &payload).unwrap(), Value::Bool(true));
+        let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

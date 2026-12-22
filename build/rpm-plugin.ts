@@ -43,6 +43,8 @@ const builtinEntries = (packs: BuiltinPack[]) => packs.map((p) => ({ id: p.id, a
 
 function isOptionalPluginPruned(id: string, target: BuildTarget, profile?: DistributionProfile): boolean {
   if (!profile || target !== 'runtime') return false
+  if (id === 'online' && !profile.capabilities.online) return true
+  if (id === 'translate' && !profile.capabilities.translation) return true
   return (OPTIONAL_OFFICIAL_PLUGINS as readonly string[]).includes(id)
     && profile.officialPlugins[id as (typeof OPTIONAL_OFFICIAL_PLUGINS)[number]] === false
 }
@@ -260,6 +262,12 @@ export function rpmPlugin(channel: BuildChannel, target: BuildTarget = 'runtime'
             }
             assertNoModule('/src/core/online/', '分布配置裁剪失败：online 已禁用，模块图仍包含联机根插件代码')
             assertNoModule('/src/shell/online-hub', '分布配置裁剪失败：online 已禁用，模块图仍包含联机中心界面模块')
+          }
+          if (!profile.capabilities.translation) {
+            if (bundle['core/translate.js']) {
+              this.error('分布配置裁剪失败：translation 已禁用，产物仍包含 core/translate.js')
+            }
+            assertNoModule('/src/core/translate/', '分布配置裁剪失败：translation 已禁用，模块图仍包含翻译根插件代码')
           }
         }
         const hashes: Record<string, string> = {}

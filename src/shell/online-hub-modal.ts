@@ -53,6 +53,7 @@ export async function openOnlineHubModal(
   let myProfile: SocialProfile | undefined
   let friendsSnap: SocialFriendsSnapshot = { friends: [], incoming: [], outgoing: [], blocked: [] }
   let searchResults: readonly SocialProfile[] = []
+  let authInitialized = false
   let lastAuthenticated = false
   let lastAccountId: string | undefined
   let closed = false
@@ -134,15 +135,17 @@ export async function openOnlineHubModal(
     hasRoute = Boolean(routeSnap?.activeBaseUrl)
     authenticated = sess?.authenticated === true
     const nextAccountId = authenticated ? (sess?.accountId ?? prof?.accountId) : undefined
-    // 退出登录或切换账号时清理输入框草稿与搜索结果，防止上一账号的信息带入下一账号
-    if ((lastAuthenticated && !authenticated) || (lastAuthenticated && authenticated && lastAccountId !== nextAccountId)) {
+    // 任意认证状态切换（登出→登录、登录→登出、切换账号）均清理输入框草稿、搜索结果与旧反馈（M-8）
+    if (authInitialized && (authenticated !== lastAuthenticated || (authenticated && lastAccountId !== nextAccountId))) {
       nameInput.value = ''
       bioInput.value = ''
       supUnitInput.value = ''
       supLabelInput.value = ''
       searchInput.value = ''
       searchResults = []
+      setFeedback('', false)
     }
+    authInitialized = true
     lastAuthenticated = authenticated
     lastAccountId = nextAccountId
     scheduleSnap = sched

@@ -17,9 +17,11 @@ declare const __ADV_BUILD_CHANNEL__: string
 declare const __ADV_WEB_PAGES__: boolean
 declare const __ADV_PROFILE_SHOP_MODE__: string
 declare const __ADV_PROFILE_ONLINE__: boolean
+declare const __ADV_PROFILE_ALLOW_LEGACY_ED25519__: boolean
 
 const SHOP_ENABLED = typeof __ADV_PROFILE_SHOP_MODE__ !== 'undefined' ? __ADV_PROFILE_SHOP_MODE__ !== 'disabled' : true
 const ONLINE_ENABLED = typeof __ADV_PROFILE_ONLINE__ !== 'undefined' ? __ADV_PROFILE_ONLINE__ : true
+const ALLOW_LEGACY_ED25519 = typeof __ADV_PROFILE_ALLOW_LEGACY_ED25519__ !== 'undefined' ? __ADV_PROFILE_ALLOW_LEGACY_ED25519__ : true
 
 // 信任页自己的运行环境判断（本文档唯一一处）
 async function start() {
@@ -87,6 +89,7 @@ async function start() {
     rootKey: SIGNING_ROOT_KEY === undefined ? undefined : decodeRootPublicKey(SIGNING_ROOT_KEY),
     previousRootKey: PREVIOUS_SIGNING_ROOT_KEY === undefined ? undefined : decodeRootPublicKey(PREVIOUS_SIGNING_ROOT_KEY),
     embeddedSigningList: EMBEDDED_SIGNING_LIST,
+    allowLegacyEd25519: ALLOW_LEGACY_ED25519,
     onDecision: (pending) => ui.decision(pending),
     onTheme: (theme) => ui.theme(theme),
     onManage: (manager) => ui.manage(manager),

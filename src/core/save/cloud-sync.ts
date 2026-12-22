@@ -50,6 +50,7 @@ export interface SyncHostDeps {
   backend(): { name: string; impl: SaveBackend }
   units(): SyncRuntimeUnit[]
   hostKind?(): string | undefined
+  cloudSaveEnabled?: boolean
   emitSync(outcome: SyncOutcome): void
   emitConflict(payload: { slot: string; conflict: CloudConflictRecord }): void
 }
@@ -701,13 +702,14 @@ export async function runBundleImport(
   const skippedSlots: string[] = []
   const copySlots: string[] = []
 
+  const syncEnabled = deps.cloudSaveEnabled !== false
   for (const rec of bundle.records) {
     const incomingDigest = await computeSaveDigest(rec)
     const existingLocal = await backend.impl.read(rec.slot)
     if (!existingLocal || mode === 'overwrite') {
       const prov = rebuildProvenanceForRecord(rec, backend.name, loadedUnits, existingProv, bundle.provenances ?? [], now)
       slotCommits.push(await writeSlotToBackendAndBuildCommit(backend, rec, rec.slot, prov, false))
-      if (isCloudSyncedSlot(rec.slot)) {
+      if (syncEnabled && isCloudSyncedSlot(rec.slot)) {
         const mut = prepareSlotMutation(workingMeta, rec.slot, stateMap.get(rec.slot), rec, incomingDigest, now, false)
         workingMeta = mut.meta
         stateMap.set(rec.slot, mut.slotState)
@@ -725,7 +727,7 @@ export async function runBundleImport(
       continue
     }
 
-    if (mode === 'conflict' && isCloudSyncedSlot(rec.slot)) {
+    if (mode === 'conflict' && syncEnabled && isCloudSyncedSlot(rec.slot)) {
       const localRev = stateMap.get(rec.slot)?.localRevision ?? 1
       const remoteSnap: RemoteSaveSnapshot = { slot: rec.slot, revision: localRev + 1, digest: incomingDigest, updatedAt: rec.savedAt, deleted: false, record: rec, deviceId: 'bundle-import' }
       const conflict: CloudConflictRecord = {
@@ -745,7 +747,7 @@ export async function runBundleImport(
     const copyDigest = await computeSaveDigest(copied)
     const prov = rebuildProvenanceForRecord(copied, backend.name, loadedUnits, existingProv, bundle.provenances ?? [], now)
     slotCommits.push(await writeSlotToBackendAndBuildCommit(backend, copied, copySlot, prov, false))
-    if (isCloudSyncedSlot(copySlot)) {
+    if (syncEnabled && isCloudSyncedSlot(copySlot)) {
       const mut = prepareSlotMutation(workingMeta, copySlot, undefined, copied, copyDigest, now, false)
       workingMeta = mut.meta
       slotStates.push(mut.slotState)
