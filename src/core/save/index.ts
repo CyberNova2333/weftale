@@ -192,7 +192,8 @@ export const inject = ['kernel:loader', 'script:vm']
 
 export function apply(ctx: Context, config?: SavePluginConfig): void {
   const loader = () => ctx.get('kernel:loader') as WriteAuthorizer & { units(): SaveUnit[] }
-  const storage = indexedDbSaveStorage()
+  const cloudSaveEnabled = config?.cloudSaveEnabled !== false
+  const storage = indexedDbSaveStorage('adv-save', { cloudSaveEnabled })
   const rules = new Registry<InheritanceRule>(contract.registries[0]!, loader, { validate: validateInheritance })
   ctx.provide('save:inheritance', rules)
   const backendOwners = new Map<string, string>()
@@ -275,7 +276,7 @@ export function apply(ctx: Context, config?: SavePluginConfig): void {
     stage: () => stageServices(ctx),
     growth: () => ctx.get('growth:save') as GrowthSaveService | undefined,
     cloud: cloudTransport,
-    cloudSaveEnabled: config?.cloudSaveEnabled !== false,
+    cloudSaveEnabled,
     hostKind: () => config?.hostKind,
     resolveField: (input) => resolveField.run(input, (field) => field.value),
     emit: (event, payload) => {
@@ -296,7 +297,6 @@ export function apply(ctx: Context, config?: SavePluginConfig): void {
   }))
   const orphans: SaveOrphansService = { list: () => manager.orphans() }
   stores.registerBuiltin('indexeddb', Object.freeze(orphans))
-  const cloudSaveEnabled = config?.cloudSaveEnabled !== false
   ctx.provide('save:backend@1', backends)
   ctx.provide('save:codec-impl@1', codecs)
   ctx.provide('save:orphan-store@1', stores)

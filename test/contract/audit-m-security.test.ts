@@ -13,6 +13,7 @@ import { REGISTRY_ID } from '../../src/shared/registry-types'
 import type { OnlineControl } from '../../src/core/online/index'
 import type { OnlineHostVault, EndpointResolveInput, EndpointResolvePatch } from '../../src/shared/online-types'
 import type { SaveCloudControl, SaveSlotsService } from '../../src/core/save/index'
+import { indexedDbSaveStorage } from '../../src/core/save/storage'
 import { createProfileGuardRules } from '../../src/shared/build-profile'
 import { createGuardPipeline, evaluateGuard, type UnitInput } from '../../src/core/kernel/guard/judge'
 import type { UnitManifest } from '../../src/core/kernel/manifest'
@@ -176,6 +177,7 @@ describe('M-2: Distribution Profile 禁用态闭环（cloudSave / allowSkins / a
     if (typeof indexedDB === 'undefined') return
 
     const slots = h.root.get('save:slots') as SaveSlotsService
+    const slot = `m2-off-${crypto.randomUUID().slice(0, 8)}`
     const storyPack = await makeUnit({
       ...baseManifest,
       id: 'demo.m2.story',
@@ -188,22 +190,64 @@ describe('M-2: Distribution Profile 禁用态闭环（cloudSave / allowSkins / a
     })
     expect(await h.control.load(dirRef(storyPack))).toMatchObject([{ status: 'loaded' }])
     const vm = h.root.get('script:vm') as { start(id: string): Promise<void>; stop(): Promise<void> }
-    await vm.start('demo:g')
-    await slots.save('01')
-    await vm.stop()
+    const beforeQueueSeqs = (await cloudControl.queue()).map((entry) => entry.seq)
+    try {
+      await vm.start('demo:g')
+      await slots.save(slot)
+      await vm.stop()
 
-    const st = await cloudControl.status()
-    expect(st.queuedCount).toBe(0)
+      // 浏览器测试共享默认 adv-save 库，基线可能含其他用例遗留条目；禁用云存档后本轮写入／删除／导入均不得新增任何同步队列条目
+      expect((await cloudControl.queue()).map((entry) => entry.seq)).toEqual(beforeQueueSeqs)
 
-    const exported = await cloudControl.exportBundle()
-    expect(exported.bundle.records.some((r) => r.slot === '01')).toBe(true)
+      const exported = await cloudControl.exportBundle({ slots: [slot] })
+      expect(exported.bundle.records.some((r) => r.slot === slot)).toBe(true)
 
-    await slots.remove('01')
-    expect((await cloudControl.status()).queuedCount).toBe(0)
+      await slots.remove(slot)
+      expect((await cloudControl.queue()).map((entry) => entry.seq)).toEqual(beforeQueueSeqs)
 
-    const imported = await cloudControl.importBundle(exported.json)
-    expect(imported.importedSlots).toContain('01')
-    expect((await cloudControl.status()).queuedCount).toBe(0)
+      const imported = await cloudControl.importBundle(exported.json)
+      expect(imported.importedSlots).toContain(slot)
+      expect((await cloudControl.queue()).map((entry) => entry.seq)).toEqual(beforeQueueSeqs)
+    } finally {
+      await slots.remove(slot).catch(() => {})
+    }
+
+    // 独立隔离数据库验证：cloudSaveEnabled=false 时周目继承 finish 同样不写 SYNC_QUEUE（队列严格为 0）
+    const isolatedDb = `adv-save-m2-${crypto.randomUUID()}`
+    try {
+      const storage = indexedDbSaveStorage(isolatedDb, { cloudSaveEnabled: false })
+      const sourceRecord = {
+        format: 1 as const,
+        slot: '01',
+        savedAt: 1000,
+        position: { graph: 'demo:g', node: 'n1', pc: 0 },
+        flags: { 'core:clear': true },
+        rng: 1,
+        visited: [],
+        units: [],
+      }
+      const targetRecord = { ...sourceRecord, slot: '02', savedAt: 2000 }
+      await storage.commit(sourceRecord, [])
+      const ok = await storage.inheritance!.finish({
+        id: 'inh-m2',
+        backend: 'indexeddb',
+        storeId: 'default',
+        source: sourceRecord,
+        target: targetRecord,
+        provenance: [],
+        digest: H('7'),
+      })
+      expect(ok).toBe(true)
+      expect(await storage.backend.read('02')).toMatchObject({ slot: '02', savedAt: 2000 })
+      expect(await storage.cloud!.queue()).toEqual([])
+    } finally {
+      await new Promise<void>((resolve) => {
+        const req = indexedDB.deleteDatabase(isolatedDb)
+        req.onsuccess = () => resolve()
+        req.onerror = () => resolve()
+        req.onblocked = () => resolve()
+      })
+    }
   })
 
   it('allowSkins=false 同时阻止 ui:skins、ui:screen-defaults 与 ui:screen@1 登记', () => {

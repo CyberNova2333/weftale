@@ -252,9 +252,13 @@ export function indexedDbReadMarks(databaseName = 'adv-save'): ReadMarkStore {
   }
 }
 
-export function indexedDbSaveStorage(databaseName = 'adv-save'): SaveStorage {
+export function indexedDbSaveStorage(
+  databaseName = 'adv-save',
+  options?: { cloudSaveEnabled?: boolean },
+): SaveStorage {
   const slots = 'slots'
   const provenance = 'provenance'
+  const cloudSaveEnabled = options?.cloudSaveEnabled !== false
   let memoryAutoSaveConfig = copyAutoSaveConfig(undefined)
   const open = () => openDatabase(databaseName)
 
@@ -482,12 +486,14 @@ export function indexedDbSaveStorage(databaseName = 'adv-save'): SaveStorage {
                 done(false)
                 return
               }
-              const mutation = prepareSlotMutation(current, target.slot, prior, target, digest, target.savedAt, false)
               if (builtin) slotStore.add(target, target.slot)
               removeRecords(tx, target.slot, intent.provenance, intent.backend)
-              metadata.put(mutation.meta, SYNC_DEVICE_KEY)
-              metadata.put(mutation.slotState, `${SYNC_SLOT_PREFIX}${target.slot}`)
-              tx.objectStore(SYNC_QUEUE).add(mutation.entry, mutation.entry.seq)
+              if (cloudSaveEnabled) {
+                const mutation = prepareSlotMutation(current, target.slot, prior, target, digest, target.savedAt, false)
+                metadata.put(mutation.meta, SYNC_DEVICE_KEY)
+                metadata.put(mutation.slotState, `${SYNC_SLOT_PREFIX}${target.slot}`)
+                tx.objectStore(SYNC_QUEUE).add(mutation.entry, mutation.entry.seq)
+              }
               if (journal) metadata.delete(journalKey)
               done(true)
             } catch { tx.abort() }
